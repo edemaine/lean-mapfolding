@@ -1,0 +1,182 @@
+import MapFolding.EvenDescentValley
+import MapFolding.RayTurnSubdivision
+import MapFolding.SixJunctions
+import MapFolding.ThreeGapComponents
+import MapFolding.TurnContraction
+
+namespace MapFolding.GluingCandidate
+
+open ComponentAssembly List
+
+/-- The gluing search accepts exactly the words with a geometrically
+valid indexed drawing whose covered gaps have zero signed visibility. -/
+theorem solveWordCached_iff_indexed_balance (w : List Junction) :
+    solveWordCached w = true ↔
+      ∃ (x : WordPoint w → Nat) (height : RunIndex w → Nat),
+        RayDiagram.WordDrawingOrder x height ∧ Function.Injective height ∧
+        (∀ {s t}, IsStation w s → x s = x t → s = t) ∧
+        RayDiagram.GeometryValid (RayDiagram.drawWord x height) ∧
+        ∀ g : Fin (w.length + 1), RayFaceAccounting.GapCovered x height g →
+          RayFaceAccounting.indexedVisibleBalance x height g = 0 := by
+  rw [AcceptedGap.solveWordCached_iff_indexed_diagram]
+  constructor
+  · rintro ⟨x, height, order, injective, stations, checked⟩
+    exact ⟨x, height, order, injective, stations,
+      (RayFaceAccounting.check_iff_indexed_balance order injective).mp checked⟩
+  · rintro ⟨x, height, order, injective, stations, geometry, balances⟩
+    exact ⟨x, height, order, injective, stations,
+      (RayFaceAccounting.check_iff_indexed_balance order injective).mpr ⟨geometry, balances⟩⟩
+
+/-- Words obtained from an accepted short word by subdividing turns. -/
+def AcceptedShortTurnExpansion (w : List Junction) : Prop :=
+  ∃ seed : List Junction, seed.length ≤ 6 ∧ solveWordCached seed = true ∧ TurnSubdivision.Expands seed w
+
+theorem AcceptedShortTurnExpansion.accepted_and_folded {w : List Junction}
+    (expansion : AcceptedShortTurnExpansion w) :
+    solveWordCached w = true ∧ FlatFoldable (Assignment.fromJunctions false w.get) := by
+  obtain ⟨seed, short, accepted, expanded⟩ := expansion
+  exact ⟨solveWordCached_of_turn_expansion expanded accepted,
+    expanded.flatFoldable false ((solveWordCached_iff_flatFoldable_of_length_le_six seed short).mp accepted)⟩
+
+/-- Full correctness reduces to soundness for checked drawings with an
+unresolved large overlap component containing two disjoint pairs, and to
+completeness for long unobstructed words with ray endpoints. Both remaining
+cases need an east turn preceding a west turn. Turn subdivisions of
+accepted short words are also settled. For completeness it suffices to
+consider words with no triple turn of the same kind. Soundness also
+reduces past any triple that admits an isolated span in a checked drawing. -/
+theorem solveAssignment_correct_iff_remaining_cases :
+    (∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true ↔ FlatFoldable mv) ↔
+    (∀ (w : List Junction), ¬ RayDiagram.HasIsolatedTurnChain w → ¬ KnownValleyObstruction w →
+      (∀ leading core trailing : List Junction, w = leading ++ (core ++ trailing) →
+        (∀ j ∈ leading, j = .east ∨ j = .west) → (∀ j ∈ trailing, j = .east ∨ j = .west) →
+        6 < core.length ∧ [.east, .west] <+ core ∧ ¬ RayBoundedTurnChains core ∧
+          ¬ AcceptedShortTurnExpansion core) →
+      ∀ (x : WordPoint w → Nat) (height : RunIndex w → Nat)
+        (order : RayDiagram.WordDrawingOrder x height) (injective : Function.Injective height),
+        (∀ {s t}, IsStation w s → x s = x t → s = t) →
+        ∀ (checked : RayDiagram.check (RayDiagram.drawWord x height) = true) (blocks : Blocks false x),
+          (∀ a b : Gap w, blocks.index a = blocks.index b ↔
+            RayDiagram.Segment.topComponent checked (RayFaceAccounting.gapSegment order injective a) =
+              RayDiagram.Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b)) →
+          (∃ i, 3 < (blocks.columns i).card ∧ blocks.HasTwoDisjointPairs i ∧
+            ¬ blocks.HasLocalOrderWithTerminalRays height i) →
+          FlatFoldable (Assignment.fromJunctions false w.get)) ∧
+    (∀ w : List Junction, 6 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
+      TurnContraction.IsReduced w → w.head?.any Junction.switchWalls = true →
+      w.getLast?.any Junction.switchWalls = true →
+      [.east, .west] <+ w → FlatFoldable (Assignment.fromJunctions false w.get) →
+      solveWordCached w = true) := by
+  constructor
+  · intro correct
+    refine ⟨?_, ?_⟩
+    · intro w _ _ _ x height order injective stations checked blocks top unresolved
+      exact solveAssignment_sound_iff_with_uncertified_component.mp (fun mv => (correct mv).mp)
+        w x height order injective stations checked blocks top unresolved
+    · intro w _ _ _ _
+      exact (solveAssignment_complete_iff_ray_endpoints_with_east_before_west.mp
+        (fun mv => (correct mv).mpr)) w
+  · rintro ⟨sound, complete⟩ n mv
+    refine ⟨solveAssignment_sound_iff_word.mpr ?_ mv,
+      solveAssignment_complete_iff_ray_endpoints_with_east_before_west.mpr ?_ mv⟩
+    · intro w
+      induction w using (measure (fun w : List Junction => w.length)).wf.induction with
+      | h w ih =>
+        intro accepted
+        by_cases isolated : RayDiagram.HasIsolatedTurnChain w
+        · obtain ⟨leading, trailing, turn, isTurn, long, shortAccepted⟩ :=
+            (hasIsolatedTurnChain_iff_accepted_contraction w).mp isolated
+          let short := leading ++ turn :: trailing
+          have smaller : short.length < w.length := by rw [long]; simp [short]
+          rw [long]
+          exact TurnSubdivision.flatFoldable_triple_turn false leading trailing turn isTurn
+            (ih short smaller shortAccepted)
+        · apply flatFoldable_of_component_soundness w accepted
+          intro x height order injective stations checked blocks top unresolved
+          by_cases simple : ∃ leading core trailing : List Junction, w = leading ++ (core ++ trailing) ∧
+              (∀ j ∈ leading, j = .east ∨ j = .west) ∧ (∀ j ∈ trailing, j = .east ∨ j = .west) ∧
+              (core.length ≤ 6 ∨ (¬ [.east, .west] <+ core) ∨ RayBoundedTurnChains core ∨
+                AcceptedShortTurnExpansion core)
+          · obtain ⟨leading, core, trailing, rfl, leftTurns, rightTurns, length | peak | descent | expanded⟩ := simple
+            · exact (solveWordCached_iff_flatFoldable_of_core_length_le_six
+                leading core trailing length leftTurns rightTurns).mp accepted
+            · exact (solveWordCached_iff_flatFoldable_of_peak_core
+                false leading core trailing leftTurns rightTurns peak).mp accepted
+            · exact (solveWordCached_iff_flatFoldable_of_turn_chains_core
+                false leading core trailing leftTurns rightTurns descent).mp accepted
+            · rw [flatFoldable_iff_prepend_terminal_turns false leading (core ++ trailing) leftTurns,
+                flatFoldable_iff_append_terminal_turns false core trailing rightTurns]
+              exact expanded.accepted_and_folded.2
+          · apply sound w isolated ?_ ?_ x height order injective stations checked blocks top unresolved
+            · intro bad
+              exact Bool.noConfusion (accepted.symm.trans bad.solveWordCached_eq_false)
+            · intro leading core trailing reads leftTurns rightTurns
+              have long := fun small => simple ⟨leading, core, trailing, reads, leftTurns, rightTurns, Or.inl small⟩
+              have valley := fun missing => simple
+                ⟨leading, core, trailing, reads, leftTurns, rightTurns, Or.inr (Or.inl missing)⟩
+              have descent := fun occurs => simple
+                ⟨leading, core, trailing, reads, leftTurns, rightTurns, Or.inr (Or.inr (Or.inl occurs))⟩
+              have expansion := fun expanded => simple
+                ⟨leading, core, trailing, reads, leftTurns, rightTurns, Or.inr (Or.inr (Or.inr expanded))⟩
+              exact ⟨Nat.lt_of_not_ge long, not_not.mp valley, descent, expansion⟩
+    · intro w
+      induction w using (measure (fun w : List Junction => w.length)).wf.induction with
+      | h w ih =>
+        intro firstRay lastRay eastBeforeWest folded
+        by_cases reduced : TurnContraction.IsReduced w
+        · by_cases length : w.length ≤ 6
+          · exact (solveWordCached_iff_flatFoldable_of_length_le_six w length).mpr folded
+          · by_cases descent : RayBoundedTurnChains w
+            · exact (descent.solver_correct false).mpr folded
+            · exact complete w (Nat.lt_of_not_ge length)
+                (fun obstruction => obstruction.not_flatFoldable false folded) descent reduced
+                firstRay lastRay eastBeforeWest folded
+        · obtain ⟨leading, trailing, turn, isTurn, rfl⟩ := not_not.mp reduced
+          let short := leading ++ turn :: trailing
+          have contracted : FlatFoldable (Assignment.fromJunctions false short.get) :=
+            TurnContraction.flatFoldable_contract false leading trailing turn isTurn folded
+          have shortAccepted : solveWordCached short = true := by
+            by_cases valley : [.east, .west] <+ short
+            · have shorter : short.length < (leading ++ turn :: turn :: turn :: trailing).length := by
+                simp [short]
+              have head : short.head?.any Junction.switchWalls = true := by
+                cases leading <;> simpa [short] using firstRay
+              have last : short.getLast?.any Junction.switchWalls = true := by
+                cases trailing <;> simpa [short, List.getLast?_append] using lastRay
+              exact ih short shorter head last valley contracted
+            · exact solveWordCached_of_no_east_before_west valley
+          exact solveWordCached_triple_turn leading trailing turn isTurn shortAccepted
+
+/-- Full correctness is equivalent to correctness on words with no
+triple turn and existence of an isolated triple in every accepted word
+that contains one. -/
+theorem solveAssignment_correct_iff_reduced_and_isolation :
+    (∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true ↔ FlatFoldable mv) ↔
+    (∀ w : List Junction, TurnContraction.IsReduced w →
+      (solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions false w.get))) ∧
+    (∀ w : List Junction, solveWordCached w = true → ¬ TurnContraction.IsReduced w →
+      RayDiagram.HasIsolatedTurnChain w) := by
+  constructor
+  · intro all
+    have words (w : List Junction) :
+        solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions false w.get) := by
+      simpa [solveAssignment, List.map_get_finRange] using all (Assignment.fromJunctions false w.get)
+    refine ⟨fun w _ => words w, ?_⟩
+    intro w accepted uncontracted
+    obtain ⟨leading, trailing, turn, isTurn, rfl⟩ := not_not.mp uncontracted
+    apply (hasIsolatedTurnChain_iff_accepted_contraction _).mpr
+    refine ⟨leading, trailing, turn, isTurn, rfl, (words _).mpr ?_⟩
+    exact TurnContraction.flatFoldable_contract false leading trailing turn isTurn ((words _).mp accepted)
+  · rintro ⟨reducedCorrect, isolation⟩
+    apply solveAssignment_correct_iff_remaining_cases.mpr
+    refine ⟨?_, ?_⟩
+    · intro w noIsolated _ _ x height order injective stations checked _ _ _
+      have accepted := (AcceptedGap.solveWordCached_iff_indexed_diagram w).mpr
+        ⟨x, height, order, injective, stations, checked⟩
+      have reduced : TurnContraction.IsReduced w := not_not.mp (fun notReduced =>
+        noIsolated (isolation w accepted notReduced))
+      exact (reducedCorrect w reduced).mp accepted
+    · intro w _ _ _ reduced _ _ _ folded
+      exact (reducedCorrect w reduced).mpr folded
+
+end MapFolding.GluingCandidate

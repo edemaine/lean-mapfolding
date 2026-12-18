@@ -1,0 +1,1019 @@
+import MapFolding.IndexedMatching
+import MapFolding.RayDiagram
+import MapFolding.RunEndpoints
+
+/-! Reading a word as a centerline drawing with prescribed coordinates.
+The order along each run and the directions of its turns are independent
+of the checks for intersections and downward visibility. -/
+
+namespace MapFolding.RayDiagram
+
+open RayMatching GluingCandidate
+
+/-- A junction with the abscissa of its mark or turn. It also records the height just after the letter. -/
+structure DrawingPoint where
+  junction : Junction
+  x : Nat
+  nextHeight : Nat
+
+private def addMark (start : Nat) (mark : Mark) (drawing : Run × List Run) : Run × List Run :=
+  ({drawing.1 with start, marks := mark :: drawing.1.marks}, drawing.2)
+
+/-- Assemble the centerline from the two endpoints, the initial run
+height, and the coordinates along the word. -/
+def drawFrom (start finish height : Nat) : List DrawingPoint → Run × List Run
+  | [] => (⟨start, finish, height, []⟩, [])
+  | p :: rest =>
+    match p.junction with
+    | .north => addMark start (p.x, .north) (drawFrom p.x finish height rest)
+    | .south => addMark start (p.x, .south) (drawFrom p.x finish height rest)
+    | .east | .west =>
+      let next := drawFrom p.x finish p.nextHeight rest
+      (⟨start, p.x, height, []⟩, next.1 :: next.2)
+
+def draw (start finish height : Nat) (points : List DrawingPoint) : List Run :=
+  let drawing := drawFrom start finish height points
+  drawing.1 :: drawing.2
+
+/-- Each east turn descends, each west turn ascends, and a ray keeps
+the same height. -/
+def DrawingPoint.heightsAgree (height : Nat) : List DrawingPoint → Prop
+  | [] => True
+  | p :: rest =>
+    match p.junction with
+    | .north | .south => p.nextHeight = height ∧ heightsAgree height rest
+    | .east => p.nextHeight < height ∧ heightsAgree p.nextHeight rest
+    | .west => height < p.nextHeight ∧ heightsAgree p.nextHeight rest
+
+private def horizontal (right : Bool) (a b : Nat) : Prop :=
+  if right then a < b else b < a
+
+/-- Neighboring points are in the direction of traversal, which flips
+at each turn. The final endpoint belongs to the last run. -/
+def DrawingPoint.ordered (right : Bool) (start finish : Nat) : List DrawingPoint → Prop
+  | [] => horizontal right start finish
+  | p :: rest =>
+    horizontal right start p.x ∧
+      ordered (if (toRay p.junction).isSome then right else !right) p.x finish rest
+
+@[simp] theorem drawFrom_start (start finish height : Nat) (points : List DrawingPoint) :
+    (drawFrom start finish height points).1.start = start := by
+  cases points with
+  | nil => rfl
+  | cons p rest => cases h : p.junction <;> simp [drawFrom, h, addMark]
+
+@[simp] theorem drawFrom_height (start finish height : Nat) (points : List DrawingPoint) :
+    (drawFrom start finish height points).1.height = height := by
+  induction points generalizing start height with
+  | nil => rfl
+  | cons p rest ih => cases h : p.junction <;> simp [drawFrom, h, addMark, ih]
+
+private theorem word_addMark (start : Nat) (mark : Mark) (drawing : Run × List Run) :
+    let result := addMark start mark drawing
+    word (result.1 :: result.2) =
+      (if mark.2 = .north then .north else .south) :: word (drawing.1 :: drawing.2) := by
+  rcases drawing with ⟨first, rest⟩
+  simp [addMark, word]
+
+/-- A drawing whose connector heights agree with the turns reads back
+to the original word. -/
+theorem word_draw {start finish height : Nat} {points : List DrawingPoint}
+    (turns : DrawingPoint.heightsAgree height points) :
+    word (draw start finish height points) = points.map DrawingPoint.junction := by
+  induction points generalizing start height with
+  | nil => rfl
+  | cons p rest ih =>
+    cases h : p.junction with
+    | north =>
+      simp only [DrawingPoint.heightsAgree, h] at turns
+      simp only [draw, drawFrom, h, word_addMark, List.map_cons]
+      exact congrArg (List.cons .north) (ih turns.2)
+    | south =>
+      simp only [DrawingPoint.heightsAgree, h] at turns
+      simp only [draw, drawFrom, h, word_addMark, List.map_cons]
+      exact congrArg (List.cons .south) (ih turns.2)
+    | east =>
+      simp only [DrawingPoint.heightsAgree, h] at turns
+      simp only [draw, drawFrom, h]
+      change (if height > (drawFrom p.x finish p.nextHeight rest).1.height then .east else .west) ::
+        word (draw p.x finish p.nextHeight rest) = (p :: rest).map DrawingPoint.junction
+      simp [h, turns.1, ih turns.2]
+    | west =>
+      simp only [DrawingPoint.heightsAgree, h] at turns
+      simp only [draw, drawFrom, h]
+      change (if height > (drawFrom p.x finish p.nextHeight rest).1.height then .east else .west) ::
+        word (draw p.x finish p.nextHeight rest) = (p :: rest).map DrawingPoint.junction
+      simp [h, Nat.not_lt_of_ge turns.1.le, ih turns.2]
+
+/-- A run constructed in the indicated direction has increasing points
+in that direction. Neighboring runs meet and go in opposite directions. -/
+private theorem draw_shape {right : Bool} {start finish height : Nat} {points : List DrawingPoint}
+    (ordered : DrawingPoint.ordered right start finish points) :
+    let runs := draw start finish height points
+    (drawFrom start finish height points).1.forward = right ∧
+    (∀ r ∈ runs, r.points.IsChain (horizontal r.forward)) ∧
+    runs.IsChain (fun a b => a.finish = b.start ∧ a.forward ≠ b.forward) := by
+  have directed (r : Run) (dir : Bool) (chain : r.points.IsChain (horizontal dir)) :
+      r.forward = dir := by
+    cases dir with
+    | false =>
+      change r.points.IsChain (fun a b => b < a) at chain
+      have span := (List.pairwise_cons.mp chain.pairwise).1 r.finish (by simp)
+      simpa [Run.forward] using Nat.not_lt_of_ge span.le
+    | true =>
+      change r.points.IsChain (fun a b => a < b) at chain
+      have span := (List.pairwise_cons.mp chain.pairwise).1 r.finish (by simp)
+      simpa [Run.forward] using span
+  have singleRun (a b h : Nat) (dir : Bool) (lr : horizontal dir a b) :
+      let r : Run := ⟨a, b, h, []⟩
+      r.forward = dir ∧ r.points.IsChain (horizontal r.forward) := by
+    have chain : ([a, b] : List Nat).IsChain (horizontal dir) := by simpa using lr
+    have go := directed ⟨a, b, h, []⟩ dir chain
+    exact ⟨go, by simpa [go, Run.points] using chain⟩
+  have extendMark (a m f h : Nat) (dir : Bool) (ray : Ray) (rest : List DrawingPoint)
+      (am : horizontal dir a m)
+      (next : (drawFrom m f h rest).1.forward = dir ∧
+        (∀ r ∈ draw m f h rest, r.points.IsChain (horizontal r.forward)) ∧
+        (draw m f h rest).IsChain (fun r s => r.finish = s.start ∧ r.forward ≠ s.forward)) :
+      let drawing := addMark a (m, ray) (drawFrom m f h rest)
+      drawing.1.forward = dir ∧
+        (∀ r ∈ drawing.1 :: drawing.2, r.points.IsChain (horizontal r.forward)) ∧
+        (drawing.1 :: drawing.2).IsChain (fun r s => r.finish = s.start ∧ r.forward ≠ s.forward) := by
+    let old := drawFrom m f h rest
+    let new := addMark a (m, ray) old
+    have oldForward : old.1.forward = dir := next.1
+    have tailChain := next.2.1 old.1 (List.mem_cons_self (l := old.2))
+    rw [oldForward] at tailChain
+    have newChain : new.1.points.IsChain (horizontal dir) := by
+      change (a :: m :: (old.1.marks.map Prod.fst ++ [old.1.finish])).IsChain (horizontal dir)
+      rw [List.isChain_cons_cons]
+      exact ⟨am, by simpa [Run.points, old] using tailChain⟩
+    have newForward := directed new.1 dir newChain
+    refine ⟨newForward, ?_, ?_⟩
+    · intro r mem
+      rcases List.mem_cons.mp mem with rfl | tail
+      · rwa [newForward]
+      · exact next.2.1 r (List.mem_cons_of_mem _ tail)
+    · have links := List.isChain_cons.mp next.2.2
+      apply List.isChain_cons.mpr
+      refine ⟨?_, links.2⟩
+      intro r first
+      have ⟨finishEq, reversed⟩ := links.1 r first
+      exact ⟨finishEq, by rwa [newForward, ← oldForward]⟩
+  have startTurn (a m f h hn : Nat) (dir : Bool) (rest : List DrawingPoint)
+      (am : horizontal dir a m)
+      (next : (drawFrom m f hn rest).1.forward = !dir ∧
+        (∀ r ∈ draw m f hn rest, r.points.IsChain (horizontal r.forward)) ∧
+        (draw m f hn rest).IsChain (fun r s => r.finish = s.start ∧ r.forward ≠ s.forward)) :
+      let r : Run := ⟨a, m, h, []⟩
+      let drawing := r :: draw m f hn rest
+      r.forward = dir ∧
+        (∀ s ∈ drawing, s.points.IsChain (horizontal s.forward)) ∧
+        drawing.IsChain (fun r s => r.finish = s.start ∧ r.forward ≠ s.forward) := by
+    obtain ⟨go, chain⟩ := singleRun a m h dir am
+    refine ⟨go, ?_, List.isChain_cons_cons.mpr ⟨⟨by simp, ?_⟩, next.2.2⟩⟩
+    · intro r mem
+      rcases List.mem_cons.mp mem with rfl | tail
+      · exact chain
+      · exact next.2.1 r tail
+    · rw [go, next.1]
+      cases dir <;> decide
+  induction points generalizing start height right with
+  | nil =>
+    obtain ⟨go, chain⟩ := singleRun start finish height right ordered
+    exact ⟨go, by simpa [draw, drawFrom] using chain, List.isChain_singleton _⟩
+  | cons p rest ih =>
+    have step := ordered
+    cases h : p.junction with
+    | north =>
+      simp only [DrawingPoint.ordered, h, toRay, Option.isSome_some, ↓reduceIte] at step
+      simpa only [draw, drawFrom, h] using extendMark start p.x finish height right .north rest step.1 (ih step.2)
+    | south =>
+      simp only [DrawingPoint.ordered, h, toRay, Option.isSome_some, ↓reduceIte] at step
+      simpa only [draw, drawFrom, h] using extendMark start p.x finish height right .south rest step.1 (ih step.2)
+    | east =>
+      simp only [DrawingPoint.ordered, h, toRay, Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at step
+      simpa only [draw, drawFrom, h] using startTurn start p.x finish height p.nextHeight right rest step.1 (ih step.2)
+    | west =>
+      simp only [DrawingPoint.ordered, h, toRay, Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at step
+      simpa only [draw, drawFrom, h] using startTurn start p.x finish height p.nextHeight right rest step.1 (ih step.2)
+
+private def locatedAt {w : List Junction} (x : WordPoint w → Nat) (height : RunIndex w → Nat)
+    (j : Fin w.length) : DrawingPoint :=
+  ⟨w[j.val], x (markerPoint j), height (gapRun w j.succ)⟩
+
+/-- Put each letter at its word-point abscissa. A turn stores the height
+of the run reached after passing the letter. -/
+def drawingPoints {w : List Junction} (x : WordPoint w → Nat) (height : RunIndex w → Nat) :
+    List DrawingPoint :=
+  (List.finRange w.length).map (locatedAt x height)
+
+/-- The concrete run list specified by word-point coordinates and run
+heights. -/
+def drawWord {w : List Junction} (x : WordPoint w → Nat) (height : RunIndex w → Nat) : List Run :=
+  draw (x 0) (x (Fin.last (w.length + 1))) (height (gapRun w 0)) (drawingPoints x height)
+
+private theorem drawingPoints_junctions {w : List Junction} (x : WordPoint w → Nat) (height : RunIndex w → Nat) :
+    (drawingPoints x height).map DrawingPoint.junction = w := by
+  apply List.ext_getElem
+  · simp [drawingPoints]
+  · intro i hi hw
+    simp [drawingPoints, locatedAt]
+
+/-- At a marker the traversal continues in the same direction. At a turn it reverses. -/
+theorem directions_step {w : List Junction} (j : Fin w.length) :
+    goingRight w j.succ.val =
+      if (toRay w[j.val]).isSome then goingRight w j.val else !goingRight w j.val := by
+  have step := runNumber_step (word := w) j.isLt
+  change (runNumber w (j.val + 1) % 2 == 0) =
+    if (toRay w[j.val]).isSome then (runNumber w j.val % 2 == 0) else !(runNumber w j.val % 2 == 0)
+  rw [step]
+  cases h : (toRay w[j.val]).isSome
+  · have parity : (runNumber w j.val + 1) % 2 = 0 ↔ runNumber w j.val % 2 ≠ 0 := by omega
+    by_cases even : runNumber w j.val % 2 = 0
+    · have odd : (runNumber w j.val + 1) % 2 ≠ 0 := fun h => parity.mp h even
+      simp [even, odd]
+    · simp [even, parity.mpr even]
+  · simp
+
+/-- The local coordinate inequalities for drawing a word, independent
+of the construction that supplied the coordinates. -/
+structure WordDrawingOrder {w : List Junction} (x : WordPoint w → Nat) (height : RunIndex w → Nat) : Prop where
+  gaps : ∀ g, x (gapLeft w g) < x (gapRight w g)
+  east : ∀ j : Fin w.length, w[j.val] = .east → height (gapRun w j.succ) < height (gapRun w j.castSucc)
+  west : ∀ j : Fin w.length, w[j.val] = .west → height (gapRun w j.castSucc) < height (gapRun w j.succ)
+
+/-- The horizontal and vertical constraints of a gluing tree give the order
+of its indexed centerline drawing. -/
+theorem WordDrawingOrder.ofTree {w : List Junction} {exterior : WordPoint w}
+    {t : HiddenTree.Tree (Prepared.all w exterior).length 3}
+    {x : WordPoint w → Nat} {height : RunIndex w → Nat}
+    (xOrder : ∀ a b, Horizontal.Before t a b → x a < x b)
+    (heightOrder : ∀ a b, Vertical.Below t a b → height a < height b) : WordDrawingOrder x height :=
+  ⟨fun g => xOrder _ _ (.gap g), fun j kind => heightOrder _ _ (.east j kind),
+    fun j kind => heightOrder _ _ (.west j kind)⟩
+
+private theorem drawingPoints_ordered {w : List Junction}
+    {x : WordPoint w → Nat} {height : RunIndex w → Nat} (order : WordDrawingOrder x height) :
+    DrawingPoint.ordered true (x 0) (x (Fin.last (w.length + 1))) (drawingPoints x height) ∧
+      DrawingPoint.heightsAgree (height (gapRun w 0)) (drawingPoints x height) := by
+  let data := drawingPoints x height
+  let finish := x (Fin.last (w.length + 1))
+  have gapAt (i : Fin (w.length + 1)) : horizontal (goingRight w i.val) (x i.castSucc) (x i.succ) := by
+    have checked := order.gaps i
+    cases dir : goingRight w i.val <;> simpa [dir, horizontal, gapLeft, gapRight] using checked
+  have path (remaining : Nat) (i : Fin (w.length + 1)) (len : i.val + remaining = w.length) :
+      DrawingPoint.ordered (goingRight w i.val) (x i.castSucc) finish (data.drop i.val) ∧
+      DrawingPoint.heightsAgree (height (gapRun w i)) (data.drop i.val) := by
+    induction remaining generalizing i with
+    | zero =>
+      have last : i.succ = Fin.last (w.length + 1) := Fin.ext (by simp; omega)
+      have empty : data.drop i.val = [] := List.drop_eq_nil_of_le (by simp [data, drawingPoints]; omega)
+      rw [empty]
+      exact ⟨by simpa [DrawingPoint.ordered, finish, ← last] using gapAt i, trivial⟩
+    | succ remaining ih =>
+      let j : Fin w.length := ⟨i.val, by omega⟩
+      have tail := ih j.succ (by simp [j]; omega)
+      have current : j.castSucc = i := Fin.ext rfl
+      have xy : i.succ = markerPoint j := Fin.ext rfl
+      have bound : i.val < data.length := by
+        rw [show data.length = w.length by simp [data, drawingPoints]]
+        exact j.isLt
+      have head : data[i.val] = locatedAt x height j := by simp [data, drawingPoints, j]
+      rw [List.drop_eq_getElem_cons bound, head]
+      constructor
+      · refine ⟨by simpa only [locatedAt, xy] using gapAt i, ?_⟩
+        change DrawingPoint.ordered
+          (if (toRay w[j.val]).isSome then goingRight w j.val else !goingRight w j.val)
+          (x (markerPoint j)) finish (data.drop (i.val + 1))
+        rw [← directions_step j]
+        exact tail.1
+      · have rayHeight (ray : (toRay w[j.val]).isSome = true) :
+            height (gapRun w j.succ) = height (gapRun w i) := by
+          have step := runNumber_step (word := w) j.isLt
+          simp only [ray, ↓reduceIte, Nat.add_zero] at step
+          exact congrArg height (Fin.ext step)
+        change match w[j.val] with
+          | .north | .south => height (gapRun w j.succ) = height (gapRun w i) ∧
+              DrawingPoint.heightsAgree (height (gapRun w i)) (data.drop (i.val + 1))
+          | .east => height (gapRun w j.succ) < height (gapRun w i) ∧
+              DrawingPoint.heightsAgree (height (gapRun w j.succ)) (data.drop (i.val + 1))
+          | .west => height (gapRun w i) < height (gapRun w j.succ) ∧
+              DrawingPoint.heightsAgree (height (gapRun w j.succ)) (data.drop (i.val + 1))
+        cases kind : w[j.val] with
+        | north =>
+          have same := rayHeight (by rw [kind]; rfl)
+          exact ⟨same, same ▸ tail.2⟩
+        | south =>
+          have same := rayHeight (by rw [kind]; rfl)
+          exact ⟨same, same ▸ tail.2⟩
+        | east => exact ⟨by simpa only [current] using order.east j kind, tail.2⟩
+        | west => exact ⟨by simpa only [current] using order.west j kind, tail.2⟩
+  simpa [data, finish, goingRight] using path w.length 0 (by simp)
+
+/-- The assembled drawing reads back to its word under the local
+coordinate inequalities. -/
+theorem word_drawWord_of_order {w : List Junction} {x : WordPoint w → Nat} {height : RunIndex w → Nat}
+    (order : WordDrawingOrder x height) : word (drawWord x height) = w := by
+  rw [drawWord, word_draw (drawingPoints_ordered order).2, drawingPoints_junctions]
+
+/-- The horizontal and vertical inequalities of the tree suffice to
+recover the compass word from the assembled runs. -/
+theorem word_drawWord {w : List Junction} {exterior : WordPoint w}
+    {t : HiddenTree.Tree (Prepared.all w exterior).length 3}
+    {x : WordPoint w → Nat} {height : RunIndex w → Nat}
+    (xOrder : ∀ a b, Horizontal.Before t a b → x a < x b)
+    (heightOrder : ∀ a b, Vertical.Below t a b → height a < height b) :
+    word (drawWord x height) = w :=
+  word_drawWord_of_order (WordDrawingOrder.ofTree xOrder heightOrder)
+
+private def DrawingPoint.isTurn (p : DrawingPoint) : Bool :=
+  !(toRay p.junction).isSome
+
+/-- The run heights are the initial height followed by the heights at
+the turns, in traversal order. -/
+theorem draw_heights (start finish height : Nat) (points : List DrawingPoint) :
+    (draw start finish height points).map Run.height =
+      height :: ((points.filter DrawingPoint.isTurn).map DrawingPoint.nextHeight) := by
+  induction points generalizing start height with
+  | nil => rfl
+  | cons p rest ih =>
+    cases h : p.junction
+    all_goals
+      have next := @ih p.x
+      simp only [draw, List.map_cons, drawFrom_height] at next
+      simp [draw, drawFrom, h, DrawingPoint.isTurn, toRay, addMark, next]
+
+private theorem draw_finishes (start finish height : Nat) (points : List DrawingPoint) :
+    (draw start finish height points).map Run.finish =
+      (points.filter DrawingPoint.isTurn).map DrawingPoint.x ++ [finish] := by
+  induction points generalizing start height with
+  | nil => rfl
+  | cons p rest ih =>
+    cases h : p.junction
+    all_goals
+      have next := @ih p.x
+      simp only [draw, List.map_cons] at next
+      simp [draw, drawFrom, h, DrawingPoint.isTurn, toRay, addMark]
+      exact next _
+
+private theorem draw_starts (start finish height : Nat) (points : List DrawingPoint) :
+    (draw start finish height points).map Run.start =
+      start :: ((points.filter DrawingPoint.isTurn).map DrawingPoint.x) := by
+  induction points generalizing start height with
+  | nil => rfl
+  | cons p rest ih =>
+    have restStarts := @ih p.x
+    simp only [draw, List.map_cons, drawFrom_start, List.cons.injEq, true_and] at restStarts
+    cases h : p.junction <;> simp [draw, drawFrom, h, DrawingPoint.isTurn, toRay, addMark, restStarts]
+
+/-- The stations occur at the endpoint and turn coordinates supplied
+to the constructor. -/
+theorem draw_stations (start finish height : Nat) (points : List DrawingPoint) :
+    stationAbscissas (draw start finish height points) =
+      start :: ((points.filter DrawingPoint.isTurn).map DrawingPoint.x ++ [finish]) := by
+  rw [stationAbscissas, draw_finishes]
+  simp [draw]
+
+/-- Every mark is taken verbatim from the supplied N/S junction. -/
+theorem draw_marks (start finish height : Nat) (points : List DrawingPoint) :
+    (draw start finish height points).flatMap Run.marks =
+      points.filterMap (fun p => (toRay p.junction).map (p.x, ·)) := by
+  induction points generalizing start height with
+  | nil => rfl
+  | cons p rest ih =>
+    cases h : p.junction
+    all_goals
+      have next := @ih p.x
+      simp only [draw, List.flatMap_cons] at next
+      simp [draw, drawFrom, h, toRay, addMark]
+      exact next _
+
+private theorem forall_zip_of_isChain {α : Type*} {r : α → α → Prop} {xs : List α}
+    (chain : xs.IsChain r) :
+    ∀ p ∈ xs.zip xs.tail, r p.1 p.2 := by
+  induction xs with
+  | nil => simp
+  | cons a rest ih =>
+    cases rest with
+    | nil => simp
+    | cons b rest =>
+      simp only [List.isChain_cons_cons] at chain
+      intro pair mem
+      simp only [List.tail_cons, List.zip_cons_cons, List.mem_cons] at mem
+      rcases mem with rfl | later
+      · exact chain.1
+      · exact ih chain.2 pair later
+
+private theorem Run.wellOrdered_of_points_chain {r : Run}
+    (chain : r.points.IsChain (horizontal r.forward)) : r.wellOrdered = true := by
+  rw [Run.wellOrdered, List.all_eq_true]
+  intro p mem
+  have order := forall_zip_of_isChain chain p mem
+  cases dir : r.forward <;> simpa [horizontal, dir] using order
+
+/-- The input inequalities guarantee the initial direction, internal
+run ordering, and the meeting and reversal at each connector. -/
+theorem drawWord_localGeometry_of_order {w : List Junction}
+    {x : WordPoint w → Nat} {height : RunIndex w → Nat} (order : WordDrawingOrder x height) :
+    let runs := drawWord x height
+    (runs.head?.map Run.forward).getD false = true ∧
+    (∀ r ∈ runs, r.wellOrdered = true) ∧
+    (∀ pair ∈ runs.zip runs.tail, pair.1.finish = pair.2.start ∧ pair.1.forward ≠ pair.2.forward) := by
+  obtain ⟨first, ordered, links⟩ := draw_shape (drawingPoints_ordered order).1
+  exact ⟨first, fun r hr => r.wellOrdered_of_points_chain (ordered r hr), forall_zip_of_isChain links⟩
+
+theorem drawWord_localGeometry {w : List Junction} {exterior : WordPoint w}
+    {t : HiddenTree.Tree (Prepared.all w exterior).length 3}
+    {x : WordPoint w → Nat} {height : RunIndex w → Nat}
+    (xOrder : ∀ a b, Horizontal.Before t a b → x a < x b)
+    (heightOrder : ∀ a b, Vertical.Below t a b → height a < height b) :
+    let runs := drawWord x height
+    (runs.head?.map Run.forward).getD false = true ∧
+    (∀ r ∈ runs, r.wellOrdered = true) ∧
+    (∀ pair ∈ runs.zip runs.tail, pair.1.finish = pair.2.start ∧ pair.1.forward ≠ pair.2.forward) :=
+  drawWord_localGeometry_of_order (WordDrawingOrder.ofTree xOrder heightOrder)
+
+/-- The E/W indices in the original word. -/
+def turnIndices (w : List Junction) : List (Fin w.length) :=
+  (List.finRange w.length).filter fun j => !(toRay w[j.val]).isSome
+
+private theorem turnIndex_isTurn {w : List Junction} {j : Fin w.length} (mem : j ∈ turnIndices w) :
+    (toRay w[j.val]).isSome = false := by
+  simpa using (List.mem_filter.mp mem).2
+
+/-- The word-point indices for the stations of the constructed drawing. -/
+def stationIndices (w : List Junction) : List (WordPoint w) :=
+  0 :: ((turnIndices w).map markerPoint ++ [Fin.last (w.length + 1)])
+
+theorem drawWord_stations {w : List Junction} (x : WordPoint w → Nat) (height : RunIndex w → Nat) :
+    stationAbscissas (drawWord x height) = (stationIndices w).map x := by
+  simp [drawWord, draw_stations, drawingPoints, DrawingPoint.isTurn, locatedAt, turnIndices, stationIndices,
+    List.filter_map, List.map_map, Function.comp_def]
+
+private theorem turnIndices_ordered (w : List Junction) : (turnIndices w).Pairwise (· < ·) :=
+  (List.pairwise_lt_finRange w.length).filter _
+
+private theorem stationIndices_ordered (w : List Junction) : (stationIndices w).Pairwise (· < ·) := by
+  unfold stationIndices
+  rw [List.pairwise_cons, List.pairwise_append]
+  have pos (j : Fin w.length) : 0 < markerPoint j := by
+    change 0 < j.val + 1
+    omega
+  have beforeFinish (j : Fin w.length) : markerPoint j < Fin.last (w.length + 1) := by
+    change j.val + 1 < w.length + 1
+    exact Nat.succ_lt_succ j.isLt
+  refine ⟨?_, (turnIndices_ordered w).map markerPoint (fun _ _ lt => Nat.succ_lt_succ lt), by simp, ?_⟩
+  · intro a mem
+    rcases List.mem_append.mp mem with turn | last
+    · obtain ⟨j, _, rfl⟩ := List.mem_map.mp turn
+      exact pos j
+    · rw [List.mem_singleton.mp last]
+      change 0 < w.length + 1
+      omega
+  · intro a aTurn b bLast
+    obtain ⟨j, _, rfl⟩ := List.mem_map.mp aTurn
+    rw [List.mem_singleton.mp bLast]
+    exact beforeFinish j
+
+private theorem stationIndices_isStation {w : List Junction} {s : WordPoint w}
+    (mem : s ∈ stationIndices w) : IsStation w s := by
+  rcases List.mem_cons.mp mem with rfl | rest
+  · exact Or.inl rfl
+  rcases List.mem_append.mp rest with turn | finish
+  · obtain ⟨j, hj, rfl⟩ := List.mem_map.mp turn
+    have kind := turnIndex_isTurn hj
+    have index : (markerPoint j).val - 1 = j.val := by simp [markerPoint]
+    rw [IsStation, index, List.getElem?_eq_getElem j.isLt]
+    cases h : w[j.val] <;> simp [h, toRay] at kind ⊢
+  · exact Or.inr (Or.inl (congrArg Fin.val (List.mem_singleton.mp finish)))
+
+theorem mem_stationIndices_iff {w : List Junction} {s : WordPoint w} :
+    s ∈ stationIndices w ↔ IsStation w s := by
+  refine ⟨stationIndices_isStation, ?_⟩
+  rintro (rfl | final | east | west)
+  · simp [stationIndices]
+  · have eq : s = Fin.last (w.length + 1) := Fin.ext final
+    simp [stationIndices, eq]
+  all_goals
+    have turn : w[s.val - 1]? = some .east ∨ w[s.val - 1]? = some .west := by
+      first | exact Or.inl ‹_› | exact Or.inr ‹_›
+    by_cases zero : s.val = 0
+    · have eq : s = 0 := Fin.ext zero
+      simp [stationIndices, eq]
+    have bound : s.val - 1 < w.length := by
+      rcases turn with h | h <;> exact (List.getElem?_eq_some_iff.mp h).choose
+    let j : Fin w.length := ⟨s.val - 1, bound⟩
+    have eq : markerPoint j = s := Fin.ext (by dsimp [markerPoint, j]; omega)
+    rw [List.getElem?_eq_getElem bound, Option.some.injEq, Option.some.injEq] at turn
+    have jTurn : j ∈ turnIndices w := by
+      apply List.mem_filter.mpr
+      exact ⟨List.mem_finRange _, by rcases turn with h | h <;> simp [j, h, toRay]⟩
+    exact List.mem_cons_of_mem _ (List.mem_append_left _ (eq ▸ List.mem_map_of_mem jTurn))
+
+private def startGaps (w : List Junction) : List (Fin (w.length + 1)) :=
+  0 :: (turnIndices w).map Fin.succ
+
+private theorem cast_startGaps (w : List Junction) :
+    (startGaps w).map Fin.castSucc = (stationIndices w).dropLast := by
+  change (startGaps w).map Fin.castSucc =
+    ((0 :: (turnIndices w).map markerPoint) ++ [Fin.last (w.length + 1)]).dropLast
+  rw [List.dropLast_concat]
+  simp [startGaps, List.map_map, Function.comp_def]
+  intro a _
+  rfl
+
+private theorem drawWord_starts_of_gaps {w : List Junction} (x : WordPoint w → Nat)
+    (height : RunIndex w → Nat) :
+    (drawWord x height).map Run.start = (startGaps w).map (fun g => x g.castSucc) := by
+  simp [drawWord, draw_starts, drawingPoints, DrawingPoint.isTurn, locatedAt, startGaps, markerPoint,
+    turnIndices, List.filter_map, List.map_map, Function.comp_def]
+
+private theorem drawWord_finishes_of_stations {w : List Junction} (x : WordPoint w → Nat)
+    (height : RunIndex w → Nat) :
+    (drawWord x height).map Run.finish = (stationIndices w).tail.map x := by
+  simp [drawWord, draw_finishes, drawingPoints, DrawingPoint.isTurn, locatedAt, turnIndices, stationIndices,
+    List.filter_map, List.map_map, Function.comp_def]
+
+/-- Every E or W junction gives a connector at its indexed abscissa. -/
+theorem drawWord_turn_pair {w : List Junction} (x : WordPoint w → Nat)
+    (height : RunIndex w → Nat) (j : Fin w.length) (turn : (toRay w[j.val]).isSome = false) :
+    ∃ pair ∈ (drawWord x height).zip (drawWord x height).tail, pair.1.finish = x (markerPoint j) := by
+  let runs := drawWord x height
+  let turns := turnIndices w
+  have hj : j ∈ turns := List.mem_filter.mpr ⟨List.mem_finRange _, by simp [turn]⟩
+  obtain ⟨i, hi, atJ⟩ := List.mem_iff_getElem.mp hj
+  have finishes : runs.map Run.finish = (turns.map (fun k => x (markerPoint k))) ++ [x (Fin.last (w.length + 1))] := by
+    simpa [stationIndices, turns, List.map_map, Function.comp_def] using drawWord_finishes_of_stations x height
+  have length : runs.length = turns.length + 1 := by simpa using congrArg List.length finishes
+  have here : i < runs.length := by omega
+  have next : i + 1 < runs.length := by omega
+  have zipIndex : i < (runs.zip runs.tail).length := by simp [List.length_zip, List.length_tail]; omega
+  refine ⟨(runs[i], runs[i + 1]), List.mem_iff_getElem.mpr ⟨i, zipIndex, ?_⟩, ?_⟩
+  · simp only [List.getElem_zip, List.getElem_tail]
+    rfl
+  · have found := congrArg (fun xs : List Nat => xs[i]?) finishes
+    have before : i < (turns.map (fun k => x (markerPoint k))).length := by simpa using hi
+    simpa only [List.getElem?_append_left before, List.getElem?_map, List.getElem?_eq_getElem here,
+      List.getElem?_eq_getElem hi, Option.map_some, Option.some.injEq, atJ] using found
+
+private theorem drawWord_heights_of_gaps {w : List Junction} (x : WordPoint w → Nat)
+    (height : RunIndex w → Nat) :
+    (drawWord x height).map Run.height = (startGaps w).map (fun g => height (gapRun w g)) := by
+  simp [drawWord, draw_heights, drawingPoints, DrawingPoint.isTurn, locatedAt, startGaps, turnIndices,
+    List.filter_map, List.map_map, Function.comp_def]
+
+private theorem no_station_between_neighbors {w : List Junction} {i : Nat}
+    (next : i + 1 < (stationIndices w).length) {s : WordPoint w}
+    (left : (stationIndices w)[i] < s) (right : s < (stationIndices w)[i + 1]) :
+    ¬ IsStation w s := by
+  intro station
+  obtain ⟨k, hk, eq⟩ := List.mem_iff_getElem.mp (mem_stationIndices_iff.mpr station)
+  have order := List.pairwise_iff_getElem.mp (stationIndices_ordered w)
+  rcases lt_trichotomy k i with before | same | after
+  · exact (not_lt_of_gt (eq ▸ order k i hk (by omega) before)) left
+  · subst k
+    exact left.ne eq
+  · by_cases immediate : i + 1 = k
+    · exact right.ne (immediate ▸ eq.symm)
+    · exact (not_lt_of_gt (eq ▸ order (i + 1) k next hk (by omega))) right
+
+private theorem starts_before_finish {w : List Junction} {i : Nat}
+    (next : i + 1 < (stationIndices w).length)
+    (g : Fin (w.length + 1)) (start : g.castSucc = (stationIndices w)[i]) :
+    firstRunGap g = g ∧ (lastRunGap g).succ = (stationIndices w)[i + 1] := by
+  let s := (stationIndices w)[i]
+  let u := (stationIndices w)[i + 1]
+  have ordered : s < u := List.pairwise_iff_getElem.mp (stationIndices_ordered w) i (i + 1) (by omega) next (by omega)
+  have stationS : IsStation w s := mem_stationIndices_iff.mp (List.getElem_mem _)
+  have stationU : IsStation w u := mem_stationIndices_iff.mp (List.getElem_mem next)
+  obtain ⟨before, after⟩ := gap_in_run (g := g) rfl
+  have span := congrArg Fin.val (lastRunGap_same g).symm
+  have boundStart : s.val = g.val := (congrArg Fin.val start).symm
+  change (firstRunGap g).val ≤ g.val at before
+  change g.val ≤ (lastRunGap g).val at after
+  constructor
+  · apply Fin.ext
+    by_contra ne
+    have same := congrArg Fin.val (firstRunGap_same g)
+    exact no_station_inside_run same (by omega) (by omega) stationS
+  · rcases lt_trichotomy (lastRunGap g).succ u with early | same | late
+    · have strict : s < (lastRunGap g).succ := by
+        change s.val < (lastRunGap g).val + 1
+        omega
+      exact (no_station_between_neighbors next strict early (lastRunGap_isStation g)).elim
+    · exact same
+    · have inside : u.val ≤ (lastRunGap g).val := by
+        change u.val < (lastRunGap g).val + 1 at late
+        omega
+      exact (no_station_inside_run span (by rwa [← boundStart]) inside stationU).elim
+
+/-- Each drawn run has the height and the two scanned endpoints of its
+word run. The endpoints are consecutive stations in traversal order. -/
+theorem drawWord_run_endpoints {w : List Junction} {x : WordPoint w → Nat} {height : RunIndex w → Nat}
+    {r : Run} (mem : r ∈ drawWord x height) :
+    ∃ g : Fin (w.length + 1), r.height = height (gapRun w g) ∧
+      r.start = x (firstRunGap g).castSucc ∧ r.finish = x (lastRunGap g).succ := by
+  let runs := drawWord x height
+  obtain ⟨i, hi, same⟩ := List.mem_iff_getElem.mp mem
+  have starts := drawWord_starts_of_gaps x height
+  have finishes := drawWord_finishes_of_stations x height
+  have heights := drawWord_heights_of_gaps x height
+  have gapsLen : runs.length = (startGaps w).length := by
+    simpa only [List.length_map] using congrArg List.length starts
+  have finishLen : runs.length = (stationIndices w).length - 1 := by
+    simpa only [List.length_map, List.length_tail] using congrArg List.length finishes
+  have gapBound : i < (startGaps w).length := gapsLen ▸ hi
+  have nextBound : i + 1 < (stationIndices w).length := by omega
+  let g := (startGaps w)[i]
+  have startEq : g.castSucc = (stationIndices w)[i] := by
+    have atIndex := congrArg (fun l : List (WordPoint w) => l[i]?) (cast_startGaps w)
+    have dropBound : i < (stationIndices w).dropLast.length := by simp [List.length_dropLast]; omega
+    simpa only [List.getElem?_map, List.getElem?_eq_getElem gapBound, List.getElem?_eq_getElem dropBound,
+      List.getElem_dropLast, Option.map_some, Option.some.injEq, g] using atIndex
+  obtain ⟨first, last⟩ := starts_before_finish nextBound g startEq
+  have startAt := congrArg (fun l : List Nat => l[i]?) starts
+  have finishAt := congrArg (fun l : List Nat => l[i]?) finishes
+  have heightAt := congrArg (fun l : List Nat => l[i]?) heights
+  have tailBound : i < (stationIndices w).tail.length := by simp [List.length_tail]; omega
+  simp only [List.getElem?_map, List.getElem?_eq_getElem hi, List.getElem?_eq_getElem gapBound,
+    List.getElem?_eq_getElem tailBound, List.getElem_tail, Option.map_some, Option.some.injEq, same]
+      at startAt finishAt heightAt
+  exact ⟨g, heightAt, by simpa only [first] using startAt, last.symm ▸ finishAt⟩
+
+/-- Under the horizontal inequalities a drawn run's physical span
+is the interval between the corresponding left and right stations. -/
+theorem drawWord_run_span_of_gaps {w : List Junction}
+    {x : WordPoint w → Nat} {height : RunIndex w → Nat}
+    (order : ∀ g, x (gapLeft w g) < x (gapRight w g))
+    {r : Run} (mem : r ∈ drawWord x height) :
+    ∃ g : Fin (w.length + 1), r.height = height (gapRun w g) ∧
+      r.left = x (runLeftPoint g).val ∧ r.right = x (runRightPoint g).val := by
+  obtain ⟨g, heightEq, start, finish⟩ := drawWord_run_endpoints mem
+  have ordered := runEndpoints_ordered_of_gaps order g
+  refine ⟨g, heightEq, ?_, ?_⟩
+  all_goals
+    cases dir : goingRight w g.val <;>
+      simp only [runLeftPoint, runRightPoint, dir, Bool.false_eq_true, ite_false, ite_true] at ordered ⊢
+  · simp [Run.left, start, finish, min_eq_right ordered.le]
+  · simp [Run.left, start, finish, min_eq_left ordered.le]
+  · simp [Run.right, start, finish, max_eq_left ordered.le]
+  · simp [Run.right, start, finish, max_eq_right ordered.le]
+
+theorem drawWord_run_span {w : List Junction} {exterior : WordPoint w}
+    {t : HiddenTree.Tree (Prepared.all w exterior).length 3}
+    {x : WordPoint w → Nat} {height : RunIndex w → Nat}
+    (order : ∀ a b, Horizontal.Before t a b → x a < x b)
+    {r : Run} (mem : r ∈ drawWord x height) :
+    ∃ g : Fin (w.length + 1), r.height = height (gapRun w g) ∧
+      r.left = x (runLeftPoint g).val ∧ r.right = x (runRightPoint g).val :=
+  drawWord_run_span_of_gaps (fun g => order _ _ (.gap g)) mem
+
+/-- Every word run appears in the drawing with the assigned height and
+the coordinates of its endpoints. -/
+theorem drawWord_run_of_gap_of_order {w : List Junction}
+    {x : WordPoint w → Nat} {height : RunIndex w → Nat}
+    (order : ∀ g, x (gapLeft w g) < x (gapRight w g))
+    (injective : Function.Injective height) (g : Fin (w.length + 1)) :
+    ∃ r ∈ drawWord x height, r.height = height (gapRun w g) ∧
+      r.left = x (runLeftPoint g).val ∧ r.right = x (runRightPoint g).val := by
+  have startMem : (firstRunGap g).castSucc ∈ stationIndices w :=
+    mem_stationIndices_iff.mpr (firstRunGap_isStation g)
+  have starts : stationIndices w = (startGaps w).map Fin.castSucc ++ [Fin.last (w.length + 1)] := by
+    simp [stationIndices, startGaps, markerPoint, List.map_map, Function.comp_def]
+  rw [starts] at startMem
+  have sinceFirst : firstRunGap g ∈ startGaps w := by
+    rcases List.mem_append.mp startMem with before | last
+    · obtain ⟨a, mem, eq⟩ := List.mem_map.mp before
+      have values := congrArg Fin.val eq
+      have same : a = firstRunGap g := Fin.ext values
+      exact same ▸ mem
+    · have value := congrArg Fin.val (List.mem_singleton.mp last)
+      have := (firstRunGap g).isLt
+      simp only [Fin.val_castSucc, Fin.val_last] at value
+      omega
+  have drawn : height (gapRun w g) ∈ (drawWord x height).map Run.height := by
+    rw [drawWord_heights_of_gaps]
+    exact List.mem_map.mpr ⟨_, sinceFirst, congrArg height (firstRunGap_same g)⟩
+  obtain ⟨r, mem, eq⟩ := List.mem_map.mp drawn
+  obtain ⟨other, h, lo, hi⟩ := drawWord_run_span_of_gaps order mem
+  obtain ⟨leftEq, rightEq⟩ := run_endpoints_eq (injective (h.symm.trans eq))
+  exact ⟨r, mem, eq, lo.trans (congrArg (fun s => x s.val) leftEq),
+    hi.trans (congrArg (fun s => x s.val) rightEq)⟩
+
+theorem drawWord_run_of_gap {w : List Junction} {exterior : WordPoint w}
+    {t : HiddenTree.Tree (Prepared.all w exterior).length 3}
+    {x : WordPoint w → Nat} {height : RunIndex w → Nat}
+    (order : ∀ a b, Horizontal.Before t a b → x a < x b)
+    (injective : Function.Injective height) (g : Fin (w.length + 1)) :
+    ∃ r ∈ drawWord x height, r.height = height (gapRun w g) ∧
+      r.left = x (runLeftPoint g).val ∧ r.right = x (runRightPoint g).val :=
+  drawWord_run_of_gap_of_order (fun g => order _ _ (.gap g)) injective g
+
+/-- Injective run heights give distinct heights in the assembled list.
+The index increases strictly after every E/W letter. -/
+theorem drawWord_heights_nodup {w : List Junction} {x : WordPoint w → Nat} {height : RunIndex w → Nat}
+    (injective : Function.Injective height) : ((drawWord x height).map Run.height).Nodup := by
+  rw [drawWord, draw_heights]
+  have step {j : Fin w.length} (hj : j ∈ turnIndices w) :
+      (gapRun w j.succ).val = runNumber w j.val + 1 := by
+    exact (runNumber_step j.isLt).trans (by simp [turnIndex_isTurn hj])
+  change (height (gapRun w 0) :: ((drawingPoints x height).filter DrawingPoint.isTurn).map
+    DrawingPoint.nextHeight).Nodup
+  have heights : (((drawingPoints x height).filter DrawingPoint.isTurn).map DrawingPoint.nextHeight) =
+      (turnIndices w).map (fun j => height (gapRun w j.succ)) := by
+    simp [drawingPoints, DrawingPoint.isTurn, locatedAt, turnIndices, List.filter_map, List.map_map,
+      Function.comp_def]
+  rw [heights, List.nodup_cons]
+  constructor
+  · intro mem
+    obtain ⟨j, hj, same⟩ := List.mem_map.mp mem
+    have equal := congrArg Fin.val (injective same)
+    change (gapRun w j.succ).val = 0 at equal
+    rw [step hj] at equal
+    omega
+  · rw [List.Nodup, List.pairwise_map]
+    apply (turnIndices_ordered w).imp_of_mem
+    intro a b _ hb ab same
+    have earlier : runNumber w a.succ.val ≤ runNumber w b.val := runNumber_mono w ab
+    have equal := congrArg Fin.val (injective same)
+    change (gapRun w a.succ).val = (gapRun w b.succ).val at equal
+    rw [step hb] at equal
+    change (gapRun w a.succ).val ≤ runNumber w b.val at earlier
+    omega
+
+/-- A turn connector cannot cross any run strictly between its incident
+runs in height. -/
+def ConnectorsClear (runs : List Run) : Prop :=
+  ∀ pair ∈ runs.zip runs.tail, ∀ r ∈ runs,
+    min pair.1.height pair.2.height < r.height →
+    r.height < max pair.1.height pair.2.height →
+    r.covers pair.1.finish = false
+
+/-- With distinct run heights and stations separated from other word
+points, the tree's coordinate inequalities reduce the simple-centerline
+check to the clearance of the vertical connectors. -/
+theorem simpleCenterline_drawWord_iff_of_order {w : List Junction}
+    {x : WordPoint w → Nat} {height : RunIndex w → Nat} (order : WordDrawingOrder x height)
+    (injectiveHeight : Function.Injective height)
+    (separateStations : ∀ {a b}, IsStation w a → x a = x b → a = b) :
+    simpleCenterline (drawWord x height) = true ↔ ConnectorsClear (drawWord x height) := by
+  let runs := drawWord x height
+  obtain ⟨first, wellOrdered, consecutive⟩ := drawWord_localGeometry_of_order order
+  have nonempty : runs.isEmpty = false := rfl
+  change (runs.head?.map Run.forward).getD false = true at first
+  change ∀ r ∈ runs, r.wellOrdered = true at wellOrdered
+  have heightUnique : (runs.map Run.height).Nodup := drawWord_heights_nodup (x := x) injectiveHeight
+  have stations : (stationAbscissas runs).Nodup := by
+    rw [drawWord_stations, List.Nodup, List.pairwise_map]
+    apply (stationIndices_ordered w).imp_of_mem
+    intro a b ha _ lt eq
+    exact lt.ne (separateStations (stationIndices_isStation ha) eq)
+  have marksClear : ∀ r ∈ runs, ∀ mark ∈ r.marks, (stationAbscissas runs).contains mark.1 = false := by
+    intro r hr mark hm
+    have member : mark ∈ runs.flatMap Run.marks := List.mem_flatMap.mpr ⟨r, hr, hm⟩
+    change mark ∈ (drawWord x height).flatMap Run.marks at member
+    rw [drawWord, draw_marks] at member
+    change mark ∈ (drawingPoints x height).filterMap (fun p => (toRay p.junction).map (p.x, ·)) at member
+    obtain ⟨p, hp, markEq⟩ := List.mem_filterMap.mp member
+    change p ∈ (List.finRange w.length).map (locatedAt x height) at hp
+    obtain ⟨j, _, rfl⟩ := List.mem_map.mp hp
+    cases ray : toRay w[j.val] with
+    | none => simp [locatedAt, ray] at markEq
+    | some color =>
+      simp only [locatedAt, ray, Option.map_some, Option.some.injEq] at markEq
+      change (stationAbscissas (drawWord x height)).contains mark.1 = false
+      rw [← markEq, drawWord_stations, Bool.eq_false_iff]
+      intro contains
+      obtain ⟨s, hs, same⟩ := List.mem_map.mp (List.contains_iff_mem.mp contains)
+      have equal := separateStations (stationIndices_isStation hs) same
+      exact markerPoint_not_station (by simp [ray]) (equal ▸ stationIndices_isStation hs)
+  have joinCheck (pair : Run × Run) (mem : pair ∈ runs.zip runs.tail) :
+      joins runs pair.1 pair.2 = true ↔
+        ∀ r ∈ runs, min pair.1.height pair.2.height < r.height →
+          r.height < max pair.1.height pair.2.height → r.covers pair.1.finish = false := by
+    obtain ⟨meet, reverse⟩ := consecutive pair mem
+    simp only [joins, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, meet, true_and,
+      List.all_eq_true, Bool.not_eq_true_eq_eq_false, Bool.and_eq_false_imp, decide_eq_true_eq, and_imp]
+    exact and_iff_right reverse
+  change simpleCenterline runs = true ↔ ConnectorsClear runs
+  simp only [simpleCenterline, ConnectorsClear, nonempty, Bool.not_false, first, Bool.true_and,
+    Bool.and_eq_true, decide_eq_true_eq, heightUnique, stations, List.all_eq_true,
+    Bool.not_eq_true_eq_eq_false, and_true]
+  constructor
+  · rintro ⟨⟨_, joined⟩, _⟩ pair mem
+    exact (joinCheck pair mem).mp (joined pair mem)
+  · intro clear
+    exact ⟨⟨wellOrdered, fun pair mem => (joinCheck pair mem).mpr (clear pair mem)⟩, marksClear⟩
+
+theorem simpleCenterline_drawWord_iff {w : List Junction} {exterior : WordPoint w}
+    {t : HiddenTree.Tree (Prepared.all w exterior).length 3}
+    {x : WordPoint w → Nat} {height : RunIndex w → Nat}
+    (xOrder : ∀ a b, Horizontal.Before t a b → x a < x b)
+    (heightOrder : ∀ a b, Vertical.Below t a b → height a < height b)
+    (injectiveHeight : Function.Injective height)
+    (separateStations : ∀ {a b}, IsStation w a → x a = x b → a = b) :
+    simpleCenterline (drawWord x height) = true ↔ ConnectorsClear (drawWord x height) :=
+  simpleCenterline_drawWord_iff_of_order (WordDrawingOrder.ofTree xOrder heightOrder) injectiveHeight separateStations
+
+/-- A mark in the drawing is assigned to its specified height, also
+when the run has been split from another by a turn. -/
+theorem draw_markHeights {start finish height : Nat} {points : List DrawingPoint}
+    (agree : DrawingPoint.heightsAgree height points) :
+    (draw start finish height points).flatMap (fun r => r.marks.map (r.height, ·)) =
+      points.filterMap (fun p => (toRay p.junction).map (fun ray => (p.nextHeight, p.x, ray))) := by
+  induction points generalizing start height with
+  | nil => rfl
+  | cons p rest ih =>
+    cases h : p.junction
+    all_goals simp only [DrawingPoint.heightsAgree, h] at agree
+    all_goals
+      have next := ih (start := p.x) agree.2
+      simp only [draw, List.flatMap_cons] at next
+      simp [draw, drawFrom, h, toRay, addMark, agree.1]
+      simpa [toRay] using next
+
+/-- A word ray occurs at its word-point coordinate on the specified
+run height of the constructed drawing. -/
+theorem drawWord_mark_of_order {w : List Junction}
+    {x : WordPoint w → Nat} {height : RunIndex w → Nat} (order : WordDrawingOrder x height)
+    {j : Fin w.length} {color : Ray} (ray : toRay w[j.val] = some color) :
+    ∃ r ∈ drawWord x height, r.height = height (gapRun w j.castSucc) ∧
+      (x (markerPoint j), color) ∈ r.marks := by
+  have sameRun : gapRun w j.succ = gapRun w j.castSucc := by
+    apply Fin.ext
+    change runNumber w (j.val + 1) = runNumber w j.val
+    have step := runNumber_step (word := w) j.isLt
+    simpa [ray] using step
+  have belongs : (height (gapRun w j.succ), x (markerPoint j), color) ∈
+      (drawWord x height).flatMap (fun r => r.marks.map (r.height, ·)) := by
+    rw [drawWord, draw_markHeights (drawingPoints_ordered order).2]
+    exact List.mem_filterMap.mpr
+      ⟨locatedAt x height j, List.mem_map_of_mem (List.mem_finRange j), by simp [locatedAt, ray]⟩
+  obtain ⟨r, hr, marked⟩ := List.mem_flatMap.mp belongs
+  obtain ⟨m, hm, eq⟩ := List.mem_map.mp marked
+  have ⟨h, point⟩ := Prod.mk.inj eq
+  exact ⟨r, hr, h.trans (congrArg height sameRun), point ▸ hm⟩
+
+theorem drawWord_mark {w : List Junction} {exterior : WordPoint w}
+    {t : HiddenTree.Tree (Prepared.all w exterior).length 3}
+    {x : WordPoint w → Nat} {height : RunIndex w → Nat}
+    (xOrder : ∀ a b, Horizontal.Before t a b → x a < x b)
+    (heightOrder : ∀ a b, Vertical.Below t a b → height a < height b)
+    {j : Fin w.length} {color : Ray} (ray : toRay w[j.val] = some color) :
+    ∃ r ∈ drawWord x height, r.height = height (gapRun w j.castSucc) ∧
+      (x (markerPoint j), color) ∈ r.marks :=
+  drawWord_mark_of_order (WordDrawingOrder.ofTree xOrder heightOrder) ray
+
+/-- Each drawn mark has a word ray on the corresponding run. -/
+theorem drawWord_mark_origin_of_order {w : List Junction}
+    {x : WordPoint w → Nat} {height : RunIndex w → Nat} (order : WordDrawingOrder x height)
+    {r : Run} (mem : r ∈ drawWord x height) {mark : Mark} (marked : mark ∈ r.marks) :
+    ∃ j : Fin w.length, ∃ ray : Ray, toRay w[j.val] = some ray ∧
+      r.height = height (gapRun w j.castSucc) ∧ mark = (x (markerPoint j), ray) := by
+  have inList : (r.height, mark) ∈ (drawWord x height).flatMap (fun r => r.marks.map (r.height, ·)) :=
+    List.mem_flatMap.mpr ⟨r, mem, List.mem_map_of_mem marked⟩
+  rw [drawWord, draw_markHeights (drawingPoints_ordered order).2] at inList
+  obtain ⟨p, pMem, found⟩ := List.mem_filterMap.mp inList
+  obtain ⟨j, _, rfl⟩ := List.mem_map.mp pMem
+  cases ray : toRay w[j.val] with
+  | none => simp [locatedAt, ray] at found
+  | some color =>
+    have sameRun : gapRun w j.succ = gapRun w j.castSucc := by
+      apply Fin.ext
+      change runNumber w (j.val + 1) = runNumber w j.val
+      simpa [ray] using runNumber_step j.isLt
+    simp [locatedAt, ray, sameRun] at found
+    exact ⟨j, color, ray, found.1.symm, found.2.symm⟩
+
+theorem drawWord_mark_origin {w : List Junction} {exterior : WordPoint w}
+    {t : HiddenTree.Tree (Prepared.all w exterior).length 3}
+    {x : WordPoint w → Nat} {height : RunIndex w → Nat}
+    (xOrder : ∀ a b, Horizontal.Before t a b → x a < x b)
+    (heightOrder : ∀ a b, Vertical.Below t a b → height a < height b)
+    {r : Run} (mem : r ∈ drawWord x height) {mark : Mark} (marked : mark ∈ r.marks) :
+    ∃ j : Fin w.length, ∃ ray : Ray, toRay w[j.val] = some ray ∧
+      r.height = height (gapRun w j.castSucc) ∧ mark = (x (markerPoint j), ray) :=
+  drawWord_mark_origin_of_order (WordDrawingOrder.ofTree xOrder heightOrder) mem marked
+
+/-- A height identifies its run in a drawing with distinct run heights. -/
+theorem drawWord_run_eq_of_height {w : List Junction} {x : WordPoint w → Nat} {height : RunIndex w → Nat}
+    (injective : Function.Injective height) {a b : Run}
+    (aMem : a ∈ drawWord x height) (bMem : b ∈ drawWord x height) (equal : a.height = b.height) : a = b := by
+  obtain ⟨i, iBound, hi⟩ := List.mem_iff_getElem.mp aMem
+  obtain ⟨j, jBound, hj⟩ := List.mem_iff_getElem.mp bMem
+  have nodup := drawWord_heights_nodup (x := x) injective
+  have iIn : i < ((drawWord x height).map Run.height).length := by simpa using iBound
+  have jIn : j < ((drawWord x height).map Run.height).length := by simpa using jBound
+  have same : i = j := (nodup.getElem_inj_iff (hi := iIn) (hj := jIn)).mp (by simpa [hi, hj] using equal)
+  subst j
+  exact hi.symm.trans hj
+
+/-- A pair chosen by a finite strip match appears at a common abscissa
+on the corresponding upper and lower runs of the reconstructed drawing. -/
+theorem drawWord_matched_rays {w : List Junction} {exterior : WordPoint w}
+    {t : HiddenTree.Tree (Prepared.all w exterior).length 3}
+    {x : WordPoint w → Nat} {height : RunIndex w → Nat}
+    (xOrder : ∀ a b, Horizontal.Before t a b → x a < x b)
+    (heightOrder : ∀ a b, Vertical.Below t a b → height a < height b)
+    {v u : Fin (Prepared.all w exterior).length} (mem : t.Contains v) {p q : Fin 3}
+    (strip : PortStrip w ((Prepared.all w exterior).get v).state ((Prepared.all w exterior).get u).state
+      (((Prepared.all w exterior).get v).port p) (((Prepared.all w exterior).get u).port q))
+    (left : mouth w ((Prepared.all w exterior).get v).state.gluing
+      (((Prepared.all w exterior).get v).port p) = some strip.left)
+    {tl tr bl br : Fin (w.length + 1)}
+    (topL : strip.left.upper = some tl) (topR : strip.right.upper = some tr)
+    (botL : strip.left.lower = some bl) (botR : strip.right.lower = some br)
+    (matching : IndexedStripMatch w tl tr bl br strip.before strip.after)
+    {top bottom : Fin w.length} (paired : matching.Matches top bottom)
+    (aligned : x (markerPoint top) = x (markerPoint bottom)) :
+    ∃ upper ∈ drawWord x height, ∃ lower ∈ drawWord x height, ∃ color : Ray,
+      lower.height < upper.height ∧ (x (markerPoint top), color) ∈ upper.marks ∧
+        (x (markerPoint top), color) ∈ lower.marks := by
+  have readTop := (readStrip_fields strip.read).2.2.1
+  rw [topL, topR] at readTop
+  have ray : (toRay w[top.val]).isSome = true := by
+    have topMem := (List.of_mem_zip paired).1
+    cases read : runSlice w tl tr with
+    | none => simp [boundarySlice, read] at readTop
+    | some rays => exact sliceIndex_isRay read topMem
+  cases color : toRay w[top.val] with
+  | none => simp [color] at ray
+  | some label =>
+    have sameColor := matching.matched_color paired
+    have bottomRay : toRay w[bottom.val] = some label := sameColor.symm.trans color
+    obtain ⟨upper, upperMem, up, upperMark⟩ := drawWord_mark xOrder heightOrder color
+    obtain ⟨lower, lowerMem, down, lowerMark⟩ := drawWord_mark xOrder heightOrder bottomRay
+    have below := matching.paired_below mem strip left topL topR botL botR paired
+    refine ⟨upper, upperMem, lower, lowerMem, label, ?_, upperMark, ?_⟩
+    · rw [down, up]
+      exact heightOrder _ _ below
+    · rwa [aligned]
+
+/-- Each ray agrees with the first run it meets below its origin. -/
+def MatchesVisibleRays (runs : List Run) : Prop :=
+  ∀ top ∈ runs, ∀ mark ∈ top.marks, ∀ bottom ∈ runs,
+    bottom.covers mark.1 = true → visible runs bottom top mark.1 = true → mark ∈ bottom.marks
+
+/-- Matching the first visible run suffices to match every run the ray
+reaches. Applying the same rule at a matched lower marker continues the
+ray downwards. -/
+theorem matchingRays_iff_visible (runs : List Run)
+    (ordered : ∀ r ∈ runs, r.wellOrdered = true) :
+    matchingRays runs = true ↔ MatchesVisibleRays runs := by
+  simp only [matchingRays, List.all_eq_true]
+  constructor
+  · intro matched top ht mark hm bottom hb covers sees
+    have lower : bottom.height < top.height := by
+      have h := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp sees).1).1
+      exact of_decide_eq_true h
+    simpa [lower, covers] using matched top ht mark hm bottom hb
+  · intro localMatch top ht mark hm bottom hb
+    by_cases reached : bottom.height < top.height ∧ bottom.covers mark.1 = true
+    · suffices mark ∈ bottom.marks by simpa [reached.1, reached.2] using this
+      have matchBelow (gap : Nat) :
+          ∀ {upper lower : Run}, upper ∈ runs → lower ∈ runs → mark ∈ upper.marks →
+            lower.height < upper.height → lower.covers mark.1 = true →
+            upper.height - lower.height = gap → mark ∈ lower.marks := by
+        induction gap using Nat.strong_induction_on with
+        | ind gap ih =>
+          intro upper lower hu hl atUpper below atLower difference
+          let between := fun r : Run =>
+            decide (lower.height < r.height) && decide (r.height < upper.height) && r.covers mark.1
+          by_cases mid : runs.any between = true
+          · obtain ⟨r, hr, h⟩ := List.any_eq_true.mp mid
+            have hBetween : (lower.height < r.height ∧ r.height < upper.height) ∧
+                r.covers mark.1 = true := by
+              simpa only [between, Bool.and_eq_true, decide_eq_true_eq] using h
+            obtain ⟨⟨lowerR, upperR⟩, covered⟩ := hBetween
+            have first := ih (upper.height - r.height) (by omega) hu hr atUpper upperR covered rfl
+            exact ih (r.height - lower.height) (by omega) hr hl first lowerR atLower rfl
+          · have coverUpper : upper.covers mark.1 = true := by
+              have inside := upper.mark_inside (ordered upper hu) atUpper
+              simp [Run.covers, inside.1.le, inside.2.le]
+            have nearest : visible runs lower upper mark.1 = true := by
+              simp [visible, below, coverUpper, show runs.any between = false from Bool.eq_false_iff.mpr mid,
+                between]
+            exact localMatch upper hu mark atUpper lower hl atLower nearest
+      exact matchBelow _ ht hb hm reached.1 reached.2 rfl
+    · by_cases lower : bottom.height < top.height
+      · have openBelow : bottom.covers mark.1 = false := Bool.eq_false_iff.mpr (fun cover => reached ⟨lower, cover⟩)
+        simp [lower, openBelow]
+      · simp [lower]
+
+/-- The remaining geometric checks on the run list assembled from a
+compatible coordinate assignment. -/
+theorem check_drawWord_iff {w : List Junction} {exterior : WordPoint w}
+    {t : HiddenTree.Tree (Prepared.all w exterior).length 3}
+    {x : WordPoint w → Nat} {height : RunIndex w → Nat}
+    (xOrder : ∀ a b, Horizontal.Before t a b → x a < x b)
+    (heightOrder : ∀ a b, Vertical.Below t a b → height a < height b)
+    (injectiveHeight : Function.Injective height)
+    (separateStations : ∀ {a b}, IsStation w a → x a = x b → a = b) :
+    let runs := drawWord x height
+    check runs = true ↔ ConnectorsClear runs ∧ MatchesVisibleRays runs ∧ balancedSegments runs = true := by
+  have ordered := (drawWord_localGeometry xOrder heightOrder).2.1
+  simp only [check, Bool.and_eq_true, simpleCenterline_drawWord_iff xOrder heightOrder injectiveHeight
+    separateStations, matchingRays_iff_visible _ ordered, and_assoc]
+
+end MapFolding.RayDiagram

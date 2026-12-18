@@ -1,0 +1,805 @@
+# Two-row map folding in Lean
+
+This Lake project develops Tom Morgan's algorithm for static flat foldability of fully
+mountain–valley-labeled two-row maps. Run `lake build` from this directory.
+[Map Folding, §§1–4 and Appendix A](https://erikdemaine.org/theses/tmorgan.pdf)
+
+## Checked results
+
+- [Stack.lean](MapFolding/Stack.lean) specifies valid stacks by distinct layer ranks,
+  the prescribed crease directions, and nonalternation of crease endpoints on each
+  side of the folded square. `checkStack_iff` verifies a proposed rank assignment.
+  The three-row formalization uses the same static model.
+  [Three-row reference](https://github.com/nazeeh111/open-mathematics/releases/tag/map-folding-v1.0.0)
+- [Junction.lean](MapFolding/Junction.lean) derives the local Maekawa condition from
+  valid stack orders and proves that the N/S/E/W word and the first seam label
+  reconstruct all the crease labels. `flatFoldable_iff_word` proves that the first
+  seam can be normalized to a valley by reversing the layer order.
+- [TunnelOrder.lean](MapFolding/TunnelOrder.lean) proves that the wall intervals
+  in a valid stack are disjoint or nested. Adjacent intervals are disjoint at
+  N/S, nest inward at E, and nest outward at W. [TunnelWalls.lean](MapFolding/TunnelWalls.lean)
+  gives an equivalent stack model using ordered wall intervals and noncrossing
+  links. [StackRayCoordinates.lean](MapFolding/StackRayCoordinates.lean) uses it
+  to characterize the checker under overlap nesting and separated stations.
+  Connector clearance is equivalent to excluding intermediate tunnels at
+  turn stations. Ray matching is equivalent to equal cut parity for aligned
+  rays. The remaining condition is the balance of constrained segments.
+- [TunnelLinkOrder.lean](MapFolding/TunnelLinkOrder.lean) characterizes
+  noncrossing links by the regions their endpoints occupy relative to each
+  junction on the same folded side. The regions depend on tunnel separation
+  and containment. `flatFoldable_iff_region_order` gives the resulting
+  stack specification. A containment rule for same-side turns detects a
+  cycle in the proposed component order for EEW. A ray and a turn avoid
+  crossing when both ray tunnels avoid the turn's two wall bands or both
+  occupy the same band. A turn whose inner tunnel lies inside a same-side
+  ray tunnel must place its outer tunnel inside that tunnel as well.
+- [StackAssembly.lean](MapFolding/StackAssembly.lean) characterizes when two
+  ranked blocks can be joined without crossing crease links. It checks internal
+  links, exposure of joining endpoints, and reversal of endpoint order across
+  the two blocks. The construction compresses the resulting wall ranks into a
+  single tunnel wall order.
+- [TunnelForest.lean](MapFolding/TunnelForest.lean) realizes a prescribed
+  containment forest as a wall order. Each separation request between
+  incomparable tunnels orders their sibling branches. A wall order extends
+  all such requests exactly when the branch constraints are acyclic.
+  [ForestStack.lean](MapFolding/ForestStack.lean) gives the equivalent stack
+  conditions using one finite priority per tunnel. Its crease checks are
+  executable for a decidable containment relation.
+- [ForestConstraints.lean](MapFolding/ForestConstraints.lean) characterizes
+  when required and forbidden tunnel containments admit a forest. Every
+  connected induced subset of the requirements must have an admissible root.
+  Removing such a root leaves smaller independent components.
+  [TurnForest.lean](MapFolding/TurnForest.lean) verifies that a forest closed
+  under the containment rules keeps every same-side pair of turn links
+  noncrossing. For E/W-only words this closure suffices to reconstruct a stack.
+- [WallAmalgamation.lean](MapFolding/WallAmalgamation.lean) combines orders
+  that agree on their common walls. All extending orders are obtained by
+  interleaving within the intervals between common walls.
+  [WallInterleaving.lean](MapFolding/WallInterleaving.lean) characterizes the
+  interleavings by monotone comparisons between the two pieces.
+  [DiagramCutAssembly.lean](MapFolding/DiagramCutAssembly.lean) applies this to
+  cuts between marker abscissas. The common tunnels nest in height order, and
+  the mixed tunnel and crease-link checks characterize exactly when the
+  partial orders extend to a stack. In the NNN example, either whole-piece
+  order in the lowest interval causes a crossing. A checked interleaving
+  realizes the partial orders.
+- [CutSAT.lean](MapFolding/CutSAT.lean) encodes the mixed checks and
+  interleaving monotonicity in clauses of width at most three. The verified
+  cslib-frontier DPLL solver returns a certified interleaving exactly when
+  the two fixed orders extend to a compatible stack.
+- [RayStationStack.lean](MapFolding/RayStationStack.lean) constructs a partial
+  wall order at every ray-diagram abscissa. The orders agree on shared wall
+  comparisons. An acyclic union gives one injective coordinate assignment
+  that realizes all local steps, nests overlapping gaps by height, and
+  keeps links at the same abscissa noncrossing.
+- [ComponentWallOrder.lean](MapFolding/ComponentWallOrder.lean) orders
+  the branches of the overlap-component forest. Prescribed directions
+  at touching branches form an acyclic relation, so the general forest
+  construction realizes those directions.
+  `RayStationStack.exists_laminar_coordinates` uses that order to make
+  every tunnel pair disjoint or nested, while preserving the junction
+  directions, overlap nesting, and noncrossing at each abscissa.
+- For a gap passing through a junction, `through_gap_exposed` proves that
+  both tunnel walls stay outside the junction's link intervals.
+  `exists_joined_layout_of_outside_gap_exposure` uses this and the parity
+  of coincident points to leave only strictly out-of-span exposure
+  conditions in separator assembly.
+  Between two rays, a single incident gap passing through the other ray
+  suffices for noncrossing. Ray matching puts that gap above both tunnels
+  at the other ray.
+- [RayLinkReduction.lean](MapFolding/RayLinkReduction.lean) shows that in a
+  wall order respecting overlap nesting and junction steps, a crossing pair
+  of ray links can have horizontal overlap only between its facing gaps.
+  When that overlap puts one facing gap inside the other ray's tunnel,
+  the lower ray's other gap must also be inside one of the higher ray's
+  tunnels, even if its horizontal span is disjoint from both of theirs.
+- [ValleyObstruction.lean](MapFolding/ValleyObstruction.lean) shows that at
+  an E/W turn pair, the entire lower outer span lies within the middle
+  run, where all rays of the lower outer run must match. This excludes
+  any factor R E W R, with either kind of ray at each end, from both
+  checked diagrams and static foldings.
+- [TurnSubdivision.lean](MapFolding/TurnSubdivision.lean) proves that replacing any
+  E or W by three copies preserves static flat foldability.
+  It also gives an EEENN stack whose restriction to the surviving cells
+  after contraction has crossing creases.
+  [RayTurnSubdivision.lean](MapFolding/RayTurnSubdivision.lean) proves the same
+  insertion rule for ray diagrams and acceptance by the cached solver.
+  Repeated subdivisions of accepted words of length at most six give
+  certified positive instances of arbitrary length.
+- [TurnContraction.lean](MapFolding/TurnContraction.lean) contracts EEE to E
+  and WWW to W in any static folding. It exchanges the intervening wall
+  bands before deleting the two columns, preserving both tunnel laminarity
+  and noncrossing of the crease links.
+- [RayTurnContraction.lean](MapFolding/RayTurnContraction.lean) contracts three
+  equal turns in a checked drawing when their span contains no other
+  stations or markers. For an arbitrary triple, it constructs a shortened
+  diagram with a simple centerline and matching rays.
+  [RayTurnSubdivision.lean](MapFolding/RayTurnSubdivision.lean) applies this
+  construction to any specified triple in a checked word.
+  A checked NWWW example shows that joining the surviving runs with their
+  other coordinates fixed fails for every
+  connector position. In a checked ENWWWW drawing the same obstruction
+  occurs at an internal triple and survives arbitrary changes to the
+  heights. An isolated triple exists in a checked drawing exactly when
+  the cached solver accepts the word after contracting some triple.
+- [ShortWords.lean](MapFolding/ShortWords.lean) classifies all words of
+  length at most four. The only obstruction is R E W R. The same
+  classification applies to those cores with any number of leading
+  and trailing turns.
+- [TopComponents.lean](MapFolding/TopComponents.lean) indexes the maximal
+  overlap components in horizontal order. A ray joining different
+  components crosses a separator between consecutive components.
+  [ComponentAssembly.lean](MapFolding/ComponentAssembly.lean) orders
+  their layer blocks and proves noncrossing for links at the same
+  interface or with no component in common. Its assembly theorem
+  preserves overlap nesting and requires the remaining same-side link
+  comparisons only for links that share a component.
+  [ComponentPorts.lean](MapFolding/ComponentPorts.lean) expresses those
+  comparisons in the individual component orders. Internal links must
+  be noncrossing, joining ports must be exposed on their folded side,
+  and facing same-side ports at neighboring interfaces must be
+  separated in the direction of the right interface. A gap spanning
+  both interfaces forces their rays onto opposite sides.
+  [SmallComponents.lean](MapFolding/SmallComponents.lean) uses this to
+  construct a static stack for every checked drawing whose overlap
+  components have at most two gaps each. Height determines the local
+  nesting order of a pair, and same-side exposure is automatic.
+  [SeparatorTraversal.lean](MapFolding/SeparatorTraversal.lean) isolates a
+  contiguous traversal between neighboring interfaces. Their folded
+  sides differ exactly when the traversal has an even number of
+  interior rays. [ThreeGapInterfaces.lean](MapFolding/ThreeGapInterfaces.lean)
+  proves that the sides always differ if the shared component has at
+  most three gaps. In such a component, a gap passing through an
+  internal ray is also exposed to that ray and cannot be constrained.
+  [ThreeGapRayOrders.lean](MapFolding/ThreeGapRayOrders.lean) constructs
+  the local order for a three-gap component containing an internal
+  ray. A separator beyond the ray's other lower gap would force
+  coverage of the upper gap, so it cannot cause a same-side conflict
+  with an internal turn incident to that upper gap.
+  [ComponentLocalOrders.lean](MapFolding/ComponentLocalOrders.lean)
+  combines partial wall orders without changing their comparisons.
+  [TurnPortExposure.lean](MapFolding/TurnPortExposure.lean) rules out
+  a forced intermediate height at a same-side joining port and
+  separators at both ends of a consecutive peak or valley.
+  It also characterizes exposure of a third tunnel at a turn by the
+  containment condition that if the port is inside the outer tunnel,
+  it must also be inside the inner tunnel.
+  [ThreeGapTurnOrders.lean](MapFolding/ThreeGapTurnOrders.lean) uses these
+  facts to order three-gap components with only internal turns.
+  [ComponentTurnForest.lean](MapFolding/ComponentTurnForest.lean) characterizes
+  local wall orders in arbitrarily large components with only internal
+  turns by a containment forest. It includes the exposure requirements
+  at every joining port and constructs a forest when overlap heights
+  follow word order or its reverse. In particular, a consecutive
+  component whose cuts are all E or all W has such a forest.
+  [ComponentFoldedSide.lean](MapFolding/ComponentFoldedSide.lean) proves
+  that all right endpoints in a turn-only component have the same folded
+  side, including across repeated visits through joining rays.
+  [CommonSectionOrders.lean](MapFolding/CommonSectionOrders.lean) proves
+  that a component with pairwise-overlapping gaps admits a forest in
+  height order. Connector clearance gives the turn and port conditions.
+  [SingleDisjointPair.lean](MapFolding/SingleDisjointPair.lean) extends
+  the height-order construction to turn-only components with exactly
+  one disjoint pair. If such a component has an internal ray and a
+  third gap, the ray joins the disjoint pair at a word endpoint and
+  every other gap passes above it. In the turn-only case, the disjoint
+  pair consists of the first and last gaps of the word.
+  [TerminalRayComponent.lean](MapFolding/TerminalRayComponent.lean)
+  handles the internal-ray case by placing the two lowest tunnels
+  side by side. The remaining turns use the height order on the
+  nonterminal gaps, and joining ports remain exposed.
+  [ThreeGapComponents.lean](MapFolding/ThreeGapComponents.lean) assembles
+  components with at most three gaps or at most one disjoint pair,
+  along with turn components that have a supplied containment forest.
+- [RaySplice.lean](MapFolding/RaySplice.lean) joins horizontally
+  separated ray diagrams along equally high endpoint runs. It verifies
+  the merged centerline, ray matching, segment balance, and concatenation
+  of the compass words. [ConeDiagram.lean](MapFolding/ConeDiagram.lean)
+  gives a highest terminal run for every word with no east turn.
+  [PeakDiagram.lean](MapFolding/PeakDiagram.lean) places two such diagrams
+  on opposite sides of a common highest run and reverses one traversal.
+  This constructs a checked diagram for every word in which no east turn
+  precedes a west turn. [PeakStack.lean](MapFolding/PeakStack.lean)
+  joins the corresponding static stacks along one column. Its two walls
+  are extreme in both stacks, so each side fits in one of the three
+  intervals they delimit.
+- [HeightCut.lean](MapFolding/HeightCut.lean) proves that deleting higher
+  runs preserves the ray, balance, overlap, and retained connector
+  conditions. Inserting a new highest run adds just its own run checks.
+  For a diagram without a ray separator, `highest_gap_decomposition`
+  identifies a unique highest gap that overlaps a gap in every maximal
+  lower component.
+  A lower gap sharing a left or right endpoint with it belongs to the
+  corresponding extreme contacting component.
+  If at least two lower components occupy disjoint layer blocks, every
+  extension that respects overlaps must put the highest gap around
+  all lower tunnels. In this case
+  `highest_gap_extension_iff_exposed_of_separated_components` reduces
+  extension of a fixed lower order to exposure of its incident walls.
+  The checked WEEW example in [ThesisExamples.lean](MapFolding/ThesisExamples.lean)
+  has distinct lower layer blocks and a covered incident wall, so its
+  fixed order has no extension.
+  A connector from below the current gap to a higher run must pass
+  beyond one of its ends. If its lower port belongs to the current
+  component, it lies in the lower component that reaches that end.
+- [TunnelInsertion.lean](MapFolding/TunnelInsertion.lean) gives a necessary
+  and sufficient condition for extending a fixed partial wall order by
+  an enclosing tunnel. The two new wall slots preserve the old order
+  and satisfy the seam, turn, and same-side link comparisons.
+  `highest_gap_extension_iff_slots` applies the test to a highest gap.
+  The exposure-aware version also keeps specified walls available for
+  subsequent joins. When both new walls are outermost, a retained wall
+  can stay exposed on a folded side only if it lies between the walls
+  of every incident port on that side.
+  A checked EEW example admits compatible slots for its retained order
+  even though placing both new walls at the layer extremes fails.
+  In a checked WEE diagram, one partial order respects all lower
+  overlaps and admits no compatible insertion.
+- [StripStack.lean](MapFolding/StripStack.lean)
+  constructs certified stacks for all N/S-only words and all E/W-only words.
+  [SingleRun.lean](MapFolding/SingleRun.lean) proves the stack–diagram equivalence
+  for N/S-only words. [TurnStripDiagram.lean](MapFolding/TurnStripDiagram.lean)
+  constructs checked indexed diagrams for E/W-only words and proves that the
+  cached solver decides static flat foldability on this class.
+- [ConeStack.lean](MapFolding/ConeStack.lean) characterizes when each new cell
+  can be placed above or below all preceding columns. This construction applies
+  exactly to words with no east turn. [ConeDiagram.lean](MapFolding/ConeDiagram.lean)
+  gives Morgan's cone for these words and proves that the stack and ray-diagram
+  models agree and that the cached solver accepts.
+  [Map Folding, §3.1](https://erikdemaine.org/theses/tmorgan.pdf#page=23)
+- [RayMatching.lean](MapFolding/RayMatching.lean) verifies the greedy edge test from
+  Appendix A. Equal rays match when their cumulative turns agree, so the test reduces
+  to greedy subsequence matching and a total-turn check. Each match consumes
+  its bottom ray, as required by the injective matching in the proof of Lemma A.0.1. When the top word is empty, the single
+  bottom gap carries the sum of the two boundary contributions.
+- [HiddenTree.lean](MapFolding/HiddenTree.lean) implements the dynamic program in §4.1
+  with one array entry per candidate and port. Under the nested-region hypothesis,
+  a child's region has strictly fewer candidates than its parent's. The internal
+  branch requires the edge with both ends partial to pass its validity test.
+  This follows the proof in §4.1.4. The printed disjunction in (4.1) would bypass
+  that test at an internal neighbour. [HiddenTreeWitness.lean](MapFolding/HiddenTreeWitness.lean) proves that
+  acceptance is equivalent to existence of a tree satisfying these local oracle
+  conditions with distinct candidate vertices.
+- The dynamic program uses [cslib-frontier](https://github.com/cslib-community/cslib-frontier)
+  to verify an oracle-query bound of `(vertices * ports) * (vertices * 3)`. Its
+  query program evaluates to the same result as the executable solver.
+  [RayMatchingCost.lean](MapFolding/RayMatchingCost.lean) bounds the greedy scan's
+  comparisons by the number of bottom rays and proves a multitape polynomial-time
+  bound for subsequence matching on already annotated rays.
+- [StripCost.lean](MapFolding/StripCost.lean) charges the word scans and
+  matching work of the strip and cap oracles. [SearchCost.lean](MapFolding/SearchCost.lean)
+  uses those costs in the recurrence's CSLib query program, proves
+  that it computes the same answer as `solveWord`, and bounds the total
+  oracle work across all exterior openings by $O(n^{10})$ in the
+  stated unit-cost model. The schedule's rank annotations use exactly one
+  separation query per state and candidate, followed by the CSLib
+  merge-sort comparison bound. [PreparationCost.lean](MapFolding/PreparationCost.lean)
+  verifies that the candidate and station table construction takes
+  $O(n^5)$ and $O(n^2)$ work, respectively, per exterior opening.
+- [SearchCost.lean](MapFolding/SearchCost.lean) also verifies the full
+  word-RAM work bound, including the final root scan and table updates.
+  The uncached search takes $O(n^{10})$ work. The executable
+  `solveWordCached` computes the same answer and takes $O(n^9)$ work in
+  the model. It shares a direct-address [strip cache](MapFolding/FacingCache.lean)
+  of $O(n^6)$ entries across openings and stores each candidate's mouths,
+  decoded state, exterior rank, and cap result once per opening.
+
+## Ray diagrams and gluing candidates
+
+- [RayDiagram.lean](MapFolding/RayDiagram.lean) checks the three ray-diagram
+  conditions of §2.2.1 on a finite drawing. The coverage test only inspects
+  endpoints. Lean proves that the rays in a covered window match a subsequence
+  of the rays below and that constrained segments have zero visible imbalance.
+- [RayNormalization.lean](MapFolding/RayNormalization.lean) proves that the
+  checker depends only on the order of the coordinates. Every valid diagram
+  can be compressed to horizontal coordinates below the word length plus two
+  and heights below the number of runs.
+- [RayExtension.lean](MapFolding/RayExtension.lean) verifies a repair for a
+  highest final run. If all other constrained segments balance, extending
+  its free endpoint beyond the preceding runs yields a valid diagram with
+  the same word. The executable repair chooses the endpoint and verifies
+  the earlier unbalanced NW example.
+  Any checked diagram also admits a terminal E or W turn. Spacing the
+  coordinates leaves room for a short unmarked run at the free endpoint.
+  [TerminalTurn.lean](MapFolding/TerminalTurn.lean) connects this construction
+  to acceptance by the cached solver and proves that appending an E/W suffix
+  preserves and reflects static flat foldability. In the checked NWEE
+  example, deleting the last run exposes an imbalance in the prefix diagram.
+- [WordReversal.lean](MapFolding/WordReversal.lean) proves that reading a
+  word from the other endpoint preserves static flat foldability.
+  [RayReversal.lean](MapFolding/RayReversal.lean) constructs the reversed
+  checked diagram and reflects its abscissas when needed. On words, this
+  reverses the order and exchanges E with W. The symmetry preserves the
+  cached solver's answer and transfers the terminal-turn results to the
+  starting endpoint.
+- [EndpointReduction.lean](MapFolding/EndpointReduction.lean) verifies both
+  cone cases even with E/W turns before and after the cone word. It reduces
+  completeness of `solveAssignment` for static foldability to compass words
+  that contain both E and W and start and end with N or S.
+- [FiveJunctions.lean](MapFolding/FiveJunctions.lean) verifies soundness
+  and completeness through five junctions and for any number of terminal
+  E/W turns surrounding such a core. A flat stack restricts to any
+  contiguous factor. Ray matching and connector clearance independently
+  rule out the same factors **REWER**, **RWEWR**, **NESWN**, and **SENWS**,
+  where **R** stands for N or S.
+- [EvenDescentValley.lean](MapFolding/EvenDescentValley.lean) settles a
+  ray-bounded valley consisting of a nonempty descent chain and a nonempty
+  ascent chain. The solver and the static model both accept exactly when
+  at least one chain has even length. This equivalence extends to any
+  terminal turns. [OddTurnChains.lean](MapFolding/OddTurnChains.lean) proves
+  the two-odd-chain obstruction in any context.
+- [SixJunctions.lean](MapFolding/SixJunctions.lean) extends correctness to
+  cores of at most six junctions. Lean verifies a stack and a diagram
+  for each positive representative and checks that every other
+  six-junction valley core contains a proved obstruction.
+- [OddValley.lean](MapFolding/OddValley.lean) rules out a ray followed
+  by an odd number of E turns, one W turn, and another ray, in either
+  traversal direction. In a static stack, the outer tunnel of the ascent
+  must fit inside the first descent's tunnel. The first place it could
+  enter the containment chain forces crossing links. In a ray diagram,
+  connector clearance forces a bounding ray to reach an unmarked run.
+- [AlternatingValleys.lean](MapFolding/AlternatingValleys.lean) rules out
+  one or more consecutive E W pairs bounded by rays, with an optional W
+  before the pairs or E after them. The first peak must exceed its neighbor
+  and the final peak must exceed its neighbor. In both models an interior
+  minimum is impossible. The stack proof uses same-side turns, and the
+  diagram proof uses connector clearance.
+- [MarkedValley.lean](MapFolding/MarkedValley.lean) treats a ray, an E
+  turn, an arbitrary sequence of rays, a W turn, and another ray.
+  At least one bounding ray must agree with a middle ray in both label
+  and folded side. The diagram proof uses alignment. The static proof
+  follows the middle tunnels inside the two enclosing tunnels.
+  The same file rules out two extensions of a one-ray valley when
+  the ray before E differs from the middle ray. After W there can
+  be two rays, or an E turn and a ray. The obstruction also holds
+  in the reverse traversal.
+- [DescentAfterValley.lean](MapFolding/DescentAfterValley.lean) rules
+  out a ray followed by E W, any nonempty chain of E turns, and
+  another ray, in either traversal direction. In the drawing, every
+  descending run after W stays above and within the unmarked valley
+  run, so the final ray cannot match. The stack proof follows the
+  inner tunnel of the valley through each descending turn.
+- [DiagramTunnels.lean](MapFolding/DiagramTunnels.lean) proves that a marker
+  separates all segment interiors at or below its run. Overlap components
+  therefore have a unique highest segment, and their spans give laminar
+  wall intervals that nest every overlapping pair in its diagram order.
+  These intervals give distinct layer ranks indexed by the word's columns.
+  Any laminar realization of the overlaps places each component inside
+  one of its own tunnels. If one covered segment sees every marker of
+  a facing run, balance puts the two turns bounding that run on opposite
+  folded sides.
+- [RayParity.lean](MapFolding/RayParity.lean) builds the centerline graph with
+  edges between consecutive aligned rays. For a genus-zero rotation, even
+  parity on its faces is equivalent to aligned rays sharing a folded side.
+  The face-accounting theorem reduces this parity to the even counts of
+  visible markers under covered ceiling segments. The NWEN example checks
+  that centerline simplicity and ray matching alone allow opposite parities.
+- [DiagramSeparation.lean](MapFolding/DiagramSeparation.lean) studies a vertical
+  separator that crosses no segment interior. Any ray marker on a highest run
+  gives a separator with gaps on both sides. Overlap nesting forces the
+  reversal of joining endpoint order, and turn obstructions stay within a
+  single block. The verified NEN example assembles a valid stack using this rule.
+- [DiagramSlice.lean](MapFolding/DiagramSlice.lean) proves that clipping between
+  separators preserves ray matching, segment balance, and the clearance of
+  turns inside the window. Slices may contain several centerline paths. The
+  slice still satisfies the run conditions. `slice_blocks` identifies its
+  segments with the columns assigned to each block by the joining rule.
+  A cut through a segment keeps its two clipped parts. When the cut avoids
+  markers, their coverage flags combine by conjunction and their visible
+  balances add to the original balance.
+- [PositionedStrip.lean](MapFolding/PositionedStrip.lean) verifies the greedy
+  test for any fixed placement of the bottom rays. [DiagramStrip.lean](MapFolding/DiagramStrip.lean)
+  proves that facing strips of valid ray diagrams pass the test with the
+  corresponding boundary data. [SegmentGlue.lean](MapFolding/SegmentGlue.lean)
+  proves how coverage and balance compose across cuts through marker gaps.
+- [GluingCandidate.lean](MapFolding/GluingCandidate.lean) enumerates the raw
+  candidate codes and proves their quartic bound. [VerticalContact.lean](MapFolding/VerticalContact.lean)
+  finds the nearest contacts and proves that both are at infinity exactly at
+  the extreme stations. [GluingEncoding.lean](MapFolding/GluingEncoding.lean)
+  encodes each station of a valid diagram as a prepared candidate. A finite
+  contact uses a marker gap. An unbounded contact uses the station's horizontal
+  rank, giving the order on the exterior boundary without increasing the
+  degree of the candidate bound.
+- [GapTransition.lean](MapFolding/GapTransition.lean) carries a coverage bit
+  when a cut divides an upper marker gap. It verifies the balance condition
+  for fully covered gaps and admits imbalance in exposed gaps.
+  [GluingOracle.lean](MapFolding/GluingOracle.lean) reads facing strips from
+  the junction word and checks caps at finite turns and at the lower exterior opening.
+- [RunSlice.lean](MapFolding/RunSlice.lean) proves that a slice between encoded
+  gaps reads exactly the diagram's rays in left-to-right order. Its run-end
+  scan reaches the corresponding geometric endpoint.
+  [DiagramTransition.lean](MapFolding/DiagramTransition.lean) proves that
+  measured prefix states satisfy the finite and exposed strip checks.
+  [SiteMouth.lean](MapFolding/SiteMouth.lean) connects those checks to the
+  encoded station ports and verifies local cap checks at turns and at the
+  exterior opening.
+- [VerticalSlab.lean](MapFolding/VerticalSlab.lean) proves that the active
+  runs are constant between station coordinates. Adjacent runs in that
+  order bound a finite strip, and the lowest active run bounds an exposed strip.
+  At a station, only the incident runs enter or leave the active list. At a
+  turn these runs are adjacent on the side where they are active. Each
+  encoded port opens onto a gap between consecutive active runs, with
+  missing boundaries at infinity. Gaps separated from the connector
+  persist across the station.
+- [GapSweep.lean](MapFolding/GapSweep.lean) traces every port with at least
+  one finite boundary through intervening stations to a unique station
+  where it meets another port or ends at a turn. The same bounds give a
+  facing strip or an exposed strip throughout the trace.
+  [StripAdjacency.lean](MapFolding/StripAdjacency.lean) proves that these
+  strip adjacencies are symmetric, have at most one neighbour per port,
+  and pass the strip checks on the encoded candidates. Every port has a
+  cap that passes the local check or has a neighbouring port. Once the
+  separation oracle identifies the two ports, the prepared candidates
+  pass the full edge check. The lower slit at the leftmost station
+  yields a checked cap at each end of its strip.
+- [BoundarySweep.lean](MapFolding/BoundarySweep.lean) relates the geometric
+  walls of a traced strip to the opened boundary. A finite wall between two
+  contacts has no third contact in the strict interior of its encoded
+  interval. It also proves that the opening cut and every other prepared
+  cut are mutually separated by the boundary-arc oracle.
+- [OpeningEdge.lean](MapFolding/OpeningEdge.lean) proves that the upper
+  strip at the designated opening passes the executable edge check on the
+  candidates read from the diagram. The separation oracle selects the
+  geometric ports, and the return arc contains no other station besides
+  the opening. The candidate array contains this edge for all endpoint masks.
+  The opening candidate passes the root oracle with only its upper port active.
+  The edge's station count passes when the neighbour's inactive ports have
+  no stations to cover.
+- [StripOrder.lean](MapFolding/StripOrder.lean) proves that the cyclic
+  order of the two wall intervals determines both separation ports.
+  With no stations in the walls or in the child's inactive ports, the
+  executable station count agrees with coverage of the parent port.
+  [BoundaryPosition.lean](MapFolding/BoundaryPosition.lean) treats marker
+  gaps and station endpoints as positions on a run face.
+  [CapBoundary.lean](MapFolding/CapBoundary.lean) verifies finite caps at
+  all three ports and proves their arcs are empty, along with those of
+  the exterior end caps. A finite cap also fixes the cyclic order of
+  all three cut points at its station.
+  [LowerOpening.lean](MapFolding/LowerOpening.lean) checks the far port
+  of the lower slit and proves the cyclic order at the far station.
+  Every prepared diagram port either passes the cap check on an
+  empty arc or has a retained strip to a neighbouring station.
+  [RetainedWalls.lean](MapFolding/RetainedWalls.lean) proves that between
+  two nonopening stations the upper wall runs left and the lower wall
+  runs right in the opened boundary order. Both finite and exterior walls
+  have no stations or cut contacts in their interiors. Matching the
+  directed wall feet to the prepared arcs gives the separation order.
+- [StripGraph.lean](MapFolding/StripGraph.lean) pairs the finite caps with
+  the turn connectors and counts one retained strip per run after omitting
+  the lower slit. Connectivity then suffices for the retained station
+  graph to be a tree, with one strip for each edge.
+- [BoundaryWalk.lean](MapFolding/BoundaryWalk.lean) follows each wall
+  to the next cut foot, using horizontal position to order contacts
+  that share a marker gap. The walk connects the retained station graph.
+  Since the graph is a tree, the walk returns to each station through
+  the port it left, fixing the cyclic order of all three cut points.
+  This verifies the separation and edge checks for every retained strip,
+  along with station accounting when the destination's inactive arcs are empty.
+- [BoundaryCut.lean](MapFolding/BoundaryCut.lean) proves that circular-arc
+  containment satisfies the hidden-tree nesting condition. It also verifies
+  prefix counts for the stations inside each port. The edge check compares
+  these counts to verify coverage of the parent port with a constant number
+  of array reads.
+  [GluingSearch.lean](MapFolding/GluingSearch.lean) combines the candidate and
+  strip checks with the hidden-tree recurrence. Acceptance gives a checked tree
+  with one node per station. The CSLib query model bounds oracle calls by
+  $O(n^8)$ for a designated exterior station and $O(n^9)$ across all openings.
+- [DiagramCompleteness.lean](MapFolding/DiagramCompleteness.lean) chooses
+  the active mask at each station, uses the local edge and cap checks to
+  build a solution of the recurrence, and proves that `solveWord` accepts
+  the word of every valid ray diagram.
+- For the reverse direction, [GluingSearch.lean](MapFolding/GluingSearch.lean)
+  identifies the unique accepted candidate at each station, verifies that
+  inactive arcs contain no stations or cut feet in their interiors, and
+  extracts the checked strip along each active port. The common interior
+  of the facing boundary arcs of an accepted strip contains no cut foot.
+  [GluingOracle.lean](MapFolding/GluingOracle.lean)
+  identifies the run of each finite wall and places its top rays over
+  increasing positions of its bottom rays. The run-end scan reaches a
+  station on the same run, including for a word without a given drawing.
+- [WordWalls.lean](MapFolding/WordWalls.lean) recovers the boundary
+  coordinates of finite wall feet directly from the junction word. It
+  proves that checked edges join their feet in physical wall order,
+  including at the exterior opening. This propagates the opening's
+  orientation to every cut of an accepted tree.
+- [HiddenTreeTour.lean](MapFolding/HiddenTreeTour.lean) proves that a
+  checked tree has a boundary tour visiting each port exactly once.
+  [AcceptedBoundary.lean](MapFolding/AcceptedBoundary.lean) traces an
+  accepting certificate from the lower slit to the final exterior foot.
+  The traversal orders repeated cut-foot codes and partitions the opened
+  boundary into wall and cap intervals. Each face of a ray marker is
+  strictly inside a unique interval. For a finite strip wall away from
+  the opening, its interval contains exactly the letters of its wall slice.
+- [IndexedMatching.lean](MapFolding/IndexedMatching.lean) recovers
+  which letter indices a checked finite strip pairs, with the balance
+  and gap coverage of the original check. It places the matched
+  occurrences on the corresponding boundary trace walls away from the
+  opening. The check holds at any common horizontal coordinates for the
+  pairs that satisfy the horizontal inequalities of the tree.
+- [CoordinateOrder.lean](MapFolding/CoordinateOrder.lean) states the
+  horizontal inequalities from runs, finite contacts, strips, caps, and
+  the order along each exterior face. It gives vertical inequalities
+  from turns and finite walls. For prescribed classes of coincident ray
+  markers, CSLib's acyclicity theorem gives bounded horizontal coordinates
+  and distinct run heights exactly when the respective inequalities have
+  no strict cycle.
+- [SlabOrder.lean](MapFolding/SlabOrder.lean) proves that strict local
+  height orders compatible across overlapping slabs admit one global
+  ranking. When the slab orders witness the tree's vertical
+  inequalities, that ranking satisfies them as well.
+  [SlabSweep.lean](MapFolding/SlabSweep.lean) constructs those orders from
+  unordered gap intervals and station replacements. The resulting global
+  ranking keeps the endpoints of every finite gap adjacent within its slab.
+  [StationSweep.lean](MapFolding/StationSweep.lean) identifies the local gaps
+  at each station and constructs intervals for checked strips, finite caps,
+  and the lower opening strip given horizontal coordinates. It shows that
+  the station gaps witness every required vertical comparison, and that
+  at most one station besides the opening has two unbounded contacts.
+- [GapCoverage.lean](MapFolding/GapCoverage.lean) proves that a checked
+  connection stays on one of the three parts of the opened boundary. The
+  two boundaries between these parts identify the unique lower opening
+  strip tip and the unique station other than the opening with two
+  exterior contacts. [TurnCoverage.lean](MapFolding/TurnCoverage.lean)
+  follows the inner face of each turn to a unique checked finite cap
+  and proves that the cap terminates at that turn.
+- [GapEndPairing.lean](MapFolding/GapEndPairing.lean) constructs the
+  interval list from paired left- and right-facing slots and verifies
+  that both endpoint lists account for each slot exactly once.
+  [RunEndpoints.lean](MapFolding/RunEndpoints.lean) identifies the two
+  station patches incident to each run and recovers the first and last
+  slab of the run from any horizontal station order.
+  [RunOccupancy.lean](MapFolding/RunOccupancy.lean) uses that information
+  and the interval endpoints to derive run occupancy and freshness.
+- [AcceptedGapPairing.lean](MapFolding/AcceptedGapPairing.lean) proves that
+  every accepted port, inner turn gap, and exterior end has precisely one
+  partner. The checked pairs agree on their walls and face each other.
+  [AcceptedGapSweep.lean](MapFolding/AcceptedGapSweep.lean) accounts for
+  all entering and leaving gaps at each station. Any compatible horizontal
+  coordinates that separate the stations yield the full sweep and a
+  global height ranking. In particular, acyclicity of the horizontal
+  inequalities implies acyclicity of the vertical inequalities.
+- [AcceptedRayMatching.lean](MapFolding/AcceptedRayMatching.lean) recovers
+  the checked strip at every paired gap. Finite strips and caps give
+  indexed upper and lower ray pairs with the corresponding balance checks.
+  The accepted boundary trace assigns each ray face to at most one finite
+  gap, including where different cut feet have the same boundary code.
+  The chosen pairs have opposite boundary orders on the two walls of
+  each gap.
+  [RayBoundaryOrder.lean](MapFolding/RayBoundaryOrder.lean) proves that the
+  selected pairs form nonalternating chords of the opened boundary.
+  Every accepted cut has all three feet on one side of each ray chord.
+  [BoundaryChords.lean](MapFolding/BoundaryChords.lean) uses the boundary
+  tour to order tied cut feet and puts both cut chords and ray chords
+  in one noncrossing collection. Each ray endpoint lies strictly between
+  consecutive cut feet and identifies its selected pair. Corresponding
+  copies of each letter give a noncrossing pairing across the other
+  side of the boundary.
+  [BoundaryReflection.lean](MapFolding/BoundaryReflection.lean) extends
+  that pairing to finite contacts, keeping their reflected positions
+  distinct from actual feet. It also locates the exterior contacts by rank.
+  [BoundaryConnections.lean](MapFolding/BoundaryConnections.lean) adds
+  the connections from station feet to their centerline codes and
+  joins both copies of the opening seam. It proves noncrossing on the
+  outside.
+  [BoundaryArrangement.lean](MapFolding/BoundaryArrangement.lean)
+  puts both collections on one finite boundary. Contracting the chords
+  attaches each cut foot to its station and identifies each selected ray
+  pair.
+  [BoundaryOrder.lean](MapFolding/BoundaryOrder.lean) orients intervals
+  eastward along the run faces and the ordered exterior contacts. Strict
+  finite intervals use marker-gap endpoints and actual contacts.
+  [BoundaryPaths.lean](MapFolding/BoundaryPaths.lean) and
+  [BoundaryStrip.lean](MapFolding/BoundaryStrip.lean) turn each local
+  horizontal inequality into a path along these intervals after
+  contraction. [BoundaryOpening.lean](MapFolding/BoundaryOpening.lean)
+  gives each nonopening word point a predecessor, so acyclicity implies
+  that the opening precedes every other word point.
+  [BoundaryCompression.lean](MapFolding/BoundaryCompression.lean) collapses
+  each station foot to its centerline code, preserving nonalternation
+  and the endpoints of strict intervals.
+  [BoundaryPerimeter.lean](MapFolding/BoundaryPerimeter.lean) subdivides
+  the wall intervals into directed perimeter edges and verifies that
+  every centerline edge has a unique direction. Contracting the neutral
+  perimeter edges and page chords gives a finite graph whose acyclicity
+  suffices for acyclicity of the original boundary order.
+  [BoundaryEmbedding.lean](MapFolding/BoundaryEmbedding.lean) draws the
+  perimeter vertices on a line and the two chord pages on opposite
+  sides. It verifies the polygonal embedding in cslib-frontier, proves
+  connectivity, and derives the face count for a genus-zero rotation.
+  Two slots on a page share a face whenever the same chords span them.
+  [BoundaryGraph.lean](MapFolding/BoundaryGraph.lean) identifies the
+  solver's eastward edges and equality classes with the corresponding
+  darts and neutral-edge contractions of this indexed graph.
+  [BoundaryExterior.lean](MapFolding/BoundaryExterior.lean) locates the
+  closing cap and describes exactly which ordinary perimeter edges are
+  neutral. It puts an eastward dart out of the opening and one into the
+  closing cap on the same face of the embedded graph.
+  [PlanarOrientation.lean](MapFolding/PlanarOrientation.lean) counts
+  orientation changes around vertices and faces. A connected genus-zero
+  orientation with an incoming and an outgoing edge at every vertex
+  has at least two coherently directed faces.
+  [PlanarCycle.lean](MapFolding/PlanarCycle.lean) proves that a simple
+  cycle is the boundary between two face colors and that the forward
+  darts stay on the same side throughout the cycle.
+  [RotationRestriction.lean](MapFolding/RotationRestriction.lean) retains
+  selected edge occurrences in a genus-zero rotation and preserves face
+  steps between retained darts. [PlanarSide.lean](MapFolding/PlanarSide.lean)
+  uses this restriction to keep the faces on one side of a simple cycle
+  and obtains one exterior face. [PlanarAcyclicity.lean](MapFolding/PlanarAcyclicity.lean)
+  rules out a directed cycle when every face has both signs and every
+  monochromatic vertex is incident to a common face.
+  [NeutralContraction.lean](MapFolding/NeutralContraction.lean) constructs
+  a genus-zero rotation on the retained darts. The new vertex labels
+  identify exactly the classes generated by neutral edges, and retained
+  darts on a common face stay on a common face.
+  [BoundaryClosing.lean](MapFolding/BoundaryClosing.lean) gives incoming
+  edges at all nonopening word points and outgoing edges at all
+  nonclosing word points in the perimeter quotient.
+  [BoundaryContraction.lean](MapFolding/BoundaryContraction.lean) embeds
+  the perimeter quotient in the contracted vertex labels and carries
+  strict steps to the contracted orientation. Every monochromatic vertex
+  is incident to the same exterior face, which has both signs.
+  [BoundaryPagePairs.lean](MapFolding/BoundaryPagePairs.lean) finds an
+  oppositely oriented partner on the same face for every strict dart
+  on the outside page, including the exterior arcs and slots affected
+  by compression.
+  [BoundaryInside.lean](MapFolding/BoundaryInside.lean) locates strict
+  slots and matched rays in the compressed trace. Cut chords span both
+  walls of a checked strip or neither. Matched rays inside a segment
+  belong to the facing gap at its departure port.
+  [BoundaryInsidePartners.lean](MapFolding/BoundaryInsidePartners.lean)
+  pairs each slot of an active strip with a slot on the opposite wall
+  spanned by the same inside chords.
+  [BoundaryWallDirections.lean](MapFolding/BoundaryWallDirections.lean)
+  verifies the opposite directions on those walls, including at the
+  opening, and gives an inside-page partner for every active slot.
+  [RayCoordinates.lean](MapFolding/RayCoordinates.lean) identifies the
+  word points paired by those checks. Each ray has at most one match on
+  either face, and any two points in one class are joined by a directed
+  path of matches. Stations stay in singleton classes.
+  Acyclicity of the strict order on the resulting classes is equivalent
+  to existence of a bounded horizontal layout that realizes the matches.
+  Acyclicity of the contracted boundary implies acyclicity of that order.
+- [AcceptedCenterline.lean](MapFolding/AcceptedCenterline.lean) uses the
+  sweep to prove that no third run crosses a turn connector. A horizontal
+  layout for the ray classes therefore gives a simple centerline that
+  reads back to the accepted word.
+- [WallPlacement.lean](MapFolding/WallPlacement.lean) identifies the rays
+  of a finite wall with the rays of its run strictly between the slot
+  stations. [RayVisibility.lean](MapFolding/RayVisibility.lean) proves
+  that a selected pair sees each other across its gap, and that every ray
+  with a run below it is matched on the first run it meets. This
+  establishes the matching-rays check for any compatible layout.
+- [GapWindow.lean](MapFolding/GapWindow.lean) recovers the geometric
+  facing and exposed windows of the accepted gaps.
+  [AcceptedBalance.lean](MapFolding/AcceptedBalance.lean) proves that the
+  checked transitions carry the measured coverage and balance across
+  successive pieces of each run. Every segment ends at a checked marker
+  or run endpoint. Together with connector clearance and matching rays,
+  this yields a checked ray diagram from any compatible horizontal
+  layout of an accepted tree.
+- [CenterlineDrawing.lean](MapFolding/CenterlineDrawing.lean) builds the
+  run list from word-point coordinates and run heights. The tree's
+  inequalities guarantee that it reads back to the original word, and
+  matched ray indices give markers on the corresponding runs. With
+  distinct heights and separated station coordinates, validity reduces
+  to clearing the vertical connectors, matching each ray on the first
+  run below it, and balancing the constrained segments.
+- [ThesisExamples.lean](MapFolding/ThesisExamples.lean) gives both a static
+  stack and a ray diagram for **ENWS**, which §2.2.1 and Figure 2-8 describe as
+  nonfoldable. The last run in the checked ray diagram extends past the
+  east turn before reaching the south marker, leaving a gap in the downward
+  coverage of that segment. A second diagram checks why a gluing cut through
+  a partially exposed gap must retain coverage information. The recurrence
+  accepts checked trees for both diagrams and for a single straight run.
+  The same file proves that **NEWN** is nonfoldable. Inserting WE into
+  foldable **ENWS** can give nonfoldable **ENWEWS**. Deleting WE from
+  foldable **NWEEWS** gives nonfoldable **NEWS**. The cached search accepts
+  **NWEEWS** and rejects **NEWS** by the corresponding diagram proofs.
+  [Morgan, §2.2.1 and Figures 2-8–2-9](https://erikdemaine.org/theses/tmorgan.pdf#page=21)
+- For **WNWW** the search accepts a tree whose exterior rank labels at the
+  start and the last turn contradict the horizontal order forced by their
+  finite contacts. The word admits a checked drawing. Thus a reconstruction
+  that preserves every label as a literal station rank would require more
+  than the current local checks.
+
+## Exact reference solver
+
+[Exact.lean](MapFolding/Exact.lean) reduces static stack existence to SAT.
+`Exact.solve` uses the cslib-frontier DPLL solver and `Exact.solve_iff` proves
+that its answer is equivalent to `FlatFoldable` for every labeled two-row map.
+`Exact.findStack` also returns a certified layer order when the map folds.
+The solver has DPLL worst-case running time.
+
+## Open proof obligations
+
+`solveWord_iff_diagram` and `solveWordCached_iff_diagram` in
+[BoundaryFiniteCaps.lean](MapFolding/BoundaryFiniteCaps.lean) prove that both
+gluing searches accept exactly the words admitting a valid ray diagram.
+`solveWordCached_iff_indexed_diagram` supplies a drawing indexed by the
+original word, with distinct run heights and separated stations.
+`solveWordCached_iff_indexed_balance` expresses the last check as a signed
+sum of visible word markers at each covered gap.
+`solveAssignment` reads a fully labeled map and runs the cached search,
+with the same ray-diagram specification.
+[CorrectnessReduction.lean](MapFolding/CorrectnessReduction.lean) combines
+the remaining obligations in `solveAssignment_correct_iff_remaining_cases`.
+`solveAssignment_correct_iff_reduced_and_isolation` gives an equivalent
+reduction to correctness on words without triple turns and existence
+of an isolated triple in every accepted word that contains a triple.
+
+- Soundness for checked drawings with a maximal overlap component of
+  at least four gaps and two pairs of nonoverlapping gaps. The component
+  has a nonterminal internal ray or lacks a local wall order. The word has
+  no checked drawing with an isolated triple turn. After removing
+  leading and trailing E/W turns, the word still has at least seven junctions
+  and contains an east turn before a west turn.
+- Completeness for statically foldable words of length at least seven
+  with N/S endpoints, an east turn before a west turn, and no occurrence
+  of EEE or WWW. A static contraction shortens a triple turn, and the
+  solver insertion rule lifts acceptance of the shorter word.
+
+Both cases exclude ray-bounded valleys consisting of one descent chain and
+one ascent chain after trimming terminal turns. They also exclude turn
+subdivisions of accepted words of length at most six after trimming.
+The word avoids the patterns in `KnownValleyObstruction`.
+
+A construction through tunnel coordinates must account for both the
+choice of stack and the balance of the drawing. In
+[StackRayCoordinates.lean](MapFolding/StackRayCoordinates.lean),
+`swses_stack_without_nested_coordinates` exhibits a valid stack for **SWSES**
+for which no ordered drawing satisfies the overlap–nesting rule.
+`swses_compatible_coordinates` gives a different stack for the same word
+and a compatible valid diagram.
+`compatible_coordinates_can_be_unbalanced` shows that even compatible
+coordinates can fail the balance check.
+In the other direction, `eew_components_force_crossing` shows why the
+component spans alone do not determine a static stack. A valid **EEW**
+drawing has a stack that respects all actual overlaps, but every stack
+that preserves its entire component nesting would cross two same-side
+crease links. `exists_layout_respecting_diagram_iff` reduces global stack
+construction to choosing a containment forest and branch priorities that
+satisfy the crease checks. The separator construction leaves the within-block orders
+and the exposure of joining endpoints to establish. The general proof must
+also handle diagrams without a nontrivial separator. For a cut through
+shared tunnels, the remaining step is to construct partial orders whose
+interleaving constraints are satisfiable.
+[RayGeometry.lean](MapFolding/RayGeometry.lean) embeds the ray-contact graph
+using simplicity and ray matching, and verifies its clockwise rotation with the
+cslib-frontier genus-zero checker. [RayFaces.lean](MapFolding/RayFaces.lean)
+proves coverage of nonexterior ceiling gaps and relates visible markers to
+straight events on those faces in both directions.
+[RayFaceAccounting.lean](MapFolding/RayFaceAccounting.lean) equates their counts
+and signed sums, and concludes that aligned rays in a checked diagram lie on
+the same folded side. [RayFaceExamples.lean](MapFolding/RayFaceExamples.lean)
+gives two drawings of **SNWES** with the same contact graph and clockwise
+successor table. One passes the balance check. The other has balances
+−1 and +1 on two ceiling gaps in the same bounded face, although every bounded
+face has signed sum zero.
+[RayBalancePairing.lean](MapFolding/RayBalancePairing.lean) characterizes
+balance by pairing opposite rays under each covered gap. A redraw can
+retain whole pairs and change their ceiling if each pair still sees the
+same covered gap. [RayPairRoutes.lean](MapFolding/RayPairRoutes.lean) realizes
+these pairs by disjoint simple orthogonal routes after scaling run heights.
+The routes meet the original graph only at the markers they join.
+[RayPairAugmentation.lean](MapFolding/RayPairAugmentation.lean) appends all
+pairing edges simultaneously to a planar orthogonal drawing.
+[RayPairContraction.lean](MapFolding/RayPairContraction.lean) contracts the
+two edges between the three turn stations in this rotation. All chords
+survive, and chord endpoints are identified only when they were already
+the same marker. [WireColumns.lean](MapFolding/WireColumns.lean) assigns
+fixed columns to a finite family of wires whose orders agree whenever
+they are active together. [RayWireGeometry.lean](MapFolding/RayWireGeometry.lean)
+proves that the two connectors at the ends of an unmarked run meet the
+clearance criterion for splicing these wires.
+[RayWireInventory.lean](MapFolding/RayWireInventory.lean) constructs a wire
+for each station and each stack of coincident rays.
+[RayWireRemap.lean](MapFolding/RayWireRemap.lean) joins the three turn columns
+while preserving the order of active wires at every retained run height.
+[RayTurnContraction.lean](MapFolding/RayTurnContraction.lean) uses this order
+to prove that every such redraw passes the centerline and ray matching checks.
+The remaining condition on the choice of columns is segment balance.
+The unbalanced **ENW** drawing in `enw_unbalanced_overlaps_force_impossible_nesting`
+shows the role of balance. Its actual overlaps and same-side turn links
+would force nesting at the north marker, where the crease requires
+disjoint tunnels.

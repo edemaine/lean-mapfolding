@@ -1,0 +1,481 @@
+import MapFolding.ThreeGapRayOrders
+import MapFolding.ThreeGapTurnOrders
+import MapFolding.TerminalRayComponent
+
+/-! Assemble checked ray diagrams from small components and from larger
+turn components with a containment forest. -/
+
+namespace MapFolding.ComponentAssembly
+
+open GluingCandidate StackAssembly TunnelInsertion RayDiagram
+
+variable {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+variable {first : Bool} (blocks : Blocks first x)
+
+private theorem third_mem_of_card_le_two {α : Type*} [DecidableEq α] {s : Finset α}
+    (bound : s.card ≤ 2) {a b c : α} (ab : a ≠ b) (ha : a ∈ s) (hb : b ∈ s) (hc : c ∈ s) : c = a ∨ c = b := by
+  by_contra! distinct
+  have exactSize : ({a, b, c} : Finset α).card = 3 :=
+    Finset.card_triple_eq_three_iff.mpr ⟨ab, distinct.1.symm, distinct.2.symm⟩
+  have subset : ({a, b, c} : Finset α) ⊆ s := by
+    intro p mem
+    simp only [Finset.mem_insert, Finset.mem_singleton] at mem
+    rcases mem with rfl | rfl | rfl
+    · exact ha
+    · exact hb
+    · exact hc
+  have tooMany := Finset.card_le_card subset
+  omega
+
+theorem Blocks.atMostThree_of_card_le_three {component : Fin (blocks.boundaries + 1)}
+    (bound : (blocks.columns component).card ≤ 3) : AtMostThree blocks.index component := by
+  intro a b c d aAt ab ac bc aB aC aD
+  by_contra! distinct
+  let others : Finset (Gap word) := {a, b, c}
+  have three : others.card = 3 := Finset.card_triple_eq_three_iff.mpr ⟨ab, ac, bc⟩
+  have dAway : d ∉ others := by simp [others, distinct.1, distinct.2.1, distinct.2.2]
+  have four : (insert d others).card = 4 := by rw [Finset.card_insert_of_notMem dAway, three]
+  have subset : insert d others ⊆ blocks.columns component := by
+    intro p mem
+    simp only [others, Finset.mem_insert, Finset.mem_singleton] at mem
+    rcases mem with rfl | rfl | rfl | rfl
+    · exact blocks.mem_columns.mpr (aAt.symm.trans aD)
+    · exact blocks.mem_columns.mpr aAt.symm
+    · exact blocks.mem_columns.mpr (aAt.symm.trans aB)
+    · exact blocks.mem_columns.mpr (aAt.symm.trans aC)
+  have tooMany := Finset.card_le_card subset
+  omega
+
+/-- A component with at most two gaps has a local wall order that
+preserves overlap nesting and exposes its joining ports. -/
+theorem Blocks.exists_local_wall_order_of_card_le_two
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      Segment.topComponent checked (RayFaceAccounting.gapSegment order injective a) =
+        Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b))
+    {component : Fin (blocks.boundaries + 1)} (bound : (blocks.columns component).card ≤ 2) :
+    Nonempty (blocks.LocalWallOrder height component) := by
+  let cols := blocks.columns component
+  let level (g : Gap word) := height (gapRun word g)
+  obtain ⟨rank, distinct, ordered, laminar, contains⟩ := exists_height_nested_ranks level
+  have endpoints (j : Fin word.length) : j.castSucc ≠ j.succ := by
+    intro eq
+    have same := congrArg Fin.val eq
+    change j.val = j.val + 1 at same
+    omega
+  have fiber {g} (mem : g ∈ cols) := blocks.mem_columns.mp mem
+  have step (j : Fin word.length) (keep : RetainedCut cols j) :
+      TunnelStep (word.get j) (tunnelPhase first word.get j.castSucc)
+        (wallInterval rank j.castSucc) (wallInterval rank j.succ) := by
+    have same := (fiber keep.1).symm.trans (fiber keep.2)
+    have overlap := overlap_in_two_gap_component blocks order injective checked top (endpoints j) same
+      (fun eq => third_mem_of_card_le_two bound (endpoints j) keep.1 keep.2
+        (blocks.mem_columns.mpr ((fiber keep.1).trans eq)))
+    have different := DiagramCut.gap_run_ne_of_overlap order.gaps (endpoints j) overlap
+    have turn : (word.get j).switchWalls = false := Bool.eq_false_iff.mpr (fun ray => different (ray_same_run j ray))
+    cases kind : word.get j with
+    | north => rw [kind] at turn; cases turn
+    | south => rw [kind] at turn; cases turn
+    | east => exact contains (order.east j kind)
+    | west => exact contains (order.west j kind)
+  let localOrder : PartialWallOrder first word.get cols := {
+    coord := fun p => (rank p).val
+    distinct := by
+      intro p hp q hq eq
+      exact distinct (Fin.ext eq)
+    ordered := fun g _ => ordered g
+    laminar := fun _ _ ne => laminar ne
+    step := step
+    links := by
+      intro j k hj hk ne side _ _
+      obtain ⟨ll, _, rl, _⟩ := TunnelWallOrder.separated_cuts ne side
+      have options := third_mem_of_card_le_two bound (endpoints j) hj.1 hj.2 hk.1
+      exact (options.elim ll.symm rl.symm).elim }
+  refine ⟨⟨localOrder, fun _ _ _ low => contains low, ?_⟩⟩
+  intro j jCross p port pMem _ k retained side _
+  have different : j ≠ k := fun eq => jCross (eq ▸ (fiber retained.1).symm.trans (fiber retained.2))
+  obtain ⟨ll, lr, rl, rr⟩ := TunnelWallOrder.separated_cuts different side.symm
+  have options := third_mem_of_card_le_two bound (endpoints k) retained.1 retained.2 pMem
+  rcases port with rfl | rfl <;> rcases options with eq | eq
+  · exact (ll eq).elim
+  · exact (lr eq).elim
+  · exact (rl eq).elim
+  · exact (rr eq).elim
+
+/-- Each maximal overlap component of the drawing has at most three gaps. -/
+def ThreeGapBound (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true) : Prop :=
+  ∀ p : Gap word,
+    let top := fun q => Segment.topComponent checked (RayFaceAccounting.gapSegment order injective q)
+    (Finset.univ.filter (fun q => top p = top q)).card ≤ 3
+
+/-- A coloring constant along overlaps certifies the component-size
+bound if every color appears at most three times. -/
+theorem threeGapBound_of_overlap_coloring {α : Type*} [DecidableEq α]
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true) (color : Gap word → α)
+    (size : ∀ p, (Finset.univ.filter (fun q => color p = color q)).card ≤ 3)
+    (preserves : ∀ {a b}, GapOverlap x a b → color a = color b) :
+    ThreeGapBound order injective checked := by
+  intro p
+  apply le_trans (Finset.card_le_card _) (size p)
+  intro q mem
+  have same := (Finset.mem_filter.mp mem).2
+  have path := overlap_walk_of_same_top order injective checked same
+  have colorOfPath {a b : Gap word} (path : Relation.ReflTransGen (GapOverlap x) a b) : color a = color b := by
+    induction path with
+    | refl => rfl
+    | tail _ overlap ih => exact ih.trans (preserves overlap)
+  exact Finset.mem_filter.mpr ⟨Finset.mem_univ _, colorOfPath path⟩
+
+/-- A local order whose internal ray junctions all occur at word endpoints. -/
+def Blocks.HasLocalOrderWithTerminalRays (runHeight : RunIndex word → Nat)
+    (i : Fin (blocks.boundaries + 1)) : Prop :=
+  Nonempty (blocks.LocalWallOrder runHeight i) ∧
+    ∀ c, RetainedCut (blocks.columns i) c → (word.get c).switchWalls = true →
+      c.val = 0 ∨ c.val + 1 = word.length
+
+/-- Components with terminal internal rays impose no additional
+same-side check at adjacent interfaces. -/
+private theorem Blocks.exists_layout_of_small_or_terminal_ray_components
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      Segment.topComponent checked (RayFaceAccounting.gapSegment order injective a) =
+        Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b))
+    (coverage : ∀ i, (blocks.columns i).card ≤ 3 ∨
+      blocks.HasLocalOrderWithTerminalRays height i) :
+    ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height := by
+  classical
+  have smallOrder (i : Fin (blocks.boundaries + 1)) (bound : (blocks.columns i).card ≤ 3) : Nonempty (blocks.LocalWallOrder height i) := by
+    have small : AtMostThree blocks.index i := blocks.atMostThree_of_card_le_three bound
+    by_cases hasRay : ∃ j : Fin word.length, (word.get j).switchWalls = true ∧ RetainedCut (blocks.columns i) j
+    · obtain ⟨j, ray, left, right⟩ := hasRay
+      have atLeft := blocks.mem_columns.mp left
+      have atRight := blocks.mem_columns.mp right
+      have localSmall : AtMostThree blocks.index (blocks.index j.castSucc) := atLeft ▸ small
+      exact atLeft.symm ▸ exists_local_wall_order_of_three_gap_component_with_ray blocks order injective
+        checked top ray (atLeft.symm.trans atRight) localSmall
+    · have turns (j : Fin word.length) (kept : RetainedCut (blocks.columns i) j) :
+          (word.get j).switchWalls = false :=
+        Bool.eq_false_iff.mpr fun ray => hasRay ⟨j, ray, kept⟩
+      exact exists_local_wall_order_of_three_gap_component_with_only_turns blocks order injective stations checked small turns
+  have localOrders (i : Fin (blocks.boundaries + 1)) : Nonempty (blocks.LocalWallOrder height i) :=
+    (coverage i).elim (smallOrder i) fun found => found.1
+  let orders (i : Fin (blocks.boundaries + 1)) := Classical.choice (localOrders i)
+  obtain ⟨layout, respects, _⟩ := blocks.exists_layout_of_local_wall_orders injective orders (by
+    intro j k side jCross kCross shared
+    rcases coverage (blocks.index (rightTunnelColumn word j)) with small | ⟨_, terminals⟩
+    · exact (opposite_sides_of_adjacent_three_gap_component blocks order injective stations checked top
+        jCross kCross shared (blocks.atMostThree_of_card_le_three small) side).elim
+    · obtain ⟨c, ray, left, right, bottom, upper⟩ :=
+        blocks.nonterminal_ray_of_adjacent_interfaces_same_side order injective stations checked
+          jCross kCross shared side
+      rcases terminals c ⟨blocks.mem_columns.mpr left.symm, blocks.mem_columns.mpr right.symm⟩ ray
+        with first | last <;> omega)
+  exact ⟨layout, respects⟩
+
+/-- Small components and turn components with certified containment can be
+combined in a single checked diagram, with no bound on the size of the latter. -/
+theorem Blocks.exists_layout_of_small_or_turn_forest_components
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      Segment.topComponent checked (RayFaceAccounting.gapSegment order injective a) =
+        Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b))
+    (coverage : ∀ i, (blocks.columns i).card ≤ 3 ∨
+      blocks.InternalTurns i ∧
+        ∃ forest : TunnelForest (Gap word), blocks.TurnContainments height i forest.inside) :
+    ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height := by
+  apply blocks.exists_layout_of_small_or_terminal_ray_components order injective stations checked top
+  intro i
+  exact (coverage i).imp_right fun ⟨turns, forest⟩ =>
+    ⟨(blocks.exists_local_wall_order_iff_turn_forest turns).mpr forest,
+      fun c kept ray => Bool.noConfusion ((turns c kept).symm.trans ray)⟩
+
+/-- Components with a common cross section can have any size in the
+assembly with three-gap components. -/
+theorem Blocks.exists_layout_of_small_or_common_section_components
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      Segment.topComponent checked (RayFaceAccounting.gapSegment order injective a) =
+        Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b))
+    (coverage : ∀ i, (blocks.columns i).card ≤ 3 ∨ blocks.CommonSection i) :
+    ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height :=
+  blocks.exists_layout_of_small_or_turn_forest_components order injective stations checked top
+    (fun i => (coverage i).imp_right fun shared =>
+      ⟨shared.internalTurns blocks, blocks.exists_turn_forest_of_commonSection shared order injective stations checked⟩)
+
+/-- A turn component with one disjoint pair can be assembled alongside
+small components and components with a common section. -/
+theorem Blocks.exists_layout_of_small_common_section_or_one_disjoint_pair
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      Segment.topComponent checked (RayFaceAccounting.gapSegment order injective a) =
+        Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b))
+    (coverage : ∀ i, (blocks.columns i).card ≤ 3 ∨ blocks.CommonSection i ∨
+      blocks.InternalTurns i ∧ ∃ a b, blocks.OneDisjointPair i a b) :
+    ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height := by
+  apply blocks.exists_layout_of_small_or_turn_forest_components order injective stations checked top
+  intro i
+  rcases coverage i with small | shared | ⟨turns, a, b, pair⟩
+  · exact Or.inl small
+  · exact Or.inr ⟨shared.internalTurns blocks,
+      blocks.exists_turn_forest_of_commonSection shared order injective stations checked⟩
+  · exact Or.inr ⟨turns,
+      blocks.exists_turn_forest_of_one_disjoint_pair pair turns order injective stations checked⟩
+
+/-- Assemble the certified local orders together with the orders supplied
+by common sections and single disjoint pairs. -/
+theorem Blocks.exists_layout_of_small_or_at_most_one_disjoint_pair_or_terminal_ray_order
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      Segment.topComponent checked (RayFaceAccounting.gapSegment order injective a) =
+        Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b))
+    (coverage : ∀ i, (blocks.columns i).card ≤ 3 ∨ blocks.CommonSection i ∨
+      (∃ a b, blocks.OneDisjointPair i a b) ∨
+      blocks.HasLocalOrderWithTerminalRays height i) :
+    ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height := by
+  classical
+  apply blocks.exists_layout_of_small_or_terminal_ray_components order injective stations checked top
+  intro i
+  rcases coverage i with small | shared | ⟨a, b, pair⟩ | certified
+  · exact Or.inl small
+  · have turns := shared.internalTurns blocks
+    exact Or.inr ⟨(blocks.exists_local_wall_order_iff_turn_forest turns).mpr
+      (blocks.exists_turn_forest_of_commonSection shared order injective stations checked),
+      fun c kept ray => Bool.noConfusion ((turns c kept).symm.trans ray)⟩
+  · by_cases small : (blocks.columns i).card ≤ 3
+    · exact Or.inl small
+    · have third : ∃ g ∈ blocks.columns i, g ≠ a ∧ g ≠ b := by
+        by_contra! none
+        have subset : blocks.columns i ⊆ ({a, b} : Finset (Gap word)) := by
+          intro g mem
+          by_cases eq : g = a
+          · simp [eq]
+          · have eq' := none g mem eq
+            simp [eq']
+        exact small ((Finset.card_le_card subset).trans (Finset.card_le_two.trans (by decide)))
+      have terminals (c : Fin word.length) (kept : RetainedCut (blocks.columns i) c)
+          (ray : (word.get c).switchWalls = true) :=
+        pair.internal_ray_is_terminal blocks order injective stations checked kept ray third
+      refine Or.inr ⟨?_, terminals⟩
+      by_cases hasRay : ∃ c, RetainedCut (blocks.columns i) c ∧ (word.get c).switchWalls = true
+      · obtain ⟨c, kept, ray⟩ := hasRay
+        exact pair.exists_local_wall_order_of_internal_ray blocks order injective stations checked kept ray third
+      · have turns : blocks.InternalTurns i := fun c kept =>
+          Bool.eq_false_iff.mpr fun ray => hasRay ⟨c, kept, ray⟩
+        exact (blocks.exists_local_wall_order_iff_turn_forest turns).mpr
+          (blocks.exists_turn_forest_of_one_disjoint_pair pair turns order injective stations checked)
+  · exact Or.inr certified
+
+/-- An overlap component with just one disjoint pair can be assembled
+regardless of its size and whether the pair joins at a ray. -/
+theorem Blocks.exists_layout_of_small_or_at_most_one_disjoint_pair
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      Segment.topComponent checked (RayFaceAccounting.gapSegment order injective a) =
+        Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b))
+    (coverage : ∀ i, (blocks.columns i).card ≤ 3 ∨ blocks.CommonSection i ∨
+      ∃ a b, blocks.OneDisjointPair i a b) :
+    ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height :=
+  blocks.exists_layout_of_small_or_at_most_one_disjoint_pair_or_terminal_ray_order
+    order injective stations checked top (fun i => (coverage i).imp_right
+      fun other => other.imp_right Or.inl)
+
+/-- Static soundness for checked indexed diagrams with at most three
+gaps per maximal overlap component, regardless of word length. -/
+theorem exists_layout_of_three_gap_components (first : Bool)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) (size : ThreeGapBound order injective checked) :
+    ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height := by
+  classical
+  obtain ⟨blocks, top⟩ := exists_blocks first order injective stations checked
+  have bound (i : Fin (blocks.boundaries + 1)) : (blocks.columns i).card ≤ 3 := by
+    by_cases nonempty : ∃ p : Gap word, p ∈ blocks.columns i
+    · obtain ⟨p, pMem⟩ := nonempty
+      have pAt := blocks.mem_columns.mp pMem
+      have columnsEq : blocks.columns i = Finset.univ.filter (fun q =>
+          Segment.topComponent checked (RayFaceAccounting.gapSegment order injective p) =
+            Segment.topComponent checked (RayFaceAccounting.gapSegment order injective q)) := by
+        ext q
+        simp only [Blocks.mem_columns, Finset.mem_filter, Finset.mem_univ, true_and, pAt, top p q]
+      exact columnsEq.symm ▸ size p
+    · have empty : blocks.columns i = ∅ := Finset.eq_empty_iff_forall_notMem.mpr
+        (fun p mem => nonempty ⟨p, mem⟩)
+      simp [empty]
+  exact blocks.exists_layout_of_small_or_turn_forest_components order injective stations checked top
+    (fun i => Or.inl (bound i))
+
+/-- Static soundness for diagrams whose components have at most two
+gaps or have three gaps and an internal ray. There is no bound on the
+number of components or the word length. -/
+theorem exists_layout_of_small_or_three_gap_ray_components (first : Bool)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (size : ∀ p : Gap word,
+      let top := fun q => Segment.topComponent checked (RayFaceAccounting.gapSegment order injective q)
+      let fiber := Finset.univ.filter (fun q => top p = top q)
+      fiber.card ≤ 2 ∨
+        (fiber.card ≤ 3 ∧ ∃ j : Fin word.length, (word.get j).switchWalls = true ∧
+          j.castSucc ∈ fiber ∧ j.succ ∈ fiber)) :
+    ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height := by
+  apply exists_layout_of_three_gap_components first order injective stations checked
+  intro p
+  exact (size p).elim (fun two => two.trans (by decide)) And.left
+
+end MapFolding.ComponentAssembly
+
+namespace MapFolding.GluingCandidate
+
+open ComponentAssembly
+
+/-- For soundness, it remains to treat drawings having a maximal
+overlap component with at least four gaps. -/
+theorem solveAssignment_sound_iff_with_four_gap_component :
+    (∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true → FlatFoldable mv) ↔
+    ∀ (w : List Junction) (x : WordPoint w → Nat) (height : RunIndex w → Nat),
+      ∀ (order : RayDiagram.WordDrawingOrder x height) (injective : Function.Injective height),
+        (∀ {s t}, IsStation w s → x s = x t → s = t) →
+        ∀ (checked : RayDiagram.check (RayDiagram.drawWord x height) = true),
+          ¬ ThreeGapBound order injective checked → FlatFoldable (Assignment.fromJunctions false w.get) := by
+  rw [solveAssignment_sound_iff_word]
+  constructor
+  · intro sound w x height order injective stations checked _
+    exact sound w ((AcceptedGap.solveWordCached_iff_indexed_diagram w).mpr
+      ⟨x, height, order, injective, stations, checked⟩)
+  · intro sound w accepted
+    obtain ⟨x, height, order, injective, stations, checked⟩ :=
+      (AcceptedGap.solveWordCached_iff_indexed_diagram w).mp accepted
+    classical
+    by_cases size : ThreeGapBound order injective checked
+    · obtain ⟨layout, _⟩ := exists_layout_of_three_gap_components false order injective stations checked size
+      exact (flatFoldable_iff_tunnelWallOrder false w.get).mpr ⟨layout⟩
+    · exact sound w x height order injective stations checked size
+
+/-- Soundness reduces to checked diagrams with a large component that
+has an internal ray or does not admit a turn containment forest. -/
+theorem solveAssignment_sound_iff_with_uncovered_component :
+    (∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true → FlatFoldable mv) ↔
+    ∀ (w : List Junction) (x : WordPoint w → Nat) (height : RunIndex w → Nat)
+      (order : RayDiagram.WordDrawingOrder x height) (injective : Function.Injective height),
+      (∀ {s t}, IsStation w s → x s = x t → s = t) →
+      ∀ (checked : RayDiagram.check (RayDiagram.drawWord x height) = true) (blocks : Blocks false x),
+        (∀ a b : Gap w, blocks.index a = blocks.index b ↔
+          RayDiagram.Segment.topComponent checked (RayFaceAccounting.gapSegment order injective a) =
+            RayDiagram.Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b)) →
+        (∃ i, 3 < (blocks.columns i).card ∧
+          ¬ (blocks.InternalTurns i ∧
+            ∃ forest : TunnelForest (Gap w), blocks.TurnContainments height i forest.inside)) →
+        FlatFoldable (Assignment.fromJunctions false w.get) := by
+  rw [solveAssignment_sound_iff_word]
+  constructor
+  · intro sound w x height order injective stations checked _ _ _
+    exact sound w ((AcceptedGap.solveWordCached_iff_indexed_diagram w).mpr
+      ⟨x, height, order, injective, stations, checked⟩)
+  · intro sound w accepted
+    obtain ⟨x, height, order, injective, stations, checked⟩ :=
+      (AcceptedGap.solveWordCached_iff_indexed_diagram w).mp accepted
+    obtain ⟨blocks, top⟩ := exists_blocks false order injective stations checked
+    classical
+    by_cases uncovered : ∃ i, 3 < (blocks.columns i).card ∧
+        ¬ (blocks.InternalTurns i ∧
+          ∃ forest : TunnelForest (Gap w), blocks.TurnContainments height i forest.inside)
+    · exact sound w x height order injective stations checked blocks top uncovered
+    · obtain ⟨layout, _⟩ := blocks.exists_layout_of_small_or_turn_forest_components
+        order injective stations checked top (fun i => or_iff_not_imp_left.mpr
+          fun large => not_not.mp fun noForest => uncovered ⟨i, Nat.lt_of_not_ge large, noForest⟩)
+      exact (flatFoldable_iff_tunnelWallOrder false w.get).mpr ⟨layout⟩
+
+/-- A checked word folds when each unresolved component admits the
+soundness implication for that word. -/
+theorem flatFoldable_of_component_soundness (w : List Junction) (accepted : solveWordCached w = true)
+    (sound :
+    ∀ (x : WordPoint w → Nat) (height : RunIndex w → Nat)
+      (order : RayDiagram.WordDrawingOrder x height) (injective : Function.Injective height),
+      (∀ {s t}, IsStation w s → x s = x t → s = t) →
+      ∀ (checked : RayDiagram.check (RayDiagram.drawWord x height) = true) (blocks : Blocks false x),
+        (∀ a b : Gap w, blocks.index a = blocks.index b ↔
+          RayDiagram.Segment.topComponent checked (RayFaceAccounting.gapSegment order injective a) =
+            RayDiagram.Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b)) →
+        (∃ i, 3 < (blocks.columns i).card ∧ blocks.HasTwoDisjointPairs i ∧
+          ¬ blocks.HasLocalOrderWithTerminalRays height i) →
+        FlatFoldable (Assignment.fromJunctions false w.get)) : FlatFoldable (Assignment.fromJunctions false w.get) := by
+  obtain ⟨x, height, order, injective, stations, checked⟩ :=
+    (AcceptedGap.solveWordCached_iff_indexed_diagram w).mp accepted
+  obtain ⟨blocks, top⟩ := exists_blocks false order injective stations checked
+  classical
+  by_cases uncertified : ∃ i, 3 < (blocks.columns i).card ∧ blocks.HasTwoDisjointPairs i ∧
+      ¬ blocks.HasLocalOrderWithTerminalRays height i
+  · exact sound x height order injective stations checked blocks top uncertified
+  · apply (flatFoldable_iff_tunnelWallOrder false w.get).mpr
+    obtain ⟨layout, _⟩ := blocks.exists_layout_of_small_or_at_most_one_disjoint_pair_or_terminal_ray_order
+      order injective stations checked top (fun i => by
+        by_cases small : (blocks.columns i).card ≤ 3
+        · exact Or.inl small
+        · by_cases multiple : blocks.HasTwoDisjointPairs i
+          · exact Or.inr (Or.inr (Or.inr (not_not.mp fun missing =>
+              uncertified ⟨i, Nat.lt_of_not_ge small, multiple, missing⟩)))
+          · exact Or.inr ((blocks.commonSection_or_oneDisjointPair_of_not_two order.gaps multiple).imp_right Or.inl))
+    exact ⟨layout⟩
+
+/-- Soundness reduces to a large component with two disjoint pairs
+that lacks a local order with only terminal internal rays. -/
+theorem solveAssignment_sound_iff_with_uncertified_component :
+    (∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true → FlatFoldable mv) ↔
+    ∀ (w : List Junction) (x : WordPoint w → Nat) (height : RunIndex w → Nat)
+      (order : RayDiagram.WordDrawingOrder x height) (injective : Function.Injective height),
+      (∀ {s t}, IsStation w s → x s = x t → s = t) →
+      ∀ (checked : RayDiagram.check (RayDiagram.drawWord x height) = true) (blocks : Blocks false x),
+        (∀ a b : Gap w, blocks.index a = blocks.index b ↔
+          RayDiagram.Segment.topComponent checked (RayFaceAccounting.gapSegment order injective a) =
+            RayDiagram.Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b)) →
+        (∃ i, 3 < (blocks.columns i).card ∧ blocks.HasTwoDisjointPairs i ∧
+          ¬ blocks.HasLocalOrderWithTerminalRays height i) →
+        FlatFoldable (Assignment.fromJunctions false w.get) := by
+  rw [solveAssignment_sound_iff_word]
+  constructor
+  · intro sound w x height order injective stations checked _ _ _
+    exact sound w ((AcceptedGap.solveWordCached_iff_indexed_diagram w).mpr
+      ⟨x, height, order, injective, stations, checked⟩)
+  · intro sound w accepted
+    exact flatFoldable_of_component_soundness w accepted (sound w)
+
+/-- It remains to prove soundness for checked drawings having a maximal
+component with at least four gaps and at least two disjoint pairs. -/
+theorem solveAssignment_sound_iff_with_large_component_with_two_disjoint_pairs :
+    (∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true → FlatFoldable mv) ↔
+    ∀ (w : List Junction) (x : WordPoint w → Nat) (height : RunIndex w → Nat)
+      (order : RayDiagram.WordDrawingOrder x height) (injective : Function.Injective height),
+      (∀ {s t}, IsStation w s → x s = x t → s = t) →
+      ∀ (checked : RayDiagram.check (RayDiagram.drawWord x height) = true) (blocks : Blocks false x),
+        (∀ a b : Gap w, blocks.index a = blocks.index b ↔
+          RayDiagram.Segment.topComponent checked (RayFaceAccounting.gapSegment order injective a) =
+            RayDiagram.Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b)) →
+        (∃ i, 3 < (blocks.columns i).card ∧ blocks.HasTwoDisjointPairs i) →
+        FlatFoldable (Assignment.fromJunctions false w.get) := by
+  constructor
+  · intro sound w x height order injective stations checked _ _ _
+    exact (solveAssignment_sound_iff_word.mp sound) w
+      ((AcceptedGap.solveWordCached_iff_indexed_diagram w).mpr
+        ⟨x, height, order, injective, stations, checked⟩)
+  · intro sound
+    apply solveAssignment_sound_iff_with_uncertified_component.mpr
+    intro w x height order injective stations checked blocks top
+    rintro ⟨i, large, multiple, _⟩
+    exact sound w x height order injective stations checked blocks top ⟨i, large, multiple⟩
+
+end MapFolding.GluingCandidate

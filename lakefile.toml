@@ -1,0 +1,16 @@
+name = "lean-mapfolding"
+version = "0.1.0"
+defaultTargets = ["MapFolding"]
+# The project uses legacy imports even when a dependency uses the module system.
+allowNonModules = true
+
+[leanOptions]
+autoImplicit = false
+
+[[require]]
+name = "cslib-frontier"
+git = "https://github.com/cslib-community/cslib-frontier.git"
+rev = "1d129b6ae36164adde3ca15669e377c4df937a28"
+
+[[lean_lib]]
+name = "MapFolding"
