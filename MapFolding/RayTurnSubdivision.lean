@@ -1,5 +1,5 @@
 import MapFolding.ValleyObstruction
-import MapFolding.RayTurnContraction
+import MapFolding.RayTurnBalance
 import MapFolding.TurnSubdivision
 
 /-! Subdivision of a ray-diagram connector into three of the same sign.
@@ -997,12 +997,11 @@ private theorem find_turn_chain {runs : List Run} {leading trailing : List Junct
   refine ⟨⟨split.before, split.a, split.b, c, d, after⟩, ?_, bEmpty, cEmpty, left, tail, ab, bc, cd⟩
   simpa only [TurnChain.runs, ← afterC, ← afterB, TurnSplit.old] using old
 
-/-- Any specified triple of equal turns in a checked word can be replaced by a
-single turn in a diagram satisfying the centerline and ray matching checks. -/
-theorem exists_geometry_contract_triple_turn {runs : List Run} {leading trailing : List Junction} {turn : Junction}
+/-- Contract any specified triple of equal turns in a checked ray diagram. -/
+theorem exists_check_contract_triple_turn {runs : List Run} {leading trailing : List Junction} {turn : Junction}
     (reads : word runs = leading ++ turn :: turn :: turn :: trailing) (checked : check runs = true)
     (isTurn : turn.switchWalls = false) :
-    ∃ shorter : List Run, word shorter = leading ++ turn :: trailing ∧ GeometryValid shorter := by
+    ∃ shorter : List Run, word shorter = leading ++ turn :: trailing ∧ check shorter = true := by
   obtain ⟨chain, old, bEmpty, cEmpty, left, tail, ab, bc, cd⟩ := find_turn_chain reads isTurn
   have valid : check chain.runs = true := old ▸ checked
   have heights : (chain.a.height :: chain.b.height :: chain.c.height :: chain.d.height ::
@@ -1029,10 +1028,19 @@ theorem exists_geometry_contract_triple_turn {runs : List Run} {leading trailing
       exact Or.inr ⟨west_order _ _ ab (adjacent_ne _ _ _ heights),
         west_order _ _ bc (adjacent_ne _ _ _ heights.of_cons),
         west_order _ _ cd (adjacent_ne _ _ _ heights.of_cons.of_cons)⟩
-  obtain ⟨column, geometry, letter, _, long, short⟩ := chain.exists_geometry_redraw valid same bEmpty cEmpty
+  obtain ⟨column, shortened⟩ := chain.exists_balanced_redraw valid same bEmpty cEmpty
+  obtain ⟨letter, _, long, short⟩ := chain.words_redraw column same bEmpty cEmpty
   rw [old, reads, left, tail] at long
   have eq : turn = letter := (List.cons.inj (List.append_cancel_left long)).1
-  exact ⟨chain.redraw column, by simpa only [left, tail, eq] using short, geometry⟩
+  exact ⟨chain.redraw column, by simpa only [left, tail, eq] using short, shortened⟩
+
+/-- The diagram for a contracted word has a simple centerline and matching rays. -/
+theorem exists_geometry_contract_triple_turn {runs : List Run} {leading trailing : List Junction} {turn : Junction}
+    (reads : word runs = leading ++ turn :: turn :: turn :: trailing) (checked : check runs = true)
+    (isTurn : turn.switchWalls = false) :
+    ∃ shorter : List Run, word shorter = leading ++ turn :: trailing ∧ GeometryValid shorter := by
+  obtain ⟨shorter, read, valid⟩ := exists_check_contract_triple_turn reads checked isTurn
+  exact ⟨shorter, read, geometryValid_of_check valid⟩
 
 /-- Contracting and reinserting a triple with surviving ceilings produces
 a checked drawing with an isolated triple. -/
@@ -1080,6 +1088,18 @@ theorem solveWordCached_triple_turn (leading trailing : List Junction) (turn : J
   obtain ⟨runs, reads, checked⟩ := (AcceptedGap.solveWordCached_iff_diagram _).mp accepted
   exact (AcceptedGap.solveWordCached_iff_diagram _).mpr
     (RayDiagram.exists_check_triple_turn reads checked isTurn)
+
+/-- Cached-solver acceptance is invariant under replacing a single east or
+west turn by three consecutive copies. -/
+theorem solveWordCached_triple_turn_iff (leading trailing : List Junction) (turn : Junction)
+    (isTurn : turn.switchWalls = false) :
+    solveWordCached (leading ++ turn :: turn :: turn :: trailing) = true ↔
+      solveWordCached (leading ++ turn :: trailing) = true := by
+  refine ⟨?_, solveWordCached_triple_turn leading trailing turn isTurn⟩
+  intro accepted
+  obtain ⟨runs, reads, checked⟩ := (AcceptedGap.solveWordCached_iff_diagram _).mp accepted
+  exact (AcceptedGap.solveWordCached_iff_diagram _).mpr
+    (RayDiagram.exists_check_contract_triple_turn reads checked isTurn)
 
 /-- A word has a checked drawing with an isolated triple exactly when
 one of its triple-turn contractions is accepted by the cached solver. -/

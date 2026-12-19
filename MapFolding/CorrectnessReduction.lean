@@ -179,4 +179,24 @@ theorem solveAssignment_correct_iff_reduced_and_isolation :
     · intro w _ _ _ reduced _ _ _ folded
       exact (reducedCorrect w reduced).mpr folded
 
+/-- Every accepted word containing three consecutive equal turns has a
+checked drawing in which those turns can be contracted in an isolated span. -/
+theorem hasIsolatedTurnChain_of_accepted_of_not_reduced {w : List Junction}
+    (accepted : solveWordCached w = true) (notReduced : ¬ TurnContraction.IsReduced w) :
+    RayDiagram.HasIsolatedTurnChain w := by
+  obtain ⟨leading, trailing, turn, isTurn, rfl⟩ := not_not.mp notReduced
+  apply (hasIsolatedTurnChain_iff_accepted_contraction _).mpr
+  exact ⟨leading, trailing, turn, isTurn, rfl,
+    (solveWordCached_triple_turn_iff leading trailing turn isTurn).mp accepted⟩
+
+/-- Full correctness reduces to correctness on words with no equal
+triple turn. Both cached acceptance and static foldability survive
+contraction and reinsertion. -/
+theorem solveAssignment_correct_iff_reduced :
+    (∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true ↔ FlatFoldable mv) ↔
+      ∀ w : List Junction, TurnContraction.IsReduced w →
+        (solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions false w.get)) := by
+  rw [solveAssignment_correct_iff_reduced_and_isolation]
+  exact ⟨And.left, fun reduced => ⟨reduced, fun _ => hasIsolatedTurnChain_of_accepted_of_not_reduced⟩⟩
+
 end MapFolding.GluingCandidate

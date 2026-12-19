@@ -110,18 +110,15 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   and WWW to W in any static folding. It exchanges the intervening wall
   bands before deleting the two columns, preserving both tunnel laminarity
   and noncrossing of the crease links.
-- [RayTurnContraction.lean](MapFolding/RayTurnContraction.lean) contracts three
-  equal turns in a checked drawing when their span contains no other
-  stations or markers. For an arbitrary triple, it constructs a shortened
-  diagram with a simple centerline and matching rays.
-  [RayTurnSubdivision.lean](MapFolding/RayTurnSubdivision.lean) applies this
-  construction to any specified triple in a checked word.
-  A checked NWWW example shows that joining the surviving runs with their
-  other coordinates fixed fails for every
-  connector position. In a checked ENWWWW drawing the same obstruction
-  occurs at an internal triple and survives arbitrary changes to the
-  heights. An isolated triple exists in a checked drawing exactly when
-  the cached solver accepts the word after contracting some triple.
+- [RayTurnBalance.lean](MapFolding/RayTurnBalance.lean) contracts any triple
+  of equal turns in a checked ray diagram, preserving all three checks.
+  [RayTurnSubdivision.lean](MapFolding/RayTurnSubdivision.lean) derives
+  invariance of cached acceptance under EEE to E and WWW to W.
+  [RayTurnContraction.lean](MapFolding/RayTurnContraction.lean) gives a
+  checked NWWW example where fixing the other coordinates makes every
+  connector position invalid. In a checked ENWWWW drawing the same
+  obstruction occurs internally and survives arbitrary changes to the
+  heights.
 - [ShortWords.lean](MapFolding/ShortWords.lean) classifies all words of
   length at most four. The only obstruction is R E W R. The same
   classification applies to those cores with any number of leading
@@ -724,14 +721,14 @@ sum of visible word markers at each covered gap.
 with the same ray-diagram specification.
 [CorrectnessReduction.lean](MapFolding/CorrectnessReduction.lean) combines
 the remaining obligations in `solveAssignment_correct_iff_remaining_cases`.
-`solveAssignment_correct_iff_reduced_and_isolation` gives an equivalent
-reduction to correctness on words without triple turns and existence
-of an isolated triple in every accepted word that contains a triple.
+`solveAssignment_correct_iff_reduced` reduces full correctness to words
+without EEE or WWW. Cached acceptance and static foldability both survive
+contraction and reinsertion.
 
 - Soundness for checked drawings with a maximal overlap component of
   at least four gaps and two pairs of nonoverlapping gaps. The component
   has a nonterminal internal ray or lacks a local wall order. The word has
-  no checked drawing with an isolated triple turn. After removing
+  no EEE or WWW. After removing
   leading and trailing E/W turns, the word still has at least seven junctions
   and contains an east turn before a west turn.
 - Completeness for statically foldable words of length at least seven
@@ -798,18 +795,15 @@ for each station and each stack of coincident rays.
 while preserving the order of active wires at every retained run height.
 [RayTurnContraction.lean](MapFolding/RayTurnContraction.lean) uses this order
 to prove that every such redraw passes the centerline and ray matching checks.
-If neither deleted run is a marker's first ceiling, the construction also
-preserves segment balance. It extends marker wires up to their first
-ceiling and adds downward probes to keep uncovered segments uncovered.
-[RayTurnSubdivision.lean](MapFolding/RayTurnSubdivision.lean) uses this
-contraction to obtain an isolated triple in a checked drawing of the same word.
 [WireBundle.lean](MapFolding/WireBundle.lean) and
 [RayWireBundle.lean](MapFolding/RayWireBundle.lean) carry wires ending at
-either deleted ceiling through the splice. They preserve the order of
-these wires and place them beside the final connector, while realizing
-the comparisons needed by the geometry checks. For general contraction,
-the remaining balance proof must track the new ceilings of these rays
-and their probes.
+either deleted ceiling through the splice and keep each group together
+relative to the points of every higher retained run.
+[RayTurnBalance.lean](MapFolding/RayTurnBalance.lean) preserves sightlines
+to surviving ceilings and accounts for the groups from deleted ceilings.
+Each group from a covered gap has signed sum zero. An uncovered gap
+supplies a downward probe that travels with its rays and witnesses that
+their new gap is still uncovered.
 The unbalanced **ENW** drawing in `enw_unbalanced_overlaps_force_impossible_nesting`
 shows the role of balance. Its actual overlaps and same-side turn links
 would force nesting at the north marker, where the crease requires

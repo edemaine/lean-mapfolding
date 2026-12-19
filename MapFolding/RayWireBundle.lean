@@ -352,6 +352,241 @@ theorem CeilingWires.exists_bundle_spliceMap {t : TurnChain} {inventory : WireIn
       rankOrder _ _ _ (liveNew ib ic li hi) (liveNew jb jc lj hj)]
     exact cmp _ _ _ (liveNew ib ic li hi) (liveNew jb jc lj hj)
 
+/-- Two wires ending inside the same erased run have the same comparisons
+with the points of every retained run above it. -/
+def CeilingOrder (t : TurnChain) (inventory : WireInventory t.runs) (column : Nat → Nat) : Prop :=
+  ∀ q ∈ [t.b, t.c], ∀ i ∈ inventory.interiorWires q, ∀ j ∈ inventory.interiorWires q,
+    ∀ r ∈ t.retained, q.height < r.height → ∀ p ∈ r.points,
+      (column (inventory.column i) < column p ↔ column (inventory.column j) < column p) ∧
+      (column p < column (inventory.column i) ↔ column p < column (inventory.column j))
+
+private theorem inside_same_side {r : Run} {x y p : Nat}
+    (atX : r.left < x ∧ x < r.right) (atY : r.left < y ∧ y < r.right)
+    (endpoint : p = r.start ∨ p = r.finish) : x < p ↔ y < p := by
+  unfold Run.left Run.right at atX atY
+  rcases endpoint with rfl | rfl <;> omega
+
+/-- The ordered bundles remain together relative to every point above
+their deleted ceilings. The cap is taken at or above all retained runs. -/
+theorem CeilingWires.exists_ceiling_order {t : TurnChain} {inventory : WireInventory t.runs}
+    {probeRoofs : List Run} (wires : t.CeilingWires inventory probeRoofs)
+    {a b c : Fin inventory.count} (ab : a ≠ b) (bc : b ≠ c)
+    {r s : Run} (rErased : r ∈ [t.b, t.c]) (sErased : s ∈ [t.b, t.c]) (levels : r.height < s.height)
+    (aTop : inventory.layout.high a = r.height) (bLow : inventory.layout.low b = r.height)
+    (bTop : inventory.layout.high b = s.height) (cLow : inventory.layout.low c = s.height)
+    (rEnds : (inventory.column a = r.start ∧ inventory.column b = r.finish) ∨
+      (inventory.column a = r.finish ∧ inventory.column b = r.start))
+    (sEnds : (inventory.column b = s.start ∧ inventory.column c = s.finish) ∨
+      (inventory.column b = s.finish ∧ inventory.column c = s.start)) :
+    ∃ map : WireInventory.SpliceMap inventory [inventory.column a, inventory.column b, inventory.column c]
+        r.height s.height, t.CeilingOrder inventory map.column := by
+  classical
+  let cap := max (inventory.layout.high c) (t.retained.toFinset.sup Run.height)
+  obtain ⟨map, order⟩ := wires.exists_bundle_spliceMap ab bc rErased sErased levels
+    aTop bLow bTop cLow cap (le_max_left _ _) rEnds sEnds
+  refine ⟨map, ?_⟩
+  intro q hq i hi j hj upper hu above p hp
+  have isErased (z : Run) (hz : z ∈ [t.b, t.c]) : z = t.b ∨ z = t.c := by simpa using hz
+  have sameRemoved : q = r ∨ q = s := by
+    have distinct : r ≠ s := fun h => (h ▸ levels).false
+    have hr := isErased r rErased
+    have hs := isErased s sErased
+    have hq' := isErased q hq
+    rcases hr with h | h <;> rcases hs with k | k
+    · exact (distinct (h.trans k.symm)).elim
+    · simpa only [h, k] using hq'
+    · simpa only [h, k, or_comm] using hq'
+    · exact (distinct (h.trans k.symm)).elim
+  let first := insert a (inventory.interiorWires r)
+  let arrivals := inventory.interiorWires s
+  let group := first ∪ arrivals
+  let top k := if k ∈ group then cap else inventory.layout.high k
+  let y := upper.height
+  obtain ⟨k, colK, liveK⟩ := t.inventory_point (inventory := inventory) (t.retained_old hu) hp
+  have yCap : y ≤ cap :=
+    (Finset.le_sup (f := Run.height) (List.mem_toFinset.mpr hu)).trans (le_max_right _ _)
+  have ac : a ≠ c := by
+    intro eq
+    have h := inventory.nonempty c
+    rw [← eq, aTop, eq, cLow] at h
+    omega
+  have endpointA : inventory.column a = r.start ∨ inventory.column a = r.finish :=
+    rEnds.elim (fun h => Or.inl h.1) (fun h => Or.inr h.1)
+  have endpointB : inventory.column b = s.start ∨ inventory.column b = s.finish :=
+    sEnds.elim (fun h => Or.inl h.1) (fun h => Or.inr h.1)
+  have limit {l : Fin inventory.count} {z : Run} (erased : z ∈ [t.b, t.c])
+      (member : l ∈ inventory.interiorWires z) : inventory.layout.high l = z.height := by
+    obtain ⟨active, left, right⟩ := mem_interiorWires.mp member
+    exact (wires.stops z erased l active left right).1
+  have noAnchor {l} (member : l ∈ inventory.interiorWires q) :
+      l ≠ a ∧ l ≠ b ∧ l ≠ c := by
+    rcases sameRemoved with eq | eq
+    · subst q
+      exact ⟨fun h => endpoint_not_interior endpointA (h ▸ member),
+        fun h => endpoint_not_interior (rEnds.elim (fun e => Or.inr e.2) (fun e => Or.inl e.2)) (h ▸ member),
+        fun h => by
+          have lo := (mem_interiorWires.mp (h ▸ member : c ∈ inventory.interiorWires r)).1.1
+          omega⟩
+    · subst q
+      exact ⟨fun h => by
+          have hi := (mem_interiorWires.mp (h ▸ member : a ∈ inventory.interiorWires s)).1.2
+          omega,
+        fun h => endpoint_not_interior endpointB (h ▸ member),
+        fun h => endpoint_not_interior (sEnds.elim (fun e => Or.inr e.2) (fun e => Or.inl e.2)) (h ▸ member)⟩
+  have iGroup {l : Fin inventory.count} (mem : l ∈ inventory.interiorWires q) : l ∈ group := by
+    rcases sameRemoved with eq | eq
+    · subst q
+      exact Finset.mem_union_left _ (Finset.mem_insert_of_mem mem)
+    · subst q
+      exact Finset.mem_union_right _ mem
+  have ahead : ¬ y ≤ r.height := by
+    change q.height < y at above
+    rcases sameRemoved with rfl | rfl <;> omega
+  have ia := noAnchor hi
+  have ja := noAnchor hj
+  have unequal {l : Fin inventory.count} (mem : l ∈ inventory.interiorWires q) :
+      map.column (inventory.column l) ≠ map.column p := by
+    intro eq
+    rw [← colK] at eq
+    rcases (map.equality l k).mp eq with same | both
+    · have lk := inventory.distinct same
+      have height := liveK.2
+      rw [← lk, limit hq mem] at height
+      exact above.not_ge height
+    · have away := noAnchor mem
+      simpa [inventory.distinct.eq_iff, away.1, away.2.1, away.2.2] using both.1
+  suffices less : map.column (inventory.column i) < map.column p ↔ map.column (inventory.column j) < map.column p by
+    have ei := unequal hi
+    have ej := unequal hj
+    exact ⟨less, by omega⟩
+  let anchor := k = a ∨ k = b ∨ k = c
+  let target := if anchor then a else k
+  have targetCol : map.column (inventory.column target) = map.column p := by
+    by_cases merged : anchor
+    · have eq : target = a := by simp [target, merged]
+      rw [eq, ← colK]
+      exact (map.equality a k).mpr (Or.inr ⟨by simp, by
+        rcases merged with h | h | h <;> simp [h]⟩)
+    · simp [target, merged, colK]
+  have ordered {l} (member : l ∈ inventory.interiorWires q) :
+      map.column (inventory.column l) < map.column p ↔
+        if y ≤ s.height then Layout.bundleOrder inventory.column first b l target
+        else Layout.twoBundleOrder inventory.column first arrivals b c l target := by
+    have away := noAnchor member
+    have lowL : inventory.layout.low l ≤ y := (mem_interiorWires.mp member).1.1.trans above.le
+    have highL : y ≤ top l := by simpa [top, iGroup member] using yCap
+    rw [← targetCol]
+    by_cases merged : anchor
+    · have eq : target = a := by simp [target, merged]
+      have lowA : inventory.layout.low a ≤ y := by
+        have nonempty := inventory.nonempty a
+        rw [aTop] at nonempty
+        exact nonempty.trans (Nat.lt_of_not_ge ahead).le
+      have highA : y ≤ top a := by simp [top, group, first, yCap]
+      rw [eq, order l a y away.2.1 away.2.2 ab ac lowL highL lowA highA, ite_eq_right ahead]
+    · have eq : target = k := by simp [target, merged]
+      have kb : k ≠ b := fun h => merged (Or.inr (Or.inl h))
+      have kc : k ≠ c := fun h => merged (Or.inr (Or.inr h))
+      have highK : y ≤ top k := by
+        by_cases h : k ∈ group
+        · simpa [top, h] using yCap
+        · simpa [top, h, y] using liveK.2
+      rw [eq, order l k y away.2.1 away.2.2 kb kc lowL highL liveK.1 highK, ite_eq_right ahead]
+  rw [ordered hi, ordered hj]
+  have notFirst {l} (alive : inventory.layout.Active l y) (notA : l ≠ a) : l ∉ first := by
+    intro mem
+    rcases Finset.mem_insert.mp mem with eq | atR
+    · exact notA eq
+    · exact ahead ((limit rErased atR ▸ alive.2))
+  have notArrivals {l} (alive : inventory.layout.Active l y) (higher : s.height < y) : l ∉ arrivals := by
+    intro mem
+    exact higher.not_ge (limit sErased mem ▸ alive.2)
+  by_cases merged : anchor
+  · have eq : target = a := by simp [target, merged]
+    rw [eq]
+    have aFirst : a ∈ first := Finset.mem_insert_self _ _
+    have aGroup : a ∈ first ∪ arrivals := Finset.mem_union_left _ aFirst
+    rcases sameRemoved with eql | eqh
+    · subst q
+      have iFirst : i ∈ first := Finset.mem_insert_of_mem hi
+      have jFirst : j ∈ first := Finset.mem_insert_of_mem hj
+      have gi := iGroup hi
+      have gj := iGroup hj
+      simpa [Layout.bundleOrder, Layout.twoBundleOrder, iFirst, jFirst, gi, gj, aFirst, aGroup, group] using
+        inside_same_side (mem_interiorWires.mp hi).2 (mem_interiorWires.mp hj).2 endpointA
+    · subst q
+      have notF {l} (h : l ∈ inventory.interiorWires s) : l ∉ first := by
+        have active := (mem_interiorWires.mp h).1
+        intro m
+        rcases Finset.mem_insert.mp m with eq | atR
+        · rw [eq] at active
+          have bound := active.2
+          omega
+        · have bound := active.2
+          rw [limit rErased atR] at bound
+          omega
+      have gi := iGroup hi
+      have gj := iGroup hj
+      have past : ¬ y ≤ s.height := Nat.not_le_of_gt above
+      simpa [Layout.bundleOrder, Layout.twoBundleOrder, notF hi, notF hj, gi, gj, aFirst, aGroup, past, group] using
+        inside_same_side (mem_interiorWires.mp hi).2 (mem_interiorWires.mp hj).2 endpointB
+  · have eq : target = k := by simp [target, merged]
+    rw [eq]
+    have offFirst := notFirst liveK (fun h => merged (Or.inl h))
+    by_cases middle : y ≤ s.height
+    · have qr : q = r := sameRemoved.resolve_right (fun h => above.not_ge (h.symm ▸ middle))
+      subst q
+      have iFirst : i ∈ first := Finset.mem_insert_of_mem hi
+      have jFirst : j ∈ first := Finset.mem_insert_of_mem hj
+      simp [Layout.bundleOrder, middle, iFirst, jFirst, offFirst]
+    · have offGroup : k ∉ first ∪ arrivals := by
+        simp [offFirst, notArrivals liveK (Nat.lt_of_not_ge middle)]
+      have gi := iGroup hi
+      have gj := iGroup hj
+      simp [Layout.twoBundleOrder, gi, gj, offGroup, middle, group]
+
+/-- A checked triple admits a splice map that keeps all wires from
+each deleted ceiling together above that ceiling. -/
+theorem CeilingWires.exists_redraw {t : TurnChain} {inventory : WireInventory t.runs}
+    {probeRoofs : List Run} (wires : t.CeilingWires inventory probeRoofs)
+    (checked : check t.runs = true) (same : t.SameTurn) :
+    ∃ map : WireInventory.SpliceMap inventory t.turnColumns t.b.height t.c.height,
+      t.CeilingOrder inventory map.column := by
+  have pairAB : (t.a, t.b) ∈ t.runs.zip t.runs.tail := adjacent _ _ _ _
+  have pairBC : (t.b, t.c) ∈ t.runs.zip t.runs.tail := by
+    simpa only [runs, List.append_assoc, List.singleton_append] using
+      (adjacent (t.before ++ [t.a]) _ t.b t.c)
+  have pairCD : (t.c, t.d) ∈ t.runs.zip t.runs.tail := by
+    simpa only [runs, List.append_assoc, List.cons_append, List.nil_append] using
+      (adjacent (t.before ++ [t.a, t.b]) _ t.c t.d)
+  obtain ⟨a, ax, aLo, aHi⟩ := inventory.connector _ _ pairAB
+  obtain ⟨b, bx, bLo, bHi⟩ := inventory.connector _ _ pairBC
+  obtain ⟨c, cx, cLo, cHi⟩ := inventory.connector _ _ pairCD
+  have nd := t.turn_columns_nodup checked
+  have ab : a ≠ b := fun eq => (List.nodup_cons.mp nd).1 (by simp [← ax, ← bx, eq])
+  have bc : b ≠ c := fun eq => (List.nodup_cons.mp (List.nodup_cons.mp nd).2).1
+    (by simp [← bx, ← cx, eq])
+  obtain ⟨left, mid, _, _⟩ := t.links checked
+  have bEnds : inventory.column a = t.b.start ∧ inventory.column b = t.b.finish := ⟨ax.trans left, bx⟩
+  have cEnds : inventory.column b = t.c.start ∧ inventory.column c = t.c.finish := ⟨bx.trans mid, cx⟩
+  rcases same with ⟨dc, cb, ba⟩ | ⟨abUp, bcUp, cdUp⟩
+  · obtain ⟨map, groups⟩ := wires.exists_ceiling_order bc.symm ab.symm
+      (by simp : t.c ∈ [t.b, t.c]) (by simp : t.b ∈ [t.b, t.c]) cb
+      (cHi.trans (max_eq_left dc.le)) (bLo.trans (min_eq_right cb.le))
+      (bHi.trans (max_eq_left cb.le)) (aLo.trans (min_eq_right ba.le))
+      (Or.inr cEnds.symm) (Or.inr bEnds.symm)
+    refine ⟨⟨map.column, ?_, fun nb nc => map.order nc nb⟩, groups⟩
+    intro i j
+    simpa only [ax, bx, cx, turnColumns, List.mem_cons, List.not_mem_nil, or_false, or_assoc, or_left_comm, or_comm]
+      using map.equality i j
+  · obtain ⟨map, groups⟩ := wires.exists_ceiling_order ab bc
+      (by simp : t.b ∈ [t.b, t.c]) (by simp : t.c ∈ [t.b, t.c]) bcUp
+      (aHi.trans (max_eq_right abUp.le)) (bLo.trans (min_eq_left bcUp.le))
+      (bHi.trans (max_eq_right bcUp.le)) (cLo.trans (min_eq_left cdUp.le))
+      (Or.inl bEnds) (Or.inl cEnds)
+    exact ⟨⟨map.column, fun i j => by simpa only [ax, bx, cx, turnColumns] using map.equality i j,
+      map.order⟩, groups⟩
+
 end TurnChain
 
 end MapFolding.RayDiagram
