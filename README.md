@@ -87,6 +87,11 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   Between two rays, a single incident gap passing through the other ray
   suffices for noncrossing. Ray matching puts that gap above both tunnels
   at the other ray.
+- [CeilingComponents.lean](MapFolding/CeilingComponents.lean) identifies the visible
+  rays at a ceiling with the contacts between lower overlap components.
+  Under a covered ceiling, the visible rays index every component meeting
+  it except the leftmost one. The balance condition makes the component
+  count odd.
 - [RayLinkReduction.lean](MapFolding/RayLinkReduction.lean) shows that in a
   wall order respecting overlap nesting and junction steps, a crossing pair
   of ray links can have horizontal overlap only between its facing gaps.

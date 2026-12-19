@@ -144,6 +144,7 @@ import MapFolding.SixJunctions
 import MapFolding.RisingOverlap
 import MapFolding.TurnSweepAssembly
 import MapFolding.InternalRayColumns
+import MapFolding.CeilingComponents
 import MapFolding.RayReflection
 import MapFolding.RayPairInsertion
 import MapFolding.AlternatingRayContraction

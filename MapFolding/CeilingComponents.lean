@@ -1,0 +1,342 @@
+import MapFolding.InternalRayColumns
+
+/-! The visible rays of a ceiling are precisely the contacts between
+consecutive lower overlap components under that ceiling. -/
+
+namespace MapFolding.RayFaceAccounting
+
+open GluingCandidate RayDiagram RayDiagram.Segment RayParity ComponentAssembly
+
+variable {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+variable {runs : List Run}
+
+/-- A maximal overlap component retained strictly below the ceiling. -/
+abbrev LowerComponent (ceiling : Segment runs) := TopComponent (belowHeight runs ceiling.height)
+
+/-- The span of a lower component intersects the open ceiling gap. -/
+def MeetsCeiling (ceiling : Segment runs) (root : LowerComponent ceiling) : Prop :=
+  root.val.spanLeft < ceiling.right ∧ ceiling.left < root.val.spanRight
+
+private theorem lower_component_of_gap {top s : Segment runs} (checked : check runs = true)
+    (low : s.height < top.height) : ∃ A : LowerComponent top, (s.toBelowHeight low).Within A.val :=
+  exists_top_belowHeight checked (s.toBelowHeight low)
+
+private theorem components_at_visible_ray (order : WordDrawingOrder x height)
+    (injective : Function.Injective height) (checked : check (drawWord x height) = true)
+    {j : Fin word.length} {g : Gap word} (visible : VisibleToGap x height j g) :
+    ∃ A B : LowerComponent (gapSegment order injective g),
+      A.val.spanRight = x (markerPoint j) ∧ B.val.spanLeft = x (markerPoint j) := by
+  let seg := gapSegment order injective
+  let l := seg (leftTunnelColumn word j)
+  let r := seg (rightTunnelColumn word j)
+  obtain ⟨endLeft, endRight⟩ := adjacent_ray_gaps j visible.1
+  obtain ⟨runLeft, runRight⟩ := adjacent_ray_runs j visible.1
+  have lLow : l.height < (seg g).height := by
+    change (seg (leftTunnelColumn word j)).run.height < (seg g).run.height
+    simpa only [seg, gapSegment_height, runLeft] using visible.2.2.1
+  have rLow : r.height < (seg g).height := by
+    change (seg (rightTunnelColumn word j)).run.height < (seg g).run.height
+    simpa only [seg, gapSegment_height, runRight] using visible.2.2.1
+  obtain ⟨A, la⟩ := lower_component_of_gap checked lLow
+  obtain ⟨B, rb⟩ := lower_component_of_gap checked rLow
+  have notConnected := (visible_ceiling_joins_lower_components order injective checked visible).2.2
+  have ne : A ≠ B := by
+    intro same
+    have p := (within_ofBelowHeight_iff.mpr (same ▸ la))
+    have q := within_ofBelowHeight_iff.mpr rb
+    have connected : l.ConnectedBelow ((seg g).height - 1) r := by
+      have low := (mem_belowHeight.mp B.val.runMem).2
+      have path := ConnectedBelow.trans p q.symm
+      simpa only [ofBelowHeight_toBelowHeight] using
+        path.mono (show B.val.ofBelowHeight.height ≤ (seg g).height - 1 from by
+          change B.val.height < (seg g).height at low
+          change B.val.height ≤ (seg g).height - 1
+          omega)
+    exact notConnected connected
+  have laOld : l.Within A.val.ofBelowHeight := by
+    simpa only [ofBelowHeight_toBelowHeight] using within_ofBelowHeight_iff.mpr la
+  have rbOld : r.Within B.val.ofBelowHeight := by
+    simpa only [ofBelowHeight_toBelowHeight] using within_ofBelowHeight_iff.mpr rb
+  have notAB : ¬ A.val.ofBelowHeight.Within B.val.ofBelowHeight :=
+    fun h => ne (Subtype.ext (A.property _ (within_ofBelowHeight_iff.mp h)))
+  have notBA : ¬ B.val.ofBelowHeight.Within A.val.ofBelowHeight :=
+    fun h => ne (Subtype.ext (B.property _ (within_ofBelowHeight_iff.mp h)).symm)
+  have ends := spans_touch checked laOld rbOld (x (markerPoint j))
+    (congrArg x endLeft) (congrArg x endRight) notAB notBA
+  exact ⟨A, B, (spans_ofBelowHeight A.val).2.symm.trans ends.1,
+    (spans_ofBelowHeight B.val).1.symm.trans ends.2⟩
+
+private theorem no_lower_gap_through_boundary (checked : check runs = true)
+    {top : Segment runs} (A : LowerComponent top) {s : Segment runs} (low : s.height < top.height) :
+    ¬ (s.left < A.val.spanRight ∧ A.val.spanRight < s.right) := by
+  intro crosses
+  obtain ⟨B, sB⟩ := lower_component_of_gap checked low
+  have bounds := span_bounds sB
+  change B.val.spanLeft ≤ s.left ∧ s.right ≤ B.val.spanRight at bounds
+  by_cases same : A = B
+  · rw [same] at crosses
+    omega
+  · have sep := below_top_spans_separated checked same
+    have width := A.val.ofBelowHeight.span_nonempty checked
+    rw [(spans_ofBelowHeight A.val).1, (spans_ofBelowHeight A.val).2] at width
+    omega
+
+private theorem ray_of_touching_word_gaps (order : WordDrawingOrder x height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    {a b : Gap word} (touch : x (gapRight word a) = x (gapLeft word b)) :
+    ∃ j : Fin word.length, x (markerPoint j) = x (gapRight word a) ∧ (word.get j).switchWalls = true := by
+  by_contra! noRay
+  have none : ∀ j : Fin word.length, x (markerPoint j) = x (gapRight word a) →
+      (word.get j).switchWalls = false :=
+    fun j eq => Bool.eq_false_iff.mpr (noRay j eq)
+  have station := RayStationStack.station_of_no_ray_at none rfl
+  have same := stations station touch
+  have aPos : (gapRight word a).val = a.val ∨ (gapRight word a).val = a.val + 1 := by
+    cases travel : goingRight word a.val <;> simp [gapRight, travel]
+  have bPos : (gapLeft word b).val = b.val ∨ (gapLeft word b).val = b.val + 1 := by
+    cases travel : goingRight word b.val <;> simp [gapLeft, travel]
+  have aNeB : a.val ≠ b.val := fun eq => (order.gaps a).ne (Fin.ext eq ▸ touch.symm)
+  have atB := congrArg Fin.val same
+  let j : Fin word.length := ⟨(gapRight word a).val - 1, by
+    have := a.isLt
+    have := b.isLt
+    omega⟩
+  have point : markerPoint j = gapRight word a := by
+    apply Fin.ext
+    change (gapRight word a).val - 1 + 1 = (gapRight word a).val
+    omega
+  have opposite :
+      (a = j.castSucc ∧ b = j.succ) ∨ (a = j.succ ∧ b = j.castSucc) := by
+    have vals : (a.val = j.val ∧ b.val = j.val + 1) ∨
+        (a.val = j.val + 1 ∧ b.val = j.val) := by dsimp [j]; omega
+    exact vals.imp (fun h => ⟨Fin.ext h.1, Fin.ext h.2⟩) (fun h => ⟨Fin.ext h.1, Fin.ext h.2⟩)
+  have overlap := RayStationStack.incident_gaps_overlap_of_turn order (none j (congrArg x point))
+  have far : ¬ GapOverlap x a b := fun h => touch.symm.not_lt h.2
+  rcases opposite with ⟨left, right⟩ | ⟨left, right⟩
+  · rw [left, right] at far
+    exact far overlap
+  · rw [left, right] at far
+    exact far overlap.symm
+
+private theorem visible_ray_at_contact (order : WordDrawingOrder x height)
+    (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) {g : Gap word}
+    (A B : LowerComponent (gapSegment order injective g)) {t : Nat}
+    (atLeft : A.val.spanRight = t) (atRight : B.val.spanLeft = t)
+    (inside : x (gapLeft word g) < t ∧ t < x (gapRight word g)) :
+    ∃ j, x (markerPoint j) = t ∧ VisibleToGap x height j g := by
+  obtain ⟨a, _, rightA⟩ := A.val.spanRight_attained
+  obtain ⟨b, _, leftB⟩ := B.val.spanLeft_attained
+  obtain ⟨u, atA⟩ := (gapSegment_bijective order injective).2 a.ofBelowHeight
+  obtain ⟨v, atB⟩ := (gapSegment_bijective order injective).2 b.ofBelowHeight
+  have edgeA : x (gapRight word u) = t :=
+    (congrArg Segment.right atA).trans (rightA.trans atLeft)
+  have edgeB : x (gapLeft word v) = t :=
+    (congrArg Segment.left atB).trans (leftB.trans atRight)
+  obtain ⟨j, atJ, ray⟩ := ray_of_touching_word_gaps order stations (edgeA.trans edgeB.symm)
+  have xJ := atJ.trans edgeA
+  have through : InGap x (markerPoint j) g := by simpa only [InGap, xJ] using inside
+  obtain ⟨k, h, atK, visible, _, lowest⟩ :=
+    RayStationStack.exists_visible_at_ray_of_through order injective stations
+      (geometryValid_of_check checked).2 ray ⟨g, through⟩
+  have xK := atK.trans xJ
+  have low : height (gapRun word h) ≤ height (gapRun word g) := lowest g through
+  have eqHeight : height (gapRun word h) = height (gapRun word g) := by
+    refine le_antisymm low (le_of_not_gt fun lower => ?_)
+    have lowerGap : (gapSegment order injective h).height < (gapSegment order injective g).height := by
+      change (gapSegment order injective h).run.height < (gapSegment order injective g).run.height
+      simpa only [gapSegment_height] using lower
+    apply no_lower_gap_through_boundary checked A lowerGap
+    change x (gapLeft word h) < A.val.spanRight ∧ A.val.spanRight < x (gapRight word h)
+    rw [atLeft, ← xK]
+    exact visible.2.1
+  have same : h = g := by
+    by_contra ne
+    have overlap : GapOverlap x h g :=
+      ⟨visible.2.1.1.trans (atK ▸ through.2), through.1.trans (atK.symm ▸ visible.2.1.2)⟩
+    exact (DiagramCut.gap_run_ne_of_overlap order.gaps ne overlap) (injective eqHeight)
+  exact ⟨k, xK, same ▸ visible⟩
+
+/-- A position strictly inside a ceiling gap contains a visible ray
+exactly when the lower overlap components touch there. -/
+theorem visible_ray_iff_lower_components_touch (order : WordDrawingOrder x height)
+    (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) {g : Gap word} {t : Nat}
+    (inside : x (gapLeft word g) < t ∧ t < x (gapRight word g)) :
+    (∃ j, x (markerPoint j) = t ∧ VisibleToGap x height j g) ↔
+      ∃ A B : LowerComponent (gapSegment order injective g), A.val.spanRight = t ∧ B.val.spanLeft = t := by
+  constructor
+  · rintro ⟨j, atJ, sees⟩
+    rw [← atJ]
+    exact components_at_visible_ray order injective checked sees
+  · rintro ⟨A, B, atA, atB⟩
+    exact visible_ray_at_contact order injective stations checked A B atA atB inside
+
+private theorem unit_covered_by_adjacent_points (a b t : Nat) (xs : List Nat) (lo : a ≤ t) (hi : t < b) :
+    let points := a :: (xs ++ [b])
+    ∃ p ∈ points.zip points.tail, p.1 ≤ t ∧ t < p.2 := by
+  induction xs generalizing a with
+  | nil => exact ⟨(a, b), List.mem_cons_self, lo, hi⟩
+  | cons c xs ih =>
+    by_cases lt : t < c
+    · exact ⟨(a,c), List.mem_cons_self, lo, lt⟩
+    · obtain ⟨p, mem, bounds⟩ := ih c (le_of_not_gt lt)
+      exact ⟨p, List.mem_cons_of_mem _ mem, bounds⟩
+
+private theorem lower_component_cover (checked : check runs = true) {top : Segment runs}
+    (covered : constrained runs top.run top.left top.right = true) {t : Nat}
+    (lo : top.left ≤ t) (hi : t < top.right) :
+    ∃ A : LowerComponent top, A.val.spanLeft ≤ t ∧ t < A.val.spanRight := by
+  obtain ⟨r, mem, low, rl, rr⟩ := (constrained_iff _ _ _ _).mp covered t lo hi
+  obtain ⟨p, atPair, bounds⟩ :=
+    unit_covered_by_adjacent_points r.left r.right t (r.marksLeftToRight.map Prod.fst) rl rr
+  have inSegments : p ∈ r.segments := by
+    change p ∈ r.pointsLeftToRight.zip r.pointsLeftToRight.tail
+    rw [r.pointsLeftToRight_eq]
+    exact atPair
+  let s : Segment runs := ⟨r, p.1, p.2, mem, inSegments⟩
+  obtain ⟨A, rel⟩ := lower_component_of_gap (s := s) checked low
+  have about := span_bounds rel
+  exact ⟨A, about.1.trans bounds.1, bounds.2.trans_le about.2⟩
+
+private theorem same_lower_component_at (checked : check runs = true) {top : Segment runs}
+    {A B : LowerComponent top} {t : Nat}
+    (a : A.val.spanLeft ≤ t ∧ t < A.val.spanRight)
+    (b : B.val.spanLeft ≤ t ∧ t < B.val.spanRight) : A = B := by
+  by_contra ne
+  have sep := below_top_spans_separated checked ne
+  omega
+
+private theorem preceding_component (checked : check runs = true) {top : Segment runs}
+    (covered : constrained runs top.run top.left top.right = true) (B : LowerComponent top)
+    (start : top.left < B.val.spanLeft ∧ B.val.spanLeft < top.right) :
+    ∃ A : LowerComponent top, A.val.spanRight = B.val.spanLeft := by
+  obtain ⟨A, lo, hi⟩ := lower_component_cover checked covered
+    (t := B.val.spanLeft - 1) (by omega) (by omega)
+  have ne : A ≠ B := by intro eq; subst A; omega
+  have sep := below_top_spans_separated checked ne
+  have width := B.val.ofBelowHeight.span_nonempty checked
+  rw [(spans_ofBelowHeight B.val).1, (spans_ofBelowHeight B.val).2] at width
+  exact ⟨A, by omega⟩
+
+
+/-- The lower components with span intersecting the ceiling gap. -/
+abbrev CeilingContact (top : Segment runs) := {A : LowerComponent top // MeetsCeiling top A}
+
+private theorem lower_span_nonempty (checked : check runs = true) {top : Segment runs} (A : LowerComponent top) :
+    A.val.spanLeft < A.val.spanRight := by
+  have width := A.val.ofBelowHeight.span_nonempty checked
+  simpa only [(spans_ofBelowHeight A.val).1, (spans_ofBelowHeight A.val).2] using width
+
+/-- Under a covered ceiling, the visible rays index all lower
+components meeting it except the leftmost one. The component indexed by
+a ray begins at the abscissa of that ray. -/
+noncomputable def visibleToCeilingContacts (order : WordDrawingOrder x height)
+    (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) (g : Gap word) (covered : GapCovered x height g) :
+    {e : Option {j : Fin word.length // VisibleToGap x height j g} ≃
+        CeilingContact (gapSegment order injective g) //
+      (e none).val.val.spanLeft ≤ x (gapLeft word g) ∧
+        ∀ j, (e (some j)).val.val.spanLeft = x (markerPoint j.val)} := by
+  classical
+  let top := gapSegment order injective g
+  let Marks := {j : Fin word.length // VisibleToGap x height j g}
+  have topWidth : top.left < top.right := order.gaps g
+  have covers : constrained (drawWord x height) top.run top.left top.right = true :=
+    (gapSegment_constrained_iff order injective g).mpr covered
+  have first := lower_component_cover checked covers (t := top.left) le_rfl topWidth
+  let A := Classical.choose first
+  have ALeft : A.val.spanLeft ≤ top.left ∧ top.left < A.val.spanRight := Classical.choose_spec first
+  let leftmost : CeilingContact top := ⟨A, ALeft.1.trans_lt topWidth, ALeft.2⟩
+  have rightOf (j : Marks) : ∃ B : CeilingContact top, B.val.val.spanLeft = x (markerPoint j.val) := by
+    obtain ⟨_, B, _, atB⟩ := components_at_visible_ray order injective checked j.property
+    have starts : top.left < x (markerPoint j.val) ∧ x (markerPoint j.val) < top.right := j.property.2.1
+    exact ⟨⟨B, atB ▸ starts.2, starts.1.trans (atB ▸ lower_span_nonempty checked B)⟩, atB⟩
+  let contact : Option Marks → CeilingContact top :=
+    fun j => j.elim leftmost fun k => Classical.choose (rightOf k)
+  have atRay (j : Marks) : (contact (some j)).val.val.spanLeft = x (markerPoint j.val) :=
+    Classical.choose_spec (rightOf j)
+  have beyond (j : Marks) : top.left < (contact (some j)).val.val.spanLeft := by
+    rw [atRay]
+    exact j.property.2.1.1
+  refine ⟨Equiv.ofBijective contact ⟨?_, ?_⟩, ⟨ALeft.1, atRay⟩⟩
+  · intro i j eq
+    have leftEq := congrArg (fun B : CeilingContact top => B.val.val.spanLeft) eq
+    cases i with
+    | none =>
+      cases j with
+      | none => rfl
+      | some j =>
+        change A.val.spanLeft = (contact (some j)).val.val.spanLeft at leftEq
+        exact ((beyond j).not_ge (leftEq ▸ ALeft.1)).elim
+    | some i =>
+      cases j with
+      | none =>
+        change (contact (some i)).val.val.spanLeft = A.val.spanLeft at leftEq
+        exact ((beyond i).not_ge (leftEq.symm ▸ ALeft.1)).elim
+      | some j =>
+        rw [atRay, atRay] at leftEq
+        exact congrArg some (Subtype.ext (VisibleToGap.eq_of_same_x order injective i.property j.property leftEq))
+  · intro B
+    by_cases le : B.val.val.spanLeft ≤ top.left
+    · exact ⟨none, Subtype.ext (same_lower_component_at checked ALeft ⟨le, B.property.2⟩)⟩
+    · let t := B.val.val.spanLeft
+      have start : top.left < t ∧ t < top.right := ⟨lt_of_not_ge le, B.property.1⟩
+      obtain ⟨prev, atPrev⟩ := preceding_component checked covers B.val start
+      obtain ⟨j, atJ, visible⟩ := visible_ray_at_contact order injective stations checked prev B.val atPrev rfl start
+      let mark : Marks := ⟨j, visible⟩
+      have same : (contact (some mark)).val.val.spanLeft = t := (atRay mark).trans atJ
+      exact ⟨some mark, Subtype.ext (same_lower_component_at checked
+        ⟨same.le, same ▸ lower_span_nonempty checked (contact (some mark)).val⟩
+        ⟨le_rfl, lower_span_nonempty checked B.val⟩)⟩
+
+private def forgetRayColor {g : Gap word} {color : RayMatching.Ray} (j : VisibleRays x height g color) :
+    {j : Fin word.length // VisibleToGap x height j g} := ⟨j.val, j.property.1⟩
+
+private noncomputable def visibleColorEquiv (g : Gap word) :
+    (VisibleRays x height g .north ⊕ VisibleRays x height g .south) ≃
+      {j : Fin word.length // VisibleToGap x height j g} := by
+  refine Equiv.ofBijective (Sum.elim forgetRayColor forgetRayColor) ⟨?_, ?_⟩
+  · intro a b eq
+    have same := congrArg Subtype.val eq
+    cases a <;> cases b
+    case inl.inl i j => exact congrArg Sum.inl (Subtype.ext same)
+    case inr.inr i j => exact congrArg Sum.inr (Subtype.ext same)
+    case inl.inr i j =>
+      change i.val = j.val at same
+      have h := i.property.2.symm.trans (same.symm ▸ j.property.2)
+      cases h
+    case inr.inl i j =>
+      change i.val = j.val at same
+      have h := i.property.2.symm.trans (same.symm ▸ j.property.2)
+      cases h
+  · intro j
+    obtain ⟨color, read⟩ := Option.isSome_iff_exists.mp ((switchWalls_eq_isRay j.val).symm.trans j.property.1)
+    cases color
+    · exact ⟨Sum.inl ⟨j.val, j.property, read⟩, rfl⟩
+    · exact ⟨Sum.inr ⟨j.val, j.property, read⟩, rfl⟩
+
+/-- A covered gap meets an odd number of lower overlap components.
+Balance pairs its visible contacts, and the leftmost component has no
+visible contact on its left. -/
+theorem covered_ceiling_contacts_odd (order : WordDrawingOrder x height)
+    (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) (g : Gap word) (covered : GapCovered x height g) :
+    ∃ k, Nonempty (CeilingContact (gapSegment order injective g) ≃ Fin (2 * k + 1)) := by
+  classical
+  have balance := ((check_iff_indexed_balance order injective).mp checked).2 g covered
+  obtain ⟨paired⟩ := (indexedVisibleBalance_eq_zero_iff_pairing g).mp balance
+  let k := Fintype.card (VisibleRays x height g .north)
+  have card := Fintype.card_congr paired
+  have size : Fintype.card (Option {j : Fin word.length // VisibleToGap x height j g}) = 2 * k + 1 := by
+    rw [Fintype.card_option, ← Fintype.card_congr (visibleColorEquiv g), Fintype.card_sum]
+    dsimp [k]
+    omega
+  exact ⟨k, ⟨(visibleToCeilingContacts order injective stations checked g covered).val.symm.trans
+    ((Fintype.equivFin _).trans (finCongr size))⟩⟩
+
+end MapFolding.RayFaceAccounting
