@@ -1,7 +1,7 @@
 import MapFolding.ThreeGapRayOrders
 import MapFolding.ThreeGapTurnOrders
 import MapFolding.TerminalRayComponent
-import MapFolding.FourGapComponents
+import MapFolding.FourGapRayChains
 
 /-! Assemble checked ray diagrams from small components and from larger
 turn components with a containment forest. -/
@@ -175,6 +175,48 @@ theorem Blocks.hasLocalOrderWithOppositeInterfaces_of_covered_four_gap
     blocks.exists_covered_four_gap_chain order injective stations checked small mem covered visible
   exact ⟨chain.exists_local_wall_order blocks order injective stations checked,
     chain.opposite_interface_sides blocks order injective stations checked⟩
+
+/-- Two internal rays certify a four-gap component, including the
+case where the common ceiling is uncovered. -/
+theorem Blocks.hasLocalOrderWithOppositeInterfaces_of_two_four_gap_rays
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      Segment.topComponent checked (RayFaceAccounting.gapSegment order injective a) =
+        Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b))
+    {i : Fin (blocks.boundaries + 1)} (small : (blocks.columns i).card ≤ 4)
+    {j k : Fin word.length} (different : j ≠ k)
+    (jRay : (word.get j).switchWalls = true) (kRay : (word.get k).switchWalls = true)
+    (jKept : RetainedCut (blocks.columns i) j) (kKept : RetainedCut (blocks.columns i) k) :
+    blocks.HasLocalOrderWithOppositeInterfaces height i := by
+  obtain ⟨_, _, _, ⟨chain⟩⟩ := blocks.exists_four_gap_ray_chain order injective stations checked top small
+    different jRay kRay jKept kKept
+  exact ⟨chain.exists_local_wall_order blocks order injective stations checked,
+    chain.opposite_interface_sides blocks order injective stations checked⟩
+
+/-- Any four-gap component still unresolved by the component
+soundness reduction has exactly one internal ray. -/
+theorem Blocks.exists_unique_internal_ray_of_uncertified_four_gap
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      Segment.topComponent checked (RayFaceAccounting.gapSegment order injective a) =
+        Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b))
+    {i : Fin (blocks.boundaries + 1)} (small : (blocks.columns i).card ≤ 4)
+    (missing : ¬ blocks.HasLocalOrderWithOppositeInterfaces height i)
+    (hasRay : ¬ blocks.InternalTurns i) :
+    ∃! j : Fin word.length, RetainedCut (blocks.columns i) j ∧ (word.get j).switchWalls = true := by
+  classical
+  by_cases found : ∃ j : Fin word.length, RetainedCut (blocks.columns i) j ∧ (word.get j).switchWalls = true
+  · obtain ⟨j, hj⟩ := found
+    refine ⟨j, hj, ?_⟩
+    intro k hk
+    by_contra different
+    exact missing (blocks.hasLocalOrderWithOppositeInterfaces_of_two_four_gap_rays
+      order injective stations checked top small (Ne.symm different) hj.2 hk.2 hj.1 hk.1)
+  · exact (hasRay (fun j kept => Bool.eq_false_iff.mpr fun ray => found ⟨j, kept, ray⟩)).elim
 
 /-- Assemble small components and components with a local order and
 opposite folded sides at facing interfaces. -/

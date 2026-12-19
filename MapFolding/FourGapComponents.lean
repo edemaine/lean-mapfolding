@@ -268,7 +268,9 @@ theorem monotone_tunnels_of_consecutive_opposite_rays
     cases phase : tunnelPhase first word.get r.castSucc <;>
       simp [TunnelStep, phase] at stepR stepS <;> tauto
 
-private theorem cut_shape {r s t : Fin word.length} {g : Gap word}
+/-- A retained cut in the four-gap chain is a lower ray or joins its
+ceiling to one end of the lower run. -/
+theorem four_gap_retained_cut_shapes {r s t : Fin word.length} {g : Gap word}
     (adjacent : r.succ = s.castSucc) (columns : blocks.columns i = {r.castSucc, r.succ, s.succ, g})
     (kept : TunnelInsertion.RetainedCut (blocks.columns i) t) :
     t = r ∨ t = s ∨ (t.castSucc = g ∧ t.succ = r.castSucc) ∨
@@ -311,8 +313,8 @@ private theorem same_side_cut_shapes {r s u v : Fin word.length} {g : Gap word}
     congrArg Fin.val h
   have rightPos {t : Fin word.length} (h : t.castSucc = s.succ) : t.val = s.val + 1 :=
     congrArg Fin.val h
-  rcases cut_shape blocks adjacent columns uKept with rfl | rfl | ⟨ul, ur⟩ | ⟨ul, ur⟩ <;>
-    rcases cut_shape blocks adjacent columns vKept with rfl | rfl | ⟨vl, vr⟩ | ⟨vl, vr⟩
+  rcases four_gap_retained_cut_shapes blocks adjacent columns uKept with rfl | rfl | ⟨ul, ur⟩ | ⟨ul, ur⟩ <;>
+    rcases four_gap_retained_cut_shapes blocks adjacent columns vKept with rfl | rfl | ⟨vl, vr⟩ | ⟨vl, vr⟩
   all_goals
     first
     | exact Or.inl ⟨ul, ur, rfl⟩
@@ -353,7 +355,7 @@ private theorem opposite_ray_at_left_port {r s u t : Fin word.length} {g : Gap w
     (ne : u ≠ t) (side : t.val % 2 = u.val % 2) : t = s := by
   have next : r.val + 1 = s.val := congrArg Fin.val adjacent
   have uPos : u.val + 1 = r.val := congrArg Fin.val port
-  rcases cut_shape blocks adjacent columns kept with rfl | rfl | ⟨_, right⟩ | ⟨left, _⟩
+  rcases four_gap_retained_cut_shapes blocks adjacent columns kept with rfl | rfl | ⟨_, right⟩ | ⟨left, _⟩
   · omega
   · rfl
   · exact (ne (Fin.succ_inj.mp (port.trans right.symm))).elim
@@ -366,7 +368,7 @@ private theorem opposite_ray_at_right_port {r s u t : Fin word.length} {g : Gap 
     (ne : u ≠ t) (side : t.val % 2 = u.val % 2) : t = r := by
   have next : r.val + 1 = s.val := congrArg Fin.val adjacent
   have uPos : u.val = s.val + 1 := congrArg Fin.val port
-  rcases cut_shape blocks adjacent columns kept with rfl | rfl | ⟨_, right⟩ | ⟨left, _⟩
+  rcases four_gap_retained_cut_shapes blocks adjacent columns kept with rfl | rfl | ⟨_, right⟩ | ⟨left, _⟩
   · rfl
   · omega
   · have tPos : t.val + 1 = r.val := congrArg Fin.val right
@@ -398,44 +400,39 @@ private theorem alternates_flip {a b c d : Nat} : Alternates a b c d ↔ Alterna
   rw [min_comm d c, max_comm d c]
   exact or_comm
 
-/-- The monotone order of the three lower tunnels certifies a covered
-four-gap component. A retained turn can cross neither of the links of
-the far ray, and external ports avoid links on their folded side. -/
-theorem CoveredFourGapChain.exists_local_wall_order
-    {g : Gap word} {j k : Fin word.length}
-    (chain : CoveredFourGapChain (height := height) blocks (i := i) g j k)
-    (order : WordDrawingOrder x height) (injective : Function.Injective height)
-    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
-    (checked : check (drawWord x height) = true) :
+/-- Three lower tunnels under one ceiling admit a local order if each
+nonterminal outside tunnel lies wholly to one side of the other two.
+The outside walls of a terminal tunnel participate in no other cut. -/
+theorem Blocks.exists_local_wall_order_of_four_gap_coordinates
+    {g : Gap word} {r s : Fin word.length}
+    (adjacent : r.succ = s.castSucc) (columns : blocks.columns i = {r.castSucc, r.succ, s.succ, g})
+    (coord : Wall word.length → Nat) (inj : Set.InjOn coord {p | p.2 ∈ blocks.columns i})
+    (ordered : ∀ p, coord (false, p) < coord (true, p))
+    (laminar : ∀ {p q}, p ∈ blocks.columns i → q ∈ blocks.columns i → p ≠ q →
+      LaminarTunnels (coordinateInterval coord p) (coordinateInterval coord q))
+    (step : ∀ t, RetainedCut (blocks.columns i) t →
+      TunnelStep (word.get t) (tunnelPhase first word.get t.castSucc)
+        (coordinateInterval coord t.castSucc) (coordinateInterval coord t.succ))
+    (contains : ∀ {p q}, p ∈ blocks.columns i → q ∈ blocks.columns i → GapOverlap x p q →
+      height (gapRun word p) < height (gapRun word q) →
+      InsideTunnel (coordinateInterval coord p) (coordinateInterval coord q))
+    (ag : InsideTunnel (coordinateInterval coord r.castSucc) (coordinateInterval coord g))
+    (bg : InsideTunnel (coordinateInterval coord r.succ) (coordinateInterval coord g))
+    (cg : InsideTunnel (coordinateInterval coord s.succ) (coordinateInterval coord g))
+    (aExtreme : 0 < r.val →
+      let t := coordinateInterval coord
+      (BelowTunnel (t r.castSucc) (t r.succ) ∧ BelowTunnel (t r.castSucc) (t s.succ)) ∨
+      (BelowTunnel (t r.succ) (t r.castSucc) ∧ BelowTunnel (t s.succ) (t r.castSucc)))
+    (cExtreme : s.val + 1 < word.length →
+      let t := coordinateInterval coord
+      (BelowTunnel (t s.succ) (t r.castSucc) ∧ BelowTunnel (t s.succ) (t r.succ)) ∨
+      (BelowTunnel (t r.castSucc) (t s.succ) ∧ BelowTunnel (t r.succ) (t s.succ))) :
     Nonempty (blocks.LocalWallOrder height i) := by
-  obtain ⟨r, s, adjacent, seesR, seesS, opposite, columns⟩ := chain.consecutive_visible_word_rays blocks
-  obtain ⟨coord, inj, ordered, laminar, contains, step, _⟩ :=
-    RayStationStack.exists_laminar_coordinates first order injective stations checked
-  let a := r.castSucc
-  let b := r.succ
-  let c := s.succ
   let interval := coordinateInterval coord
-  have atB : s.castSucc = b := adjacent.symm
-  have enclosed (t : Fin word.length) (sees : VisibleToGap x height t g) :
-      InsideTunnel (interval t.castSucc) (interval g) ∧ InsideTunnel (interval t.succ) (interval g) := by
-    refine ⟨contains (gap_overlap_at_end sees.2.1 (order.gaps t.castSucc) (Or.inr rfl)).symm sees.2.2.1,
-      contains (gap_overlap_at_end sees.2.1 (order.gaps t.succ) (Or.inl rfl)).symm ?_⟩
-    rw [← ray_same_run t sees.1]
-    exact sees.2.2.1
-  obtain ⟨ag, bg⟩ := enclosed r seesR
-  obtain ⟨_, cg⟩ := enclosed s seesS
-  have monotone : (BelowTunnel (interval a) (interval b) ∧ BelowTunnel (interval b) (interval c)) ∨
-      (BelowTunnel (interval c) (interval b) ∧ BelowTunnel (interval b) (interval a)) :=
-    monotone_tunnels_of_consecutive_opposite_rays adjacent seesR.1 seesS.1 opposite interval (step r) (step s)
+  have atB := adjacent.symm
   have wallLt {p q : Gap word} (below : BelowTunnel (interval p) (interval q)) (d e : Bool) :
       coord (d, p) < coord (e, q) :=
     (wall_bounds coord ordered p d).2.trans_lt (below.trans_le (wall_bounds coord ordered q e).1)
-  have aBeforeC (ab : BelowTunnel (interval a) (interval b)) (bc : BelowTunnel (interval b) (interval c)) :
-      BelowTunnel (interval a) (interval c) :=
-    (wallLt ab true false).trans (wallLt bc false false)
-  have cBeforeA (cb : BelowTunnel (interval c) (interval b)) (ba : BelowTunnel (interval b) (interval a)) :
-      BelowTunnel (interval c) (interval a) :=
-    (wallLt cb true false).trans (wallLt ba false false)
   have around {p : Gap word} (inside : InsideTunnel (interval p) (interval g)) (d : Bool) :
       coord (false, g) ≤ coord (d, p) ∧ coord (d, p) ≤ coord (true, g) :=
     ⟨inside.1.le.trans (wall_bounds coord ordered p d).1,
@@ -461,28 +458,26 @@ theorem CoveredFourGapChain.exists_local_wall_order
       ⟨ul, ur, rfl⟩ | ⟨rfl, vl, vr⟩
     · simp only [linkCrosses, link, ul, ur, atB]
       apply turnRay bg cg
-      rcases monotone with ⟨ab, bc⟩ | ⟨cb, ba⟩
-      · exact Or.inl ⟨ab, aBeforeC ab bc⟩
-      · exact Or.inr ⟨ba, cBeforeA cb ba⟩
+      have pos : u.val + 1 = r.val := congrArg Fin.val ur
+      exact aExtreme (by omega)
     · simp only [linkCrosses, link, vl, vr]
       intro crosses
       refine turnRay ag bg ?_ _ _ _ _ (alternates_flip.mp crosses)
-      rcases monotone with ⟨ab, bc⟩ | ⟨cb, ba⟩
-      · exact Or.inr ⟨aBeforeC ab bc, bc⟩
-      · exact Or.inl ⟨cBeforeA cb ba, cb⟩
+      have pos : v.val = s.val + 1 := congrArg Fin.val vl
+      exact cExtreme (by have := v.isLt; omega)
   let localOrder : PartialWallOrder first word.get (blocks.columns i) := {
     coord := coord
-    distinct := inj.injOn
+    distinct := inj
     ordered := fun p _ => ordered p
-    laminar := fun _ _ different => laminar different
-    step := fun t _ => step t
+    laminar := laminar
+    step := step
     links := by
       intro u v uKept vKept ne side d e
       rcases lt_or_gt_of_ne (Fin.val_injective.ne ne) with before | after
       · exact linksInOrder u v uKept vKept before side d e
       · exact fun crosses => linksInOrder v u vKept uKept after side.symm e d (Or.symm crosses)
   }
-  refine ⟨⟨localOrder, fun _ _ overlap low => contains overlap low, ?_⟩⟩
+  refine ⟨⟨localOrder, contains, ?_⟩⟩
   intro u uCross p port mem d t kept side e
   have ne : u ≠ t := fun eq =>
     uCross (eq ▸ (blocks.mem_columns.mp kept.1).symm.trans (blocks.mem_columns.mp kept.2))
@@ -504,13 +499,70 @@ theorem CoveredFourGapChain.exists_local_wall_order
   · obtain rfl := opposite_ray_at_left_port blocks adjacent columns uAt kept ne side
     rw [atB]
     apply link_avoids_walls
-    rcases monotone with ⟨ab, bc⟩ | ⟨cb, ba⟩
-    · exact Or.inl ⟨(wallLt ab _ _).le, (wallLt (aBeforeC ab bc) _ _).le⟩
-    · exact Or.inr ⟨(wallLt ba _ _).le, (wallLt (cBeforeA cb ba) _ _).le⟩
+    have pos : u.val + 1 = r.val := congrArg Fin.val uAt
+    rcases aExtreme (by omega) with ⟨ab, ac⟩ | ⟨ba, ca⟩
+    · exact Or.inl ⟨(wallLt ab _ _).le, (wallLt ac _ _).le⟩
+    · exact Or.inr ⟨(wallLt ba _ _).le, (wallLt ca _ _).le⟩
   · obtain rfl := opposite_ray_at_right_port blocks adjacent columns uAt kept ne side
     apply link_avoids_walls
-    rcases monotone with ⟨ab, bc⟩ | ⟨cb, ba⟩
-    · exact Or.inr ⟨(wallLt (aBeforeC ab bc) _ _).le, (wallLt bc _ _).le⟩
-    · exact Or.inl ⟨(wallLt (cBeforeA cb ba) _ _).le, (wallLt cb _ _).le⟩
+    have pos : u.val = s.val + 1 := congrArg Fin.val uAt
+    rcases cExtreme (by have := u.isLt; omega) with ⟨ca, cb⟩ | ⟨ac, bc⟩
+    · exact Or.inl ⟨(wallLt ca _ _).le, (wallLt cb _ _).le⟩
+    · exact Or.inr ⟨(wallLt ac _ _).le, (wallLt bc _ _).le⟩
+
+/-- Two opposite rays force the three consecutive lower tunnels into a
+monotone wall order, so the ceiling and the lower run can be certified
+using the laminar coordinates of the checked diagram. -/
+theorem Blocks.exists_local_wall_order_of_consecutive_opposite_rays
+    {g : Gap word} {r s : Fin word.length}
+    (adjacent : r.succ = s.castSucc)
+    (seesR : VisibleToGap x height r g) (seesS : VisibleToGap x height s g)
+    (opposite : word.get r ≠ word.get s)
+    (columns : blocks.columns i = {r.castSucc, r.succ, s.succ, g})
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) :
+    Nonempty (blocks.LocalWallOrder height i) := by
+  obtain ⟨coord, inj, ordered, laminar, contains, step, _⟩ :=
+    RayStationStack.exists_laminar_coordinates first order injective stations checked
+  let a := r.castSucc
+  let b := r.succ
+  let c := s.succ
+  let interval := coordinateInterval coord
+  have enclosed (t : Fin word.length) (sees : VisibleToGap x height t g) :
+      InsideTunnel (interval t.castSucc) (interval g) ∧ InsideTunnel (interval t.succ) (interval g) := by
+    refine ⟨contains (gap_overlap_at_end sees.2.1 (order.gaps t.castSucc) (Or.inr rfl)).symm sees.2.2.1,
+      contains (gap_overlap_at_end sees.2.1 (order.gaps t.succ) (Or.inl rfl)).symm ?_⟩
+    rw [← ray_same_run t sees.1]
+    exact sees.2.2.1
+  obtain ⟨ag, bg⟩ := enclosed r seesR
+  obtain ⟨_, cg⟩ := enclosed s seesS
+  have monotone : (BelowTunnel (interval a) (interval b) ∧ BelowTunnel (interval b) (interval c)) ∨
+      (BelowTunnel (interval c) (interval b) ∧ BelowTunnel (interval b) (interval a)) :=
+    monotone_tunnels_of_consecutive_opposite_rays adjacent seesR.1 seesS.1 opposite interval (step r) (step s)
+  have transBelow {p q t : Gap word}
+      (pq : BelowTunnel (interval p) (interval q)) (qt : BelowTunnel (interval q) (interval t)) :
+      BelowTunnel (interval p) (interval t) := pq.trans ((ordered q).trans qt)
+  refine blocks.exists_local_wall_order_of_four_gap_coordinates adjacent columns coord inj.injOn
+    ordered (fun _ _ ne => laminar ne) (fun t _ => step t) (fun _ _ => contains) ag bg cg ?_ ?_
+  · intro _
+    exact monotone.imp (fun ⟨ab, bc⟩ => ⟨ab, transBelow ab bc⟩)
+      (fun ⟨cb, ba⟩ => ⟨ba, transBelow cb ba⟩)
+  · intro _
+    exact monotone.elim (fun ⟨ab, bc⟩ => Or.inr ⟨transBelow ab bc, bc⟩)
+      (fun ⟨cb, ba⟩ => Or.inl ⟨transBelow cb ba, cb⟩)
+
+/-- The covered ceiling and its three lower tunnels admit a local
+wall order for assembly. -/
+theorem CoveredFourGapChain.exists_local_wall_order
+    {g : Gap word} {j k : Fin word.length}
+    (chain : CoveredFourGapChain (height := height) blocks (i := i) g j k)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) :
+    Nonempty (blocks.LocalWallOrder height i) := by
+  obtain ⟨r, s, adjacent, seesR, seesS, opposite, columns⟩ := chain.consecutive_visible_word_rays blocks
+  exact blocks.exists_local_wall_order_of_consecutive_opposite_rays adjacent seesR seesS opposite columns
+    order injective stations checked
 
 end MapFolding.ComponentAssembly
