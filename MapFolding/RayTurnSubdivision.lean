@@ -1034,6 +1034,40 @@ theorem exists_geometry_contract_triple_turn {runs : List Run} {leading trailing
   have eq : turn = letter := (List.cons.inj (List.append_cancel_left long)).1
   exact ⟨chain.redraw column, by simpa only [left, tail, eq] using short, geometry⟩
 
+/-- Contracting and reinserting a triple with surviving ceilings produces
+a checked drawing with an isolated triple. -/
+theorem TurnChain.has_isolated_of_ceiling_retained (t : TurnChain) (checked : check t.runs = true)
+    (same : t.SameTurn) (bEmpty : t.b.marks = []) (cEmpty : t.c.marks = [])
+    (ceiling : ∀ s ∈ t.retained, ∀ m ∈ s.marks, ∀ r ∈ t.runs,
+      visible t.runs s r m.1 = true → r ∈ t.retained) :
+    HasIsolatedTurnChain (word t.runs) := by
+  obtain ⟨column, contracted⟩ := t.exists_balanced_redraw_of_ceiling_retained checked same bEmpty cEmpty ceiling
+  obtain ⟨turn, isTurn, long, short⟩ := t.words_redraw column same bEmpty cEmpty
+  rw [long]
+  exact has_isolated_triple_turn short contracted isTurn
+
+/-- If the isolated-triple reduction does not apply, every equal triple in a
+checked drawing has a surviving marker whose first ceiling is deleted. -/
+theorem TurnChain.exists_erased_ceiling_of_no_isolated (t : TurnChain) (checked : check t.runs = true)
+    (same : t.SameTurn) (bEmpty : t.b.marks = []) (cEmpty : t.c.marks = [])
+    (noIsolated : ¬ HasIsolatedTurnChain (word t.runs)) :
+    ∃ s ∈ t.retained, ∃ m ∈ s.marks,
+      visible t.runs s t.b m.1 = true ∨ visible t.runs s t.c m.1 = true := by
+  classical
+  have failure : ¬ (∀ s ∈ t.retained, ∀ m ∈ s.marks, ∀ r ∈ t.runs,
+      visible t.runs s r m.1 = true → r ∈ t.retained) :=
+    fun ceiling => noIsolated (t.has_isolated_of_ceiling_retained checked same bEmpty cEmpty ceiling)
+  push Not at failure
+  obtain ⟨s, hs, m, hm, r, hr, seen, missing⟩ := failure
+  have erased : r = t.b ∨ r = t.c := by
+    simp only [TurnChain.runs, List.mem_append, List.mem_cons] at hr
+    simp only [TurnChain.retained, List.mem_append, List.mem_cons] at missing
+    tauto
+  refine ⟨s, hs, m, hm, ?_⟩
+  rcases erased with rfl | rfl
+  · exact Or.inl seen
+  · exact Or.inr seen
+
 end MapFolding.RayDiagram
 
 namespace MapFolding.GluingCandidate

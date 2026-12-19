@@ -798,7 +798,13 @@ for each station and each stack of coincident rays.
 while preserving the order of active wires at every retained run height.
 [RayTurnContraction.lean](MapFolding/RayTurnContraction.lean) uses this order
 to prove that every such redraw passes the centerline and ray matching checks.
-The remaining condition on the choice of columns is segment balance.
+If neither deleted run is a marker's first ceiling, the construction also
+preserves segment balance. It extends marker wires up to their first
+ceiling and adds downward probes to keep uncovered segments uncovered.
+[RayTurnSubdivision.lean](MapFolding/RayTurnSubdivision.lean) uses this
+contraction to obtain an isolated triple in a checked drawing of the same word.
+A checked equal triple whose first ceilings include a deleted run still
+requires a balance argument.
 The unbalanced **ENW** drawing in `enw_unbalanced_overlaps_force_impossible_nesting`
 shows the role of balance. Its actual overlaps and same-side turn links
 would force nesting at the north marker, where the crease requires

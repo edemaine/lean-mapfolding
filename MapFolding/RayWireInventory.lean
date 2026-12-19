@@ -163,7 +163,7 @@ structure WireInventory (runs : List Run) where
   column : Fin count → Nat
   straight : ∀ i y, layout.x i y = column i
   distinct : Function.Injective column
-  supported : ∀ i, SupportedWire runs (column i) (layout.low i) (layout.high i)
+  nonempty : ∀ i, layout.low i ≤ layout.high i
   start : ∀ r ∈ runs, ∃ i, column i = r.start ∧ layout.Active i r.height
   finish : ∀ r ∈ runs, ∃ i, column i = r.finish ∧ layout.Active i r.height
   connector : ∀ a b, (a, b) ∈ runs.zip runs.tail →
@@ -172,7 +172,8 @@ structure WireInventory (runs : List Run) where
 
 /-- Every checked drawing has an inventory of its actual wires. -/
 theorem exists_wireInventory {runs : List Run} (checked : check runs = true) :
-    Nonempty (WireInventory runs) := by
+    ∃ inventory : WireInventory runs,
+      ∀ i, SupportedWire runs (inventory.column i) (inventory.layout.low i) (inventory.layout.high i) := by
   let spans := stationSpans runs ++ raySpans runs
   let columns := (spans.map WireSpan.column).toFinset.toList
   let column (i : Fin columns.length) := columns.get i
@@ -217,14 +218,16 @@ theorem exists_wireInventory {runs : List Run} (checked : check runs = true) :
     obtain ⟨i, eq⟩ := indexed (List.mem_append.mpr (Or.inl hw))
     have same := useStation i w hw eq.symm
     exact ⟨i, eq, congrArg WireSpan.low same, congrArg WireSpan.high same⟩
-  refine ⟨⟨columns.length, layout, column, fun _ _ => rfl, distinct, ?_, ?_, ?_, ?_, ?_⟩⟩
-  · intro i
+  have supported (i : Fin columns.length) :
+      SupportedWire runs (column i) (layout.low i) (layout.high i) := by
     change SupportedWire runs (column i) (span i).low (span i).high
     rw [← atColumn i]
     rcases List.mem_append.mp (member i) with atStation | atRay
     · exact stationSpan_supported atStation
     · obtain ⟨r, hr, m, hm, eq⟩ := raySpan_iff.mp atRay
       exact eq ▸ SupportedWire.ray hr hm
+  refine ⟨⟨columns.length, layout, column, fun _ _ => rfl, distinct,
+    fun i => (supported i).low_le_high, ?_, ?_, ?_, ?_⟩, supported⟩
   · intro r hr
     have seams (a b : Run) (adj : (a, b) ∈ runs.zip runs.tail) : a.finish = b.start := by
       have joined := joins_of_check checked adj

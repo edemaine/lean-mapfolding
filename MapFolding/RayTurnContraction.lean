@@ -26,7 +26,8 @@ variable (t : TurnChain)
 
 def runs : List Run := t.before ++ t.a :: t.b :: t.c :: t.d :: t.after
 private def outside : List Run := t.before ++ t.after
-private def retained : List Run := t.before ++ t.a :: t.d :: t.after
+/-- The runs that survive deletion of the middle two runs. -/
+def retained : List Run := t.before ++ t.a :: t.d :: t.after
 /-- The left endpoint of the span of the three turn stations. -/
 def lo : Nat := min t.a.finish (min t.b.finish t.c.finish)
 /-- The right endpoint of the span of the three turn stations. -/
@@ -979,13 +980,11 @@ private theorem turn_columns_nodup (checked : check t.runs = true) : t.turnColum
     (List.nil_sublist (t.d.finish :: t.after.map Run.finish))).nodup tail
 
 /-- Join the three turn columns while preserving the order of active
-wires at every retained height. -/
-theorem exists_spliced_columns (checked : check t.runs = true) (same : t.SameTurn)
-    (bEmpty : t.b.marks = []) (cEmpty : t.c.marks = []) :
-    ∃ inventory : WireInventory t.runs,
-      Nonempty (WireInventory.SpliceMap inventory t.turnColumns t.b.height t.c.height) := by
-  obtain ⟨inventory⟩ := exists_wireInventory checked
-  refine ⟨inventory, ?_⟩
+wires at every retained height. The middle runs must be clear of wires. -/
+theorem splice_of_clearance (checked : check t.runs = true) (same : t.SameTurn)
+    (inventory : WireInventory t.runs)
+    (bClear : inventory.ClearAt t.b) (cClear : inventory.ClearAt t.c) :
+    Nonempty (WireInventory.SpliceMap inventory t.turnColumns t.b.height t.c.height) := by
   have pairAB : (t.a, t.b) ∈ t.runs.zip t.runs.tail := adjacent _ _ _ _
   have pairBC : (t.b, t.c) ∈ t.runs.zip t.runs.tail := by
     simpa only [runs, List.append_assoc, List.singleton_append] using (adjacent (t.before ++ [t.a]) _ t.b t.c)
@@ -1004,7 +1003,7 @@ theorem exists_spliced_columns (checked : check t.runs = true) (same : t.SameTur
   have bEnds : inventory.column a = t.b.start ∧ inventory.column b = t.b.finish := ⟨ax.trans left, bx⟩
   have cEnds : inventory.column b = t.c.start ∧ inventory.column c = t.c.finish := ⟨bx.trans mid, cx⟩
   rcases same with ⟨dc, cb, ba⟩ | ⟨abUp, bcUp, cdUp⟩
-  · obtain ⟨map⟩ := inventory.exists_spliceMap checked bc.symm ac.symm ab.symm t.c_old t.b_old cEmpty bEmpty cb
+  · obtain ⟨map⟩ := inventory.exists_spliceMap bc.symm ac.symm ab.symm cClear bClear cb
       (cHi.trans (max_eq_left dc.le)) (bLo.trans (min_eq_right cb.le))
       (bHi.trans (max_eq_left cb.le)) (aLo.trans (min_eq_right ba.le))
       (Or.inr cEnds.symm) (Or.inr bEnds.symm)
@@ -1013,10 +1012,20 @@ theorem exists_spliced_columns (checked : check t.runs = true) (same : t.SameTur
     simpa only [ax, bx, cx, turnColumns, List.mem_cons, List.not_mem_nil, or_false, or_assoc, or_left_comm, or_comm]
       using map.equality i j
   · simpa only [ax, bx, cx, turnColumns] using
-      inventory.exists_spliceMap checked ab ac bc t.b_old t.c_old bEmpty cEmpty bcUp
+      inventory.exists_spliceMap ab ac bc bClear cClear bcUp
         (aHi.trans (max_eq_right abUp.le)) (bLo.trans (min_eq_left bcUp.le))
         (bHi.trans (max_eq_right bcUp.le)) (cLo.trans (min_eq_left cdUp.le))
         (Or.inl bEnds) (Or.inl cEnds)
+
+/-- The actual wires of a checked diagram are clear at its unmarked runs. -/
+theorem exists_spliced_columns (checked : check t.runs = true) (same : t.SameTurn)
+    (bEmpty : t.b.marks = []) (cEmpty : t.c.marks = []) :
+    ∃ inventory : WireInventory t.runs,
+      Nonempty (WireInventory.SpliceMap inventory t.turnColumns t.b.height t.c.height) := by
+  obtain ⟨inventory, supported⟩ := exists_wireInventory checked
+  exact ⟨inventory, t.splice_of_clearance checked same inventory
+    (fun i live => (supported i).clear_unmarked checked t.b_old bEmpty live.1 live.2)
+    (fun i live => (supported i).clear_unmarked checked t.c_old cEmpty live.1 live.2)⟩
 
 private theorem dropped_labels_ne {α : Type*} {lead trail : List α} {b c x : α}
     (nodup : (lead ++ b :: c :: trail).Nodup) (mem : x ∈ lead ++ trail) : x ≠ b ∧ x ≠ c := by
@@ -1317,6 +1326,396 @@ theorem check_spliceMap_iff_balance (checked : check t.runs = true) (same : t.Sa
     check (t.redraw map.column) = true ↔ balancedSegments (t.redraw map.column) = true := by
   obtain ⟨simple, matching⟩ := t.redraw_geometry checked same map
   simp [check, simple, matching]
+
+/-- No intervening run meets the column between a marker and a given level. -/
+def OpenAbove (runs : List Run) (lower : Run) (x level : Nat) : Prop :=
+  ∀ s ∈ runs, lower.height < s.height → s.height < level → s.covers x = false
+
+private theorem visible_iff_openAbove {runs : List Run} {lower upper : Run} {x : Nat} :
+    visible runs lower upper x = true ↔
+      lower.height < upper.height ∧ upper.covers x = true ∧ OpenAbove runs lower x upper.height := by
+  simp only [visible, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true',
+    Bool.eq_false_iff, ne_eq, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq,
+    not_exists, not_and, OpenAbove]
+  constructor
+  · rintro ⟨⟨lower, cover⟩, clear⟩
+    exact ⟨lower, cover, fun r hr lo hi => clear r hr ⟨lo, hi⟩⟩
+  · rintro ⟨lower, cover, clear⟩
+    exact ⟨⟨lower, cover⟩, fun r hr h => clear r hr h.1 h.2⟩
+
+/-- Wires that certify the visibility and unconstrained gaps of the surviving runs.
+An upward wire reaches the first old ceiling, or every higher run if there is
+no ceiling. A downward probe witnesses an unconstrained segment. -/
+structure BalanceWires (inventory : WireInventory t.runs) : Prop where
+  upward : ∀ s ∈ t.retained, ∀ m ∈ s.marks, ∀ r ∈ t.retained, s.height < r.height →
+    OpenAbove t.runs s m.1 r.height → inventory.ActiveAt m.1 r.height
+  ceiling : ∀ s ∈ t.retained, ∀ m ∈ s.marks, ∀ r ∈ t.runs,
+    visible t.runs s r m.1 = true → r ∈ t.retained
+  probe : ∀ r ∈ t.retained, ∀ p ∈ r.segments, constrained t.runs r p.1 p.2 = false →
+    ∃ x, p.1 ≤ x ∧ x < p.2 ∧ inventory.ActiveAt x r.height ∧
+      ∀ s ∈ t.retained, s.height < r.height → inventory.ActiveAt x s.height ∧ s.covers x = false
+
+private theorem redraw_visible (checked : check t.runs = true) {inventory : WireInventory t.runs}
+    (map : WireInventory.SpliceMap inventory t.turnColumns t.b.height t.c.height)
+    (wires : t.BalanceWires inventory) {s r : Run} (hs : s ∈ t.retained) (hr : r ∈ t.retained)
+    {m : Mark} (hm : m ∈ s.marks) :
+    visible (t.redraw map.column) (s.reindex map.column id) (r.reindex map.column id) (map.column m.1) =
+      visible t.runs s r m.1 := by
+  apply Bool.eq_iff_iff.mpr
+  rw [visible_iff_openAbove, visible_iff_openAbove]
+  change (s.height < r.height ∧ (r.reindex map.column id).covers (map.column m.1) = true ∧
+    OpenAbove (t.redraw map.column) (s.reindex map.column id) (map.column m.1) r.height) ↔ _
+  have atCover {q : Run} (hq : q ∈ t.retained) (higher : s.height < q.height)
+      (clear : OpenAbove t.runs s m.1 q.height) :
+      (q.reindex map.column id).covers (map.column m.1) = q.covers m.1 :=
+    t.redraw_covers checked map hq (wires.upward s hs m hm q hq higher clear)
+  constructor
+  · rintro ⟨higher, atNew, clearNew⟩
+    have clearOld : OpenAbove t.runs s m.1 r.height := by
+      by_contra blocked
+      simp only [OpenAbove, not_forall, Bool.not_eq_false] at blocked
+      let hits (y : Nat) := ∃ q ∈ t.runs, s.height < q.height ∧ q.height < r.height ∧
+        q.covers m.1 = true ∧ q.height = y
+      have hit : ∃ y, hits y := by
+        obtain ⟨q, hq, h₁, h₂, cov⟩ := blocked
+        exact ⟨q.height, q, hq, h₁, h₂, cov, rfl⟩
+      obtain ⟨q, hq, h₁, h₂, cov, least⟩ := Nat.find_spec hit
+      have clear : OpenAbove t.runs s m.1 q.height := by
+        intro z hz above below
+        cases atZ : z.covers m.1
+        · rfl
+        · have lower := Nat.find_min' hit ⟨z, hz, above, below.trans h₂, atZ, rfl⟩
+          omega
+      have remains := wires.ceiling s hs m hm q hq (visible_iff_openAbove.mpr ⟨h₁, cov, clear⟩)
+      have falseNew := clearNew (q.reindex map.column id) (List.mem_map_of_mem remains) h₁ h₂
+      rw [atCover remains h₁ clear, cov] at falseNew
+      contradiction
+    exact ⟨higher, (atCover hr higher clearOld).symm.trans atNew, clearOld⟩
+  · rintro ⟨higher, atOld, clearOld⟩
+    refine ⟨higher, (atCover hr higher clearOld).trans atOld, ?_⟩
+    intro q hq above below
+    obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hq
+    have clear : OpenAbove t.runs s m.1 z.height :=
+      fun w hw lo hi => clearOld w hw lo (hi.trans below)
+    exact (atCover hz above clear).trans (clearOld z (t.retained_old hz) above below)
+
+private theorem redraw_visibleBalance (checked : check t.runs = true)
+    (bEmpty : t.b.marks = []) (cEmpty : t.c.marks = []) {inventory : WireInventory t.runs}
+    (map : WireInventory.SpliceMap inventory t.turnColumns t.b.height t.c.height)
+    (wires : t.BalanceWires inventory) {r : Run} (hr : r ∈ t.retained)
+    {l u : Nat} (seg : (l, u) ∈ r.segments) :
+    visibleBalance (t.redraw map.column) (r.reindex map.column id) (map.column l) (map.column u) =
+      visibleBalance t.runs r l u := by
+  let oldTerm (s : Run) :=
+    balanceWhere (fun m => l < m.1 && m.1 < u && visible t.runs s r m.1) s.marks
+  let newTerm (s : Run) :=
+    balanceWhere (fun m => map.column l < m.1 && m.1 < map.column u &&
+      visible (t.redraw map.column) s (r.reindex map.column id) m.1) s.marks
+  have agree (s : Run) (hs : s ∈ t.retained) : newTerm (s.reindex map.column id) = oldTerm s := by
+    simp only [newTerm, oldTerm, Run.reindex, balanceWhere, List.filter_map, List.map_map]
+    change balance ((s.marks.filter fun m => map.column l < map.column m.1 &&
+      map.column m.1 < map.column u && visible (t.redraw map.column) (s.reindex map.column id)
+        (r.reindex map.column id) (map.column m.1)).map Prod.snd) = _
+    apply congrArg balance
+    apply congrArg (List.map Prod.snd)
+    apply List.filter_congr
+    intro m hm
+    rw [t.redraw_visible checked map wires hs hr hm]
+    cases seen : visible t.runs s r m.1
+    · simp
+    · obtain ⟨above, _, clear⟩ := visible_iff_openAbove.mp seen
+      have active := wires.upward s hs m hm r hr above clear
+      have ⟨noB, noC⟩ := t.retained_height_ne checked hr
+      have ends := Run.segment_endpoints_mem seg
+      have left := map.order noB noC (t.inventory_point (t.retained_old hr) ends.1) active
+      have right := map.order noB noC active (t.inventory_point (t.retained_old hr) ends.2)
+      simp [left, right]
+  change ((t.redraw map.column).map newTerm).sum = (t.runs.map oldTerm).sum
+  have terms : t.retained.map (newTerm ∘ Run.reindex map.column id) =
+      t.retained.map oldTerm := List.map_congr_left agree
+  rw [redraw, List.map_map, terms]
+  have bz : oldTerm t.b = 0 := by simp [oldTerm, bEmpty, balanceWhere, balance]
+  have cz : oldTerm t.c = 0 := by simp [oldTerm, cEmpty, balanceWhere, balance]
+  simp [retained, runs, bz, cz]
+
+/-- A splice preserving the upward sightlines and the downward probes passes
+all ray-diagram checks. -/
+theorem check_redraw_of_balanceWires (checked : check t.runs = true) (same : t.SameTurn)
+    (bEmpty : t.b.marks = []) (cEmpty : t.c.marks = []) {inventory : WireInventory t.runs}
+    (map : WireInventory.SpliceMap inventory t.turnColumns t.b.height t.c.height)
+    (wires : t.BalanceWires inventory) : check (t.redraw map.column) = true := by
+  apply (t.check_spliceMap_iff_balance checked same map).mpr
+  simp only [balancedSegments, List.all_eq_true]
+  intro r hr p hp
+  obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hr
+  rw [(t.redraw_local_order checked map hs).segments (by simp)] at hp
+  obtain ⟨⟨l, u⟩, seg, rfl⟩ := List.mem_map.mp hp
+  have covers :
+      constrained (t.redraw map.column) (s.reindex map.column id) (map.column l) (map.column u) = true →
+        constrained t.runs s l u = true := by
+    intro covered
+    by_contra old
+    have uncovered := Bool.eq_false_iff.mpr old
+    obtain ⟨x, lo, hi, atS, below⟩ := wires.probe s hs (l, u) seg uncovered
+    obtain ⟨noB, noC⟩ := t.retained_height_ne checked hs
+    have ends := Run.segment_endpoints_mem seg
+    have left := (map.le_order noB noC (t.inventory_point (t.retained_old hs) ends.1) atS).mpr lo
+    have right := (map.order noB noC atS (t.inventory_point (t.retained_old hs) ends.2)).mpr hi
+    obtain ⟨low, hLow, lower, hLeft, hRight⟩ := (constrained_iff _ _ _ _).mp covered _ left right
+    obtain ⟨oldLow, hOld, rfl⟩ := List.mem_map.mp hLow
+    have ⟨atLow, misses⟩ := below oldLow hOld lower
+    have contact : (oldLow.reindex map.column id).covers (map.column x) = true := by
+      simp [Run.covers, hLeft, hRight.le]
+    rw [t.redraw_covers checked map hOld atLow, misses] at contact
+    contradiction
+  cases cov : constrained (t.redraw map.column) (s.reindex map.column id) (map.column l) (map.column u)
+  · simp
+  · have zero := balance_of_check checked (t.retained_old hs) seg (covers cov)
+    simp [t.redraw_visibleBalance checked bEmpty cEmpty map wires hs seg, zero]
+
+private theorem exists_upper_limits (checked : check t.runs = true)
+    (bEmpty : t.b.marks = []) (cEmpty : t.c.marks = []) (inventory : WireInventory t.runs)
+    (supported : ∀ i, SupportedWire t.runs (inventory.column i)
+      (inventory.layout.low i) (inventory.layout.high i))
+    (ceiling : ∀ s ∈ t.retained, ∀ m ∈ s.marks, ∀ r ∈ t.runs,
+      visible t.runs s r m.1 = true → r ∈ t.retained) :
+    ∃ top : Fin inventory.count → Nat,
+      (∀ i, inventory.layout.high i ≤ top i) ∧
+      (∀ i, inventory.column i ∈ stationAbscissas t.runs → top i = inventory.layout.high i) ∧
+      (∀ s ∈ t.retained, ∀ m ∈ s.marks, ∀ r ∈ t.retained, s.height < r.height →
+        OpenAbove t.runs s m.1 r.height →
+          ∃ i, inventory.column i = m.1 ∧ inventory.layout.low i ≤ r.height ∧ r.height ≤ top i) ∧
+      ∀ r ∈ [t.b, t.c], ∀ i, inventory.layout.low i ≤ r.height → r.height ≤ top i →
+        ¬ (r.left < inventory.column i ∧ inventory.column i < r.right) := by
+  classical
+  let reaches (i : Fin inventory.count) (r : Run) :=
+    ∃ s ∈ t.retained, ∃ m ∈ s.marks, m.1 = inventory.column i ∧
+      s.height < r.height ∧ OpenAbove t.runs s m.1 r.height
+  let targets (i : Fin inventory.count) := t.retained.toFinset.filter (reaches i)
+  let top (i : Fin inventory.count) := max (inventory.layout.high i) ((targets i).sup Run.height)
+  refine ⟨top, fun i => le_max_left _ _, ?_, ?_, ?_⟩
+  · intro i station
+    have empty : targets i = ∅ := by
+      apply Finset.eq_empty_iff_forall_notMem.mpr
+      intro r hr
+      obtain ⟨s, hs, m, hm, col, _, _⟩ := (Finset.mem_filter.mp hr).2
+      exact (RunConnections.of_check checked).marks s (t.retained_old hs) m hm (col.symm ▸ station)
+    simp [top, empty]
+  · intro s hs m hm r hr higher clear
+    obtain ⟨i, col, low, _⟩ := inventory.ray s (t.retained_old hs) m hm
+    have target : r ∈ targets i := Finset.mem_filter.mpr
+      ⟨List.mem_toFinset.mpr hr, s, hs, m, hm, col.symm, higher, clear⟩
+    exact ⟨i, col, low ▸ Nat.zero_le _, (Finset.le_sup target).trans (le_max_right _ _)⟩
+  · intro r hr i lo hi inside
+    have erased : r = t.b ∨ r = t.c := by simpa using hr
+    have old : r ∈ t.runs := by rcases erased with rfl | rfl; exact t.b_old; exact t.c_old
+    -- A wire that already reached this height was clear there before extension.
+    have clearActual (empty : r.marks = []) (bound : r.height ≤ inventory.layout.high i) : False :=
+      (supported i).clear_unmarked checked old empty lo bound inside
+    by_cases bound : r.height ≤ inventory.layout.high i
+    · rcases erased with rfl | rfl
+      · exact clearActual bEmpty bound
+      · exact clearActual cEmpty bound
+    have reachesLevel : r.height ≤ (targets i).sup Run.height := (le_max_iff.mp hi).resolve_left bound
+    have nonempty : (targets i).Nonempty := by
+      rw [← Finset.ne_empty_iff_nonempty]
+      intro empty
+      simp [empty] at reachesLevel
+      omega
+    obtain ⟨q, hq, cap⟩ := Finset.exists_mem_eq_sup (targets i) nonempty Run.height
+    obtain ⟨s, hs, m, hm, col, _, clear⟩ := (Finset.mem_filter.mp hq).2
+    obtain ⟨j, colJ, _, above⟩ := inventory.ray s (t.retained_old hs) m hm
+    have eq := inventory.distinct (colJ.trans col)
+    subst j
+    have higher : s.height < r.height := by omega
+    have cov : r.covers m.1 = true := by simp [col, Run.covers, inside.1.le, inside.2.le]
+    rcases lt_or_eq_of_le (show r.height ≤ q.height by omega) with below | atQ
+    · exact Bool.noConfusion (cov.symm.trans (clear r old higher below))
+    · have exposed : visible t.runs s r m.1 = true :=
+        visible_iff_openAbove.mpr ⟨higher, cov, atQ.symm ▸ clear⟩
+      obtain ⟨notB, notC⟩ := t.retained_height_ne checked (ceiling s hs m hm r old exposed)
+      rcases erased with rfl | rfl
+      · exact notB rfl
+      · exact notC rfl
+
+private theorem exists_probes (checked : check t.runs = true)
+    (spaced : ∀ x ∈ abscissas t.runs, x % 2 = 0) :
+    ∃ probes : List (Nat × Nat), (probes.map Prod.fst).Nodup ∧
+      (∀ p ∈ probes, p.1 % 2 = 1 ∧ (∃ r ∈ t.retained, r.height = p.2) ∧
+        ∀ s ∈ t.runs, s.height < p.2 → s.covers p.1 = false) ∧
+      ∀ r ∈ t.retained, ∀ p ∈ r.segments, constrained t.runs r p.1 p.2 = false →
+        ∃ x, (x, r.height) ∈ probes ∧ p.1 ≤ x ∧ x < p.2 := by
+  classical
+  let candidates (r : Run) := (Finset.range r.right).filter fun x =>
+    x % 2 = 1 ∧ r.left ≤ x ∧ ∀ s ∈ t.runs, s.height < r.height → s.covers x = false
+  let pairs := t.retained.toFinset.biUnion fun r => (candidates r).image fun x => (x, r.height)
+  let probes := pairs.toList
+  have probe_iff {p : Nat × Nat} : p ∈ probes ↔
+      ∃ r ∈ t.retained, r.height = p.2 ∧ p.1 < r.right ∧ p.1 % 2 = 1 ∧ r.left ≤ p.1 ∧
+        ∀ s ∈ t.runs, s.height < r.height → s.covers p.1 = false := by
+    rw [show p ∈ probes ↔ p ∈ pairs from Finset.mem_toList, Finset.mem_biUnion]
+    constructor
+    · rintro ⟨r, hr, hp⟩
+      obtain ⟨x, hx, rfl⟩ := Finset.mem_image.mp hp
+      obtain ⟨lt, odd, lo, clear⟩ := Finset.mem_filter.mp hx
+      exact ⟨r, List.mem_toFinset.mp hr, rfl, Finset.mem_range.mp lt, odd, lo, clear⟩
+    · rintro ⟨r, hr, eq, lt, odd, lo, clear⟩
+      exact ⟨r, List.mem_toFinset.mpr hr, Finset.mem_image.mpr
+        ⟨p.1, Finset.mem_filter.mpr ⟨Finset.mem_range.mpr lt, odd, lo, clear⟩, Prod.ext rfl eq⟩⟩
+  refine ⟨probes, ?_, ?_, ?_⟩
+  · apply List.Nodup.map_on _ (Finset.nodup_toList pairs)
+    intro p hp q hq eq
+    obtain ⟨r, hr, hR, ltR, _, loR, clearR⟩ := probe_iff.mp hp
+    obtain ⟨s, hs, hS, ltS, _, loS, clearS⟩ := probe_iff.mp hq
+    have coverR : r.covers p.1 = true := by simp [Run.covers, loR, ltR.le]
+    have coverS : s.covers p.1 = true := by simp [eq, Run.covers, loS, ltS.le]
+    apply Prod.ext eq
+    rcases lt_trichotomy r.height s.height with lt | equal | gt
+    · have miss := clearS r (t.retained_old hr) lt
+      rw [← eq, coverR] at miss
+      contradiction
+    · exact hR.symm.trans (equal.trans hS)
+    · have miss := clearR s (t.retained_old hs) gt
+      rw [coverS] at miss
+      contradiction
+  · intro p hp
+    obtain ⟨r, hr, eq, _, odd, _, clear⟩ := probe_iff.mp hp
+    exact ⟨odd, ⟨r, hr, eq⟩, fun s hs lower => clear s hs (eq.symm ▸ lower)⟩
+  · intro r hr p hp notCovered
+    have failure : ¬ constrained t.runs r p.1 p.2 = true := by simp [notCovered]
+    rw [constrained_iff] at failure
+    push Not at failure
+    obtain ⟨raw, lo, hi, uncovered⟩ := failure
+    let x := if raw % 2 = 1 then raw else raw + 1
+    have ends := Run.segment_endpoints_mem hp
+    have evenUpper := spaced p.2 (List.mem_flatMap.mpr ⟨r, t.retained_old hr, ends.2⟩)
+    have odd : x % 2 = 1 := by unfold x; split <;> omega
+    have xLo : p.1 ≤ x := by unfold x; split <;> omega
+    have xHi : x < p.2 := by unfold x; split <;> omega
+    have ordered := t.ordered_old checked (t.retained_old hr)
+    have left := (Run.point_between_edges ordered ends.1).1.trans xLo
+    have right := xHi.trans_le (Run.point_between_edges ordered ends.2).2
+    have clear (s : Run) (hs : s ∈ t.runs) (lower : s.height < r.height) : s.covers x = false := by
+      apply Bool.eq_false_iff.mpr
+      intro cover
+      simp only [Run.covers, Bool.and_eq_true, decide_eq_true_eq] at cover
+      have evenL : s.left % 2 = 0 := spaced _ (List.mem_flatMap.mpr
+        ⟨s, hs, by unfold Run.left; rcases min_choice s.start s.finish with eq | eq <;>
+          simp [eq, Run.points]⟩)
+      have evenR : s.right % 2 = 0 := spaced _ (List.mem_flatMap.mpr
+        ⟨s, hs, by unfold Run.right; rcases max_choice s.start s.finish with eq | eq <;>
+          simp [eq, Run.points]⟩)
+      have rawLeft : s.left ≤ raw := by
+        unfold x at cover
+        split at cover <;> omega
+      have rawRight := uncovered s hs lower rawLeft
+      have rawLe : raw ≤ x := by unfold x; split <;> omega
+      omega
+    exact ⟨x, probe_iff.mpr ⟨r, hr, rfl, right, odd, left, clear⟩, xLo, xHi⟩
+
+/-- In a drawing with even abscissas, the turn triple can be contracted if
+every marker's first ceiling survives. The unused odd abscissas supply
+probes for the uncovered segments. -/
+private theorem exists_checked_redraw_of_ceiling_retained (checked : check t.runs = true) (same : t.SameTurn)
+    (bEmpty : t.b.marks = []) (cEmpty : t.c.marks = [])
+    (spaced : ∀ x ∈ abscissas t.runs, x % 2 = 0)
+    (ceiling : ∀ s ∈ t.retained, ∀ m ∈ s.marks, ∀ r ∈ t.runs,
+      visible t.runs s r m.1 = true → r ∈ t.retained) :
+    ∃ column, check (t.redraw column) = true := by
+  obtain ⟨base, supported⟩ := exists_wireInventory checked
+  obtain ⟨top, longer, stations, upward, clearAbove⟩ :=
+    t.exists_upper_limits checked bEmpty cEmpty base supported ceiling
+  obtain ⟨probes, probeColumns, rays, witnesses⟩ := t.exists_probes checked spaced
+  have used {x low high : Nat} (wire : SupportedWire t.runs x low high) : x ∈ abscissas t.runs := by
+    cases wire with
+    | ray h hm => exact List.mem_flatMap.mpr ⟨_, h, by simp [Run.points, List.mem_map_of_mem hm]⟩
+    | connector adj =>
+      exact List.mem_flatMap.mpr ⟨_, (List.of_mem_zip adj).1, by simp [Run.points]⟩
+    | start hr => exact List.mem_flatMap.mpr ⟨_, hr, by simp [Run.points]⟩
+    | finish hr => exact List.mem_flatMap.mpr ⟨_, hr, by simp [Run.points]⟩
+  have fresh (p : Nat × Nat) (hp : p ∈ probes) (i : Fin base.count) : p.1 ≠ base.column i := by
+    have odd := (rays p hp).1
+    have even := spaced _ (used (supported i))
+    omega
+  obtain ⟨inventory, active⟩ := base.exists_extension top longer stations probes probeColumns fresh
+  have clear (r : Run) (hr : r ∈ [t.b, t.c]) : inventory.ClearAt r := by
+    intro j hj inside
+    rcases (active (inventory.column j) r.height).mp ⟨j, rfl, hj⟩ with
+        ⟨i, eq, lo, hi⟩ | ⟨p, hp, eq, hi⟩
+    · exact clearAbove r hr i lo hi (eq ▸ inside)
+    · obtain ⟨_, ⟨roof, hRoof, atRoof⟩, below⟩ := rays p hp
+      have ⟨notB, notC⟩ := t.retained_height_ne checked hRoof
+      have erase : r = t.b ∨ r = t.c := by simpa using hr
+      have lower : r.height < p.2 := by rcases erase with rfl | rfl <;> omega
+      have old : r ∈ t.runs := by rcases erase with rfl | rfl; exact t.b_old; exact t.c_old
+      have cov : r.covers p.1 = true := by
+        rw [eq]
+        simp [Run.covers, inside.1.le, inside.2.le]
+      exact Bool.noConfusion ((below r old lower).symm.trans cov)
+  have wires : t.BalanceWires inventory := by
+    refine ⟨?_, ceiling, ?_⟩
+    · intro s hs m hm r hr up passed
+      exact (active _ _).mpr (Or.inl (upward s hs m hm r hr up passed))
+    · intro r hr p hp openGap
+      obtain ⟨x, probe, lo, hi⟩ := witnesses r hr p hp openGap
+      refine ⟨x, lo, hi, (active _ _).mpr (Or.inr ⟨(x, r.height), probe, rfl, le_rfl⟩), ?_⟩
+      intro s hs below
+      exact ⟨(active _ _).mpr (Or.inr ⟨(x, r.height), probe, rfl, below.le⟩),
+        (rays _ probe).2.2 s (t.retained_old hs) below⟩
+  obtain ⟨map⟩ := t.splice_of_clearance checked same inventory
+    (clear t.b (by simp)) (clear t.c (by simp))
+  exact ⟨map.column, t.check_redraw_of_balanceWires checked same bEmpty cEmpty map wires⟩
+
+/-- Contract a triple of equal turns when no marker first sees either of
+the two runs being deleted. Station and marker columns may be reassigned. -/
+theorem exists_balanced_redraw_of_ceiling_retained (checked : check t.runs = true) (same : t.SameTurn)
+    (bEmpty : t.b.marks = []) (cEmpty : t.c.marks = [])
+    (ceiling : ∀ s ∈ t.retained, ∀ m ∈ s.marks, ∀ r ∈ t.runs,
+      visible t.runs s r m.1 = true → r ∈ t.retained) :
+    ∃ column, check (t.redraw column) = true := by
+  let f (x : Nat) := 2 * x
+  let widen := Run.reindex f id
+  let spread : TurnChain := ⟨t.before.map widen, widen t.a, widen t.b, widen t.c, widen t.d, t.after.map widen⟩
+  have allRuns : spread.runs = t.runs.map widen := by simp [spread, runs]
+  have kept : spread.retained = t.retained.map widen := by simp [spread, retained]
+  have order : CoordinateOrder t.runs f id := ⟨by intro a b _ _; dsimp [f]; omega, by simp⟩
+  have valid : check spread.runs = true := by rw [allRuns, order.check_reindex]; exact checked
+  have same' : spread.SameTurn := same
+  have spaced (x : Nat) (mem : x ∈ abscissas spread.runs) : x % 2 = 0 := by
+    rw [allRuns, abscissas, List.mem_flatMap] at mem
+    obtain ⟨r, hr, hx⟩ := mem
+    obtain ⟨old, _, rfl⟩ := List.mem_map.mp hr
+    have points : (widen old).points = old.points.map f := by
+      simp [widen, Run.points, Run.reindex, List.map_map]
+      intros
+      rfl
+    rw [points] at hx
+    obtain ⟨y, _, rfl⟩ := List.mem_map.mp hx
+    simp [f]
+  have ceiling' (s : Run) (hs : s ∈ spread.retained) (m : Mark) (hm : m ∈ s.marks)
+      (r : Run) (hr : r ∈ spread.runs) (seen : visible spread.runs s r m.1 = true) :
+      r ∈ spread.retained := by
+    rw [kept] at hs ⊢
+    rw [allRuns] at hr
+    obtain ⟨oldS, hOldS, rfl⟩ := List.mem_map.mp hs
+    obtain ⟨oldR, hOldR, rfl⟩ := List.mem_map.mp hr
+    change m ∈ oldS.marks.map (fun m => (f m.1, m.2)) at hm
+    obtain ⟨m, hOldM, rfl⟩ := List.mem_map.mp hm
+    have column : m.1 ∈ abscissas t.runs := List.mem_flatMap.mpr
+      ⟨oldS, t.retained_old hOldS, by simp [Run.points, List.mem_map_of_mem hOldM]⟩
+    rw [allRuns, order.visible_reindex (t.retained_old hOldS) hOldR column] at seen
+    exact List.mem_map_of_mem (ceiling _ hOldS m hOldM _ hOldR seen)
+  obtain ⟨column, contracted⟩ := spread.exists_checked_redraw_of_ceiling_retained valid same'
+    (by simp [spread, widen, Run.reindex, bEmpty]) (by simp [spread, widen, Run.reindex, cEmpty]) spaced ceiling'
+  refine ⟨column ∘ f, ?_⟩
+  unfold redraw at contracted ⊢
+  rw [kept, List.map_map] at contracted
+  have compos : Run.reindex column id ∘ widen = Run.reindex (column ∘ f) id := by
+    funext r
+    simp [widen, Run.reindex, List.map_map, Function.comp_def]
+    intros
+    rfl
+  rwa [compos] at contracted
 
 /-- Every triple of equal turns admits a shortened drawing satisfying
 the centerline and downward-ray matching checks. This construction

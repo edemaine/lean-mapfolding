@@ -84,19 +84,15 @@ theorem SupportedWire.clear_unmarked {runs : List Run} (checked : check runs = t
     subst r
     exact notFinish rfl
 
-/-- The ending wires of an unmarked run see every other live wire on
-the same side. This supplies the clearance hypothesis for splicing. -/
-theorem clear_splice_at_unmarked {α : Type*} (layout : Layout α) (column : α → Nat)
-    {runs : List Run} (checked : check runs = true)
-    (straight : ∀ j y, layout.x j y = column j)
-    (supported : ∀ j, SupportedWire runs (column j) (layout.low j) (layout.high j))
-    {a b : α} {r : Run} (member : r ∈ runs) (unmarked : r.marks = [])
+private theorem clear_splice {α : Type*} (layout : Layout α) (column : α → Nat)
+    (straight : ∀ j y, layout.x j y = column j) {a b : α} {r : Run}
+    (clear : ∀ j, layout.Active j r.height → ¬ (r.left < column j ∧ column j < r.right))
     (ends : (column a = r.start ∧ column b = r.finish) ∨ (column a = r.finish ∧ column b = r.start))
     (atA : layout.Active a r.height) (atB : layout.Active b r.height)
     {d : α} (da : d ≠ a) (db : d ≠ b) (live : layout.Active d r.height) :
     layout.x a r.height < layout.x d r.height ↔ layout.x b r.height < layout.x d r.height := by
   rw [straight a, straight b, straight d]
-  have interior := (supported d).clear_unmarked checked member unmarked live.1 live.2
+  have interior := clear d live
   have differentA : column d ≠ column a := by
     simpa only [straight] using layout.distinct da live.1 live.2 atA.1 atA.2
   have differentB : column d ≠ column b := by
@@ -114,16 +110,14 @@ theorem SupportedWire.low_le_high {runs : List Run} {column low high : Nat}
   · exact le_rfl
   · exact le_rfl
 
-/-- The three connectors at a monotone triple turn can be straightened
-into one column, provided the two middle runs have no ray markers.
-The wire inventory carries the other turn connectors and downward
-rays whose left-to-right comparisons have to survive. -/
-theorem exists_columns_across_unmarked_runs {n : Nat} (layout : Layout (Fin n))
-    (column : Fin n → Nat) {runs : List Run} (checked : check runs = true)
-    (straight : ∀ j y, layout.x j y = column j)
-    (supported : ∀ j, SupportedWire runs (column j) (layout.low j) (layout.high j))
-    {a b c : Fin n} (ab : a ≠ b) (ac : a ≠ c) (bc : b ≠ c)
-    {r s : Run} (rMem : r ∈ runs) (sMem : s ∈ runs) (rEmpty : r.marks = []) (sEmpty : s.marks = [])
+/-- The three connectors can be straightened into one column if neither
+middle run contains any active wire in its interior. -/
+theorem exists_columns_across_clear_runs {n : Nat} (layout : Layout (Fin n))
+    (column : Fin n → Nat) (straight : ∀ j y, layout.x j y = column j)
+    (nonempty : ∀ j, layout.low j ≤ layout.high j)
+    {a b c : Fin n} (ab : a ≠ b) (ac : a ≠ c) (bc : b ≠ c) {r s : Run}
+    (rClear : ∀ j, layout.Active j r.height → ¬ (r.left < column j ∧ column j < r.right))
+    (sClear : ∀ j, layout.Active j s.height → ¬ (s.left < column j ∧ column j < s.right))
     (lowHigh : r.height < s.height)
     (aTop : layout.high a = r.height) (bLow : layout.low b = r.height)
     (bTop : layout.high b = s.height) (cLow : layout.low c = s.height)
@@ -136,17 +130,17 @@ theorem exists_columns_across_unmarked_runs {n : Nat} (layout : Layout (Fin n))
         layout.low a ≤ y → y ≤ layout.high c →
         (columns a < columns j ↔ (if y ≤ r.height then column a else if y ≤ s.height then column b else column c)
           < column j)) := by
-  have aLive := (supported a).low_le_high
+  have aLive := nonempty a
   have bLive : layout.low b < layout.high b := bLow.symm ▸ bTop.symm ▸ lowHigh
-  have cLive := (supported c).low_le_high
+  have cLive := nonempty c
   have aR : layout.Active a r.height := aTop ▸ ⟨aLive, le_rfl⟩
   have bR : layout.Active b r.height := bLow ▸ ⟨le_rfl, bLive.le⟩
   have bS : layout.Active b s.height := bTop ▸ ⟨bLive.le, le_rfl⟩
   have cS : layout.Active c s.height := cLow ▸ ⟨le_rfl, cLive⟩
   have first d da db (_dc : d ≠ c) (active : layout.Active d (layout.high a)) :=
-    clear_splice_at_unmarked layout column checked straight supported rMem rEmpty rEnds aR bR da db (aTop ▸ active)
+    clear_splice layout column straight rClear rEnds aR bR da db (aTop ▸ active)
   have second d (_da : d ≠ a) db dc (active : layout.Active d (layout.high b)) :=
-    clear_splice_at_unmarked layout column checked straight supported sMem sEmpty sEnds bS cS db dc (bTop ▸ active)
+    clear_splice layout column straight sClear sEnds bS cS db dc (bTop ▸ active)
   obtain ⟨columns, distinct, bounded, retained, spliced⟩ := layout.exists_columns_after_three_splices
     ab ac bc (aTop.trans bLow.symm) (bTop.trans cLow.symm) aLive bLive cLive
     (fun d da db dc active => by simpa only [aTop] using first d da db dc active)
