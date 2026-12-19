@@ -147,6 +147,7 @@ import MapFolding.InternalRayColumns
 import MapFolding.RayReflection
 import MapFolding.RayPairInsertion
 import MapFolding.AlternatingRayContraction
+import MapFolding.AlternatingRayExpansion
 import MapFolding.AlternatingRayRun
 import MapFolding.AlternatingRayInsertion
 import MapFolding.AlternatingRayReduction

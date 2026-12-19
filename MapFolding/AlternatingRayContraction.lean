@@ -23,7 +23,7 @@ structure IsAlternating (word : Fin (n + 2) → Junction) (pivot : Fin n) : Prop
 
 variable {word : Fin (n + 2) → Junction} {first : Bool}
 
-private theorem IsAlternating.switch {pivot : Fin n} (h : IsAlternating word pivot) (i : Fin 3) :
+theorem IsAlternating.switch {pivot : Fin n} (h : IsAlternating word pivot) (i : Fin 3) :
     (word (blockCut pivot i)).switchWalls = true := by
   fin_cases i
   · exact h.ray
@@ -34,17 +34,18 @@ private theorem IsAlternating.switch {pivot : Fin n} (h : IsAlternating word piv
     rw [h.last]
     exact h.ray
 
-private theorem keep_pivot (pivot : Fin n) : keepCut pivot pivot = blockCut pivot 0 := by
+theorem keep_pivot (pivot : Fin n) : keepCut pivot pivot = blockCut pivot 0 := by
   apply Fin.ext
   change (if pivot.val ≤ pivot.val then pivot.val else pivot.val + 2) = pivot.val + 0
   simp
 
-private theorem phase_block {pivot : Fin n} (h : IsAlternating word pivot) (j : Fin 3) :
+theorem phase_block {pivot : Fin n} (h : IsAlternating word pivot) (j : Fin 3) :
     tunnelPhase first word (blockColumn pivot ⟨j.val + 1, by omega⟩) =
       !(tunnelPhase first word (blockColumn pivot ⟨j.val, by omega⟩)) := by
   rw [← block_right, tunnelPhase_succ, block_left, h.switch j, Bool.xor_true]
 
-private theorem phase {pivot : Fin n} (h : IsAlternating word pivot) (i : Fin (n + 1)) :
+/-- Contraction preserves the wall orientation of every retained column. -/
+theorem tunnelPhase_keep {pivot : Fin n} (h : IsAlternating word pivot) (i : Fin (n + 1)) :
     tunnelPhase first word (keepColumn pivot i) =
       tunnelPhase first (contract word pivot) i := by
   induction i using Fin.induction with
@@ -140,7 +141,7 @@ private theorem step (h : IsAlternating word pivot) (j : Fin n) :
     TunnelStep (contract word pivot j) (tunnelPhase first (contract word pivot) j.castSucc)
       (coordinateInterval (retainedRank layout pivot) j.castSucc)
       (coordinateInterval (retainedRank layout pivot) j.succ) := by
-  rw [← phase h, coordinate_interval, coordinate_interval]
+  rw [← tunnelPhase_keep h, coordinate_interval, coordinate_interval]
   by_cases same : j = pivot
   · subst j
     rw [contract, Function.comp_apply, keep_pivot, (pivot_columns pivot).1, (pivot_columns pivot).2]
