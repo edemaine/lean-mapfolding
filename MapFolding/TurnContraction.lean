@@ -435,39 +435,9 @@ private theorem relocate_between_upper {outer x : Nat} (outerHigh : w.b₁ < out
 
 end NestedWalls
 
-open StackAssembly TunnelWallOrder
+open StackAssembly TunnelWallOrder TurnSubdivision
 
 variable {n : Nat}
-
-private def keepColumn (pivot : Fin n) (col : Fin (n + 1)) : Fin (n + 3) :=
-  ⟨if col.val ≤ pivot.val then col.val else col.val + 2, by split_ifs <;> omega⟩
-
-private def keepCut (pivot cut : Fin n) : Fin (n + 2) :=
-  ⟨if cut.val ≤ pivot.val then cut.val else cut.val + 2, by split_ifs <;> omega⟩
-
-private theorem keep_injective (pivot : Fin n) : Function.Injective (keepColumn pivot) := by
-  intro a b same
-  apply Fin.ext
-  have eq := congrArg Fin.val same
-  change (if a.val ≤ pivot.val then a.val else a.val + 2) =
-    (if b.val ≤ pivot.val then b.val else b.val + 2) at eq
-  split_ifs at eq <;> omega
-
-private theorem keep_left (pivot cut : Fin n) :
-    keepColumn pivot cut.castSucc = (keepCut pivot cut).castSucc := Fin.ext rfl
-
-private theorem keep_right (pivot cut : Fin n) (different : cut ≠ pivot) :
-    keepColumn pivot cut.succ = (keepCut pivot cut).succ := by
-  apply Fin.ext
-  have h := mt Fin.ext different
-  change (if cut.val + 1 ≤ pivot.val then cut.val + 1 else cut.val + 1 + 2) =
-    (if cut.val ≤ pivot.val then cut.val else cut.val + 2) + 1
-  split_ifs <;> omega
-
-private theorem keep_parity (pivot cut : Fin n) :
-    (keepCut pivot cut).val % 2 = cut.val % 2 := by
-  change (if cut.val ≤ pivot.val then cut.val else cut.val + 2) % 2 = cut.val % 2
-  split_ifs <;> omega
 
 private theorem keep_letter (word : Fin n → Junction) (pivot cut : Fin n) :
     TurnSubdivision.expand word pivot (keepCut pivot cut) = word cut := by
@@ -479,42 +449,20 @@ private theorem keep_letter (word : Fin n → Junction) (pivot cut : Fin n) :
     ((if cut.val ≤ pivot.val then cut.val else cut.val + 2) - (pivot.val + 2)) = cut.val
   split_ifs <;> omega
 
-private def turnCut (pivot : Fin n) (offset : Fin 3) : Fin (n + 2) :=
-  ⟨pivot.val + offset.val, by omega⟩
-
 private theorem turn_letter (word : Fin n → Junction) (pivot : Fin n) (i : Fin 3) :
-    TurnSubdivision.expand word pivot (turnCut pivot i) = word pivot := by
+    TurnSubdivision.expand word pivot (blockCut pivot i) = word pivot := by
   unfold TurnSubdivision.expand
   apply congrArg word
   apply Fin.ext
   change min (pivot.val + i.val) pivot.val + (pivot.val + i.val - (pivot.val + 2)) = pivot.val
   omega
 
-private def turnColumn (pivot : Fin n) (offset : Fin 4) : Fin (n + 3) :=
-  ⟨pivot.val + offset.val, by omega⟩
-
-private theorem keep_away_from_removed (pivot : Fin n) (col : Fin (n + 1)) :
-    keepColumn pivot col ≠ turnColumn pivot 1 ∧ keepColumn pivot col ≠ turnColumn pivot 2 := by
-  change (⟨if col.val ≤ pivot.val then col.val else col.val + 2, _⟩ : Fin (n + 3)) ≠
-    ⟨pivot.val + 1, _⟩ ∧ (⟨if col.val ≤ pivot.val then col.val else col.val + 2, _⟩ : Fin (n + 3)) ≠
-    ⟨pivot.val + 2, _⟩
-  simp only [ne_eq, Fin.mk.injEq]
-  split_ifs <;> omega
-
-
-private theorem keep_cut_separated (pivot j : Fin n) (ne : j ≠ pivot) :
-    (keepCut pivot j).val < pivot.val ∨ pivot.val + 2 < (keepCut pivot j).val := by
-  have h := mt Fin.ext ne
-  change (if j.val ≤ pivot.val then j.val else j.val + 2) < pivot.val ∨
-    pivot.val + 2 < (if j.val ≤ pivot.val then j.val else j.val + 2)
-  split_ifs <;> omega
-
 private theorem keep_ends_avoid_shortcut (pivot j : Fin n) (ne : j ≠ pivot)
     (parity : j.val % 2 = pivot.val % 2) :
-    (keepCut pivot j).castSucc ≠ turnColumn pivot 0 ∧
-    (keepCut pivot j).castSucc ≠ turnColumn pivot 3 ∧
-    (keepCut pivot j).succ ≠ turnColumn pivot 0 ∧
-    (keepCut pivot j).succ ≠ turnColumn pivot 3 := by
+    (keepCut pivot j).castSucc ≠ blockColumn pivot 0 ∧
+    (keepCut pivot j).castSucc ≠ blockColumn pivot 3 ∧
+    (keepCut pivot j).succ ≠ blockColumn pivot 0 ∧
+    (keepCut pivot j).succ ≠ blockColumn pivot 3 := by
   have sides := keep_cut_separated pivot j ne
   have sameSide : (keepCut pivot j).val % 2 = pivot.val % 2 := (keep_parity pivot j).trans parity
   refine ⟨?_, ?_, ?_, ?_⟩ <;> intro same <;> have eq := congrArg Fin.val same
@@ -527,33 +475,25 @@ private theorem keep_ends_avoid_shortcut (pivot j : Fin n) (ne : j ≠ pivot)
   · change (keepCut pivot j).val + 1 = pivot.val + 3 at eq
     omega
 
-private theorem turn_left (pivot : Fin n) (i : Fin 3) :
-    (turnCut pivot i).castSucc = turnColumn pivot ⟨i.val, by omega⟩ := Fin.ext rfl
-
-private theorem turn_right (pivot : Fin n) (i : Fin 3) :
-    (turnCut pivot i).succ = turnColumn pivot ⟨i.val + 1, by omega⟩ := Fin.ext (by
-  change pivot.val + i.val + 1 = pivot.val + (i.val + 1)
-  omega)
-
 section Layout
 
 variable {first : Bool} {word : Fin n → Junction} (pivot : Fin n)
   (layout : TunnelWallOrder first (TurnSubdivision.expand word pivot))
 
 private def turnWall (side : Bool) (i : Fin 4) : Nat :=
-  (layout.wallRank (side, turnColumn pivot i)).val
+  (layout.wallRank (side, blockColumn pivot i)).val
 
 private theorem east_inside (east : word pivot = .east) (i : Fin 3) :
     turnWall pivot layout false ⟨i.val, by omega⟩ < turnWall pivot layout false ⟨i.val + 1, by omega⟩ ∧
       turnWall pivot layout true ⟨i.val + 1, by omega⟩ < turnWall pivot layout true ⟨i.val, by omega⟩ := by
-  have step := layout.step (turnCut pivot i)
-  simpa only [turn_letter, east, TunnelStep, InsideTunnel, wallInterval, turn_left, turn_right, turnWall] using step
+  have step := layout.step (blockCut pivot i)
+  simpa only [turn_letter, east, TunnelStep, InsideTunnel, wallInterval, block_left, block_right, turnWall] using step
 
 private def walls (east : word pivot = .east) : NestedWalls :=
   ⟨turnWall pivot layout false 1, turnWall pivot layout false 2, turnWall pivot layout false 3,
     turnWall pivot layout true 3, turnWall pivot layout true 2, turnWall pivot layout true 1,
     (east_inside pivot layout east 1).1, (east_inside pivot layout east 2).1,
-    layout.ordered (turnColumn pivot 3),
+    layout.ordered (blockColumn pivot 3),
     (east_inside pivot layout east 2).2, (east_inside pivot layout east 1).2⟩
 
 private def base (p : Wall n) : Nat := (layout.wallRank (p.1, keepColumn pivot p.2)).val
@@ -575,7 +515,7 @@ private theorem base_survives (east : word pivot = .east) (i : Fin (n + 1)) :
     (walls pivot layout east).IsSurvivingTunnel (base pivot layout (false, i)) (base pivot layout (true, i)) := by
   have keep := keep_away_from_removed pivot i
   refine ⟨layout.ordered _, layout.laminar keep.1, layout.laminar keep.2, ?_⟩
-  by_cases same : keepColumn pivot i = turnColumn pivot 3
+  by_cases same : keepColumn pivot i = blockColumn pivot 3
   · exact Or.inl (by simp [base, walls, turnWall, same])
   · exact Or.inr (layout.laminar same)
 
@@ -598,38 +538,38 @@ private theorem old_link (j : Fin n) (ne : j ≠ pivot) (side : Bool) :
   simp [link, base, keep_left, keep_right pivot j ne, keep_letter]
 
 private theorem base_away {i : Fin 4} {p : Wall n}
-    (notSame : keepColumn pivot p.2 ≠ turnColumn pivot i) (side : Bool) :
+    (notSame : keepColumn pivot p.2 ≠ blockColumn pivot i) (side : Bool) :
     turnWall pivot layout side i ≠ base pivot layout p := by
   intro eq
   have same := layout.distinct (Fin.ext eq)
-  have cols : turnColumn pivot i = keepColumn pivot p.2 :=
+  have cols : blockColumn pivot i = keepColumn pivot p.2 :=
     congrArg (fun p : Bool × Fin (n + 3) => p.2) same
   exact notSame cols.symm
 
 private theorem band_closed (east : word pivot = .east) (i : Fin 3) (j : Fin n) (ne : j ≠ pivot)
-    (sameSide : (turnCut pivot i).val % 2 = j.val % 2) (side oldSide : Bool)
-    (a₀ : keepColumn pivot (link word j oldSide).1.2 ≠ turnColumn pivot ⟨i.val, by omega⟩)
-    (a₁ : keepColumn pivot (link word j oldSide).1.2 ≠ turnColumn pivot ⟨i.val + 1, by omega⟩)
-    (b₀ : keepColumn pivot (link word j oldSide).2.2 ≠ turnColumn pivot ⟨i.val, by omega⟩)
-    (b₁ : keepColumn pivot (link word j oldSide).2.2 ≠ turnColumn pivot ⟨i.val + 1, by omega⟩) :
+    (sameSide : (blockCut pivot i).val % 2 = j.val % 2) (side oldSide : Bool)
+    (a₀ : keepColumn pivot (link word j oldSide).1.2 ≠ blockColumn pivot ⟨i.val, by omega⟩)
+    (a₁ : keepColumn pivot (link word j oldSide).1.2 ≠ blockColumn pivot ⟨i.val + 1, by omega⟩)
+    (b₀ : keepColumn pivot (link word j oldSide).2.2 ≠ blockColumn pivot ⟨i.val, by omega⟩)
+    (b₁ : keepColumn pivot (link word j oldSide).2.2 ≠ blockColumn pivot ⟨i.val + 1, by omega⟩) :
     let a := turnWall pivot layout side ⟨i.val, by omega⟩
     let b := turnWall pivot layout side ⟨i.val + 1, by omega⟩
     TunnelWallOrder.BetweenWalls a b (base pivot layout (link word j oldSide).1) ↔
       TunnelWallOrder.BetweenWalls a b (base pivot layout (link word j oldSide).2) := by
-  have different : turnCut pivot i ≠ keepCut pivot j := by
+  have different : blockCut pivot i ≠ keepCut pivot j := by
     intro eq
     have h := congrArg Fin.val eq
     have separated := keep_cut_separated pivot j ne
     change pivot.val + i.val = (keepCut pivot j).val at h
     omega
   have kept := old_link pivot layout j ne oldSide
-  have noncrossing := layout.links (turnCut pivot i) (keepCut pivot j) different
+  have noncrossing := layout.links (blockCut pivot i) (keepCut pivot j) different
       (sameSide.trans (keep_parity pivot j).symm) side oldSide
   change ¬ Alternates _ _ (layout.wallRank (link (TurnSubdivision.expand word pivot)
       (keepCut pivot j) oldSide).1).val
       (layout.wallRank (link (TurnSubdivision.expand word pivot) (keepCut pivot j) oldSide).2).val at noncrossing
   rw [kept.1, kept.2, turn_letter, east] at noncrossing
-  simp only [Junction.switchWalls, Bool.xor_false, turn_left, turn_right] at noncrossing
+  simp only [Junction.switchWalls, Bool.xor_false, block_left, block_right] at noncrossing
   exact (not_alternates_iff_between_walls (base_away pivot layout a₀ side) (base_away pivot layout b₀ side)
     (base_away pivot layout a₁ side) (base_away pivot layout b₁ side)).mp noncrossing
 
@@ -655,11 +595,11 @@ private theorem old_link_closed (east : word pivot = .east) (j : Fin n) (ne : j 
   have ⟨bc₁, cd₁⟩ := east_inside pivot layout east 2
   by_cases same : j.val % 2 = pivot.val % 2
   · have ends := keep_ends_avoid_shortcut pivot j ne same
-    have xD : keepColumn pivot p.2 ≠ turnColumn pivot 3 := by
+    have xD : keepColumn pivot p.2 ≠ blockColumn pivot 3 := by
       simpa only [p, link, keep_left] using ends.2.1
-    have yD : keepColumn pivot q.2 ≠ turnColumn pivot 3 := by
+    have yD : keepColumn pivot q.2 ≠ blockColumn pivot 3 := by
       simpa only [q, link, keep_right pivot j ne] using ends.2.2.2
-    have parity : (turnCut pivot 2).val % 2 = j.val % 2 := by
+    have parity : (blockCut pivot 2).val % 2 = j.val % 2 := by
       change (pivot.val + 2) % 2 = j.val % 2
       omega
     have onLow := band_closed pivot layout east 2 j ne parity false side xp.2 xD yq.2 yD
@@ -679,7 +619,7 @@ private theorem old_link_closed (east : word pivot = .east) (j : Fin n) (ne : j 
     simp only [TunnelWallOrder.BetweenWalls] at onLow onHigh
     exact ⟨by have := xC false; have := yC false; have := xD' false; have := yD' false; omega,
       by have := xC true; have := yC true; have := xD' true; have := yD' true; omega⟩
-  · have parity : (turnCut pivot 1).val % 2 = j.val % 2 := by
+  · have parity : (blockCut pivot 1).val % 2 = j.val % 2 := by
       change (pivot.val + 1) % 2 = j.val % 2
       omega
     have onLow := band_closed pivot layout east 1 j ne parity false side xp.1 xp.2 yq.1 yq.2
@@ -697,15 +637,6 @@ private theorem old_link_closed (east : word pivot = .east) (j : Fin n) (ne : j 
     simp only [TunnelWallOrder.BetweenWalls] at onLow onHigh
     exact ⟨by omega, by omega⟩
 
-
-private theorem pivot_columns (pivot : Fin n) :
-    keepColumn pivot pivot.castSucc = turnColumn pivot 0 ∧
-      keepColumn pivot pivot.succ = turnColumn pivot 3 := by
-  constructor <;> apply Fin.ext
-  · change (if pivot.val ≤ pivot.val then pivot.val else pivot.val + 2) = pivot.val + 0
-    simp
-  · change (if pivot.val + 1 ≤ pivot.val then pivot.val + 1 else pivot.val + 1 + 2) = pivot.val + 3
-    split_ifs <;> omega
 
 private theorem shortcut_inside (east : word pivot = .east) :
     InsideTunnel (coordinateInterval (contracted pivot layout east) pivot.succ)
@@ -791,18 +722,18 @@ private theorem shortcut_no_cross (east : word pivot = .east) (j : Fin n) (ne : 
   let x := base pivot layout p
   let y := base pivot layout q
   have remaining := keep_ends_avoid_shortcut pivot j ne parity
-  have xCols : keepColumn pivot p.2 ≠ turnColumn pivot 0 ∧
-      keepColumn pivot p.2 ≠ turnColumn pivot 3 := by
+  have xCols : keepColumn pivot p.2 ≠ blockColumn pivot 0 ∧
+      keepColumn pivot p.2 ≠ blockColumn pivot 3 := by
     simpa only [p, link, keep_left] using ⟨remaining.1, remaining.2.1⟩
-  have yCols : keepColumn pivot q.2 ≠ turnColumn pivot 0 ∧
-      keepColumn pivot q.2 ≠ turnColumn pivot 3 := by
+  have yCols : keepColumn pivot q.2 ≠ blockColumn pivot 0 ∧
+      keepColumn pivot q.2 ≠ blockColumn pivot 3 := by
     simpa only [q, link, keep_right pivot j ne] using remaining.2.2
   have xBC := keep_away_from_removed pivot p.2
   have yBC := keep_away_from_removed pivot q.2
-  have firstParity : (turnCut pivot 0).val % 2 = j.val % 2 := by
+  have firstParity : (blockCut pivot 0).val % 2 = j.val % 2 := by
     change (pivot.val + 0) % 2 = j.val % 2
     omega
-  have thirdParity : (turnCut pivot 2).val % 2 = j.val % 2 := by
+  have thirdParity : (blockCut pivot 2).val % 2 = j.val % 2 := by
     change (pivot.val + 2) % 2 = j.val % 2
     omega
   have firstBand := band_closed pivot layout east 0 j ne firstParity side other xCols.1 xBC.1 yCols.1 yBC.1
@@ -853,12 +784,6 @@ private theorem shortcut_no_cross (east : word pivot = .east) (j : Fin n) (ne : 
     have chain := w.dc₁
     simp only [TunnelWallOrder.BetweenWalls] at firstBand thirdBand
     omega
-
-private theorem keep_cut_injective (pivot : Fin n) : Function.Injective (keepCut pivot) := by
-  intro a b same
-  have h := keep_injective pivot (show keepColumn pivot a.castSucc = keepColumn pivot b.castSucc by
-    rw [keep_left, keep_left, same])
-  exact Fin.ext (congrArg (fun i : Fin (n + 1) => i.val) h)
 
 private theorem contracted_noncrossing (east : word pivot = .east) (j k : Fin n) (ne : j ≠ k)
     (parity : j.val % 2 = k.val % 2) (a b : Bool) :

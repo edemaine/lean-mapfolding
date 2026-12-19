@@ -807,6 +807,10 @@ checked diagram after inserting an NS or SN pair immediately beside an
 exposed point of a run. Spacing the old abscissas gives room for the pair.
 The new gaps are uncovered, and every old gap sees both new rays or
 neither, so its signed balance is preserved.
+[AlternatingRayContraction.lean](MapFolding/AlternatingRayContraction.lean)
+replaces NSN by N or SNS by S in a stack when the layer interval of the
+two deleted tunnels contains no retained wall. The contracted stack
+preserves the relative layer order of every retained wall.
 [RayPairAugmentation.lean](MapFolding/RayPairAugmentation.lean) appends all
 pairing edges simultaneously to a planar orthogonal drawing.
 [RayPairContraction.lean](MapFolding/RayPairContraction.lean) contracts the

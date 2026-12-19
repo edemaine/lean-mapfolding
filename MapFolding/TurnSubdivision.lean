@@ -8,6 +8,84 @@ open StackAssembly TunnelWallOrder
 
 variable {n : Nat}
 
+/-- The original index of a retained column when the two middle columns are deleted. -/
+def keepColumn (pivot : Fin n) (col : Fin (n + 1)) : Fin (n + 3) :=
+  ⟨if col.val ≤ pivot.val then col.val else col.val + 2, by split_ifs <;> omega⟩
+
+/-- The original index of a retained cut. The shortcut uses the first old cut. -/
+def keepCut (pivot cut : Fin n) : Fin (n + 2) :=
+  ⟨if cut.val ≤ pivot.val then cut.val else cut.val + 2, by split_ifs <;> omega⟩
+
+theorem keep_injective (pivot : Fin n) : Function.Injective (keepColumn pivot) := by
+  intro a b same
+  apply Fin.ext
+  have eq := congrArg Fin.val same
+  change (if a.val ≤ pivot.val then a.val else a.val + 2) =
+    (if b.val ≤ pivot.val then b.val else b.val + 2) at eq
+  split_ifs at eq <;> omega
+
+theorem keep_left (pivot cut : Fin n) :
+    keepColumn pivot cut.castSucc = (keepCut pivot cut).castSucc := Fin.ext rfl
+
+theorem keep_right (pivot cut : Fin n) (different : cut ≠ pivot) :
+    keepColumn pivot cut.succ = (keepCut pivot cut).succ := by
+  apply Fin.ext
+  have h := mt Fin.ext different
+  change (if cut.val + 1 ≤ pivot.val then cut.val + 1 else cut.val + 1 + 2) =
+    (if cut.val ≤ pivot.val then cut.val else cut.val + 2) + 1
+  split_ifs <;> omega
+
+theorem keep_parity (pivot cut : Fin n) :
+    (keepCut pivot cut).val % 2 = cut.val % 2 := by
+  change (if cut.val ≤ pivot.val then cut.val else cut.val + 2) % 2 = cut.val % 2
+  split_ifs <;> omega
+
+/-- One of the three consecutive cuts replaced by the shortcut. -/
+def blockCut (pivot : Fin n) (offset : Fin 3) : Fin (n + 2) :=
+  ⟨pivot.val + offset.val, by omega⟩
+
+/-- One of the four columns incident to the three cuts. -/
+def blockColumn (pivot : Fin n) (offset : Fin 4) : Fin (n + 3) :=
+  ⟨pivot.val + offset.val, by omega⟩
+
+theorem keep_away_from_removed (pivot : Fin n) (col : Fin (n + 1)) :
+    keepColumn pivot col ≠ blockColumn pivot 1 ∧ keepColumn pivot col ≠ blockColumn pivot 2 := by
+  change (⟨if col.val ≤ pivot.val then col.val else col.val + 2, _⟩ : Fin (n + 3)) ≠
+    ⟨pivot.val + 1, _⟩ ∧ (⟨if col.val ≤ pivot.val then col.val else col.val + 2, _⟩ : Fin (n + 3)) ≠
+    ⟨pivot.val + 2, _⟩
+  simp only [ne_eq, Fin.mk.injEq]
+  split_ifs <;> omega
+
+theorem keep_cut_separated (pivot j : Fin n) (ne : j ≠ pivot) :
+    (keepCut pivot j).val < pivot.val ∨ pivot.val + 2 < (keepCut pivot j).val := by
+  have h := mt Fin.ext ne
+  change (if j.val ≤ pivot.val then j.val else j.val + 2) < pivot.val ∨
+    pivot.val + 2 < (if j.val ≤ pivot.val then j.val else j.val + 2)
+  split_ifs <;> omega
+
+theorem block_left (pivot : Fin n) (i : Fin 3) :
+    (blockCut pivot i).castSucc = blockColumn pivot ⟨i.val, by omega⟩ := Fin.ext rfl
+
+theorem block_right (pivot : Fin n) (i : Fin 3) :
+    (blockCut pivot i).succ = blockColumn pivot ⟨i.val + 1, by omega⟩ := Fin.ext (by
+  change pivot.val + i.val + 1 = pivot.val + (i.val + 1)
+  omega)
+
+theorem pivot_columns (pivot : Fin n) :
+    keepColumn pivot pivot.castSucc = blockColumn pivot 0 ∧
+      keepColumn pivot pivot.succ = blockColumn pivot 3 := by
+  constructor <;> apply Fin.ext
+  · change (if pivot.val ≤ pivot.val then pivot.val else pivot.val + 2) = pivot.val + 0
+    simp
+  · change (if pivot.val + 1 ≤ pivot.val then pivot.val + 1 else pivot.val + 1 + 2) = pivot.val + 3
+    split_ifs <;> omega
+
+theorem keep_cut_injective (pivot : Fin n) : Function.Injective (keepCut pivot) := by
+  intro a b same
+  have h := keep_injective pivot (show keepColumn pivot a.castSucc = keepColumn pivot b.castSucc by
+    rw [keep_left, keep_left, same])
+  exact Fin.ext (congrArg (fun i : Fin (n + 1) => i.val) h)
+
 /-- Collapse the two new positions onto the position immediately before them. -/
 private def collapse (j i : Nat) : Nat := min i j + (i - (j + 2))
 
