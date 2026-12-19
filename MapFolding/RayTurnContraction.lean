@@ -1476,22 +1476,22 @@ theorem check_redraw_of_balanceWires (checked : check t.runs = true) (same : t.S
 private theorem exists_upper_limits (checked : check t.runs = true)
     (bEmpty : t.b.marks = []) (cEmpty : t.c.marks = []) (inventory : WireInventory t.runs)
     (supported : ∀ i, SupportedWire t.runs (inventory.column i)
-      (inventory.layout.low i) (inventory.layout.high i))
-    (ceiling : ∀ s ∈ t.retained, ∀ m ∈ s.marks, ∀ r ∈ t.runs,
-      visible t.runs s r m.1 = true → r ∈ t.retained) :
+      (inventory.layout.low i) (inventory.layout.high i)) :
     ∃ top : Fin inventory.count → Nat,
       (∀ i, inventory.layout.high i ≤ top i) ∧
       (∀ i, inventory.column i ∈ stationAbscissas t.runs → top i = inventory.layout.high i) ∧
-      (∀ s ∈ t.retained, ∀ m ∈ s.marks, ∀ r ∈ t.retained, s.height < r.height →
+      (∀ s ∈ t.retained, ∀ m ∈ s.marks, ∀ r ∈ t.runs, s.height < r.height →
         OpenAbove t.runs s m.1 r.height →
           ∃ i, inventory.column i = m.1 ∧ inventory.layout.low i ≤ r.height ∧ r.height ≤ top i) ∧
       ∀ r ∈ [t.b, t.c], ∀ i, inventory.layout.low i ≤ r.height → r.height ≤ top i →
-        ¬ (r.left < inventory.column i ∧ inventory.column i < r.right) := by
+        r.left < inventory.column i → inventory.column i < r.right →
+          top i = r.height ∧
+            ∃ s ∈ t.retained, ∃ m ∈ s.marks, m.1 = inventory.column i ∧ visible t.runs s r m.1 = true := by
   classical
   let reaches (i : Fin inventory.count) (r : Run) :=
     ∃ s ∈ t.retained, ∃ m ∈ s.marks, m.1 = inventory.column i ∧
       s.height < r.height ∧ OpenAbove t.runs s m.1 r.height
-  let targets (i : Fin inventory.count) := t.retained.toFinset.filter (reaches i)
+  let targets (i : Fin inventory.count) := t.runs.toFinset.filter (reaches i)
   let top (i : Fin inventory.count) := max (inventory.layout.high i) ((targets i).sup Run.height)
   refine ⟨top, fun i => le_max_left _ _, ?_, ?_, ?_⟩
   · intro i station
@@ -1506,16 +1506,16 @@ private theorem exists_upper_limits (checked : check t.runs = true)
     have target : r ∈ targets i := Finset.mem_filter.mpr
       ⟨List.mem_toFinset.mpr hr, s, hs, m, hm, col.symm, higher, clear⟩
     exact ⟨i, col, low ▸ Nat.zero_le _, (Finset.le_sup target).trans (le_max_right _ _)⟩
-  · intro r hr i lo hi inside
+  · intro r hr i lo hi left right
     have erased : r = t.b ∨ r = t.c := by simpa using hr
     have old : r ∈ t.runs := by rcases erased with rfl | rfl; exact t.b_old; exact t.c_old
     -- A wire that already reached this height was clear there before extension.
     have clearActual (empty : r.marks = []) (bound : r.height ≤ inventory.layout.high i) : False :=
-      (supported i).clear_unmarked checked old empty lo bound inside
+      (supported i).clear_unmarked checked old empty lo bound ⟨left, right⟩
     by_cases bound : r.height ≤ inventory.layout.high i
     · rcases erased with rfl | rfl
-      · exact clearActual bEmpty bound
-      · exact clearActual cEmpty bound
+      · exact (clearActual bEmpty bound).elim
+      · exact (clearActual cEmpty bound).elim
     have reachesLevel : r.height ≤ (targets i).sup Run.height := (le_max_iff.mp hi).resolve_left bound
     have nonempty : (targets i).Nonempty := by
       rw [← Finset.ne_empty_iff_nonempty]
@@ -1528,30 +1528,30 @@ private theorem exists_upper_limits (checked : check t.runs = true)
     have eq := inventory.distinct (colJ.trans col)
     subst j
     have higher : s.height < r.height := by omega
-    have cov : r.covers m.1 = true := by simp [col, Run.covers, inside.1.le, inside.2.le]
+    have cov : r.covers m.1 = true := by simp [col, Run.covers, left.le, right.le]
     rcases lt_or_eq_of_le (show r.height ≤ q.height by omega) with below | atQ
     · exact Bool.noConfusion (cov.symm.trans (clear r old higher below))
     · have exposed : visible t.runs s r m.1 = true :=
         visible_iff_openAbove.mpr ⟨higher, cov, atQ.symm ▸ clear⟩
-      obtain ⟨notB, notC⟩ := t.retained_height_ne checked (ceiling s hs m hm r old exposed)
-      rcases erased with rfl | rfl
-      · exact notB rfl
-      · exact notC rfl
+      refine ⟨?_, s, hs, m, hm, col, exposed⟩
+      have upperEq : (targets i).sup Run.height = r.height := cap.trans atQ.symm
+      simp [top, upperEq, max_eq_right (Nat.lt_of_not_ge bound).le]
 
 private theorem exists_probes (checked : check t.runs = true)
-    (spaced : ∀ x ∈ abscissas t.runs, x % 2 = 0) :
+    (spaced : ∀ x ∈ abscissas t.runs, x % 2 = 0)
+    (roofs : List Run) (roofMem : ∀ r ∈ roofs, r ∈ t.runs) :
     ∃ probes : List (Nat × Nat), (probes.map Prod.fst).Nodup ∧
-      (∀ p ∈ probes, p.1 % 2 = 1 ∧ (∃ r ∈ t.retained, r.height = p.2) ∧
+      (∀ p ∈ probes, p.1 % 2 = 1 ∧ (∃ r ∈ roofs, r.height = p.2) ∧
         ∀ s ∈ t.runs, s.height < p.2 → s.covers p.1 = false) ∧
-      ∀ r ∈ t.retained, ∀ p ∈ r.segments, constrained t.runs r p.1 p.2 = false →
+      ∀ r ∈ roofs, ∀ p ∈ r.segments, constrained t.runs r p.1 p.2 = false →
         ∃ x, (x, r.height) ∈ probes ∧ p.1 ≤ x ∧ x < p.2 := by
   classical
   let candidates (r : Run) := (Finset.range r.right).filter fun x =>
     x % 2 = 1 ∧ r.left ≤ x ∧ ∀ s ∈ t.runs, s.height < r.height → s.covers x = false
-  let pairs := t.retained.toFinset.biUnion fun r => (candidates r).image fun x => (x, r.height)
+  let pairs := roofs.toFinset.biUnion fun r => (candidates r).image fun x => (x, r.height)
   let probes := pairs.toList
   have probe_iff {p : Nat × Nat} : p ∈ probes ↔
-      ∃ r ∈ t.retained, r.height = p.2 ∧ p.1 < r.right ∧ p.1 % 2 = 1 ∧ r.left ≤ p.1 ∧
+      ∃ r ∈ roofs, r.height = p.2 ∧ p.1 < r.right ∧ p.1 % 2 = 1 ∧ r.left ≤ p.1 ∧
         ∀ s ∈ t.runs, s.height < r.height → s.covers p.1 = false := by
     rw [show p ∈ probes ↔ p ∈ pairs from Finset.mem_toList, Finset.mem_biUnion]
     constructor
@@ -1571,11 +1571,11 @@ private theorem exists_probes (checked : check t.runs = true)
     have coverS : s.covers p.1 = true := by simp [eq, Run.covers, loS, ltS.le]
     apply Prod.ext eq
     rcases lt_trichotomy r.height s.height with lt | equal | gt
-    · have miss := clearS r (t.retained_old hr) lt
+    · have miss := clearS r (roofMem _ hr) lt
       rw [← eq, coverR] at miss
       contradiction
     · exact hR.symm.trans (equal.trans hS)
-    · have miss := clearR s (t.retained_old hs) gt
+    · have miss := clearR s (roofMem _ hs) gt
       rw [coverS] at miss
       contradiction
   · intro p hp
@@ -1588,11 +1588,11 @@ private theorem exists_probes (checked : check t.runs = true)
     obtain ⟨raw, lo, hi, uncovered⟩ := failure
     let x := if raw % 2 = 1 then raw else raw + 1
     have ends := Run.segment_endpoints_mem hp
-    have evenUpper := spaced p.2 (List.mem_flatMap.mpr ⟨r, t.retained_old hr, ends.2⟩)
+    have evenUpper := spaced p.2 (List.mem_flatMap.mpr ⟨r, roofMem _ hr, ends.2⟩)
     have odd : x % 2 = 1 := by unfold x; split <;> omega
     have xLo : p.1 ≤ x := by unfold x; split <;> omega
     have xHi : x < p.2 := by unfold x; split <;> omega
-    have ordered := t.ordered_old checked (t.retained_old hr)
+    have ordered := t.ordered_old checked (roofMem _ hr)
     have left := (Run.point_between_edges ordered ends.1).1.trans xLo
     have right := xHi.trans_le (Run.point_between_edges ordered ends.2).2
     have clear (s : Run) (hs : s ∈ t.runs) (lower : s.height < r.height) : s.covers x = false := by
@@ -1613,19 +1613,32 @@ private theorem exists_probes (checked : check t.runs = true)
       omega
     exact ⟨x, probe_iff.mpr ⟨r, hr, rfl, right, odd, left, clear⟩, xLo, xHi⟩
 
-/-- In a drawing with even abscissas, the turn triple can be contracted if
-every marker's first ceiling survives. The unused odd abscissas supply
-probes for the uncovered segments. -/
-private theorem exists_checked_redraw_of_ceiling_retained (checked : check t.runs = true) (same : t.SameTurn)
+/-- An inventory with all upward sightlines and with downward probes for
+the chosen ceilings. A wire in the interior of an erased run ends there.
+Such a wire is either a probe or the sightline of a ray that sees the run. -/
+structure CeilingWires (inventory : WireInventory t.runs) (probeRoofs : List Run) : Prop where
+  upward : ∀ s ∈ t.retained, ∀ m ∈ s.marks, ∀ r ∈ t.runs, s.height < r.height →
+    OpenAbove t.runs s m.1 r.height → inventory.ActiveAt m.1 r.height
+  probe : ∀ r ∈ probeRoofs, ∀ p ∈ r.segments, constrained t.runs r p.1 p.2 = false →
+    ∃ x, p.1 ≤ x ∧ x < p.2 ∧ (∀ y ≤ r.height, inventory.ActiveAt x y) ∧
+      ∀ s ∈ t.runs, s.height < r.height → s.covers x = false
+  stops : ∀ r ∈ [t.b, t.c], ∀ i, inventory.layout.Active i r.height →
+    r.left < inventory.column i → inventory.column i < r.right →
+      inventory.layout.high i = r.height ∧
+        (r ∈ probeRoofs ∨ ∃ s ∈ t.retained, ∃ m ∈ s.marks,
+          m.1 = inventory.column i ∧ visible t.runs s r m.1 = true)
+
+/-- With room for probes at odd columns, every checked diagram has an
+inventory that exposes exactly where ceiling wires end at the splice. -/
+theorem exists_ceiling_wires (checked : check t.runs = true)
     (bEmpty : t.b.marks = []) (cEmpty : t.c.marks = [])
     (spaced : ∀ x ∈ abscissas t.runs, x % 2 = 0)
-    (ceiling : ∀ s ∈ t.retained, ∀ m ∈ s.marks, ∀ r ∈ t.runs,
-      visible t.runs s r m.1 = true → r ∈ t.retained) :
-    ∃ column, check (t.redraw column) = true := by
+    (probeRoofs : List Run) (roofMem : ∀ r ∈ probeRoofs, r ∈ t.runs) :
+    ∃ inventory : WireInventory t.runs, t.CeilingWires inventory probeRoofs := by
   obtain ⟨base, supported⟩ := exists_wireInventory checked
-  obtain ⟨top, longer, stations, upward, clearAbove⟩ :=
-    t.exists_upper_limits checked bEmpty cEmpty base supported ceiling
-  obtain ⟨probes, probeColumns, rays, witnesses⟩ := t.exists_probes checked spaced
+  obtain ⟨top, longer, stations, upward, endsAt⟩ :=
+    t.exists_upper_limits checked bEmpty cEmpty base supported
+  obtain ⟨probes, probeColumns, rays, witnesses⟩ := t.exists_probes checked spaced probeRoofs roofMem
   have used {x low high : Nat} (wire : SupportedWire t.runs x low high) : x ∈ abscissas t.runs := by
     cases wire with
     | ray h hm => exact List.mem_flatMap.mpr ⟨_, h, by simp [Run.points, List.mem_map_of_mem hm]⟩
@@ -1637,31 +1650,64 @@ private theorem exists_checked_redraw_of_ceiling_retained (checked : check t.run
     have odd := (rays p hp).1
     have even := spaced _ (used (supported i))
     omega
-  obtain ⟨inventory, active⟩ := base.exists_extension top longer stations probes probeColumns fresh
-  have clear (r : Run) (hr : r ∈ [t.b, t.c]) : inventory.ClearAt r := by
-    intro j hj inside
-    rcases (active (inventory.column j) r.height).mp ⟨j, rfl, hj⟩ with
+  obtain ⟨inventory, active, lasts⟩ := base.exists_extension top longer stations probes probeColumns fresh
+  refine ⟨inventory, ?_, ?_, ?_⟩
+  · intro s hs m hm r hr up passed
+    exact (active _ _).mpr (Or.inl (upward s hs m hm r hr up passed))
+  · intro r hr p hp openGap
+    obtain ⟨x, probe, lo, hi⟩ := witnesses r hr p hp openGap
+    exact ⟨x, lo, hi, fun y below => (active _ _).mpr (Or.inr ⟨(x, r.height), probe, rfl, below⟩),
+      (rays _ probe).2.2⟩
+  · intro r hr j atR left right
+    have erased : r = t.b ∨ r = t.c := by simpa using hr
+    have old : r ∈ t.runs := by rcases erased with rfl | rfl; exact t.b_old; exact t.c_old
+    rcases (active (inventory.column j) r.height).mp ⟨j, rfl, atR⟩ with
         ⟨i, eq, lo, hi⟩ | ⟨p, hp, eq, hi⟩
-    · exact clearAbove r hr i lo hi (eq ▸ inside)
+    · obtain ⟨endHeight, mark⟩ := endsAt r hr i lo hi (eq ▸ left) (eq ▸ right)
+      exact ⟨(lasts.1 j i eq).trans endHeight, Or.inr (eq ▸ mark)⟩
     · obtain ⟨_, ⟨roof, hRoof, atRoof⟩, below⟩ := rays p hp
-      have ⟨notB, notC⟩ := t.retained_height_ne checked hRoof
-      have erase : r = t.b ∨ r = t.c := by simpa using hr
-      have lower : r.height < p.2 := by rcases erase with rfl | rfl <;> omega
-      have old : r ∈ t.runs := by rcases erase with rfl | rfl; exact t.b_old; exact t.c_old
       have cov : r.covers p.1 = true := by
         rw [eq]
-        simp [Run.covers, inside.1.le, inside.2.le]
-      exact Bool.noConfusion ((below r old lower).symm.trans cov)
+        simp [Run.covers, left.le, right.le]
+      rcases lt_or_eq_of_le hi with lower | eqY
+      · exact Bool.noConfusion ((below r old lower).symm.trans cov)
+      · have same := List.inj_on_of_nodup_map (heights_nodup_of_check checked) old
+          (roofMem roof hRoof) (eqY.trans atRoof.symm)
+        exact ⟨(lasts.2 j p hp eq).trans eqY.symm, Or.inl (same ▸ hRoof)⟩
+
+/-- In a drawing with even abscissas, the turn triple can be contracted if
+every marker's first ceiling survives. The unused odd abscissas supply
+probes for the uncovered segments. -/
+private theorem exists_checked_redraw_of_ceiling_retained (checked : check t.runs = true) (same : t.SameTurn)
+    (bEmpty : t.b.marks = []) (cEmpty : t.c.marks = [])
+    (spaced : ∀ x ∈ abscissas t.runs, x % 2 = 0)
+    (ceiling : ∀ s ∈ t.retained, ∀ m ∈ s.marks, ∀ r ∈ t.runs,
+      visible t.runs s r m.1 = true → r ∈ t.retained) :
+    ∃ column, check (t.redraw column) = true := by
+  obtain ⟨inventory, data⟩ := t.exists_ceiling_wires checked bEmpty cEmpty spaced
+    t.retained (fun _ hr => t.retained_old hr)
+  have clear (r : Run) (hr : r ∈ [t.b, t.c]) : inventory.ClearAt r := by
+    intro j hj inside
+    have remains : r ∈ t.retained := by
+      rcases (data.stops r hr j hj inside.1 inside.2).2 with kept | ⟨s, hs, m, hm, _, seen⟩
+      · exact kept
+      · have old : r ∈ t.runs := by
+          rcases (show r = t.b ∨ r = t.c by simpa using hr) with rfl | rfl
+          · exact t.b_old
+          · exact t.c_old
+        exact ceiling s hs m hm r old seen
+    have ⟨notB, notC⟩ := t.retained_height_ne checked remains
+    rcases (show r = t.b ∨ r = t.c by simpa using hr) with rfl | rfl
+    · exact notB rfl
+    · exact notC rfl
   have wires : t.BalanceWires inventory := by
     refine ⟨?_, ceiling, ?_⟩
-    · intro s hs m hm r hr up passed
-      exact (active _ _).mpr (Or.inl (upward s hs m hm r hr up passed))
+    · intro s hs m hm r hr
+      exact data.upward s hs m hm r (t.retained_old hr)
     · intro r hr p hp openGap
-      obtain ⟨x, probe, lo, hi⟩ := witnesses r hr p hp openGap
-      refine ⟨x, lo, hi, (active _ _).mpr (Or.inr ⟨(x, r.height), probe, rfl, le_rfl⟩), ?_⟩
-      intro s hs below
-      exact ⟨(active _ _).mpr (Or.inr ⟨(x, r.height), probe, rfl, below.le⟩),
-        (rays _ probe).2.2 s (t.retained_old hs) below⟩
+      obtain ⟨x, lo, hi, reaches, below⟩ := data.probe r hr p hp openGap
+      exact ⟨x, lo, hi, reaches _ le_rfl, fun s hs lower =>
+        ⟨reaches _ lower.le, below s (t.retained_old hs) lower⟩⟩
   obtain ⟨map⟩ := t.splice_of_clearance checked same inventory
     (clear t.b (by simp)) (clear t.c (by simp))
   exact ⟨map.column, t.check_redraw_of_balanceWires checked same bEmpty cEmpty map wires⟩

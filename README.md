@@ -803,8 +803,13 @@ preserves segment balance. It extends marker wires up to their first
 ceiling and adds downward probes to keep uncovered segments uncovered.
 [RayTurnSubdivision.lean](MapFolding/RayTurnSubdivision.lean) uses this
 contraction to obtain an isolated triple in a checked drawing of the same word.
-A checked equal triple whose first ceilings include a deleted run still
-requires a balance argument.
+[WireBundle.lean](MapFolding/WireBundle.lean) and
+[RayWireBundle.lean](MapFolding/RayWireBundle.lean) carry wires ending at
+either deleted ceiling through the splice. They preserve the order of
+these wires and place them beside the final connector, while realizing
+the comparisons needed by the geometry checks. For general contraction,
+the remaining balance proof must track the new ceilings of these rays
+and their probes.
 The unbalanced **ENW** drawing in `enw_unbalanced_overlaps_force_impossible_nesting`
 shows the role of balance. Its actual overlaps and same-side turn links
 would force nesting at the north marker, where the crease requires

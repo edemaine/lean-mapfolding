@@ -49,6 +49,19 @@ theorem SpliceMap.le_order {inventory : WireInventory runs} {merged : List Nat} 
     (b : inventory.ActiveAt y level) : map.column x ≤ map.column y ↔ x ≤ y := by
   rw [← Nat.not_lt, ← Nat.not_lt, map.order lower upper b a]
 
+/-- Extend coordinates chosen on the finite inventory to a map on abscissas. -/
+noncomputable def remapColumns (inventory : WireInventory runs) (column : Fin inventory.count → Nat)
+    (x : Nat) : Nat := by
+  classical
+  exact if h : ∃ i, inventory.column i = x then column (Classical.choose h) else x
+
+theorem remapColumns_at (inventory : WireInventory runs) (column : Fin inventory.count → Nat)
+    (i : Fin inventory.count) : inventory.remapColumns column (inventory.column i) = column i := by
+  unfold remapColumns
+  split_ifs with existsIndex
+  · exact congrArg column (inventory.distinct (Classical.choose_spec existsIndex))
+  · exact (existsIndex ⟨i, rfl⟩).elim
+
 /-- No active wire passes through the interior of this run. -/
 def ClearAt (inventory : WireInventory runs) (r : Run) : Prop :=
   ∀ j, inventory.layout.Active j r.height → ¬ (r.left < inventory.column j ∧ inventory.column j < r.right)
@@ -72,14 +85,9 @@ theorem exists_spliceMap (inventory : WireInventory runs)
       ab ac bc rClear sClear lowHigh aTop bLow bTop cLow rEnds sEnds
   let merges (i : Fin inventory.count) := i = a ∨ i = b ∨ i = c
   let representative (i : Fin inventory.count) := if merges i then a else i
-  let remap (x : Nat) : Nat :=
-    if existsIndex : ∃ i, inventory.column i = x then column (representative (Classical.choose existsIndex)) else x
-  have remap_at (i : Fin inventory.count) : remap (inventory.column i) = column (representative i) := by
-    unfold remap
-    split_ifs with haveIndex
-    · congr 2
-      exact inventory.distinct (Classical.choose_spec haveIndex)
-    · exact (haveIndex ⟨i, rfl⟩).elim
+  let remap := inventory.remapColumns (column ∘ representative)
+  have remap_at (i : Fin inventory.count) : remap (inventory.column i) = column (representative i) :=
+    inventory.remapColumns_at _ i
   have member (i : Fin inventory.count) :
       inventory.column i ∈ [inventory.column a, inventory.column b, inventory.column c] ↔ merges i := by
     simp [merges, inventory.distinct.eq_iff]
@@ -150,9 +158,12 @@ theorem exists_extension (inventory : WireInventory runs) (top : Fin inventory.c
     (stations : ∀ i, inventory.column i ∈ stationAbscissas runs → top i = inventory.layout.high i)
     (probes : List (Nat × Nat)) (probeColumns : (probes.map Prod.fst).Nodup)
     (fresh : ∀ p ∈ probes, ∀ i, p.1 ≠ inventory.column i) :
-    ∃ new : WireInventory runs, ∀ x y, new.ActiveAt x y ↔
-      (∃ i, inventory.column i = x ∧ inventory.layout.low i ≤ y ∧ y ≤ top i) ∨
-      ∃ p ∈ probes, p.1 = x ∧ y ≤ p.2 := by
+    ∃ new : WireInventory runs,
+      (∀ x y, new.ActiveAt x y ↔
+        (∃ i, inventory.column i = x ∧ inventory.layout.low i ≤ y ∧ y ≤ top i) ∨
+        ∃ p ∈ probes, p.1 = x ∧ y ≤ p.2) ∧
+      (∀ j i, inventory.column i = new.column j → new.layout.high j = top i) ∧
+      ∀ j p, p ∈ probes → p.1 = new.column j → new.layout.high j = p.2 := by
   let old (i : Fin inventory.count) : Fin (inventory.count + probes.length) := i.castAdd _
   let extra (i : Fin probes.length) : Fin (inventory.count + probes.length) := Fin.natAdd _ i
   let column : Fin (inventory.count + probes.length) → Nat :=
@@ -209,7 +220,7 @@ theorem exists_extension (inventory : WireInventory runs) (top : Fin inventory.c
       layout.Active (old i) y := by
     change low (old i) ≤ y ∧ y ≤ high (old i)
     exact ⟨oldLow i ▸ active.1, oldHigh i ▸ active.2.trans (longer i)⟩
-  refine ⟨⟨_, layout, column, fun _ _ => rfl, distinct, nonempty, ?_, ?_, ?_, ?_⟩, ?_⟩
+  refine ⟨⟨_, layout, column, fun _ _ => rfl, distinct, nonempty, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩
   · intro r hr
     obtain ⟨i, col, active⟩ := inventory.start r hr
     exact ⟨old i, (oldColumn i).trans col, liftActive i _ active⟩
@@ -242,6 +253,16 @@ theorem exists_extension (inventory : WireInventory runs) (top : Fin inventory.c
       · exact ⟨old i, oldColumn i, oldLow i ▸ lo, oldHigh i ▸ hi⟩
       · obtain ⟨i, rfl⟩ := List.mem_iff_get.mp hp
         exact ⟨extra i, extraColumn i, extraLow i ▸ Nat.zero_le _, extraHigh i ▸ hi⟩
+
+  · intro j i eq
+    have atOld : old i = j := distinct ((oldColumn i).trans eq)
+    change high j = top i
+    exact atOld ▸ oldHigh i
+  · intro j p hp eq
+    obtain ⟨i, rfl⟩ := List.mem_iff_get.mp hp
+    have atExtra : extra i = j := distinct ((extraColumn i).trans eq)
+    change high j = (probes.get i).2
+    exact atExtra ▸ extraHigh i
 
 end WireInventory
 end MapFolding.RayDiagram
