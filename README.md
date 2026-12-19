@@ -802,6 +802,11 @@ retain whole pairs and change their ceiling if each pair still sees the
 same covered gap. [RayPairRoutes.lean](MapFolding/RayPairRoutes.lean) realizes
 these pairs by disjoint simple orthogonal routes after scaling run heights.
 The routes meet the original graph only at the markers they join.
+[RayPairInsertion.lean](MapFolding/RayPairInsertion.lean) constructs a
+checked diagram after inserting an NS or SN pair immediately beside an
+exposed point of a run. Spacing the old abscissas gives room for the pair.
+The new gaps are uncovered, and every old gap sees both new rays or
+neither, so its signed balance is preserved.
 [RayPairAugmentation.lean](MapFolding/RayPairAugmentation.lean) appends all
 pairing edges simultaneously to a planar orthogonal drawing.
 [RayPairContraction.lean](MapFolding/RayPairContraction.lean) contracts the

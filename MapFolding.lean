@@ -145,6 +145,7 @@ import MapFolding.RisingOverlap
 import MapFolding.TurnSweepAssembly
 import MapFolding.InternalRayColumns
 import MapFolding.RayReflection
+import MapFolding.RayPairInsertion
 import MapFolding.CorrectnessReduction
 import MapFolding.TurnSubdivision
 import MapFolding.TurnContraction
