@@ -1,7 +1,7 @@
 import MapFolding.ThreeGapRayOrders
 import MapFolding.ThreeGapTurnOrders
 import MapFolding.TerminalRayComponent
-import MapFolding.FourGapRayChains
+import MapFolding.FourGapSingleRayOrders
 
 /-! Assemble checked ray diagrams from small components and from larger
 turn components with a containment forest. -/
@@ -217,6 +217,27 @@ theorem Blocks.exists_unique_internal_ray_of_uncertified_four_gap
     exact missing (blocks.hasLocalOrderWithOppositeInterfaces_of_two_four_gap_rays
       order injective stations checked top small (Ne.symm different) hj.2 hk.2 hj.1 hk.1)
   · exact (hasRay (fun j kept => Bool.eq_false_iff.mpr fun ray => found ⟨j, kept, ray⟩)).elim
+
+/-- Every four-gap component with an internal ray and two disjoint
+pairs admits a local wall order with opposite exterior interfaces. -/
+theorem Blocks.hasLocalOrderWithOppositeInterfaces_of_four_gaps
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      Segment.topComponent checked (RayFaceAccounting.gapSegment order injective a) =
+        Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b))
+    {i : Fin (blocks.boundaries + 1)} (size : (blocks.columns i).card = 4)
+    (pairs : blocks.HasTwoDisjointPairs i) (hasRay : ¬ blocks.InternalTurns i) :
+    blocks.HasLocalOrderWithOppositeInterfaces height i := by
+  classical
+  by_contra missing
+  obtain ⟨r, ⟨kept, ray⟩, only⟩ := blocks.exists_unique_internal_ray_of_uncertified_four_gap
+    order injective stations checked top size.le missing hasRay
+  obtain ⟨_, _, ⟨chain⟩⟩ := blocks.exists_four_gap_single_ray order injective stations checked top
+    size pairs ray kept (fun t atT tRay => only t ⟨atT, tRay⟩)
+  exact missing ⟨chain.exists_local_wall_order blocks order injective stations checked top,
+    chain.opposite_interface_sides blocks order injective stations checked top⟩
 
 /-- Assemble small components and components with a local order and
 opposite folded sides at facing interfaces. -/

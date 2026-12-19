@@ -132,7 +132,7 @@ def RemainingComponentSoundnessAt (w : List Junction) : Prop :=
           (∀ a b : Gap w, blocks.index a = blocks.index b ↔
             RayDiagram.Segment.topComponent checked (RayFaceAccounting.gapSegment order injective a) =
               RayDiagram.Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b)) →
-          (∃ i, 3 < (blocks.columns i).card ∧ blocks.HasTwoDisjointPairs i ∧
+          (∃ i, 4 < (blocks.columns i).card ∧ blocks.HasTwoDisjointPairs i ∧
             ¬ blocks.HasLocalOrderWithOppositeInterfaces height i ∧
             ¬ blocks.InternalTurns i) →
           FlatFoldable (Assignment.fromJunctions false w.get)
@@ -189,8 +189,12 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
               missing ((blocks.hasLocalOrderWithTerminalRays_of_internal_turns
                 order injective stations checked turns).withOppositeInterfaces blocks
                   order injective stations checked)
+            have five : 4 < (blocks.columns i).card := by
+              by_contra! small
+              exact missing (blocks.hasLocalOrderWithOppositeInterfaces_of_four_gaps
+                order injective stations checked top (by omega) pairs obstruction)
             apply sound w alternating reduced ?_ ?_ x height order injective stations checked blocks top
-              ⟨i, large, pairs, missing, obstruction⟩
+              ⟨i, five, pairs, missing, obstruction⟩
             · intro bad
               exact Bool.noConfusion (accepted.symm.trans bad.solveWordCached_eq_false)
             · intro leading core trailing reads leftTurns rightTurns

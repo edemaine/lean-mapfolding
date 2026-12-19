@@ -15,7 +15,8 @@ private theorem gap_ne_at_cut (j : Fin word.length) : j.castSucc ≠ j.succ := b
   have same : j.val = j.val + 1 := congrArg Fin.val eq
   omega
 
-private theorem four_columns {a b c d : Gap word}
+/-- Four distinct members exhaust a component with at most four gaps. -/
+theorem Blocks.columns_eq_four_of_mem {a b c d : Gap word}
     (small : (blocks.columns i).card ≤ 4)
     (am : a ∈ blocks.columns i) (bm : b ∈ blocks.columns i)
     (cm : c ∈ blocks.columns i) (dm : d ∈ blocks.columns i)
@@ -47,7 +48,7 @@ theorem Blocks.consecutive_internal_rays_of_card_le_four
     (jKept : RetainedCut (blocks.columns i) j) (kKept : RetainedCut (blocks.columns i) k) :
     j.succ = k.castSucc ∨ k.succ = j.castSucc := by
   by_contra! notAdjacent
-  have all := four_columns blocks small jKept.1 jKept.2 kKept.1 kKept.2
+  have all := blocks.columns_eq_four_of_mem small jKept.1 jKept.2 kKept.1 kKept.2
     (gap_ne_at_cut j) (fun eq => different (Fin.castSucc_inj.mp eq)) notAdjacent.2.symm
     notAdjacent.1 (fun eq => different (Fin.succ_inj.mp eq)) (gap_ne_at_cut k)
   have matched := (geometryValid_of_check checked).2
@@ -138,7 +139,7 @@ theorem Blocks.exists_four_gap_ray_chain
     have ag : r.castSucc ≠ g := fun eq => gLow.ne (congrArg level eq)
     have bg : r.succ ≠ g := fun eq => gLow.ne (eqRL.trans (congrArg level eq))
     have cg : s.succ ≠ g := fun eq => gLow.ne (eqRL.trans (eqRS.trans (congrArg level eq)))
-    have columns := four_columns blocks small rKept.1 rKept.2 sKept.2 gMem ab ac ag bc bg cg
+    have columns := blocks.columns_eq_four_of_mem small rKept.1 rKept.2 sKept.2 gMem ab ac ag bc bg cg
     simp only [columns, Finset.mem_insert, Finset.mem_singleton] at hMem
     rcases hMem with rfl | rfl | rfl | rfl
     · exact (lt_irrefl _ hLow).elim

@@ -147,6 +147,8 @@ import MapFolding.InternalRayColumns
 import MapFolding.CeilingComponents
 import MapFolding.FourGapComponents
 import MapFolding.FourGapRayChains
+import MapFolding.FourGapSingleRay
+import MapFolding.FourGapSingleRayOrders
 import MapFolding.RayReflection
 import MapFolding.RayPairInsertion
 import MapFolding.AlternatingRayContraction
