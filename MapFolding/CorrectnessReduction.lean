@@ -1,4 +1,4 @@
-import MapFolding.RisingOverlap
+import MapFolding.TurnSweepAssembly
 import MapFolding.EvenDescentValley
 import MapFolding.RayTurnSubdivision
 import MapFolding.SixJunctions
@@ -50,9 +50,9 @@ theorem hasIsolatedTurnChain_of_accepted_of_not_reduced {w : List Junction}
     (solveWordCached_triple_turn_iff leading trailing turn isTurn).mp accepted⟩
 
 /-- Full correctness reduces to two cases on reduced words. Soundness
-requires a large unresolved component with internal rays or incomparable
-higher neighbors. Completeness requires a long unobstructed word with ray
-endpoints. Both cases require an east turn before a west turn. -/
+requires a large unresolved component with an internal ray.
+Completeness requires a long unobstructed word with ray endpoints.
+Both cases require an east turn before a west turn. -/
 theorem solveAssignment_correct_iff_remaining_cases :
     (∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true ↔ FlatFoldable mv) ↔
     (∀ (w : List Junction), TurnContraction.IsReduced w → ¬ KnownValleyObstruction w →
@@ -69,7 +69,7 @@ theorem solveAssignment_correct_iff_remaining_cases :
               RayDiagram.Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b)) →
           (∃ i, 3 < (blocks.columns i).card ∧ blocks.HasTwoDisjointPairs i ∧
             ¬ blocks.HasLocalOrderWithTerminalRays height i ∧
-            (¬ blocks.InternalTurns i ∨ ¬ blocks.HigherNeighborsComparable height i)) →
+            ¬ blocks.InternalTurns i) →
           FlatFoldable (Assignment.fromJunctions false w.get)) ∧
     (∀ w : List Junction, 6 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
       TurnContraction.IsReduced w → w.head?.any Junction.switchWalls = true →
@@ -119,12 +119,9 @@ theorem solveAssignment_correct_iff_remaining_cases :
           · have reduced : TurnContraction.IsReduced w := not_not.mp fun unreduced =>
               isolated (hasIsolatedTurnChain_of_accepted_of_not_reduced accepted unreduced)
             obtain ⟨i, large, pairs, missing⟩ := unresolved
-            have obstruction : ¬ blocks.InternalTurns i ∨ ¬ blocks.HigherNeighborsComparable height i := by
-              by_cases turns : blocks.InternalTurns i
-              · exact Or.inr fun neighbors =>
-                  missing (blocks.hasLocalOrderWithTerminalRays_of_comparable_higher_neighbors
-                    order injective stations checked turns neighbors)
-              · exact Or.inl turns
+            have obstruction : ¬ blocks.InternalTurns i := fun turns =>
+              missing (blocks.hasLocalOrderWithTerminalRays_of_internal_turns
+                order injective stations checked turns)
             apply sound w reduced ?_ ?_ x height order injective stations checked blocks top
               ⟨i, large, pairs, missing, obstruction⟩
             · intro bad

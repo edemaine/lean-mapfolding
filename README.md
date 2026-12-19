@@ -727,9 +727,8 @@ contraction and reinsertion.
 
 - Soundness for checked drawings with a maximal overlap component of
   at least four gaps and at least two distinct nonoverlapping pairs.
-  The component lacks a local order with only terminal internal rays.
-  It either has an internal ray or has a gap whose higher overlapping
-  neighbors are incomparable by rising overlap paths.
+  The component has an internal ray and lacks a local order with only
+  terminal internal rays.
   The word has no EEE or WWW. After trimming leading and trailing E/W
   turns, it still has at least seven junctions and an east turn before a
   west turn.
@@ -759,14 +758,16 @@ that preserves its entire component nesting would cross two same-side
 crease links. `exists_layout_respecting_diagram_iff` reduces global stack
 construction to choosing a containment forest and branch priorities that
 satisfy the crease checks. The separator construction leaves the within-block orders
-and the exposure of joining endpoints to establish. [RisingOverlap.lean](MapFolding/RisingOverlap.lean) shows that rising
-overlap paths satisfy the same-side and port exposure rules in turn-only
-components. If each gap's higher overlapping neighbors are comparable
-by these paths, the paths form a containment forest and give a local
-wall order. The general proof must also handle diagrams without a
-nontrivial separator. For a cut through
-shared tunnels, the remaining step is to construct partial orders whose
-interleaving constraints are satisfiable.
+and the exposure of joining endpoints to establish.
+[RisingOverlap.lean](MapFolding/RisingOverlap.lean) constructs local orders
+for turn-only components whose higher overlapping neighbors are comparable
+by rising paths. [TurnSweepAssembly.lean](MapFolding/TurnSweepAssembly.lean)
+constructs a local order for every turn-only component. Its horizontal
+sweep inserts simultaneous starts adjacently in the nesting order and
+keeps continuing gaps outside closing pairs. These invariants ensure
+noncrossing same-side turn links and expose the endpoints at joining rays.
+The remaining components have internal rays, which require disjoint
+tunnels at their incident gaps.
 [RayGeometry.lean](MapFolding/RayGeometry.lean) embeds the ray-contact graph
 using simplicity and ray matching, and verifies its clockwise rotation with the
 cslib-frontier genus-zero checker. [RayFaces.lean](MapFolding/RayFaces.lean)
