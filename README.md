@@ -722,8 +722,10 @@ with the same ray-diagram specification.
 [CorrectnessReduction.lean](MapFolding/CorrectnessReduction.lean) combines
 the remaining obligations in `solveAssignment_correct_iff_no_long_alternating_runs`.
 `solveAssignment_correct_iff_reduced` reduces full correctness to words
-without EEE or WWW. Cached acceptance and static foldability both survive
-contraction and reinsertion.
+without EEE or WWW. The stronger reduction rules out alternating ray runs
+with more disjoint internal tunnel pairs than walls outside the run.
+Contraction of such a run preserves both cached acceptance and static
+foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.lean)
 
 - Soundness for checked drawings with a maximal overlap component of
   at least four gaps and at least two distinct nonoverlapping pairs.
@@ -734,13 +736,9 @@ contraction and reinsertion.
   west turn.
 - Completeness for statically foldable words of length at least seven
   with a north opening, an N/S endpoint, an east turn before a west turn,
-  and no occurrence of EEE or WWW. The word contains no alternating ray
-  run with more disjoint internal tunnel pairs than walls outside the run.
-  [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.lean)
-  contracts such a run in a stack and lifts solver acceptance from the
-  shortened word. [RayReflection.lean](MapFolding/RayReflection.lean)
-  exchanges north and south while preserving static foldability and
-  cached solver acceptance.
+  and no occurrence of EEE or WWW.
+  [RayReflection.lean](MapFolding/RayReflection.lean) exchanges north and
+  south while preserving static foldability and cached solver acceptance.
 
 Both cases exclude ray-bounded valleys consisting of one descent chain and
 one ascent chain after trimming terminal turns. They also exclude turn

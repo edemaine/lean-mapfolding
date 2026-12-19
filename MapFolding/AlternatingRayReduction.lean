@@ -1,4 +1,5 @@
 import MapFolding.AlternatingRayRun
+import MapFolding.AlternatingRayExpansion
 import MapFolding.AlternatingRayInsertion
 
 /-! The stack contraction and checked reinsertion shorten the
@@ -66,6 +67,56 @@ private theorem layout_cast {m k : Nat} {first : Bool} (len : m = k) (word : Fin
   subst k
   exact (flatFoldable_iff_tunnelWallOrder first _).mp folded
 
+private theorem factor_run (leading trailing : List Junction) (ray : Ray) (n : Nat)
+    {m : Nat} (len : m = (leading ++ alternatingRayWord ray n ++ trailing).length) :
+    AlternatingRun (fun i => (leading ++ alternatingRayWord ray n ++ trailing).get (i.cast len))
+      leading.length n := by
+  let letters (i : Fin m) := (leading ++ alternatingRayWord ray n ++ trailing).get (i.cast len)
+  have size : m = leading.length + n + trailing.length := by simpa [Nat.add_assoc] using len
+  have reads (i : Fin m) (lo : leading.length ≤ i.val) (hi : i.val < leading.length + n) :
+      letters i = (alternatingRayWord ray n)[i.val - leading.length]'(by
+        rw [alternatingRayWord_length]; omega) := by
+    have inLeft : i.val < (leading ++ alternatingRayWord ray n).length := by
+      simpa only [List.length_append, alternatingRayWord_length] using hi
+    simp only [letters, List.get_eq_getElem, Fin.val_cast, List.getElem_append_left inLeft, List.getElem_append_right lo]
+  change AlternatingRun letters leading.length n
+  refine ⟨by omega, ?_, ?_⟩
+  · intro j lo hi
+    rw [reads j lo hi]
+    exact ray_letter_at ray n (j.val - leading.length) (by omega)
+  · intro j lo hi
+    have next : leading.length ≤ j.val + 1 := by omega
+    rw [reads _ next hi, reads j lo (by omega)]
+    have diff : j.val + 1 - leading.length = j.val - leading.length + 1 := by omega
+    simpa only [diff] using next_alternating_letter ray n (j.val - leading.length) (by omega)
+
+private theorem factor_contract (leading trailing : List Junction) (ray : Ray) (n : Nat) :
+    let short := leading ++ alternatingRayWord ray n ++ trailing
+    let long := leading ++ alternatingRayWord ray (n + 2) ++ trailing
+    ∀ (len : short.length + 2 = long.length) (p : Fin short.length),
+      leading.length ≤ p.val → p.val + 3 ≤ leading.length + (n + 2) →
+      contract (fun i => long.get (i.cast len)) p = short.get := by
+  intro short long len p lower upper
+  let letters (i : Fin (short.length + 2)) := long.get (i.cast len)
+  have shortLen : short.length = leading.length + n + trailing.length := by simp [short, Nat.add_assoc]
+  let last : Fin short.length := ⟨leading.length + n - 1, by omega⟩
+  have run := factor_run leading trailing ray (n + 2) len
+  rw [contract_eq_of_same_run run lower upper (p := p) (q := last)
+    (by dsimp [last]; omega) (by dsimp [last]; omega)]
+  change contract letters last = short.get
+  obtain ⟨pair, two, eq⟩ := alternating_prefix ray n
+  let left := leading ++ alternatingRayWord ray n
+  have eqLong : long = left ++ pair ++ trailing := by simp only [long, left, eq, List.append_assoc]
+  have sameLen : (left ++ trailing).length + 2 = (left ++ pair ++ trailing).length :=
+    len.trans (congrArg List.length eqLong)
+  have sameWord : letters = fun i => (left ++ pair ++ trailing).get (i.cast sameLen) := by
+    funext i
+    simp only [letters, List.get_eq_getElem, Fin.val_cast]
+    exact List.getElem_of_eq eqLong (by have := i.isLt; omega)
+  rw [sameWord]
+  apply contract_inserted_pair left pair trailing (by simp [left]; omega) two sameLen last
+  simp [last, left]
+
 /-- A stack for a sufficiently long alternating factor yields a stack
 for the exact compass word obtained by removing its last two rays. -/
 theorem flatFoldable_shorten_alternating_rays (first : Bool) (leading trailing : List Junction)
@@ -76,46 +127,45 @@ theorem flatFoldable_shorten_alternating_rays (first : Bool) (leading trailing :
   let short := leading ++ alternatingRayWord ray n ++ trailing
   let long := leading ++ alternatingRayWord ray (n + 2) ++ trailing
   have shortLen : short.length = leading.length + n + trailing.length := by simp [short, Nat.add_assoc]
-  have longLen : short.length + 2 = long.length := by simp [short, long]; omega
-  let word (i : Fin (short.length + 2)) := long.get (i.cast longLen)
-  obtain ⟨layout⟩ := layout_cast longLen long.get folded
-  have reads (i : Fin (short.length + 2)) (lo : leading.length ≤ i.val)
-      (hi : i.val < leading.length + (n + 2)) :
-      word i = (alternatingRayWord ray (n + 2))[i.val - leading.length]'(by
-        rw [alternatingRayWord_length]; omega) := by
-    have inLeft : i.val < (leading ++ alternatingRayWord ray (n + 2)).length := by
-      simpa only [List.length_append, alternatingRayWord_length] using hi
-    simp only [word, long, List.get_eq_getElem, Fin.val_cast, List.getElem_append_left inLeft,
-      List.getElem_append_right lo]
-  have run : AlternatingRun word leading.length (n + 2) := by
-    refine ⟨by omega, ?_, ?_⟩
-    · intro j lo hi
-      rw [reads j lo hi]
-      exact ray_letter_at ray (n + 2) (j.val - leading.length) (by omega)
-    · intro j lo hi
-      have next : leading.length ≤ j.val + 1 := by omega
-      rw [reads _ next hi, reads j lo (by omega)]
-      have diff : j.val + 1 - leading.length = j.val - leading.length + 1 := by omega
-      simpa only [diff] using next_alternating_letter ray (n + 2) (j.val - leading.length) (by omega)
-  let pivot : Fin short.length := ⟨leading.length + n - 1, by omega⟩
-  have many' : 2 * (short.length + 2 - (n + 2)) < (n + 2 - 1) / 2 := by omega
-  have contracted := flatFoldable_contract_long_run layout run many' (p := pivot)
-    (by dsimp [pivot]; omega) (by dsimp [pivot]; omega)
-  suffices exactWord : contract word pivot = short.get by
-    rwa [exactWord] at contracted
-  obtain ⟨pair, two, eq⟩ := alternating_prefix ray n
-  let left := leading ++ alternatingRayWord ray n
-  have eqLong : long = left ++ pair ++ trailing := by
-    simp only [long, left, eq, List.append_assoc]
-  have len : (left ++ trailing).length + 2 = (left ++ pair ++ trailing).length :=
-    longLen.trans (congrArg List.length eqLong)
-  have sameWord : word = fun i => (left ++ pair ++ trailing).get (i.cast len) := by
-    funext i
-    simp only [word, List.get_eq_getElem, Fin.val_cast]
-    exact List.getElem_of_eq eqLong (by have := i.isLt; omega)
-  rw [sameWord]
-  apply contract_inserted_pair left pair trailing (by simp [left]; omega) two len pivot
-  simp [pivot, left]
+  have len : short.length + 2 = long.length := by simp [short, long]; omega
+  obtain ⟨layout⟩ := layout_cast len long.get folded
+  obtain ⟨site, lower, upper, alternating, clear⟩ :=
+    exists_clear_band layout (factor_run leading trailing ray (n + 2) len) (by omega)
+  have shortFolded := flatFoldable_contract layout alternating clear
+  rwa [factor_contract leading trailing ray n len site lower upper] at shortFolded
+
+private theorem expand_at_tunnel {m : Nat} {first : Bool} {long : Fin (m + 2) → Junction}
+    {short : Fin m → Junction} {p : Fin m} (same : contract long p = short)
+    (alternating : IsAlternating long p) (layout : TunnelWallOrder first short)
+    (clear : TunnelHasEmptyInterior layout p.castSucc) :
+    FlatFoldable (Assignment.fromJunctions first long) := by
+  subst short
+  exact flatFoldable_expand_of_empty_tunnel layout alternating clear
+
+/-- The same long-factor bound allows the shortened alternating run to
+be expanded in a stack. Counting exterior walls supplies a ray whose
+first tunnel has empty interior. -/
+theorem flatFoldable_expand_alternating_rays (first : Bool) (leading trailing : List Junction)
+    (ray : Ray) (n : Nat) (many : 2 * (leading.length + trailing.length) < (n + 1) / 2)
+    (folded : FlatFoldable (Assignment.fromJunctions first (leading ++ alternatingRayWord ray n ++ trailing).get)) :
+    FlatFoldable (Assignment.fromJunctions first (leading ++ alternatingRayWord ray (n + 2) ++ trailing).get) := by
+  let short := leading ++ alternatingRayWord ray n ++ trailing
+  let long := leading ++ alternatingRayWord ray (n + 2) ++ trailing
+  have shortLen : short.length = leading.length + n + trailing.length := by simp [short, Nat.add_assoc]
+  have len : short.length + 2 = long.length := by simp [short, long]; omega
+  obtain ⟨layout⟩ := (flatFoldable_iff_tunnelWallOrder first short.get).mp folded
+  have shortRun : AlternatingRun short.get leading.length n := factor_run leading trailing ray n rfl
+  obtain ⟨p, lower, upper, clear⟩ := shortRun.exists_empty_tunnel layout (by omega)
+  have upperLong : p.val + 3 ≤ leading.length + (n + 2) := by omega
+  have longRun := factor_run leading trailing ray (n + 2) len
+  have expanded := expand_at_tunnel (factor_contract leading trailing ray n len p lower upperLong)
+    (longRun.isAlternating p lower upperLong) layout clear
+  have transfer {k m : Nat} (eq : k = m) (letters : Fin m → Junction) :
+      FlatFoldable (Assignment.fromJunctions first (fun i => letters (i.cast eq))) →
+        FlatFoldable (Assignment.fromJunctions first letters) := by
+    subst m
+    exact id
+  exact transfer len long.get expanded
 
 /-- A word contains an alternating factor with more disjoint internal
 tunnel pairs than there are walls outside the factor. -/
@@ -123,6 +173,20 @@ def HasLongAlternatingRayRun (w : List Junction) : Prop :=
   ∃ (leading trailing : List Junction) (ray : Ray) (length : Nat),
     w = leading ++ alternatingRayWord ray (length + 2) ++ trailing ∧
       2 * (leading.length + trailing.length) < (length + 1) / 2
+
+/-- A long alternating run can be shortened without changing solver
+acceptance or static foldability. -/
+theorem HasLongAlternatingRayRun.exists_shorter_equivalent {w : List Junction} (first : Bool)
+    (run : HasLongAlternatingRayRun w) :
+    ∃ short : List Junction, short.length < w.length ∧
+      (GluingCandidate.solveWordCached w = true ↔ GluingCandidate.solveWordCached short = true) ∧
+      (FlatFoldable (Assignment.fromJunctions first w.get) ↔
+        FlatFoldable (Assignment.fromJunctions first short.get)) := by
+  obtain ⟨leading, trailing, ray, n, rfl, bound⟩ := run
+  exact ⟨leading ++ alternatingRayWord ray n ++ trailing, by simp,
+    solveWordCached_alternating_rays_iff leading trailing ray n bound,
+    flatFoldable_shorten_alternating_rays first leading trailing ray n bound,
+    flatFoldable_expand_alternating_rays first leading trailing ray n bound⟩
 
 /-- On a foldable word with ray endpoints, a long alternating factor
 provides a shorter foldable word. Acceptance of the shorter word

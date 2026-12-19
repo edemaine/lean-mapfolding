@@ -14,8 +14,7 @@ variable {n : Nat} {first : Bool} {word : Fin (n + 2) → Junction} {pivot : Fin
 /-- No other wall lies strictly between the walls of the first tunnel
 of the shortcut. -/
 def FirstTunnelEmpty (layout : TunnelWallOrder first (contract word pivot)) : Prop :=
-  ∀ p : Wall n, ¬ BetweenWalls (layout.wallRank (false, pivot.castSucc)).val
-    (layout.wallRank (true, pivot.castSucc)).val (layout.wallRank p).val
+  TunnelHasEmptyInterior layout pivot.castSucc
 
 private def insertedColumn (pivot : Fin n) (second : Bool) : Fin (n + 3) :=
   blockColumn pivot (if second then 2 else 1)

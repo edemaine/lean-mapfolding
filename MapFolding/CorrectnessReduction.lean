@@ -119,8 +119,8 @@ theorem solveAssignment_complete_iff_remaining_north_cases :
 
 /-- Soundness for a checked word whose unresolved component still
 contains an internal ray. -/
-def RemainingComponentSoundness : Prop :=
-    (∀ (w : List Junction), TurnContraction.IsReduced w → ¬ KnownValleyObstruction w →
+def RemainingComponentSoundnessAt (w : List Junction) : Prop :=
+    TurnContraction.IsReduced w → ¬ KnownValleyObstruction w →
       (∀ leading core trailing : List Junction, w = leading ++ (core ++ trailing) →
         (∀ j ∈ leading, j = .east ∨ j = .west) → (∀ j ∈ trailing, j = .east ∨ j = .west) →
         6 < core.length ∧ [.east, .west] <+ core ∧ ¬ RayBoundedTurnChains core ∧
@@ -135,36 +135,30 @@ def RemainingComponentSoundness : Prop :=
           (∃ i, 3 < (blocks.columns i).card ∧ blocks.HasTwoDisjointPairs i ∧
             ¬ blocks.HasLocalOrderWithTerminalRays height i ∧
             ¬ blocks.InternalTurns i) →
-          FlatFoldable (Assignment.fromJunctions false w.get))
+          FlatFoldable (Assignment.fromJunctions false w.get)
 
-/-- Full correctness reduces to two cases on reduced words. Soundness
-requires a large unresolved component with an internal ray.
-Completeness requires a long unobstructed word with ray endpoints.
-Both cases require an east turn before a west turn. -/
-theorem solveAssignment_correct_iff_remaining_cases :
-    (∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true ↔ FlatFoldable mv) ↔
-    RemainingComponentSoundness ∧
-    (∀ w : List Junction, 6 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
-      TurnContraction.IsReduced w → w.head?.any Junction.switchWalls = true →
-      w.getLast?.any Junction.switchWalls = true →
-      [.east, .west] <+ w → FlatFoldable (Assignment.fromJunctions false w.get) →
-      solveWordCached w = true) := by
+def RemainingComponentSoundness : Prop := ∀ w, RemainingComponentSoundnessAt w
+
+/-- Soundness reduces to the unresolved components of words without a
+sufficiently long alternating run. -/
+theorem solveAssignment_sound_iff_no_long_alternating_runs :
+    (∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true → FlatFoldable mv) ↔
+    (∀ w, ¬ HasLongAlternatingRayRun w → RemainingComponentSoundnessAt w) := by
   constructor
-  · intro correct
-    refine ⟨?_, ?_⟩
-    · rintro w _ _ _ x height order injective stations checked blocks top ⟨i, large, pairs, missing, _⟩
-      exact solveAssignment_sound_iff_with_uncertified_component.mp (fun mv => (correct mv).mp)
-        w x height order injective stations checked blocks top ⟨i, large, pairs, missing⟩
-    · intro w _ _ _ _
-      exact (solveAssignment_complete_iff_ray_endpoints_with_east_before_west.mp
-        (fun mv => (correct mv).mpr)) w
-  · rintro ⟨sound, complete⟩ n mv
-    refine ⟨solveAssignment_sound_iff_word.mpr ?_ mv, ?_⟩
-    · intro w
-      induction w using (measure (fun w : List Junction => w.length)).wf.induction with
-      | h w ih =>
-        intro accepted
-        by_cases isolated : RayDiagram.HasIsolatedTurnChain w
+  · intro sound w _ _ _ _ x height order injective stations checked blocks top
+    rintro ⟨i, large, pairs, missing, _⟩
+    exact solveAssignment_sound_iff_with_uncertified_component.mp sound
+      w x height order injective stations checked blocks top ⟨i, large, pairs, missing⟩
+  · intro sound
+    apply solveAssignment_sound_iff_word.mpr
+    intro w
+    induction w using (measure (fun w : List Junction => w.length)).wf.induction with
+    | h w ih =>
+      intro accepted
+      by_cases alternating : HasLongAlternatingRayRun w
+      · obtain ⟨short, smaller, solver, stack⟩ := alternating.exists_shorter_equivalent false
+        exact stack.mpr (ih short smaller (solver.mp accepted))
+      · by_cases isolated : RayDiagram.HasIsolatedTurnChain w
         · obtain ⟨leading, trailing, turn, isTurn, long, shortAccepted⟩ :=
             (hasIsolatedTurnChain_iff_accepted_contraction w).mp isolated
           let short := leading ++ turn :: trailing
@@ -194,7 +188,7 @@ theorem solveAssignment_correct_iff_remaining_cases :
             have obstruction : ¬ blocks.InternalTurns i := fun turns =>
               missing (blocks.hasLocalOrderWithTerminalRays_of_internal_turns
                 order injective stations checked turns)
-            apply sound w reduced ?_ ?_ x height order injective stations checked blocks top
+            apply sound w alternating reduced ?_ ?_ x height order injective stations checked blocks top
               ⟨i, large, pairs, missing, obstruction⟩
             · intro bad
               exact Bool.noConfusion (accepted.symm.trans bad.solveWordCached_eq_false)
@@ -207,25 +201,48 @@ theorem solveAssignment_correct_iff_remaining_cases :
               have expansion := fun expanded => simple
                 ⟨leading, core, trailing, reads, leftTurns, rightTurns, Or.inr (Or.inr (Or.inr expanded))⟩
               exact ⟨Nat.lt_of_not_ge long, not_not.mp valley, descent, expansion⟩
+
+/-- Full correctness reduces to two cases on reduced words. Soundness
+requires a large unresolved component with an internal ray.
+Completeness requires a long unobstructed word with ray endpoints.
+Both cases require an east turn before a west turn. -/
+theorem solveAssignment_correct_iff_remaining_cases :
+    (∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true ↔ FlatFoldable mv) ↔
+    RemainingComponentSoundness ∧
+    (∀ w : List Junction, 6 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
+      TurnContraction.IsReduced w → w.head?.any Junction.switchWalls = true →
+      w.getLast?.any Junction.switchWalls = true →
+      [.east, .west] <+ w → FlatFoldable (Assignment.fromJunctions false w.get) →
+      solveWordCached w = true) := by
+  constructor
+  · intro correct
+    refine ⟨?_, ?_⟩
+    · rintro w _ _ _ x height order injective stations checked blocks top ⟨i, large, pairs, missing, _⟩
+      exact solveAssignment_sound_iff_with_uncertified_component.mp (fun mv => (correct mv).mp)
+        w x height order injective stations checked blocks top ⟨i, large, pairs, missing⟩
+    · intro w _ _ _ _
+      exact (solveAssignment_complete_iff_ray_endpoints_with_east_before_west.mp
+        (fun mv => (correct mv).mpr)) w
+  · rintro ⟨sound, complete⟩ n mv
+    refine ⟨?_, ?_⟩
+    · exact solveAssignment_sound_iff_no_long_alternating_runs.mpr (fun w _ => sound w) mv
     · apply solveAssignment_complete_iff_remaining_north_cases.mpr ?_ mv
       intro w long noObstruction noValley reduced north
       exact complete w long noObstruction noValley reduced (by simp [north, Junction.switchWalls])
 
-/-- Full correctness uses the unresolved component soundness case and
-the completeness case without long alternating runs. -/
+/-- Full correctness reduces to soundness and completeness for words
+without a sufficiently long alternating ray run. -/
 theorem solveAssignment_correct_iff_no_long_alternating_runs :
     (∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true ↔ FlatFoldable mv) ↔
-    RemainingComponentSoundness ∧ RemainingNorthCompleteness := by
+    (∀ w, ¬ HasLongAlternatingRayRun w → RemainingComponentSoundnessAt w) ∧
+      RemainingNorthCompleteness := by
   constructor
   · intro correct
-    exact ⟨(solveAssignment_correct_iff_remaining_cases.mp correct).1,
+    exact ⟨solveAssignment_sound_iff_no_long_alternating_runs.mp (fun mv => (correct mv).mp),
       solveAssignment_complete_iff_no_long_alternating_runs.mp (fun mv => (correct mv).mpr)⟩
-  · rintro ⟨sound, complete⟩
-    have full : ∀ {n : Nat} (mv : Assignment (n + 1)), FlatFoldable mv → solveAssignment mv = true :=
-      solveAssignment_complete_iff_no_long_alternating_runs.mpr complete
-    have wordComplete := solveAssignment_complete_iff_ray_endpoints_with_east_before_west.mp full
-    intro n mv
-    exact solveAssignment_correct_iff_remaining_cases.mpr ⟨sound, fun w _ _ _ _ => wordComplete w⟩ mv
+  · rintro ⟨sound, complete⟩ n mv
+    exact ⟨solveAssignment_sound_iff_no_long_alternating_runs.mpr sound mv,
+      solveAssignment_complete_iff_no_long_alternating_runs.mpr complete mv⟩
 
 /-- Full correctness is equivalent to correctness on words with no
 triple turn and existence of an isolated triple in every accepted word

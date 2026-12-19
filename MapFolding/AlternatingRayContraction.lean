@@ -9,6 +9,12 @@ namespace MapFolding.AlternatingRayContraction
 
 open StackAssembly TunnelWallOrder TurnSubdivision
 
+/-- No wall lies strictly between the two walls of this tunnel. -/
+def TunnelHasEmptyInterior {m : Nat} {first : Bool} {w : Fin m → Junction}
+    (layout : TunnelWallOrder first w) (i : Fin (m + 1)) : Prop :=
+  ∀ p : Wall m, ¬ BetweenWalls (layout.wallRank (false, i)).val
+    (layout.wallRank (true, i)).val (layout.wallRank p).val
+
 variable {n : Nat}
 
 /-- The word after replacing the three cuts by one copy of the first cut. -/

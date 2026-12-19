@@ -15,6 +15,48 @@ structure AlternatingRun {m : Nat} (word : Fin m → Junction) (start length : N
   alternates : ∀ (j : Fin m) (_lower : start ≤ j.val) (upper : j.val + 1 < start + length),
     word ⟨j.val + 1, by omega⟩ = (word j).reflectRows
 
+section ExteriorWalls
+
+variable {m start length : Nat}
+
+private def Exterior (m start length : Nat) :=
+  {i : Fin (m + 1) // i.val < start ∨ start + length < i.val}
+
+private def compactExterior (fits : start + length ≤ m) (col : Exterior m start length) :
+    Fin (m - length) :=
+  ⟨if col.val.val < start then col.val.val else col.val.val - (length + 1), by
+    have range := col.val.isLt
+    have outside := col.property
+    split_ifs <;> omega⟩
+
+private theorem compactExterior_injective (fits : start + length ≤ m) :
+    Function.Injective (compactExterior fits) := by
+  intro a b eq
+  have ap := a.property
+  have bp := b.property
+  have val := congrArg Fin.val eq
+  change (if a.val.val < start then a.val.val else a.val.val - (length + 1)) =
+    (if b.val.val < start then b.val.val else b.val.val - (length + 1)) at val
+  apply Subtype.ext
+  apply Fin.ext
+  split_ifs at val <;> omega
+
+private theorem card_le_exterior_walls {ι : Type*} [Fintype ι] (fits : start + length ≤ m)
+    (wall : ι → Wall m) (outside : ∀ i, (wall i).2.val < start ∨ start + length < (wall i).2.val)
+    (inj : Function.Injective wall) : Fintype.card ι ≤ 2 * (m - length) := by
+  let col (i : ι) : Exterior m start length := ⟨(wall i).2, outside i⟩
+  let pick (i : ι) : Bool × Fin (m - length) := ((wall i).1, compactExterior fits (col i))
+  have pickInj : Function.Injective pick := by
+    intro i j eq
+    apply inj
+    have sides : (wall i).1 = (wall j).1 := congrArg (fun p : Bool × Fin (m - length) => p.1) eq
+    have columns : col i = col j := compactExterior_injective fits (congrArg Prod.snd eq)
+    exact Prod.ext sides (congrArg Subtype.val columns)
+  have count := Fintype.card_le_of_injective pick pickInj
+  simpa only [Fintype.card_prod, Fintype.card_bool, Fintype.card_fin] using count
+
+end ExteriorWalls
+
 section Order
 
 variable {m start length : Nat} {first : Bool} {word : Fin m → Junction}
@@ -108,6 +150,68 @@ private theorem run_order (run : AlternatingRun word start length) (nonempty : 0
       rw [directions k kLower kUpper] at ordered
       exact before_trans layout (ih ilt (by simpa only [Fin.val_castSucc] using Nat.le_of_lt kUpper)) ordered
 
+/-- An alternating run with more ray cuts than exterior walls has an
+empty tunnel immediately before one of its cuts. A wall in another run
+tunnel cannot obstruct the site because the run tunnels are disjoint. -/
+theorem AlternatingRun.exists_empty_tunnel (run : AlternatingRun word start length)
+    (many : 2 * (m - length) < length) :
+    ∃ j : Fin m, start ≤ j.val ∧ j.val < start + length ∧ TunnelHasEmptyInterior layout j.castSucc := by
+  classical
+  have fits := run.fits
+  obtain ⟨asc, order⟩ := run_order layout run (by omega)
+  let cut (i : Fin length) : Fin m := ⟨start + i.val, by have := i.isLt; omega⟩
+  let col (i : Fin length) : Fin (m + 1) := (cut i).castSucc
+  have within (i : Fin length) : start ≤ (col i).val ∧ (col i).val < start + length := by
+    change start ≤ start + i.val ∧ start + i.val < start + length
+    have := i.isLt
+    omega
+  have clear : ∃ i, TunnelHasEmptyInterior layout (col i) := by
+    by_contra! blocked
+    simp only [TunnelHasEmptyInterior, not_forall, not_not] at blocked
+    choose wall hit using blocked
+    have interior (i) :
+        rank layout (col i) false < rank layout (wall i).2 (wall i).1 ∧
+          rank layout (wall i).2 (wall i).1 < rank layout (col i) true := by
+      have inside := hit i
+      change BetweenWalls (rank layout (col i) false) (rank layout (col i) true)
+        (rank layout (wall i).2 (wall i).1) at inside
+      have ordered : rank layout (col i) false < rank layout (col i) true := layout.ordered _
+      unfold BetweenWalls at inside
+      omega
+    have outside i : (wall i).2.val < start ∨ start + length < (wall i).2.val := by
+      by_contra! withinWall
+      have ⟨left, right⟩ := interior i
+      rcases lt_trichotomy (wall i).2.val (col i).val with lt | eq | gt
+      · have localOrder := order _ _ withinWall.1 lt (within i).2.le
+        have lo := before_rank layout localOrder (wall i).1 false
+        have hi := before_rank layout localOrder (wall i).1 true
+        cases asc <;> simp only [Bool.false_eq_true, ↓reduceIte] at lo hi <;> omega
+      · have same : (wall i).2 = col i := Fin.ext eq
+        rw [same] at left right
+        cases side : (wall i).1 <;> simp [side] at left right <;> omega
+      · have localOrder := order _ _ (within i).1 gt withinWall.2
+        have lo := before_rank layout localOrder false (wall i).1
+        have hi := before_rank layout localOrder true (wall i).1
+        cases asc <;> simp only [Bool.false_eq_true, ↓reduceIte] at lo hi <;> omega
+    have separate {i j : Fin length} (lt : i.val < j.val) (eq : wall i = wall j) : False := by
+      have colLt : (col i).val < (col j).val := by change start + i.val < start + j.val; omega
+      have localOrder := order _ _ (within i).1 colLt (within j).2.le
+      have first := interior i
+      have second := interior j
+      rw [eq] at first
+      cases asc <;> simp only [before, Bool.false_eq_true, ↓reduceIte] at localOrder <;> omega
+    have inj : Function.Injective wall := by
+      intro i j eq
+      by_contra ne
+      rcases lt_or_gt_of_ne (mt Fin.ext ne : i.val ≠ j.val) with lt | gt
+      · exact separate lt eq
+      · exact separate gt eq.symm
+    have count := card_le_exterior_walls fits wall outside inj
+    rw [Fintype.card_fin] at count
+    omega
+  obtain ⟨i, clear⟩ := clear
+  exact ⟨cut i, (within i).1, (within i).2, clear⟩
+
 end Order
 
 section Bands
@@ -124,7 +228,9 @@ private theorem candidate_fits (run : AlternatingRun word start length) (i : Fin
   dsimp [candidate]
   omega
 
-private theorem alternating_of_inside (run : AlternatingRun word start length) (p : Fin n)
+/-- Any three consecutive cuts inside an alternating run form an
+alternating block. -/
+theorem AlternatingRun.isAlternating (run : AlternatingRun word start length) (p : Fin n)
     (lower : start ≤ p.val) (upper : p.val + 3 ≤ start + length) :
     IsAlternating word p := by
   have s₀ : (blockCut p 0).val = p.val := by simp [blockCut]
@@ -148,7 +254,7 @@ theorem contract_eq_of_same_run (run : AlternatingRun word start length) {p q : 
   funext j
   have period (lower : start ≤ j.val) (upper : j.val + 3 ≤ start + length) :
       word ⟨j.val + 2, by have := j.isLt; omega⟩ = word ⟨j.val, by have := j.isLt; omega⟩ :=
-    (alternating_of_inside run j lower upper).last
+    (run.isAlternating j lower upper).last
   by_cases jp : j.val ≤ p.val <;> by_cases jq : j.val ≤ q.val <;>
     simp only [contract, Function.comp_apply, keepCut, jp, jq, ↓reduceIte]
   · exact (period (by omega) (by omega)).symm
@@ -223,28 +329,6 @@ private theorem disjoint_bands {asc : Bool} (p q : Fin n)
     separated (le_trans (Nat.le_of_lt midQ) eq)
   cases asc <;> simp only [before, Bool.false_eq_true, ↓reduceIte] at p' q' sep <;> omega
 
-private def Exterior (n start length : Nat) :=
-  {i : Fin (n + 3) // i.val < start ∨ start + length < i.val}
-
-private def compactExterior (fits : start + length ≤ n + 2) (col : Exterior n start length) :
-    Fin (n + 2 - length) :=
-  ⟨if col.val.val < start then col.val.val else col.val.val - (length + 1), by
-    have range := col.val.isLt
-    have outside := col.property
-    split_ifs <;> omega⟩
-
-private theorem compactExterior_injective (fits : start + length ≤ n + 2) :
-    Function.Injective (compactExterior fits) := by
-  intro a b eq
-  have ap := a.property
-  have bp := b.property
-  have val := congrArg Fin.val eq
-  change (if a.val.val < start then a.val.val else a.val.val - (length + 1)) =
-    (if b.val.val < start then b.val.val else b.val.val - (length + 1)) at val
-  apply Subtype.ext
-  apply Fin.ext
-  split_ifs at val <;> omega
-
 /-- An alternating run has a clear contraction site whenever there are
 more disjoint internal pairs than walls outside the run. The bound counts
 the columns before and after the run, excluding its two endpoint columns. -/
@@ -262,21 +346,15 @@ theorem exists_clear_band (run : AlternatingRun word start length)
       simp only [BandClear, not_forall, not_or, not_lt] at missing
       exact missing
     choose wall hit using witness
-    let col (i : Fin ((length - 1) / 2)) : Exterior n start length :=
-      ⟨keepColumn (candidate run i) (wall i).2,
-        inside_run layout _ (candidate_fits run i) order _ (hit i)⟩
-    let pick (i : Fin ((length - 1) / 2)) : Bool × Fin (n + 2 - length) :=
-      ((wall i).1, compactExterior run.fits (col i))
-    have inj : Function.Injective pick := by
+    let retained (i : Fin ((length - 1) / 2)) : Wall (n + 2) :=
+      ((wall i).1, keepColumn (candidate run i) (wall i).2)
+    have outside i := inside_run layout _ (candidate_fits run i) order _ (hit i)
+    have inj : Function.Injective retained := by
       intro i j eq
       by_contra ne
-      have sides : (wall i).1 = (wall j).1 := congrArg (fun w : Bool × Fin (n + 2 - length) => w.1) eq
-      have columns : col i = col j :=
-        compactExterior_injective run.fits (congrArg Prod.snd eq)
       have sameRank :
           retainedRank layout (candidate run i) (wall i) = retainedRank layout (candidate run j) (wall j) :=
-        congrArg (fun w : Wall (n + 2) => (layout.wallRank w).val)
-          (Prod.ext sides (congrArg Subtype.val columns))
+        congrArg (fun w : Wall (n + 2) => (layout.wallRank w).val) eq
       have separated {a b : Fin ((length - 1) / 2)} (lt : a.val < b.val) :
           (candidate run a).val + 2 < (candidate run b).val + 1 := by
         dsimp [candidate]
@@ -286,12 +364,12 @@ theorem exists_clear_band (run : AlternatingRun word start length)
           (separated lt) order _ (hit i) (sameRank.symm ▸ hit j)
       · exact disjoint_bands layout _ _ (candidate_fits run j) (candidate_fits run i)
           (separated gt) order _ (hit j) (sameRank ▸ hit i)
-    have count := Fintype.card_le_of_injective pick inj
-    simp only [Fintype.card_prod, Fintype.card_bool, Fintype.card_fin] at count
+    have count := card_le_exterior_walls run.fits retained outside inj
+    rw [Fintype.card_fin] at count
     omega
   obtain ⟨i, clear⟩ := clear
   have ⟨lower, upper⟩ := candidate_fits run i
-  exact ⟨candidate run i, lower, upper, alternating_of_inside run _ lower upper, clear⟩
+  exact ⟨candidate run i, lower, upper, run.isAlternating _ lower upper, clear⟩
 
 /-- A long alternating run can be contracted at any position in the word,
 since all its possible sites have the same result as a clear one. -/
