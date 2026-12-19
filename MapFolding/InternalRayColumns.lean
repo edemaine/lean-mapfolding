@@ -9,7 +9,7 @@ cut through that gap with no lower tunnel. -/
 
 namespace MapFolding.ComponentAssembly
 
-open GluingCandidate RayDiagram RayFaceAccounting TunnelInsertion
+open GluingCandidate RayDiagram RayFaceAccounting StackAssembly TunnelInsertion
 
 variable {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
 variable {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
@@ -175,5 +175,125 @@ theorem Blocks.internal_ray_ceiling_alternatives
   by_cases covered : GapCovered x height g
   · exact Or.inl (blocks.exists_opposite_ray_of_covered_ceiling order injective checked member covered visible)
   · exact Or.inr (exists_lower_cut_of_not_covered order covered)
+
+
+private abbrev heightSplitWord : List Junction :=
+  [.east, .north, .south, .east, .south, .north, .north, .south, .west]
+
+private def heightSplitX : WordPoint heightSplitWord → Nat :=
+  ([1, 8, 5, 3, 2, 3, 5, 11, 13, 17, 9] : List Nat).get
+
+private def heightSplitLevel : RunIndex heightSplitWord → Nat :=
+  ([3, 1, 0, 2] : List Nat).get
+
+private theorem heightSplitOrder : WordDrawingOrder heightSplitX heightSplitLevel := by
+  constructor <;> decide
+
+private theorem heightSplitInjective : Function.Injective heightSplitLevel := by
+  unfold Function.Injective
+  decide
+
+private def heightSplitRank : Wall heightSplitWord.length → Fin (2 * (heightSplitWord.length + 1)) :=
+  fun (high, g) =>
+    if high then ([19, 10, 14, 18, 17, 13, 4, 6, 8, 9] : List (Fin 20)).get g
+    else ([0, 1, 11, 15, 16, 12, 3, 5, 7, 2] : List (Fin 20)).get g
+
+private def heightSplitLayout : TunnelWallOrder false heightSplitWord.get where
+  wallRank := heightSplitRank
+  distinct := by unfold Function.Injective; decide
+  ordered := by decide
+  laminar := by unfold BelowTunnel InsideTunnel; decide
+  step := by
+    intro j
+    fin_cases j <;> unfold TunnelStep <;> dsimp [BelowTunnel, InsideTunnel] <;> decide
+  links := by unfold Alternates; decide
+
+private theorem heightSplit_separated (left right : Gap heightSplitWord) (h cut : Nat)
+    (separates : ∀ q : Gap heightSplitWord, heightSplitLevel (gapRun heightSplitWord q) ≤ h →
+      ¬ (heightSplitX (gapLeft heightSplitWord q) < cut ∧ cut < heightSplitX (gapRight heightSplitWord q)))
+    (ends : heightSplitX (gapRight heightSplitWord left) ≤ cut ∧ cut < heightSplitX (gapRight heightSplitWord right)) :
+    ¬ Segment.ConnectedBelow h (gapSegment heightSplitOrder heightSplitInjective left)
+        (gapSegment heightSplitOrder heightSplitInjective right) := by
+  intro connected
+  have split (s : Segment (drawWord heightSplitX heightSplitLevel)) (low : s.height ≤ h) :
+      ¬ (s.left < cut ∧ cut < s.right) := by
+    obtain ⟨q, rfl⟩ := (gapSegment_bijective heightSplitOrder heightSplitInjective).2 s
+    rw [Segment.height, gapSegment_height] at low
+    exact separates q low
+  exact ends.2.not_ge (connected.stays_left_of ends.1 split)
+
+/-- A checked diagram can be realized by a stack even though keeping
+every pair in different height-restricted overlap components disjoint
+would make realization impossible. The pairs of gaps 1 and 7, and 2
+and 9, already rule out that stronger layer constraint. -/
+private theorem heightSplit_obstruction :
+    let seg := gapSegment heightSplitOrder heightSplitInjective
+    check (drawWord heightSplitX heightSplitLevel) = true ∧
+    (∃ layout : TunnelWallOrder false heightSplitWord.get,
+      RespectsTunnelNesting layout heightSplitX heightSplitLevel) ∧
+    ¬ Segment.ConnectedBelow 1 (seg 1) (seg 7) ∧
+    ¬ Segment.ConnectedBelow 2 (seg 2) (seg 9) ∧
+    ∀ layout : TunnelWallOrder false heightSplitWord.get,
+      RespectsTunnelNesting layout heightSplitX heightSplitLevel →
+      let t := wallInterval layout.wallRank
+      ¬ ((BelowTunnel (t 1) (t 7) ∨ BelowTunnel (t 7) (t 1)) ∧
+        (BelowTunnel (t 2) (t 9) ∨ BelowTunnel (t 9) (t 2))) := by
+  refine ⟨by decide, ⟨heightSplitLayout, ?_⟩,
+    heightSplit_separated 1 7 1 11 (by decide) (by decide),
+    heightSplit_separated 2 9 2 5 (by decide) (by decide), ?_⟩
+  · unfold RespectsTunnelNesting GapOverlap InsideTunnel
+    decide
+  · intro layout respects t split
+    have top := respects 3 0 (by decide) (by unfold GapOverlap; decide)
+    have inner := respects 6 1 (by decide) (by unfold GapOverlap; decide)
+    have bound := respects 6 9 (by decide) (by unfold GapOverlap; decide)
+    have endInside := respects 8 9 (by decide) (by unfold GapOverlap; decide)
+    have ray1 := layout.step 1
+    have ray2 := layout.step 2
+    have ray6 := layout.step 6
+    have ray7 := layout.step 7
+    change BelowTunnel (t 1) (t 2) at ray1
+    change BelowTunnel (t 2) (t 3) at ray2
+    change BelowTunnel (t 6) (t 7) at ray6
+    change BelowTunnel (t 7) (t 8) at ray7
+    have order2 : (t 2).1 < (t 2).2 := layout.ordered 2
+    have order3 : (t 3).1 < (t 3).2 := layout.ordered 3
+    have order6 : (t 6).1 < (t 6).2 := layout.ordered 6
+    have order7 : (t 7).1 < (t 7).2 := layout.ordered 7
+    have order8 : (t 8).1 < (t 8).2 := layout.ordered 8
+    have move := layout.link_between_iff (j := 0) (k := 6) (by decide) (by decide) true true
+    change TunnelWallOrder.BetweenWalls (t 0).2 (t 1).2 (t 6).2 ↔
+      TunnelWallOrder.BetweenWalls (t 0).2 (t 1).2 (t 7).1 at move
+    change InsideTunnel (t 3) (t 0) at top
+    change InsideTunnel (t 6) (t 1) at inner
+    change InsideTunnel (t 6) (t 9) at bound
+    change InsideTunnel (t 8) (t 9) at endInside
+    unfold InsideTunnel BelowTunnel TunnelWallOrder.BetweenWalls at *
+    omega
+
+/-- There is a checked diagram with a compatible stack, but none of
+its compatible stacks separates all overlap components at every
+height cutoff. -/
+theorem exists_checked_diagram_without_separated_height_prefixes :
+    ∃ (w : List Junction) (x : WordPoint w → Nat) (height : RunIndex w → Nat)
+      (order : WordDrawingOrder x height) (injective : Function.Injective height),
+      (∀ {s t}, IsStation w s → x s = x t → s = t) ∧ check (drawWord x height) = true ∧
+      (∃ layout : TunnelWallOrder false w.get, RespectsTunnelNesting layout x height) ∧
+      ¬ ∃ layout : TunnelWallOrder false w.get, RespectsTunnelNesting layout x height ∧
+        ∀ h a b, height (gapRun w a) ≤ h → height (gapRun w b) ≤ h →
+          ¬ Segment.ConnectedBelow h (gapSegment order injective a) (gapSegment order injective b) →
+          BelowTunnel (wallInterval layout.wallRank a) (wallInterval layout.wallRank b) ∨
+            BelowTunnel (wallInterval layout.wallRank b) (wallInterval layout.wallRank a) := by
+  obtain ⟨checked, compatible, firstSplit, secondSplit, obstruction⟩ := heightSplit_obstruction
+  refine ⟨heightSplitWord, heightSplitX, heightSplitLevel, heightSplitOrder, heightSplitInjective,
+    ?_, checked, compatible, ?_⟩
+  · intro s t
+    revert s t
+    unfold IsStation
+    decide
+  · rintro ⟨layout, respects, separates⟩
+    exact obstruction layout respects
+      ⟨separates 1 1 7 (by decide) (by decide) firstSplit,
+        separates 2 2 9 (by decide) (by decide) secondSplit⟩
 
 end MapFolding.ComponentAssembly

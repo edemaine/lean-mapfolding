@@ -773,7 +773,13 @@ first ceiling at each internal ray abscissa. Its incident ray tunnels are
 in separate overlap components below the ceiling and join at the ceiling.
 A covered ceiling pairs its visible marker with an opposite ray in the
 same component. An uncovered ceiling admits a cut through it with no
-lower gap.
+lower gap. The checked **ENSESNNSW** example in the same file has a
+compatible stack, but every compatible stack must depart from the
+separate layer blocks of some height-restricted overlap components.
+[RayLinkReduction.lean](MapFolding/RayLinkReduction.lean) shows that
+crossing links at distinct same-side rays require an intervening
+opposite-side point, and that a turn whose inner tunnel passes through
+a ray cannot cross its links.
 [RayGeometry.lean](MapFolding/RayGeometry.lean) embeds the ray-contact graph
 using simplicity and ray matching, and verifies its clockwise rotation with the
 cslib-frontier genus-zero checker. [RayFaces.lean](MapFolding/RayFaces.lean)
