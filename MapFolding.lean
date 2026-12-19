@@ -147,6 +147,7 @@ import MapFolding.InternalRayColumns
 import MapFolding.RayReflection
 import MapFolding.RayPairInsertion
 import MapFolding.AlternatingRayContraction
+import MapFolding.AlternatingRayRun
 import MapFolding.CorrectnessReduction
 import MapFolding.TurnSubdivision
 import MapFolding.TurnContraction

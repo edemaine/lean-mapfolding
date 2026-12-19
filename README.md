@@ -811,6 +811,10 @@ neither, so its signed balance is preserved.
 replaces NSN by N or SNS by S in a stack when the layer interval of the
 two deleted tunnels contains no retained wall. The contracted stack
 preserves the relative layer order of every retained wall.
+[AlternatingRayRun.lean](MapFolding/AlternatingRayRun.lean) guarantees
+a clear band when an alternating run has more disjoint internal
+tunnel pairs than walls outside it. All contraction sites in the
+run give the same shortened word.
 [RayPairAugmentation.lean](MapFolding/RayPairAugmentation.lean) appends all
 pairing edges simultaneously to a planar orthogonal drawing.
 [RayPairContraction.lean](MapFolding/RayPairContraction.lean) contracts the
