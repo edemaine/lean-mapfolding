@@ -235,6 +235,12 @@ private theorem station_mem_old_points {p : Nat} (mem : p ∈ stationAbscissas r
     · exact ⟨head, List.mem_cons_self, by simp [Run.points, List.mem_append]⟩
     · exact ⟨r, List.mem_cons_of_mem _ hr, by simp [Run.points, List.mem_append]⟩
 
+private theorem joins_update (r s : Run) :
+    joins pair.diagram (pair.update r) (pair.update s) = joins runs r s := by
+  simp only [joins, diagram, start_update, finish_update, forward_update, height_update,
+    covers_update, List.all_map, Function.comp_def]
+  rfl
+
 private theorem connections_update (checked : check runs = true)
     (clear : ∀ r ∈ runs, ∀ p ∈ r.points, p < pair.left ∨ pair.right < p) :
     RunConnections pair.diagram := by
@@ -245,11 +251,7 @@ private theorem connections_update (checked : check runs = true)
     rw [← List.map_tail, List.zip_map] at mem
     obtain ⟨⟨p, q⟩, inPair, eq⟩ := List.mem_map.mp mem
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-    have same : joins pair.diagram (pair.update p) (pair.update q) = joins runs p q := by
-      simp only [joins, diagram, start_update, finish_update, forward_update, height_update,
-        covers_update, List.all_map, Function.comp_def]
-      rfl
-    rw [same]
+    rw [pair.joins_update]
     exact old.connectors p q inPair
   · intro r hr m hm
     obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hr
@@ -401,6 +403,129 @@ theorem check_insert_between (checked : check runs = true)
     check pair.diagram = true :=
   pair.check_insert checked (pair.point_order_update checked before after) clear exposed
 
+private theorem points_sublist_update (r : Run) :
+    List.Sublist r.points (pair.update r).points := by
+  by_cases same : r = pair.run
+  · subst r
+    have kept : List.Sublist pair.run.marks (pair.update pair.run).marks := by
+      simp only [update, ite_true, pair.oldMarks, List.append_assoc]
+      exact (List.sublist_append_right _ _).append_left _
+    simpa only [Run.points, List.cons_append, start_update, finish_update] using
+      ((kept.map Prod.fst).append_right [pair.run.finish]).cons_cons pair.run.start
+  · rw [pair.update_of_ne same]
+
+private theorem ordered_of_update {r : Run} (ordered : (pair.update r).wellOrdered = true) :
+    r.wellOrdered = true := by
+  have updateSorted := (pair.update r).pointsLeftToRight_increasing ordered
+  have sorted : (pair.update r).points.Pairwise
+      (fun a b => if r.forward then a < b else b < a) := by
+    cases heading : r.forward <;>
+      simpa [Run.pointsLeftToRight, forward_update, heading, List.pairwise_reverse] using updateSorted
+  apply List.all_eq_true.mpr
+  intro p mem
+  cases p with
+  | mk a b =>
+    have orderedPair := rel_of_adjacent (sorted.sublist (pair.points_sublist_update r)) mem
+    cases heading : r.forward <;> simpa [heading] using orderedPair
+
+private theorem point_of_mark {r : Run} {m : Mark} (mem : m ∈ r.marks) : m.1 ∈ r.points :=
+  List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map_of_mem mem))
+
+private theorem exposed_of_checked_update (checked : check pair.diagram = true)
+    (clear : ∀ r ∈ runs, ∀ p ∈ r.points, p < pair.left ∨ pair.right < p) :
+    ∀ r ∈ runs, r.height < pair.run.height → r.covers pair.left = false := by
+  intro r mem below
+  apply Bool.eq_false_iff.mpr
+  intro cover
+  have mark : (pair.left, pair.label) ∈ (pair.update pair.run).marks :=
+    pair.mem_marks_update.mpr (Or.inr ⟨rfl, pair.mem_added.mpr (Or.inl rfl)⟩)
+  have hit := match_of_check checked (List.mem_map_of_mem pair.member) (List.mem_map_of_mem mem)
+    mark below cover
+  have different : r ≠ pair.run := fun eq => (eq ▸ below).false
+  rw [pair.update_of_ne different] at hit
+  have point : pair.left ∈ r.points := point_of_mark hit
+  have forbid := clear r mem pair.left point
+  have apart := pair.apart
+  omega
+
+private theorem constrained_segment_survives (checked : check pair.diagram = true)
+    (clear : ∀ r ∈ runs, ∀ p ∈ r.points, p < pair.left ∨ pair.right < p)
+    {r : Run} (mem : r ∈ runs) {a b : Nat} (seg : (a,b) ∈ r.segments)
+    (covered : constrained runs r a b = true) : (a,b) ∈ (pair.update r).segments := by
+  have valid := List.all_eq_true.mp (ordered_of_check checked) (pair.update r) (List.mem_map_of_mem mem)
+  have ⟨startMem, finishMem⟩ := Run.segment_endpoints_mem seg
+  apply adjacent_of_no_point_between ((pair.update r).pointsLeftToRight_increasing valid)
+    (Run.mem_pointsLeftToRight.mpr (pair.old_points_update startMem))
+    (Run.mem_pointsLeftToRight.mpr (pair.old_points_update finishMem))
+    (r.segment_lt (pair.ordered_of_update valid) seg)
+  intro p hp contained
+  rcases pair.new_point_or_old (Run.mem_pointsLeftToRight.mp hp) with old | ⟨rfl, added⟩
+  · exact r.no_point_inside_segment (pair.ordered_of_update valid) seg old contained
+  · obtain ⟨s, hs, low, le, lt⟩ := (constrained_iff runs pair.run a b).mp covered p contained.1.le contained.2
+    have hit : s.covers p = true := by simp [Run.covers, le, lt.le]
+    have free := pair.no_lower_cover_both clear (pair.exposed_of_checked_update checked clear) hs low
+    rcases added with rfl | rfl
+    · exact Bool.false_ne_true (free.1.symm.trans hit)
+    · exact Bool.false_ne_true (free.2.symm.trans hit)
+
+private theorem connections_delete (checked : check pair.diagram = true) : RunConnections runs := by
+  have valid := RunConnections.of_check checked
+  refine ⟨pair.stations_update ▸ valid.stations, ?_, ?_⟩
+  · intro r s mem
+    have connected : (pair.update r, pair.update s) ∈ pair.diagram.zip pair.diagram.tail := by
+      rw [diagram, ← List.map_tail, List.zip_map]
+      exact List.mem_map_of_mem mem
+    rw [← pair.joins_update]
+    exact valid.connectors _ _ connected
+  · intro r mem m mark
+    rw [← pair.stations_update]
+    exact valid.marks _ (List.mem_map_of_mem mem) _ (pair.mem_marks_update.mpr (Or.inl mark))
+
+/-- Deleting two opposite rays in an otherwise clear window preserves
+diagram validity. Any old covered segment remains a segment after
+insertion, because the added markers have no matching lower markers. -/
+theorem check_delete (checked : check pair.diagram = true)
+    (clear : ∀ r ∈ runs, ∀ p ∈ r.points, p < pair.left ∨ pair.right < p) :
+    check runs = true := by
+  have valid := RunConditions.of_check checked
+  have heading : (pair.diagram.head?.map Run.forward).getD false = true := by
+    have geometry := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).1
+    simp only [simpleCenterline, Bool.and_eq_true] at geometry
+    exact geometry.1.1.1.1.1.2
+  refine (pair.connections_delete checked).check ⟨?_, ?_, ?_, ?_⟩ ?_
+  · exact List.all_eq_true.mpr fun r mem =>
+      pair.ordered_of_update (List.all_eq_true.mp valid.ordered _ (List.mem_map_of_mem mem))
+  · simpa only [diagram, List.map_map, Function.comp_def, height_update] using valid.heights
+  · simp only [matchingRays, List.all_eq_true]
+    intro r mem m mark s smem
+    by_cases hits : decide (s.height < r.height) && s.covers m.1
+    · have whereHit := Bool.and_eq_true_iff.mp hits
+      have hit := match_of_check checked (List.mem_map_of_mem mem) (List.mem_map_of_mem smem)
+        (pair.mem_marks_update.mpr (Or.inl mark)) (of_decide_eq_true whereHit.1) whereHit.2
+      have old : m ∈ s.marks := by
+        rcases pair.mem_marks_update.mp hit with old | ⟨_, added⟩
+        · exact old
+        · have loc : m.1 ∈ r.points := point_of_mark mark
+          have forbid := clear r mem m.1 loc
+          have apart := pair.apart
+          rcases pair.mem_added.mp added with rfl | rfl <;> simp at forbid <;> omega
+      simp [hits, old]
+    · simp [hits]
+  · apply List.all_eq_true.mpr
+    intro r mem
+    apply List.all_eq_true.mpr
+    rintro ⟨a,b⟩ seg
+    change (!constrained runs r a b || visibleBalance runs r a b == 0) = true
+    cases covered : constrained runs r a b
+    · simp
+    · have kept := pair.constrained_segment_survives checked clear mem seg covered
+      have balance := List.all_eq_true.mp (List.all_eq_true.mp valid.balanced (pair.update r)
+        (List.mem_map_of_mem mem)) (a,b) kept
+      change (!constrained pair.diagram (pair.update r) a b ||
+        visibleBalance pair.diagram (pair.update r) a b == 0) = true at balance
+      rwa [pair.constrained_update, pair.balance_update_of_old_segment clear mem seg, covered] at balance
+  · simpa only [diagram, List.head?_map, Option.map_map, Function.comp_def, forward_update] using heading
+
 /-- Read the compass letters of the markers in traversal order. -/
 def markWord (marks : List Mark) : List Junction :=
   marks.map (fun (_, label) => if label = .north then .north else .south)
@@ -482,6 +607,104 @@ theorem solveWordCached_insert (checked : check runs = true)
     ⟨pair.diagram, rfl, pair.check_insert checked ordered clear exposed⟩
 
 end IsolatedRayPair
+
+/-- Markers on a checked run are strictly ordered in its traversal direction. -/
+theorem Run.marks_in_traversal_order {r : Run} (ordered : r.wellOrdered = true) :
+    r.marks.Pairwise (fun a b => if r.forward then a.1 < b.1 else b.1 < a.1) := by
+  have sorted := r.marks_increasing ordered
+  cases heading : r.forward <;>
+    simpa [Run.marksLeftToRight, heading, List.pairwise_reverse] using sorted
+
+/-- Remove two consecutive opposite markers from a checked diagram if
+the closed interval between them contains no point of another run. -/
+theorem check_delete_isolated_pair {runs before after : List Run} {r : Run}
+    (checked : check runs = true) (atRun : runs = before ++ r :: after)
+    {marksBefore marksAfter : List Mark} {a b : Mark}
+    (read : r.marks = marksBefore ++ a :: b :: marksAfter) (opposite : b.2 = a.2.reflectRows)
+    (clearOthers : ∀ s ∈ before ++ after, ∀ p ∈ s.points,
+      p < min a.1 b.1 ∨ max a.1 b.1 < p) :
+    check (before ++ {r with marks := marksBefore ++ marksAfter} :: after) = true := by
+  let shorter := {r with marks := marksBefore ++ marksAfter}
+  let remaining := before ++ shorter :: after
+  have rmem : r ∈ runs := atRun ▸ List.mem_append_right before List.mem_cons_self
+  have ordered := List.all_eq_true.mp (ordered_of_check checked) r rmem
+  have sorted := r.pointsLeftToRight_increasing ordered
+  have travel : r.points.Pairwise (fun x y => if r.forward then x < y else y < x) := by
+    cases heading : r.forward <;>
+      simpa [Run.pointsLeftToRight, heading, List.pairwise_reverse] using sorted
+  let lhs := r.start :: marksBefore.map Prod.fst
+  let rhs := marksAfter.map Prod.fst ++ [r.finish]
+  have points : r.points = lhs ++ a.1 :: b.1 :: rhs := by
+    simp [Run.points, read, lhs, rhs, List.map_append]
+  obtain ⟨_, tail, cross⟩ := List.pairwise_append.mp (points ▸ travel)
+  have ⟨_, betweenB⟩ := List.pairwise_cons.mp tail
+  have ab := (List.pairwise_cons.mp tail).1 b.1 (by simp)
+  have apart : min a.1 b.1 < max a.1 b.1 := by
+    cases heading : r.forward <;> simp only [heading, Bool.false_eq_true, ↓reduceIte] at ab <;> omega
+  let pair : IsolatedRayPair remaining :=
+    { run := shorter
+      member := List.mem_append_right before List.mem_cons_self
+      prefixMarks := marksBefore
+      suffixMarks := marksAfter
+      oldMarks := rfl
+      left := min a.1 b.1
+      right := max a.1 b.1
+      apart := apart
+      label := if r.forward then a.2 else b.2 }
+  have clearShort : ∀ p ∈ shorter.points, p < pair.left ∨ pair.right < p := by
+    have reduced : shorter.points = lhs ++ rhs := by
+      simp [shorter, Run.points, lhs, rhs, List.map_append, List.append_assoc]
+    intro p hp
+    rw [reduced] at hp
+    change p < min a.1 b.1 ∨ max a.1 b.1 < p
+    rcases List.mem_append.mp hp with left | right
+    · have pa := cross p left a.1 List.mem_cons_self
+      have pb := cross p left b.1 (by simp)
+      cases heading : r.forward <;> simp only [heading, Bool.false_eq_true, ↓reduceIte] at pa pb <;> omega
+    · have pa := (List.pairwise_cons.mp tail).1 p (List.mem_cons_of_mem _ right)
+      have pb := (List.pairwise_cons.mp betweenB).1 p right
+      cases heading : r.forward <;> simp only [heading, Bool.false_eq_true, ↓reduceIte] at pa pb <;> omega
+  have clear : ∀ s ∈ remaining, ∀ p ∈ s.points, p < pair.left ∨ pair.right < p := by
+    intro s smem
+    rcases List.mem_append.mp smem with left | rest
+    · exact clearOthers s (List.mem_append_left _ left)
+    · rcases List.mem_cons.mp rest with rfl | right
+      · exact clearShort
+      · exact clearOthers s (List.mem_append_right _ right)
+  have newMarks : pair.marks = [a, b] := by
+    cases heading : r.forward
+    · have lt : b.1 < a.1 := by simpa [heading] using ab
+      have opposite' : b.2.reflectRows = a.2 := by rw [opposite, Ray.reflectRows_reflectRows]
+      simp only [IsolatedRayPair.marks, pair, shorter, show shorter.forward = r.forward from rfl,
+        heading, Bool.false_eq_true, ↓reduceIte, Nat.min_eq_right lt.le, Nat.max_eq_left lt.le, opposite']
+    · have lt : a.1 < b.1 := by simpa [heading] using ab
+      simp only [IsolatedRayPair.marks, pair, shorter, show shorter.forward = r.forward from rfl,
+        heading, ↓reduceIte, Nat.min_eq_left lt.le, Nat.max_eq_right lt.le, ← opposite]
+  have updated : pair.update shorter = r := by
+    simp only [IsolatedRayPair.update, show pair.run = shorter from rfl, ite_true, newMarks]
+    cases r
+    simp only [shorter, pair, List.append_assoc, List.cons_append, List.nil_append] at read ⊢
+    rw [← read]
+  have heights := heights_nodup_of_check checked
+  rw [atRun, List.map_append, List.map_cons, List.nodup_append] at heights
+  have beforeNe (s : Run) (mem : s ∈ before) : s ≠ shorter := by
+    intro eq
+    have hs := List.mem_map_of_mem (f := Run.height) mem
+    have same := congrArg Run.height eq
+    change s.height = r.height at same
+    exact heights.2.2 _ hs _ List.mem_cons_self same
+  have afterNe (s : Run) (mem : s ∈ after) : s ≠ shorter := by
+    intro eq
+    have hs := List.mem_map_of_mem (f := Run.height) mem
+    exact (List.nodup_cons.mp heights.2.1).1 ((congrArg Run.height eq) ▸ hs)
+  have unchanged (rs : List Run) (noMatch : ∀ s ∈ rs, s ≠ shorter) : rs.map pair.update = rs := by
+    calc
+      rs.map pair.update = rs.map id := List.map_congr_left fun s hs => pair.update_of_ne (noMatch s hs)
+      _ = rs := List.map_id rs
+  have reads : pair.diagram = runs := by
+    simp only [IsolatedRayPair.diagram, remaining, List.map_append, List.map_cons,
+      unchanged before beforeNe, unchanged after afterNe, updated, atRun]
+  exact pair.check_delete (reads.symm ▸ checked) clear
 
 /-- Space the abscissas and insert an NS or SN pair immediately to the
 right of an exposed position. The two bounds specify the location in

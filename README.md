@@ -820,6 +820,9 @@ run give the same shortened word.
 extends a checked alternating block by two rays when the block is
 longer than the word outside it. Each covered marker requires a
 matching lower marker, so the count supplies an exposed site.
+The reverse contraction follows when there are more disjoint marker
+pairs than points on other runs. The long-run bound in the completeness
+reduction therefore gives a solver acceptance equivalence.
 [RayPairAugmentation.lean](MapFolding/RayPairAugmentation.lean) appends all
 pairing edges simultaneously to a planar orthogonal drawing.
 [RayPairContraction.lean](MapFolding/RayPairContraction.lean) contracts the

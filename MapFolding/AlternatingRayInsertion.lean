@@ -192,14 +192,17 @@ private theorem marker_factor {runs : List Run} {leading core trailing : List Ju
             (marks.trans (by rw [restEq, List.append_assoc]))
             (by simpa [nextTurn, turn, remaining, List.append_assoc] using tail)
 
-private theorem marks_length_le_word_length (rs : List Run) :
-    (rs.flatMap Run.marks).length ≤ (word rs).length := by
+private theorem word_length (rs : List Run) :
+    (word rs).length = (rs.flatMap Run.marks).length + (rs.length - 1) := by
   induction rs with
   | nil => rfl
   | cons r rs ih =>
     rw [show word (r :: rs) = markWord r.marks ++ nextTurn r rs ++ word rs from rfl]
-    simp only [List.flatMap_cons, List.length_append, markWord, List.length_map]
-    omega
+    simp only [List.length_append, ih]
+    cases rs <;> simp [markWord, nextTurn, Nat.add_assoc] <;> omega
+
+private theorem marks_length_le_word_length (rs : List Run) :
+    (rs.flatMap Run.marks).length ≤ (word rs).length := by rw [word_length]; omega
 
 private theorem MarkerFactor.outside_count {runs : List Run} {leading core trailing : List Junction}
     (factor : MarkerFactor runs leading core trailing) :
@@ -317,5 +320,163 @@ theorem solveWordCached_extend_alternating_rays (leading trailing : List Junctio
   obtain ⟨rs, reads, checked⟩ := (GluingCandidate.AcceptedGap.solveWordCached_iff_diagram _).mp accepted
   obtain ⟨result, valid, expanded⟩ := exists_checked_extend_alternating_rays checked leading trailing ray n reads many
   exact (GluingCandidate.AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨result, expanded, valid⟩
+
+private theorem points_length (rs : List Run) :
+    (rs.flatMap Run.points).length = (rs.flatMap Run.marks).length + 2 * rs.length := by
+  induction rs with
+  | nil => rfl
+  | cons r rs ih => simp only [List.flatMap_cons, List.length_append, List.length_cons,
+      Run.points, List.length_map, List.length_nil, ih]; omega
+
+private theorem MarkerFactor.outside_points {runs : List Run} {leading core trailing : List Junction}
+    (factor : MarkerFactor runs leading core trailing) :
+    ((factor.before ++ factor.after).flatMap Run.points).length ≤ 2 * (leading.length + trailing.length) := by
+  have leadLen := congrArg List.length factor.leading_eq
+  have tailLen := congrArg List.length factor.trailing_eq
+  have turnLength : (nextTurn factor.run factor.after).length + (factor.after.length - 1) =
+      factor.after.length := by cases factor.after <;> simp [nextTurn, Nat.add_comm]
+  simp only [List.length_append, word_length, List.length_singleton, List.flatMap_append, List.flatMap_cons,
+    List.flatMap_nil, List.append_nil, Nat.add_sub_cancel] at leadLen tailLen
+  simp only [points_length, List.flatMap_append, List.length_append]
+  omega
+
+private def pairFirst (ms : List Mark) (i : Fin (ms.length / 2)) : Mark :=
+  ms[2 * i.val]'(by have := i.isLt; omega)
+
+private def pairSecond (ms : List Mark) (i : Fin (ms.length / 2)) : Mark :=
+  ms[2 * i.val + 1]'(by have := i.isLt; omega)
+
+private theorem separated_pair_windows {ms : List Mark} {forward : Bool}
+    (order : ms.Pairwise (fun a b => if forward then a.1 < b.1 else b.1 < a.1))
+    {i j : Fin (ms.length / 2)} (lt : i.val < j.val) :
+    max (pairFirst ms i).1 (pairSecond ms i).1 < min (pairFirst ms j).1 (pairSecond ms j).1 ∨
+      max (pairFirst ms j).1 (pairSecond ms j).1 < min (pairFirst ms i).1 (pairSecond ms i).1 := by
+  have compare {a b : Nat} (ha : a < ms.length) (hb : b < ms.length) (h : a < b) :
+      if forward then (ms[a]'ha).1 < (ms[b]'hb).1 else (ms[b]'hb).1 < (ms[a]'ha).1 :=
+    order.rel_getElem_of_lt ha hb h
+  have ib := i.isLt
+  have jb := j.isLt
+  have upI := compare (a := 2 * i.val) (b := 2 * i.val + 1) (by omega) (by omega) (by omega)
+  have upJ := compare (a := 2 * j.val) (b := 2 * j.val + 1) (by omega) (by omega) (by omega)
+  have gap := compare (a := 2 * i.val + 1) (b := 2 * j.val) (by omega) (by omega) (by omega)
+  cases forward <;> simp only [Bool.false_eq_true, ↓reduceIte] at upI upJ gap <;>
+    unfold pairFirst pairSecond <;> omega
+
+private theorem exists_clear_pair {ms : List Mark} {forward : Bool} (outside : List Run)
+    (order : ms.Pairwise (fun a b => if forward then a.1 < b.1 else b.1 < a.1))
+    (many : (outside.flatMap Run.points).length < ms.length / 2) :
+    ∃ (left right : List Mark) (a b : Mark), ms = left ++ a :: b :: right ∧
+      ∀ s ∈ outside, ∀ p ∈ s.points, p < min a.1 b.1 ∨ max a.1 b.1 < p := by
+  have site : ∃ i : Fin (ms.length / 2), ∀ s ∈ outside, ∀ p ∈ s.points,
+      p < min (pairFirst ms i).1 (pairSecond ms i).1 ∨ max (pairFirst ms i).1 (pairSecond ms i).1 < p := by
+    classical
+    by_contra! blocked
+    choose s inList x inRun left right using blocked
+    let pick (i : Fin (ms.length / 2)) : (outside.flatMap Run.points).toFinset :=
+      ⟨x i, List.mem_toFinset.mpr (List.mem_flatMap.mpr ⟨s i, inList i, inRun i⟩)⟩
+    have inj : Function.Injective pick := by
+      intro i j eq
+      have same : x i = x j := congrArg Subtype.val eq
+      by_contra different
+      have li := left i
+      have ri := right i
+      have lj := left j
+      have rj := right j
+      rcases lt_or_gt_of_ne (mt Fin.ext different : i.val ≠ j.val) with ij | ji
+      · have sep := separated_pair_windows order ij
+        omega
+      · have sep := separated_pair_windows order ji
+        omega
+    have count := Fintype.card_le_of_injective pick inj
+    simp only [Fintype.card_fin, Fintype.card_coe] at count
+    exact (Nat.not_lt_of_ge (count.trans (List.toFinset_card_le _))) many
+  obtain ⟨i, clear⟩ := site
+  have ib := i.isLt
+  refine ⟨ms.take (2 * i.val), ms.drop (2 * i.val + 2), pairFirst ms i, pairSecond ms i, ?_, clear⟩
+  calc
+    ms = ms.take (2 * i.val) ++ ms.drop (2 * i.val) := (List.take_append_drop ..).symm
+    _ = _ := by
+      rw [List.drop_eq_getElem_cons (by omega : 2 * i.val < ms.length),
+        List.drop_eq_getElem_cons (by omega : 2 * i.val + 1 < ms.length)]
+      rfl
+
+private theorem alternatingRayWord_delete_pair (ray a b : Ray) (n : Nat) (left right : List Junction)
+    (reads : alternatingRayWord ray (n + 2) = left ++ letter a :: letter b :: right) :
+    b = a.reflectRows ∧ alternatingRayWord ray n = left ++ right := by
+  induction left generalizing n ray with
+  | nil =>
+    have parts := List.cons.inj reads
+    obtain ⟨second, tail⟩ := List.cons.inj parts.2
+    have first := letter_injective parts.1
+    exact ⟨(letter_injective second).symm.trans (congrArg Ray.reflectRows first),
+      by simpa only [Ray.reflectRows_reflectRows, List.nil_append] using tail⟩
+  | cons j left ih =>
+    cases n with
+    | zero =>
+      have len := congrArg List.length reads
+      simp only [alternatingRayWord_length, List.length_append, List.length_cons] at len
+      omega
+    | succ n =>
+      obtain ⟨rfl, tail⟩ := List.cons.inj reads
+      obtain ⟨opposite, trimmed⟩ := ih ray.reflectRows n tail
+      exact ⟨opposite, congrArg (letter ray :: ·) trimmed⟩
+
+/-- If the alternating block has more disjoint marker pairs than there
+are points on other runs, one pair can be deleted from a checked diagram.
+Twice the length of the word outside the factor bounds that point count. -/
+theorem exists_checked_shorten_alternating_rays {runs : List Run} (checked : check runs = true)
+    (leading trailing : List Junction) (ray : Ray) (n : Nat)
+    (reads : word runs = leading ++ alternatingRayWord ray (n + 2) ++ trailing)
+    (many : 2 * (leading.length + trailing.length) < (n + 2) / 2) :
+    ∃ result : List Run, check result = true ∧ word result = leading ++ alternatingRayWord ray n ++ trailing := by
+  have nonempty : alternatingRayWord ray (n + 2) ≠ [] := by
+    intro empty
+    have length := congrArg List.length empty
+    simp at length
+  obtain ⟨factor⟩ := marker_factor reads nonempty (fun _ => alternatingRayWord_rays)
+  have rmem : factor.run ∈ runs :=
+    Eq.mpr (congrArg (fun rs => factor.run ∈ rs) factor.atRun) (List.mem_append_right _ List.mem_cons_self)
+  have order := factor.run.marks_in_traversal_order (List.all_eq_true.mp (ordered_of_check checked) factor.run rmem)
+  have sub : List.Sublist factor.marks factor.run.marks := by
+    rw [factor.split, List.append_assoc]
+    exact (List.sublist_append_left _ _).trans (List.sublist_append_right _ _)
+  have length : factor.marks.length = n + 2 := by
+    simpa [markWord] using (congrArg List.length factor.core_eq).symm
+  obtain ⟨left, right, a, b, split, clear⟩ := exists_clear_pair (factor.before ++ factor.after)
+    (order.sublist sub) (by rw [length]; exact lt_of_le_of_lt factor.outside_points many)
+  have core : alternatingRayWord ray (n + 2) = markWord left ++ letter a.2 :: letter b.2 :: markWord right := by
+    rw [factor.core_eq, split]
+    simp [markWord, letter]
+  obtain ⟨opposite, trimmed⟩ := alternatingRayWord_delete_pair ray a.2 b.2 n (markWord left) (markWord right) core
+  have splitRun : factor.run.marks =
+      (factor.marksBefore ++ left) ++ a :: b :: (right ++ factor.marksAfter) := by
+    rw [factor.split, split]
+    simp [List.append_assoc]
+  have valid := check_delete_isolated_pair checked factor.atRun splitRun opposite clear
+  let shorter := {factor.run with marks := (factor.marksBefore ++ left) ++ (right ++ factor.marksAfter)}
+  refine ⟨factor.before ++ shorter :: factor.after, valid, ?_⟩
+  calc
+    word (factor.before ++ shorter :: factor.after) =
+        (word (factor.before ++ [{factor.run with marks := []}]) ++ markWord factor.marksBefore) ++
+          alternatingRayWord ray n ++
+          (markWord factor.marksAfter ++ nextTurn factor.run factor.after ++ word factor.after) := by
+      rw [word_through_run, trimmed]
+      simp [shorter, markWord, nextTurn, List.append_assoc]
+    _ = _ := congrArg₂ (fun a b => a ++ alternatingRayWord ray n ++ b)
+      factor.leading_eq.symm factor.trailing_eq.symm
+
+/-- Under the long-run bound, accepting the alternating factor is
+equivalent to accepting its contraction by two letters. -/
+theorem solveWordCached_alternating_rays_iff (leading trailing : List Junction) (ray : Ray) (n : Nat)
+    (many : 2 * (leading.length + trailing.length) < (n + 1) / 2) :
+    GluingCandidate.solveWordCached (leading ++ alternatingRayWord ray (n + 2) ++ trailing) = true ↔
+      GluingCandidate.solveWordCached (leading ++ alternatingRayWord ray n ++ trailing) = true := by
+  constructor
+  · intro accepted
+    obtain ⟨rs, reads, checked⟩ := (GluingCandidate.AcceptedGap.solveWordCached_iff_diagram _).mp accepted
+    obtain ⟨result, valid, shorter⟩ := exists_checked_shorten_alternating_rays checked leading trailing ray n
+      reads (by omega)
+    exact (GluingCandidate.AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨result, shorter, valid⟩
+  · exact solveWordCached_extend_alternating_rays leading trailing ray n (by omega)
 
 end MapFolding.RayDiagram
