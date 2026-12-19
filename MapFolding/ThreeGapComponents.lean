@@ -2,6 +2,7 @@ import MapFolding.ThreeGapRayOrders
 import MapFolding.ThreeGapTurnOrders
 import MapFolding.TerminalRayComponent
 import MapFolding.FourGapSingleRayOrders
+import MapFolding.CoveredRunCeiling
 
 /-! Assemble checked ray diagrams from small components and from larger
 turn components with a containment forest. -/
@@ -238,6 +239,22 @@ theorem Blocks.hasLocalOrderWithOppositeInterfaces_of_four_gaps
     size pairs ray kept (fun t atT tRay => only t ⟨atT, tRay⟩)
   exact missing ⟨chain.exists_local_wall_order blocks order injective stations checked top,
     chain.opposite_interface_sides blocks order injective stations checked top⟩
+
+/-- A covered ceiling above a single run supplies a component
+certificate for assembly, regardless of the number of rays. -/
+theorem Blocks.hasLocalOrderWithOppositeInterfaces_of_covered_single_lower_run
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      Segment.topComponent checked (RayFaceAccounting.gapSegment order injective a) =
+        Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b))
+    {i : Fin (blocks.boundaries + 1)} (shape : blocks.HasCoveredCeilingOverSingleLowerRun height i) :
+    blocks.HasLocalOrderWithOppositeInterfaces height i := by
+  obtain ⟨g, gm, covered, low, sameRun⟩ := shape
+  obtain ⟨_, _, ⟨chain⟩⟩ := blocks.exists_covered_run_ceiling order injective checked top gm covered low sameRun
+  exact ⟨chain.exists_local_wall_order order injective checked,
+    chain.opposite_interface_sides order injective stations checked⟩
 
 /-- Assemble small components and components with a local order and
 opposite folded sides at facing interfaces. -/
