@@ -133,7 +133,7 @@ def RemainingComponentSoundnessAt (w : List Junction) : Prop :=
             RayDiagram.Segment.topComponent checked (RayFaceAccounting.gapSegment order injective a) =
               RayDiagram.Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b)) →
           (∃ i, 3 < (blocks.columns i).card ∧ blocks.HasTwoDisjointPairs i ∧
-            ¬ blocks.HasLocalOrderWithTerminalRays height i ∧
+            ¬ blocks.HasLocalOrderWithOppositeInterfaces height i ∧
             ¬ blocks.InternalTurns i) →
           FlatFoldable (Assignment.fromJunctions false w.get)
 
@@ -145,10 +145,10 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
     (∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true → FlatFoldable mv) ↔
     (∀ w, ¬ HasLongAlternatingRayRun w → RemainingComponentSoundnessAt w) := by
   constructor
-  · intro sound w _ _ _ _ x height order injective stations checked blocks top
-    rintro ⟨i, large, pairs, missing, _⟩
-    exact solveAssignment_sound_iff_with_uncertified_component.mp sound
-      w x height order injective stations checked blocks top ⟨i, large, pairs, missing⟩
+  · intro sound w _ _ _ _ x height order injective stations checked _ _ _
+    exact (solveAssignment_sound_iff_word.mp sound) w
+      ((AcceptedGap.solveWordCached_iff_indexed_diagram w).mpr
+        ⟨x, height, order, injective, stations, checked⟩)
   · intro sound
     apply solveAssignment_sound_iff_word.mpr
     intro w
@@ -166,7 +166,7 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
           rw [long]
           exact TurnSubdivision.flatFoldable_triple_turn false leading trailing turn isTurn
             (ih short smaller shortAccepted)
-        · apply flatFoldable_of_component_soundness w accepted
+        · apply flatFoldable_of_opposite_interface_component_soundness w accepted
           intro x height order injective stations checked blocks top unresolved
           by_cases simple : ∃ leading core trailing : List Junction, w = leading ++ (core ++ trailing) ∧
               (∀ j ∈ leading, j = .east ∨ j = .west) ∧ (∀ j ∈ trailing, j = .east ∨ j = .west) ∧
@@ -186,8 +186,9 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
               isolated (hasIsolatedTurnChain_of_accepted_of_not_reduced accepted unreduced)
             obtain ⟨i, large, pairs, missing⟩ := unresolved
             have obstruction : ¬ blocks.InternalTurns i := fun turns =>
-              missing (blocks.hasLocalOrderWithTerminalRays_of_internal_turns
-                order injective stations checked turns)
+              missing ((blocks.hasLocalOrderWithTerminalRays_of_internal_turns
+                order injective stations checked turns).withOppositeInterfaces blocks
+                  order injective stations checked)
             apply sound w alternating reduced ?_ ?_ x height order injective stations checked blocks top
               ⟨i, large, pairs, missing, obstruction⟩
             · intro bad
@@ -217,9 +218,10 @@ theorem solveAssignment_correct_iff_remaining_cases :
   constructor
   · intro correct
     refine ⟨?_, ?_⟩
-    · rintro w _ _ _ x height order injective stations checked blocks top ⟨i, large, pairs, missing, _⟩
-      exact solveAssignment_sound_iff_with_uncertified_component.mp (fun mv => (correct mv).mp)
-        w x height order injective stations checked blocks top ⟨i, large, pairs, missing⟩
+    · intro w _ _ _ x height order injective stations checked _ _ _
+      exact (solveAssignment_sound_iff_word.mp fun mv => (correct mv).mp) w
+        ((AcceptedGap.solveWordCached_iff_indexed_diagram w).mpr
+          ⟨x, height, order, injective, stations, checked⟩)
     · intro w _ _ _ _
       exact (solveAssignment_complete_iff_ray_endpoints_with_east_before_west.mp
         (fun mv => (correct mv).mpr)) w

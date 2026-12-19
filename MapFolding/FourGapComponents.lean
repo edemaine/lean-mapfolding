@@ -214,11 +214,11 @@ theorem CoveredFourGapChain.opposite_interface_sides
 
 /-- In traversal order, the lower gaps are consecutive and separated
 by the two oppositely labeled rays. -/
-theorem CoveredFourGapChain.consecutive_word_rays
+theorem CoveredFourGapChain.consecutive_visible_word_rays
     {g : Gap word} {j k : Fin word.length}
     (chain : CoveredFourGapChain (height := height) blocks (i := i) g j k) :
     ∃ r s : Fin word.length, r.succ = s.castSucc ∧
-      (word.get r).switchWalls = true ∧ (word.get s).switchWalls = true ∧
+      VisibleToGap x height r g ∧ VisibleToGap x height s g ∧
       word.get r ≠ word.get s ∧ blocks.columns i = {r.castSucc, r.succ, s.succ, g} := by
   have same := chain.middle
   have cols := chain.columns
@@ -226,14 +226,25 @@ theorem CoveredFourGapChain.consecutive_word_rays
   cases jDir : goingRight word j.val <;> cases kDir : goingRight word k.val <;>
     simp only [leftTunnelColumn, rightTunnelColumn, jDir, kDir, Bool.false_eq_true, ↓reduceIte]
       at same cols
-  · refine ⟨k, j, same.symm, chain.rightVisible.1, chain.leftVisible.1, chain.opposite.symm, ?_⟩
+  · refine ⟨k, j, same.symm, chain.rightVisible, chain.leftVisible, chain.opposite.symm, ?_⟩
     rw [cols, same]
     ext z
     simp only [Finset.mem_insert, Finset.mem_singleton]
     tauto
   · exact (diff (Fin.ext (congrArg (fun a : Gap word => a.val) same))).elim
   · exact (diff (Fin.ext (Nat.succ.inj (congrArg (fun a : Gap word => a.val) same)))).elim
-  · exact ⟨j, k, same, chain.leftVisible.1, chain.rightVisible.1, chain.opposite, cols⟩
+  · exact ⟨j, k, same, chain.leftVisible, chain.rightVisible, chain.opposite, cols⟩
+
+/-- The consecutive lower rays are opposite wall switches. -/
+theorem CoveredFourGapChain.consecutive_word_rays
+    {g : Gap word} {j k : Fin word.length}
+    (chain : CoveredFourGapChain (height := height) blocks (i := i) g j k) :
+    ∃ r s : Fin word.length, r.succ = s.castSucc ∧
+      (word.get r).switchWalls = true ∧ (word.get s).switchWalls = true ∧
+      word.get r ≠ word.get s ∧ blocks.columns i = {r.castSucc, r.succ, s.succ, g} := by
+  obtain ⟨r, s, adjacent, rVisible, sVisible, opposite, columns⟩ :=
+    chain.consecutive_visible_word_rays blocks
+  exact ⟨r, s, adjacent, rVisible.1, sVisible.1, opposite, columns⟩
 
 /-- Opposite rays at consecutive cuts force a monotone wall order
 on their three tunnels. -/
@@ -256,5 +267,250 @@ theorem monotone_tunnels_of_consecutive_opposite_rays
   all_goals
     cases phase : tunnelPhase first word.get r.castSucc <;>
       simp [TunnelStep, phase] at stepR stepS <;> tauto
+
+private theorem cut_shape {r s t : Fin word.length} {g : Gap word}
+    (adjacent : r.succ = s.castSucc) (columns : blocks.columns i = {r.castSucc, r.succ, s.succ, g})
+    (kept : TunnelInsertion.RetainedCut (blocks.columns i) t) :
+    t = r ∨ t = s ∨ (t.castSucc = g ∧ t.succ = r.castSucc) ∨
+      (t.castSucc = s.succ ∧ t.succ = g) := by
+  have next : r.val + 1 = s.val := congrArg Fin.val adjacent
+  have ends : t.castSucc ≠ t.succ := by
+    intro eq
+    have impossible : t.val = t.val + 1 := congrArg Fin.val eq
+    omega
+  have ⟨left, right⟩ := kept
+  simp only [columns, Finset.mem_insert, Finset.mem_singleton] at left right
+  rcases left with l | l | l | l
+  · exact Or.inl (Fin.castSucc_inj.mp l)
+  · exact Or.inr (Or.inl (Fin.castSucc_inj.mp (l.trans adjacent)))
+  · refine Or.inr (Or.inr (Or.inr ⟨l, ?_⟩))
+    rcases right with h | h | h | h
+    · have a : t.val = s.val + 1 := congrArg Fin.val l
+      have b : t.val + 1 = r.val := congrArg Fin.val h
+      omega
+    · have a : t.val = s.val + 1 := congrArg Fin.val l
+      have b : t.val + 1 = r.val + 1 := congrArg Fin.val h
+      omega
+    · exact (ends (l.trans h.symm)).elim
+    · exact h
+  · rcases right with h | h | h | h
+    · exact Or.inr (Or.inr (Or.inl ⟨l, h⟩))
+    · exact Or.inl (Fin.succ_inj.mp h)
+    · exact Or.inr (Or.inl (Fin.succ_inj.mp h))
+    · exact (ends (l.trans h.symm)).elim
+
+private theorem same_side_cut_shapes {r s u v : Fin word.length} {g : Gap word}
+    (adjacent : r.succ = s.castSucc) (columns : blocks.columns i = {r.castSucc, r.succ, s.succ, g})
+    (uKept : TunnelInsertion.RetainedCut (blocks.columns i) u)
+    (vKept : TunnelInsertion.RetainedCut (blocks.columns i) v)
+    (before : u.val < v.val) (side : u.val % 2 = v.val % 2) :
+    (u.castSucc = g ∧ u.succ = r.castSucc ∧ v = s) ∨
+      (u = r ∧ v.castSucc = s.succ ∧ v.succ = g) := by
+  have next : r.val + 1 = s.val := congrArg Fin.val adjacent
+  have leftPos {t : Fin word.length} (h : t.succ = r.castSucc) : t.val + 1 = r.val :=
+    congrArg Fin.val h
+  have rightPos {t : Fin word.length} (h : t.castSucc = s.succ) : t.val = s.val + 1 :=
+    congrArg Fin.val h
+  rcases cut_shape blocks adjacent columns uKept with rfl | rfl | ⟨ul, ur⟩ | ⟨ul, ur⟩ <;>
+    rcases cut_shape blocks adjacent columns vKept with rfl | rfl | ⟨vl, vr⟩ | ⟨vl, vr⟩
+  all_goals
+    first
+    | exact Or.inl ⟨ul, ur, rfl⟩
+    | exact Or.inr ⟨rfl, vl, vr⟩
+    | try have uLeft := leftPos ur
+      try have vLeft := leftPos vr
+      try have uRight := rightPos ul
+      try have vRight := rightPos vl
+      omega
+
+private theorem external_port_shape {r s u : Fin word.length} {g p : Gap word}
+    (adjacent : r.succ = s.castSucc) (columns : blocks.columns i = {r.castSucc, r.succ, s.succ, g})
+    (cross : blocks.index u.castSucc ≠ blocks.index u.succ)
+    (port : p = u.castSucc ∨ p = u.succ) (mem : p ∈ blocks.columns i) :
+    p = g ∨ (p = r.castSucc ∧ u.succ = r.castSucc) ∨
+      (p = s.succ ∧ u.castSucc = s.succ) := by
+  have rKept : TunnelInsertion.RetainedCut (blocks.columns i) r := by
+    exact ⟨by simp [columns], by simp [columns]⟩
+  have sKept : TunnelInsertion.RetainedCut (blocks.columns i) s := by
+    exact ⟨by simp [← adjacent, columns], by simp [columns]⟩
+  have noCut {t : Fin word.length} (kept : TunnelInsertion.RetainedCut (blocks.columns i) t) :
+      u ≠ t := fun eq =>
+    cross (eq ▸ (blocks.mem_columns.mp kept.1).symm.trans (blocks.mem_columns.mp kept.2))
+  simp only [columns, Finset.mem_insert, Finset.mem_singleton] at mem
+  rcases mem with rfl | rfl | rfl | rfl
+  · exact Or.inr (Or.inl ⟨rfl, (port.resolve_left fun eq =>
+      noCut rKept (Fin.castSucc_inj.mp eq.symm)).symm⟩)
+  · rcases port with left | right
+    · exact (noCut sKept (Fin.castSucc_inj.mp (left.symm.trans adjacent))).elim
+    · exact (noCut rKept (Fin.succ_inj.mp right.symm)).elim
+  · exact Or.inr (Or.inr ⟨rfl, (port.resolve_right fun eq =>
+      noCut sKept (Fin.succ_inj.mp eq.symm)).symm⟩)
+  · exact Or.inl rfl
+
+private theorem opposite_ray_at_left_port {r s u t : Fin word.length} {g : Gap word}
+    (adjacent : r.succ = s.castSucc) (columns : blocks.columns i = {r.castSucc, r.succ, s.succ, g})
+    (port : u.succ = r.castSucc) (kept : TunnelInsertion.RetainedCut (blocks.columns i) t)
+    (ne : u ≠ t) (side : t.val % 2 = u.val % 2) : t = s := by
+  have next : r.val + 1 = s.val := congrArg Fin.val adjacent
+  have uPos : u.val + 1 = r.val := congrArg Fin.val port
+  rcases cut_shape blocks adjacent columns kept with rfl | rfl | ⟨_, right⟩ | ⟨left, _⟩
+  · omega
+  · rfl
+  · exact (ne (Fin.succ_inj.mp (port.trans right.symm))).elim
+  · have tPos : t.val = s.val + 1 := congrArg Fin.val left
+    omega
+
+private theorem opposite_ray_at_right_port {r s u t : Fin word.length} {g : Gap word}
+    (adjacent : r.succ = s.castSucc) (columns : blocks.columns i = {r.castSucc, r.succ, s.succ, g})
+    (port : u.castSucc = s.succ) (kept : TunnelInsertion.RetainedCut (blocks.columns i) t)
+    (ne : u ≠ t) (side : t.val % 2 = u.val % 2) : t = r := by
+  have next : r.val + 1 = s.val := congrArg Fin.val adjacent
+  have uPos : u.val = s.val + 1 := congrArg Fin.val port
+  rcases cut_shape blocks adjacent columns kept with rfl | rfl | ⟨_, right⟩ | ⟨left, _⟩
+  · rfl
+  · omega
+  · have tPos : t.val + 1 = r.val := congrArg Fin.val right
+    omega
+  · exact (ne (Fin.castSucc_inj.mp (port.trans left.symm))).elim
+
+open StackAssembly TunnelInsertion TunnelWallOrder
+
+private theorem wall_bounds (coord : Wall word.length → Nat)
+    (ordered : ∀ a, coord (false, a) < coord (true, a)) (a : Gap word) (b : Bool) :
+    coord (false, a) ≤ coord (b, a) ∧ coord (b, a) ≤ coord (true, a) := by
+  cases b
+  · exact ⟨le_rfl, (ordered a).le⟩
+  · exact ⟨(ordered a).le, le_rfl⟩
+
+private theorem no_alternates_of_bands {a b c d : Nat}
+    (aOutside : (a ≤ c ∧ a ≤ d) ∨ (c ≤ a ∧ d ≤ a))
+    (bOutside : (b ≤ c ∧ b ≤ d) ∨ (c ≤ b ∧ d ≤ b)) : ¬ Alternates a b c d := by
+  unfold Alternates
+  omega
+
+private theorem link_avoids_walls {a b c : Nat}
+    (outside : (c ≤ a ∧ c ≤ b) ∨ (a ≤ c ∧ b ≤ c)) : ¬ BetweenWalls a b c := by
+  unfold BetweenWalls
+  omega
+
+private theorem alternates_flip {a b c d : Nat} : Alternates a b c d ↔ Alternates d c a b := by
+  unfold Alternates
+  rw [min_comm d c, max_comm d c]
+  exact or_comm
+
+/-- The monotone order of the three lower tunnels certifies a covered
+four-gap component. A retained turn can cross neither of the links of
+the far ray, and external ports avoid links on their folded side. -/
+theorem CoveredFourGapChain.exists_local_wall_order
+    {g : Gap word} {j k : Fin word.length}
+    (chain : CoveredFourGapChain (height := height) blocks (i := i) g j k)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) :
+    Nonempty (blocks.LocalWallOrder height i) := by
+  obtain ⟨r, s, adjacent, seesR, seesS, opposite, columns⟩ := chain.consecutive_visible_word_rays blocks
+  obtain ⟨coord, inj, ordered, laminar, contains, step, _⟩ :=
+    RayStationStack.exists_laminar_coordinates first order injective stations checked
+  let a := r.castSucc
+  let b := r.succ
+  let c := s.succ
+  let interval := coordinateInterval coord
+  have atB : s.castSucc = b := adjacent.symm
+  have enclosed (t : Fin word.length) (sees : VisibleToGap x height t g) :
+      InsideTunnel (interval t.castSucc) (interval g) ∧ InsideTunnel (interval t.succ) (interval g) := by
+    refine ⟨contains (gap_overlap_at_end sees.2.1 (order.gaps t.castSucc) (Or.inr rfl)).symm sees.2.2.1,
+      contains (gap_overlap_at_end sees.2.1 (order.gaps t.succ) (Or.inl rfl)).symm ?_⟩
+    rw [← ray_same_run t sees.1]
+    exact sees.2.2.1
+  obtain ⟨ag, bg⟩ := enclosed r seesR
+  obtain ⟨_, cg⟩ := enclosed s seesS
+  have monotone : (BelowTunnel (interval a) (interval b) ∧ BelowTunnel (interval b) (interval c)) ∨
+      (BelowTunnel (interval c) (interval b) ∧ BelowTunnel (interval b) (interval a)) :=
+    monotone_tunnels_of_consecutive_opposite_rays adjacent seesR.1 seesS.1 opposite interval (step r) (step s)
+  have wallLt {p q : Gap word} (below : BelowTunnel (interval p) (interval q)) (d e : Bool) :
+      coord (d, p) < coord (e, q) :=
+    (wall_bounds coord ordered p d).2.trans_lt (below.trans_le (wall_bounds coord ordered q e).1)
+  have aBeforeC (ab : BelowTunnel (interval a) (interval b)) (bc : BelowTunnel (interval b) (interval c)) :
+      BelowTunnel (interval a) (interval c) :=
+    (wallLt ab true false).trans (wallLt bc false false)
+  have cBeforeA (cb : BelowTunnel (interval c) (interval b)) (ba : BelowTunnel (interval b) (interval a)) :
+      BelowTunnel (interval c) (interval a) :=
+    (wallLt cb true false).trans (wallLt ba false false)
+  have around {p : Gap word} (inside : InsideTunnel (interval p) (interval g)) (d : Bool) :
+      coord (false, g) ≤ coord (d, p) ∧ coord (d, p) ≤ coord (true, g) :=
+    ⟨inside.1.le.trans (wall_bounds coord ordered p d).1,
+      (wall_bounds coord ordered p d).2.trans inside.2.le⟩
+  have turnRay {p q t : Gap word}
+      (pInside : InsideTunnel (interval p) (interval g)) (qInside : InsideTunnel (interval q) (interval g))
+      (apart : (BelowTunnel (interval t) (interval p) ∧ BelowTunnel (interval t) (interval q)) ∨
+        (BelowTunnel (interval p) (interval t) ∧ BelowTunnel (interval q) (interval t)))
+      (α β γ δ : Bool) :
+      ¬ Alternates (coord (α, g)) (coord (β, t)) (coord (γ, p)) (coord (δ, q)) := by
+    apply no_alternates_of_bands
+    · cases α
+      · exact Or.inl ⟨(around pInside γ).1, (around qInside δ).1⟩
+      · exact Or.inr ⟨(around pInside γ).2, (around qInside δ).2⟩
+    · rcases apart with ⟨tp, tq⟩ | ⟨pt, qt⟩
+      · exact Or.inl ⟨(wallLt tp β γ).le, (wallLt tq β δ).le⟩
+      · exact Or.inr ⟨(wallLt pt γ β).le, (wallLt qt δ β).le⟩
+  have linksInOrder (u v : Fin word.length)
+      (uKept : RetainedCut (blocks.columns i) u) (vKept : RetainedCut (blocks.columns i) v)
+      (before : u.val < v.val) (side : u.val % 2 = v.val % 2) (d e : Bool) :
+      ¬ linkCrosses coord (link word.get u d) (link word.get v e) := by
+    rcases same_side_cut_shapes blocks adjacent columns uKept vKept before side with
+      ⟨ul, ur, rfl⟩ | ⟨rfl, vl, vr⟩
+    · simp only [linkCrosses, link, ul, ur, atB]
+      apply turnRay bg cg
+      rcases monotone with ⟨ab, bc⟩ | ⟨cb, ba⟩
+      · exact Or.inl ⟨ab, aBeforeC ab bc⟩
+      · exact Or.inr ⟨ba, cBeforeA cb ba⟩
+    · simp only [linkCrosses, link, vl, vr]
+      intro crosses
+      refine turnRay ag bg ?_ _ _ _ _ (alternates_flip.mp crosses)
+      rcases monotone with ⟨ab, bc⟩ | ⟨cb, ba⟩
+      · exact Or.inr ⟨aBeforeC ab bc, bc⟩
+      · exact Or.inl ⟨cBeforeA cb ba, cb⟩
+  let localOrder : PartialWallOrder first word.get (blocks.columns i) := {
+    coord := coord
+    distinct := inj.injOn
+    ordered := fun p _ => ordered p
+    laminar := fun _ _ different => laminar different
+    step := fun t _ => step t
+    links := by
+      intro u v uKept vKept ne side d e
+      rcases lt_or_gt_of_ne (Fin.val_injective.ne ne) with before | after
+      · exact linksInOrder u v uKept vKept before side d e
+      · exact fun crosses => linksInOrder v u vKept uKept after side.symm e d (Or.symm crosses)
+  }
+  refine ⟨⟨localOrder, fun _ _ overlap low => contains overlap low, ?_⟩⟩
+  intro u uCross p port mem d t kept side e
+  have ne : u ≠ t := fun eq =>
+    uCross (eq ▸ (blocks.mem_columns.mp kept.1).symm.trans (blocks.mem_columns.mp kept.2))
+  have inBounds {q : Gap word} (qm : q ∈ blocks.columns i) (f : Bool) :
+      coord (false, g) ≤ coord (f, q) ∧ coord (f, q) ≤ coord (true, g) := by
+    rw [columns] at qm
+    simp only [Finset.mem_insert, Finset.mem_singleton] at qm
+    rcases qm with rfl | rfl | rfl | rfl
+    exacts [around ag f, around bg f, around cg f, wall_bounds coord ordered _ f]
+  change ¬ BetweenWalls (coord (e, t.castSucc))
+    (coord (e ^^ (word.get t).switchWalls, t.succ)) (coord (d, p))
+  rcases external_port_shape blocks adjacent columns uCross port mem with rfl | ⟨rfl, uAt⟩ | ⟨rfl, uAt⟩
+  · apply link_avoids_walls
+    have left := inBounds kept.1 e
+    have right := inBounds kept.2 (e ^^ (word.get t).switchWalls)
+    cases d
+    · exact Or.inl ⟨left.1, right.1⟩
+    · exact Or.inr ⟨left.2, right.2⟩
+  · obtain rfl := opposite_ray_at_left_port blocks adjacent columns uAt kept ne side
+    rw [atB]
+    apply link_avoids_walls
+    rcases monotone with ⟨ab, bc⟩ | ⟨cb, ba⟩
+    · exact Or.inl ⟨(wallLt ab _ _).le, (wallLt (aBeforeC ab bc) _ _).le⟩
+    · exact Or.inr ⟨(wallLt ba _ _).le, (wallLt (cBeforeA cb ba) _ _).le⟩
+  · obtain rfl := opposite_ray_at_right_port blocks adjacent columns uAt kept ne side
+    apply link_avoids_walls
+    rcases monotone with ⟨ab, bc⟩ | ⟨cb, ba⟩
+    · exact Or.inr ⟨(wallLt (aBeforeC ab bc) _ _).le, (wallLt bc _ _).le⟩
+    · exact Or.inl ⟨(wallLt (cBeforeA cb ba) _ _).le, (wallLt cb _ _).le⟩
 
 end MapFolding.ComponentAssembly

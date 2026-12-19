@@ -737,8 +737,10 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
 
 - Soundness for checked drawings with a maximal overlap component of
   at least four gaps and at least two distinct nonoverlapping pairs.
-  The component has an internal ray and lacks a local order with only
-  terminal internal rays.
+  The component has an internal ray and lacks a local wall order with
+  opposite folded sides at its interfaces. A covered ceiling with a
+  visible ray certifies such an order for a four-gap component.
+  [FourGapComponents.lean](MapFolding/FourGapComponents.lean)
   The word has no EEE or WWW. After trimming leading and trailing E/W
   turns, it still has at least seven junctions and an east turn before a
   west turn.

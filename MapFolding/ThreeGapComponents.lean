@@ -1,6 +1,7 @@
 import MapFolding.ThreeGapRayOrders
 import MapFolding.ThreeGapTurnOrders
 import MapFolding.TerminalRayComponent
+import MapFolding.FourGapComponents
 
 /-! Assemble checked ray diagrams from small components and from larger
 turn components with a containment forest. -/
@@ -136,9 +137,48 @@ def Blocks.HasLocalOrderWithTerminalRays (runHeight : RunIndex word → Nat)
     ∀ c, RetainedCut (blocks.columns i) c → (word.get c).switchWalls = true →
       c.val = 0 ∨ c.val + 1 = word.length
 
-/-- Components with terminal internal rays impose no additional
-same-side check at adjacent interfaces. -/
-private theorem Blocks.exists_layout_of_small_or_terminal_ray_components
+/-- A local wall order with opposite folded sides at the two exterior
+interfaces whenever both are present. -/
+def Blocks.HasLocalOrderWithOppositeInterfaces (runHeight : RunIndex word → Nat)
+    (i : Fin (blocks.boundaries + 1)) : Prop :=
+  Nonempty (blocks.LocalWallOrder runHeight i) ∧
+    ∀ {j k : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+      blocks.index k.castSucc ≠ blocks.index k.succ →
+      blocks.index (rightTunnelColumn word j) = i → blocks.index (leftTunnelColumn word k) = i →
+      j.val % 2 ≠ k.val % 2
+
+theorem Blocks.HasLocalOrderWithTerminalRays.withOppositeInterfaces
+    {i : Fin (blocks.boundaries + 1)} (terminal : blocks.HasLocalOrderWithTerminalRays height i)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) :
+    blocks.HasLocalOrderWithOppositeInterfaces height i := by
+  refine ⟨terminal.1, ?_⟩
+  intro j k jCross kCross entry exit side
+  obtain ⟨c, ray, left, right, bottom, upper⟩ :=
+    blocks.nonterminal_ray_of_adjacent_interfaces_same_side order injective stations checked
+      jCross kCross (entry.trans exit.symm) side
+  rcases terminal.2 c ⟨blocks.mem_columns.mpr (entry.symm.trans left.symm),
+    blocks.mem_columns.mpr (entry.symm.trans right.symm)⟩ ray with first | last <;> omega
+
+/-- A covered ceiling with a visible ray supplies a certified local
+order in a component of at most four gaps. -/
+theorem Blocks.hasLocalOrderWithOppositeInterfaces_of_covered_four_gap
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) {i : Fin (blocks.boundaries + 1)}
+    (small : (blocks.columns i).card ≤ 4) {g : Gap word} (mem : g ∈ blocks.columns i)
+    (covered : RayFaceAccounting.GapCovered x height g)
+    (visible : ∃ j, RayFaceAccounting.VisibleToGap x height j g) :
+    blocks.HasLocalOrderWithOppositeInterfaces height i := by
+  obtain ⟨j, k, ⟨chain⟩⟩ :=
+    blocks.exists_covered_four_gap_chain order injective stations checked small mem covered visible
+  exact ⟨chain.exists_local_wall_order blocks order injective stations checked,
+    chain.opposite_interface_sides blocks order injective stations checked⟩
+
+/-- Assemble small components and components with a local order and
+opposite folded sides at facing interfaces. -/
+private theorem Blocks.exists_layout_of_small_or_opposite_interface_orders
     (order : WordDrawingOrder x height) (injective : Function.Injective height)
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
     (checked : check (drawWord x height) = true)
@@ -146,7 +186,7 @@ private theorem Blocks.exists_layout_of_small_or_terminal_ray_components
       Segment.topComponent checked (RayFaceAccounting.gapSegment order injective a) =
         Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b))
     (coverage : ∀ i, (blocks.columns i).card ≤ 3 ∨
-      blocks.HasLocalOrderWithTerminalRays height i) :
+      blocks.HasLocalOrderWithOppositeInterfaces height i) :
     ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height := by
   classical
   have smallOrder (i : Fin (blocks.boundaries + 1)) (bound : (blocks.columns i).card ≤ 3) : Nonempty (blocks.LocalWallOrder height i) := by
@@ -167,15 +207,27 @@ private theorem Blocks.exists_layout_of_small_or_terminal_ray_components
   let orders (i : Fin (blocks.boundaries + 1)) := Classical.choice (localOrders i)
   obtain ⟨layout, respects, _⟩ := blocks.exists_layout_of_local_wall_orders injective orders (by
     intro j k side jCross kCross shared
-    rcases coverage (blocks.index (rightTunnelColumn word j)) with small | ⟨_, terminals⟩
+    rcases coverage (blocks.index (rightTunnelColumn word j)) with small | ⟨_, opposite⟩
     · exact (opposite_sides_of_adjacent_three_gap_component blocks order injective stations checked top
         jCross kCross shared (blocks.atMostThree_of_card_le_three small) side).elim
-    · obtain ⟨c, ray, left, right, bottom, upper⟩ :=
-        blocks.nonterminal_ray_of_adjacent_interfaces_same_side order injective stations checked
-          jCross kCross shared side
-      rcases terminals c ⟨blocks.mem_columns.mpr left.symm, blocks.mem_columns.mpr right.symm⟩ ray
-        with first | last <;> omega)
+    · exact (opposite jCross kCross rfl shared.symm side).elim)
   exact ⟨layout, respects⟩
+
+/-- Components with terminal internal rays impose no additional
+same-side check at adjacent interfaces. -/
+private theorem Blocks.exists_layout_of_small_or_terminal_ray_components
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      Segment.topComponent checked (RayFaceAccounting.gapSegment order injective a) =
+        Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b))
+    (coverage : ∀ i, (blocks.columns i).card ≤ 3 ∨
+      blocks.HasLocalOrderWithTerminalRays height i) :
+    ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height :=
+  blocks.exists_layout_of_small_or_opposite_interface_orders order injective stations checked top
+    (fun i => (coverage i).imp_right fun terminal =>
+      terminal.withOppositeInterfaces blocks order injective stations checked)
 
 /-- Small components and turn components with certified containment can be
 combined in a single checked diagram, with no bound on the size of the latter. -/
@@ -234,7 +286,7 @@ theorem Blocks.exists_layout_of_small_common_section_or_one_disjoint_pair
 
 /-- Assemble the certified local orders together with the orders supplied
 by common sections and single disjoint pairs. -/
-theorem Blocks.exists_layout_of_small_or_at_most_one_disjoint_pair_or_terminal_ray_order
+theorem Blocks.exists_layout_of_small_or_at_most_one_disjoint_pair_or_opposite_interfaces
     (order : WordDrawingOrder x height) (injective : Function.Injective height)
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
     (checked : check (drawWord x height) = true)
@@ -243,17 +295,19 @@ theorem Blocks.exists_layout_of_small_or_at_most_one_disjoint_pair_or_terminal_r
         Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b))
     (coverage : ∀ i, (blocks.columns i).card ≤ 3 ∨ blocks.CommonSection i ∨
       (∃ a b, blocks.OneDisjointPair i a b) ∨
-      blocks.HasLocalOrderWithTerminalRays height i) :
+      blocks.HasLocalOrderWithOppositeInterfaces height i) :
     ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height := by
   classical
-  apply blocks.exists_layout_of_small_or_terminal_ray_components order injective stations checked top
+  apply blocks.exists_layout_of_small_or_opposite_interface_orders order injective stations checked top
   intro i
   rcases coverage i with small | shared | ⟨a, b, pair⟩ | certified
   · exact Or.inl small
   · have turns := shared.internalTurns blocks
-    exact Or.inr ⟨(blocks.exists_local_wall_order_iff_turn_forest turns).mpr
-      (blocks.exists_turn_forest_of_commonSection shared order injective stations checked),
-      fun c kept ray => Bool.noConfusion ((turns c kept).symm.trans ray)⟩
+    have terminal : blocks.HasLocalOrderWithTerminalRays height i :=
+      ⟨(blocks.exists_local_wall_order_iff_turn_forest turns).mpr
+        (blocks.exists_turn_forest_of_commonSection shared order injective stations checked),
+        fun c kept ray => Bool.noConfusion ((turns c kept).symm.trans ray)⟩
+    exact Or.inr (terminal.withOppositeInterfaces blocks order injective stations checked)
   · by_cases small : (blocks.columns i).card ≤ 3
     · exact Or.inl small
     · have third : ∃ g ∈ blocks.columns i, g ≠ a ∧ g ≠ b := by
@@ -268,7 +322,10 @@ theorem Blocks.exists_layout_of_small_or_at_most_one_disjoint_pair_or_terminal_r
       have terminals (c : Fin word.length) (kept : RetainedCut (blocks.columns i) c)
           (ray : (word.get c).switchWalls = true) :=
         pair.internal_ray_is_terminal blocks order injective stations checked kept ray third
-      refine Or.inr ⟨?_, terminals⟩
+      apply Or.inr
+      apply Blocks.HasLocalOrderWithTerminalRays.withOppositeInterfaces blocks
+        (order := order) (injective := injective) (stations := stations) (checked := checked)
+      refine ⟨?_, terminals⟩
       by_cases hasRay : ∃ c, RetainedCut (blocks.columns i) c ∧ (word.get c).switchWalls = true
       · obtain ⟨c, kept, ray⟩ := hasRay
         exact pair.exists_local_wall_order_of_internal_ray blocks order injective stations checked kept ray third
@@ -277,6 +334,24 @@ theorem Blocks.exists_layout_of_small_or_at_most_one_disjoint_pair_or_terminal_r
         exact (blocks.exists_local_wall_order_iff_turn_forest turns).mpr
           (blocks.exists_turn_forest_of_one_disjoint_pair pair turns order injective stations checked)
   · exact Or.inr certified
+
+/-- Assemble the certified local orders together with the orders supplied
+by common sections and single disjoint pairs. -/
+theorem Blocks.exists_layout_of_small_or_at_most_one_disjoint_pair_or_terminal_ray_order
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      Segment.topComponent checked (RayFaceAccounting.gapSegment order injective a) =
+        Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b))
+    (coverage : ∀ i, (blocks.columns i).card ≤ 3 ∨ blocks.CommonSection i ∨
+      (∃ a b, blocks.OneDisjointPair i a b) ∨
+      blocks.HasLocalOrderWithTerminalRays height i) :
+    ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height :=
+  blocks.exists_layout_of_small_or_at_most_one_disjoint_pair_or_opposite_interfaces
+    order injective stations checked top (fun i => (coverage i).imp_right fun h =>
+      h.imp_right fun h => h.imp_right fun terminal =>
+        terminal.withOppositeInterfaces blocks order injective stations checked)
 
 /-- An overlap component with just one disjoint pair can be assembled
 regardless of its size and whether the pair joins at a ray. -/
@@ -402,6 +477,38 @@ theorem solveAssignment_sound_iff_with_uncovered_component :
 
 /-- A checked word folds when each unresolved component admits the
 soundness implication for that word. -/
+theorem flatFoldable_of_opposite_interface_component_soundness (w : List Junction) (accepted : solveWordCached w = true)
+    (sound :
+    ∀ (x : WordPoint w → Nat) (height : RunIndex w → Nat)
+      (order : RayDiagram.WordDrawingOrder x height) (injective : Function.Injective height),
+      (∀ {s t}, IsStation w s → x s = x t → s = t) →
+      ∀ (checked : RayDiagram.check (RayDiagram.drawWord x height) = true) (blocks : Blocks false x),
+        (∀ a b : Gap w, blocks.index a = blocks.index b ↔
+          RayDiagram.Segment.topComponent checked (RayFaceAccounting.gapSegment order injective a) =
+            RayDiagram.Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b)) →
+        (∃ i, 3 < (blocks.columns i).card ∧ blocks.HasTwoDisjointPairs i ∧
+          ¬ blocks.HasLocalOrderWithOppositeInterfaces height i) →
+        FlatFoldable (Assignment.fromJunctions false w.get)) : FlatFoldable (Assignment.fromJunctions false w.get) := by
+  obtain ⟨x, height, order, injective, stations, checked⟩ :=
+    (AcceptedGap.solveWordCached_iff_indexed_diagram w).mp accepted
+  obtain ⟨blocks, top⟩ := exists_blocks false order injective stations checked
+  classical
+  by_cases uncertified : ∃ i, 3 < (blocks.columns i).card ∧ blocks.HasTwoDisjointPairs i ∧
+      ¬ blocks.HasLocalOrderWithOppositeInterfaces height i
+  · exact sound x height order injective stations checked blocks top uncertified
+  · apply (flatFoldable_iff_tunnelWallOrder false w.get).mpr
+    obtain ⟨layout, _⟩ := blocks.exists_layout_of_small_or_at_most_one_disjoint_pair_or_opposite_interfaces
+      order injective stations checked top (fun i => by
+        by_cases small : (blocks.columns i).card ≤ 3
+        · exact Or.inl small
+        · by_cases multiple : blocks.HasTwoDisjointPairs i
+          · exact Or.inr (Or.inr (Or.inr (not_not.mp fun missing =>
+              uncertified ⟨i, Nat.lt_of_not_ge small, multiple, missing⟩)))
+          · exact Or.inr ((blocks.commonSection_or_oneDisjointPair_of_not_two order.gaps multiple).imp_right Or.inl))
+    exact ⟨layout⟩
+
+/-- A checked word folds when each unresolved component admits the
+soundness implication for that word. -/
 theorem flatFoldable_of_component_soundness (w : List Junction) (accepted : solveWordCached w = true)
     (sound :
     ∀ (x : WordPoint w → Nat) (height : RunIndex w → Nat)
@@ -414,23 +521,12 @@ theorem flatFoldable_of_component_soundness (w : List Junction) (accepted : solv
         (∃ i, 3 < (blocks.columns i).card ∧ blocks.HasTwoDisjointPairs i ∧
           ¬ blocks.HasLocalOrderWithTerminalRays height i) →
         FlatFoldable (Assignment.fromJunctions false w.get)) : FlatFoldable (Assignment.fromJunctions false w.get) := by
-  obtain ⟨x, height, order, injective, stations, checked⟩ :=
-    (AcceptedGap.solveWordCached_iff_indexed_diagram w).mp accepted
-  obtain ⟨blocks, top⟩ := exists_blocks false order injective stations checked
-  classical
-  by_cases uncertified : ∃ i, 3 < (blocks.columns i).card ∧ blocks.HasTwoDisjointPairs i ∧
-      ¬ blocks.HasLocalOrderWithTerminalRays height i
-  · exact sound x height order injective stations checked blocks top uncertified
-  · apply (flatFoldable_iff_tunnelWallOrder false w.get).mpr
-    obtain ⟨layout, _⟩ := blocks.exists_layout_of_small_or_at_most_one_disjoint_pair_or_terminal_ray_order
-      order injective stations checked top (fun i => by
-        by_cases small : (blocks.columns i).card ≤ 3
-        · exact Or.inl small
-        · by_cases multiple : blocks.HasTwoDisjointPairs i
-          · exact Or.inr (Or.inr (Or.inr (not_not.mp fun missing =>
-              uncertified ⟨i, Nat.lt_of_not_ge small, multiple, missing⟩)))
-          · exact Or.inr ((blocks.commonSection_or_oneDisjointPair_of_not_two order.gaps multiple).imp_right Or.inl))
-    exact ⟨layout⟩
+  apply flatFoldable_of_opposite_interface_component_soundness w accepted
+  intro x height order injective stations checked blocks top
+  rintro ⟨i, large, pairs, missing⟩
+  exact sound x height order injective stations checked blocks top
+    ⟨i, large, pairs, fun terminal =>
+      missing (terminal.withOppositeInterfaces blocks order injective stations checked)⟩
 
 /-- Soundness reduces to a large component with two disjoint pairs
 that lacks a local order with only terminal internal rays. -/
