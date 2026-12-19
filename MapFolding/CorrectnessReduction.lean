@@ -5,6 +5,7 @@ import MapFolding.RayReflection
 import MapFolding.SixJunctions
 import MapFolding.ThreeGapComponents
 import MapFolding.TurnContraction
+import MapFolding.AlternatingRayReduction
 
 namespace MapFolding.GluingCandidate
 
@@ -50,17 +51,21 @@ theorem hasIsolatedTurnChain_of_accepted_of_not_reduced {w : List Junction}
   exact ⟨leading, trailing, turn, isTurn, rfl,
     (solveWordCached_triple_turn_iff leading trailing turn isTurn).mp accepted⟩
 
-/-- Completeness reduces to long reduced words with a north opening,
-a ray at the other endpoint, and an east turn before a west turn. -/
-theorem solveAssignment_complete_iff_remaining_north_cases :
-    (∀ {n : Nat} (mv : Assignment (n + 1)), FlatFoldable mv → solveAssignment mv = true) ↔
+/-- The remaining completeness case after contracting equal turn triples
+and sufficiently long alternating ray runs. -/
+def RemainingNorthCompleteness : Prop :=
     (∀ w : List Junction, 6 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
-      TurnContraction.IsReduced w → w.head? = some .north →
+      TurnContraction.IsReduced w → ¬ HasLongAlternatingRayRun w →
+      w.head? = some .north →
       w.getLast?.any Junction.switchWalls = true → [.east, .west] <+ w →
-      FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true) := by
+      FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true)
+
+theorem solveAssignment_complete_iff_no_long_alternating_runs :
+    (∀ {n : Nat} (mv : Assignment (n + 1)), FlatFoldable mv → solveAssignment mv = true) ↔
+    RemainingNorthCompleteness := by
   rw [solveAssignment_complete_iff_north_endpoint_with_east_before_west]
   constructor
-  · intro complete w _ _ _ _
+  · intro complete w _ _ _ _ _
     exact complete w
   · intro complete w
     induction w using (measure (fun w : List Junction => w.length)).wf.induction with
@@ -71,9 +76,15 @@ theorem solveAssignment_complete_iff_remaining_north_cases :
         · exact (solveWordCached_iff_flatFoldable_of_length_le_six w length).mpr folded
         · by_cases descent : RayBoundedTurnChains w
           · exact (descent.solver_correct false).mpr folded
-          · exact complete w (Nat.lt_of_not_ge length)
-              (fun obstruction => obstruction.not_flatFoldable false folded) descent reduced
-              firstNorth lastRay eastBeforeWest folded
+          · by_cases alternating : HasLongAlternatingRayRun w
+            · obtain ⟨short, smaller, head, last, contracted, lift⟩ := alternating.exists_shorter lastRay folded
+              apply lift
+              by_cases valley : [.east, .west] <+ short
+              · exact ih short smaller (head.trans firstNorth) last valley contracted
+              · exact solveWordCached_of_no_east_before_west valley
+            · exact complete w (Nat.lt_of_not_ge length)
+                (fun obstruction => obstruction.not_flatFoldable false folded) descent reduced alternating
+                firstNorth lastRay eastBeforeWest folded
       · obtain ⟨leading, trailing, turn, isTurn, rfl⟩ := not_not.mp reduced
         let short := leading ++ turn :: trailing
         have contracted : FlatFoldable (Assignment.fromJunctions false short.get) :=
@@ -90,12 +101,25 @@ theorem solveAssignment_complete_iff_remaining_north_cases :
           · exact solveWordCached_of_no_east_before_west valley
         exact solveWordCached_triple_turn leading trailing turn isTurn shortAccepted
 
-/-- Full correctness reduces to two cases on reduced words. Soundness
-requires a large unresolved component with an internal ray.
-Completeness requires a long unobstructed word with ray endpoints.
-Both cases require an east turn before a west turn. -/
-theorem solveAssignment_correct_iff_remaining_cases :
-    (∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true ↔ FlatFoldable mv) ↔
+/-- Completeness reduces to long reduced words with a north opening,
+a ray at the other endpoint, and an east turn before a west turn. -/
+theorem solveAssignment_complete_iff_remaining_north_cases :
+    (∀ {n : Nat} (mv : Assignment (n + 1)), FlatFoldable mv → solveAssignment mv = true) ↔
+    (∀ w : List Junction, 6 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
+      TurnContraction.IsReduced w → w.head? = some .north →
+      w.getLast?.any Junction.switchWalls = true → [.east, .west] <+ w →
+      FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true) := by
+  constructor
+  · intro complete w _ _ _ _
+    exact (solveAssignment_complete_iff_north_endpoint_with_east_before_west.mp complete) w
+  · intro complete
+    apply solveAssignment_complete_iff_no_long_alternating_runs.mpr
+    intro w length unobstructed notDescent reduced _
+    exact complete w length unobstructed notDescent reduced
+
+/-- Soundness for a checked word whose unresolved component still
+contains an internal ray. -/
+def RemainingComponentSoundness : Prop :=
     (∀ (w : List Junction), TurnContraction.IsReduced w → ¬ KnownValleyObstruction w →
       (∀ leading core trailing : List Junction, w = leading ++ (core ++ trailing) →
         (∀ j ∈ leading, j = .east ∨ j = .west) → (∀ j ∈ trailing, j = .east ∨ j = .west) →
@@ -111,7 +135,15 @@ theorem solveAssignment_correct_iff_remaining_cases :
           (∃ i, 3 < (blocks.columns i).card ∧ blocks.HasTwoDisjointPairs i ∧
             ¬ blocks.HasLocalOrderWithTerminalRays height i ∧
             ¬ blocks.InternalTurns i) →
-          FlatFoldable (Assignment.fromJunctions false w.get)) ∧
+          FlatFoldable (Assignment.fromJunctions false w.get))
+
+/-- Full correctness reduces to two cases on reduced words. Soundness
+requires a large unresolved component with an internal ray.
+Completeness requires a long unobstructed word with ray endpoints.
+Both cases require an east turn before a west turn. -/
+theorem solveAssignment_correct_iff_remaining_cases :
+    (∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true ↔ FlatFoldable mv) ↔
+    RemainingComponentSoundness ∧
     (∀ w : List Junction, 6 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
       TurnContraction.IsReduced w → w.head?.any Junction.switchWalls = true →
       w.getLast?.any Junction.switchWalls = true →
@@ -178,6 +210,22 @@ theorem solveAssignment_correct_iff_remaining_cases :
     · apply solveAssignment_complete_iff_remaining_north_cases.mpr ?_ mv
       intro w long noObstruction noValley reduced north
       exact complete w long noObstruction noValley reduced (by simp [north, Junction.switchWalls])
+
+/-- Full correctness uses the unresolved component soundness case and
+the completeness case without long alternating runs. -/
+theorem solveAssignment_correct_iff_no_long_alternating_runs :
+    (∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true ↔ FlatFoldable mv) ↔
+    RemainingComponentSoundness ∧ RemainingNorthCompleteness := by
+  constructor
+  · intro correct
+    exact ⟨(solveAssignment_correct_iff_remaining_cases.mp correct).1,
+      solveAssignment_complete_iff_no_long_alternating_runs.mp (fun mv => (correct mv).mpr)⟩
+  · rintro ⟨sound, complete⟩
+    have full : ∀ {n : Nat} (mv : Assignment (n + 1)), FlatFoldable mv → solveAssignment mv = true :=
+      solveAssignment_complete_iff_no_long_alternating_runs.mpr complete
+    have wordComplete := solveAssignment_complete_iff_ray_endpoints_with_east_before_west.mp full
+    intro n mv
+    exact solveAssignment_correct_iff_remaining_cases.mpr ⟨sound, fun w _ _ _ _ => wordComplete w⟩ mv
 
 /-- Full correctness is equivalent to correctness on words with no
 triple turn and existence of an isolated triple in every accepted word

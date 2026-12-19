@@ -720,7 +720,7 @@ sum of visible word markers at each covered gap.
 `solveAssignment` reads a fully labeled map and runs the cached search,
 with the same ray-diagram specification.
 [CorrectnessReduction.lean](MapFolding/CorrectnessReduction.lean) combines
-the remaining obligations in `solveAssignment_correct_iff_remaining_cases`.
+the remaining obligations in `solveAssignment_correct_iff_no_long_alternating_runs`.
 `solveAssignment_correct_iff_reduced` reduces full correctness to words
 without EEE or WWW. Cached acceptance and static foldability both survive
 contraction and reinsertion.
@@ -733,12 +733,13 @@ contraction and reinsertion.
   turns, it still has at least seven junctions and an east turn before a
   west turn.
 - Completeness for statically foldable words of length at least seven
-  with N/S endpoints, an east turn before a west turn, and no occurrence
-  of EEE or WWW. A static contraction shortens a triple turn, and the
-  solver insertion rule lifts acceptance of the shorter word.
-  `solveAssignment_complete_iff_remaining_north_cases` further requires a
-  north opening. [RayReflection.lean](MapFolding/RayReflection.lean) proves
-  that exchanging north and south preserves both static foldability and
+  with a north opening, an N/S endpoint, an east turn before a west turn,
+  and no occurrence of EEE or WWW. The word contains no alternating ray
+  run with more disjoint internal tunnel pairs than walls outside the run.
+  [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.lean)
+  contracts such a run in a stack and lifts solver acceptance from the
+  shortened word. [RayReflection.lean](MapFolding/RayReflection.lean)
+  exchanges north and south while preserving static foldability and
   cached solver acceptance.
 
 Both cases exclude ray-bounded valleys consisting of one descent chain and
