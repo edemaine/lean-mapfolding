@@ -726,11 +726,13 @@ without EEE or WWW. Cached acceptance and static foldability both survive
 contraction and reinsertion.
 
 - Soundness for checked drawings with a maximal overlap component of
-  at least four gaps and two pairs of nonoverlapping gaps. The component
-  has a nonterminal internal ray or lacks a local wall order. The word has
-  no EEE or WWW. After removing
-  leading and trailing E/W turns, the word still has at least seven junctions
-  and contains an east turn before a west turn.
+  at least four gaps and at least two distinct nonoverlapping pairs.
+  The component lacks a local order with only terminal internal rays.
+  It either has an internal ray or has a gap whose higher overlapping
+  neighbors are incomparable by rising overlap paths.
+  The word has no EEE or WWW. After trimming leading and trailing E/W
+  turns, it still has at least seven junctions and an east turn before a
+  west turn.
 - Completeness for statically foldable words of length at least seven
   with N/S endpoints, an east turn before a west turn, and no occurrence
   of EEE or WWW. A static contraction shortens a triple turn, and the
@@ -757,8 +759,12 @@ that preserves its entire component nesting would cross two same-side
 crease links. `exists_layout_respecting_diagram_iff` reduces global stack
 construction to choosing a containment forest and branch priorities that
 satisfy the crease checks. The separator construction leaves the within-block orders
-and the exposure of joining endpoints to establish. The general proof must
-also handle diagrams without a nontrivial separator. For a cut through
+and the exposure of joining endpoints to establish. [RisingOverlap.lean](MapFolding/RisingOverlap.lean) shows that rising
+overlap paths satisfy the same-side and port exposure rules in turn-only
+components. If each gap's higher overlapping neighbors are comparable
+by these paths, the paths form a containment forest and give a local
+wall order. The general proof must also handle diagrams without a
+nontrivial separator. For a cut through
 shared tunnels, the remaining step is to construct partial orders whose
 interleaving constraints are satisfiable.
 [RayGeometry.lean](MapFolding/RayGeometry.lean) embeds the ray-contact graph
