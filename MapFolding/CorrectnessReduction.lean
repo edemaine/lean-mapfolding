@@ -1,6 +1,7 @@
 import MapFolding.TurnSweepAssembly
 import MapFolding.EvenDescentValley
 import MapFolding.RayTurnSubdivision
+import MapFolding.RayReflection
 import MapFolding.SixJunctions
 import MapFolding.ThreeGapComponents
 import MapFolding.TurnContraction
@@ -49,6 +50,46 @@ theorem hasIsolatedTurnChain_of_accepted_of_not_reduced {w : List Junction}
   exact ⟨leading, trailing, turn, isTurn, rfl,
     (solveWordCached_triple_turn_iff leading trailing turn isTurn).mp accepted⟩
 
+/-- Completeness reduces to long reduced words with a north opening,
+a ray at the other endpoint, and an east turn before a west turn. -/
+theorem solveAssignment_complete_iff_remaining_north_cases :
+    (∀ {n : Nat} (mv : Assignment (n + 1)), FlatFoldable mv → solveAssignment mv = true) ↔
+    (∀ w : List Junction, 6 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
+      TurnContraction.IsReduced w → w.head? = some .north →
+      w.getLast?.any Junction.switchWalls = true → [.east, .west] <+ w →
+      FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true) := by
+  rw [solveAssignment_complete_iff_north_endpoint_with_east_before_west]
+  constructor
+  · intro complete w _ _ _ _
+    exact complete w
+  · intro complete w
+    induction w using (measure (fun w : List Junction => w.length)).wf.induction with
+    | h w ih =>
+      intro firstNorth lastRay eastBeforeWest folded
+      by_cases reduced : TurnContraction.IsReduced w
+      · by_cases length : w.length ≤ 6
+        · exact (solveWordCached_iff_flatFoldable_of_length_le_six w length).mpr folded
+        · by_cases descent : RayBoundedTurnChains w
+          · exact (descent.solver_correct false).mpr folded
+          · exact complete w (Nat.lt_of_not_ge length)
+              (fun obstruction => obstruction.not_flatFoldable false folded) descent reduced
+              firstNorth lastRay eastBeforeWest folded
+      · obtain ⟨leading, trailing, turn, isTurn, rfl⟩ := not_not.mp reduced
+        let short := leading ++ turn :: trailing
+        have contracted : FlatFoldable (Assignment.fromJunctions false short.get) :=
+          TurnContraction.flatFoldable_contract false leading trailing turn isTurn folded
+        have shortAccepted : solveWordCached short = true := by
+          by_cases valley : [.east, .west] <+ short
+          · have shorter : short.length < (leading ++ turn :: turn :: turn :: trailing).length := by
+              simp [short]
+            have head : short.head? = some .north := by
+              cases leading <;> simpa [short] using firstNorth
+            have last : short.getLast?.any Junction.switchWalls = true := by
+              cases trailing <;> simpa [short, List.getLast?_append] using lastRay
+            exact ih short shorter head last valley contracted
+          · exact solveWordCached_of_no_east_before_west valley
+        exact solveWordCached_triple_turn leading trailing turn isTurn shortAccepted
+
 /-- Full correctness reduces to two cases on reduced words. Soundness
 requires a large unresolved component with an internal ray.
 Completeness requires a long unobstructed word with ray endpoints.
@@ -86,8 +127,7 @@ theorem solveAssignment_correct_iff_remaining_cases :
       exact (solveAssignment_complete_iff_ray_endpoints_with_east_before_west.mp
         (fun mv => (correct mv).mpr)) w
   · rintro ⟨sound, complete⟩ n mv
-    refine ⟨solveAssignment_sound_iff_word.mpr ?_ mv,
-      solveAssignment_complete_iff_ray_endpoints_with_east_before_west.mpr ?_ mv⟩
+    refine ⟨solveAssignment_sound_iff_word.mpr ?_ mv, ?_⟩
     · intro w
       induction w using (measure (fun w : List Junction => w.length)).wf.induction with
       | h w ih =>
@@ -135,33 +175,9 @@ theorem solveAssignment_correct_iff_remaining_cases :
               have expansion := fun expanded => simple
                 ⟨leading, core, trailing, reads, leftTurns, rightTurns, Or.inr (Or.inr (Or.inr expanded))⟩
               exact ⟨Nat.lt_of_not_ge long, not_not.mp valley, descent, expansion⟩
-    · intro w
-      induction w using (measure (fun w : List Junction => w.length)).wf.induction with
-      | h w ih =>
-        intro firstRay lastRay eastBeforeWest folded
-        by_cases reduced : TurnContraction.IsReduced w
-        · by_cases length : w.length ≤ 6
-          · exact (solveWordCached_iff_flatFoldable_of_length_le_six w length).mpr folded
-          · by_cases descent : RayBoundedTurnChains w
-            · exact (descent.solver_correct false).mpr folded
-            · exact complete w (Nat.lt_of_not_ge length)
-                (fun obstruction => obstruction.not_flatFoldable false folded) descent reduced
-                firstRay lastRay eastBeforeWest folded
-        · obtain ⟨leading, trailing, turn, isTurn, rfl⟩ := not_not.mp reduced
-          let short := leading ++ turn :: trailing
-          have contracted : FlatFoldable (Assignment.fromJunctions false short.get) :=
-            TurnContraction.flatFoldable_contract false leading trailing turn isTurn folded
-          have shortAccepted : solveWordCached short = true := by
-            by_cases valley : [.east, .west] <+ short
-            · have shorter : short.length < (leading ++ turn :: turn :: turn :: trailing).length := by
-                simp [short]
-              have head : short.head?.any Junction.switchWalls = true := by
-                cases leading <;> simpa [short] using firstRay
-              have last : short.getLast?.any Junction.switchWalls = true := by
-                cases trailing <;> simpa [short, List.getLast?_append] using lastRay
-              exact ih short shorter head last valley contracted
-            · exact solveWordCached_of_no_east_before_west valley
-          exact solveWordCached_triple_turn leading trailing turn isTurn shortAccepted
+    · apply solveAssignment_complete_iff_remaining_north_cases.mpr ?_ mv
+      intro w long noObstruction noValley reduced north
+      exact complete w long noObstruction noValley reduced (by simp [north, Junction.switchWalls])
 
 /-- Full correctness is equivalent to correctness on words with no
 triple turn and existence of an isolated triple in every accepted word

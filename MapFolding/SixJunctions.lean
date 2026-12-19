@@ -1,5 +1,6 @@
 import MapFolding.FiveJunctions
 import MapFolding.PeakStack
+import MapFolding.RayReflection
 import MapFolding.ValleyObstructions
 
 /-! Finite certificates for six-junction valley cores. A positive
@@ -22,14 +23,6 @@ private def FoldingWitness.stack (w : FoldingWitness) : Ranking (w.word.length +
 
 private def FoldingWitness.checked (w : FoldingWitness) : Bool :=
   RayDiagram.check w.runs && checkStack (Assignment.fromJunctions false w.word.get) w.stack
-
-private def swapLabel : RayMatching.Ray → RayMatching.Ray
-  | .north => .south
-  | .south => .north
-
-private def FoldingWitness.reflect (w : FoldingWitness) : FoldingWitness :=
-  ⟨w.walls.map (fun (lo, hi) => (13 - hi, 13 - lo)),
-   w.runs.map (fun r => { r with marks := r.marks.map (fun (x, label) => (x, swapLabel label)) })⟩
 
 -- One representative under traversal reversal and exchanging north and south.
 private def witnesses : List FoldingWitness := [
@@ -118,17 +111,28 @@ private def witnesses : List FoldingWitness := [
   ⟨#[(0, 1), (2, 13), (5, 6), (4, 9), (3, 10), (11, 12), (7, 8)],
     [⟨0, 7, 3, [(1, .north)]⟩, ⟨7, 5, 0, []⟩, ⟨5, 6, 1, []⟩, ⟨6, 2, 2, [(4, .south), (3, .south)]⟩]⟩]
 
-private def positives : List FoldingWitness := witnesses ++ witnesses.map FoldingWitness.reflect
+private def positives : List (List Junction) :=
+  witnesses.map FoldingWitness.word ++ witnesses.map (reflectWord ∘ FoldingWitness.word)
 
 set_option maxRecDepth 65536 in
 set_option maxHeartbeats 0 in
-private theorem positives_checked : positives.all FoldingWitness.checked = true := by decide +kernel
+private theorem witnesses_checked : witnesses.all FoldingWitness.checked = true := by decide +kernel
 
-private theorem witness_correct {c : FoldingWitness} (mem : c ∈ positives) :
+private theorem base_witness_correct {c : FoldingWitness} (mem : c ∈ witnesses) :
     solveWordCached c.word = true ∧ FlatFoldable (Assignment.fromJunctions false c.word.get) := by
-  obtain ⟨diagram, stack⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp positives_checked c mem)
+  obtain ⟨diagram, stack⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp witnesses_checked c mem)
   exact ⟨(AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨c.runs, rfl, diagram⟩,
     ⟨c.stack, (checkStack_iff _ _).mp stack⟩⟩
+
+private theorem witness_correct {w : List Junction} (mem : w ∈ positives) :
+    solveWordCached w = true ∧ FlatFoldable (Assignment.fromJunctions false w.get) := by
+  rcases List.mem_append.mp mem with direct | reflected
+  · obtain ⟨c, inTable, rfl⟩ := List.mem_map.mp direct
+    exact base_witness_correct inTable
+  · obtain ⟨c, inTable, rfl⟩ := List.mem_map.mp reflected
+    obtain ⟨accepted, folded⟩ := base_witness_correct inTable
+    exact ⟨(solveWordCached_reflectWord c.word).trans accepted,
+      (flatFoldable_iff_reflectWord false c.word).mp folded⟩
 
 private structure RejectionWitness where
   word : List Junction
@@ -203,7 +207,7 @@ private def negatives : List RejectionWitness := [
   odd .south .south 1 rfl rfl (by decide),
   alternating .south .south 1 true true (by decide) rfl rfl]
 private def classified (w : List Junction) : Bool :=
-  positives.any (fun c => c.word == w) || negatives.any (fun c => decide (c.word <:+: w))
+  positives.any (fun c => c == w) || negatives.any (fun c => decide (c.word <:+: w))
 
 private def letter (i : Fin 4) : Junction := ![.north, .south, .east, .west] i
 
@@ -243,7 +247,7 @@ private theorem contextual_correct_of_classified (leading w trailing : List Junc
       FlatFoldable (Assignment.fromJunctions false (leading ++ (w ++ trailing)).get) := by
   rcases Bool.or_eq_true_iff.mp known with pos | neg
   · obtain ⟨c, mem, read⟩ := List.any_eq_true.mp pos
-    have eq : c.word = w := beq_iff_eq.mp read
+    have eq : c = w := beq_iff_eq.mp read
     obtain ⟨accepted, folded⟩ := witness_correct mem
     rw [eq] at accepted folded
     rw [flatFoldable_iff_prepend_terminal_turns false leading (w ++ trailing) leftTurns,

@@ -736,6 +736,10 @@ contraction and reinsertion.
   with N/S endpoints, an east turn before a west turn, and no occurrence
   of EEE or WWW. A static contraction shortens a triple turn, and the
   solver insertion rule lifts acceptance of the shorter word.
+  `solveAssignment_complete_iff_remaining_north_cases` further requires a
+  north opening. [RayReflection.lean](MapFolding/RayReflection.lean) proves
+  that exchanging north and south preserves both static foldability and
+  cached solver acceptance.
 
 Both cases exclude ray-bounded valleys consisting of one descent chain and
 one ascent chain after trimming terminal turns. They also exclude turn
