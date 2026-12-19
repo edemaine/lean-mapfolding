@@ -188,10 +188,10 @@ private theorem unit_covered_by_adjacent_points (a b t : Nat) (xs : List Nat) (l
     · obtain ⟨p, mem, bounds⟩ := ih c (le_of_not_gt lt)
       exact ⟨p, List.mem_cons_of_mem _ mem, bounds⟩
 
-private theorem lower_component_cover (checked : check runs = true) {top : Segment runs}
+private theorem lower_segment_cover {top : Segment runs}
     (covered : constrained runs top.run top.left top.right = true) {t : Nat}
     (lo : top.left ≤ t) (hi : t < top.right) :
-    ∃ A : LowerComponent top, A.val.spanLeft ≤ t ∧ t < A.val.spanRight := by
+    ∃ s : Segment runs, s.height < top.height ∧ s.left ≤ t ∧ t < s.right := by
   obtain ⟨r, mem, low, rl, rr⟩ := (constrained_iff _ _ _ _).mp covered t lo hi
   obtain ⟨p, atPair, bounds⟩ :=
     unit_covered_by_adjacent_points r.left r.right t (r.marksLeftToRight.map Prod.fst) rl rr
@@ -199,10 +199,30 @@ private theorem lower_component_cover (checked : check runs = true) {top : Segme
     change p ∈ r.pointsLeftToRight.zip r.pointsLeftToRight.tail
     rw [r.pointsLeftToRight_eq]
     exact atPair
-  let s : Segment runs := ⟨r, p.1, p.2, mem, inSegments⟩
-  obtain ⟨A, rel⟩ := lower_component_of_gap (s := s) checked low
+  exact ⟨⟨r, p.1, p.2, mem, inSegments⟩, low, bounds⟩
+
+/-- Every unit of a covered gap is covered by an indexed lower gap. -/
+theorem exists_lower_gap_covering (order : WordDrawingOrder x height)
+    (injective : Function.Injective height) {g : Gap word} (covered : GapCovered x height g) {t : Nat}
+    (lo : x (gapLeft word g) ≤ t) (hi : t < x (gapRight word g)) :
+    ∃ q : Gap word, height (gapRun word q) < height (gapRun word g) ∧
+      x (gapLeft word q) ≤ t ∧ t < x (gapRight word q) := by
+  obtain ⟨s, low, left, right⟩ :=
+    lower_segment_cover ((gapSegment_constrained_iff order injective g).mpr covered) lo hi
+  obtain ⟨q, rfl⟩ := (gapSegment_bijective order injective).2 s
+  refine ⟨q, ?_, left, right⟩
+  change (gapSegment order injective q).run.height <
+    (gapSegment order injective g).run.height at low
+  simpa only [gapSegment_height] using low
+
+private theorem lower_component_cover (checked : check runs = true) {top : Segment runs}
+    (covered : constrained runs top.run top.left top.right = true) {t : Nat}
+    (lo : top.left ≤ t) (hi : t < top.right) :
+    ∃ A : LowerComponent top, A.val.spanLeft ≤ t ∧ t < A.val.spanRight := by
+  obtain ⟨s, low, left, right⟩ := lower_segment_cover covered lo hi
+  obtain ⟨A, rel⟩ := lower_component_of_gap checked low
   have about := span_bounds rel
-  exact ⟨A, about.1.trans bounds.1, bounds.2.trans_le about.2⟩
+  exact ⟨A, about.1.trans left, right.trans_le about.2⟩
 
 private theorem same_lower_component_at (checked : check runs = true) {top : Segment runs}
     {A B : LowerComponent top} {t : Nat}
