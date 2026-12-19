@@ -768,6 +768,12 @@ keeps continuing gaps outside closing pairs. These invariants ensure
 noncrossing same-side turn links and expose the endpoints at joining rays.
 The remaining components have internal rays, which require disjoint
 tunnels at their incident gaps.
+[InternalRayColumns.lean](MapFolding/InternalRayColumns.lean) identifies the
+first ceiling at each internal ray abscissa. Its incident ray tunnels are
+in separate overlap components below the ceiling and join at the ceiling.
+A covered ceiling pairs its visible marker with an opposite ray in the
+same component. An uncovered ceiling admits a cut through it with no
+lower gap.
 [RayGeometry.lean](MapFolding/RayGeometry.lean) embeds the ray-contact graph
 using simplicity and ray matching, and verifies its clockwise rotation with the
 cslib-frontier genus-zero checker. [RayFaces.lean](MapFolding/RayFaces.lean)

@@ -148,6 +148,47 @@ private theorem ending_gap_ray
   · apply one (gapRight word g) r
     cases dir : goingRight word g.val <;> simp [gapRight, dir]
 
+/-- At an abscissa with both rays and through gaps, the highest ray
+sees the lowest through gap. -/
+theorem exists_visible_at_ray_of_through
+    (order : RayDiagram.WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (matched : RayDiagram.matchingRays (RayDiagram.drawWord x height) = true)
+    {j : Fin word.length} (ray : (word.get j).switchWalls = true)
+    (hasThrough : ∃ g, InGap x (markerPoint j) g) :
+    ∃ k g, x (markerPoint k) = x (markerPoint j) ∧ VisibleToGap x height k g ∧
+      (∀ m, (word.get m).switchWalls = true → x (markerPoint m) = x (markerPoint j) →
+        height (gapRun word m.castSucc) ≤ height (gapRun word k.castSucc)) ∧
+      (∀ p, InGap x (markerPoint j) p → height (gapRun word g) ≤ height (gapRun word p)) := by
+  classical
+  let rays := Finset.univ.filter fun k : Fin word.length =>
+    (word.get k).switchWalls = true ∧ x (markerPoint k) = x (markerPoint j)
+  let through := Finset.univ.filter fun g => InGap x (markerPoint j) g
+  have hasRay : rays.Nonempty := ⟨j, Finset.mem_filter.mpr ⟨Finset.mem_univ _, ray, rfl⟩⟩
+  obtain ⟨p, atP⟩ := hasThrough
+  have hasGap : through.Nonempty := ⟨p, Finset.mem_filter.mpr ⟨Finset.mem_univ _, atP⟩⟩
+  obtain ⟨k, hk, top⟩ := Finset.exists_max_image rays (fun k => height (gapRun word k.castSucc)) hasRay
+  obtain ⟨g, hg, bottom⟩ := Finset.exists_min_image through (fun g => height (gapRun word g)) hasGap
+  obtain ⟨atK, same⟩ := (Finset.mem_filter.mp hk).2
+  have inside : InGap x (markerPoint k) g := by
+    unfold InGap
+    rw [same]
+    exact (Finset.mem_filter.mp hg).2
+  refine ⟨k, g, same, ⟨atK, inside, through_higher order injective matched atK inside, ?_⟩,
+    fun m r atM => top m (Finset.mem_filter.mpr ⟨Finset.mem_univ _, r, atM⟩),
+    fun q pass => bottom q (Finset.mem_filter.mpr ⟨Finset.mem_univ _, pass⟩)⟩
+  rintro ⟨q, above, below, lo, hi⟩
+  rw [same] at lo hi
+  obtain ⟨i, run, l, r⟩ := covered_run_has_ordered_gap order.gaps q ⟨lo, hi⟩
+  rcases through_or_ends (show Reaches x (x (markerPoint j)) i from ⟨l, r⟩) with pass | ending
+  · have le := bottom i (Finset.mem_filter.mpr ⟨Finset.mem_univ _, pass⟩)
+    rw [run] at le
+    exact below.not_ge le
+  · obtain ⟨m, rayM, atM, runM⟩ := ending_gap_ray stations ray rfl ending.symm
+    have le := top m (Finset.mem_filter.mpr ⟨Finset.mem_univ _, rayM, atM⟩)
+    rw [← runM, run] at le
+    exact above.not_ge le
+
 private theorem through_higher_than_end
     (order : RayDiagram.WordDrawingOrder x height) (injective : Function.Injective height)
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
