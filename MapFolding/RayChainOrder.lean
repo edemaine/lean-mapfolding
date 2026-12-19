@@ -379,4 +379,95 @@ theorem even_length_of_balance {rays : List Ray} (balanced : balance rays = 0) :
   rw [balanced] at even
   omega
 
+
+/-- An open chain can require exposure at either end independently. -/
+structure EndOrder (n : Nat) (advance : Nat → Bool) (needStart needFinish : Prop) where
+  rank : Nat → Nat
+  distinct : ∀ {i j}, i ≤ n → j ≤ n → rank i = rank j → i = j
+  step : ∀ j < n, if advance j then rank j < rank (j + 1) else rank (j + 1) < rank j
+  links : ∀ {j k}, j < n → k < n → j ≠ k → j % 2 = k % 2 →
+    ¬ Alternates (rank j) (rank (j + 1)) (rank k) (rank (k + 1))
+  startFree : needStart → ∀ j < n, j % 2 = 1 → ¬ BetweenWalls (rank j) (rank (j + 1)) (rank 0)
+  finishFree : needFinish → ∀ j < n, j % 2 = n % 2 → ¬ BetweenWalls (rank j) (rank (j + 1)) (rank n)
+
+/-- An order exposing both ends can satisfy any subset of those
+exposure requirements. -/
+def Order.withEndRequirements {n : Nat} {advance : Nat → Bool} (old : Order n advance)
+    (needStart needFinish : Prop) : EndOrder n advance needStart needFinish :=
+  ⟨old.rank, old.distinct, old.step, old.links, fun _ => old.startFree, fun _ => old.finishFree⟩
+
+def EndOrder.weaken {n : Nat} {advance : Nat → Bool} {needStart needFinish start' finish' : Prop}
+    (old : EndOrder n advance needStart needFinish)
+    (start : start' → needStart) (finish : finish' → needFinish) : EndOrder n advance start' finish' :=
+  ⟨old.rank, old.distinct, old.step, old.links, fun h => old.startFree (start h),
+    fun h => old.finishFree (finish h)⟩
+
+private def opposite : Ray → Ray
+  | .north => .south
+  | .south => .north
+
+private theorem balance_map_opposite (rays : List Ray) : balance (rays.map opposite) = -balance rays := by
+  induction rays with
+  | nil => rfl
+  | cons a rest ih =>
+    cases a <;> simp only [List.map_cons, balance, opposite, Ray.turn, ih] <;> omega
+
+/-- Any ray chain admits an order exposing its first tunnel. Appending
+opposite rays balances the chain, and restriction preserves exposure. -/
+theorem exists_order_with_start_exposed (first : Bool) (rays : List Ray) :
+    Nonempty (EndOrder rays.length (direction first rays) True False) := by
+  let padded := rays ++ rays.map opposite
+  have balanced : balance padded = 0 := by
+    simp [padded, balance_append, balance_map_opposite]
+  obtain ⟨old⟩ := exists_order_of_balance first padded balanced
+  have len : rays.length ≤ padded.length := by simp [padded]
+  refine ⟨⟨old.rank, fun p q => old.distinct (p.trans len) (q.trans len), ?_,
+    fun pj pk => old.links (pj.trans_le len) (pk.trans_le len),
+    fun _ j pj => old.startFree j (pj.trans_le len), False.elim⟩⟩
+  intro j pj
+  have step := old.step j (pj.trans_le len)
+  simp only [direction, padded, List.getElem?_append_left pj] at step ⊢
+  exact step
+
+/-- Any ray chain admits an order exposing its last tunnel. Prepending
+opposite rays balances the chain; the initial orientation accounts
+for their parity. -/
+theorem exists_order_with_finish_exposed (first : Bool) (rays : List Ray) :
+    Nonempty (EndOrder rays.length (direction first rays) False True) := by
+  let padding := rays.map opposite
+  let padded := padding ++ rays
+  let padFirst := first ^^ decide (padding.length % 2 = 1)
+  have balanced : balance padded = 0 := by
+    simp [padded, padding, balance_append, balance_map_opposite]
+  have len : padded.length = padding.length + rays.length := List.length_append ..
+  obtain ⟨old⟩ := exists_order_of_balance padFirst padded balanced
+  let rank (p : Nat) := old.rank (padding.length + p)
+  refine ⟨⟨rank, ?_, ?_, ?_, False.elim, ?_⟩⟩
+  · intro i j pi pj same
+    have eq := old.distinct (by rw [len]; omega) (by rw [len]; omega) same
+    exact Nat.add_left_cancel eq
+  · intro j pj
+    have step := old.step (padding.length + j) (by rw [len]; omega)
+    have atJ := List.getElem?_append_right (l₁ := padding) (l₂ := rays)
+      (i := padding.length + j) (Nat.le_add_right _ _)
+    rw [Nat.add_sub_cancel_left] at atJ
+    have phase :
+        (padFirst ^^ decide ((padding.length + j) % 2 = 1)) = (first ^^ decide (j % 2 = 1)) := by
+      have parity : (padding.length + j) % 2 = (padding.length % 2 + j % 2) % 2 := by omega
+      by_cases left : padding.length % 2 = 1 <;> by_cases right : j % 2 = 1 <;> cases first <;>
+        simp_all [padFirst] <;> omega
+    have dir : direction padFirst padded (padding.length + j) = direction first rays j := by
+      unfold direction
+      rw [show padded = padding ++ rays from rfl, atJ, phase]
+    simpa only [rank, dir, Nat.add_assoc] using step
+  · intro j k pj pk ne side
+    have other : padding.length + j ≠ padding.length + k := fun eq => ne (Nat.add_left_cancel eq)
+    have shifted : (padding.length + j) % 2 = (padding.length + k) % 2 := by omega
+    simpa only [rank, Nat.add_assoc] using
+      old.links (by rw [len]; omega) (by rw [len]; omega) other shifted
+  · intro _ j pj side
+    have shifted : (padding.length + j) % 2 = padded.length % 2 := by rw [len]; omega
+    simpa only [rank, ← len, Nat.add_assoc] using
+      old.finishFree (padding.length + j) (by rw [len]; omega) shifted
+
 end MapFolding.RayChain
