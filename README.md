@@ -815,6 +815,10 @@ preserves the relative layer order of every retained wall.
 a clear band when an alternating run has more disjoint internal
 tunnel pairs than walls outside it. All contraction sites in the
 run give the same shortened word.
+[AlternatingRayInsertion.lean](MapFolding/AlternatingRayInsertion.lean)
+extends a checked alternating block by two rays when the block is
+longer than the word outside it. Each covered marker requires a
+matching lower marker, so the count supplies an exposed site.
 [RayPairAugmentation.lean](MapFolding/RayPairAugmentation.lean) appends all
 pairing edges simultaneously to a planar orthogonal drawing.
 [RayPairContraction.lean](MapFolding/RayPairContraction.lean) contracts the
