@@ -501,7 +501,8 @@ theorem exists_localOrder_at_ray (first : Bool) (order : RayDiagram.WordDrawingO
     exact ending.elim h.1.ne h.2.ne.symm
 
 
-private theorem station_of_no_ray_at (noRay : ∀ j : Fin word.length, x (markerPoint j) = atX →
+/-- With no ray at this abscissa, every point there is a station. -/
+theorem station_of_no_ray_at (noRay : ∀ j : Fin word.length, x (markerPoint j) = atX →
     (word.get j).switchWalls = false) {p : WordPoint word} (atP : x p = atX) :
     IsStation word p := by
   by_contra nonstation

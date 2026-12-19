@@ -54,7 +54,8 @@ private theorem crossing_right {a b : Gap word} (path : Rising x height a b) {cu
 
 end Rising
 
-private theorem turn_height (order : WordDrawingOrder x height)
+/-- The inside gap of a turn is below its outside gap. -/
+theorem turn_height (order : WordDrawingOrder x height)
     {k : Fin word.length} (turn : (word.get k).switchWalls = false) :
     height (gapRun word (turnInner word.get k)) < height (gapRun word (turnOuter word.get k)) := by
   cases read : word[k.val] with
@@ -63,7 +64,8 @@ private theorem turn_height (order : WordDrawingOrder x height)
   | north => simp [read, Junction.switchWalls] at turn
   | south => simp [read, Junction.switchWalls] at turn
 
-private theorem turn_ends {k : Fin word.length} (turn : (word.get k).switchWalls = false) :
+/-- Both gaps incident to a turn use the same geometric end at its station. -/
+theorem turn_ends {k : Fin word.length} (turn : (word.get k).switchWalls = false) :
     (gapLeft word (turnInner word.get k) = markerPoint k ∧
       gapLeft word (turnOuter word.get k) = markerPoint k) ∨
     (gapRight word (turnInner word.get k) = markerPoint k ∧
@@ -137,7 +139,8 @@ theorem rising_to_inner_of_outside
   · exact .single ⟨overlap, lower⟩
   · exact .tail walk ⟨overlap, lower⟩
 
-private theorem inner_end_of_outer_left (order : WordDrawingOrder x height)
+/-- Both turn gaps have the same left end when the outer gap starts at the station. -/
+theorem inner_end_of_outer_left (order : WordDrawingOrder x height)
     {k : Fin word.length} (turn : (word.get k).switchWalls = false)
     (left : gapLeft word (turnOuter word.get k) = markerPoint k) :
     gapLeft word (turnInner word.get k) = markerPoint k := by
@@ -147,7 +150,8 @@ private theorem inner_end_of_outer_left (order : WordDrawingOrder x height)
     rw [left, h.2] at ordered
     exact (Nat.lt_irrefl _ ordered).elim
 
-private theorem inner_end_of_outer_right (order : WordDrawingOrder x height)
+/-- Both turn gaps have the same right end when the outer gap ends at the station. -/
+theorem inner_end_of_outer_right (order : WordDrawingOrder x height)
     {k : Fin word.length} (turn : (word.get k).switchWalls = false)
     (right : gapRight word (turnOuter word.get k) = markerPoint k) :
     gapRight word (turnInner word.get k) = markerPoint k := by
