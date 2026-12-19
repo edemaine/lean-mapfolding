@@ -92,6 +92,9 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   Under a covered ceiling, the visible rays index every component meeting
   it except the leftmost one. The balance condition makes the component
   count odd.
+  A nonempty set of visible rays also supplies two consecutive opposite
+  contacts. The middle component consists exactly of the lower gaps
+  between their abscissas.
 - [RayLinkReduction.lean](MapFolding/RayLinkReduction.lean) shows that in a
   wall order respecting overlap nesting and junction steps, a crossing pair
   of ray links can have horizontal overlap only between its facing gaps.

@@ -278,6 +278,51 @@ private theorem exists_noncrossing_opposites {α : Type*} [DecidableEq α]
       exact fun h => h.elim (fun ab => adjacent p.1 (subs pLeft) ⟨ab.1, ab.2.1⟩)
         (fun ba => adjacent p.2 (subs pRight) ⟨ba.2.1, ba.2.2⟩)
 
+private def visibleMarkers (x : WordPoint word → Nat) (height : RunIndex word → Nat)
+    (g : Fin (word.length + 1)) : Finset (Fin word.length) :=
+  Finset.univ.filter (fun j => VisibleToGap x height j g)
+
+private theorem mem_visibleMarkers {g : Fin (word.length + 1)} {j : Fin word.length} :
+    j ∈ visibleMarkers x height g ↔ VisibleToGap x height j g := by
+  simp [visibleMarkers]
+
+private theorem visibleMarkers_distinct (order : RayDiagram.WordDrawingOrder x height)
+    (injective : Function.Injective height) (g : Fin (word.length + 1)) :
+    Set.InjOn (fun j => x (markerPoint j)) ↑(visibleMarkers x height g) := by
+  intro i hi j hj same
+  exact (mem_visibleMarkers.mp hi).eq_of_same_x order injective (mem_visibleMarkers.mp hj) same
+
+private theorem signed_unit_of_visible (g : Fin (word.length + 1)) (j : Fin word.length)
+    (mem : j ∈ visibleMarkers x height g) :
+    signedRay (word.get j) = 1 ∨ signedRay (word.get j) = -1 := by
+  generalize read : word.get j = letter
+  have ray : letter.switchWalls = true := read ▸ (mem_visibleMarkers.mp mem).1
+  cases letter <;> simp [signedRay, Junction.switchWalls, toRay, RayMatching.Ray.turn] at ray ⊢
+
+/-- A nonempty balanced set of visible rays has two adjacent rays with
+opposite labels in horizontal order. -/
+theorem exists_adjacent_visible_opposite_rays (order : RayDiagram.WordDrawingOrder x height)
+    (injective : Function.Injective height) {g : Fin (word.length + 1)}
+    (balanced : indexedVisibleBalance x height g = 0) (nonempty : ∃ j, VisibleToGap x height j g) :
+    ∃ j k, VisibleToGap x height j g ∧ VisibleToGap x height k g ∧
+      x (markerPoint j) < x (markerPoint k) ∧ word.get j ≠ word.get k ∧
+      ∀ l, VisibleToGap x height l g → ¬ (x (markerPoint j) < x (markerPoint l) ∧ x (markerPoint l) < x (markerPoint k)) := by
+  have someMark : (visibleMarkers x height g).Nonempty := by
+    obtain ⟨j, sees⟩ := nonempty
+    exact ⟨j, mem_visibleMarkers.mpr sees⟩
+  obtain ⟨j, hj, k, hk, lt, sign, adj⟩ :=
+    exists_adjacent_opposites (fun j => x (markerPoint j)) (fun j => signedRay (word.get j))
+      (visibleMarkers x height g) (visibleMarkers_distinct order injective g)
+      (signed_unit_of_visible g) balanced someMark
+  have seesJ := mem_visibleMarkers.mp hj
+  have seesK := mem_visibleMarkers.mp hk
+  have jr := seesJ.1
+  have kr := seesK.1
+  refine ⟨j, k, seesJ, seesK, lt, ?_, fun l sees => adj l (mem_visibleMarkers.mpr sees)⟩
+  intro same
+  rw [← same] at sign
+  rcases signed_unit_of_visible g j hj with pos | neg <;> omega
+
 /-- Opposite markers visible to a balanced gap admit a pairing whose
 horizontal intervals are disjoint or nested. -/
 theorem exists_noncrossing_visible_ray_pairs (order : RayDiagram.WordDrawingOrder x height)
@@ -290,17 +335,11 @@ theorem exists_noncrossing_visible_ray_pairs (order : RayDiagram.WordDrawingOrde
         signedRay (word.get p.1) = -signedRay (word.get p.2)) ∧
       pairs.Pairwise (fun p q => ¬ Alternates (x (markerPoint p.1)) (x (markerPoint p.2))
         (x (markerPoint q.1)) (x (markerPoint q.2))) := by
-  let markers := Finset.univ.filter (fun j => VisibleToGap x height j g)
-  have mem (j : Fin word.length) : j ∈ markers ↔ VisibleToGap x height j g := by simp [markers]
-  have distinct : Set.InjOn (fun j => x (markerPoint j)) ↑markers := by
-    intro i hi j hj same
-    exact ((mem i).mp hi).eq_of_same_x order injective ((mem j).mp hj) same
-  have unit (letter : Junction) (ray : letter.switchWalls = true) :
-      signedRay letter = 1 ∨ signedRay letter = -1 := by
-    cases letter <;> simp [signedRay, Junction.switchWalls, toRay, RayMatching.Ray.turn] at ray ⊢
+  let markers := visibleMarkers x height g
+  have mem (j : Fin word.length) : j ∈ markers ↔ VisibleToGap x height j g := mem_visibleMarkers
   obtain ⟨pairs, nodup, members, oriented, noncrossing⟩ :=
     exists_noncrossing_opposites (fun j => x (markerPoint j)) (fun j => signedRay (word.get j))
-      markers distinct (fun j hj => unit _ ((mem j).mp hj).1) balanced
+      markers (visibleMarkers_distinct order injective g) (signed_unit_of_visible g) balanced
   exact ⟨pairs, nodup, fun j => by rw [← mem, ← members, List.mem_toFinset], oriented, noncrossing⟩
 
 end MapFolding.RayFaceAccounting

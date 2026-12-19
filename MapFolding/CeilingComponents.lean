@@ -25,7 +25,9 @@ private theorem components_at_visible_ray (order : WordDrawingOrder x height)
     (injective : Function.Injective height) (checked : check (drawWord x height) = true)
     {j : Fin word.length} {g : Gap word} (visible : VisibleToGap x height j g) :
     ∃ A B : LowerComponent (gapSegment order injective g),
-      A.val.spanRight = x (markerPoint j) ∧ B.val.spanLeft = x (markerPoint j) := by
+      A.val.spanRight = x (markerPoint j) ∧ B.val.spanLeft = x (markerPoint j) ∧
+        (gapSegment order injective (leftTunnelColumn word j)).Within A.val.ofBelowHeight ∧
+        (gapSegment order injective (rightTunnelColumn word j)).Within B.val.ofBelowHeight := by
   let seg := gapSegment order injective
   let l := seg (leftTunnelColumn word j)
   let r := seg (rightTunnelColumn word j)
@@ -64,7 +66,7 @@ private theorem components_at_visible_ray (order : WordDrawingOrder x height)
   have ends := spans_touch checked laOld rbOld (x (markerPoint j))
     (congrArg x endLeft) (congrArg x endRight) notAB notBA
   exact ⟨A, B, (spans_ofBelowHeight A.val).2.symm.trans ends.1,
-    (spans_ofBelowHeight B.val).1.symm.trans ends.2⟩
+    (spans_ofBelowHeight B.val).1.symm.trans ends.2, laOld, rbOld⟩
 
 private theorem no_lower_gap_through_boundary (checked : check runs = true)
     {top : Segment runs} (A : LowerComponent top) {s : Segment runs} (low : s.height < top.height) :
@@ -170,7 +172,8 @@ theorem visible_ray_iff_lower_components_touch (order : WordDrawingOrder x heigh
   constructor
   · rintro ⟨j, atJ, sees⟩
     rw [← atJ]
-    exact components_at_visible_ray order injective checked sees
+    obtain ⟨A, B, atA, atB, _, _⟩ := components_at_visible_ray order injective checked sees
+    exact ⟨A, B, atA, atB⟩
   · rintro ⟨A, B, atA, atB⟩
     exact visible_ray_at_contact order injective stations checked A B atA atB inside
 
@@ -222,13 +225,132 @@ private theorem preceding_component (checked : check runs = true) {top : Segment
   exact ⟨A, by omega⟩
 
 
-/-- The lower components with span intersecting the ceiling gap. -/
-abbrev CeilingContact (top : Segment runs) := {A : LowerComponent top // MeetsCeiling top A}
-
 private theorem lower_span_nonempty (checked : check runs = true) {top : Segment runs} (A : LowerComponent top) :
     A.val.spanLeft < A.val.spanRight := by
   have width := A.val.ofBelowHeight.span_nonempty checked
   simpa only [(spans_ofBelowHeight A.val).1, (spans_ofBelowHeight A.val).2] using width
+
+/-- A lower gap belongs to a maximal lower component exactly when the
+gap lies in its span. The component covers that span without gaps. -/
+theorem LowerComponent.contains_iff_span (checked : check runs = true) {top s : Segment runs}
+    (A : LowerComponent top) (low : s.height < top.height) :
+    s.Within A.val.ofBelowHeight ↔ A.val.spanLeft ≤ s.left ∧ s.right ≤ A.val.spanRight := by
+  constructor
+  · intro rel
+    have bounds := span_bounds ((within_ofBelowHeight_iff (a := s.toBelowHeight low)).mp
+      (by simpa only [ofBelowHeight_toBelowHeight] using rel))
+    exact bounds
+  · rintro ⟨lo, hi⟩
+    have width := s.nonempty checked
+    obtain ⟨t, tWithin, left, right⟩ := A.val.spans_are_covered lo (width.trans_le hi)
+    let old := s.toBelowHeight low
+    have overlap : t.Overlaps old := ⟨left.trans_lt width, right⟩
+    have reaches : A.val.ConnectedBelow (max A.val.height old.height) old :=
+      (tWithin.symm.mono (le_max_left ..)).trans
+        (.of_overlap (tWithin.height_le.trans (le_max_left ..)) (le_max_right ..) overlap)
+    simpa only [old, ofBelowHeight_toBelowHeight] using
+      within_ofBelowHeight_iff.mpr (A.property.contains_connected reaches)
+
+/-- The three components incident to two consecutive visible contacts,
+including the four incident gaps of the ray junctions. -/
+structure ConsecutiveCeilingContacts (order : WordDrawingOrder x height)
+    (injective : Function.Injective height) (g : Gap word) (j k : Fin word.length) where
+  left : LowerComponent (gapSegment order injective g)
+  middle : LowerComponent (gapSegment order injective g)
+  right : LowerComponent (gapSegment order injective g)
+  leftEnd : left.val.spanRight = x (markerPoint j)
+  middleStart : middle.val.spanLeft = x (markerPoint j)
+  middleEnd : middle.val.spanRight = x (markerPoint k)
+  rightStart : right.val.spanLeft = x (markerPoint k)
+  leftPort : (gapSegment order injective (leftTunnelColumn word j)).Within left.val.ofBelowHeight
+  middleLeftPort : (gapSegment order injective (rightTunnelColumn word j)).Within middle.val.ofBelowHeight
+  middleRightPort : (gapSegment order injective (leftTunnelColumn word k)).Within middle.val.ofBelowHeight
+  rightPort : (gapSegment order injective (rightTunnelColumn word k)).Within right.val.ofBelowHeight
+
+/-- The interval between consecutive visible rays determines the
+entire middle component below their ceiling. -/
+theorem ConsecutiveCeilingContacts.middle_iff_between {order : WordDrawingOrder x height}
+    {injective : Function.Injective height} {g : Gap word} {j k : Fin word.length}
+    (contacts : ConsecutiveCeilingContacts order injective g j k)
+    (checked : check (drawWord x height) = true) {s : Segment (drawWord x height)}
+    (low : s.height < (gapSegment order injective g).height) :
+    s.Within contacts.middle.val.ofBelowHeight ↔
+      x (markerPoint j) ≤ s.left ∧ s.right ≤ x (markerPoint k) := by
+  rw [contacts.middle.contains_iff_span checked low, contacts.middleStart, contacts.middleEnd]
+
+/-- Consecutive visible rays of a covered ceiling share one lower
+component. The span of that component is exactly the interval between
+the two ray abscissas. -/
+theorem exists_consecutive_ceiling_contacts (order : WordDrawingOrder x height)
+    (injective : Function.Injective height)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) {g : Gap word}
+    (covered : GapCovered x height g) {j k : Fin word.length}
+    (seesJ : VisibleToGap x height j g) (seesK : VisibleToGap x height k g)
+    (before : x (markerPoint j) < x (markerPoint k))
+    (adjacent : ∀ l, VisibleToGap x height l g →
+      ¬ (x (markerPoint j) < x (markerPoint l) ∧ x (markerPoint l) < x (markerPoint k))) :
+    Nonempty (ConsecutiveCeilingContacts order injective g j k) := by
+  let top := gapSegment order injective g
+  obtain ⟨A, B, atA, atB, leftJ, rightJ⟩ := components_at_visible_ray order injective checked seesJ
+  obtain ⟨C, D, atC, atD, leftK, rightK⟩ := components_at_visible_ray order injective checked seesK
+  have neBD : B ≠ D := fun eq => before.ne (atB.symm.trans ((congrArg (fun E => E.val.spanLeft) eq).trans atD))
+  have apart := below_top_spans_separated checked neBD
+  have near : B.val.spanRight ≤ x (markerPoint k) := by
+    have width := lower_span_nonempty checked D
+    omega
+  have atEnd : B.val.spanRight = x (markerPoint k) := by
+    apply le_antisymm near
+    by_contra! short
+    let t := B.val.spanRight
+    have inside : x (gapLeft word g) < t ∧ t < x (gapRight word g) := by
+      have lo := seesJ.2.1.1
+      have hi := seesK.2.1.2
+      have width := lower_span_nonempty checked B
+      dsimp only [t]
+      omega
+    have cover : constrained (drawWord x height) top.run top.left top.right = true :=
+      (gapSegment_constrained_iff order injective g).mpr covered
+    obtain ⟨E, lo, hi⟩ := lower_component_cover checked cover (t := t) inside.1.le inside.2
+    have ne : B ≠ E := by
+      intro eq
+      dsimp only [t] at hi
+      rw [eq] at hi
+      exact lt_irrefl _ hi
+    have atE : E.val.spanLeft = t :=
+      le_antisymm lo ((below_top_spans_separated checked ne).resolve_right (by
+        have width := lower_span_nonempty checked B
+        dsimp only [t] at hi
+        omega))
+    obtain ⟨l, atL, seesL⟩ := visible_ray_at_contact order injective stations checked B E rfl atE inside
+    have width := lower_span_nonempty checked B
+    exact adjacent l seesL (by omega)
+  have same : B = C := by
+    by_contra ne
+    have apart := below_top_spans_separated checked ne
+    have widthB := lower_span_nonempty checked B
+    have widthC := lower_span_nonempty checked C
+    omega
+  exact ⟨⟨A, B, D, atA, atB, atEnd, atD, leftJ, rightJ, same.symm ▸ leftK, rightK⟩⟩
+
+/-- A covered ceiling with any visible ray has a pair of opposite
+consecutive contacts and the three lower components at those contacts. -/
+theorem exists_opposite_consecutive_ceiling_contacts (order : WordDrawingOrder x height)
+    (injective : Function.Injective height)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) {g : Gap word} (covered : GapCovered x height g)
+    (nonempty : ∃ j, VisibleToGap x height j g) :
+    ∃ j k, VisibleToGap x height j g ∧ VisibleToGap x height k g ∧
+      x (markerPoint j) < x (markerPoint k) ∧ word.get j ≠ word.get k ∧
+      Nonempty (ConsecutiveCeilingContacts order injective g j k) := by
+  have balance := ((check_iff_indexed_balance order injective).mp checked).2 g covered
+  obtain ⟨j, k, seesJ, seesK, before, opposite, adjacent⟩ :=
+    exists_adjacent_visible_opposite_rays order injective balance nonempty
+  exact ⟨j, k, seesJ, seesK, before, opposite,
+    exists_consecutive_ceiling_contacts order injective stations checked covered seesJ seesK before adjacent⟩
+
+/-- The lower components with span intersecting the ceiling gap. -/
+abbrev CeilingContact (top : Segment runs) := {A : LowerComponent top // MeetsCeiling top A}
 
 /-- Under a covered ceiling, the visible rays index all lower
 components meeting it except the leftmost one. The component indexed by
@@ -252,7 +374,7 @@ noncomputable def visibleToCeilingContacts (order : WordDrawingOrder x height)
   have ALeft : A.val.spanLeft ≤ top.left ∧ top.left < A.val.spanRight := Classical.choose_spec first
   let leftmost : CeilingContact top := ⟨A, ALeft.1.trans_lt topWidth, ALeft.2⟩
   have rightOf (j : Marks) : ∃ B : CeilingContact top, B.val.val.spanLeft = x (markerPoint j.val) := by
-    obtain ⟨_, B, _, atB⟩ := components_at_visible_ray order injective checked j.property
+    obtain ⟨_, B, _, atB, _, _⟩ := components_at_visible_ray order injective checked j.property
     have starts : top.left < x (markerPoint j.val) ∧ x (markerPoint j.val) < top.right := j.property.2.1
     exact ⟨⟨B, atB ▸ starts.2, starts.1.trans (atB ▸ lower_span_nonempty checked B)⟩, atB⟩
   let contact : Option Marks → CeilingContact top :=
