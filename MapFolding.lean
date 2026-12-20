@@ -147,6 +147,7 @@ import MapFolding.RecursiveCeilingAssembly
 import MapFolding.InternalRayColumns
 import MapFolding.CeilingComponents
 import MapFolding.RayChainOrder
+import MapFolding.RayChainBalance
 import MapFolding.RayChainAssembly
 import MapFolding.CoveredCeilingAssembly
 import MapFolding.CoveredCeilingBlock

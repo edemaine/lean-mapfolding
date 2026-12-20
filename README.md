@@ -101,6 +101,13 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   exposed ports and opposite facing sides, balance supplies an order for
   the lower tunnels. The ceiling can be inserted when its incident turns
   use the exposed side of an end component.
+- [RayChainBalance.lean](MapFolding/RayChainBalance.lean) proves the
+  converse for even chains. An order exposing both end tunnels forces
+  equal counts of north and south rays. Closing the chain adds two links,
+  and contracting adjacent links preserves the signed turn sum.
+  [CoveredRunCeiling.lean](MapFolding/CoveredRunCeiling.lean) applies
+  this to a ray run in a static layer order when the bounding turns'
+  outer tunnels enclose the run.
 - [CoveredCeilingBlock.lean](MapFolding/CoveredCeilingBlock.lean)
   derives the assembly conditions when exterior ports span their children
   and the ceiling turns reach the inner contacts of their end children.
