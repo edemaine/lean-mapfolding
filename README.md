@@ -996,6 +996,7 @@ run preserves both cached acceptance and static foldability.
   A covered final turn can have several children if it attaches at a
   child root and the preceding junction is a ray. If the preceding
   junction is an east turn, the attaching component is the sole child.
+  Reversal gives the corresponding result for covered initial turns.
   The joint induction makes both properties available for each
   shorter word. Its remaining wall-order cases have covered ceilings
   or uncovered endpoint ceilings whose construction is still needed.
