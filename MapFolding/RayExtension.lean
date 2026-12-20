@@ -807,7 +807,8 @@ private theorem check_snoc_terminalTurn {past : List Run} {last : Run} (east : B
     ⟨Bool.and_eq_true_iff.mpr ⟨center, matchingRays_snoc_unmarked matched rfl misses⟩,
       balancedSegments_snoc_unmarked valid rfl misses grid short⟩
 
-private theorem word_snoc_unmarked (past : List Run) (last added : Run) (unmarked : added.marks = []) :
+/-- An unmarked final run contributes only its incoming turn to the word. -/
+theorem word_snoc_unmarked (past : List Run) (last added : Run) (unmarked : added.marks = []) :
     word ((past ++ [last]) ++ [added]) =
       word (past ++ [last]) ++ [if added.height < last.height then .east else .west] := by
   induction past with

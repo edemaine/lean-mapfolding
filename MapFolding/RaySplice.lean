@@ -132,6 +132,48 @@ theorem ChecksAgainst.append_of_no_cover {r : Run} {lower extra : List Run}
     exact checks.balanced a b segment covered
 
 
+/-- Removing horizontally irrelevant lower runs preserves the checks
+of the upper run. -/
+theorem ChecksAgainst.of_append_no_overlap {r : Run} {lower extra : List Run}
+    (checks : ChecksAgainst r (lower ++ extra)) (ordered : ∀ s ∈ extra, s.wellOrdered = true)
+    (away : ∀ s ∈ extra, s.right ≤ r.left ∨ r.right ≤ s.left) :
+    ChecksAgainst r lower := by
+  have noCover (s : Run) (hs : s ∈ extra) {x : Nat} (lo : r.left < x) (hi : x < r.right) :
+      s.covers x = false := (away s hs).elim
+    (fun sep => covers_false_of_right (sep.trans_lt lo))
+    (fun sep => covers_false_of_left (hi.trans_le sep))
+  refine ⟨checks.ordered, ?_, ?_⟩
+  · intro m hm s hs covers
+    exact checks.matched m hm s (List.mem_append_left _ hs) covers
+  · intro a b segment covered
+    obtain ⟨pa, pb⟩ := Run.segment_endpoints_mem segment
+    have lo := (r.point_between_edges checks.ordered pa).1
+    have hi := (r.point_between_edges checks.ordered pb).2
+    have full := (constrained_iff (lower ++ extra) r a b).mpr (fun x hx hi =>
+      let ⟨s, sm, hl, sl, sr⟩ := (constrained_iff _ _ _ _).mp covered x hx hi
+      ⟨s, List.mem_append_left _ sm, hl, sl, sr⟩)
+    have balance := checks.balanced a b segment full
+    rwa [visibleBalance_append_of_no_cover ordered
+      (fun s hs _ hx hx' => noCover s hs (lo.trans_lt hx) (hx'.trans_le hi))] at balance
+
+/-- Keep a prefix when omitted lower runs miss every retained run
+that they lie below. -/
+theorem RunConditions.prefix_of_no_lower_overlap {pre post : List Run}
+    (conditions : RunConditions (pre ++ post))
+    (away : ∀ r ∈ pre, ∀ s ∈ post, s.height < r.height →
+      s.right ≤ r.left ∨ r.right ≤ s.left) :
+    RunConditions pre := by
+  obtain ⟨distinct, against⟩ := (RunConditions.iff_checks_against_lower _).mp conditions
+  refine (RunConditions.iff_checks_against_lower _).mpr ⟨?_, ?_⟩
+  · exact (List.nodup_append.mp (by simpa only [List.map_append] using distinct)).1
+  · intro r rm
+    have full := against r (List.mem_append_left _ rm)
+    rw [RayDiagram.belowHeight, List.filter_append] at full
+    exact full.of_append_no_overlap
+      (fun s sm => List.all_eq_true.mp conditions.ordered s
+        (List.mem_append_right _ (mem_belowHeight.mp sm).1))
+      (fun s sm => away r rm s (mem_belowHeight.mp sm).1 (mem_belowHeight.mp sm).2)
+
 private theorem ChecksAgainst.swap_append {r : Run} {left right : List Run}
     (checks : ChecksAgainst r (left ++ right)) : ChecksAgainst r (right ++ left) where
   ordered := checks.ordered
@@ -465,6 +507,179 @@ theorem RunConnections.check {runs : List Run} (path : RunConnections runs) (con
   simp [RayDiagram.check, simpleCenterline, nonempty, heading, conditions.ordered, conditions.heights,
     path.stations, joined, conditions.matched, conditions.balanced]
   exact fun r hr a b hm => path.marks r hr (a, b) hm
+
+/-- Restricting the centerline to a prefix keeps its stations and
+connectors valid. -/
+theorem RunConnections.prefix {pre post : List Run} (path : RunConnections (pre ++ post)) :
+    RunConnections pre := by
+  have stations : (stationAbscissas pre).Sublist (stationAbscissas (pre ++ post)) := by
+    cases pre with
+    | nil => simp [stationAbscissas]
+    | cons r rest =>
+      change (r.start :: (r :: rest).map Run.finish).Sublist
+        (r.start :: ((r :: rest) ++ post).map Run.finish)
+      exact (List.sublist_append_left _ _ |>.map Run.finish).cons_cons _
+  refine ⟨path.stations.sublist stations, ?_, ?_⟩
+  · intro a b mem
+    have edge : (a, b) ∈ (pre ++ post).zip (pre ++ post).tail := by
+      clear path stations
+      induction pre with
+      | nil => simp at mem
+      | cons r rest ih =>
+        cases rest with
+        | nil => simp at mem
+        | cons q tail =>
+          simp only [List.cons_append, List.tail_cons, List.zip_cons_cons, List.mem_cons] at mem ⊢
+          exact mem.imp id ih
+    have full := path.connectors a b edge
+    simp only [joins, List.all_append, Bool.and_eq_true] at full ⊢
+    exact ⟨full.1, full.2.1⟩
+  · intro r hr m hm
+    exact fun station => path.marks r (List.mem_append_left _ hr) m hm (stations.subset station)
+
+/-- A nonempty prefix of a checked drawing remains checked if omitted
+lower runs do not meet the intervals of retained runs. -/
+theorem check_prefix_of_no_lower_overlap {pre post : List Run} (checked : check (pre ++ post) = true)
+    (nonempty : pre ≠ [])
+    (away : ∀ r ∈ pre, ∀ s ∈ post, s.height < r.height →
+      s.right ≤ r.left ∨ r.right ≤ s.left) :
+    check pre = true := by
+  apply (RunConnections.of_check checked).prefix.check
+    ((RunConditions.of_check checked).prefix_of_no_lower_overlap away)
+  have old := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).1
+  simp only [simpleCenterline, Bool.and_eq_true] at old
+  have heading := old.1.1.1.1.1.2
+  cases pre <;> simp_all
+
+/-- A terminal unmarked run whose sole segment is maximal can be
+removed without changing the checks on the earlier runs. -/
+theorem check_prefix_of_top_terminal_run {pre : List Run} {r : Run}
+    (checked : check (pre ++ [r]) = true) (nonempty : pre ≠ []) (unmarked : r.marks = [])
+    (maximal : ∀ s : Segment (pre ++ [r]), s.run = r → s.IsTop) : check pre = true := by
+  apply check_prefix_of_no_lower_overlap checked nonempty
+  intro q qm s sm lower
+  have same : s = r := List.mem_singleton.mp sm
+  subst s
+  by_contra overlap
+  have intersects : r.left < q.right ∧ q.left < r.right := by
+    simpa only [not_or, Nat.not_le, and_comm] using overlap
+  let x := max q.left r.left
+  have qr : x < q.right := max_lt
+    (q.start_ne_finish (List.all_eq_true.mp (ordered_of_check checked) q (List.mem_append_left _ qm))
+      |> fun ne => by simp [Run.left, Run.right, Nat.min_def, Nat.max_def]; split <;> omega)
+    intersects.1
+  obtain ⟨a, b, piece, left, right⟩ :=
+    q.segment_covering_unit (x := x) (le_max_left ..) qr
+  have lone : (r.left, r.right) ∈ r.segments := by
+    simp only [Run.segments, Run.forward, Run.points, unmarked, List.map_nil,
+      Run.left, Run.right, Nat.min_def, Nat.max_def]
+    split <;> simp_all <;> omega
+  let low : Segment (pre ++ [r]) := ⟨r, r.left, r.right, List.mem_append_right _ (by simp), lone⟩
+  let high : Segment (pre ++ [r]) := ⟨q, a, b, List.mem_append_left _ qm, piece⟩
+  have meets : low.Overlaps high := ⟨(le_max_right _ _).trans_lt right,
+    left.trans_lt (max_lt intersects.2 (low.nonempty checked))⟩
+  have own := Segment.Within.of_overlap (show low.height ≤ high.height from lower.le) meets
+  have eq := maximal low rfl high own
+  exact lower.ne (congrArg Segment.height eq)
+
+namespace Segment
+
+variable {pre post : List Run}
+
+/-- Regard a segment of a prefix as a segment of the whole drawing. -/
+def ofPrefix (s : Segment pre) : Segment (pre ++ post) :=
+  ⟨s.run, s.left, s.right, List.mem_append_left _ s.runMem, s.segmentMem⟩
+
+/-- Restrict a segment whose run survives in the prefix. -/
+def toPrefix (s : Segment (pre ++ post)) (kept : s.run ∈ pre) : Segment pre :=
+  ⟨s.run, s.left, s.right, kept, s.segmentMem⟩
+
+@[simp] theorem ofPrefix_toPrefix (s : Segment (pre ++ post)) (kept : s.run ∈ pre) :
+    (s.toPrefix kept).ofPrefix = s := by cases s; rfl
+
+@[simp] theorem toPrefix_ofPrefix (s : Segment pre) :
+    (s.ofPrefix (post := post)).toPrefix s.runMem = s := by cases s; rfl
+
+/-- Removing maximal segments preserves all containment relations
+between the surviving segments. -/
+theorem within_ofPrefix_iff
+    (maximal : ∀ s : Segment (pre ++ post), s.run ∈ post → s.IsTop)
+    (a b : Segment pre) :
+    (a.ofPrefix (post := post)).Within b.ofPrefix ↔ a.Within b := by
+  constructor
+  · intro whole
+    have reverse := whole.symm
+    have kept {s : Segment (pre ++ post)} (hb : s.height ≤ b.height)
+        (path : Relation.ReflTransGen (OverlapsBelow b.height) b.ofPrefix s) : s.run ∈ pre := by
+      rcases List.mem_append.mp s.runMem with inPrefix | omitted
+      · exact inPrefix
+      · have toB : s.Within b.ofPrefix := (show ConnectedBelow b.height b.ofPrefix s from
+          ⟨le_rfl, hb, path⟩).symm
+        exact (maximal s omitted _ toB).symm ▸ b.runMem
+    have shorten {s : Segment (pre ++ post)}
+        (path : Relation.ReflTransGen (OverlapsBelow b.height) b.ofPrefix s) (hs : s.height ≤ b.height) :
+        Relation.ReflTransGen (OverlapsBelow b.height) b (s.toPrefix (kept hs path)) := by
+      induction path with
+      | refl => exact .refl
+      | tail p edge ih => exact (ih edge.1).tail edge
+    exact (show ConnectedBelow b.height b a from
+      ⟨le_rfl, reverse.2.1, shorten reverse.2.2 reverse.2.1⟩).symm
+  · intro short
+    exact ⟨short.1, short.2.1,
+      Relation.ReflTransGen.lift (ofPrefix (post := post)) (fun _ _ edge => edge) a b short.2.2⟩
+
+/-- If the only removed segment is a maximal root, its lower
+components become the maximal components of the surviving prefix. -/
+theorem topComponent_prefix_eq_iff_connected_below_root
+    {root : Segment (pre ++ post)} (maximal : root.IsTop) (removed : root.run ∉ pre)
+    (onlyRoot : ∀ s : Segment (pre ++ post), s.run ∈ post → s = root)
+    (whole : check (pre ++ post) = true) (checked : check pre = true)
+    {a b : Segment pre} (under : (a.ofPrefix (post := post)).Within root) :
+    topComponent checked a = topComponent checked b ↔
+      ConnectedBelow (root.height - 1) (a.ofPrefix (post := post)) b.ofPrefix := by
+  constructor
+  · intro same
+    obtain ⟨c, ac, bc⟩ := (topComponent_eq_iff_common_container checked).mp same
+    have global (p : Segment pre) (here : p.Within c) :
+        (p.ofPrefix (post := post)).Within c.ofPrefix :=
+      (within_ofPrefix_iff (fun s hm => onlyRoot s hm ▸ maximal) p c).mpr here
+    have toward : (c.ofPrefix (post := post)).Within root :=
+      ((global a ac).containers_chain under).resolve_right (fun outside =>
+        removed ((maximal _ outside).symm ▸ c.runMem))
+    have lower := lt_of_le_of_ne toward.height_le (fun eq =>
+      removed ((toward.eq_of_height_eq whole eq) ▸ c.runMem))
+    have path := ConnectedBelow.trans (global a ac) (global b bc).symm
+    change c.height < root.height at lower
+    exact path.mono (show c.height ≤ root.height - 1 by omega)
+  · intro connected
+    have kept {s : Segment (pre ++ post)} (low : s.height ≤ root.height - 1) : s.run ∈ pre := by
+      have rootPositive : 0 < root.height := by
+        have ne : (a.ofPrefix (post := post)) ≠ root := fun eq => removed (eq ▸ a.runMem)
+        exact Nat.zero_lt_of_lt (lt_of_le_of_ne under.height_le
+          (fun eq => ne (under.eq_of_height_eq whole eq)))
+      exact (List.mem_append.mp s.runMem).resolve_right (fun hm => by
+        have eq := onlyRoot s hm
+        subst s
+        omega)
+    have surviving {s : Segment (pre ++ post)}
+        (path : Relation.ReflTransGen (OverlapsBelow (root.height - 1)) a.ofPrefix s)
+        (low : s.height ≤ root.height - 1) :
+        topComponent checked a = topComponent checked (s.toPrefix (kept low)) := by
+      induction path with
+      | refl => rfl
+      | @tail u v _ edge ih =>
+        let source := u.toPrefix (kept edge.1)
+        let into := v.toPrefix (kept edge.2.1)
+        have overlap : source.Overlaps into := edge.2.2
+        have next : topComponent checked source = topComponent checked into := by
+          apply (topComponent_eq_iff_common_container checked).mpr
+          rcases le_total u.height v.height with le | ge
+          · exact ⟨into, Within.of_overlap le overlap, Within.refl _⟩
+          · exact ⟨source, Within.refl _, Within.of_overlap ge overlap.symm⟩
+        exact (ih edge.1).trans next
+    exact surviving connected.2.2 connected.2.1
+
+end Segment
 
 private theorem zip_tail_at_shared {α : Type*} (left right : List α) (m : α) :
     (left ++ m :: right).zip (left ++ m :: right).tail =

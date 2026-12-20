@@ -833,6 +833,15 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   terminal or one side is empty. Proving it in the remaining cases
   would give soundness of the public solver.
   [CeilingCutInduction.lean](MapFolding/CeilingCutInduction.lean)
+  If a maximal ceiling is the only segment of the final run, deleting it
+  preserves the ray-diagram checks and the traversal indices of the surviving
+  gaps. Its lower components become maximal components in the shorter
+  drawing. For an uncovered ceiling, the prefix orders give the child
+  orders when the attaching gap is highest in its child. The chain
+  certificate supplies the contact parities and exterior port conditions
+  for reattaching the ceiling.
+  [RaySplice.lean](MapFolding/RaySplice.lean)
+  [CeilingCutInduction.lean](MapFolding/CeilingCutInduction.lean)
   The checked drawing of SESESWW shows why requiring enclosure for
   every pair in the overlap forest is too strong. Two such pairs
   force a link crossing, even though the word admits a fold that

@@ -14,6 +14,69 @@ open GluingCandidate RayDiagram RayFaceAccounting
 variable {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
 variable {g : Gap word}
 
+/-- Removing later runs leaves the traversal indices of the retained
+segments unchanged. -/
+theorem _root_.MapFolding.RayDiagram.Segment.ofColumn_ofPrefix {pre post : List Run}
+    (checked : check pre = true) (whole : check (pre ++ post) = true)
+    (i : Fin ((RayDiagram.word pre).length + 1))
+    (k : Fin ((RayDiagram.word (pre ++ post)).length + 1)) (index : i.val = k.val) :
+    (Segment.ofColumn checked i).ofPrefix = Segment.ofColumn whole k := by
+  have nonempty {runs : List Run} (h : check runs = true) : runs ≠ [] := by
+    intro eq
+    subst runs
+    contradiction
+  have lengthI : i.val < (Segment.all pre).length := by
+    rw [Segment.all_length (nonempty checked)]
+    exact i.isLt
+  have lengthK : k.val < (Segment.all (pre ++ post)).length := by
+    rw [Segment.all_length (nonempty whole)]
+    exact k.isLt
+  let data {runs : List Run} (s : Segment runs) := (s.run.height, s.traversalEndpoints)
+  let flatData (runs : List Run) :=
+    runs.flatMap (fun r => (r.points.zip r.points.tail).map (r.height, ·))
+  have ends : flatData (pre ++ post) = flatData pre ++ flatData post := List.flatMap_append
+  have read : (Segment.all (pre ++ post)).map data =
+      (Segment.all pre).map data ++ flatData post := by
+    rw [Segment.all_traversalData]
+    change flatData (pre ++ post) = _
+    have preData : (Segment.all pre).map data = flatData pre := Segment.all_traversalData pre
+    rw [ends, preData]
+  have atI : i.val < ((Segment.all pre).map data).length := by simpa using lengthI
+  have first : data (Segment.ofColumn checked i) = data (Segment.ofColumn whole k) := by
+    have atIndex := congrArg (fun xs : List (Nat × Nat × Nat) => xs[k.val]?) read
+    have lhs : ((Segment.all (pre ++ post)).map data)[k.val]? = some (data (Segment.ofColumn whole k)) := by
+      rw [List.getElem?_map, List.getElem?_eq_getElem lengthK]
+      rfl
+    have rhs : ((Segment.all pre).map data ++ flatData post)[k.val]? = some (data (Segment.ofColumn checked i)) := by
+      rw [← index, List.getElem?_append_left atI, List.getElem?_map, List.getElem?_eq_getElem lengthI]
+      rfl
+    exact (Option.some.inj (lhs.symm.trans (atIndex.trans rhs))).symm
+  exact Segment.eq_of_traversalData (RunConditions.of_check whole)
+    (congrArg Prod.fst first) (congrArg Prod.snd first)
+
+/-- Removing an unmarked maximal terminal run produces a checked
+drawing for the word with its final turn removed. -/
+theorem _root_.MapFolding.RayDiagram.check_dropLast_of_top_terminal_run
+    {pre : List Run} {r : Run} (whole : check (pre ++ [r]) = true)
+    (nonempty : pre ≠ []) (unmarked : r.marks = [])
+    (maximal : ∀ s : Segment (pre ++ [r]), s.run = r → s.IsTop) :
+    check pre = true ∧ RayDiagram.word pre = (RayDiagram.word (pre ++ [r])).dropLast := by
+  refine ⟨check_prefix_of_top_terminal_run whole nonempty unmarked maximal, ?_⟩
+  have ends := (List.dropLast_append_getLast nonempty).symm
+  conv => rhs; rw [ends]
+  rw [word_snoc_unmarked pre.dropLast (pre.getLast nonempty) r unmarked, ← ends]
+  simp
+
+/-- A maximal terminal unmarked run may be removed from a witnessed
+word without affecting the acceptance of the resulting prefix. -/
+theorem _root_.MapFolding.GluingCandidate.solveWordCached_dropLast_of_top_terminal_run
+    {pre : List Run} {r : Run} (whole : check (pre ++ [r]) = true)
+    (nonempty : pre ≠ []) (unmarked : r.marks = [])
+    (maximal : ∀ s : Segment (pre ++ [r]), s.run = r → s.IsTop) :
+    solveWordCached (RayDiagram.word (pre ++ [r])).dropLast = true := by
+  obtain ⟨checked, read⟩ := check_dropLast_of_top_terminal_run whole nonempty unmarked maximal
+  exact (AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨pre, read, checked⟩
+
 /-- Consecutive units crossed only by the ceiling permit slicing along
 their common boundary. All other gaps keep their balance tests. -/
 theorem CeilingCut.run_conditions_at_internal_line (before after : CeilingCut x g)
