@@ -9,6 +9,45 @@ namespace MapFolding.TunnelInsertion
 
 open GluingCandidate RayFaceAccounting StackAssembly TunnelWallOrder
 
+private def oneTurnSelection {n : Nat} (turn : Fin n) (p : Fin (n+1)) : Bool :=
+  decide (p.val%2 = 1) ^^ decide (turn.val < p.val)
+
+private theorem oneTurnSelection_flip {n : Nat} {word : Fin n → Junction} {turn : Fin n}
+  (kind : (word turn).switchWalls = false)
+  (rays : ∀ j : Fin n, j ≠ turn → (word j).switchWalls = true) (j : Fin n) :
+  oneTurnSelection turn j.succ = (oneTurnSelection turn j.castSucc ^^ (word j).switchWalls) := by
+  change (decide ((j.val+1)%2 = 1) ^^ decide (turn.val < j.val+1)) =
+    ((decide (j.val%2 = 1) ^^ decide (turn.val < j.val)) ^^ (word j).switchWalls)
+  by_cases same : j = turn
+  · subst j
+    rw [kind]
+    by_cases side : turn.val%2 = 1 <;>
+      simp [side, show ((turn.val+1)%2 = 1) ↔ turn.val%2 ≠ 1 by omega]
+  · rw [rays j same]
+    have parity : ((j.val+1)%2 = 1) ↔ j.val%2 ≠ 1 := by omega
+    have after : (turn.val < j.val+1) ↔ turn.val < j.val := by
+      have ne := Fin.val_injective.ne same
+      omega
+    by_cases side : j.val%2 = 1 <;> by_cases past : turn.val < j.val <;>
+      simp [parity, side, after, past]
+
+private theorem phase_of_one_turn {n : Nat} (first : Bool) {word : Fin n → Junction} {turn : Fin n}
+    (kind : (word turn).switchWalls = false)
+    (rays : ∀ j : Fin n, j ≠ turn → (word j).switchWalls = true) (p : Fin (n+1)) :
+    tunnelPhase first word p = (first ^^ oneTurnSelection turn p) := by
+  induction p using Fin.induction with
+  | zero => simp [oneTurnSelection]
+  | succ j ih => rw [tunnelPhase_succ, ih, oneTurnSelection_flip kind rays, Bool.xor_assoc]
+
+/-- An odd-length subword with one turn has an even number of wall
+switches and preserves its starting tunnel phase. -/
+theorem phase_at_end_of_one_turn {n : Nat} (first : Bool) {word : Fin n → Junction} {turn : Fin n}
+    (kind : (word turn).switchWalls = false)
+    (rays : ∀ j : Fin n, j ≠ turn → (word j).switchWalls = true) (odd : n % 2 = 1) :
+    tunnelPhase first word (Fin.last n) = first := by
+  rw [phase_of_one_turn first kind rays]
+  simp [oneTurnSelection, odd, turn.isLt]
+
 /-- The signed ray counts on the two sides of a turn agree when
 the exposed end walls are nested in the direction of that turn. -/
 theorem PartialWallOrder.balance_across_one_turn {n : Nat} {first : Bool}
@@ -22,28 +61,13 @@ theorem PartialWallOrder.balance_across_one_turn {n : Nat} {first : Bool}
       InsideTunnel (coordinateInterval old.coord (Fin.last n)) (coordinateInterval old.coord 0)
       else InsideTunnel (coordinateInterval old.coord 0) (coordinateInterval old.coord (Fin.last n))) :
     ∑ j : Fin n, (if j < turn then signedRay (word j) else -signedRay (word j)) = 0 := by
-  let selected (p : Fin (n+1)) : Bool := decide (p.val%2 = 1) ^^ decide (turn.val < p.val)
-  have starts : selected 0 = false := by simp [selected]
-  have ends : selected (Fin.last n) = false := by simp [selected, odd, turn.isLt]
-  have flip (j : Fin n) : selected j.succ = (selected j.castSucc ^^ (word j).switchWalls) := by
-    change (decide ((j.val+1)%2 = 1) ^^ decide (turn.val < j.val+1)) =
-      ((decide (j.val%2 = 1) ^^ decide (turn.val < j.val)) ^^ (word j).switchWalls)
-    by_cases same : j = turn
-    · subst j
-      rw [kind]
-      by_cases side : turn.val%2 = 1 <;>
-        simp [side, show ((turn.val+1)%2 = 1) ↔ turn.val%2 ≠ 1 by omega]
-    · rw [rays j same]
-      have parity : ((j.val+1)%2 = 1) ↔ j.val%2 ≠ 1 := by omega
-      have after : (turn.val < j.val+1) ↔ turn.val < j.val := by
-        have ne := Fin.val_injective.ne same
-        omega
-      by_cases side : j.val%2 = 1 <;> by_cases past : turn.val < j.val <;>
-        simp [parity, side, after, past]
-  have phase (p : Fin (n+1)) : tunnelPhase first word p = (first ^^ selected p) := by
-    induction p using Fin.induction with
-    | zero => simp [starts]
-    | succ j ih => rw [tunnelPhase_succ, ih, flip, Bool.xor_assoc]
+  let selected := oneTurnSelection turn
+  have starts : selected 0 = false := by simp [selected, oneTurnSelection]
+  have ends : selected (Fin.last n) = false := by simp [selected, oneTurnSelection, odd, turn.isLt]
+  have flip (j : Fin n) : selected j.succ = (selected j.castSucc ^^ (word j).switchWalls) :=
+    oneTurnSelection_flip kind rays j
+  have phase (p : Fin (n+1)) : tunnelPhase first word p = (first ^^ selected p) :=
+    phase_of_one_turn first kind rays p
   let path (k : Nat) : Wall n :=
     if h : k ≤ n then (selected ⟨k, by omega⟩, ⟨k, by omega⟩) else (false, 0)
   have atColumn (p : Fin (n+1)) : path p.val = (selected p, p) := by
@@ -142,7 +166,7 @@ theorem PartialWallOrder.balance_across_one_turn {n : Nat} {first : Bool}
     by_cases equal : j = turn
     · subst j
       rw [advanceTurn]
-      simp only [selected, Fin.val_castSucc, lt_irrefl, decide_false, Bool.xor_false,
+      simp only [selected, oneTurnSelection, Fin.val_castSucc, lt_irrefl, decide_false, Bool.xor_false,
         Bool.xor_assoc, Bool.xor_self, signed, ↓reduceIte]
       cases label : word turn <;> simp [label, Junction.switchWalls] at kind
       all_goals simp [sign, signedRay, toRay, label, turnSign]
@@ -153,7 +177,7 @@ theorem PartialWallOrder.balance_across_one_turn {n : Nat} {first : Bool}
         cases label : word j <;> simp [label, Junction.switchWalls] at ray
         all_goals
           cases first <;> by_cases parity : j.val%2 = 1 <;>
-            simp [selected, sign, signed, before, past, label, signedRay, toRay, RayMatching.Ray.turn, equal, parity]
+            simp [selected, oneTurnSelection, sign, signed, before, past, label, signedRay, toRay, RayMatching.Ray.turn, equal, parity]
       · have past : turn.val < j.val := by
           have ne := Fin.val_injective.ne equal
           change ¬ j.val < turn.val at before
@@ -161,7 +185,7 @@ theorem PartialWallOrder.balance_across_one_turn {n : Nat} {first : Bool}
         cases label : word j <;> simp [label, Junction.switchWalls] at ray
         all_goals
           cases first <;> by_cases parity : j.val%2 = 1 <;>
-            simp [selected, sign, signed, before, past, label, signedRay, toRay, RayMatching.Ray.turn, equal, parity]
+            simp [selected, oneTurnSelection, sign, signed, before, past, label, signedRay, toRay, RayMatching.Ray.turn, equal, parity]
   have count := RayChain.alternating_sum_eq_endpoint_sign_of_odd_order odd pathOrder
   change (List.ofFn fun j : Fin n =>
     if advance j.val ^^ decide (j.val%2 = 1) then (1 : Int) else -1).sum =

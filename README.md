@@ -117,6 +117,11 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   turn, exposed end walls and nesting in the direction of the turn
   make the signed ray counts on its two sides agree.
   [OneTurnBalance.lean](MapFolding/OneTurnBalance.lean)
+  In a two-turn valley, each exposed contact between an outer ray and
+  a middle ray equates both their labels and their prefix balances.
+  An increasing sequence of such contacts along the full outer run
+  gives the anchored match used by the search.
+  [ValleyStackTrace.lean](MapFolding/ValleyStackTrace.lean)
 - [CoveredCeilingBlock.lean](MapFolding/CoveredCeilingBlock.lean)
   derives the assembly conditions when exterior ports span their children
   and the ceiling turns reach the inner contacts of their end children.
