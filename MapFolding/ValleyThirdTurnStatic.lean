@@ -1,4 +1,5 @@
 import MapFolding.ValleyThirdTurnStack
+import MapFolding.TwoTurnCorrectness
 import MapFolding.ValleyThreeProjection
 import MapFolding.CoveredRunCeiling
 
@@ -449,6 +450,137 @@ theorem solveWordCached_complete_of_three_turn_valley (first : Bool)
   (solveWordCached_iff_three_turn_valley_matches left middle right firstMarked lastMarked).mpr
     (three_turn_valley_matches_of_flatFoldable first left middle right lastMarked folded)
 
+private theorem ray_interval_of_append {w pre post : List Junction} {rays : List Ray}
+    (reads : w = pre ++ (valleyLabels rays ++ post)) :
+    ∃ run : JunctionInterval w.length rays.length,
+      run.start = pre.length ∧ ∀ i, w.get (run.junction i) = (rays.get i).junction := by
+  have size : w.length = pre.length+rays.length+post.length := by
+    simp [reads,valleyLabels,Nat.add_assoc]
+  let run : JunctionInterval w.length rays.length := ⟨pre.length,by omega⟩
+  refine ⟨run,rfl,?_⟩
+  intro i
+  have bound : i.val < (valleyLabels rays).length := by simp [valleyLabels]
+  change w[pre.length+i.val]'(by have := i.isLt; omega) = _
+  rw [List.getElem_of_eq reads, List.getElem_append_right (by omega)]
+  simp only [Nat.add_sub_cancel_left,List.getElem_append_left bound]
+  simp only [valleyLabels,List.getElem_map,List.get_eq_getElem]
+  cases rays.get i <;> rfl
+
+private theorem turn_at_append {w pre post : List Junction} {turn : Junction}
+    (reads : w = pre ++ turn :: post) : ∃ j : Fin w.length, j.val = pre.length ∧ w.get j = turn := by
+  have within : pre.length < w.length := by simp [reads]
+  refine ⟨⟨pre.length,within⟩,rfl,?_⟩
+  change w[pre.length] = _
+  rw [List.getElem_of_eq reads,List.getElem_append_right le_rfl]
+  simp only [Nat.sub_self,List.getElem_cons_zero]
+
+/-- A flat fold of a three-turn valley with marked outer runs has the
+left match or the nested pair of matches checked by Morgan's solver. -/
+theorem three_turn_rays_matches_of_flatFoldable (first : Bool)
+    (left middle ascent right : List Ray) (firstMarked : left ≠ []) (lastMarked : right ≠ [])
+    (folded : FlatFoldable (Assignment.fromJunctions first
+      (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+        valleyLabels ascent ++ [Junction.east] ++ valleyLabels right).get)) :
+    (∃ v, Arrangable 0 v left.reverse middle) ∨
+      ∃ pre underLast beyondLast : List Ray, middle = pre ++ (underLast ++ beyondLast) ∧
+        Arrangable 0 0 right underLast ∧ Arrangable 0 0 ascent.reverse (right ++ beyondLast) := by
+  by_cases unmarked : ascent = []
+  · subst ascent
+    apply (solveWordCached_iff_three_turn_rays_matches left middle [] right firstMarked).mp
+    have labels : valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+        valleyLabels [] ++ [Junction.east] ++ valleyLabels right =
+        valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west,.east] ++ valleyLabels right := by
+      simp [valleyLabels,List.append_assoc]
+    rw [labels] at folded ⊢
+    exact solveWordCached_complete_of_three_turn_valley first left middle right firstMarked lastMarked folded
+  let w := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+    valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
+  change FlatFoldable (Assignment.fromJunctions first w.get) at folded
+  obtain ⟨layout⟩ := (flatFoldable_iff_tunnelWallOrder first w.get).mp folded
+  let preB := valleyLabels left ++ [Junction.east]
+  let preC := preB ++ valleyLabels middle ++ [Junction.west]
+  let preD := preC ++ valleyLabels ascent ++ [Junction.east]
+  obtain ⟨a,aStart,readA⟩ := ray_interval_of_append
+    (w := w) (pre := []) (rays := left)
+    (post := [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right)
+    (by simp [w,List.append_assoc])
+  obtain ⟨b,bStart,readB⟩ := ray_interval_of_append
+    (w := w) (pre := preB) (rays := middle)
+    (post := [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right) (by simp [w,preB,List.append_assoc])
+  obtain ⟨c,cStart,readC⟩ := ray_interval_of_append
+    (w := w) (pre := preC) (rays := ascent)
+    (post := [Junction.east] ++ valleyLabels right) (by simp [w,preC,preB,List.append_assoc])
+  obtain ⟨d,dStart,readD⟩ := ray_interval_of_append
+    (w := w) (pre := preD) (rays := right) (post := []) (by simp [w,preD,preC,preB])
+  obtain ⟨e,eAt,eKind⟩ := turn_at_append (w := w) (pre := valleyLabels left) (turn := .east)
+    (post := valleyLabels middle ++ [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right)
+    (by simp [w,List.append_assoc])
+  obtain ⟨u,uAt,uKind⟩ := turn_at_append (w := w) (pre := preB ++ valleyLabels middle) (turn := .west)
+    (post := valleyLabels ascent ++ [Junction.east] ++ valleyLabels right)
+    (by simp [w,preB,List.append_assoc])
+  obtain ⟨v,vAt,vKind⟩ := turn_at_append (w := w) (pre := preC ++ valleyLabels ascent) (turn := .east)
+    (post := valleyLabels right) (by simp [w,preC,preB,List.append_assoc])
+  have aEnd : a.start+left.length = e.val := by simp [aStart,eAt,valleyLabels]
+  have bBeg : b.start = e.val+1 := by simp [bStart,eAt,preB]
+  have bEnd : b.start+middle.length = u.val := by simp [bStart,uAt,valleyLabels]
+  have cBeg : c.start = u.val+1 := by simp [cStart,uAt,preC,Nat.add_assoc]
+  have cEnd : c.start+ascent.length = v.val := by simp [cStart,vAt,valleyLabels]
+  have dBeg : d.start = v.val+1 := by simp [dStart,vAt,preD,Nat.add_assoc]
+  have rays {rs : List Ray} {run : JunctionInterval w.length rs.length}
+      (reads : ∀ j, w.get (run.junction j) = (rs.get j).junction) (j : Fin rs.length) :
+      (w.get (run.junction j)).switchWalls = true := by
+    rw [reads]
+    cases rs.get j <;> rfl
+  have cMarked := List.length_pos_of_ne_nil unmarked
+  rcases three_turn_valley_nested_entry a b c layout cMarked (rays readA) (rays readB) (rays readC)
+    eKind uKind vKind aEnd bBeg bEnd cBeg cEnd with reaches |
+      ⟨k,within,route,starts,finishes,entry,atEntry,entrySide,inside,outside⟩
+  · exact Or.inl ⟨_,RayProjection.arrangable_of_reaches_far_end a b layout readA readB aEnd bBeg eKind reaches⟩
+  · let skip := middle.length-k
+    have splitLen : skip+k = middle.length := by dsimp [skip]; omega
+    have tailLen : (middle.drop skip).length = k := by rw [List.length_drop]; omega
+    generalize tailEq : middle.drop skip = tail at tailLen
+    subst k
+    let suffix := b.takeSuffix tail.length within
+    have readSuffix (i : Fin tail.length) : w.get (suffix.junction i) = (tail.get i).junction := by
+      let j : Fin middle.length := ⟨skip+i.val,by have := i.isLt; omega⟩
+      have same : suffix.junction i = b.junction j := by
+        apply Fin.ext
+        change b.start+(middle.length-tail.length)+i.val = b.start+(skip+i.val)
+        omega
+      have picked : tail.get i = middle.get j := by
+        rw [List.get_eq_getElem,List.get_eq_getElem,List.getElem_of_eq tailEq.symm,List.getElem_drop]
+      rw [same,readB,picked]
+    have suffixEnd : suffix.start+tail.length = u.val := by
+      change b.start+(middle.length-tail.length)+tail.length = _
+      omega
+    obtain ⟨underLast,beyondLast,parts,matchD,matchC⟩ :=
+      arrangable_of_nested_valley_projection layout c d suffix readC readD readSuffix
+        cMarked (List.length_pos_of_ne_nil lastMarked) uKind vKind atEntry suffixEnd cBeg cEnd dBeg
+        entrySide outside route starts finishes inside
+    refine Or.inr ⟨middle.take skip,underLast,beyondLast,?_,matchD,matchC⟩
+    rw [← parts,← tailEq,List.take_append_drop]
+
+/-- Morgan's solver is correct for three alternating turns with marked
+outer runs, with or without rays on the central ascent. -/
+theorem solveWordCached_iff_flatFoldable_of_three_turn_rays (first : Bool)
+    (left middle ascent right : List Ray) (firstMarked : left ≠ []) (lastMarked : right ≠ []) :
+    let w := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+      valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
+    solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  exact ⟨solveWordCached_sound_of_three_turn_rays first left middle ascent right firstMarked lastMarked,
+    fun folded => (solveWordCached_iff_three_turn_rays_matches left middle ascent right firstMarked).mpr
+      (three_turn_rays_matches_of_flatFoldable first left middle ascent right firstMarked lastMarked folded)⟩
+
+theorem ThreeTurnValleyWithMarkedEnds.solver_correct {w : List Junction}
+    (shape : ThreeTurnValleyWithMarkedEnds w) (first : Bool) :
+    solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  obtain ⟨left,middle,ascent,right,firstMarked,lastMarked,reads | reads⟩ := shape
+  · rw [reads]
+    exact solveWordCached_iff_flatFoldable_of_three_turn_rays first left middle ascent right firstMarked lastMarked
+  · rw [← solveWordCached_reverseWord w,flatFoldable_iff_reverseWord first w,reads]
+    exact solveWordCached_iff_flatFoldable_of_three_turn_rays first left middle ascent right firstMarked lastMarked
+
 /-- Morgan's solver is correct for three alternating turns with a
 ray-free third run and marked outer runs. -/
 theorem solveWordCached_iff_flatFoldable_of_three_turn_valley (first : Bool)
@@ -550,5 +682,103 @@ theorem UnarrangedThreeTurnValleyFactor.not_flatFoldable {w : List Junction}
     have restricted := flatFoldable_of_factor first _ _ _ source
     exact (three_turn_valley_matches_of_flatFoldable first left middle right lastMarked restricted).elim
       noLeft noRight
+
+/-- At an empty outer run, the last turn is terminal. The nested
+criterion then reduces to the right match of the two-turn core. -/
+theorem solveWordCached_iff_flatFoldable_of_alternating_three_turns (first : Bool)
+    (left middle ascent right : List Ray) :
+    let w := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+      valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
+    solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  intro w
+  have onlyRays (rs : List Ray) {j : Junction} (mem : j ∈ valleyLabels rs) : j.switchWalls = true := by
+    obtain ⟨r,_,rfl⟩ := List.mem_map.mp mem
+    cases r <;> rfl
+  have rays (rs : List Ray) : (valleyLabels rs).filter (fun j => !j.switchWalls) = [] :=
+    List.filter_eq_nil_iff.mpr (fun j hj => by simp [onlyRays rs hj])
+  by_cases noLeft : left = []
+  · subst left
+    let core := valleyLabels middle ++ [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
+    have shape : w = [.east] ++ core := by simp [w,core,valleyLabels,List.append_assoc]
+    have noValley : ¬ [Junction.east,.west] <+ core := by
+      intro bad
+      have turns := bad.filter (fun j : Junction => !j.switchWalls)
+      simp only [core,List.filter_append,rays,List.filter_cons,List.filter_nil,
+        List.nil_append,List.append_nil] at turns
+      exact (by decide : ¬ [Junction.east,.west] <+ [.west,.east]) turns
+    rw [shape,flatFoldable_iff_prepend_terminal_turns first [.east] core (by simp)]
+    exact ⟨fun _ => flatFoldable_of_no_east_before_west first noValley,
+      fun _ => solveWordCached_prepend_turns (solveWordCached_of_no_east_before_west noValley) (by simp)⟩
+  by_cases noRight : right = []
+  · subst right
+    let core := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels ascent
+    have shape : w = core ++ [.east] := by simp [w,core,valleyLabels]
+    rw [shape,flatFoldable_iff_append_terminal_turns first core [.east] (by simp)]
+    have atMostTwo : (core.filter (fun j => !j.switchWalls)).length ≤ 2 := by
+      simp only [core,List.filter_append,rays,List.filter_cons,List.filter_nil,
+        List.nil_append,List.append_nil]
+      decide
+    have coreCorrect := solveWordCached_iff_flatFoldable_of_at_most_two_turns first core atMostTwo
+    constructor
+    · intro accepted
+      have yes : solveWordCached w = true := shape.symm ▸ accepted
+      rcases (solveWordCached_iff_three_turn_rays_matches left middle ascent [] noLeft).mp yes
+        with ⟨_,matchLeft⟩ | ⟨pre,u,v,parts,_,matchAscent⟩
+      · have built := (accepted_and_folded_of_three_turn_rays_left_match first left middle ascent [] noLeft matchLeft).2
+        change FlatFoldable (Assignment.fromJunctions first w.get) at built
+        rwa [shape,flatFoldable_iff_append_terminal_turns first core [.east] (by simp)] at built
+      · by_cases noAscent : ascent = []
+        · subst ascent
+          have eq : core = (valleyLabels left ++ [Junction.east] ++ valleyLabels middle) ++ [.west] := by
+            simp [core,valleyLabels]
+          rw [eq,flatFoldable_iff_append_terminal_turns first _ [.west] (by simp)]
+          apply flatFoldable_of_no_east_before_west first
+          intro bad
+          have belongs := bad.subset (by simp : Junction.west ∈ [Junction.east,.west])
+          simp only [List.mem_append,List.mem_singleton] at belongs
+          rcases belongs with (n | n) | n
+          · exact Bool.false_ne_true (onlyRays left n)
+          · cases n
+          · exact Bool.false_ne_true (onlyRays middle n)
+        · have rev : Arrangable 0 0 ascent v.reverse := by simpa using matchAscent.reverse
+          have extra : Arrangable (- (0 : Int)) (balance (u.reverse ++ pre.reverse)) [] (u.reverse ++ pre.reverse) :=
+            .done (by simp)
+          have fit : Arrangable 0 (balance (u.reverse ++ pre.reverse)) ascent middle.reverse := by
+            rw [parts,List.reverse_append,List.reverse_append,List.append_assoc]
+            simpa using rev.append extra
+          apply coreCorrect.mp
+          exact (solveWordCached_iff_arrangable_valley left middle ascent noLeft noAscent).mpr (Or.inr ⟨_,fit⟩)
+    · exact fun folded => solveWordCached_append_turn (coreCorrect.mpr folded) true
+  · exact solveWordCached_iff_flatFoldable_of_three_turn_rays first left middle ascent right noLeft noRight
+
+/-- Exactly three turns, alternating in either traversal direction. -/
+def AlternatingThreeTurnValley (w : List Junction) : Prop :=
+  ∃ left middle ascent right : List Ray,
+    let shape := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
+      valleyLabels ascent ++ [.east] ++ valleyLabels right
+    w = shape ∨ reverseWord w = shape
+
+theorem AlternatingThreeTurnValley.solver_correct {w : List Junction}
+    (shape : AlternatingThreeTurnValley w) (first : Bool) :
+    solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  obtain ⟨left,middle,ascent,right,reads | reads⟩ := shape
+  · rw [reads]
+    exact solveWordCached_iff_flatFoldable_of_alternating_three_turns first left middle ascent right
+  · rw [← solveWordCached_reverseWord w,flatFoldable_iff_reverseWord first w,reads]
+    exact solveWordCached_iff_flatFoldable_of_alternating_three_turns first left middle ascent right
+
+/-- A folded word cannot contain a rejected alternating three-turn valley. -/
+def RejectedAlternatingThreeTurnFactor (w : List Junction) : Prop :=
+  ∃ core, AlternatingThreeTurnValley core ∧ solveWordCached core = false ∧ core <:+: w
+
+theorem RejectedAlternatingThreeTurnFactor.not_flatFoldable {w : List Junction}
+    (bad : RejectedAlternatingThreeTurnFactor w) (first : Bool) :
+    ¬ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  obtain ⟨core,shape,rejected,leading,trailing,rfl⟩ := bad
+  intro folded
+  have restricted := flatFoldable_of_factor first leading core trailing (by
+    rw [← List.append_assoc]
+    exact folded)
+  exact Bool.noConfusion (rejected.symm.trans ((shape.solver_correct _).mpr restricted))
 
 end MapFolding.GluingCandidate

@@ -825,4 +825,133 @@ theorem nested_descent_crossing_match
   exact start_wall_clear_of_external_entry (floor.takePrefix k within) layout fStart east.castSucc j odd
     (hosted j.castSucc atLeft) (hosted j.succ atRight) outside b
 
+/-- If a first crossing into the ascent's next tunnel happens while the
+floor follows the descent, it is also a first crossing of the descent. -/
+theorem first_crossing_of_composed_projection
+    {aLength bLength cLength : Nat} {ascent : JunctionInterval n cLength}
+    {descent : JunctionInterval n aLength} {floor : JunctionInterval n bLength}
+    {layout : TunnelWallOrder first word}
+    (up : ascent.RayProjection descent layout) (high : ascent.RayProjection floor layout)
+    {k : Nat} (within : k ≤ bLength) (low : descent.RayProjection (floor.takePrefix k within) layout)
+    (start : low.host 0 = 0) (finish : low.host (Fin.last k) = Fin.last aLength)
+    (ascentRays : ∀ j, (word (ascent.junction j)).switchWalls = true)
+    (sameStart : up.host 0 = high.host 0)
+    {i : Fin cLength} (hit : high.FirstCrossing i) (before : hit.cut.val < k) :
+    ∃ j, (low.forwardCrossing start finish j).cut.castLE within = hit.cut := by
+  let lift := fun p : Fin (k+1) => p.castLE (Nat.succ_le_succ within)
+  have agree (p : Fin (k+1)) : up.host (low.host p) = high.host (lift p) := by
+    refine (up.comp low).host_eq_of_start (high.takePrefix k within) ascentRays ?_ p
+    change up.host (low.host 0) = high.host 0
+    rwa [start]
+  let cut : Fin k := ⟨hit.cut.val,before⟩
+  have src : up.host (low.host cut.castSucc) = i.succ := (agree _).trans hit.source
+  have tgt : up.host (low.host cut.succ) = i.castSucc := (agree _).trans hit.target
+  have earlier (p : Fin (k+1)) (lt : p.val ≤ cut.val) (same : low.host p = low.host cut.succ) :
+      False := by
+    have eq := (agree p).symm.trans ((congrArg up.host same).trans tgt)
+    have bound := hit.above (lift p) lt
+    rw [eq] at bound
+    exact (Nat.lt_irrefl _) bound
+  rcases low.follows cut with stays | ⟨j,_,⟨source,target⟩ | ⟨source,target⟩⟩
+  · exact (earlier cut.castSucc le_rfl stays.symm).elim
+  · let pass := low.forwardCrossing start finish j
+    have eq : pass.cut = cut := by
+      rcases lt_trichotomy pass.cut cut with early | same | late
+      · exact (earlier pass.cut.succ early (pass.target.trans target.symm)).elim
+      · exact same
+      · have n := pass.before cut.succ late
+        rw [target] at n
+        exact (Nat.not_succ_le_self _) n |>.elim
+    exact ⟨j,Fin.ext (congrArg (fun z : Fin k => z.val) eq)⟩
+  · let pass := low.forwardCrossing start finish j
+    have early : pass.cut < cut := by
+      by_contra! late
+      have h := pass.before cut.castSucc late
+      rw [source] at h
+      exact (Nat.not_succ_le_self _) h
+    exact (earlier pass.cut.castSucc early.le (pass.source.trans target.symm)).elim
+
+/-- The nested routes give the two balanced matches that the solver
+checks at the asymmetrical pair of turns. -/
+theorem arrangable_of_nested_valley_projection
+    {ascentLetters descentLetters floorLetters : List RayMatching.Ray}
+    (layout : TunnelWallOrder first word)
+    (ascent : JunctionInterval n ascentLetters.length) (descent : JunctionInterval n descentLetters.length)
+    (floor : JunctionInterval n floorLetters.length)
+    (readAscent : ∀ j, word (ascent.junction j) = (ascentLetters.get j).junction)
+    (readDescent : ∀ j, word (descent.junction j) = (descentLetters.get j).junction)
+    (readFloor : ∀ j, word (floor.junction j) = (floorLetters.get j).junction)
+    (ascentMarked : 0 < ascentLetters.length) (descentMarked : 0 < descentLetters.length)
+    {entry west east : Fin n} (westKind : word west = .west) (eastKind : word east = .east)
+    (fStart : floor.start = entry.val+1) (fEnd : floor.start+floorLetters.length = west.val)
+    (cStart : ascent.start = west.val+1) (cEnd : ascent.start+ascentLetters.length = east.val)
+    (dStart : descent.start = east.val+1) (entrySide : entry.val%2 = east.val%2)
+    (outside : (layout.wallRank ((word entry).switchWalls,entry.castSucc)).val <
+        (wallInterval layout.wallRank east.castSucc).1 ∨
+      (wallInterval layout.wallRank east.castSucc).2 <
+        (layout.wallRank ((word entry).switchWalls,entry.castSucc)).val)
+    (floorHosts : ascent.RayProjection floor layout)
+    (starts : floorHosts.host 0 = Fin.last ascentLetters.length)
+    (finishes : floorHosts.host (Fin.last floorLetters.length) = 0)
+    (entryInside : InsideTunnel (wallInterval layout.wallRank entry.succ)
+      (wallInterval layout.wallRank east.succ)) :
+    ∃ u v, floorLetters = u ++ v ∧ RayMatching.Arrangable 0 0 descentLetters u ∧
+      RayMatching.Arrangable 0 0 ascentLetters.reverse (descentLetters ++ v) := by
+  have readRays {rs : List RayMatching.Ray} {run : JunctionInterval n rs.length}
+      (reads : ∀ j, word (run.junction j) = (rs.get j).junction) (j : Fin rs.length) :
+      (word (run.junction j)).switchWalls = true := by
+    rw [reads]
+    cases rs.get j <;> rfl
+  have ascentRays := readRays readAscent
+  have descentRays := readRays readDescent
+  have floorRays := readRays readFloor
+  have before : floor.start+floorLetters.length ≤ east.val := by omega
+  have entryGap : floor.gap 0 = entry.succ := Fin.ext (by simpa [gap] using fStart)
+  have descentFirst : descent.gap 0 = east.succ := Fin.ext (by simpa [gap] using dStart)
+  have begins : descent.ContainsGap layout 0 (floor.gap 0) := by
+    simpa only [ContainsGap,entryGap,descentFirst] using entryInside
+  obtain ⟨descentHosts,descentBegins⟩ := nested_descent_projects_into_ascent ascent descent floor layout
+    ascentMarked floorRays descentRays ascentRays westKind eastKind fEnd cStart cEnd dStart before
+    floorHosts starts finishes begins
+  obtain ⟨k,within,throughDescent,atStart,atEnd⟩ := reaches_end_of_nested_descent ascent descent floor layout
+    ascentMarked floorRays descentRays ascentRays westKind eastKind fEnd cStart cEnd dStart before
+    descentHosts descentBegins floorHosts starts finishes begins
+  obtain ⟨dMatch,dCuts,dLabels,dLevels⟩ := nested_descent_crossing_match layout ascent descent floor
+    ascentRays readDescent readFloor westKind eastKind fStart fEnd cStart cEnd dStart entrySide outside
+    descentHosts descentBegins throughDescent atStart atEnd
+  have sameLength : floorLetters.length%2 = ascentLetters.length%2 := by omega
+  have startSide : floor.start%2 = (ascent.start+ascentLetters.length+1)%2 := by omega
+  have floorLast : floor.gap (Fin.last floorLetters.length) = west.castSucc := Fin.ext fEnd
+  have ascentFirst : ascent.gap 0 = west.succ := Fin.ext (by simpa [gap] using cStart)
+  have ascentLast : ascent.gap (Fin.last ascentLetters.length) = east.castSucc := Fin.ext cEnd
+  have rise : (word west).switchWalls = false := by rw [westKind]; rfl
+  have phase : tunnelPhase first word (floor.gap 0) =
+      tunnelPhase first word (ascent.gap (Fin.last ascentLetters.length)) := by
+    rw [RayProjection.phase_along_ray_run ascent ascentRays (Fin.last ascentLetters.length),
+      ascentFirst,tunnelPhase_succ,rise,Bool.xor_false,← floorLast,
+      RayProjection.phase_along_ray_run floor floorRays (Fin.last floorLetters.length)]
+    simp only [Fin.val_last,sameLength,Bool.xor_assoc,Bool.xor_self,Bool.xor_false]
+  have startFree : floorHosts.StartWallExposedAt (Fin.last ascentLetters.length) := by
+    intro j odd atLeft atRight b
+    have hosted (p : Fin (floorLetters.length+1)) (atLast : floorHosts.host p = Fin.last ascentLetters.length) :
+        InsideTunnel (wallInterval layout.wallRank (floor.gap p)) (wallInterval layout.wallRank east.castSucc) := by
+      simpa only [ContainsGap,atLast,ascentLast] using floorHosts.contains p
+    exact start_wall_clear_of_external_entry floor layout fStart east.castSucc j odd
+      (hosted j.castSucc atLeft) (hosted j.succ atRight) outside b
+  obtain ⟨cMatch,cCuts,cLabels,cLevels⟩ := RayProjection.backward_projection_match ascent floor layout
+    readAscent readFloor startSide phase floorHosts starts finishes startFree
+  have total := RayProjection.balance_of_backward_projection ascent floor layout readAscent readFloor
+    ascentMarked startSide phase sameLength floorHosts starts finishes startFree
+    (floorHosts.flattened_finish_free_at_west westKind fEnd cStart finishes)
+  rw [← RayMatching.balance_reverse ascentLetters] at total
+  apply RayMatching.arrangable_of_compressed_prefix dMatch cMatch dLabels cLabels dLevels cLevels descentMarked total
+  intro i early
+  let cut := floorHosts.firstCrossing starts finishes (i.cast List.length_reverse).rev
+  have fits : cut.cut.val < k := by
+    rw [cCuts i,dCuts] at early
+    exact early.trans_lt ((throughDescent.forwardCrossing atStart atEnd _).cut.isLt)
+  obtain ⟨j,atCut⟩ := first_crossing_of_composed_projection descentHosts floorHosts within throughDescent
+    atStart atEnd ascentRays (descentBegins.trans starts.symm) cut fits
+  exact ⟨j,(dCuts j).trans (atCut.trans (cCuts i).symm)⟩
+
 end MapFolding.JunctionInterval

@@ -346,8 +346,8 @@ valley cases removed. -/
 def RemainingNorthCompleteness : Prop :=
     (∀ w : List Junction, 7 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
       2 < (w.filter (fun j => !j.switchWalls)).length →
-      ¬ ArrangedValleyContinuation w → ¬ ArrangedValleySplice w → ¬ MarkedThreeTurnValley w → ¬ ArrangedRightValleyPrefix w → ¬ ArrangedNestedValleyPrefix w →
-      ¬ AcceptedPairExpansion w → ¬ UnarrangedTwoTurnValleyFactor w → ¬ UnarrangedThreeTurnValleyFactor w →
+      ¬ ArrangedValleyContinuation w → ¬ ArrangedValleySplice w → ¬ AlternatingThreeTurnValley w → ¬ ArrangedRightValleyPrefix w → ¬ ArrangedNestedValleyPrefix w →
+      ¬ AcceptedPairExpansion w → ¬ UnarrangedTwoTurnValleyFactor w → ¬ RejectedAlternatingThreeTurnFactor w →
       ¬ ValleyRayCountObstruction w → ¬ ValleyAdjustedMatchObstruction w →
       TurnContraction.NoEqualTurnPair w → ¬ HasLongAlternatingRayRun w → ¬ [.east, .west] <:+: w →
       w.head? = some .north →
@@ -367,8 +367,8 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
       intro firstNorth lastRay eastBeforeWest folded
       by_cases few : (w.filter (fun j => !j.switchWalls)).length ≤ 2
       · exact (solveWordCached_iff_flatFoldable_of_at_most_two_turns false w few).mpr folded
-      by_cases threeTurn : MarkedThreeTurnValley w
-      · exact threeTurn.solver_complete false folded
+      by_cases threeTurn : AlternatingThreeTurnValley w
+      · exact (threeTurn.solver_correct false).mpr folded
       by_cases rightPrefix : ArrangedRightValleyPrefix w
       · exact (rightPrefix.accepted_and_folded false).1
       by_cases nestedPrefix : ArrangedNestedValleyPrefix w
@@ -439,7 +439,7 @@ theorem solveAssignment_complete_iff_remaining_north_cases :
 contains an internal ray. -/
 def RemainingComponentSoundnessAt (w : List Junction) : Prop :=
     7 < w.length → TurnContraction.NoEqualTurnPair w → ¬ KnownValleyObstruction w →
-      ¬ TwoTurnValley w → ¬ ThreeTurnValleyWithMarkedEnds w → ¬ ArrangedRightValleyPrefix w → ¬ ArrangedNestedValleyPrefix w →
+      ¬ TwoTurnValley w → ¬ AlternatingThreeTurnValley w → ¬ ArrangedRightValleyPrefix w → ¬ ArrangedNestedValleyPrefix w →
       ¬ UnarrangedTwoTurnValleyFactor w → ¬ PrunableTerminalTurn w →
       (∀ leading core trailing : List Junction, w = leading ++ (core ++ trailing) →
         (∀ j ∈ leading, j = .east ∨ j = .west) → (∀ j ∈ trailing, j = .east ∨ j = .west) →
@@ -485,8 +485,8 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
       intro accepted
       by_cases small : w.length ≤ 7
       · exact (solveWordCached_iff_flatFoldable_of_length_le_seven w small).mp accepted
-      by_cases threeTurn : ThreeTurnValleyWithMarkedEnds w
-      · exact threeTurn.sound false accepted
+      by_cases threeTurn : AlternatingThreeTurnValley w
+      · exact (threeTurn.solver_correct false).mp accepted
       by_cases rightPrefix : ArrangedRightValleyPrefix w
       · exact (rightPrefix.accepted_and_folded false).2
       by_cases nestedPrefix : ArrangedNestedValleyPrefix w

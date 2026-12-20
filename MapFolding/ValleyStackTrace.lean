@@ -52,6 +52,114 @@ theorem arrangable_of_equal_prefix_balances {top bottom : List Ray}
   rw [check, Bool.and_eq_true, List.isSublist_iff_sublist, decide_eq_true_eq]
   exact ⟨sub, by omega⟩
 
+/-- Replace a matched prefix by its selected rays. A second match
+survives when it uses only selected rays in the replaced prefix. -/
+theorem arrangable_of_compressed_prefix {d c floor : List Ray}
+    (dMatch : Fin d.length ↪o Fin floor.length) (cMatch : Fin c.length ↪o Fin floor.length)
+    (dLabels : ∀ i, d.get i = floor.get (dMatch i))
+    (cLabels : ∀ i, c.get i = floor.get (cMatch i))
+    (dLevels : ∀ i, balance (d.take i.val) = balance (floor.take (dMatch i).val))
+    (cLevels : ∀ i, balance (c.take i.val) = balance (floor.take (cMatch i).val))
+    (marked : 0 < d.length) (full : balance floor = balance c)
+    (selected : ∀ i, (cMatch i).val ≤ (dMatch ⟨d.length-1,by omega⟩).val →
+      ∃ j, dMatch j = cMatch i) :
+    ∃ u v, floor = u ++ v ∧ Arrangable 0 0 d u ∧ Arrangable 0 0 c (d ++ v) := by
+  classical
+  let last : Fin d.length := ⟨d.length-1,by omega⟩
+  let k := (dMatch last).val+1
+  let u := floor.take k
+  let v := floor.drop k
+  have fits : k ≤ floor.length := (dMatch last).isLt
+  have lenU : u.length = k := by simp [u,List.length_take,Nat.min_eq_left fits]
+  have lenV : v.length = floor.length-k := by simp [v]
+  have split : u ++ v = floor := List.take_append_drop _ _
+  have dInside (i : Fin d.length) : (dMatch i).val < k := by
+    have far : i ≤ last := by change i.val ≤ d.length-1; have := i.isLt; omega
+    exact Nat.lt_succ_of_le (dMatch.monotone far)
+  have equalU : balance u = balance d := by
+    have size : last.val+1 = d.length := by dsimp [last]; omega
+    have expands : d = d.take last.val ++ [d.get last] := by
+      simpa only [size,List.take_length,List.get_eq_getElem] using
+        (List.take_succ_eq_append_getElem last.isLt)
+    change balance (floor.take ((dMatch last).val+1)) = balance d
+    rw [List.take_succ_eq_append_getElem (dMatch last).isLt,balance_append,← List.get_eq_getElem,
+      ← dLabels last,← dLevels last,← balance_append,← expands]
+  let insideMatch : Fin d.length ↪o Fin u.length := OrderEmbedding.ofStrictMono
+    (fun i => ⟨(dMatch i).val,lenU.symm ▸ dInside i⟩) (fun _ _ h => dMatch.strictMono h)
+  have inner := arrangable_of_equal_prefix_balances insideMatch (fun i => by
+    change d.get i = (floor.take k)[(dMatch i).val]'(by
+      simpa [List.length_take,Nat.min_eq_left fits] using dInside i)
+    rw [List.getElem_take]
+    exact dLabels i) (fun i => by
+    change balance (d.take i.val) = balance ((floor.take k).take (dMatch i).val)
+    rw [List.take_take,Nat.min_eq_left (dInside i).le]
+    exact dLevels i)
+  rw [equalU,sub_self] at inner
+  have inRange (i : Fin c.length) (h : (cMatch i).val < k) : ∃ j, dMatch j = cMatch i :=
+    selected i (Nat.le_of_lt_succ h)
+  let replace (i : Fin c.length) : Fin (d ++ v).length :=
+    if h : (cMatch i).val < k then
+      ⟨(inRange i h).choose.val,by simp only [List.length_append]; have := (inRange i h).choose.isLt; omega⟩
+    else
+      ⟨d.length+((cMatch i).val-k),by
+        simp only [List.length_append,lenV]
+        have := (cMatch i).isLt
+        omega⟩
+  have increasing : StrictMono replace := by
+    intro i j early
+    have step : (cMatch i).val < (cMatch j).val := cMatch.strictMono early
+    change (replace i).val < (replace j).val
+    by_cases iIn : (cMatch i).val < k <;> by_cases jIn : (cMatch j).val < k
+    · simp only [replace,dite_eq_left iIn,dite_eq_left jIn]
+      apply dMatch.lt_iff_lt.mp
+      rw [(inRange i iIn).choose_spec,(inRange j jIn).choose_spec]
+      exact step
+    · simp only [replace,dite_eq_left iIn,dite_eq_right jIn]
+      have bound := (inRange i iIn).choose.isLt
+      omega
+    · omega
+    · simp only [replace,dite_eq_right iIn,dite_eq_right jIn]
+      omega
+  let matching := OrderEmbedding.ofStrictMono replace increasing
+  have labels (i : Fin c.length) : c.get i = (d ++ v).get (matching i) := by
+    rw [cLabels]
+    by_cases h : (cMatch i).val < k
+    · let j := (inRange i h).choose
+      have atJ : dMatch j = cMatch i := (inRange i h).choose_spec
+      simp only [List.get_eq_getElem]
+      change floor[(cMatch i).val] = (d ++ v)[(replace i).val]
+      simp only [replace,dite_eq_left h]
+      rw [List.getElem_append_left j.isLt]
+      exact ((dLabels j).trans (congrArg floor.get atJ)).symm
+    · have atRest : (replace i).val = d.length+((cMatch i).val-k) := by simp [replace,h]
+      simp only [List.get_eq_getElem]
+      change floor[(cMatch i).val] = (d ++ v)[(replace i).val]
+      rw [List.getElem_append_right (by rw [atRest]; omega)]
+      simp only [atRest,Nat.add_sub_cancel_left,v,List.getElem_drop]
+      congr 1
+      omega
+  have levels (i : Fin c.length) : balance (c.take i.val) = balance ((d ++ v).take (matching i).val) := by
+    rw [cLevels]
+    change balance (floor.take (cMatch i).val) = balance ((d ++ v).take (replace i).val)
+    by_cases h : (cMatch i).val < k
+    · let j := (inRange i h).choose
+      have atJ : dMatch j = cMatch i := (inRange i h).choose_spec
+      simp only [replace,dite_eq_left h]
+      rw [List.take_append_of_le_length j.isLt.le,dLevels j,atJ]
+    · have atRest : (replace i).val = d.length+((cMatch i).val-k) := by simp [replace,h]
+      have count : (cMatch i).val = k+((cMatch i).val-k) := by omega
+      calc
+        balance (floor.take (cMatch i).val) = balance u + balance (v.take ((cMatch i).val-k)) :=
+          congrArg (fun t => balance (floor.take t)) count |>.trans (by rw [List.take_add,balance_append])
+        _ = balance ((d ++ v).take (replace i).val) := by
+          rw [atRest,List.take_append,List.take_of_length_le (Nat.le_add_right _ _),Nat.add_sub_cancel_left,
+            balance_append,equalU]
+  have outer := arrangable_of_equal_prefix_balances matching labels levels
+  have equalTotal : balance (d ++ v) = balance c := by
+    rw [← full,← split,balance_append,balance_append,equalU]
+  rw [equalTotal,sub_self] at outer
+  exact ⟨u,v,split.symm,inner,outer⟩
+
 end MapFolding.RayMatching
 
 namespace MapFolding.GluingCandidate

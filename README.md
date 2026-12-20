@@ -985,23 +985,19 @@ the nested case, the final descent matches a window of the floor, and
 the ascent matches the visible sequence of final-descent rays and
 exposed floor rays. Both matches have zero boundary balances.
 [ValleyThirdTurn.lean](MapFolding/ValleyThirdTurn.lean)
-Every static stack gives one of those same matches. The forward
-projection onto the last arm recovers the matched rays and the
-zero-balance gaps between them. This proves completeness for the whole
-three-turn family and rules out any contiguous occurrence with neither
-match. An anchored match on either side constructs a static stack.
-For the right match, the central run encloses its ordered lower
-children while leaving a floor wall exposed. The remaining rays and
-east turn can then be prepended at that wall. The same construction
-orders the ascent's overlap components when it is marked, so soundness
-holds for all three-turn valleys with marked outer runs. The
-completeness reduction excludes the case with an unmarked ascent.
-A nested match continues to certify both models when any sequence of
-east turns and rays precedes the valley. For the converse, the floor
-projects into the ascent when the left match fails. The projection
-identifies where the floor enters the final descent. The descent stays
-inside the ascent, and the floor reaches its last ray. The first
-crossings recover the descent's ray labels at equal prefix balances.
+A static fold of a three-turn valley with marked outer runs gives
+the same matches. When the left match fails and the ascent has rays,
+the floor projects into the ascent and follows the final descent to
+its last ray. First crossings recover labels at equal prefix balances.
+The ascent's matches in the covered floor window use rays selected by
+the descent, so they survive when that window is replaced by the
+descent's rays. The reverse construction orders the overlapping runs
+and leaves a floor wall exposed. This proves correctness for the
+whole family. Empty outer runs reduce to a peak or a two-turn valley
+after removing a terminal turn. Any alternating three-turn word
+rejected by the solver is therefore an obstruction as a contiguous
+factor. A nested match also certifies both models when east turns and rays
+precede the valley.
 [ValleyThreeProjection.lean](MapFolding/ValleyThreeProjection.lean)
 [ValleyThirdTurnStack.lean](MapFolding/ValleyThirdTurnStack.lean)
 [ValleyThirdTurnStatic.lean](MapFolding/ValleyThirdTurnStatic.lean)
