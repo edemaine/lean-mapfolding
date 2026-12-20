@@ -959,6 +959,9 @@ run preserves both cached acceptance and static foldability.
   their traversal indices, heights and overlaps. Components with a
   retained root keep that root, and the children of the deleted root
   become maximal components of the shorter drawing.
+  For covered and uncovered terminal ceilings with compatible ports,
+  their lower wall orders now come from the clipped prefix.
+  [TerminalRayCeiling.lean](MapFolding/TerminalRayCeiling.lean)
   [RayExtension.lean](MapFolding/RayExtension.lean)
 - Completeness for statically foldable words of length at least eight
   with a north opening, an N/S endpoint, an east turn before a west turn,
