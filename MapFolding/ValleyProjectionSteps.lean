@@ -18,8 +18,10 @@ variable (proj : outer.RayProjection middle layout)
   (outerRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
   (middleRays : ∀ j : Fin middleLength, (word (middle.junction j)).switchWalls = true)
 
-include outerRays middleRays
-theorem at_east_stays_on_turn_side {east k : Fin n}
+include outerRays
+theorem at_east_stays_on_turn_side_of_even_turns {east k : Fin n}
+    (evenTurns : Even (Finset.univ.filter fun j : Fin middleLength =>
+      !(word (middle.junction j)).switchWalls).card)
     (outerEnd : outer.start+length = east.val) (starts : middle.start = east.val+1)
     (ends : middle.start+middleLength = k.val)
     (eastKind : word east = .east) (exitRay : (word k).switchWalls = true)
@@ -39,7 +41,8 @@ theorem at_east_stays_on_turn_side {east k : Fin n}
   have exits : ¬ InsideTunnel (wallInterval layout.wallRank k.succ) (wallInterval layout.wallRank east.castSucc) := by
     simpa only [ContainsGap, hostGap] using leaves
   obtain ⟨nested, clear⟩ := layout.east_turn_exit_links_clear before sameSide eastKind exitRay held exits
-  refine proj.no_nested_end_closure_at_last_host outerRays middleRays (by omega) (by omega)
+  apply Nat.not_odd_iff_even.mpr evenTurns
+  refine proj.odd_turn_count_of_nested_end_closure_at_last_host outerRays (by omega) (by omega)
     startAt endAt (by rwa [firstGap, lastGap]) ?_
   intro j side atLeft atRight a b
   let cut := middle.junction j
@@ -50,10 +53,23 @@ theorem at_east_stays_on_turn_side {east k : Fin n}
   have right := proj.contains j.succ
   simp only [ContainsGap, atLeft, atRight, hostGap, middle.gap_castSucc, middle.gap_succ] at left right
   have valid := clear cut cutAfter cutBefore page left right a b
-  simpa only [firstGap, lastGap, link, cut, middleRays j, Bool.xor_true, middle.gap_castSucc, middle.gap_succ]
+  simpa only [firstGap, lastGap, link, cut, middle.gap_castSucc, middle.gap_succ]
     using valid
 
-theorem cannot_finish_inside_west_outer {east west : Fin n}
+include middleRays in
+theorem at_east_stays_on_turn_side {east k : Fin n}
+    (outerEnd : outer.start+length = east.val) (starts : middle.start = east.val+1)
+    (ends : middle.start+middleLength = k.val)
+    (eastKind : word east = .east) (exitRay : (word k).switchWalls = true)
+    (sameSide : east.val%2 = k.val%2)
+    (startAt : proj.host 0 = Fin.last length) (endAt : proj.host (Fin.last middleLength) = Fin.last length) :
+    outer.ContainsGap layout (Fin.last length) k.succ := by
+  exact proj.at_east_stays_on_turn_side_of_even_turns outerRays (by simp [middleRays])
+    outerEnd starts ends eastKind exitRay sameSide startAt endAt
+
+theorem cannot_finish_inside_west_outer_of_even_turns {east west : Fin n}
+    (evenTurns : Even (Finset.univ.filter fun j : Fin middleLength =>
+      !(word (middle.junction j)).switchWalls).card)
     (outerEnd : outer.start+length = east.val) (starts : middle.start = east.val+1)
     (ends : middle.start+middleLength = west.val)
     (eastKind : word east = .east) (westKind : word west = .west)
@@ -115,7 +131,8 @@ theorem cannot_finish_inside_west_outer {east west : Fin n}
     have force := layout.same_side_turns_force_inside before.ne.symm parity.symm westTurn eastTurn
     simp only [turnInner, turnOuter, eastKind, westKind, westNotEast, ↓reduceIte] at force
     exact force rises (by simpa only [ContainsGap, endAt, hostGap] using endIn)
-  refine proj.no_nested_end_closure_at_last_host outerRays middleRays (by omega) (by omega)
+  apply Nat.not_odd_iff_even.mpr evenTurns
+  refine proj.odd_turn_count_of_nested_end_closure_at_last_host outerRays (by omega) (by omega)
     startAt endAt (by rwa [firstGap,lastGap]) ?_
   intro j side atLeft atRight a b
   let cut := middle.junction j
@@ -127,8 +144,20 @@ theorem cannot_finish_inside_west_outer {east west : Fin n}
   simp only [ContainsGap, atLeft, atRight, hostGap, middle.gap_castSucc, middle.gap_succ] at left right
   have valid := layout.valley_end_links_clear eastKind westKind cutAfter cutBefore page
     (parity.symm.trans page) rises startIn nested ⟨fun _ => right, fun _ => left⟩ a b
-  simpa only [firstGap, lastGap, link, cut, middleRays j, Bool.xor_true, middle.gap_castSucc, middle.gap_succ]
+  simpa only [firstGap, lastGap, link, cut, middle.gap_castSucc, middle.gap_succ]
     using valid
+
+include middleRays in
+theorem cannot_finish_inside_west_outer {east west : Fin n}
+    (outerEnd : outer.start+length = east.val) (starts : middle.start = east.val+1)
+    (ends : middle.start+middleLength = west.val)
+    (eastKind : word east = .east) (westKind : word west = .west)
+    (startAt : proj.host 0 = Fin.last length) (short : proj.host (Fin.last middleLength) ≠ 0)
+    (nestedAtEnd : InsideTunnel
+      (wallInterval layout.wallRank (outer.gap (proj.host (Fin.last middleLength))))
+      (wallInterval layout.wallRank west.succ)) : False := by
+  exact proj.cannot_finish_inside_west_outer_of_even_turns outerRays (by simp [middleRays])
+    outerEnd starts ends eastKind westKind startAt short nestedAtEnd
 
 end RayProjection
 
@@ -163,15 +192,24 @@ private theorem append_host {k : Nat} (strict : k < middleLength)
     · rw [show q.castSucc.succ = q.succ.castSucc from Fin.ext rfl, earlier, earlier]
       exact proj.follows q
 
-/-- Starting inside the east turn, follow the middle run until its
-projection reaches the far end, or follow it through its last gap. -/
-theorem exists_prefix_projection_from_east
+/-- Before any cut on the specified side other than an east turn, the
+preceding part of the path has an even number of turns. -/
+def EvenPrefixesOnSide (middle : JunctionInterval n middleLength) (word : Fin n → Junction) (side : Nat) : Prop :=
+  ∀ k (within : k < middleLength),
+    let cut := middle.junction ⟨k, within⟩
+    word cut ≠ .east → side = cut.val%2 →
+    Even (Finset.univ.filter fun j : Fin k => !(word ((middle.takePrefix k within.le).junction j)).switchWalls).card
+
+/-- Follow a path from an east turn to the far end of the host run or
+the end of the path. A potential exit on the east turn's folded side
+stays inside when the path so far has an even number of turns. -/
+theorem exists_prefix_projection_from_east_of_even_prefixes
     (outer : JunctionInterval n length) (middle : JunctionInterval n middleLength)
     (layout : TunnelWallOrder first word)
     (outerRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
-    (middleRays : ∀ j : Fin middleLength, (word (middle.junction j)).switchWalls = true)
     {east : Fin n} (eastKind : word east = .east)
-    (outerEnd : outer.start+length = east.val) (starts : middle.start = east.val+1) :
+    (outerEnd : outer.start+length = east.val) (starts : middle.start = east.val+1)
+    (evenBefore : middle.EvenPrefixesOnSide word (east.val%2)) :
     ∃ k, ∃ within : k ≤ middleLength, ∃ route : outer.RayProjection (middle.takePrefix k within) layout,
       route.host 0 = Fin.last length ∧ (route.host (Fin.last k) = 0 ∨ k = middleLength) := by
   have step (u : Nat) (within : u ≤ middleLength) :
@@ -200,7 +238,6 @@ theorem exists_prefix_projection_from_east
       let host := route.host (Fin.last u)
       by_cases far : host = 0
       · exact ⟨u, Nat.le_succ _, route, startAt, Or.inl far⟩
-      have ray : (word cut).switchWalls = true := middleRays ⟨u,strict⟩
       have held : outer.ContainsGap layout host cut.castSucc := route.contains (Fin.last u)
       have different (j : Fin length) : outer.junction j ≠ cut := by
         intro eq
@@ -212,11 +249,36 @@ theorem exists_prefix_projection_from_east
           outer.ContainsGap layout next cut.succ := by
         by_cases atEnd : host = Fin.last length
         · by_cases page : east.val%2 = cut.val%2
-          · have reads (j : Fin u) : (word ((middle.takePrefix u strict.le).junction j)).switchWalls = true :=
-              middleRays ⟨j.val, j.isLt.trans strict⟩
-            have stays := route.at_east_stays_on_turn_side outerRays reads outerEnd starts rfl eastKind ray
-              page startAt atEnd
-            exact ⟨host, Or.inl rfl, atEnd.symm ▸ stays⟩
+          · have stays : outer.ContainsGap layout host cut.succ := by
+              by_cases descends : word cut = .east
+              · have inner := layout.turn_inner_inside cut (by rw [descends]; rfl)
+                simp only [turnInner, turnOuter, descends, ↓reduceIte] at inner
+                exact ⟨held.1.trans inner.1, inner.2.trans held.2⟩
+              have evenTurns := evenBefore u strict descends page
+              by_cases ascends : word cut = .west
+              · by_contra exits
+                have oldInside := layout.turn_inner_inside cut (by rw [ascends]; rfl)
+                have notEast : Junction.west ≠ .east := by decide
+                simp only [turnInner, turnOuter, ascends, notEast, ↓reduceIte] at oldInside
+                have different : outer.gap host ≠ cut.succ := by
+                  intro eq
+                  have value := congrArg Fin.val eq
+                  change outer.start+host.val = middle.start+u+1 at value
+                  have := host.isLt
+                  omega
+                have fits := LaminarTunnels.containers_comparable (layout.laminar different)
+                  (layout.ordered cut.castSucc).le held oldInside
+                exact route.cannot_finish_inside_west_outer_of_even_turns outerRays evenTurns outerEnd
+                  starts rfl eastKind ascends startAt far (fits.resolve_right exits)
+              have ray : (word cut).switchWalls = true := by
+                cases letter : word cut with
+                | north => rfl
+                | south => rfl
+                | east => exact (descends letter).elim
+                | west => exact (ascends letter).elim
+              exact atEnd.symm ▸ route.at_east_stays_on_turn_side_of_even_turns outerRays evenTurns
+                outerEnd starts rfl eastKind ray page startAt atEnd
+            exact ⟨host, Or.inl rfl, stays⟩
           · have nonempty : 0 < length := by
               have hn : Fin.last length ≠ 0 := atEnd ▸ far
               omega
@@ -237,6 +299,23 @@ theorem exists_prefix_projection_from_east
       exact ⟨u+1, le_rfl, extended, begin.trans startAt, Or.inr rfl⟩
   exact step middleLength le_rfl
 
+
+/-- Starting inside the east turn, follow the middle run until its
+projection reaches the far end, or follow it through its last gap. -/
+theorem exists_prefix_projection_from_east
+    (outer : JunctionInterval n length) (middle : JunctionInterval n middleLength)
+    (layout : TunnelWallOrder first word)
+    (outerRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
+    (middleRays : ∀ j : Fin middleLength, (word (middle.junction j)).switchWalls = true)
+    {east : Fin n} (eastKind : word east = .east)
+    (outerEnd : outer.start+length = east.val) (starts : middle.start = east.val+1) :
+    ∃ k, ∃ within : k ≤ middleLength, ∃ route : outer.RayProjection (middle.takePrefix k within) layout,
+      route.host 0 = Fin.last length ∧ (route.host (Fin.last k) = 0 ∨ k = middleLength) := by
+  apply outer.exists_prefix_projection_from_east_of_even_prefixes middle layout outerRays eastKind outerEnd starts
+  intro k within _ _
+  have reads (j : Fin k) : (word ((middle.takePrefix k within.le).junction j)).switchWalls = true :=
+    middleRays ⟨j.val, j.isLt.trans within⟩
+  simp [reads]
 
 /-- The corresponding subword in a word read from its other end. -/
 def reversed {size : Nat} (interval : JunctionInterval n size) : JunctionInterval n size :=
@@ -292,17 +371,99 @@ def ReachesFarEnd (outer : JunctionInterval n length) (middle : JunctionInterval
   ∃ k, ∃ within : k ≤ middleLength, ∃ route : outer.RayProjection (middle.takePrefix k within) layout,
     route.host 0 = Fin.last length ∧ route.host (Fin.last k) = 0
 
-/-- In a static valley, following the middle run from one of its two
-turns reaches the far end of that side's outer run. -/
-theorem valley_reaches_far_end {rightLength : Nat}
+/-- Every change of host uses a ray, and that ray moves by one host.
+A projection reaching the far end therefore uses at least as many
+rays as the outer run. -/
+theorem ReachesFarEnd.outer_length_le_ray_count {outer : JunctionInterval n length}
+    {middle : JunctionInterval n middleLength} {layout : TunnelWallOrder first word}
+    (reaches : outer.ReachesFarEnd middle layout)
+    (outerRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true) :
+    length ≤ (Finset.univ.filter fun j : Fin middleLength => (word (middle.junction j)).switchWalls).card := by
+  obtain ⟨k, within, proj, starts, finish⟩ := reaches
+  let part := middle.takePrefix k within
+  let count (p : Fin (k+1)) :=
+    (Finset.univ.filter fun j : Fin k => j.val < p.val ∧ (word (part.junction j)).switchWalls).card
+  have counts (j : Fin k) : count j.succ = count j.castSucc + (if (word (part.junction j)).switchWalls then 1 else 0) := by
+    let before := Finset.univ.filter fun i : Fin k => i.val < j.castSucc.val ∧ (word (part.junction i)).switchWalls
+    have pieces : (Finset.univ.filter fun i : Fin k => i.val < j.succ.val ∧ (word (part.junction i)).switchWalls) =
+        if (word (part.junction j)).switchWalls then insert j before else before := by
+      ext i
+      simp only [before, Finset.mem_filter, Finset.mem_univ, true_and, Fin.val_succ, Fin.val_castSucc]
+      by_cases same : i = j
+      · subst i
+        cases ray : (word (part.junction j)).switchWalls <;> simp [ray]
+      · have different : i.val ≠ j.val := fun eq => same (Fin.ext eq)
+        have lt : i.val < j.val + 1 ↔ i.val < j.val := by omega
+        cases (word (part.junction j)).switchWalls <;> simp [same, lt]
+    change _ = before.card + _
+    dsimp only [count]
+    rw [pieces]
+    by_cases ray : (word (part.junction j)).switchWalls = true
+    · rw [ite_eq_left ray, ite_eq_left ray, Finset.card_insert_of_notMem]
+      simp [before]
+    · simp only [ite_eq_right ray, Nat.add_zero]
+  have moves (j : Fin k) : (proj.host j.castSucc).val ≤ (proj.host j.succ).val +
+      (if (word (part.junction j)).switchWalls then 1 else 0) := by
+    cases ray : (word (part.junction j)).switchWalls
+    · rw [proj.host_eq_of_turn outerRays ray]
+      simp
+    · simp only [↓reduceIte]
+      rcases proj.follows j with same | ⟨i, _, ⟨left, right⟩ | ⟨left, right⟩⟩
+      · simp [same]
+      · simp [left, right]
+        omega
+      · simp [left, right]
+  have traverses (p : Fin (k+1)) : length ≤ (proj.host p).val + count p := by
+    induction p using Fin.induction with
+    | zero => simp [starts, count]
+    | succ j ih =>
+      have changeHost := moves j
+      rw [counts]
+      omega
+  have enough := traverses (Fin.last k)
+  let rays := Finset.univ.filter fun j : Fin k => (word (part.junction j)).switchWalls
+  have total : count (Fin.last k) = rays.card := by simp [count, rays]
+  rw [finish, Fin.val_zero, Nat.zero_add, total] at enough
+  have sub : rays.image (Fin.castLE within) ⊆ Finset.univ.filter (fun j : Fin middleLength =>
+      (word (middle.junction j)).switchWalls) := by
+    intro j mem
+    obtain ⟨i, counted, rfl⟩ := Finset.mem_image.mp mem
+    exact Finset.mem_filter.mpr ⟨Finset.mem_univ _, (Finset.mem_filter.mp counted).2⟩
+  exact enough.trans ((Finset.card_image_of_injective rays (Fin.castLE_injective within)).symm.trans_le
+    (Finset.card_le_card sub))
+
+private theorem marker_count_reverse (middle : JunctionInterval n middleLength)
+    (word : Fin n → Junction) (marker : Junction → Bool)
+    (invariant : ∀ j, marker j.reverseTurn = marker j) :
+    (Finset.univ.filter fun j : Fin middleLength => marker ((word (middle.reversed.junction j).rev).reverseTurn)).card =
+    (Finset.univ.filter fun j : Fin middleLength => marker (word (middle.junction j))).card := by
+  classical
+  have image : ((Finset.univ.filter fun j : Fin middleLength => marker (word (middle.junction j))).image Fin.rev) =
+      Finset.univ.filter fun j : Fin middleLength => marker ((word (middle.reversed.junction j).rev).reverseTurn) := by
+    ext j
+    simp only [Finset.mem_image, Finset.mem_filter, Finset.mem_univ, true_and, reversed_junction,
+      Fin.rev_rev, invariant]
+    constructor
+    · rintro ⟨k, ray, rfl⟩
+      simpa only [Fin.rev_rev] using ray
+    · intro ray
+      exact ⟨j.rev, ray, Fin.rev_rev j⟩
+  rw [← image, Finset.card_image_of_injective _ Fin.rev_injective]
+
+/-- The two projections in a static valley cannot both stop short of
+their far ends. The path between the valley turns may itself turn if
+its prefix and total turn counts satisfy the parity conditions. -/
+theorem valley_reaches_far_end_of_even_prefixes {rightLength : Nat}
     (left : JunctionInterval n length) (middle : JunctionInterval n middleLength)
     (right : JunctionInterval n rightLength) (layout : TunnelWallOrder first word)
     (leftRays : ∀ j : Fin length, (word (left.junction j)).switchWalls = true)
-    (middleRays : ∀ j : Fin middleLength, (word (middle.junction j)).switchWalls = true)
     (rightRays : ∀ j : Fin rightLength, (word (right.junction j)).switchWalls = true)
     {east west : Fin n} (eastKind : word east = .east) (westKind : word west = .west)
     (leftEnd : left.start+length = east.val) (middleStart : middle.start = east.val+1)
-    (middleEnd : middle.start+middleLength = west.val) (rightStart : right.start = west.val+1) :
+    (middleEnd : middle.start+middleLength = west.val) (rightStart : right.start = west.val+1)
+    (evenBefore : middle.EvenPrefixesOnSide word (east.val%2))
+    (evenBeforeRev : middle.reversed.EvenPrefixesOnSide (fun j => (word j.rev).reverseTurn) (west.rev.val%2))
+    (evenMiddle : Even (Finset.univ.filter fun j : Fin middleLength => !(word (middle.junction j)).switchWalls).card) :
     left.ReachesFarEnd middle layout ∨ right.reversed.ReachesFarEnd middle.reversed layout.reverse := by
   classical
   let reversedWord := fun j : Fin n => (word j.rev).reverseTurn
@@ -322,17 +483,17 @@ theorem valley_reaches_far_end {rightLength : Nat}
     omega
   have rightRaysRev (j : Fin rightLength) : (reversedWord (right.reversed.junction j)).switchWalls = true := by
     simpa only [reversedWord, reversed_junction, Fin.rev_rev, Junction.switchWalls_reverseTurn] using rightRays j.rev
-  have middleRaysRev (j : Fin middleLength) : (reversedWord (middle.reversed.junction j)).switchWalls = true := by
-    simpa only [reversedWord, reversed_junction, Fin.rev_rev, Junction.switchWalls_reverseTurn] using middleRays j.rev
-  obtain ⟨k, hk, a, aStart, aEnd⟩ := left.exists_prefix_projection_from_east middle layout leftRays
-    middleRays eastKind leftEnd middleStart
+  have reversedCount := marker_count_reverse middle word (fun j => !j.switchWalls)
+    (by simp only [Junction.switchWalls_reverseTurn, implies_true])
+  obtain ⟨k, hk, a, aStart, aEnd⟩ := left.exists_prefix_projection_from_east_of_even_prefixes middle layout
+    leftRays eastKind leftEnd middleStart evenBefore
   by_cases aFar : a.host (Fin.last k) = 0
   · exact Or.inl ⟨k, hk, a, aStart, aFar⟩
   have aFull := aEnd.resolve_left aFar
   subst k
   change left.RayProjection middle layout at a
-  obtain ⟨k, hk, reverse, reverseStart, reverseEnd⟩ := right.reversed.exists_prefix_projection_from_east
-    middle.reversed layout.reverse rightRaysRev middleRaysRev reverseEast rightEndRev middleStartRev
+  obtain ⟨k, hk, reverse, reverseStart, reverseEnd⟩ := right.reversed.exists_prefix_projection_from_east_of_even_prefixes
+    middle.reversed layout.reverse rightRaysRev reverseEast rightEndRev middleStartRev evenBeforeRev
   by_cases reverseFar : reverse.host (Fin.last k) = 0
   · exact Or.inr ⟨k, hk, reverse, reverseStart, reverseFar⟩
   have reverseFull := reverseEnd.resolve_left reverseFar
@@ -358,7 +519,7 @@ theorem valley_reaches_far_end {rightLength : Nat}
       change (reverse.host (Fin.last middleLength).rev).rev = 0
       rw [Fin.rev_last, reverseStart, Fin.rev_last]
     have westGap : right.gap 0 = west.succ := Fin.ext (by simpa only [gap, Fin.val_zero, Fin.val_succ, Nat.add_zero] using rightStart)
-    exact False.elim (a.cannot_finish_inside_west_outer leftRays middleRays leftEnd middleStart middleEnd
+    exact False.elim (a.cannot_finish_inside_west_outer_of_even_turns leftRays evenMiddle leftEnd middleStart middleEnd
       eastKind westKind aStart aFar (by simpa only [ContainsGap, atWest, westGap] using eastIn))
   · have eastGap : left.gap (Fin.last length) = east.castSucc := Fin.ext leftEnd
     have startHost : b.host 0 = (reverse.host (Fin.last middleLength)).rev := by
@@ -369,7 +530,59 @@ theorem valley_reaches_far_end {rightLength : Nat}
         (wallInterval layout.reverse.wallRank east.rev.succ) := by
       simpa only [wallInterval, TunnelWallOrder.reverse, reversed_gap, Fin.rev_rev, Fin.rev_succ,
         aStart, eastGap, startHost] using rightInner
-    exact False.elim (reverse.cannot_finish_inside_west_outer rightRaysRev middleRaysRev rightEndRev
+    exact False.elim (reverse.cannot_finish_inside_west_outer_of_even_turns rightRaysRev (reversedCount ▸ evenMiddle) rightEndRev
       middleStartRev middleEndRev reverseEast reverseWest reverseStart reverseFar nestedRev)
+
+/-- With the parity conditions for both projections, a static valley
+has at least as many middle rays as one of its outer runs. -/
+theorem valley_outer_length_le_ray_count_of_even_prefixes {rightLength : Nat}
+    (left : JunctionInterval n length) (middle : JunctionInterval n middleLength)
+    (right : JunctionInterval n rightLength) (layout : TunnelWallOrder first word)
+    (leftRays : ∀ j : Fin length, (word (left.junction j)).switchWalls = true)
+    (rightRays : ∀ j : Fin rightLength, (word (right.junction j)).switchWalls = true)
+    {east west : Fin n} (eastKind : word east = .east) (westKind : word west = .west)
+    (leftEnd : left.start+length = east.val) (middleStart : middle.start = east.val+1)
+    (middleEnd : middle.start+middleLength = west.val) (rightStart : right.start = west.val+1)
+    (evenBefore : middle.EvenPrefixesOnSide word (east.val%2))
+    (evenBeforeRev : middle.reversed.EvenPrefixesOnSide (fun j => (word j.rev).reverseTurn) (west.rev.val%2))
+    (evenMiddle : Even (Finset.univ.filter fun j : Fin middleLength => !(word (middle.junction j)).switchWalls).card) :
+    let rays := (Finset.univ.filter fun j : Fin middleLength => (word (middle.junction j)).switchWalls).card
+    length ≤ rays ∨ rightLength ≤ rays := by
+  rcases valley_reaches_far_end_of_even_prefixes left middle right layout leftRays rightRays eastKind westKind
+    leftEnd middleStart middleEnd rightStart evenBefore evenBeforeRev evenMiddle with reaches | reaches
+  · exact Or.inl (reaches.outer_length_le_ray_count leftRays)
+  · have reverseRays (j : Fin rightLength) :
+        ((word ((right.reversed.junction j).rev)).reverseTurn).switchWalls = true := by
+      simpa only [reversed_junction, Fin.rev_rev, Junction.switchWalls_reverseTurn] using rightRays j.rev
+    have bound := reaches.outer_length_le_ray_count reverseRays
+    rw [marker_count_reverse middle word Junction.switchWalls Junction.switchWalls_reverseTurn] at bound
+    exact Or.inr bound
+
+/-- In a static valley, following the middle run from one of its two
+turns reaches the far end of that side's outer run. -/
+theorem valley_reaches_far_end {rightLength : Nat}
+    (left : JunctionInterval n length) (middle : JunctionInterval n middleLength)
+    (right : JunctionInterval n rightLength) (layout : TunnelWallOrder first word)
+    (leftRays : ∀ j : Fin length, (word (left.junction j)).switchWalls = true)
+    (middleRays : ∀ j : Fin middleLength, (word (middle.junction j)).switchWalls = true)
+    (rightRays : ∀ j : Fin rightLength, (word (right.junction j)).switchWalls = true)
+    {east west : Fin n} (eastKind : word east = .east) (westKind : word west = .west)
+    (leftEnd : left.start+length = east.val) (middleStart : middle.start = east.val+1)
+    (middleEnd : middle.start+middleLength = west.val) (rightStart : right.start = west.val+1) :
+    left.ReachesFarEnd middle layout ∨ right.reversed.ReachesFarEnd middle.reversed layout.reverse := by
+  apply valley_reaches_far_end_of_even_prefixes left middle right layout leftRays rightRays eastKind westKind
+    leftEnd middleStart middleEnd rightStart
+  · intro k within _ _
+    have reads (j : Fin k) : (word ((middle.takePrefix k within.le).junction j)).switchWalls = true :=
+      middleRays ⟨j.val, j.isLt.trans within⟩
+    simp [reads]
+  · intro k within _ _
+    have reads (j : Fin k) :
+        ((word (((middle.reversed.takePrefix k within.le).junction j).rev)).reverseTurn).switchWalls = true := by
+      let j' : Fin middleLength := ⟨j.val, j.isLt.trans within⟩
+      change ((word ((middle.reversed.junction j').rev)).reverseTurn).switchWalls = true
+      simpa only [reversed_junction, Fin.rev_rev, Junction.switchWalls_reverseTurn] using middleRays j'.rev
+    simp [reads]
+  · simp [middleRays]
 
 end MapFolding.JunctionInterval

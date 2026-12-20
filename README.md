@@ -135,6 +135,9 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   boundary of the smaller enclosing tunnel.
   [ValleyProjectionSteps.lean](MapFolding/ValleyProjectionSteps.lean)
   proves that at least one side reaches the far end of its outer run.
+  This also holds for middle paths with turns under explicit parity
+  conditions. At least one outer run then has no more rays than the middle
+  path, giving another obstruction to a static fold.
   [ValleyProjectionBalance.lean](MapFolding/ValleyProjectionBalance.lean)
   proves that first crossings agree in compass label and prefix balance.
   [ValleyCorrectness.lean](MapFolding/ValleyCorrectness.lean) combines this

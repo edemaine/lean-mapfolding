@@ -142,4 +142,31 @@ theorem not_flatFoldable_of_unarranged_valley_factor {w : List Junction}
   exact ((solveWordCached_iff_arrangable_valley left middle right nonemptyLeft nonemptyRight).mp accepted).elim
     noLeft noRight
 
+/-- A valley path satisfying the projection parity conditions cannot
+have fewer rays than both outer runs of a static fold. The valley
+can lie anywhere in the original word. -/
+def ValleyRayCountObstruction (w : List Junction) : Prop :=
+  ∃ (a b c : Nat) (left : JunctionInterval w.length a) (middle : JunctionInterval w.length b)
+    (right : JunctionInterval w.length c) (east west : Fin w.length),
+    (∀ j, (w.get (left.junction j)).switchWalls = true) ∧
+    (∀ j, (w.get (right.junction j)).switchWalls = true) ∧
+    w.get east = .east ∧ w.get west = .west ∧ left.start+a = east.val ∧ middle.start = east.val+1 ∧
+    middle.start+b = west.val ∧ right.start = west.val+1 ∧
+    middle.EvenPrefixesOnSide w.get (east.val%2) ∧
+    middle.reversed.EvenPrefixesOnSide (fun j => (w.get j.rev).reverseTurn) (west.rev.val%2) ∧
+    Even (Finset.univ.filter fun j : Fin b => !(w.get (middle.junction j)).switchWalls).card ∧
+    (Finset.univ.filter fun j : Fin b => (w.get (middle.junction j)).switchWalls).card < min a c
+
+theorem ValleyRayCountObstruction.not_flatFoldable {w : List Junction}
+    (obstruction : ValleyRayCountObstruction w) (first : Bool) :
+    ¬ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  intro folded
+  obtain ⟨_, _, _, left, middle, right, east, west, leftRays, rightRays, eastKind, westKind,
+    leftEnd, middleStart, middleEnd, rightStart, forward, backward, evenTurns, shortage⟩ := obstruction
+  obtain ⟨layout⟩ := (flatFoldable_iff_tunnelWallOrder first w.get).mp folded
+  have enough := valley_outer_length_le_ray_count_of_even_prefixes left middle right layout
+    leftRays rightRays eastKind westKind leftEnd middleStart middleEnd rightStart forward backward evenTurns
+  exact enough.elim ((shortage.trans_le (min_le_left _ _)).not_ge)
+    ((shortage.trans_le (min_le_right _ _)).not_ge)
+
 end MapFolding.GluingCandidate
