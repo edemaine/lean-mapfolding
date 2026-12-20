@@ -371,6 +371,60 @@ theorem HighestFinishSplice.accepted {w : List Junction} (shape : HighestFinishS
   · exact eq.symm ▸ accepted
   · exact (solveWordCached_reverseWord w).symm ▸ (eq.symm ▸ accepted)
 
+/-- Two enclosing end tunnels join factors whose exposed static walls
+give clear endpoints, provided the intervening turns go up before down. -/
+theorem HighestFinishSplice.of_enclosing_turns {u middle v : List Junction} {first : Bool}
+    (clearLeft : (∃ layout : TunnelWallOrder first u.get, layout.TerminalPageExposed) →
+      ∃ pre last, RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = u ∧
+        ∀ s ∈ pre, last.height < s.height → s.covers last.finish = false)
+    (clearRight : ∀ phase, (∃ layout : TunnelWallOrder phase v.get, layout.TerminalPageExposed) →
+      ∃ pre last, RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = v ∧
+        ∀ s ∈ pre, last.height < s.height → s.covers last.finish = false)
+    (noValley : ¬ [.east, .west] <+ middle) :
+    let w := u ++ .west :: (middle ++ .east :: reverseWord v)
+    ∀ layout : TunnelWallOrder first w.get,
+      (∀ q : Fin (w.length + 1), q.val ≤ u.length →
+        InsideTunnel (wallInterval layout.wallRank q)
+          (wallInterval layout.wallRank ⟨u.length + 1, by simp [w]⟩)) →
+      (∀ q : Fin (w.length + 1), u.length + middle.length + 2 ≤ q.val →
+        InsideTunnel (wallInterval layout.wallRank q)
+          (wallInterval layout.wallRank ⟨u.length + middle.length + 1, by simp [w]⟩)) →
+      HighestFinishSplice w := by
+  intro w layout leftEncloses rightEncloses
+  obtain ⟨left, phase, right⟩ := layout.exists_exposed_prefixes_of_enclosing_turns leftEncloses rightEncloses
+  obtain ⟨pre,a,validA,readA,highA⟩ :=
+    (RayDiagram.exists_check_highest_finish_west_iff u).mpr (clearLeft left)
+  obtain ⟨post,b,validB,readB,highB⟩ :=
+    (RayDiagram.exists_check_highest_finish_west_iff v).mpr (clearRight phase right)
+  refine ⟨pre,post,a,b,middle,validA,validB,highA,highB,noValley,Or.inl ?_⟩
+  rw [readA, readB, reverseWord_append]
+  have revWest : reverseWord [Junction.west] = [Junction.east] := rfl
+  rw [revWest]
+  simp only [w, List.append_assoc, List.cons_append, List.nil_append]
+
+/-- Two single east descents read towards enclosing turns supply
+a splice certificate across the intervening peak word. -/
+theorem HighestFinishSplice.of_enclosing_turns_between_descents (first : Bool)
+    (outerLeft floorLeft outerRight floorRight : List RayMatching.Ray)
+    (hasLeft : outerLeft ≠ []) (hasRight : outerRight ≠ [])
+    (middle : List Junction) (noValley : ¬ [.east, .west] <+ middle) :
+    let u := valleyLabels outerLeft ++ [.east] ++ valleyLabels floorLeft
+    let v := valleyLabels outerRight ++ [.east] ++ valleyLabels floorRight
+    let w := u ++ .west :: (middle ++ .east :: reverseWord v)
+    ∀ layout : TunnelWallOrder first w.get,
+      (∀ q : Fin (w.length + 1), q.val ≤ u.length →
+        InsideTunnel (wallInterval layout.wallRank q)
+          (wallInterval layout.wallRank ⟨u.length + 1, by simp [w]⟩)) →
+      (∀ q : Fin (w.length + 1), u.length + middle.length + 2 ≤ q.val →
+        InsideTunnel (wallInterval layout.wallRank q)
+          (wallInterval layout.wallRank ⟨u.length + middle.length + 1, by simp [w]⟩)) →
+      HighestFinishSplice w := by
+  intro u v w layout leftEncloses rightEncloses
+  exact HighestFinishSplice.of_enclosing_turns
+    (one_east_terminal_exposure_iff_clear_finish first outerLeft floorLeft hasLeft).mp
+    (fun phase => (one_east_terminal_exposure_iff_clear_finish phase outerRight floorRight hasRight).mp)
+    noValley layout leftEncloses rightEncloses
+
 /-- An enclosing peak joins two factors whose exposed static walls
 give clear endpoints in checked drawings. -/
 theorem HighestFinishSplice.of_enclosing_peak {u v : List Junction} {first : Bool}
@@ -385,14 +439,19 @@ theorem HighestFinishSplice.of_enclosing_peak {u v : List Junction} {first : Boo
       InsideTunnel (wallInterval layout.wallRank q)
         (wallInterval layout.wallRank ⟨u.length + 1, by simp⟩)) :
     HighestFinishSplice (u ++ .west :: .east :: reverseWord v) := by
-  obtain ⟨left, phase, right⟩ := layout.exists_exposed_prefixes_of_enclosing_peak encloses
-  obtain ⟨pre,a,validA,readA,highA⟩ :=
-    (RayDiagram.exists_check_highest_finish_west_iff u).mpr (clearLeft left)
-  obtain ⟨post,b,validB,readB,highB⟩ :=
-    (RayDiagram.exists_check_highest_finish_west_iff v).mpr (clearRight phase right)
-  refine ⟨pre,post,a,b,[],validA,validB,highA,highB,by decide,Or.inl ?_⟩
-  rw [readA, readB, reverseWord_append]
-  simp [reverseWord,Junction.reverseTurn,List.append_assoc]
+  apply HighestFinishSplice.of_enclosing_turns (middle := []) clearLeft clearRight (by decide) layout
+  · intro q bound
+    apply encloses q
+    intro eq
+    have same : q.val = u.length + 1 := congrArg Fin.val eq
+    omega
+  · intro q bound
+    have different : q ≠ (⟨u.length + 1, by simp⟩ : Fin ((u ++ .west :: .east :: reverseWord v).length + 1)) := by
+      intro eq
+      have same : q.val = u.length + 1 := congrArg Fin.val eq
+      simp only [List.length_nil, Nat.add_zero] at bound
+      omega
+    simpa only [List.length_nil, Nat.add_zero] using encloses q different
 
 /-- Two single east descents read towards an enclosing peak supply
 the splice certificate, including when neither factor finishes highest. -/

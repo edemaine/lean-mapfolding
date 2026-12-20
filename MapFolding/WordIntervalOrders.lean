@@ -411,26 +411,30 @@ private theorem exists_reverseWord_with_ranks {w v : List Junction} {first : Boo
   rw [letters]
   exact ⟨layout.reverse, fun a i => by simp [TunnelWallOrder.reverse]⟩
 
-/-- An enclosing tunnel between a west and an east turn exposes the
-terminal walls of both flanking words when read towards that tunnel. -/
-theorem TunnelWallOrder.exists_exposed_prefixes_of_enclosing_peak
-    {u v : List Junction} {first : Bool}
-    (layout : TunnelWallOrder first (u ++ .west :: .east :: reverseWord v).get)
-    (encloses : ∀ q ≠ (⟨u.length + 1, by simp⟩ : Fin ((u ++ .west :: .east :: reverseWord v).length + 1)),
-      InsideTunnel (wallInterval layout.wallRank q)
-        (wallInterval layout.wallRank ⟨u.length + 1, by simp⟩)) :
-    (∃ l : TunnelWallOrder first u.get, l.TerminalPageExposed) ∧
-    (∃ phase, ∃ r : TunnelWallOrder phase v.get, r.TerminalPageExposed) := by
-  let w := u ++ .west :: .east :: reverseWord v
-  let cap : Fin (w.length + 1) := ⟨u.length + 1, by simp [w]⟩
-  have read : reverseWord w = v ++ .west :: .east :: reverseWord u := by
-    rw [show w = u ++ ([.west,.east] ++ reverseWord v) from rfl,
-      reverseWord_append, reverseWord_append, reverseWord_reverseWord]
-    simp only [reverseWord, List.reverse_cons, List.reverse_nil, List.nil_append,
-      List.map_cons, List.map_nil, Junction.reverseTurn, List.append_assoc,
-      List.cons_append]
+/-- The tunnels after a west turn and before an east turn expose
+both flanking words when each of those tunnels encloses its flank. -/
+theorem TunnelWallOrder.exists_exposed_prefixes_of_enclosing_turns
+    {u middle v : List Junction} {first : Bool} :
+    let w := u ++ .west :: (middle ++ .east :: reverseWord v)
+    ∀ layout : TunnelWallOrder first w.get,
+      (∀ q : Fin (w.length + 1), q.val ≤ u.length →
+        InsideTunnel (wallInterval layout.wallRank q)
+          (wallInterval layout.wallRank ⟨u.length + 1, by simp [w]⟩)) →
+      (∀ q : Fin (w.length + 1), u.length + middle.length + 2 ≤ q.val →
+        InsideTunnel (wallInterval layout.wallRank q)
+          (wallInterval layout.wallRank ⟨u.length + middle.length + 1, by simp [w]⟩)) →
+      (∃ l : TunnelWallOrder first u.get, l.TerminalPageExposed) ∧
+      (∃ phase, ∃ r : TunnelWallOrder phase v.get, r.TerminalPageExposed) := by
+  intro w layout left right
+  let cap : Fin (w.length + 1) := ⟨u.length + middle.length + 1, by simp [w]⟩
+  have reverseCons (j : Junction) (rest : List Junction) :
+      reverseWord (j :: rest) = reverseWord rest ++ [j.reverseTurn] := by
+    exact reverseWord_append [j] rest
+  have read : reverseWord w = v ++ .west :: (reverseWord middle ++ .east :: reverseWord u) := by
+    simp only [w, reverseWord_append, reverseCons, reverseWord_reverseWord, Junction.reverseTurn,
+      List.append_assoc, List.cons_append, List.nil_append]
   obtain ⟨reversed, compare⟩ := exists_reverseWord_with_ranks layout read
-  let back := v ++ .west :: .east :: reverseWord u
+  let back := v ++ .west :: (reverseWord middle ++ .east :: reverseWord u)
   have length : back.length + 1 = w.length + 1 := by
     simp only [back, w, List.length_append, List.length_cons, reverseWord_length]
     omega
@@ -446,26 +450,42 @@ theorem TunnelWallOrder.exists_exposed_prefixes_of_enclosing_peak
     have hk : q.rev.cast length.symm = k := by simp [q]
     have rank := compare a q
     exact (congrArg (fun i => (reversed.wallRank (a,i)).val) hk).symm.trans rank
-  refine ⟨layout.exists_prefix_with_terminal_page (fun q bound => encloses q ?_), ?_⟩
-  · intro eq
+  refine ⟨layout.exists_prefix_with_terminal_page left, ?_⟩
+  refine ⟨_, reversed.exists_prefix_with_terminal_page (fun k bound => ?_)⟩
+  let q := (k.cast length).rev
+  have inRight : u.length + middle.length + 2 ≤ q.val := by
+    simp only [q, Fin.val_rev, Fin.val_cast, w, List.length_append, List.length_cons, reverseWord_length]
+    omega
+  have capIndex : (mirror.cast length).rev = cap := by simp [mirror]
+  have capEq : (⟨v.length + 1, by simp [back]⟩ : Fin (back.length + 1)) = mirror :=
+    Fin.ext atCap.symm
+  change InsideTunnel (wallInterval reversed.wallRank k)
+    (wallInterval reversed.wallRank (⟨v.length + 1, by simp [back]⟩ : Fin (back.length + 1)))
+  rw [capEq]
+  simpa only [InsideTunnel, wallInterval, ranks, capIndex] using right q inRight
+
+/-- An enclosing tunnel between a west and an east turn exposes the
+terminal walls of both flanking words when read towards that tunnel. -/
+theorem TunnelWallOrder.exists_exposed_prefixes_of_enclosing_peak
+    {u v : List Junction} {first : Bool}
+    (layout : TunnelWallOrder first (u ++ .west :: .east :: reverseWord v).get)
+    (encloses : ∀ q ≠ (⟨u.length + 1, by simp⟩ : Fin ((u ++ .west :: .east :: reverseWord v).length + 1)),
+      InsideTunnel (wallInterval layout.wallRank q)
+        (wallInterval layout.wallRank ⟨u.length + 1, by simp⟩)) :
+    (∃ l : TunnelWallOrder first u.get, l.TerminalPageExposed) ∧
+    (∃ phase, ∃ r : TunnelWallOrder phase v.get, r.TerminalPageExposed) := by
+  apply TunnelWallOrder.exists_exposed_prefixes_of_enclosing_turns (middle := []) layout
+  · intro q bound
+    apply encloses q
+    intro eq
     have same : q.val = u.length + 1 := congrArg Fin.val eq
     omega
-  · refine ⟨_, reversed.exists_prefix_with_terminal_page (fun k bound => ?_)⟩
-    let q := (k.cast length).rev
-    have ne : q ≠ cap := by
+  · intro q bound
+    have different : q ≠ (⟨u.length + 1, by simp⟩ : Fin ((u ++ .west :: .east :: reverseWord v).length + 1)) := by
       intro eq
-      have same : k = mirror := by
-        apply Fin.ext
-        have := congrArg (fun i : Fin (w.length + 1) => i.rev.val) eq
-        simpa [q,mirror] using this
-      have := congrArg Fin.val same
+      have same : q.val = u.length + 1 := congrArg Fin.val eq
+      simp only [List.length_nil, Nat.add_zero] at bound
       omega
-    have capIndex : (mirror.cast length).rev = cap := by simp [mirror]
-    have capEq : (⟨v.length + 1, by simp [back]⟩ : Fin (back.length + 1)) = mirror :=
-      Fin.ext atCap.symm
-    change InsideTunnel (wallInterval reversed.wallRank k)
-      (wallInterval reversed.wallRank (⟨v.length + 1, by simp [back]⟩ : Fin (back.length + 1)))
-    rw [capEq]
-    simpa only [InsideTunnel, wallInterval, ranks, capIndex] using encloses q ne
+    simpa only [List.length_nil, Nat.add_zero] using encloses q different
 
 end MapFolding

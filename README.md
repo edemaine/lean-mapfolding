@@ -1067,10 +1067,10 @@ side is equivalent to admitting a checked diagram whose final run is
 highest. Extending an exposed stack by a sufficiently long ray suffix
 forces a match of the opposite arm. Terminal exposure also characterizes
 the existence of a checked drawing whose endpoint is clear from above,
-for both a two-turn valley and a single east descent. A tunnel enclosing
-two such factors at a west-to-east peak provides the terminal exposures.
-The checked drawings can rise into the shared run at that peak, supplying
-a splice certificate for the completeness induction.
+for both a two-turn valley and a single east descent. A west turn followed
+by a word with every west turn before every east turn and then an east turn
+can join two such factors. Each end tunnel encloses its own factor, supplying
+terminal exposure and a checked splice for the completeness induction.
 [AnchoredValleySplice.lean](MapFolding/AnchoredValleySplice.lean)
 [ValleyCorrectness.lean](MapFolding/ValleyCorrectness.lean)
 [ValleyArrangement.lean](MapFolding/ValleyArrangement.lean)
