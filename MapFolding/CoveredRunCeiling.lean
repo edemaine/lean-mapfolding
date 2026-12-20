@@ -21,6 +21,12 @@ def rayRunColumns (word : List Junction) (start n : Nat) : Finset (Gap word) :=
     p ∈ rayRunColumns word start n ↔ start ≤ p.val ∧ p.val ≤ start + n := by
   simp [rayRunColumns]
 
+/-- A consecutive interval of columns with only ray cuts between them. -/
+structure RayRun (word : List Junction) (start n : Nat) where
+  bound : start + n ≤ word.length
+  rays : ∀ j : Fin word.length, start ≤ j.val → j.val < start + n →
+    (word.get j).switchWalls = true
+
 /-- A ceiling above a contiguous run whose interior markers
 are visible to that gap. -/
 structure RunCeiling (height : RunIndex word → Nat) (g : Gap word) (start n : Nat) where
@@ -40,37 +46,79 @@ structure CoveredRunCeiling (height : RunIndex word → Nat) (g : Gap word) (sta
 
 variable {blocks}
 
-private def RunCeiling.gap {g : Gap word} {start n : Nat}
-    (chain : RunCeiling blocks (i := i) height g start n) (k : Fin (n + 1)) : Gap word :=
+def RayRun.gap {start n : Nat}
+    (chain : RayRun word start n) (k : Fin (n + 1)) : Gap word :=
   ⟨start + k.val, by have := chain.bound; have := k.isLt; omega⟩
 
-private def RunCeiling.cut {g : Gap word} {start n : Nat}
-    (chain : RunCeiling blocks (i := i) height g start n) (k : Fin n) : Fin word.length :=
+private def RayRun.cut {start n : Nat}
+    (chain : RayRun word start n) (k : Fin n) : Fin word.length :=
   ⟨start + k.val, by have := chain.bound; have := k.isLt; omega⟩
 
-private theorem RunCeiling.gap_mem {g : Gap word} {start n : Nat}
-    (chain : RunCeiling blocks (i := i) height g start n) (k : Fin (n + 1)) :
+theorem RayRun.gap_mem {start n : Nat}
+    (chain : RayRun word start n) (k : Fin (n + 1)) :
     chain.gap k ∈ rayRunColumns word start n := by
   rw [mem_rayRunColumns]
   have b := k.isLt
   change start ≤ start + k.val ∧ start + k.val ≤ start + n
   omega
 
+private theorem RunCeiling.toRayRun {g : Gap word} {start n : Nat}
+    (chain : RunCeiling blocks (i := i) height g start n) : RayRun word start n :=
+  ⟨chain.bound, fun j lo hi => (chain.visible j lo hi).1⟩
+
+private abbrev RunCeiling.gap {g : Gap word} {start n : Nat}
+    (chain : RunCeiling blocks (i := i) height g start n) := chain.toRayRun.gap
+
+private abbrev RunCeiling.cut {g : Gap word} {start n : Nat}
+    (chain : RunCeiling blocks (i := i) height g start n) := chain.toRayRun.cut
+
+private theorem RunCeiling.gap_mem {g : Gap word} {start n : Nat}
+    (chain : RunCeiling blocks (i := i) height g start n) (k : Fin (n + 1)) :
+    chain.gap k ∈ rayRunColumns word start n :=
+  chain.toRayRun.gap_mem k
+
+private theorem RayRun.cut_is_ray {start n : Nat} (chain : RayRun word start n) (k : Fin n) :
+    (word.get (chain.cut k)).switchWalls = true :=
+  chain.rays _ (Nat.le_add_right ..) (Nat.add_lt_add_left k.isLt start)
+
+/-- All columns of a ray run have the same run index. -/
+theorem RayRun.sameRun {start n : Nat} (chain : RayRun word start n)
+    {p q : Gap word} (pm : p ∈ rayRunColumns word start n) (qm : q ∈ rayRunColumns word start n) :
+    gapRun word p = gapRun word q := by
+  have same (k : Fin (n + 1)) : gapRun word (chain.gap k) = gapRun word (chain.gap 0) := by
+    induction k using Fin.induction with
+    | zero => rfl
+    | succ k ih =>
+      have left : (chain.cut k).castSucc = chain.gap k.castSucc := rfl
+      have right : (chain.cut k).succ = chain.gap k.succ := Fin.ext (Nat.add_assoc start k.val 1)
+      rw [← right, ← ray_same_run _ (chain.cut_is_ray _), left]
+      exact ih
+  have lifts {p : Gap word} (mem : p ∈ rayRunColumns word start n) :
+      ∃ k : Fin (n + 1), chain.gap k = p := by
+    obtain ⟨lo, hi⟩ := mem_rayRunColumns.mp mem
+    exact ⟨⟨p.val - start, by omega⟩, Fin.ext (Nat.add_sub_of_le lo)⟩
+  obtain ⟨a, rfl⟩ := lifts pm
+  obtain ⟨b, rfl⟩ := lifts qm
+  exact (same a).trans (same b).symm
+
 private theorem RunCeiling.visible_cut {g : Gap word} {start n : Nat}
     (chain : RunCeiling blocks (i := i) height g start n) (k : Fin n) :
     VisibleToGap x height (chain.cut k) g :=
   chain.visible (chain.cut k) (Nat.le_add_right ..) (Nat.add_lt_add_left k.isLt start)
 
-private def RunCeiling.rayAt {g : Gap word} {start n : Nat}
-    (chain : RunCeiling blocks (i := i) height g start n) (k : Fin n) : Ray :=
+private def RayRun.rayAt {start n : Nat}
+    (chain : RayRun word start n) (k : Fin n) : Ray :=
   if word.get (chain.cut k) = .north then .north else .south
+
+private abbrev RunCeiling.rayAt {g : Gap word} {start n : Nat}
+    (chain : RunCeiling blocks (i := i) height g start n) := chain.toRayRun.rayAt
 
 private theorem RunCeiling.read_ray {g : Gap word} {start n : Nat}
     (chain : RunCeiling blocks (i := i) height g start n) (k : Fin n) :
     toRay (word.get (chain.cut k)) = some (chain.rayAt k) := by
   have ray := (chain.visible_cut k).1
   cases read : word.get (chain.cut k) <;> simp only [read, Junction.switchWalls, Bool.false_eq_true] at ray
-  all_goals simp only [RunCeiling.rayAt, read, toRay, reduceCtorEq, ↓reduceIte]
+  all_goals simp only [RunCeiling.rayAt, RayRun.rayAt, read, toRay, reduceCtorEq, ↓reduceIte]
 
 private theorem RunCeiling.visible_iff_cut {g : Gap word} {start n : Nat}
     (chain : RunCeiling blocks (i := i) height g start n)
@@ -125,8 +173,8 @@ private theorem RunCeiling.balanced {g : Gap word} {start n : Nat}
     rfl
 
 
-private theorem RunCeiling.phase {g : Gap word} {start n : Nat}
-    (chain : RunCeiling blocks (i := i) height g start n) (k : Fin (n + 1)) :
+private theorem RayRun.phase {start n : Nat}
+    (chain : RayRun word start n) (k : Fin (n + 1)) :
     tunnelPhase first word.get (chain.gap k) =
       (tunnelPhase first word.get (chain.gap 0) ^^ decide (k.val % 2 = 1)) := by
   induction k using Fin.induction with
@@ -134,7 +182,7 @@ private theorem RunCeiling.phase {g : Gap word} {start n : Nat}
   | succ k ih =>
     have left : (chain.cut k).castSucc = chain.gap k.castSucc := rfl
     have right : (chain.cut k).succ = chain.gap k.succ := Fin.ext (Nat.add_assoc start k.val 1)
-    rw [← right, tunnelPhase_succ, left, ih, (chain.visible_cut k).1, Bool.xor_true]
+    rw [← right, tunnelPhase_succ, left, ih, chain.cut_is_ray k, Bool.xor_true]
     have different : decide ((k.val + 1) % 2 = 1) = !decide (k.val % 2 = 1) := by
       by_cases odd : k.val % 2 = 1
       · simp [odd, show (k.val + 1) % 2 ≠ 1 by omega]
@@ -144,8 +192,8 @@ private theorem RunCeiling.phase {g : Gap word} {start n : Nat}
     rw [different]
     cases tunnelPhase first word.get (chain.gap 0) <;> cases decide (k.val % 2 = 1) <;> rfl
 
-private theorem RunCeiling.direction_eq {g : Gap word} {start n : Nat}
-    (chain : RunCeiling blocks (i := i) height g start n) (k : Fin n) :
+private theorem RayRun.direction_eq {start n : Nat}
+    (chain : RayRun word start n) (k : Fin n) :
     RayChain.direction (tunnelPhase first word.get (chain.gap 0)) (List.ofFn chain.rayAt) k.val =
       ((word.get (chain.cut k) == .north) ^^ tunnelPhase first word.get (chain.cut k).castSucc) := by
   have phase := chain.phase (first := first) k.castSucc
@@ -153,10 +201,10 @@ private theorem RunCeiling.direction_eq {g : Gap word} {start n : Nat}
   rw [left, phase]
   unfold RayChain.direction
   rw [List.getElem?_ofFn, dite_eq_left k.isLt]
-  have ray := (chain.visible_cut k).1
+  have ray := chain.cut_is_ray k
   cases read : word.get (chain.cut k) <;> rw [read] at ray <;>
     simp only [Junction.switchWalls, Bool.false_eq_true] at ray
-  all_goals simp only [RunCeiling.rayAt, read, reduceCtorEq, ↓reduceIte, Option.getD_some]; rfl
+  all_goals simp only [RayRun.rayAt, read, reduceCtorEq, ↓reduceIte, Option.getD_some]; rfl
 
 private theorem ray_step_of_comparison {j : Fin word.length}
     (ray : (word.get j).switchWalls = true) {a b : Nat × Nat}
@@ -194,8 +242,23 @@ private theorem endpoint_cut_position {start n : Nat} {p : Gap word} {j : Fin wo
   rcases incident with rfl | rfl <;> simp only [Fin.val_castSucc, Fin.val_succ] at mem ⊢ <;> omega
 
 
-private theorem RunCeiling.lower_order {g : Gap word} {start n : Nat}
-    (chain : RunCeiling blocks (i := i) height g start n)
+/-- A terminal run has at most one cut leaving it. -/
+theorem RayRun.eq_of_leaving_cuts {start n : Nat} (_chain : RayRun word start n)
+    (terminal : start = 0 ∨ start + n = word.length)
+    {j k : Fin word.length} {p q : Gap word}
+    (pm : p ∈ rayRunColumns word start n) (qm : q ∈ rayRunColumns word start n)
+    (pj : GapIncident p j) (qk : GapIncident q k)
+    (jOut : ¬ RetainedCut (rayRunColumns word start n) j) (kOut : ¬ RetainedCut (rayRunColumns word start n) k) :
+    j = k := by
+  have jb := j.isLt
+  have kb := k.isLt
+  have jEnd := (endpoint_cut_position pm pj jOut).imp And.right And.right
+  have kEnd := (endpoint_cut_position qm qk kOut).imp And.right And.right
+  apply Fin.ext
+  omega
+
+private theorem RayRun.lower_order {start n : Nat}
+    (chain : RayRun word start n)
     (strip : RayChain.EndOrder n
       (RayChain.direction (tunnelPhase first word.get (chain.gap 0)) (List.ofFn chain.rayAt))
       (0 < start) (start + n < word.length)) :
@@ -260,7 +323,7 @@ private theorem RunCeiling.lower_order {g : Gap word} {start n : Nat}
       obtain ⟨lo, hi⟩ := cutBounds kept
       let k : Fin n := ⟨j.val - start, by omega⟩
       have eq : chain.cut k = j := Fin.ext (by change start + (j.val - start) = j.val; omega)
-      have ray := eq ▸ (chain.visible_cut k).1
+      have ray := eq ▸ chain.cut_is_ray k
       have direction := chain.direction_eq (first := first) k
       rw [eq] at direction
       have atK : k.val = rel j.castSucc := rfl
@@ -317,13 +380,34 @@ private theorem RunCeiling.lower_order {g : Gap word} {start n : Nat}
     (bit a) (diffRank pm kept.1 leftNe) (diffRank pm kept.2 rightNe)).mp inside)
 
 
-private theorem RunCeiling.enclosing_turns {g : Gap word} {start n : Nat}
-    (chain : RunCeiling blocks (i := i) height g start n)
-    (order : WordDrawingOrder x height) : EnclosingTurns (rayRunColumns word start n) g word.get := by
+/-- If a ray run reaches a word endpoint, an order can expose every
+wall incident to a cut leaving the run. -/
+theorem RayRun.exists_order_of_terminal {start n : Nat} (chain : RayRun word start n)
+    (terminal : start = 0 ∨ start + n = word.length) :
+    ∃ old : PartialWallOrder first word.get (rayRunColumns word start n),
+      ∀ {j p}, p ∈ rayRunColumns word start n → GapIncident p j →
+        ¬ RetainedCut (rayRunColumns word start n) j →
+        ∀ a, old.Exposed (j.val % 2) (a, p) := by
+  rcases terminal with left | right
+  · obtain ⟨strip⟩ := RayChain.exists_order_with_finish_exposed (tunnelPhase first word.get (chain.gap 0))
+      (List.ofFn chain.rayAt)
+    rw [List.length_ofFn] at strip
+    exact chain.lower_order (strip.weaken (by omega) (fun _ => trivial))
+  · obtain ⟨strip⟩ := RayChain.exists_order_with_start_exposed (tunnelPhase first word.get (chain.gap 0))
+      (List.ofFn chain.rayAt)
+    rw [List.length_ofFn] at strip
+    exact chain.lower_order (strip.weaken (fun _ => trivial) (by omega))
+
+/-- Each retained neighbor of the highest gap attaches to it by an
+enclosing turn. A ray would require equal run heights. -/
+theorem enclosing_turns_of_lower_gaps {g : Gap word} {columns : Finset (Gap word)}
+    (order : WordDrawingOrder x height) (absent : g ∉ columns)
+    (low : ∀ {p}, p ∈ columns → height (gapRun word p) < height (gapRun word g)) :
+    EnclosingTurns columns g word.get := by
   intro j incident
   rcases incident with ⟨left, right⟩ | ⟨right, left⟩
   · have high : height (gapRun word j.succ) < height (gapRun word j.castSucc) :=
-      left.symm ▸ chain.low right
+      left.symm ▸ low right
     rw [ite_eq_left left]
     cases kind : word.get j
     · exact (high.ne' (ray_same_run j (by rw [kind]; rfl) |> congrArg height)).elim
@@ -331,14 +415,19 @@ private theorem RunCeiling.enclosing_turns {g : Gap word} {start n : Nat}
     · rfl
     · exact ((order.west j kind).not_gt high).elim
   · have high : height (gapRun word j.castSucc) < height (gapRun word j.succ) :=
-      right.symm ▸ chain.low left
-    have notLeft : j.castSucc ≠ g := fun eq => chain.absent (eq ▸ left)
+      right.symm ▸ low left
+    have notLeft : j.castSucc ≠ g := fun eq => absent (eq ▸ left)
     rw [ite_eq_right notLeft]
     cases kind : word.get j
     · exact (high.ne (ray_same_run j (by rw [kind]; rfl) |> congrArg height)).elim
     · exact (high.ne (ray_same_run j (by rw [kind]; rfl) |> congrArg height)).elim
     · exact ((order.east j kind).not_gt high).elim
     · rfl
+
+private theorem RunCeiling.enclosing_turns {g : Gap word} {start n : Nat}
+    (chain : RunCeiling blocks (i := i) height g start n)
+    (order : WordDrawingOrder x height) : EnclosingTurns (rayRunColumns word start n) g word.get :=
+  enclosing_turns_of_lower_gaps order chain.absent (fun hp => chain.low hp)
 
 private theorem incident_port_data {g : Gap word} {start n : Nat} {j : Fin word.length}
     (absent : g ∉ rayRunColumns word start n)
@@ -379,7 +468,7 @@ private theorem RunCeiling.assemble_order {g : Gap word} {start n : Nat}
       (0 < start) (start + n < word.length))
     (ends : n % 2 = 0 ∨ start = 0 ∨ start + n = word.length) :
     Nonempty (blocks.LocalWallOrder height i) := by
-  obtain ⟨old, free⟩ := chain.lower_order strip
+  obtain ⟨old, free⟩ := chain.toRayRun.lower_order strip
   let ports : Set (Nat × Wall word.length) := {tag |
     ∃ j : Fin word.length, blocks.index j.castSucc ≠ blocks.index j.succ ∧
       (tag.2.2 = j.castSucc ∨ tag.2.2 = j.succ) ∧ tag.2.2 ∈ blocks.columns i ∧ tag.1 = j.val % 2}
@@ -841,6 +930,72 @@ theorem RunCeiling.opposite_interface_sides_of_uncovered {g : Gap word} {start n
   change (v.val + 1) % 2 = (gapRight word g).val % 2 at vVal
   cases dir : goingRight word g.val <;> simp [gapLeft, gapRight, dir] at uVal vVal <;> omega
 
+/-- A nonempty set on one run is a consecutive ray run if it contains
+all the columns with endpoints between the respective endpoints of
+two columns already in the set. -/
+theorem RayRun.exists_of_endpoint_convex (order : WordDrawingOrder x height)
+    {piece : Finset (Gap word)} (nonempty : piece.Nonempty)
+    (sameRun : ∀ p ∈ piece, ∀ q ∈ piece, gapRun word p = gapRun word q)
+    (closed : ∀ {a b p : Gap word}, a ∈ piece → b ∈ piece → gapRun word p = gapRun word a →
+      min (x (gapLeft word a)) (x (gapLeft word b)) ≤ x (gapLeft word p) →
+      x (gapLeft word p) ≤ max (x (gapLeft word a)) (x (gapLeft word b)) →
+      min (x (gapRight word a)) (x (gapRight word b)) ≤ x (gapRight word p) →
+      x (gapRight word p) ≤ max (x (gapRight word a)) (x (gapRight word b)) → p ∈ piece) :
+    ∃ start n, RayRun word start n ∧ piece = rayRunColumns word start n := by
+  let a := piece.min' nonempty
+  let b := piece.max' nonempty
+  have aMem : a ∈ piece := Finset.min'_mem _ _
+  have bMem : b ∈ piece := Finset.max'_mem _ _
+  have ab : a.val ≤ b.val := Finset.min'_le _ _ bMem
+  let start := a.val
+  let n := b.val - a.val
+  have finish : start + n = b.val := Nat.add_sub_of_le ab
+  have same := sameRun a aMem b bMem
+  have interval {p : Gap word} (pa : a.val ≤ p.val) (pb : p.val ≤ b.val) :
+      gapRun word p = gapRun word a := by
+    apply Fin.ext
+    exact le_antisymm ((runNumber_mono word pb).trans_eq (congrArg Fin.val same).symm) (runNumber_mono word pa)
+  have identified : piece = rayRunColumns word start n := by
+    ext p
+    rw [mem_rayRunColumns, finish]
+    constructor
+    · exact fun mem => ⟨Finset.min'_le _ _ mem, Finset.le_max' _ _ mem⟩
+    · rintro ⟨pa, pb⟩
+      have run := interval pa pb
+      have dirP : goingRight word p.val = goingRight word a.val :=
+        congrArg (fun r : RunIndex word => r.val % 2 == 0) run
+      have dirB : goingRight word b.val = goingRight word a.val :=
+        congrArg (fun r : RunIndex word => r.val % 2 == 0) same.symm
+      have al := Horizontal.weak_order_on_run_of_gaps order.gaps (congrArg Fin.val same)
+        (s := a.castSucc) (u := p.castSucc) le_rfl (Nat.le_succ_of_le pb) pa
+      have ar := Horizontal.weak_order_on_run_of_gaps order.gaps (congrArg Fin.val same)
+        (s := a.succ) (u := p.succ) (Nat.le_succ _) (Nat.succ_le_succ pb) (Nat.succ_le_succ pa)
+      have bl := Horizontal.weak_order_on_run_of_gaps order.gaps (congrArg Fin.val same)
+        (s := p.castSucc) (u := b.castSucc) pa (Nat.le_succ _) pb
+      have br := Horizontal.weak_order_on_run_of_gaps order.gaps (congrArg Fin.val same)
+        (s := p.succ) (u := b.succ) (Nat.le_succ_of_le pa) le_rfl (Nat.succ_le_succ pb)
+      have fill := @closed a b p aMem bMem run
+      cases direction : goingRight word a.val <;>
+        simp only [gapLeft, gapRight, dirP, dirB, direction, Bool.false_eq_true, ↓reduceIte] at fill al ar bl br
+      · exact fill ((min_le_right ..).trans br) (ar.trans (le_max_left ..))
+          ((min_le_right ..).trans bl) (al.trans (le_max_left ..))
+      · exact fill ((min_le_left ..).trans al) (bl.trans (le_max_right ..))
+          ((min_le_left ..).trans ar) (br.trans (le_max_right ..))
+  refine ⟨start, n, ⟨by rw [finish]; exact Nat.le_of_lt_succ b.isLt, ?_⟩, identified⟩
+  intro j lo hi
+  have pm : j.castSucc ∈ piece := identified.symm ▸ mem_rayRunColumns.mpr ⟨lo, hi.le⟩
+  have qm : j.succ ∈ piece := identified.symm ▸ mem_rayRunColumns.mpr ⟨by
+    change start ≤ j.val + 1
+    omega, by
+    change j.val + 1 ≤ start + n
+    omega⟩
+  have level := congrArg height (sameRun _ pm _ qm)
+  cases letter : word.get j
+  · rfl
+  · rfl
+  · exact ((order.east j letter).ne level.symm).elim
+  · exact ((order.west j letter).ne level).elim
+
 /-- A maximal overlap component with one highest gap and all
 lower gaps on a common run has a consecutive chain of visible rays. -/
 theorem Blocks.exists_run_ceiling
@@ -872,55 +1027,24 @@ theorem Blocks.exists_run_ceiling
     have path := overlap_walk_of_same_top order injective checked
       ((top p g).mp ((blocks.mem_columns.mp pm).symm.trans (blocks.mem_columns.mp gm)))
     exact pg (stable path).symm
-  obtain ⟨p, pm, pg⟩ := someLower
-  have nonempty : lower.Nonempty := ⟨p, lower_mem.mpr ⟨pg, pm⟩⟩
-  let a := lower.min' nonempty
-  let b := lower.max' nonempty
-  have aMem : a ∈ lower := Finset.min'_mem _ _
-  have bMem : b ∈ lower := Finset.max'_mem _ _
-  have ab : a.val ≤ b.val := Finset.min'_le _ _ bMem
-  let start := a.val
-  let n := b.val - a.val
-  have finish : start + n = b.val := Nat.add_sub_of_le ab
-  have aInfo := lower_mem.mp aMem
-  have bInfo := lower_mem.mp bMem
-  have sameRun := oneRun aInfo.2 aInfo.1 bInfo.2 bInfo.1
-  have interval {p : Gap word} (pa : a.val ≤ p.val) (pb : p.val ≤ b.val) :
-      gapRun word p = gapRun word a := by
-    apply Fin.ext
-    exact le_antisymm ((runNumber_mono word pb).trans_eq (congrArg Fin.val sameRun).symm)
-      (runNumber_mono word pa)
-  have identified : lower = rayRunColumns word start n := by
-    ext p
-    rw [mem_rayRunColumns, finish]
-    constructor
-    · exact fun m => ⟨Finset.min'_le _ _ m, Finset.le_max' _ _ m⟩
-    · rintro ⟨pa, pb⟩
-      have run := interval pa pb
-      have pLow := (congrArg height run).trans_lt (low aInfo.2 aInfo.1)
-      have aOverlap := lowerOverlap aMem
-      have bOverlap := lowerOverlap bMem
-      have dirP : goingRight word p.val = goingRight word a.val :=
-        congrArg (fun r : RunIndex word => r.val % 2 == 0) run
-      have dirB : goingRight word b.val = goingRight word a.val :=
-        congrArg (fun r : RunIndex word => r.val % 2 == 0) sameRun.symm
-      have al := Horizontal.weak_order_on_run_of_gaps order.gaps (congrArg Fin.val sameRun)
-        (s := a.castSucc) (u := p.castSucc) le_rfl (Nat.le_succ_of_le pb) pa
-      have ar := Horizontal.weak_order_on_run_of_gaps order.gaps (congrArg Fin.val sameRun)
-        (s := a.succ) (u := p.succ) (Nat.le_succ _) (Nat.succ_le_succ pb) (Nat.succ_le_succ pa)
-      have bl := Horizontal.weak_order_on_run_of_gaps order.gaps (congrArg Fin.val sameRun)
-        (s := p.castSucc) (u := b.castSucc) pa (Nat.le_succ _) pb
-      have br := Horizontal.weak_order_on_run_of_gaps order.gaps (congrArg Fin.val sameRun)
-        (s := p.succ) (u := b.succ) (Nat.le_succ_of_le pa) le_rfl (Nat.succ_le_succ pb)
-      have overlap : GapOverlap x p g := by
-        cases direction : goingRight word a.val <;>
-          simp only [GapOverlap, gapLeft, gapRight, dirP, dirB, direction, Bool.false_eq_true, ↓reduceIte]
-            at al ar bl br aOverlap bOverlap ⊢ <;> omega
-      exact lower_mem.mpr ⟨fun eq => pLow.ne (congrArg (height ∘ gapRun word) eq),
-        blocks.mem_columns.mpr ((blocks.mem_columns.mp gm).trans (blocks.overlaps overlap).symm)⟩
+  have nonempty : lower.Nonempty := by
+    obtain ⟨p, pm, pg⟩ := someLower
+    exact ⟨p, lower_mem.mpr ⟨pg, pm⟩⟩
+  have onRun (p : Gap word) (pm : p ∈ lower) (q : Gap word) (qm : q ∈ lower) : gapRun word p = gapRun word q :=
+    oneRun (lower_mem.mp pm).2 (lower_mem.mp pm).1 (lower_mem.mp qm).2 (lower_mem.mp qm).1
+  obtain ⟨start, n, run, identified⟩ := RayRun.exists_of_endpoint_convex order nonempty onRun (by
+    intro a b p aMem bMem same _ left right _
+    have aOverlap := lowerOverlap aMem
+    have bOverlap := lowerOverlap bMem
+    have touches : GapOverlap x p g :=
+      ⟨left.trans_lt (max_lt aOverlap.1 bOverlap.1), (lt_min aOverlap.2 bOverlap.2).trans_le right⟩
+    have aLow := low (lower_mem.mp aMem).2 (lower_mem.mp aMem).1
+    have pLow : height (gapRun word p) < height (gapRun word g) := same.symm ▸ aLow
+    have ne : p ≠ g := fun eq => (lt_irrefl _) (eq ▸ pLow)
+    exact lower_mem.mpr ⟨ne, blocks.mem_columns.mpr ((blocks.mem_columns.mp gm).trans (blocks.overlaps touches).symm)⟩)
   have data {p : Gap word} (pm : p ∈ rayRunColumns word start n) : p ≠ g ∧ p ∈ blocks.columns i :=
     lower_mem.mp (identified.symm ▸ pm)
-  refine ⟨start, n, ⟨by rw [finish]; exact Nat.le_of_lt_succ b.isLt,
+  refine ⟨start, n, ⟨run.bound,
     ?_, ?_, fun pm qm => oneRun (data pm).2 (data pm).1 (data qm).2 (data qm).1,
     fun pm => low (data pm).2 (data pm).1, fun pm => lowerOverlap (identified.symm ▸ pm), ?_⟩⟩
   · rw [← identified, Finset.insert_erase gm]
@@ -929,13 +1053,7 @@ theorem Blocks.exists_run_ceiling
     have jmA : j.castSucc ∈ rayRunColumns word start n := mem_rayRunColumns.mpr ⟨lo, hi.le⟩
     have jmB : j.succ ∈ rayRunColumns word start n := mem_rayRunColumns.mpr ⟨by change start ≤ j.val + 1; omega, by
       change j.val + 1 ≤ start + n; omega⟩
-    have ray : (word.get j).switchWalls = true := by
-      have same := congrArg height (oneRun (data jmA).2 (data jmA).1 (data jmB).2 (data jmB).1)
-      cases letter : word.get j
-      · rfl
-      · rfl
-      · exact ((order.east j letter).ne same.symm).elim
-      · exact ((order.west j letter).ne same).elim
+    have ray := run.rays j lo hi
     have leftRight : GapOverlap x (leftTunnelColumn word j) g ∧ GapOverlap x (rightTunnelColumn word j) g := by
       have a := lowerOverlap (identified.symm ▸ jmA)
       have b := lowerOverlap (identified.symm ▸ jmB)

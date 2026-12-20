@@ -3,6 +3,7 @@ import MapFolding.ThreeGapTurnOrders
 import MapFolding.TerminalRayComponent
 import MapFolding.FourGapSingleRayOrders
 import MapFolding.CoveredRunCeiling
+import MapFolding.UncoveredTwoRunCeiling
 import MapFolding.CoveredCeilingBlock
 
 /-! Assemble checked ray diagrams from small components and from larger
@@ -276,6 +277,18 @@ theorem Blocks.hasLocalOrderWithOppositeInterfaces_of_single_lower_run
       full.opposite_interface_sides order injective stations checked⟩
   · exact ⟨chain.exists_local_wall_order_of_terminal order (chain.terminal_of_uncovered order covered),
       chain.opposite_interface_sides_of_uncovered order injective stations checked covered⟩
+
+/-- An uncovered ceiling with one lower run on either side of an empty
+cut supplies a local order and opposite exterior interfaces. -/
+theorem Blocks.hasLocalOrderWithOppositeInterfaces_of_uncovered_two_run_ceiling
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    {i : Fin (blocks.boundaries + 1)} (shape : blocks.HasUncoveredTwoRunCeiling height i) :
+    blocks.HasLocalOrderWithOppositeInterfaces height i := by
+  obtain ⟨_, _, _, _, _, ⟨cert⟩⟩ := shape
+  exact ⟨cert.exists_local_wall_order order injective stations checked,
+    cert.opposite_interface_sides order injective stations checked⟩
 
 /-- The child orders and spanning ports certify assembly of a covered
 ceiling component and give opposite sides at its exterior interfaces. -/

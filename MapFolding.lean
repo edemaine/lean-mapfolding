@@ -153,6 +153,7 @@ import MapFolding.CoveredCeilingBlock
 import MapFolding.VerticalCrossingParity
 import MapFolding.CoveredCeilingParity
 import MapFolding.CoveredRunCeiling
+import MapFolding.UncoveredTwoRunCeiling
 import MapFolding.FourGapComponents
 import MapFolding.FourGapRayChains
 import MapFolding.FourGapSingleRay

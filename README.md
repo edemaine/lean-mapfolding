@@ -787,6 +787,10 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   overhangs a terminal end of the lower run, so only the other end of
   the lower run needs to be exposed.
   [CoveredRunCeiling.lean](MapFolding/CoveredRunCeiling.lean)
+  An uncovered ceiling with one lower ray run on either side of an
+  empty cut also has a certified order. Each run reaches a different word
+  endpoint, and every exterior ray aligns with an endpoint of the ceiling.
+  [UncoveredTwoRunCeiling.lean](MapFolding/UncoveredTwoRunCeiling.lean)
   The word has no EEE or WWW. After trimming leading and trailing E/W
   turns, it still has at least seven junctions and an east turn before a
   west turn.

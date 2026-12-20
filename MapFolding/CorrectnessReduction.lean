@@ -136,6 +136,7 @@ def RemainingComponentSoundnessAt (w : List Junction) : Prop :=
             ¬ blocks.HasLocalOrderWithOppositeInterfaces height i ∧
             ¬ blocks.InternalTurns i ∧
             ¬ blocks.HasCeilingOverSingleLowerRun height i ∧
+            ¬ blocks.HasUncoveredTwoRunCeiling height i ∧
             ¬ Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked)) →
           FlatFoldable (Assignment.fromJunctions false w.get)
 
@@ -198,11 +199,14 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
             have multipleLowerRuns : ¬ blocks.HasCeilingOverSingleLowerRun height i := fun shape =>
               missing (blocks.hasLocalOrderWithOppositeInterfaces_of_single_lower_run
                 order injective stations checked top shape)
+            have lacksTwoRunAssembly : ¬ blocks.HasUncoveredTwoRunCeiling height i := fun shape =>
+              missing (blocks.hasLocalOrderWithOppositeInterfaces_of_uncovered_two_run_ceiling
+                order injective stations checked shape)
             have lacksSpanningAssembly :
                 ¬ Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked) :=
               fun ⟨cert⟩ => missing (cert.withOppositeInterfaces blocks order injective stations checked)
             apply sound w alternating reduced ?_ ?_ x height order injective stations checked blocks top
-              ⟨i, five, pairs, missing, obstruction, multipleLowerRuns, lacksSpanningAssembly⟩
+              ⟨i, five, pairs, missing, obstruction, multipleLowerRuns, lacksTwoRunAssembly, lacksSpanningAssembly⟩
             · intro bad
               exact Bool.noConfusion (accepted.symm.trans bad.solveWordCached_eq_false)
             · intro leading core trailing reads leftTurns rightTurns
