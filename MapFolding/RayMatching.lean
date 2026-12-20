@@ -144,4 +144,17 @@ theorem check_iff (left right : Int) (top bottom : List Ray) :
   · intro h
     exact ⟨by simpa using sublist_of_arrangable h 0, h.total_balance⟩
 
+/-- Reading an arranged strip in the other direction swaps its
+boundary balances and preserves each internal gap balance. -/
+theorem Arrangable.reverse {left right : Int} {top bottom : List Ray}
+    (h : Arrangable left right top bottom) :
+    Arrangable right left top.reverse bottom.reverse := by
+  induction h with
+  | done h => exact .done (by rw [balance_reverse, h, Int.add_comm])
+  | @matchRay left right ray top gap rest lead _ reversed =>
+    have piece : Arrangable 0 left [ray] (ray :: gap.reverse) :=
+      .matchRay (gap := []) rfl (.done (by simp [balance_reverse, lead]))
+    simpa only [List.reverse_cons, List.reverse_append, List.append_assoc, List.singleton_append,
+      Int.neg_zero] using reversed.append (cut := 0) piece
+
 end MapFolding.RayMatching

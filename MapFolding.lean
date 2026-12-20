@@ -172,6 +172,7 @@ import MapFolding.AlternatingRayExpansion
 import MapFolding.AlternatingRayRun
 import MapFolding.AlternatingRayInsertion
 import MapFolding.AlternatingRayReduction
+import MapFolding.ValleyArrangement
 import MapFolding.CorrectnessReduction
 import MapFolding.TurnSubdivision
 import MapFolding.TurnContraction

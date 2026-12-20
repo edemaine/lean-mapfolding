@@ -872,9 +872,12 @@ subdivisions of accepted words of length at most six after trimming.
 The word avoids the patterns in `KnownValleyObstruction`. Completeness also
 excludes E/W valleys with one middle ray and nonempty ray runs on both
 sides. If both outer runs have at least two rays, the stack and diagram
-models both reject the valley. A singleton outer ray can also match a
-middle ray preceded by a balanced ray sequence. The resulting drawing has
-a highest final run, so an arbitrary ray suffix can be appended. [CorrectnessReduction.lean](MapFolding/CorrectnessReduction.lean)
+models both reject the valley. For a valley with exactly two turns and
+nonempty outer ray runs, the diagram search accepts exactly when one
+whole outer run matches the middle run with zero balance in the gaps
+towards the connecting turn. The other outer run is arbitrary.
+[ValleyArrangement.lean](MapFolding/ValleyArrangement.lean)
+[CorrectnessReduction.lean](MapFolding/CorrectnessReduction.lean)
 
 A construction through tunnel coordinates must account for both the
 choice of stack and the balance of the drawing. In

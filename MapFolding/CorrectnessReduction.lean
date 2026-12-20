@@ -188,12 +188,29 @@ theorem BalancedValleyMatch.accepted {w : List Junction} (shape : BalancedValley
   · rw [← solveWordCached_reverseWord w, eq]
     exact solveWordCached_of_balanced_valley_match label lead middle suffix balanced
 
+/-- A two-turn valley with one complete outer run aligned to the
+middle run, with balanced gaps from their shared turn. -/
+def ArrangedValley (w : List Junction) : Prop :=
+  ∃ (left middle suffix : List RayMatching.Ray) (tailBalance : Int),
+    left ≠ [] ∧ RayMatching.Arrangable 0 tailBalance left.reverse middle ∧
+    let shape := left.map valleyRayLabel ++ [.east] ++ middle.map valleyRayLabel ++
+      [.west] ++ suffix.map valleyRayLabel
+    w = shape ∨ reverseWord w = shape
+
+theorem ArrangedValley.accepted {w : List Junction} (shape : ArrangedValley w) :
+    solveWordCached w = true := by
+  obtain ⟨left, middle, suffix, _, nonempty, alignment, eq | eq⟩ := shape
+  · rw [eq]
+    exact solveWordCached_of_valley_arrangable suffix nonempty alignment
+  · rw [← solveWordCached_reverseWord w, eq]
+    exact solveWordCached_of_valley_arrangable suffix nonempty alignment
+
 /-- The remaining completeness case after contracting equal turn triples
 and sufficiently long alternating ray runs, with the explicit
 valley cases removed. -/
 def RemainingNorthCompleteness : Prop :=
     (∀ w : List Junction, 6 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
-      ¬ SingleRayValley w → ¬ BalancedValleyMatch w →
+      ¬ SingleRayValley w → ¬ ArrangedValley w →
       TurnContraction.IsReduced w → ¬ HasLongAlternatingRayRun w →
       w.head? = some .north →
       w.getLast?.any Junction.switchWalls = true → [.east, .west] <+ w →
@@ -217,7 +234,7 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
           · exact (descent.solver_correct false).mpr folded
           · by_cases single : SingleRayValley w
             · exact solveWordCached_complete_of_single_ray_valley single folded
-            · by_cases matching : BalancedValleyMatch w
+            · by_cases matching : ArrangedValley w
               · exact matching.accepted
               · by_cases alternating : HasLongAlternatingRayRun w
                 · obtain ⟨short, smaller, head, last, contracted, lift⟩ := alternating.exists_shorter lastRay folded

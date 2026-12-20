@@ -1,0 +1,672 @@
+import MapFolding.EndpointReduction
+
+/-! Construct the ray diagram for a two-turn valley when one outer
+ray run matches the middle run with balanced intervening gaps. -/
+
+namespace MapFolding.GluingCandidate
+
+open List
+
+open RayDiagram RayMatching in
+private def descendingValleyMarks : List Ray → List Mark
+  | [] => []
+  | ray :: rest => (3 * (rest.length + 1), ray) :: descendingValleyMarks rest
+
+open RayDiagram RayMatching in
+private theorem descendingValleyMarks_bounds (rays : List Ray) :
+    ∀ m ∈ descendingValleyMarks rays, 3 ≤ m.1 ∧ m.1 ≤ 3 * rays.length := by
+  induction rays with
+  | nil => simp [descendingValleyMarks]
+  | cons ray rest ih =>
+    intro m hm
+    rcases List.mem_cons.mp hm with rfl | earlier
+    · simp only [List.length_cons]
+      omega
+    · have bound := ih m earlier
+      simp only [List.length_cons]
+      omega
+
+open RayDiagram RayMatching in
+private theorem descendingValleyMarks_ordered (rays : List Ray) :
+    ((descendingValleyMarks rays).map Prod.fst).Pairwise (fun a b => b < a) := by
+  induction rays with
+  | nil => exact .nil
+  | cons ray rest ih =>
+    refine List.pairwise_cons.mpr ⟨?_, ih⟩
+    intro x mem
+    obtain ⟨m, mm, rfl⟩ := List.mem_map.mp mem
+    have bound := (descendingValleyMarks_bounds rest m mm).2
+    omega
+
+open RayDiagram RayMatching in
+private theorem wellOrdered_of_pairwise_points {r : Run}
+    (ordered : r.points.Pairwise (fun a b => if r.forward then a < b else b < a)) :
+    r.wellOrdered = true := by
+  generalize eq : r.points = xs at ordered
+  unfold Run.wellOrdered
+  rw [eq]
+  clear eq
+  induction xs with
+  | nil => rfl
+  | cons a tail ih =>
+    cases tail with
+    | nil => rfl
+    | cons b tail =>
+      obtain ⟨first, later⟩ := List.pairwise_cons.mp ordered
+      have near := first b List.mem_cons_self
+      have tailOrdered := ih later
+      cases h : r.forward <;>
+        simp only [h, Bool.false_eq_true, ↓reduceIte] at near tailOrdered ⊢ <;>
+        simpa only [List.tail_cons, List.zip_cons_cons, List.all_cons, near, decide_true, Bool.true_and]
+          using tailOrdered
+
+private theorem zip_adjacent_snoc {α : Type} (xs : List α) (endAt : α) (ne : xs ≠ []) :
+    (xs ++ [endAt]).zip (xs ++ [endAt]).tail =
+      xs.zip xs.tail ++ [(xs.getLast ne,endAt)] := by
+  induction xs with
+  | nil => contradiction
+  | cons a xs ih =>
+    cases xs with
+    | nil => rfl
+    | cons b xs =>
+      simpa only [List.cons_append, List.tail_cons, List.zip_cons_cons, List.getLast_cons_cons,
+        List.cons.injEq, true_and] using ih (List.cons_ne_nil _ _)
+
+open RayDiagram RayMatching in
+private theorem wordCheck_of_positioned_valley (p : Mark) (rest bottom : List Mark) (y : Nat)
+    (sub : (p :: rest).Sublist bottom)
+    (sorted : bottom.Pairwise (fun a b => a.1 < b.1))
+    (bounds : ∀ m ∈ bottom, 3 ≤ m.1 ∧ m.1 < y ∧ m.1 % 3 = 0)
+    (tailZero : trailing (p :: rest) bottom = 0)
+    (internal : ∀ pair ∈ (p :: rest).zip rest, gapBalance pair.1.1 pair.2.1 bottom = 0) :
+    let a : Run := ⟨p.1-1, y, 1, p :: rest⟩
+    let b : Run := ⟨y, 0, 0, bottom.reverse⟩
+    let c : Run := ⟨0, 1, 2, []⟩
+    check [a,b,c] = true := by
+  let a : Run := ⟨p.1-1, y, 1, p :: rest⟩
+  let b : Run := ⟨y, 0, 0, bottom.reverse⟩
+  let c : Run := ⟨0, 1, 2, []⟩
+  let runs := [a,b,c]
+  change check runs = true
+  have boundsP := bounds p (sub.subset List.mem_cons_self)
+  have topOrder := sorted.sublist sub
+  have aDir : a.forward = true := by simp [a, Run.forward]; omega
+  have bDir : b.forward = false := by simp [b, Run.forward]
+  have cDir : c.forward = true := rfl
+  have beyond (m : Mark) (mem : m ∈ p :: rest) : p.1-1 < m.1 := by
+    rcases List.mem_cons.mp mem with rfl | later
+    · omega
+    · have lt := (List.pairwise_cons.mp topOrder).1 m later
+      omega
+  have pointsOrdered {f : Nat → Nat → Prop} {start finish : Nat} {ms : List Mark}
+      (inside : ∀ m ∈ ms, f start m.1 ∧ f m.1 finish)
+      (msOrder : ms.Pairwise fun a b => f a.1 b.1) (span : f start finish) :
+      (start :: ms.map Prod.fst ++ [finish]).Pairwise f := by
+    apply List.pairwise_cons.mpr
+    constructor
+    · intro q mem
+      rcases List.mem_append.mp mem with middle | last
+      · obtain ⟨m, mm, rfl⟩ := List.mem_map.mp middle
+        exact (inside m mm).1
+      · exact (List.mem_singleton.mp last).symm ▸ span
+    · refine List.pairwise_append.mpr ⟨List.pairwise_map.mpr msOrder, by simp, ?_⟩
+      intro x mem y last
+      obtain ⟨m, mm, rfl⟩ := List.mem_map.mp mem
+      obtain rfl := List.mem_singleton.mp last
+      exact (inside m mm).2
+  have aOrdered : a.wellOrdered = true := by
+    apply wellOrdered_of_pairwise_points
+    simpa only [aDir, ↓reduceIte, Run.points, a] using pointsOrdered
+      (f := (· < ·)) (start := p.1-1) (finish := y) (ms := p :: rest)
+      (fun m mem => ⟨beyond m mem, (bounds m (sub.subset mem)).2.1⟩) topOrder (by omega)
+  have bOrdered : b.wellOrdered = true := by
+    apply wellOrdered_of_pairwise_points
+    simpa only [bDir, Bool.false_eq_true, ↓reduceIte, Run.points, b] using pointsOrdered
+      (f := fun a b => b < a) (start := y) (finish := 0) (ms := bottom.reverse)
+      (fun m mem => have h := bounds m (List.mem_reverse.mp mem); ⟨h.2.1, by omega⟩)
+      (List.pairwise_reverse.mpr sorted) (by omega)
+  have cOrdered : c.wellOrdered = true := rfl
+  let top := p :: rest
+  let last := top.getLast (List.cons_ne_nil _ _)
+  have segments : a.segments = (p.1-1,p.1) ::
+      ((top.zip top.tail).map (fun (m,n) => (m.1,n.1))) ++ [(last.1,y)] := by
+    simp only [Run.segments, aDir, ↓reduceIte, Run.points, a]
+    change (p.1-1,p.1) :: ((top.map Prod.fst ++ [y]).zip (top.map Prod.fst ++ [y]).tail) = _
+    rw [zip_adjacent_snoc _ _ (by simp [top]), List.getLast_map]
+    rw [← List.map_tail, List.zip_map]
+    rfl
+  have aVisible {lo hi : Nat} (loB : p.1-1 ≤ lo) (hiB : hi ≤ y) :
+      visibleBalance [b] a lo hi = gapBalance lo hi bottom := by
+    unfold visibleBalance gapBalance balanceWhere
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Int.add_zero]
+    have filters : b.marks.filter (fun m => lo < m.1 && m.1 < hi && visible [b] b a m.1) =
+        (bottom.filter (fun m => lo < m.1 && m.1 < hi)).reverse := by
+      change bottom.reverse.filter _ = _
+      rw [List.filter_reverse]
+      congr 1
+      apply List.filter_congr
+      intro m _
+      by_cases low : lo < m.1 <;> by_cases high : m.1 < hi
+      · have atLeft : p.1-1 ≤ m.1 := by omega
+        have atRight : m.1 ≤ y := by omega
+        simp [low, high, visible, a, b, Run.covers, Run.left, Run.right, atLeft, atRight,
+          Nat.min_eq_left (show p.1-1 ≤ y by omega), Nat.max_eq_right (show p.1-1 ≤ y by omega)]
+      all_goals simp [low, high]
+    rw [filters, List.map_reverse, balance_reverse]
+  have aBalance {lo hi : Nat} (seg : (lo,hi) ∈ a.segments) : visibleBalance [b] a lo hi = 0 := by
+    rw [segments] at seg
+    rcases List.mem_cons.mp seg with init | later
+    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj init
+      rw [aVisible le_rfl boundsP.2.1.le]
+      unfold gapBalance balanceWhere
+      have empty : (bottom.filter (fun m => p.1-1 < m.1 && m.1 < p.1)) = [] := by
+        apply List.filter_eq_nil_iff.mpr
+        intro m _
+        by_cases h : m.1 < p.1
+        · simp [h, show ¬ p.1-1 < m.1 by omega]
+        · simp [h]
+      rw [empty]
+      rfl
+    · rcases List.mem_append.mp later with pair | final
+      · obtain ⟨⟨m,n⟩, inZip, same⟩ := List.mem_map.mp pair
+        change (m.1,n.1) = (lo,hi) at same
+        obtain ⟨rfl,rfl⟩ := Prod.mk.inj same
+        obtain ⟨hasM, hasN⟩ := List.of_mem_zip inZip
+        have tailMem : n ∈ top := List.mem_of_mem_tail hasN
+        exact (aVisible (beyond m hasM).le (bounds n (sub.subset tailMem)).2.1.le).trans
+          (internal (m,n) inZip)
+      · obtain ⟨rfl, finishEq⟩ := Prod.mk.inj (List.mem_singleton.mp final)
+        subst hi
+        rw [aVisible (beyond last (List.getLast_mem _)).le le_rfl]
+        have lastRead : (p :: rest).getLast? = some last := List.getLast?_eq_some_getLast (List.cons_ne_nil _ _)
+        have sameFilter : bottom.filter (fun m => last.1 < m.1 && m.1 < y) =
+            bottom.filter (fun m => last.1 < m.1) := by
+          apply List.filter_congr
+          intro m mem
+          simp [(bounds m mem).2.1]
+        simpa only [trailing, lastRead, gapBalance, balanceWhere, sameFilter] using tailZero
+  have cBalance {lo hi : Nat} (seg : (lo,hi) ∈ c.segments) : visibleBalance [a,b] c lo hi = 0 := by
+    have pair : (lo,hi) = (0,1) := List.mem_singleton.mp seg
+    obtain ⟨rfl,rfl⟩ := Prod.mk.inj pair
+    have empty (s : Run) : s.marks.filter (fun m => 0 < m.1 && m.1 < 1 && visible [a,b] s c m.1) = [] := by
+      apply List.filter_eq_nil_iff.mpr
+      intro m _
+      by_cases h : 0 < m.1
+      · simp [Nat.not_lt_of_ge h]
+      · simp [h]
+    simp only [visibleBalance, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
+      balanceWhere, empty, balance, Int.add_zero]
+  have conditions : RunConditions runs := by
+    apply (RunConditions.iff_checks_against_lower _).mpr
+    refine ⟨by simp [runs,a,b,c], ?_⟩
+    intro s sm
+    rcases List.mem_cons.mp sm with rfl | sm
+    · rw [show belowHeight runs a.height = [b] by simp [belowHeight,runs,a,b,c]]
+      refine ⟨aOrdered, ?_, fun _ _ seg _ => aBalance seg⟩
+      intro m mm t tm _
+      obtain rfl := List.mem_singleton.mp tm
+      exact List.mem_reverse.mpr (sub.subset mm)
+    · rcases List.mem_cons.mp sm with rfl | sm
+      · rw [show belowHeight runs b.height = [] by simp [belowHeight,runs,a,b,c]]
+        exact ⟨bOrdered, by simp, fun _ _ _ _ => rfl⟩
+      · obtain rfl := List.mem_singleton.mp sm
+        rw [show belowHeight runs c.height = [a,b] by simp [belowHeight,runs,a,b,c]]
+        exact ⟨cOrdered, by simp [c], fun _ _ seg _ => cBalance seg⟩
+  have path : RunConnections runs := by
+    refine ⟨?_, ?_, ?_⟩
+    · simp [runs, stationAbscissas, a,b,c]
+      omega
+    · intro u v edge
+      have edges : runs.zip runs.tail = [(a,b),(b,c)] := rfl
+      rw [edges] at edge
+      simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at edge
+      rcases edge with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · simp [joins, aDir, bDir, runs, a,b,c]
+      · simp [joins, bDir, cDir, runs, a,b,c, Run.covers, Run.left, Run.right,
+          show p.1-1 ≠ 0 by omega, show y ≠ 0 by omega]
+    · intro s sm m mm
+      have miss (has : m ∈ bottom) : m.1 ∉ stationAbscissas runs := by
+        have h := bounds m has
+        simp [runs, stationAbscissas, a,b,c]
+        omega
+      rcases List.mem_cons.mp sm with rfl | sm
+      · exact miss (sub.subset mm)
+      · rcases List.mem_cons.mp sm with rfl | sm
+        · exact miss (List.mem_reverse.mp mm)
+        · obtain rfl := List.mem_singleton.mp sm
+          simp [c] at mm
+  exact path.check conditions aDir
+
+open RayDiagram RayMatching in
+/-- The complete outer run can be matched to a middle run when the
+gaps from the turn to the matched rays are balanced. The unmatched
+tail of the middle run and the opposite outer run can be arbitrary. -/
+theorem solveWordCached_of_valley_arrangable {left middle : List Ray} (suffix : List Ray)
+    {tailBalance : Int} (nonempty : left ≠ [])
+    (alignment : Arrangable 0 tailBalance left.reverse middle) :
+    solveWordCached
+      (left.map (fun ray => if ray = .north then Junction.north else .south) ++ [.east] ++
+        middle.map (fun ray => if ray = .north then Junction.north else .south) ++ [.west] ++
+        suffix.map (fun ray => if ray = .north then Junction.north else .south)) = true := by
+  let bottom := (descendingValleyMarks middle).reverse
+  let y := 3*(middle.length+1)
+  have ordered : bottom.Pairwise (fun a b => a.1 < b.1) := by
+    apply List.pairwise_reverse.mpr
+    exact List.pairwise_map.mp (descendingValleyMarks_ordered middle)
+  have labels : ∀ rays, (descendingValleyMarks rays).map Prod.snd = rays := by
+    intro rays
+    induction rays with
+    | nil => rfl
+    | cons ray rays ih => simp [descendingValleyMarks, ih]
+  have grid : ∀ rays m, m ∈ descendingValleyMarks rays → m.1 % 3 = 0 := by
+    intro rays
+    induction rays with
+    | nil => simp [descendingValleyMarks]
+    | cons ray rays ih =>
+      intro m mem
+      rcases List.mem_cons.mp mem with rfl | rest
+      · change (3*(rays.length+1))%3 = 0
+        omega
+      · exact ih m rest
+  have read : bottom.map Prod.snd = middle.reverse := by simp [bottom, List.map_reverse, labels]
+  have reversed : Arrangable tailBalance 0 left middle.reverse := by
+    simpa only [List.reverse_reverse] using alignment.reverse
+  obtain ⟨top, projection, positions, ends, gaps⟩ := reversed.positioned bottom read ordered
+  cases top with
+  | nil => exact (nonempty projection.symm).elim
+  | cons p rest =>
+    let a : Run := ⟨p.1-1,y,1,p :: rest⟩
+    let b : Run := ⟨y,0,0,bottom.reverse⟩
+    let c : Run := ⟨0,1,2,[]⟩
+    have bounds (m : Mark) (mem : m ∈ bottom) : 3 ≤ m.1 ∧ m.1 < y ∧ m.1 % 3 = 0 := by
+      have data := descendingValleyMarks_bounds middle m (List.mem_reverse.mp mem)
+      exact ⟨data.1, by dsimp [y]; omega, grid middle m (List.mem_reverse.mp mem)⟩
+    change leading (p :: rest) bottom = tailBalance ∧ trailing (p :: rest) bottom = 0 at ends
+    have checked : check ([a,b] ++ [c]) = true :=
+      wordCheck_of_positioned_valley p rest bottom y positions ordered bounds ends.2 gaps
+    have highest : ∀ s ∈ [a,b], s.height < c.height := by
+      intro s mem
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact Nat.lt_succ_self _
+      · obtain rfl := List.mem_singleton.mp mem
+        exact Nat.zero_lt_succ _
+    have labelsOfMarks (marks : List Mark) :
+        marks.map (fun m => if m.2 = .north then Junction.north else .south) =
+        (marks.map Prod.snd).map (fun ray => if ray = .north then Junction.north else .south) := by
+      rw [List.map_map]
+      rfl
+    have readWord : word ([a,b] ++ [c]) =
+        left.map (fun ray => if ray = .north then Junction.north else .south) ++ [.east] ++
+          middle.map (fun ray => if ray = .north then Junction.north else .south) ++ [.west] := by
+      have readBottom : (bottom.reverse.map Prod.snd) = middle := by simp [List.map_reverse, read]
+      simp [word, a,b,c, labelsOfMarks (p :: rest), labelsOfMarks bottom.reverse, projection, readBottom,
+        List.append_assoc]
+    simpa only [readWord, List.append_assoc] using solveWordCached_append_rays_of_highest_finish checked highest suffix
+
+open RayMatching in
+/-- A singleton outer ray can be matched after a balanced prefix
+of the middle run. -/
+theorem solveWordCached_of_balanced_valley_match
+    (label : Ray) (lead middle suffix : List Ray) (balanced : balance lead = 0) :
+    solveWordCached
+      ([if label = .north then Junction.north else .south, .east] ++
+        lead.map (fun ray => if ray = .north then Junction.north else .south) ++
+        [if label = .north then Junction.north else .south] ++
+        middle.map (fun ray => if ray = .north then Junction.north else .south) ++
+        [.west] ++ suffix.map (fun ray => if ray = .north then Junction.north else .south)) = true := by
+  have alignment : Arrangable 0 (balance middle) [label].reverse (lead ++ label :: middle) :=
+    .matchRay balanced (.done (by simp))
+  simpa [List.append_assoc] using
+    solveWordCached_of_valley_arrangable suffix (List.cons_ne_nil _ _) alignment
+
+open RayDiagram RayMatching in
+private theorem fullRun_arrangable {runs : List Run} {a b : Run}
+    (checked : check runs = true) (face : Facing runs a b a.left a.right)
+    (nonempty : a.marksLeftToRight ≠ []) :
+    let top := a.marksLeftToRight
+    let bottom := b.marksLeftToRight
+    Arrangable (leading top bottom) (trailing top bottom) (top.map Prod.snd) (bottom.map Prod.snd) ∧
+    (a.left = b.left → leading top bottom = 0) ∧
+    (a.right = b.right → trailing top bottom = 0) := by
+  let top := a.marksLeftToRight
+  let bottom := b.marksLeftToRight
+  change Arrangable (leading top bottom) (trailing top bottom) (top.map Prod.snd) (bottom.map Prod.snd) ∧
+    (a.left = b.left → leading top bottom = 0) ∧ (a.right = b.right → trailing top bottom = 0)
+  have aOrdered := List.all_eq_true.mp (ordered_of_check checked) a face.top_mem
+  have bOrdered := List.all_eq_true.mp (ordered_of_check checked) b face.bottom_mem
+  have inside (r : Run) (ordered : r.wellOrdered = true) {m : Mark} (mem : m ∈ r.marksLeftToRight) :
+      r.left < m.1 ∧ m.1 < r.right := by
+    apply r.mark_inside ordered
+    cases head : r.forward <;> simpa [Run.marksLeftToRight, head] using mem
+  have boundsA := @inside a aOrdered
+  have boundsB := @inside b bOrdered
+  let window (m : Mark) := b.left < m.1 && m.1 < b.right
+  have allA : top.filter window = top := by
+    apply List.filter_eq_self.mpr
+    intro m mem
+    have lower := face.bottom_left.trans_lt (boundsA mem).1
+    have upper := (boundsA mem).2.trans_le face.bottom_right
+    simp [window, lower, upper]
+  have allB : bottom.filter window = bottom := by
+    apply List.filter_eq_self.mpr
+    intro m mem
+    simp [window, (boundsB mem).1, (boundsB mem).2]
+  have matching : top.Sublist bottom := by
+    have sub := strip_sublist checked face.top_mem face.bottom_mem face.below b.left b.right
+      (fun _ lo hi => by simp [Run.covers, lo.le, hi.le])
+    change (top.filter window).Sublist (bottom.filter window) at sub
+    rwa [allA, allB] at sub
+  have balanced {lo hi : Nat} (seg : (lo,hi) ∈ a.segments) (loB : a.left ≤ lo) (hiB : hi ≤ a.right) :
+      gapBalance lo hi bottom = 0 := by
+    have cover : constrained runs a lo hi = true := (constrained_iff _ _ _ _).mpr
+      (fun x lower upper => ⟨b, face.bottom_mem, face.below, face.bottom_left.trans (loB.trans lower),
+        upper.trans_le (hiB.trans face.bottom_right)⟩)
+    have net := balance_of_check checked face.top_mem seg cover
+    rw [face.visibleBalance_eq checked loB hiB] at net
+    cases head : b.forward <;>
+      simpa [bottom, Run.marksLeftToRight, head, gapBalance, balanceWhere,
+        List.filter_reverse, List.map_reverse, balance_reverse] using net
+  have segments : a.segments = a.pointsLeftToRight.zip a.pointsLeftToRight.tail := rfl
+  have internal {p q : Mark} (pair : (p,q) ∈ top.zip top.tail) :
+      (p.1,q.1) ∈ a.segments := by
+    obtain ⟨before, after, xs⟩ := (adjacent_iff top p q).mp pair
+    rw [segments]
+    apply (adjacent_iff _ _ _).mpr
+    refine ⟨a.left :: before.map Prod.fst, after.map Prod.fst ++ [a.right], ?_⟩
+    rw [Run.pointsLeftToRight_eq, ← show top = a.marksLeftToRight from rfl, xs]
+    simp [List.append_assoc]
+  refine ⟨positioned_arrangable (a.marks_increasing aOrdered) (b.marks_increasing bOrdered) matching
+    (fun (p,q) mem => balanced (internal mem) (boundsA (List.of_mem_zip mem).1).1.le
+      (boundsA (List.mem_of_mem_tail (List.of_mem_zip mem).2)).2.le), ?_, ?_⟩
+  · intro shared
+    cases casesTop : top with
+    | nil => exact (nonempty casesTop).elim
+    | cons p rest =>
+      have endpoint : (a.left,p.1) ∈ a.segments := by
+        rw [segments, Run.pointsLeftToRight_eq, ← show top = a.marksLeftToRight from rfl, casesTop]
+        simp
+      have hasP : p ∈ top := casesTop.symm ▸ List.mem_cons_self
+      have value := balanced endpoint le_rfl (boundsA hasP).2.le
+      have same : bottom.filter (fun m => a.left < m.1 && m.1 < p.1) =
+          bottom.filter (fun m => m.1 < p.1) := by
+        apply List.filter_congr
+        intro m mem
+        simp [shared, (boundsB mem).1]
+      simpa only [leading, gapBalance, balanceWhere, same] using value
+  · intro shared
+    let p := top.getLast nonempty
+    have found : top.getLast? = some p := List.getLast?_eq_some_getLast nonempty
+    have hasP : p ∈ top := List.getLast_mem _
+    have endpoint : (p.1,a.right) ∈ a.segments := by
+      have notEmpty : top.map Prod.fst ≠ [] := by simpa using nonempty
+      have endPoint : (p.1,a.right) ∈ (top.map Prod.fst ++ [a.right]).zip (top.map Prod.fst ++ [a.right]).tail := by
+        rw [zip_adjacent_snoc _ _ notEmpty]
+        simp [p]
+      rw [segments, Run.pointsLeftToRight_eq, ← show top = a.marksLeftToRight from rfl]
+      obtain ⟨u, us, read⟩ := List.exists_cons_of_ne_nil notEmpty
+      rw [read] at endPoint ⊢
+      exact List.mem_cons_of_mem _ endPoint
+
+    have value := balanced endpoint (boundsA hasP).1.le le_rfl
+    have same : bottom.filter (fun m => p.1 < m.1 && m.1 < a.right) =
+        bottom.filter (fun m => p.1 < m.1) := by
+      apply List.filter_congr
+      intro m mem
+      simp [shared, (boundsB mem).2]
+    simpa only [trailing, found, gapBalance, balanceWhere, same] using value
+
+open RayDiagram RayMatching in
+private theorem three_runs_arranged {a b c : Run}
+    (checked : check [a,b,c] = true)
+    (east : b.height < a.height) (west : b.height < c.height)
+    (left : a.marks ≠ []) (right : c.marks ≠ []) :
+    (∃ v, Arrangable 0 v (a.marks.map Prod.snd).reverse (b.marks.map Prod.snd)) ∨
+      (∃ v, Arrangable 0 v (c.marks.map Prod.snd) (b.marks.map Prod.snd).reverse) := by
+  have simple := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).1
+  have aDir : a.forward = true := by
+    simp only [simpleCenterline, Bool.and_eq_true] at simple
+    exact simple.1.1.1.1.1.2
+  have ab := joins_of_check checked (show (a,b) ∈ [a,b,c].zip [a,b,c].tail from List.mem_cons_self)
+  have bc := joins_of_check checked (show (b,c) ∈ [a,b,c].zip [a,b,c].tail from
+    List.mem_cons_of_mem _ List.mem_cons_self)
+  simp only [joins, Bool.and_eq_true, bne_iff_ne, beq_iff_eq, List.all_eq_true] at ab bc
+  have bDir : b.forward = false := Bool.eq_false_iff.mpr (aDir ▸ ab.1.2).symm
+  have cDir : c.forward = true := by
+    cases d : c.forward
+    · exact (bc.1.2 (bDir.trans d.symm)).elim
+    · rfl
+  have ha : a.start < a.finish := of_decide_eq_true aDir
+  have hb : b.finish ≤ b.start := Nat.le_of_not_gt (of_decide_eq_false bDir)
+  have hc : c.start < c.finish := of_decide_eq_true cDir
+  have aLeft : a.left = a.start := Nat.min_eq_left ha.le
+  have aRight : a.right = a.finish := Nat.max_eq_right ha.le
+  have bLeft : b.left = b.finish := Nat.min_eq_right hb
+  have bRight : b.right = b.start := Nat.max_eq_left hb
+  have cLeft : c.left = c.start := Nat.min_eq_left hc.le
+  have cRight : c.right = c.finish := Nat.max_eq_right hc.le
+  have sharedRight : a.right = b.right := aRight.trans (ab.1.1.trans bRight.symm)
+  have sharedLeft : c.left = b.left := cLeft.trans (bc.1.1.symm.trans bLeft.symm)
+  have aOrder := List.all_eq_true.mp (ordered_of_check checked) a (by simp)
+  have heights := heights_nodup_of_check checked
+  have distinct : a.height ≠ c.height := by
+    have clear := (List.nodup_cons.mp heights).1
+    exact fun eq => clear (by simp [eq])
+  rcases lt_or_gt_of_ne distinct with aLow | cLow
+  · have noCover : a.covers b.finish = false := by
+      simpa [Nat.min_eq_left west.le, Nat.max_eq_right west.le, east, aLow] using bc.2 a (by simp)
+    have staysInside : b.left ≤ a.left := by
+      rw [bLeft, aLeft]
+      by_contra! h
+      have endAfter : b.finish ≤ a.finish := hb.trans ab.1.1.ge
+      have cover : a.covers b.finish = true := by simp [Run.covers, aLeft, aRight, h.le, endAfter]
+      exact (Bool.false_ne_true (noCover.symm.trans cover)).elim
+    have face : Facing [a,b,c] a b a.left a.right := by
+      refine ⟨by simp, by simp, east, le_rfl, le_rfl, staysInside, sharedRight.le, ?_⟩
+      intro u mem lo hi x _ _
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+      rcases mem with rfl | rfl | rfl <;> omega
+    obtain ⟨arranged, _, trailingZero⟩ := fullRun_arrangable checked face
+      (by simpa [Run.marksLeftToRight, aDir] using left)
+    have zero := trailingZero sharedRight
+    have flipped := arranged.reverse
+    rw [zero] at flipped
+    exact Or.inl ⟨_, by simpa [Run.marksLeftToRight, aDir, bDir, List.map_reverse] using flipped⟩
+  · have noCover : c.covers a.finish = false := by
+      simpa [Nat.min_eq_right east.le, Nat.max_eq_left east.le, west, cLow] using ab.2 c (by simp)
+    have staysInside : c.right ≤ b.right := by
+      rw [cRight, bRight]
+      by_contra! h
+      have startBefore : c.start ≤ a.finish := bc.1.1.symm.le.trans (hb.trans ab.1.1.ge)
+      have endCovered : a.finish ≤ c.finish := ab.1.1.trans_le h.le
+      have cover : c.covers a.finish = true := by simp [Run.covers, cLeft, cRight, startBefore, endCovered]
+      exact (Bool.false_ne_true (noCover.symm.trans cover)).elim
+    have face : Facing [a,b,c] c b c.left c.right := by
+      refine ⟨by simp, by simp, west, le_rfl, le_rfl, sharedLeft.ge, staysInside, ?_⟩
+      intro u mem lo hi x _ _
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+      rcases mem with rfl | rfl | rfl <;> omega
+    obtain ⟨arranged, leadingZero, _⟩ := fullRun_arrangable checked face
+      (by simpa [Run.marksLeftToRight, cDir] using right)
+    have zero := leadingZero sharedLeft
+    rw [zero] at arranged
+    exact Or.inr ⟨_, by simpa [Run.marksLeftToRight, cDir, bDir, List.map_reverse] using arranged⟩
+
+open RayDiagram RayMatching in
+private def valleyLabels (rays : List Ray) : List Junction :=
+  rays.map (fun ray => if ray = .north then .north else .south)
+
+open RayDiagram RayMatching in
+private theorem valleyLabels_isRay {rays : List Ray} {j : Junction} (mem : j ∈ valleyLabels rays) :
+    j.switchWalls = true := by
+  obtain ⟨r, _, rfl⟩ := List.mem_map.mp mem
+  cases r <;> rfl
+
+open RayMatching in
+private theorem valleyLabels_injective : Function.Injective valleyLabels := by
+  intro xs ys same
+  apply (List.map_inj_right _).mp same
+  intro a b
+  cases a <;> cases b <;> simp
+
+private theorem ray_prefix_eq {x y xs ys : List Junction} {a b : Junction}
+    (tx : a.switchWalls = false) (ty : b.switchWalls = false)
+    (rx : ∀ j ∈ x, j.switchWalls = true) (ry : ∀ j ∈ y, j.switchWalls = true)
+    (same : x ++ a :: xs = y ++ b :: ys) : x = y ∧ a = b ∧ xs = ys := by
+  induction x generalizing y with
+  | nil =>
+    cases y with
+    | nil =>
+      obtain ⟨head, later⟩ := List.cons.inj same
+      exact ⟨rfl, head, later⟩
+    | cons t y =>
+      have head := (List.cons.inj same).1
+      have mismatch := ry t List.mem_cons_self
+      rw [← head, tx] at mismatch
+      contradiction
+  | cons t x ih =>
+    cases y with
+    | nil =>
+      have head := (List.cons.inj same).1
+      have isRay := rx t List.mem_cons_self
+      rw [head, ty] at isRay
+      contradiction
+    | cons u y =>
+      obtain ⟨head, tail⟩ := List.cons.inj same
+      obtain ⟨eq, mark, later⟩ := ih (fun j h => rx j (List.mem_cons_of_mem _ h))
+        (fun j h => ry j (List.mem_cons_of_mem _ h)) tail
+      exact ⟨congrArg₂ List.cons head eq, mark, later⟩
+
+open RayDiagram RayMatching in
+private theorem word_eq_markLabels (a : Run) (rs : List Run) :
+    word (a :: rs) = valleyLabels (a.marks.map Prod.snd) ++
+      (match rs with | [] => [] | b :: _ => [if b.height < a.height then .east else .west]) ++ word rs := by
+  cases rs <;> simp [word, valleyLabels, List.map_map, Function.comp_def]
+
+open RayDiagram RayMatching in
+private theorem word_turn_count (runs : List Run) :
+    (word runs).countP (fun j => !j.switchWalls) = runs.length - 1 := by
+  induction runs with
+  | nil => rfl
+  | cons a rs ih =>
+    have noTurn : (valleyLabels (a.marks.map Prod.snd)).countP (fun j => !j.switchWalls) = 0 :=
+      List.countP_eq_zero.mpr (fun _ mem => by simp [valleyLabels_isRay mem])
+    rw [word_eq_markLabels, List.countP_append, List.countP_append, noTurn, ih]
+    cases rs with
+    | nil => rfl
+    | cons b rs =>
+      have turn : (!(if b.height < a.height then Junction.east else .west).switchWalls) = true := by split <;> rfl
+      simp only [List.countP_cons, turn, ↓reduceIte, List.countP_nil, Nat.zero_add, List.length_cons]
+      omega
+
+open RayDiagram RayMatching in
+private theorem read_two_turn_valley {runs : List Run} {left middle right : List Ray}
+    (checked : check runs = true)
+    (read : word runs = valleyLabels left ++ .east :: valleyLabels middle ++ .west :: valleyLabels right) :
+    ∃ a b c : Run, runs = [a,b,c] ∧ b.height < a.height ∧ b.height < c.height ∧
+      a.marks.map Prod.snd = left ∧ b.marks.map Prod.snd = middle ∧ c.marks.map Prod.snd = right := by
+  have count (rays : List Ray) : (valleyLabels rays).countP (fun j => !j.switchWalls) = 0 :=
+    List.countP_eq_zero.mpr (fun _ mem => by simp [valleyLabels_isRay mem])
+  have turns := word_turn_count runs
+  rw [read, List.countP_append, List.countP_cons, List.countP_append, List.countP_cons,
+    count, count, count] at turns
+  have length : runs.length = 3 := by simp [Junction.switchWalls] at turns; omega
+  rcases runs with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, excess⟩⟩⟩⟩
+  all_goals simp only [List.length_nil, List.length_cons] at length
+  all_goals try omega
+  simp only [word_eq_markLabels a (b :: c :: []), List.append_assoc, List.singleton_append] at read
+  have first := ray_prefix_eq (a := if b.height < a.height then .east else .west) (b := .east)
+    (by split <;> rfl) rfl (fun _ => valleyLabels_isRay) (fun _ => valleyLabels_isRay) read
+  have more := first.2.2
+  simp only [word_eq_markLabels b [c], List.append_assoc, List.singleton_append] at more
+  have second := ray_prefix_eq (a := if c.height < b.height then .east else .west) (b := .west)
+    (by split <;> rfl) rfl (fun _ => valleyLabels_isRay) (fun _ => valleyLabels_isRay) more
+  refine ⟨a,b,c,rfl,?_,?_,?_,?_,?_⟩
+  · have isEast := first.2.1
+    split at isEast <;> simp_all
+  · have isWest := second.2.1
+    have distinct := (List.nodup_cons.mp (List.nodup_cons.mp (heights_nodup_of_check checked)).2).1
+    have noEq : b.height ≠ c.height := fun eq => distinct (by simp [eq])
+    split at isWest
+    · contradiction
+    · omega
+  · exact valleyLabels_injective first.1
+  · exact valleyLabels_injective second.1
+  · apply valleyLabels_injective
+    simpa [word, valleyLabels, List.map_map, Function.comp_def] using second.2.2
+
+open RayMatching in
+private theorem reverseWord_valleyLabels (rays : List Ray) :
+    reverseWord (valleyLabels rays) = valleyLabels rays.reverse := by
+  unfold reverseWord valleyLabels
+  rw [← List.map_reverse, List.map_map]
+  apply List.map_congr_left
+  intro ray _
+  cases ray <;> rfl
+
+open RayDiagram RayMatching in
+/-- A two-turn valley with rays on both outer runs admits a checked
+drawing exactly when one outer run matches in full to the middle,
+with balance zero in the gaps towards its shared turn. -/
+theorem solveWordCached_iff_arrangable_valley (left middle right : List Ray)
+    (nonemptyLeft : left ≠ []) (nonemptyRight : right ≠ []) :
+    solveWordCached
+      (left.map (fun ray => if ray = .north then Junction.north else .south) ++ [.east] ++
+        middle.map (fun ray => if ray = .north then Junction.north else .south) ++ [.west] ++
+        right.map (fun ray => if ray = .north then Junction.north else .south)) = true ↔
+      (∃ v, Arrangable 0 v left.reverse middle) ∨
+        (∃ v, Arrangable 0 v right middle.reverse) := by
+  let original := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right
+  change solveWordCached original = true ↔ _
+  constructor
+  · intro accepted
+    obtain ⟨runs, reads, checked⟩ := (AcceptedGap.solveWordCached_iff_diagram _).mp accepted
+    have reads' : word runs = valleyLabels left ++ .east :: valleyLabels middle ++ .west :: valleyLabels right := by
+      simpa only [original, List.append_assoc, List.singleton_append] using reads
+    obtain ⟨a,b,c,rfl,east,west,ra,rb,rc⟩ := read_two_turn_valley checked reads'
+    have neA : a.marks ≠ [] := fun eq => nonemptyLeft (ra.symm.trans (eq ▸ rfl))
+    have neC : c.marks ≠ [] := fun eq => nonemptyRight (rc.symm.trans (eq ▸ rfl))
+    simpa only [ra, rb, rc] using three_runs_arranged checked east west neA neC
+  · rintro (⟨v, leftFits⟩ | ⟨v, rightFits⟩)
+    · exact solveWordCached_of_valley_arrangable right nonemptyLeft leftFits
+    · have rightReversed : right.reverse ≠ [] := by simpa using nonemptyRight
+      have alignment : Arrangable 0 v right.reverse.reverse middle.reverse := by
+        simpa only [List.reverse_reverse] using rightFits
+      have accepted := solveWordCached_of_valley_arrangable left.reverse rightReversed alignment
+      have reflected : reverseWord original = valleyLabels right.reverse ++ [.east] ++
+          valleyLabels middle.reverse ++ [.west] ++ valleyLabels left.reverse := by
+        simp only [original, reverseWord_append, reverseWord_valleyLabels, List.append_assoc]
+        rfl
+      rw [← solveWordCached_reverseWord, reflected]
+      exact accepted
+
+open RayMatching in
+/-- The unknown trailing balance in an anchored arrangement is
+determined by the two ray words. -/
+private theorem check_anchored_iff (top bottom : List Ray) :
+    RayMatching.check 0 (balance bottom - balance top) top bottom = true ↔
+      ∃ tailBalance, Arrangable 0 tailBalance top bottom := by
+  rw [RayMatching.check_iff]
+  constructor
+  · exact fun alignment => ⟨_, alignment⟩
+  · rintro ⟨tailBalance, alignment⟩
+    have total := alignment.total_balance
+    have determined : tailBalance = balance bottom - balance top := by omega
+    exact determined ▸ alignment
+
+open RayMatching in
+/-- On two-turn valleys with both outer runs nonempty, the cached
+search agrees with two anchored greedy matching tests. -/
+theorem solveWordCached_eq_greedy_valley (left middle right : List Ray)
+    (nonemptyLeft : left ≠ []) (nonemptyRight : right ≠ []) :
+    solveWordCached
+      (left.map (fun ray => if ray = .north then Junction.north else .south) ++ [.east] ++
+        middle.map (fun ray => if ray = .north then Junction.north else .south) ++ [.west] ++
+        right.map (fun ray => if ray = .north then Junction.north else .south)) =
+      (RayMatching.check 0 (balance middle - balance left) left.reverse middle ||
+        RayMatching.check 0 (balance middle - balance right) right middle.reverse) := by
+  apply Bool.eq_iff_iff.mpr
+  rw [solveWordCached_iff_arrangable_valley left middle right nonemptyLeft nonemptyRight,
+    Bool.or_eq_true, ← balance_reverse left, check_anchored_iff]
+  rw [← balance_reverse middle, check_anchored_iff]
+
+end MapFolding.GluingCandidate
