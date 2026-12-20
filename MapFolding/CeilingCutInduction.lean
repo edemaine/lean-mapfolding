@@ -47,6 +47,38 @@ def CheckedComponentOrders (word : List Junction) : Prop :=
       topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b)) →
     ∀ i, blocks.HasCheckedComponentOrder order injective i
 
+/-- A local order that encloses the component in its highest gap
+and has opposite exterior interfaces satisfies the induction property. -/
+theorem Blocks.hasCheckedComponentOrder_of_outermost
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    {checked : check (drawWord x height) = true}
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    {g : Gap word} (gm : g ∈ blocks.columns i)
+    (highest : ∀ {p}, p ∈ blocks.columns i → p ≠ g → height (gapRun word p) < height (gapRun word g))
+    (result : blocks.LocalWallOrder height i)
+    (enclosed : ∀ p ∈ blocks.columns i, p ≠ g →
+      InsideTunnel (coordinateInterval result.order.coord p) (coordinateInterval result.order.coord g))
+    (opposite : ∀ {j k : Fin word.length},
+      blocks.index j.castSucc ≠ blocks.index j.succ → blocks.index k.castSucc ≠ blocks.index k.succ →
+      blocks.index (rightTunnelColumn word j) = i → blocks.index (leftTunnelColumn word k) = i →
+      j.val % 2 ≠ k.val % 2) :
+    blocks.HasCheckedComponentOrder order injective i := by
+  have roof := blocks.highest_gap_eq_top_root checked top gm highest
+  refine ⟨result, ?_, ?_⟩
+  · intro p q pm qm ne maximal
+    have same := (top q g).mp ((blocks.mem_columns.mp qm).symm.trans (blocks.mem_columns.mp gm))
+    have withinRoof : (gapSegment order injective q).Within (gapSegment order injective g) := by
+      rw [roof, ← same]
+      exact within_topComponent checked _
+    have eq := gapSegment_injective order injective (maximal _ withinRoof)
+    subst q
+    exact enclosed p pm ne
+  · intro j k same jCross kCross enters exits
+    exact (opposite jCross kCross enters exits same).elim
+
 namespace CeilingCut
 
 variable {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
@@ -466,18 +498,8 @@ theorem assemble_of_shorter_component_orders (cut : CeilingCut x g)
   obtain ⟨result, _, enclosed, opposite⟩ := cut.assemble_halves_preserving_sides
     order injective stations checked gm highest orderHalf (fun b => (specifications b).1)
     (fun b => (specifications b).2.1) (fun b => (specifications b).2.2) leftInterface rightInterface
-  have roof := blocks.highest_gap_eq_top_root checked top gm (fun {_} => highest _)
-  refine ⟨result, ?_, ?_⟩
-  · intro p q pm qm ne maximal
-    have same := (top q g).mp ((blocks.mem_columns.mp qm).symm.trans (blocks.mem_columns.mp gm))
-    have withinRoof : (gapSegment order injective q).Within (gapSegment order injective g) := by
-      rw [roof, ← same]
-      exact within_topComponent checked _
-    have eq := (gapSegment_injective order injective) (maximal _ withinRoof)
-    subst q
-    exact enclosed p pm ne
-  · intro j k same jCross kCross enters exits
-    exact (opposite.2 jCross kCross enters exits same).elim
+  exact blocks.hasCheckedComponentOrder_of_outermost top gm (fun {_} => highest _)
+    result enclosed opposite.2
 
 end CeilingCut
 /-- The geometric hypotheses for the shorter-word induction at an
@@ -642,23 +664,53 @@ theorem Blocks.hasCheckedComponentOrder_of_spanning_covered_ceiling
     have lower := (Finset.mem_insert.mp (shape.columns ▸ pm)).resolve_left ne
     have h := ((shape.chain.mem_lowerColumns_iff_within checked).mp lower).1
     simpa only [Segment.height, gapSegment_height] using h
-  have roof := blocks.highest_gap_eq_top_root checked top gm highest
-  refine ⟨result, ?_, ?_⟩
-  · intro p q pm qm ne maximal
-    have same := (top q shape.ceiling).mp ((blocks.mem_columns.mp qm).symm.trans (blocks.mem_columns.mp gm))
-    have withinRoof : (gapSegment order injective q).Within (gapSegment order injective shape.ceiling) := by
-      rw [roof, ← same]
-      exact within_topComponent checked _
-    have eq := gapSegment_injective order injective (maximal _ withinRoof)
-    subst q
-    exact ceiling p ((Finset.mem_insert.mp (shape.columns ▸ pm)).resolve_left ne)
-  · intro j k same jCross kCross enters exits
-    exact (blocks.opposite_interfaces_of_covered_ceiling_chain shape.chain stations checked shape.covered
-      shape.columns shape.opposite shape.exterior jCross kCross enters exits same).elim
+  exact blocks.hasCheckedComponentOrder_of_outermost top gm highest result
+    (fun p pm ne => ceiling p ((Finset.mem_insert.mp (shape.columns ▸ pm)).resolve_left ne))
+    (blocks.opposite_interfaces_of_covered_ceiling_chain shape.chain stations checked shape.covered
+      shape.columns shape.opposite shape.exterior)
+
+/-- An uncovered ceiling can enclose its component when both open
+chains supply orders for their children and exposed end ports. -/
+theorem Blocks.hasCheckedComponentOrder_of_uncovered_chain_ceiling
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    {stations : ∀ {s t}, IsStation word s → x s = x t → s = t}
+    {checked : check (drawWord x height) = true}
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (shape : blocks.UncoveredChainCeiling i order injective stations checked) :
+    blocks.HasCheckedComponentOrder order injective i := by
+  obtain ⟨result, enclosed⟩ := shape.cut.exists_local_wall_order_with_outermost_ceiling_of_chains
+    checked stations top shape.ceilingMem shape.highest shape.contacts shape.phase shape.chain shape.alternates
+    shape.children shape.ends (shape.cut.portsCompatible_of_aligned_interfaces order injective stations checked
+      shape.highest shape.leftInterface shape.rightInterface)
+  apply blocks.hasCheckedComponentOrder_of_outermost top shape.ceilingMem (fun {_} => shape.highest _) result enclosed
+  intro j k jCross kCross enters exits
+  exact Blocks.opposite_sides_of_spanning_gap order injective stations checked
+    (shape.leftInterface jCross enters) (shape.rightInterface kCross exits)
+
+/-- The cut-free construction also covers a terminal maximum and
+permits one of the two sides to be empty. -/
+theorem Blocks.hasCheckedComponentOrder_of_cut_free_uncovered_ceiling
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (shape : blocks.CutFreeUncoveredCeiling i order injective) :
+    blocks.HasCheckedComponentOrder order injective i := by
+  obtain ⟨result, enclosed⟩ := shape.exists_local_order_with_outermost_ceiling stations checked top
+  apply blocks.hasCheckedComponentOrder_of_outermost top shape.ceilingMem (fun {_} => shape.highest _) result enclosed
+  intro j k jCross kCross enters exits
+  exact Blocks.opposite_sides_of_spanning_gap order injective stations checked
+    (shape.leftInterface jCross enters) (shape.rightInterface kCross exits)
 
 /-- The induction needs only components with retained rays that
-have neither a spanning covered-ceiling certificate nor an aligned
-empty cut through a nonterminal maximal gap. -/
+have neither a covered or uncovered chain certificate nor an
+aligned empty cut through a nonterminal maximal gap. -/
 theorem checkedComponentOrders_of_remaining
     (remaining : ∀ (word : List Junction) first (x : WordPoint word → Nat) (height : RunIndex word → Nat)
       (order : WordDrawingOrder x height) (injective : Function.Injective height)
@@ -668,6 +720,8 @@ theorem checkedComponentOrders_of_remaining
         topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b)) →
       ∀ i, ¬ blocks.InternalTurns i →
         ¬ Nonempty (blocks.SpanningCoveredCeiling i order injective _stations checked) →
+        ¬ Nonempty (blocks.CutFreeUncoveredCeiling i order injective) →
+        ¬ Nonempty (blocks.UncoveredChainCeiling i order injective _stations checked) →
         ¬ Nonempty (blocks.AlignedNonterminalCeiling height i) →
         blocks.HasCheckedComponentOrder order injective i) :
     ∀ word, CheckedComponentOrders word := by
@@ -680,12 +734,18 @@ theorem checkedComponentOrders_of_remaining
     by_cases covered : Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked)
     · obtain ⟨shape⟩ := covered
       exact blocks.hasCheckedComponentOrder_of_spanning_covered_ceiling top shape
+    by_cases cutFree : Nonempty (blocks.CutFreeUncoveredCeiling i order injective)
+    · obtain ⟨shape⟩ := cutFree
+      exact blocks.hasCheckedComponentOrder_of_cut_free_uncovered_ceiling stations checked top shape
+    by_cases chain : Nonempty (blocks.UncoveredChainCeiling i order injective stations checked)
+    · obtain ⟨shape⟩ := chain
+      exact blocks.hasCheckedComponentOrder_of_uncovered_chain_ceiling top shape
     by_cases ceiling : Nonempty (blocks.AlignedNonterminalCeiling height i)
     · obtain ⟨c⟩ := ceiling
       exact c.cut.assemble_of_shorter_component_orders order injective stations checked top c.member
         c.highest c.nonterminal c.leftInterface c.rightInterface ih
     · exact remaining word first x height order injective stations checked blocks top i
-        turns covered ceiling
+        turns covered cutFree chain ceiling
 
 /-- The component-order property on a word suffices for soundness of
 the cached gluing search on that word. -/

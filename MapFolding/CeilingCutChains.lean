@@ -1111,6 +1111,29 @@ theorem exists_side_wall_order_of_chain
 
 /-- Two open chains assemble a local component order when its incident
 turns and lower exterior ports use their exposed ends. -/
+theorem exists_local_wall_order_with_outermost_ceiling_of_chains
+    (checked : check (drawWord x height) = true)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (gm : g ∈ blocks.columns i)
+    (highest : ∀ p ∈ blocks.columns i, p ≠ g → height (gapRun word p) < height (gapRun word g))
+    (contacts phase : Bool → Nat)
+    (chain : ∀ b, CeilingSideChain order injective cut b (contacts b))
+    (alternates : ∀ b (k : Fin (contacts b)), ((chain b).ray k).val.val % 2 = (phase b + k.val) % 2)
+    (children : ∀ b k, ((chain b).partition first (phase b) stations checked (alternates b)).ChildOrder height k)
+    (ends : ∀ b, cut.EndPorts (chain b) blocks i (phase b))
+    (compatible : cut.PortsCompatible blocks i height) :
+    ∃ result : blocks.LocalWallOrder height i, ∀ p ∈ blocks.columns i, p ≠ g →
+      InsideTunnel (coordinateInterval result.order.coord p) (coordinateInterval result.order.coord g) := by
+  let sides (b : Bool) := Classical.choice
+    (cut.exists_side_wall_order_of_chain checked stations top gm highest (phase b)
+      (chain b) (alternates b) (children b) (ends b))
+  obtain ⟨result, _, outer⟩ := cut.exists_local_wall_order_preserving_sides order gm highest
+    (fun b => (sides b).order) (fun b => (sides b).nested) (fun b => (sides b).free) compatible
+  exact ⟨result, outer⟩
+
+/-- The two open chains supply a local wall order. -/
 theorem exists_local_wall_order_of_chains
     (checked : check (drawWord x height) = true)
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
@@ -1125,11 +1148,9 @@ theorem exists_local_wall_order_of_chains
     (ends : ∀ b, cut.EndPorts (chain b) blocks i (phase b))
     (compatible : cut.PortsCompatible blocks i height) :
     Nonempty (blocks.LocalWallOrder height i) := by
-  let sides (b : Bool) := Classical.choice
-    (cut.exists_side_wall_order_of_chain checked stations top gm highest (phase b)
-      (chain b) (alternates b) (children b) (ends b))
-  exact cut.exists_local_wall_order_of_sides order gm highest
-    (fun b => (sides b).order) (fun b => (sides b).nested) (fun b => (sides b).free) compatible
+  obtain ⟨result, _⟩ := cut.exists_local_wall_order_with_outermost_ceiling_of_chains
+    checked stations top gm highest contacts phase chain alternates children ends compatible
+  exact ⟨result⟩
 
 end CeilingCut
 

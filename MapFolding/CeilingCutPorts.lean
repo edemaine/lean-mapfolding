@@ -995,14 +995,16 @@ structure Blocks.CutFreeUncoveredCeiling
 
 /-- Cut-free lower components assemble around the ceiling. When one
 side is empty, only the other side needs a chain order. -/
-theorem Blocks.CutFreeUncoveredCeiling.withOppositeInterfaces
+theorem Blocks.CutFreeUncoveredCeiling.exists_local_order_with_outermost_ceiling
     {blocks : Blocks first x} {i : Fin (blocks.boundaries + 1)}
     (shape : blocks.CutFreeUncoveredCeiling i order injective)
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
     (checked : check (drawWord x height) = true)
     (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
       topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b)) :
-    blocks.HasLocalOrderWithOppositeInterfaces height i := by
+    ∃ result : blocks.LocalWallOrder height i, ∀ p ∈ blocks.columns i, p ≠ shape.ceiling →
+      InsideTunnel (coordinateInterval result.order.coord p)
+        (coordinateInterval result.order.coord shape.ceiling) := by
   classical
   have side (b : Bool) : Nonempty (CeilingCut.SideWallOrder blocks shape.ceiling height
       (shape.cut.sideColumns blocks i b)) := by
@@ -1021,8 +1023,22 @@ theorem Blocks.CutFreeUncoveredCeiling.withOppositeInterfaces
   have compatible : shape.cut.PortsCompatible blocks i height :=
     shape.cut.portsCompatible_of_aligned_interfaces order injective stations checked
     shape.highest shape.leftInterface shape.rightInterface
-  refine ⟨shape.cut.exists_local_wall_order_of_sides order shape.ceilingMem shape.highest
-    (fun b => (sides b).order) (fun b => (sides b).nested) (fun b => (sides b).free) compatible, ?_⟩
+  obtain ⟨result, _, outer⟩ := shape.cut.exists_local_wall_order_preserving_sides
+    order shape.ceilingMem shape.highest
+    (fun b => (sides b).order) (fun b => (sides b).nested) (fun b => (sides b).free) compatible
+  exact ⟨result, outer⟩
+
+/-- Aligned exterior interfaces can be joined after assembling cut-free lower components. -/
+theorem Blocks.CutFreeUncoveredCeiling.withOppositeInterfaces
+    {blocks : Blocks first x} {i : Fin (blocks.boundaries + 1)}
+    (shape : blocks.CutFreeUncoveredCeiling i order injective)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b)) :
+    blocks.HasLocalOrderWithOppositeInterfaces height i := by
+  obtain ⟨result, _⟩ := shape.exists_local_order_with_outermost_ceiling stations checked top
+  refine ⟨⟨result⟩, ?_⟩
   intro j k jCross kCross enter exit
   exact Blocks.opposite_sides_of_spanning_gap order injective stations checked
     (shape.leftInterface jCross enter) (shape.rightInterface kCross exit)
