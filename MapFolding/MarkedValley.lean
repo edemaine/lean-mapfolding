@@ -463,7 +463,6 @@ private structure ExtendedValleyAt {n : Nat} (word : Fin n → Junction) where
   leftRay : (word left).switchWalls = true
   eastKind : word east = .east
   middleRay : (word middle).switchWalls = true
-  mismatch : word middle ≠ word left
   westKind : word west = .west
   nextKind : (word next).switchWalls = true ∨ word next = .east
   rightRay : (word right).switchWalls = true
@@ -471,7 +470,8 @@ private structure ExtendedValleyAt {n : Nat} (word : Fin n → Junction) where
 /-- A ray, E, a ray of the opposite label, W, a ray or E, and a ray,
 occurring in either traversal direction. -/
 def ExtendedMismatchedValley (w : List Junction) : Prop :=
-  Nonempty (ExtendedValleyAt w.get) ∨ Nonempty (ExtendedValleyAt (reverseWord w).get)
+  (∃ v : ExtendedValleyAt w.get, w.get v.middle ≠ w.get v.left) ∨
+    ∃ v : ExtendedValleyAt (reverseWord w).get, (reverseWord w).get v.middle ≠ (reverseWord w).get v.left
 
 namespace ExtendedValleyAt
 
@@ -486,7 +486,9 @@ private theorem east_turn : (word v.east).switchWalls = false := by rw [v.eastKi
 private theorem west_turn : (word v.west).switchWalls = false := by rw [v.westKind]; rfl
 
 include v in
-private theorem impossible (first : Bool) (layout : TunnelWallOrder first word) : False := by
+private theorem impossible_if_middle_inside (first : Bool) (layout : TunnelWallOrder first word)
+    (bInP : InsideTunnel (wallInterval layout.wallRank v.middle.succ)
+      (wallInterval layout.wallRank v.east.castSucc)) : False := by
   let t := wallInterval layout.wallRank
   let p := t v.east.castSucc
   let a := t v.middle.castSucc
@@ -505,18 +507,6 @@ private theorem impossible (first : Bool) (layout : TunnelWallOrder first word) 
   have westInside : InsideTunnel b q := by
     simpa only [turnInner, turnOuter, v.westKind, westNotEast, ite_false, ← v.middle_col, v.west_col] using
       layout.turn_inner_inside v.west v.west_turn
-  have bInP : InsideTunnel b p := by
-    have phase : tunnelPhase first word v.middle.castSucc = !tunnelPhase first word v.left.castSucc := by
-      rw [← v.east_col, tunnelPhase_succ, v.east_turn, Bool.xor_false,
-        ← v.left_col, tunnelPhase_succ, v.leftRay, Bool.xor_true]
-    have differs : v.left ≠ v.middle := fun eq => by have same := congrArg Fin.val eq; omega
-    have sameSide : v.left.val % 2 = v.middle.val % 2 := by omega
-    have direction := opposite_labels_and_phases (phase := tunnelPhase first word v.left.castSucc)
-      v.leftRay v.middleRay v.mismatch
-    rw [← phase] at direction
-    have remains := ray_stays_in_second_tunnel layout differs sameSide v.leftRay v.middleRay direction
-      (by simpa only [v.left_col] using eastInside)
-    simpa only [v.left_col] using remains
   have separateAB : BelowTunnel a b ∨ BelowTunnel b a := by
     have step := ray_tunnel_direction v.middleRay (layout.step v.middle)
     split at step
@@ -612,17 +602,162 @@ private theorem impossible (first : Bool) (layout : TunnelWallOrder first word) 
       simpa only [turnInner, turnOuter, eastNext, ite_true] using layout.turn_inner_inside v.next turnNext
     exact Nat.lt_asymm (force bInC).1 cInQ.1
 
+private theorem impossible (first : Bool) (layout : TunnelWallOrder first word)
+    (mismatch : word v.middle ≠ word v.left) : False := by
+  let t := wallInterval layout.wallRank
+  let p := t v.east.castSucc
+  let b := t v.middle.succ
+  have eastInside : InsideTunnel (t v.middle.castSucc) p := by
+    simpa only [turnInner, turnOuter, v.eastKind, ite_true, v.east_col] using
+      layout.turn_inner_inside v.east v.east_turn
+  have leq := v.leftNext
+  have em := v.eastNext
+  have bInP : InsideTunnel b p := by
+    have phase : tunnelPhase first word v.middle.castSucc = !tunnelPhase first word v.left.castSucc := by
+      rw [← v.east_col, tunnelPhase_succ, v.east_turn, Bool.xor_false,
+        ← v.left_col, tunnelPhase_succ, v.leftRay, Bool.xor_true]
+    have differs : v.left ≠ v.middle := fun eq => by have same := congrArg Fin.val eq; omega
+    have sameSide : v.left.val % 2 = v.middle.val % 2 := by omega
+    have direction := opposite_labels_and_phases (phase := tunnelPhase first word v.left.castSucc)
+      v.leftRay v.middleRay mismatch
+    rw [← phase] at direction
+    have remains := ray_stays_in_second_tunnel layout differs sameSide v.leftRay v.middleRay direction
+      (by simpa only [v.left_col] using eastInside)
+    simpa only [v.left_col] using remains
+  exact v.impossible_if_middle_inside first layout bInP
+
+private def reverseWithRay (before : Fin n) (next : before.val + 1 = v.left.val)
+    (beforeRay : (word before).switchWalls = true) (nextRay : (word v.next).switchWalls = true) :
+    ExtendedValleyAt (fun j : Fin n => (word j.rev).reverseTurn) where
+  left := v.next.rev
+  east := v.west.rev
+  middle := v.middle.rev
+  west := v.east.rev
+  next := v.left.rev
+  right := before.rev
+  leftNext := by have := v.westNext; simp only [Fin.val_rev]; have := v.next.isLt; omega
+  eastNext := by have := v.middleNext; simp only [Fin.val_rev]; have := v.west.isLt; omega
+  middleNext := by have := v.eastNext; simp only [Fin.val_rev]; have := v.middle.isLt; omega
+  westNext := by have := v.leftNext; simp only [Fin.val_rev]; have := v.east.isLt; omega
+  nextRight := by simp only [Fin.val_rev]; have := v.left.isLt; omega
+  leftRay := by simpa using nextRay
+  eastKind := by simp [v.westKind, Junction.reverseTurn]
+  middleRay := by simpa using v.middleRay
+  westKind := by simp [v.eastKind, Junction.reverseTurn]
+  nextKind := Or.inl (by simpa using v.leftRay)
+  rightRay := by simpa using beforeRay
+
+set_option maxHeartbeats 800000 in
+/-- If both outer runs have another ray, trying either nesting
+orientation forces a crossing. -/
+private theorem impossible_with_rays_at_both_ends (first : Bool) (layout : TunnelWallOrder first word)
+    (before : Fin n) (beforeNext : before.val + 1 = v.left.val)
+    (beforeRay : (word before).switchWalls = true) (nextRay : (word v.next).switchWalls = true) : False := by
+  let t := wallInterval layout.wallRank
+  let outerL := t v.east.castSucc
+  let outerR := t v.next.castSucc
+  let insideL := t v.middle.castSucc
+  let insideR := t v.middle.succ
+  let extraL := t v.left.castSucc
+  let extraR := t v.next.succ
+  have le := v.leftNext
+  have em := v.eastNext
+  have mw := v.middleNext
+  have wn := v.westNext
+  have nr := v.nextRight
+  have east : InsideTunnel insideL outerL := by
+    simpa only [turnInner, turnOuter, v.eastKind, ite_true, v.east_col] using
+      layout.turn_inner_inside v.east v.east_turn
+  have west : InsideTunnel insideR outerR := by
+    simpa only [turnInner, turnOuter, v.westKind, show Junction.west ≠ .east by decide,
+      ite_false, ← v.middle_col, v.west_col] using layout.turn_inner_inside v.west v.west_turn
+  have leftNe : v.left ≠ v.middle := fun eq => by have := congrArg Fin.val eq; omega
+  have rightNe : v.next ≠ v.middle := fun eq => by have := congrArg Fin.val eq; omega
+  have leftSide : v.left.val % 2 = v.middle.val % 2 := by omega
+  have rightSide : v.next.val % 2 = v.middle.val % 2 := by omega
+  have leftPair := ray_interiors_iff_of_noncrossing leftNe leftSide v.leftRay
+    layout.ordered layout.laminar (layout.step v.left) (layout.links _ _ leftNe leftSide)
+  have rightPair := ray_interiors_iff_of_noncrossing rightNe rightSide nextRay
+    layout.ordered layout.laminar (layout.step v.next) (layout.links _ _ rightNe rightSide)
+  have leftAdjacent : InsideTunnel insideL (t v.left.succ) := by
+    rw [v.left_col]
+    exact east
+  have rightOptions : InsideTunnel insideR extraL ∨ InsideTunnel insideR outerL := by
+    simpa only [v.left_col] using leftPair.mp (Or.inr leftAdjacent)
+  rcases rightOptions with inExtraL | inOuterL
+  swap
+  · exact v.impossible_if_middle_inside first layout inOuterL
+  rcases rightPair.mpr (Or.inl west) with inOuterR | inExtraR
+  · let backwards := v.reverseWithRay before beforeNext beforeRay nextRay
+    apply backwards.impossible_if_middle_inside _ layout.reverse
+    simpa only [backwards, reverseWithRay, TunnelWallOrder.reverse, wallInterval, ← Fin.rev_castSucc,
+      ← Fin.rev_succ, Fin.rev_rev, v.west_col] using inOuterR
+  have rDistinct : v.east.castSucc ≠ v.next.succ := by
+    intro eq
+    have h := congrArg Fin.val eq
+    change v.east.val = v.next.val + 1 at h
+    omega
+  have lDistinct : v.west.succ ≠ v.left.castSucc := by
+    intro eq
+    have h := congrArg Fin.val eq
+    change v.west.val + 1 = v.left.val at h
+    omega
+  have leftEnclosed : InsideTunnel outerL extraR := by
+    rcases LaminarTunnels.containers_comparable (layout.laminar rDistinct)
+      (layout.ordered v.middle.castSucc).le east inExtraR with inside | outside
+    · exact inside
+    · have ne : v.east ≠ v.right := fun eq => by have := congrArg Fin.val eq; omega
+      have side : v.east.val % 2 = v.right.val % 2 := by omega
+      have forbid' := TunnelForest.turn_ray_forbids_intermediate layout ne side
+        v.east_turn v.rightRay (g := v.next.succ) (Or.inl v.next_col)
+      have forbid : InsideTunnel extraR outerL → InsideTunnel insideL extraR → False := by
+        simpa only [turnInner, turnOuter, v.eastKind, ite_true, v.east_col] using forbid'
+      exact (forbid outside inExtraR).elim
+  have rightEnclosed : InsideTunnel outerR extraL := by
+    have laminar := layout.laminar lDistinct
+    rw [v.west_col] at laminar
+    rcases LaminarTunnels.containers_comparable laminar (layout.ordered v.middle.succ).le west inExtraL with inside | outside
+    · exact inside
+    · have ne : v.west ≠ before := fun eq => by have := congrArg Fin.val eq; omega
+      have side : v.west.val % 2 = before.val % 2 := by omega
+      have port : v.left.castSucc = before.succ := Fin.ext beforeNext.symm
+      have forbid' := TunnelForest.turn_ray_forbids_intermediate layout ne side
+        v.west_turn beforeRay (g := v.left.castSucc) (Or.inr port)
+      have forbid : InsideTunnel extraL outerR → InsideTunnel insideR extraL → False := by
+        simpa only [turnOuter, turnInner, v.westKind, show Junction.west ≠ .east by decide,
+          ite_false, ← v.middle_col, v.west_col] using forbid'
+      exact (forbid outside inExtraL).elim
+  have different : v.next ≠ v.left := fun eq => by have := congrArg Fin.val eq; omega
+  have sameSide : v.next.val % 2 = v.left.val % 2 := by omega
+  have paired := ray_interiors_iff_of_noncrossing different sameSide nextRay
+    layout.ordered layout.laminar (layout.step v.next) (layout.links _ _ different sameSide)
+  have extraOptions : InsideTunnel extraL outerR ∨ InsideTunnel extraL extraR := by
+    apply paired.mpr
+    exact Or.inr (show InsideTunnel (t v.left.succ) extraR from v.left_col.symm ▸ leftEnclosed)
+  have orderQ := layout.ordered v.next.castSucc
+  have orderExtra := layout.ordered v.left.castSucc
+  have rightApart : BelowTunnel outerR extraR ∨ BelowTunnel extraR outerR :=
+    ray_tunnel_direction nextRay (layout.step v.next) |> fun cmp => by split at cmp <;> tauto
+  rcases extraOptions with inside | outside
+  · exact Nat.lt_asymm inside.1 rightEnclosed.1
+  · have cycle : InsideTunnel outerR extraR :=
+      ⟨outside.1.trans rightEnclosed.1, rightEnclosed.2.trans outside.2⟩
+    rcases rightApart with below | above
+    · exact Nat.lt_asymm (cycle.1.trans orderQ) below
+    · exact Nat.lt_asymm (orderQ.trans cycle.2) above
+
+
 end ExtendedValleyAt
 
 /-- The extended mismatched valley cannot occur in a static flat fold. -/
 theorem ExtendedMismatchedValley.not_flatFoldable {w : List Junction} (bad : ExtendedMismatchedValley w)
     (first : Bool) : ¬ FlatFoldable (Assignment.fromJunctions first w.get) := by
-  have reject (u : List Junction) (bad : Nonempty (ExtendedValleyAt u.get)) :
+  have reject (u : List Junction) (bad : ∃ v : ExtendedValleyAt u.get, u.get v.middle ≠ u.get v.left) :
       ¬ FlatFoldable (Assignment.fromJunctions first u.get) := by
-    obtain ⟨v⟩ := bad
+    obtain ⟨v, mismatch⟩ := bad
     rw [flatFoldable_iff_tunnelWallOrder]
     rintro ⟨layout⟩
-    exact v.impossible first layout
+    exact v.impossible first layout mismatch
   exact bad.elim (reject w) (fun rev folded => reject (reverseWord w) rev
     ((flatFoldable_iff_reverseWord first w).mp folded))
 
@@ -630,7 +765,10 @@ namespace ExtendedValleyAt
 
 open RayDiagram
 
-private theorem no_checked {w : List Junction} (v : ExtendedValleyAt w.get)
+private theorem no_checked_of_left_ray_obstruction {w : List Junction} (v : ExtendedValleyAt w.get)
+    (bad : ∃ j : Fin w.length, (w.get j).switchWalls = true ∧
+      gapRun w j.castSucc = gapRun w v.left.castSucc ∧
+      ¬ (w.get j = w.get v.middle ∧ j.val % 2 = v.middle.val % 2))
     {x : WordPoint w → Nat} {height : RunIndex w → Nat} (order : WordDrawingOrder x height)
     (injective : Function.Injective height)
     (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
@@ -687,9 +825,9 @@ private theorem no_checked {w : List Junction} (v : ExtendedValleyAt w.get)
   rcases lt_or_gt_of_ne distinctAC with aLow | cLow
   · have span := spanA (List.of_mem_zip ePair).1
       (by simpa [min_eq_left up.le, max_eq_right up.le] using ⟨down, aLow⟩)
-    apply reject v.left v.leftRay (fun same => v.mismatch same.1.symm)
-      a (List.of_mem_zip ePair).1 ?_ down span
-    rw [ah, ← v.left_col, ray_same_run v.left v.leftRay]
+    obtain ⟨j, ray, run, blocked⟩ := bad
+    apply reject j ray blocked a (List.of_mem_zip ePair).1 ?_ down span
+    rw [run, ah, ← v.left_col, ray_same_run v.left v.leftRay]
   · have cMem := List.mem_of_mem_tail (List.of_mem_zip wPair).2
     have cInside := spanC cMem
       (by simpa [min_eq_right down.le, max_eq_left down.le] using ⟨up, cLow⟩)
@@ -727,13 +865,14 @@ end ExtendedValleyAt
 traversal direction. -/
 theorem ExtendedMismatchedValley.solveWordCached_eq_false {w : List Junction}
     (bad : ExtendedMismatchedValley w) : solveWordCached w = false := by
-  have reject (u : List Junction) (bad : Nonempty (ExtendedValleyAt u.get)) : solveWordCached u = false := by
+  have reject (u : List Junction) (bad : ∃ v : ExtendedValleyAt u.get, u.get v.middle ≠ u.get v.left) : solveWordCached u = false := by
     apply Bool.eq_false_iff.mpr
     intro accepted
-    obtain ⟨v⟩ := bad
+    obtain ⟨v, mismatch⟩ := bad
     obtain ⟨x, height, order, injective, stations, checked⟩ :=
       (AcceptedGap.solveWordCached_iff_indexed_diagram u).mp accepted
-    exact v.no_checked order injective stations checked
+    exact v.no_checked_of_left_ray_obstruction
+      ⟨v.left, v.leftRay, rfl, fun same => mismatch same.1.symm⟩ order injective stations checked
   rcases bad with forward | backward
   · exact reject w forward
   · rw [← solveWordCached_reverseWord w]
@@ -756,14 +895,100 @@ theorem ExtendedMismatchedValley.of_factor {w : List Junction}
     exact Option.some.inj eq
   refine Or.inl ⟨⟨⟨i, by omega⟩, ⟨i + 1, by omega⟩, ⟨i + 2, by omega⟩,
     ⟨i + 3, by omega⟩, ⟨i + 4, by omega⟩, ⟨i + 5, bound⟩, rfl, rfl, rfl, rfl, rfl,
-    ?_, letter 1 (by decide), ?_, ?_, letter 3 (by decide), ?_, ?_⟩⟩
+    ?_, letter 1 (by decide), ?_, letter 3 (by decide), ?_, ?_⟩, ?_⟩
   · exact (congrArg Junction.switchWalls (letter 0 (by decide))).trans leftRay
   · exact (congrArg Junction.switchWalls (letter 2 (by decide))).trans middleRay
-  · intro eq
-    exact mismatch ((letter 2 (by decide)).symm.trans (eq.trans (letter 0 (by decide))))
   · change w[i + 4].switchWalls = true ∨ w[i + 4] = .east
     rw [letter 4 (by decide)]
     exact nextKind
   · exact (congrArg Junction.switchWalls (letter 5 (by decide))).trans rightRay
+
+  · intro eq
+    exact mismatch ((letter 2 (by decide)).symm.trans (eq.trans (letter 0 (by decide))))
+
+private theorem extended_valley_with_two_rays_on_each_end {w : List Junction}
+    {before left middle next right : Junction}
+    (beforeRay : before.switchWalls = true) (leftRay : left.switchWalls = true)
+    (middleRay : middle.switchWalls = true) (nextRay : next.switchWalls = true) (rightRay : right.switchWalls = true)
+    (factor : [before, left, .east, middle, .west, next, right] <:+: w) :
+    ∃ (v : ExtendedValleyAt w.get) (j : Fin w.length),
+      j.val + 1 = v.left.val ∧ (w.get j).switchWalls = true ∧ (w.get v.next).switchWalls = true := by
+  obtain ⟨i, enough, read⟩ := List.infix_iff_getElem?.mp factor
+  have bound : i + 6 < w.length := by simp only [List.length_cons, List.length_nil] at enough; omega
+  let atIndex (k : Nat) (small : k ≤ 6) : Fin w.length := ⟨i + k, by omega⟩
+  have letter (k : Fin 7) :
+      w.get (atIndex k.val (by have := k.isLt; omega)) =
+        ([before, left, .east, middle, .west, next, right] : List Junction).get k := by
+    have found := read k.val k.isLt
+    rw [Nat.add_comm k.val i, List.getElem?_eq_getElem (by have := k.isLt; omega)] at found
+    exact Option.some.inj found
+  have rayBefore : (w.get (atIndex 0 (by decide))).switchWalls = true :=
+    (congrArg Junction.switchWalls (letter 0)).trans beforeRay
+  have rayNext : (w.get (atIndex 5 (by decide))).switchWalls = true :=
+    (congrArg Junction.switchWalls (letter 5)).trans nextRay
+  refine ⟨{
+    left := atIndex 1 (by decide)
+    east := atIndex 2 (by decide)
+    middle := atIndex 3 (by decide)
+    west := atIndex 4 (by decide)
+    next := atIndex 5 (by decide)
+    right := atIndex 6 (by decide)
+    leftNext := rfl
+    eastNext := rfl
+    middleNext := rfl
+    westNext := rfl
+    nextRight := rfl
+    leftRay := (congrArg Junction.switchWalls (letter 1)).trans leftRay
+    eastKind := letter 2
+    middleRay := (congrArg Junction.switchWalls (letter 3)).trans middleRay
+    westKind := letter 4
+    nextKind := Or.inl rayNext
+    rightRay := (congrArg Junction.switchWalls (letter 6)).trans rightRay
+  }, atIndex 0 (by decide), rfl, rayBefore, rayNext⟩
+
+/-- A one-ray valley with two consecutive rays at each outer end
+is impossible in both the ray diagram and the static stack. -/
+theorem reject_single_ray_valley_with_two_rays_on_each_end {w : List Junction}
+    {before left middle next right : Junction}
+    (beforeRay : before.switchWalls = true) (leftRay : left.switchWalls = true)
+    (middleRay : middle.switchWalls = true) (nextRay : next.switchWalls = true) (rightRay : right.switchWalls = true)
+    (factor : [before, left, .east, middle, .west, next, right] <:+: w) :
+    solveWordCached w = false ∧ ∀ first, ¬ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  obtain ⟨v, j, next, ray, laterRay⟩ := extended_valley_with_two_rays_on_each_end
+    beforeRay leftRay middleRay nextRay rightRay factor
+  constructor
+  · apply Bool.eq_false_iff.mpr
+    intro accepted
+    obtain ⟨x, height, order, injective, stations, checked⟩ :=
+      (AcceptedGap.solveWordCached_iff_indexed_diagram w).mp accepted
+    have before : j.succ = v.left.castSucc := Fin.ext next
+    refine v.no_checked_of_left_ray_obstruction ⟨j, ray, ?_, ?_⟩ order injective stations checked
+    · rw [← before, ray_same_run j ray]
+    · have le := v.leftNext
+      have em := v.eastNext
+      rintro ⟨_, parity⟩
+      omega
+  · intro first
+    rw [flatFoldable_iff_tunnelWallOrder]
+    rintro ⟨layout⟩
+    exact v.impossible_with_rays_at_both_ends first layout j next ray laterRay
+
+/-- A one-ray E/W valley with at least two rays on each outer run. -/
+def SingleRayValleyWithTwoRaysEachEnd (w : List Junction) : Prop :=
+  ∃ before left middle next right : Junction,
+    before.switchWalls = true ∧ left.switchWalls = true ∧ middle.switchWalls = true ∧
+      next.switchWalls = true ∧ right.switchWalls = true ∧
+      [before, left, .east, middle, .west, next, right] <:+: w
+
+theorem SingleRayValleyWithTwoRaysEachEnd.not_flatFoldable {w : List Junction}
+    (bad : SingleRayValleyWithTwoRaysEachEnd w) (first : Bool) :
+    ¬ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  obtain ⟨_, _, _, _, _, before, left, middle, next, right, factor⟩ := bad
+  exact (reject_single_ray_valley_with_two_rays_on_each_end before left middle next right factor).2 first
+
+theorem SingleRayValleyWithTwoRaysEachEnd.solveWordCached_eq_false {w : List Junction}
+    (bad : SingleRayValleyWithTwoRaysEachEnd w) : solveWordCached w = false := by
+  obtain ⟨_, _, _, _, _, before, left, middle, next, right, factor⟩ := bad
+  exact (reject_single_ray_valley_with_two_rays_on_each_end before left middle next right factor).1
 
 end MapFolding.GluingCandidate

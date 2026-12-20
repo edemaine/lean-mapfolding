@@ -7,6 +7,16 @@ words with two ray endpoints and both kinds of turn. -/
 
 namespace MapFolding.GluingCandidate
 
+/-- A checked witness with a highest final run admits every suffix
+consisting of north and south rays. -/
+theorem solveWordCached_append_rays_of_highest_finish {pre : List RayDiagram.Run} {r : RayDiagram.Run}
+    (checked : RayDiagram.check (pre ++ [r]) = true)
+    (highest : ∀ s ∈ pre, s.height < r.height) (labels : List RayMatching.Ray) :
+    solveWordCached (RayDiagram.word (pre ++ [r]) ++
+      labels.map (fun label => if label = .north then Junction.north else .south)) = true := by
+  obtain ⟨before, last, valid, read, _⟩ := RayDiagram.check_append_rays_of_highest_finish checked highest labels
+  exact (AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨before ++ [last], read, valid⟩
+
 private theorem noEast_reverseWord {w : List Junction} (noWest : .west ∉ w) :
     .east ∉ reverseWord w := by
   intro mem

@@ -1,4 +1,5 @@
 import MapFolding.RayNormalization
+import MapFolding.RaySplice
 
 /-! Extending a free endpoint of a highest run into exposed space
 removes the balance constraint on the terminal segment. -/
@@ -724,7 +725,7 @@ private theorem check_snoc_terminalTurn {past : List Run} {last : Run} (east : B
     change decide (last.finish < added.finish) = !last.forward
     cases heading : last.forward
     · simp [shape, heading]
-    · simp [shape, heading, Nat.sub_le]
+    · simp [shape, heading]
   have ordered : added.wellOrdered = true := by
     change (([added.start, added.finish] : List Nat).zip [added.finish]).all
       (fun (a, b) => if added.forward then a < b else b < a) = true
@@ -868,5 +869,169 @@ theorem exists_check_append_turn {runs : List Run} (valid : check runs = true) (
     · change (if 2 * r.height + 1 - 1 < 2 * r.height + 1 then Junction.east else .west) = .east
       exact ite_eq_left (by omega)
   rw [word_snoc_unmarked old last _ rfl, ← mapped, order.word_reindex, turnLabel]
+
+/-- A highest final run can continue with an arbitrary ray. Stretch
+its last gap into exposed space before joining the single-ray run. -/
+theorem check_append_ray_of_highest_finish {past : List Run} {r : Run}
+    (checked : check (past ++ [r]) = true)
+    (highest : ∀ s ∈ past, s.height < r.height) (label : Ray) :
+    ∃ before last, check (before ++ [last]) = true ∧
+      word (before ++ [last]) = word (past ++ [r]) ++
+        [if label = .north then Junction.north else Junction.south] ∧
+      ∀ s ∈ before, s.height < last.height := by
+  have balance : BalancedAwayFromFinish past r := by
+    constructor
+    · intro s sm a b gap covered
+      exact balance_of_check checked (List.mem_append_left _ sm) gap covered
+    · intro a b gap _ _
+      exact balance_of_check checked (List.mem_append_right _ (List.mem_singleton_self r)) gap
+  have repaired := check_repairFinish (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).1
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).2
+    (fun s sm => (highest s sm).le) balance
+  let shifted := past.map shiftRight
+  let old := shiftRight r
+  let finish := exposedFinish shifted old
+  let scale := Run.reindex (· + 3) id
+  let before := shifted.map scale
+  let a := scale (old.withFinish finish)
+  have scaling (rs : List Run) : CoordinateOrder rs (· + 3) id :=
+    ⟨fun _ _ => Nat.add_lt_add_iff_right, fun _ _ => Iff.rfl⟩
+  have prep : (repairFinish past r).map scale = before ++ [a] := by simp [repairFinish, before, a, shifted, finish, old]
+  have checkedA : check (before ++ [a]) = true := by
+    rw [← prep]
+    exact (scaling _).check_reindex.trans repaired
+  have readA : word (before ++ [a]) = word (past ++ [r]) := by
+    rw [← prep]
+    exact (scaling _).word_reindex.trans (word_repairFinish past r)
+  have highA (s : Run) (mem : s ∈ before) : s.height < a.height := by
+    change s ∈ shifted.map scale at mem
+    obtain ⟨u, um, rfl⟩ := List.mem_map.mp mem
+    change u ∈ past.map shiftRight at um
+    obtain ⟨q, qm, rfl⟩ := List.mem_map.mp um
+    exact highest q qm
+  have outward : if old.forward then old.finish ≤ finish else finish ≤ old.finish := by
+    cases h : old.forward
+    · simp [finish, exposedFinish, h]
+    · simp only [finish, exposedFinish, h, ↓reduceIte]
+      exact ((List.max?_eq_some_iff.mp (List.max?_eq_some_max (by simp))).2 _ List.mem_cons_self).trans
+        (Nat.le_succ _)
+  have dir : a.forward = old.forward := by
+    have shiftedCheck : check ((past ++ [r]).map shiftRight) = true :=
+      (shiftRight_order _).check_reindex.trans checked
+    have oldOrdered : old.wellOrdered = true := List.all_eq_true.mp (ordered_of_check shiftedCheck) _
+      (List.mem_map_of_mem (List.mem_append_right past (List.mem_singleton_self r)))
+    have heading := withFinish_forward oldOrdered outward
+    have scaled : a.forward = (old.withFinish finish).forward := by
+      simp [a, scale, Run.reindex, Run.forward]
+    exact scaled.trans heading
+  have out : if a.forward then ∀ s ∈ before, s.right ≤ a.finish
+      else ∀ s ∈ before, a.finish ≤ s.left := by
+    rw [dir]
+    cases h : old.forward
+    · intro s mem
+      obtain ⟨q, _, rfl⟩ := List.mem_map.mp mem
+      change finish + 3 ≤ _
+      simp [finish, exposedFinish, h, scale, Run.reindex, Run.left]
+    · intro s mem
+      obtain ⟨q, qm, rfl⟩ := List.mem_map.mp mem
+      have bound : q.right ≤ (old.finish :: shifted.map Run.right).max! :=
+        (List.max?_eq_some_iff.mp (List.max?_eq_some_max (by simp))).2 q.right
+          (List.mem_cons_of_mem old.finish (List.mem_map_of_mem qm))
+      change (scale q).right ≤ finish + 3
+      have edge : (scale q).right = q.right + 3 := by
+        simp only [scale, Run.reindex, Run.right, Nat.max_def, Nat.add_le_add_iff_right]
+        split <;> rfl
+      rw [edge]
+      simp only [finish, exposedFinish, h, ↓reduceIte]
+      omega
+  have finishPos : 3 ≤ a.finish := by change 3 ≤ finish + 3; omega
+  have single (s m t : Nat) (range : (s < m ∧ m < t) ∨ (t < m ∧ m < s)) :
+      let tail : Run := ⟨s, t, a.height, [(m, label)]⟩
+      RunConditions [tail] ∧ RunConnections [tail] := by
+    let tail : Run := ⟨s, t, a.height, [(m, label)]⟩
+    have ordered : tail.wellOrdered = true := by
+      rcases range with ⟨sm, mt⟩ | ⟨tm, ms⟩
+      · simp [tail, Run.wellOrdered, Run.points, Run.forward, sm, mt, sm.trans mt]
+      · simp [tail, Run.wellOrdered, Run.points, Run.forward, tm, ms, (tm.trans ms).not_gt]
+    have apart : s ≠ t ∧ m ≠ s ∧ m ≠ t := by rcases range with ⟨sm, mt⟩ | ⟨tm, ms⟩ <;> omega
+    refine ⟨?_, ⟨?_, ?_, ?_⟩⟩
+    · rw [RunConditions.iff_checks_against_lower]
+      refine ⟨by simp, ?_⟩
+      intro u hu
+      obtain rfl := List.mem_singleton.mp hu
+      rw [show belowHeight [tail] tail.height = [] by simp [belowHeight]]
+      exact ⟨ordered, by simp, fun _ _ _ _ => by simp [visibleBalance]⟩
+    · simp [stationAbscissas, apart.1]
+    · intro u v uv
+      simp at uv
+    · intro u hu p pm
+      obtain rfl := List.mem_singleton.mp hu
+      obtain rfl := List.mem_singleton.mp pm
+      simp [stationAbscissas, apart.2.1, apart.2.2]
+  have join (s m t cut : Nat) (range : (s < m ∧ m < t) ∨ (t < m ∧ m < s))
+      (dir : a.forward = (⟨s, t, a.height, [(m, label)]⟩ : Run).forward)
+      (firstSide : ∀ u ∈ before ++ [a], if a.forward then u.right ≤ cut else cut < u.left)
+      (secondSide : if a.forward then cut < (⟨s, t, a.height, [(m, label)]⟩ : Run).left
+        else (⟨s, t, a.height, [(m, label)]⟩ : Run).right ≤ cut) :
+      ∃ last, check (before ++ [last]) = true ∧
+        word (before ++ [last]) = word (past ++ [r]) ++
+          [if label = .north then Junction.north else Junction.south] ∧
+        ∀ u ∈ before, u.height < last.height := by
+    let b : Run := ⟨s, t, a.height, [(m, label)]⟩
+    have ⟨valid, path⟩ := single s m t range
+    have new := check_splice_highest (cut := cut) checkedA valid path dir rfl firstSide
+      (fun u hu => List.mem_singleton.mp hu ▸ secondSide) highA
+      (fun _ hm => (List.not_mem_nil hm).elim)
+      (fun _ _ _ hm => (List.not_mem_nil hm).elim)
+    have reads := word_splice before [] (a := a) (b := b) rfl
+    refine ⟨a.splice b, new, ?_, highA⟩
+    rw [reads, readA]
+    simp [word, b]
+  refine ⟨before, ?_⟩
+  cases forward : a.forward
+  · simp only [forward, Bool.false_eq_true, ↓reduceIte] at out
+    refine join (a.finish - 1) (a.finish - 2) (a.finish - 3) (a.finish - 1)
+      (Or.inr ⟨by omega, by omega⟩) ?_ ?_ ?_
+    · have notForward : a.finish ≤ a.start := Nat.le_of_not_gt (of_decide_eq_false forward)
+      simp only [Run.forward, decide_eq_decide]
+      exact ⟨fun h => (notForward.not_gt h).elim, fun h => (by omega : False).elim⟩
+    · intro u hu
+      simp only [forward, Bool.false_eq_true, ↓reduceIte]
+      rcases List.mem_append.mp hu with old | last
+      · exact (show a.finish - 1 < a.finish by omega).trans_le (out u old)
+      · obtain rfl := List.mem_singleton.mp last
+        have edge : a.left = a.finish := min_eq_right (Nat.le_of_not_gt (of_decide_eq_false forward))
+        rw [edge]
+        omega
+    · simp [Run.right, Nat.max_def, forward, show ¬ a.finish - 1 ≤ a.finish - 3 by omega]
+  · simp only [forward, ↓reduceIte] at out
+    refine join (a.finish + 1) (a.finish + 2) (a.finish + 3) a.finish
+      (Or.inl ⟨by omega, by omega⟩) ?_ ?_ ?_
+    · have increasing : a.start < a.finish := of_decide_eq_true forward
+      simp [Run.forward, increasing]
+    · intro u hu
+      simp only [forward, ↓reduceIte]
+      rcases List.mem_append.mp hu with old | last
+      · exact out u old
+      · obtain rfl := List.mem_singleton.mp last
+        have edge : a.right = a.finish := max_eq_right (Nat.le_of_lt (of_decide_eq_true forward))
+        rw [edge]
+    · simp [Run.left, forward]
+
+/-- Any north/south suffix can be added to a checked diagram with a
+highest final run. The extension keeps the last run highest. -/
+theorem check_append_rays_of_highest_finish {past : List Run} {r : Run}
+    (checked : check (past ++ [r]) = true)
+    (highest : ∀ s ∈ past, s.height < r.height) (labels : List Ray) :
+    ∃ before last, check (before ++ [last]) = true ∧
+      word (before ++ [last]) = word (past ++ [r]) ++
+        labels.map (fun label => if label = .north then Junction.north else .south) ∧
+      ∀ s ∈ before, s.height < last.height := by
+  induction labels generalizing past r with
+  | nil => exact ⟨past, r, checked, by simp, highest⟩
+  | cons label labels ih =>
+    obtain ⟨before, last, valid, read, high⟩ := check_append_ray_of_highest_finish checked highest label
+    obtain ⟨result, final, valid', read', high'⟩ := ih valid high
+    exact ⟨result, final, valid', by simp [read', read, List.append_assoc], high'⟩
 
 end MapFolding.RayDiagram

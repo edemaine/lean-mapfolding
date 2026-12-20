@@ -51,11 +51,143 @@ theorem hasIsolatedTurnChain_of_accepted_of_not_reduced {w : List Junction}
   exact ⟨leading, trailing, turn, isTurn, rfl,
     (solveWordCached_triple_turn_iff leading trailing turn isTurn).mp accepted⟩
 
+private def valleyRayLabel (ray : RayMatching.Ray) : Junction :=
+  if ray = .north then .north else .south
+
+private theorem valleyRayLabel_isRay (ray : RayMatching.Ray) :
+    (valleyRayLabel ray).switchWalls = true := by cases ray <;> rfl
+
+/-- An E/W valley with one ray on the left, one in its middle, and a
+suffix consisting entirely of rays. -/
+def SingleRayValleyWithRaySuffix (w : List Junction) : Prop :=
+  ∃ (left middle : RayMatching.Ray) (suffix : List RayMatching.Ray),
+    w = [valleyRayLabel left, .east, valleyRayLabel middle, .west] ++ suffix.map valleyRayLabel
+
+/-- The diagram search is complete on single-ray valleys with an
+arbitrarily long ray suffix. -/
+theorem solveWordCached_complete_of_single_ray_valley_suffix {w : List Junction}
+    (shape : SingleRayValleyWithRaySuffix w)
+    (folded : FlatFoldable (Assignment.fromJunctions false w.get)) : solveWordCached w = true := by
+  obtain ⟨left, middle, suffix, rfl⟩ := shape
+  by_cases same : middle = left
+  · subst middle
+    let pre : List RayDiagram.Run := [⟨6,9,1,[(7,left)]⟩, ⟨9,3,0,[(7,left)]⟩]
+    let last : RayDiagram.Run := ⟨3,5,2,[]⟩
+    have checked : RayDiagram.check (pre ++ [last]) = true := by cases left <;> decide
+    have height : ∀ s ∈ pre, s.height < last.height := by
+      intro s sm
+      simp only [pre, List.mem_cons, List.not_mem_nil, or_false] at sm
+      rcases sm with rfl | rfl
+      · exact Nat.lt_succ_self _
+      · exact Nat.zero_lt_succ _
+    have read : RayDiagram.word (pre ++ [last]) =
+        [valleyRayLabel left, .east, valleyRayLabel left, .west] := by cases left <;> decide
+    unfold valleyRayLabel
+    simpa only [read, valleyRayLabel] using solveWordCached_append_rays_of_highest_finish checked height suffix
+  · cases suffix with
+    | nil => exact (solveWordCached_iff_flatFoldable_of_length_le_six _ (by simp)).mpr folded
+    | cons ray suffix =>
+      cases suffix with
+      | nil => exact (solveWordCached_iff_flatFoldable_of_length_le_six _ (by simp)).mpr folded
+      | cons next suffix =>
+        have different : valleyRayLabel middle ≠ valleyRayLabel left := by
+          cases middle <;> cases left <;> simp_all [valleyRayLabel]
+        have factor : [valleyRayLabel left, .east, valleyRayLabel middle, .west,
+            valleyRayLabel ray, valleyRayLabel next] <:+:
+            [valleyRayLabel left, .east, valleyRayLabel middle, .west] ++
+              (ray :: next :: suffix).map valleyRayLabel := by
+          simpa using List.infix_append' ([] : List Junction)
+            [valleyRayLabel left, .east, valleyRayLabel middle, .west, valleyRayLabel ray, valleyRayLabel next]
+            (suffix.map valleyRayLabel)
+        have blocked := ExtendedMismatchedValley.of_factor (valleyRayLabel_isRay left)
+          (valleyRayLabel_isRay middle) different (Or.inl (valleyRayLabel_isRay ray))
+          (valleyRayLabel_isRay next) factor
+        exact (blocked.not_flatFoldable false folded).elim
+
+/-- An E/W valley with a single middle ray and nonempty runs of
+rays on both outer sides. -/
+def SingleRayValley (w : List Junction) : Prop :=
+  ∃ (left : List RayMatching.Ray) (middle : RayMatching.Ray) (right : List RayMatching.Ray),
+    left ≠ [] ∧ right ≠ [] ∧
+    w = left.map valleyRayLabel ++ [.east, valleyRayLabel middle, .west] ++ right.map valleyRayLabel
+
+private theorem reverseWord_ray_labels (labels : List RayMatching.Ray) :
+    reverseWord (labels.map valleyRayLabel) = labels.reverse.map valleyRayLabel := by
+  unfold reverseWord
+  rw [← List.map_reverse, List.map_map]
+  apply List.map_congr_left
+  intro ray _
+  cases ray <;> rfl
+
+private theorem exists_two_final_rays (labels : List RayMatching.Ray) (long : 2 ≤ labels.length) :
+    ∃ earlier before last, labels = earlier ++ [before, last] := by
+  have size : labels.reverse.length = labels.length := by simp
+  rcases read : labels.reverse with _ | ⟨last, _ | ⟨before, earlier⟩⟩
+  · rw [read] at size
+    simp at size
+    omega
+  · rw [read] at size
+    simp at size
+    omega
+  · exact ⟨earlier.reverse, before, last, by
+      rw [← List.reverse_reverse labels, read]
+      simp [List.append_assoc]⟩
+
+/-- Completeness for a two-turn valley with a single middle ray.
+If both outer runs have at least two rays, the two outer extensions
+obstruct a static fold. With a singleton outer run, terminal-ray
+extension and reversal give the accepted cases. -/
+theorem solveWordCached_complete_of_single_ray_valley {w : List Junction}
+    (shape : SingleRayValley w) (folded : FlatFoldable (Assignment.fromJunctions false w.get)) :
+    solveWordCached w = true := by
+  obtain ⟨left, middle, right, ln, rn, rfl⟩ := shape
+  cases left with
+  | nil => contradiction
+  | cons first left =>
+    cases right with
+    | nil => contradiction
+    | cons next right =>
+      by_cases singleton : left = []
+      · subst left
+        exact solveWordCached_complete_of_single_ray_valley_suffix
+          ⟨first, middle, next :: right, rfl⟩ folded
+      by_cases rightSingle : right = []
+      · subst right
+        let original := (first :: left).map valleyRayLabel ++ [.east, valleyRayLabel middle, .west] ++
+          [next].map valleyRayLabel
+        have reversed : SingleRayValleyWithRaySuffix (reverseWord original) := by
+          refine ⟨next, middle, (first :: left).reverse, ?_⟩
+          unfold original
+          rw [reverseWord_append, reverseWord_append, reverseWord_ray_labels, reverseWord_ray_labels]
+          have turn : reverseWord [.east, valleyRayLabel middle, .west] =
+              [.east, valleyRayLabel middle, .west] := by cases middle <;> rfl
+          rw [turn]
+          rfl
+        have accepted := solveWordCached_complete_of_single_ray_valley_suffix reversed
+          ((flatFoldable_iff_reverseWord false original).mp folded)
+        exact (solveWordCached_reverseWord original) ▸ accepted
+      · obtain ⟨earlier, before, last, read⟩ := exists_two_final_rays (first :: left) (by
+          have := List.length_pos_iff.mpr singleton; simp; omega)
+        obtain ⟨second, later, rfl⟩ := List.exists_cons_of_ne_nil rightSingle
+        have factor : [valleyRayLabel before, valleyRayLabel last, .east, valleyRayLabel middle,
+            .west, valleyRayLabel next, valleyRayLabel second] <:+:
+            (first :: left).map valleyRayLabel ++ [.east, valleyRayLabel middle, .west] ++
+              (next :: second :: later).map valleyRayLabel := by
+          rw [read, List.map_append]
+          simpa [List.append_assoc] using List.infix_append' (earlier.map valleyRayLabel)
+            [valleyRayLabel before, valleyRayLabel last, .east, valleyRayLabel middle,
+              .west, valleyRayLabel next, valleyRayLabel second] (later.map valleyRayLabel)
+        have blocked := reject_single_ray_valley_with_two_rays_on_each_end
+          (valleyRayLabel_isRay before) (valleyRayLabel_isRay last) (valleyRayLabel_isRay middle)
+          (valleyRayLabel_isRay next) (valleyRayLabel_isRay second) factor
+        exact (blocked.2 false folded).elim
+
 /-- The remaining completeness case after contracting equal turn triples
-and sufficiently long alternating ray runs. -/
+and sufficiently long alternating ray runs, with the explicit
+valley cases removed. -/
 def RemainingNorthCompleteness : Prop :=
     (∀ w : List Junction, 6 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
-      TurnContraction.IsReduced w → ¬ HasLongAlternatingRayRun w →
+      ¬ SingleRayValley w → TurnContraction.IsReduced w → ¬ HasLongAlternatingRayRun w →
       w.head? = some .north →
       w.getLast?.any Junction.switchWalls = true → [.east, .west] <+ w →
       FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true)
@@ -65,7 +197,7 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
     RemainingNorthCompleteness := by
   rw [solveAssignment_complete_iff_north_endpoint_with_east_before_west]
   constructor
-  · intro complete w _ _ _ _ _
+  · intro complete w _ _ _ _ _ _
     exact complete w
   · intro complete w
     induction w using (measure (fun w : List Junction => w.length)).wf.induction with
@@ -76,15 +208,17 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
         · exact (solveWordCached_iff_flatFoldable_of_length_le_six w length).mpr folded
         · by_cases descent : RayBoundedTurnChains w
           · exact (descent.solver_correct false).mpr folded
-          · by_cases alternating : HasLongAlternatingRayRun w
-            · obtain ⟨short, smaller, head, last, contracted, lift⟩ := alternating.exists_shorter lastRay folded
-              apply lift
-              by_cases valley : [.east, .west] <+ short
-              · exact ih short smaller (head.trans firstNorth) last valley contracted
-              · exact solveWordCached_of_no_east_before_west valley
-            · exact complete w (Nat.lt_of_not_ge length)
-                (fun obstruction => obstruction.not_flatFoldable false folded) descent reduced alternating
-                firstNorth lastRay eastBeforeWest folded
+          · by_cases single : SingleRayValley w
+            · exact solveWordCached_complete_of_single_ray_valley single folded
+            · by_cases alternating : HasLongAlternatingRayRun w
+              · obtain ⟨short, smaller, head, last, contracted, lift⟩ := alternating.exists_shorter lastRay folded
+                apply lift
+                by_cases valley : [.east, .west] <+ short
+                · exact ih short smaller (head.trans firstNorth) last valley contracted
+                · exact solveWordCached_of_no_east_before_west valley
+              · exact complete w (Nat.lt_of_not_ge length)
+                  (fun obstruction => obstruction.not_flatFoldable false folded) descent single reduced alternating
+                  firstNorth lastRay eastBeforeWest folded
       · obtain ⟨leading, trailing, turn, isTurn, rfl⟩ := not_not.mp reduced
         let short := leading ++ turn :: trailing
         have contracted : FlatFoldable (Assignment.fromJunctions false short.get) :=
@@ -114,7 +248,7 @@ theorem solveAssignment_complete_iff_remaining_north_cases :
     exact (solveAssignment_complete_iff_north_endpoint_with_east_before_west.mp complete) w
   · intro complete
     apply solveAssignment_complete_iff_no_long_alternating_runs.mpr
-    intro w length unobstructed notDescent reduced _
+    intro w length unobstructed notDescent _ reduced _
     exact complete w length unobstructed notDescent reduced
 
 /-- Soundness for a checked word whose unresolved component still
