@@ -989,7 +989,9 @@ run preserves both cached acceptance and static foldability.
   exposure comparisons. This supplies wall orders for marked initial gaps.
   An uncovered initial or final turn can be assembled when the ceiling
   spans its component and the attaching gap is the child root or no
-  retained cut uses the attaching side. A covered final turn whose
+  retained cut uses the attaching side. An uncovered final turn can
+  also overhang its attaching child when the turn attaches at the
+  child root and the previous junction is a ray. A covered final turn whose
   only child attaches at its root inherits that child order from the
   prefix, including the comparisons that preserve its exterior ports.
   Reversal transfers this construction to a covered initial turn.

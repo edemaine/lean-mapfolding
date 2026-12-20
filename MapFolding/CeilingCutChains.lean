@@ -473,11 +473,12 @@ theorem contact_of_retained_cut (checked : check (drawWord x height) = true)
     omega
   exact ⟨k, ray, rfl, neighbor.symm, leftEnd.symm.trans (chain.leftEnd k)⟩
 
-/-- A visible ray whose ports are retained by this side occurs at one
-of its chain contacts, possibly aligned with the chosen representative. -/
-theorem contact_of_visible_ray (checked : check (drawWord x height) = true)
+/-- Identify the adjacent children at a visible ray retained by the chain. -/
+theorem contact_indices_of_visible_ray (checked : check (drawWord x height) = true)
     {j : Fin word.length} (kept : RetainedCut chain.columns j) (visible : VisibleToGap x height j g) :
-    ∃ k : Fin n, x (markerPoint j) = x (markerPoint (chain.ray k).val) := by
+    ∃ k : Fin n, chain.index (leftTunnelColumn word j) = k.castSucc ∧
+      chain.index (rightTunnelColumn word j) = k.succ ∧
+      x (markerPoint j) = x (markerPoint (chain.ray k).val) := by
   have different : chain.index j.castSucc ≠ chain.index j.succ := by
     intro eq
     let k := chain.index j.castSucc
@@ -496,8 +497,16 @@ theorem contact_of_visible_ray (checked : check (drawWord x height) = true)
       simp only [leftTunnelColumn, rightTunnelColumn, h, Bool.false_eq_true, ↓reduceIte]
     · exact same.symm
     · exact same
-  obtain ⟨k, _, _, _, aligned⟩ := chain.contact_of_retained_cut checked kept different
-  exact ⟨k, aligned⟩
+  obtain ⟨k, _, left, right, aligned⟩ := chain.contact_of_retained_cut checked kept different
+  exact ⟨k, left, right, aligned⟩
+
+/-- A visible ray whose ports are retained by this side occurs at one
+of its chain contacts, possibly aligned with the chosen representative. -/
+theorem contact_of_visible_ray (checked : check (drawWord x height) = true)
+    {j : Fin word.length} (kept : RetainedCut chain.columns j) (visible : VisibleToGap x height j g) :
+    ∃ k : Fin n, x (markerPoint j) = x (markerPoint (chain.ray k).val) := by
+  obtain ⟨k,_,_,aligned⟩ := chain.contact_indices_of_visible_ray checked kept visible
+  exact ⟨k,aligned⟩
 
 /-- The abscissas of the chain's contacts are strictly increasing. -/
 theorem ray_abscissa_strictMono : StrictMono (fun k => x (markerPoint (chain.ray k).val)) := by
@@ -1117,7 +1126,7 @@ def EndPorts {b : Bool} {n : Nat} (chain : CeilingSideChain order injective cut 
 
 /-- Assemble one open chain, preserving its port exposure at the
 exterior end of the side. -/
-theorem exists_side_wall_order_of_chain
+theorem exists_side_wall_order_of_chain_with_comparisons
     (checked : check (drawWord x height) = true)
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
     (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
@@ -1128,13 +1137,15 @@ theorem exists_side_wall_order_of_chain
     (alternates : ∀ k : Fin n, (chain.ray k).val.val % 2 = (phase + k.val) % 2)
     (children : ∀ k, (chain.partition first phase stations checked alternates).ChildOrder height k)
     (ends : cut.EndPorts chain blocks i phase) :
-    Nonempty (SideWallOrder blocks g height (cut.sideColumns blocks i b)) := by
-  obtain ⟨lower, nesting, _, start, finish⟩ := chain.exists_open_wall_order first phase stations
+    ∃ out : SideWallOrder blocks g height (cut.sideColumns blocks i b), ∀ k,
+      SameComparisons ((chain.partition first phase stations checked alternates).part k)
+        out.order.coord (children k).order.coord := by
+  obtain ⟨lower, nesting, compare, start, finish⟩ := chain.exists_open_wall_order first phase stations
     checked alternates children
   have eq := CeilingSideChain.columns_eq_sideColumns cut chain checked top gm highest
   have transfer {cols col : Finset (Gap word)} (eq : cols = col) (o : PartialWallOrder first word.get cols) :
       (eq ▸ o : PartialWallOrder first word.get col).coord = o.coord := by subst col; rfl
-  refine ⟨⟨eq ▸ lower, ?_, ?_⟩⟩
+  refine ⟨⟨eq ▸ lower, ?_, ?_⟩,?_⟩
   · intro p q pm qm ov low
     rw [transfer]
     exact nesting (eq.symm ▸ pm) (eq.symm ▸ qm) ov low
@@ -1166,6 +1177,26 @@ theorem exists_side_wall_order_of_chain
     generalize cut.sideColumns blocks i b = target at eq
     subst target
     exact lowers
+
+  · intro k p q pm qm
+    simpa only [transfer] using compare k pm qm
+
+/-- Assemble an open chain with the requested end ports exposed. -/
+theorem exists_side_wall_order_of_chain
+    (checked : check (drawWord x height) = true)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (gm : g ∈ blocks.columns i)
+    (highest : ∀ p ∈ blocks.columns i, p ≠ g → height (gapRun word p) < height (gapRun word g))
+    {b : Bool} {n : Nat} (phase : Nat) (chain : CeilingSideChain order injective cut b n)
+    (alternates : ∀ k : Fin n, (chain.ray k).val.val % 2 = (phase + k.val) % 2)
+    (children : ∀ k, (chain.partition first phase stations checked alternates).ChildOrder height k)
+    (ends : cut.EndPorts chain blocks i phase) :
+    Nonempty (SideWallOrder blocks g height (cut.sideColumns blocks i b)) := by
+  obtain ⟨out,_⟩ := cut.exists_side_wall_order_of_chain_with_comparisons
+    checked stations top gm highest phase chain alternates children ends
+  exact ⟨out⟩
 
 /-- Two open chains assemble a local component order when its incident
 turns and lower exterior ports use their exposed ends. -/
