@@ -302,6 +302,28 @@ theorem exists_partial_wall_order_of_flatFoldable {first : Bool} {word : Fin n �
   obtain ⟨order, _⟩ := interval.exists_partial_wall_order layout
   exact ⟨order⟩
 
+/-- Restrict an order to a subword whose final walls are exposed
+among the retained links on the page of its next cut. -/
+theorem exists_layout_with_terminal_page
+    {first : Bool} {word : Fin n → Junction}
+    (old : PartialWallOrder first word interval.columns)
+    (free : ∀ a : Bool, old.Exposed ((interval.start + length) % 2)
+      (interval.wall (a, Fin.last length))) :
+    ∃ p : TunnelWallOrder (tunnelPhase first word (interval.gap 0)) (interval.letters word),
+      p.TerminalPageExposed := by
+  let reduced := interval.restrictPartialWallOrder old
+  obtain ⟨p,compare⟩ := reduced.complete (fun q => Finset.mem_univ q)
+  refine ⟨p,fun k side a b => ?_⟩
+  let full := PartialWallOrder.restrict p Finset.univ
+  have same : SameComparisons Finset.univ full.coord reduced.coord := compare
+  have incoming : old.Exposed ((interval.start + length % 2) % 2)
+      (interval.wall (a, Fin.last length)) := by
+    rw [show (interval.start + length % 2) % 2 = (interval.start + length) % 2 by omega]
+    exact free a
+  have shown := (same.exposed_iff (Finset.mem_univ (Fin.last length)) (length % 2)).mpr
+    (interval.restrictPartialWallOrder_exposed old incoming)
+  exact shown k ⟨Finset.mem_univ _,Finset.mem_univ _⟩ side b
+
 /-- If the next tunnel encloses an entire interval, the interval has
 a layout whose terminal walls are exposed to the next folded side. -/
 theorem exists_layout_with_terminal_page_of_enclosing_next
@@ -341,18 +363,7 @@ theorem exists_layout_with_terminal_page_of_enclosing_next
     cases a ^^ (word j).switchWalls
     · exact fun h => h.elim (fun p => left.1.not_gt p.1) (fun p => right.1.not_gt p.1)
     · exact fun h => h.elim (fun p => right.2.not_gt p.2) (fun p => left.2.not_gt p.2)
-  let reduced := interval.restrictPartialWallOrder old
-  obtain ⟨p,compare⟩ := reduced.complete (fun q => Finset.mem_univ q)
-  refine ⟨p,fun k side a b => ?_⟩
-  let full := PartialWallOrder.restrict p Finset.univ
-  have same : SameComparisons Finset.univ full.coord reduced.coord := compare
-  have incoming : old.Exposed ((interval.start + length % 2) % 2)
-      (interval.wall (a, Fin.last length)) := by
-    rw [show (interval.start + length % 2) % 2 = (interval.start + length) % 2 by omega]
-    exact page a
-  have shown := (same.exposed_iff (Finset.mem_univ (Fin.last length)) (length % 2)).mpr
-    (interval.restrictPartialWallOrder_exposed old incoming)
-  exact shown k ⟨Finset.mem_univ _,Finset.mem_univ _⟩ side b
+  exact interval.exists_layout_with_terminal_page old page
 
 /-- A prefix enclosed by the next tunnel can be extracted with both
 terminal walls exposed on the next folded side. -/
@@ -380,6 +391,36 @@ theorem _root_.MapFolding.TunnelWallOrder.exists_prefix_with_terminal_page
   rwa [phase, letters] at prefixOrder
 
 end JunctionInterval
+
+/-- If the prefix links on the next page leave the split walls exposed,
+restricting to the prefix gives a terminally exposed wall order. -/
+theorem TunnelWallOrder.exists_exposed_prefix
+    {u v : List Junction} {first : Bool}
+    (layout : TunnelWallOrder first (u ++ v).get)
+    (free : ∀ (k : Fin (u ++ v).length), k.val < u.length →
+      k.val % 2 = u.length % 2 → ∀ a b : Bool,
+      let e := link (u ++ v).get k b
+      ¬ BetweenWalls (layout.wallRank e.1).val (layout.wallRank e.2).val
+        (layout.wallRank (a, ⟨u.length, by simp⟩)).val) :
+    ∃ p : TunnelWallOrder first u.get, p.TerminalPageExposed := by
+  let leading : JunctionInterval (u ++ v).length u.length := ⟨0, by simp⟩
+  have letters : leading.letters (u ++ v).get = u.get := by
+    funext i
+    simpa only [JunctionInterval.letters, Function.comp_apply, JunctionInterval.junction, leading,
+      List.get_eq_getElem, Nat.zero_add] using (List.getElem_append_left (as := u) (bs := v) i.isLt)
+  have phase : tunnelPhase first (u ++ v).get (leading.gap 0) = first := tunnelPhase_zero _ _
+  let old := PartialWallOrder.restrict layout leading.columns
+  have openPage (a : Bool) : old.Exposed ((leading.start + u.length) % 2)
+      (leading.wall (a, Fin.last u.length)) := by
+    intro k kept side b
+    have bound := (leading.mem_columns_iff_bounds.mp kept.2).2
+    simp only [Fin.val_succ, leading, Nat.zero_add] at bound
+    have endGap : leading.gap (Fin.last u.length) =
+        (⟨u.length, by simp⟩ : Fin ((u ++ v).length + 1)) := Fin.ext (by simp [leading, JunctionInterval.gap])
+    simpa only [old, PartialWallOrder.restrict, JunctionInterval.wall, endGap] using
+      free k (by omega) (by simpa [leading] using side) a b
+  have result := leading.exists_layout_with_terminal_page old openPage
+  rwa [phase, letters] at result
 
 /-- Reversing the traversal of a list word preserves its tunnel ranks
 at the reflected column indices. -/
@@ -410,6 +451,81 @@ private theorem exists_reverseWord_with_ranks {w v : List Junction} {first : Boo
   apply transfer len v.get
   rw [letters]
   exact ⟨layout.reverse, fun a i => by simp [TunnelWallOrder.reverse]⟩
+
+/-- The split column has both walls exposed to the prefix links on
+the prefix's next folded side and to the suffix links on the suffix's
+next folded side when traversed in reverse. -/
+def TunnelWallOrder.SplitPageExposed {u v : List Junction} {first : Bool}
+    (layout : TunnelWallOrder first (u ++ v).get) : Prop :=
+  ∀ (k : Fin (u ++ v).length),
+    (k.val < u.length ∧ k.val % 2 = u.length % 2) ∨
+      (u.length ≤ k.val ∧ k.val % 2 = (u.length + 1) % 2) →
+    ∀ a b : Bool,
+      let e := link (u ++ v).get k b
+      ¬ BetweenWalls (layout.wallRank e.1).val (layout.wallRank e.2).val
+        (layout.wallRank (a, ⟨u.length, by simp⟩)).val
+
+/-- A split exposed on the two folded sides gives terminally
+exposed wall orders for both factors traversed towards the split. -/
+theorem TunnelWallOrder.exists_exposed_factors
+    {u v : List Junction} {first : Bool}
+    (layout : TunnelWallOrder first (u ++ v).get) (free : layout.SplitPageExposed) :
+    (∃ l : TunnelWallOrder first u.get, l.TerminalPageExposed) ∧
+    (∃ phase, ∃ r : TunnelWallOrder phase (reverseWord v).get, r.TerminalPageExposed) := by
+  refine ⟨layout.exists_exposed_prefix (fun k bound side => free k (.inl ⟨bound,side⟩)), ?_⟩
+  let w := u ++ v
+  let back := reverseWord v ++ reverseWord u
+  have read : reverseWord w = back := reverseWord_append u v
+  obtain ⟨reversed,compare⟩ := exists_reverseWord_with_ranks layout read
+  have length : back.length = w.length := read ▸ reverseWord_length w
+  have lengths : back.length + 1 = w.length + 1 := congrArg (· + 1) length
+  have ranks (a : Bool) (q : Fin (back.length + 1)) :
+      (reversed.wallRank (a,q)).val = (layout.wallRank (a,(q.cast lengths).rev)).val := by
+    have same := compare a (q.cast lengths).rev
+    simpa only [Fin.rev_rev, Fin.cast_cast, Fin.cast_eq_self] using same
+  refine ⟨_,reversed.exists_exposed_prefix (fun j bound side a b => ?_)⟩
+  let k : Fin w.length := (j.cast length).rev
+  have atSuffix : u.length ≤ k.val := by
+    simp only [k, Fin.val_rev, Fin.val_cast, w, List.length_append, reverseWord_length] at bound ⊢
+    omega
+  have atPage : k.val % 2 = (u.length + 1) % 2 := by
+    simp only [k, Fin.val_rev, Fin.val_cast, w, List.length_append, reverseWord_length] at bound side ⊢
+    omega
+  have label : back.get j = (w.get k).reverseTurn := by
+    have getReindex (x y : List Junction) (eq : x = y) (i : Fin y.length) :
+        y.get i = x.get (i.cast (congrArg List.length eq.symm)) := by
+      subst y
+      rfl
+    rw [getReindex _ _ read j]
+    simp only [reverseWord, List.get_eq_getElem, List.getElem_map, List.getElem_reverse, k, Fin.val_rev]
+    congr 2
+    change w.length - 1 - j.val = w.length - (j.val + 1)
+    omega
+  have left : (j.castSucc.cast lengths).rev = k.succ := by
+    apply Fin.ext
+    have hj : j.val < w.length := by rw [← length]; exact j.isLt
+    simp only [Fin.val_rev,Fin.val_cast,Fin.val_castSucc,Fin.val_succ,k]
+    omega
+  have right : (j.succ.cast lengths).rev = k.castSucc := by
+    apply Fin.ext
+    simp only [Fin.val_rev,Fin.val_cast,Fin.val_castSucc,Fin.val_succ,k]
+    omega
+  have split : ((⟨(reverseWord v).length, by simp [back]⟩ : Fin (back.length + 1)).cast lengths).rev =
+      (⟨u.length, by simp [w]⟩ : Fin (w.length + 1)) := by
+    apply Fin.ext
+    simp only [Fin.val_rev,Fin.val_cast, reverseWord_length, w, List.length_append]
+    omega
+  have old := free k (.inr ⟨atSuffix,atPage⟩) a (b ^^ (w.get k).switchWalls)
+  change ¬ BetweenWalls (reversed.wallRank (b,j.castSucc)).val
+    (reversed.wallRank (b ^^ (back.get j).switchWalls,j.succ)).val
+    (reversed.wallRank (a,⟨(reverseWord v).length, by simp [back]⟩)).val
+  rw [ranks, ranks, ranks, left, right, split, label, Junction.switchWalls_reverseTurn]
+  change ¬ BetweenWalls (layout.wallRank (b ^^ (w.get k).switchWalls,k.castSucc)).val
+    (layout.wallRank ((b ^^ (w.get k).switchWalls) ^^ (w.get k).switchWalls,k.succ)).val
+    (layout.wallRank (a,⟨u.length, by simp⟩)).val at old
+  rw [Bool.xor_assoc, Bool.xor_self, Bool.xor_false] at old
+  intro crossed
+  exact old (Or.symm crossed)
 
 /-- The tunnels after a west turn and before an east turn expose
 both flanking words when each of those tunnels encloses its flank. -/

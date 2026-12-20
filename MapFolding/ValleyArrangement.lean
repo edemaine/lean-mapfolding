@@ -298,14 +298,18 @@ def valleyLabels (rays : List Ray) : List Junction :=
   rays.map (fun ray => if ray = .north then .north else .south)
 
 open RayDiagram RayMatching in
-/-- An anchored east-side match leaves the opposite outer run highest.
-With no rays on that last run, its only tunnel contains the whole prefix. -/
-theorem valley_arrangement_has_diagram_and_stack {left middle : List Ray} (suffix : List Ray)
+/-- An anchored east-side match places the descent and the whole
+valley with their endpoints at horizontal extremes. -/
+theorem valley_arrangement_has_extreme_finishes {left middle : List Ray} (suffix : List Ray)
     {tailBalance : Int} (nonempty : left ≠ [])
     (alignment : Arrangable 0 tailBalance left.reverse middle) :
     let w := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels suffix
     (∃ pre last, word (pre ++ [last]) = w ∧ check (pre ++ [last]) = true ∧
-      ∀ s ∈ pre, s.height < last.height) ∧
+      (∀ s ∈ pre, s.height < last.height) ∧
+      (∀ s ∈ pre, if last.forward then s.right ≤ last.finish else last.finish ≤ s.left)) ∧
+    (∃ pre last, word (pre ++ [last]) = valleyLabels left ++ [.east] ++ valleyLabels middle ∧
+      check (pre ++ [last]) = true ∧
+      ∀ s ∈ pre, if last.forward then s.right ≤ last.finish else last.finish ≤ s.left) ∧
     ∀ first, ∃ layout : TunnelWallOrder first w.get,
       suffix = [] → ∀ i ≠ Fin.last w.length, InsideTunnel (wallInterval layout.wallRank i)
         (wallInterval layout.wallRank (Fin.last w.length)) := by
@@ -350,11 +354,11 @@ theorem valley_arrangement_has_diagram_and_stack {left middle : List Ray} (suffi
         (marks.map Prod.snd).map (fun ray => if ray = .north then Junction.north else .south) := by
       rw [List.map_map]
       rfl
+    have readBottom : (bottom.reverse.map Prod.snd) = middle := by simp [List.map_reverse, read]
     have readWord : word ([a,b] ++ [c]) =
         left.map (fun ray => if ray = .north then Junction.north else .south) ++ [.east] ++
           middle.map (fun ray => if ray = .north then Junction.north else .south) ++ [.west] ++
           suffix.map (fun ray => if ray = .north then Junction.north else .south) := by
-      have readBottom : (bottom.reverse.map Prod.snd) = middle := by simp [List.map_reverse, read]
       simp [word, a,b,c, labelsOfMarks (p :: rest), labelsOfMarks bottom.reverse,
         labelsOfMarks (ascendingValleyMarks (y+2) suffix), (ascendingValleyMarks_data (y+2) suffix).1,
         projection, readBottom, List.append_assoc]
@@ -379,18 +383,49 @@ theorem valley_arrangement_has_diagram_and_stack {left middle : List Ray} (suffi
         simp [bottom, eq, descendingValleyMarks] at mem
       obtain ⟨m, hm, eq⟩ := has middle middleNonempty
       exact ⟨m, List.mem_reverse.mpr hm, eq⟩
-    refine ⟨⟨[a,b], c, rfl, checked, ?_⟩, fun first => ?_⟩
-    · intro s mem
+    have high (s : Run) (mem : s ∈ [a,b]) : s.height < c.height := by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
       rcases mem with rfl | rfl
-      · exact (by decide : 1 < 2)
-      · exact (by decide : 0 < 2)
+      · exact (by decide : (1 : Nat) < 2)
+      · exact (by decide : (0 : Nat) < 2)
+    refine ⟨⟨[a,b], c, rfl, checked, high, ?_⟩, ⟨[a],b,?_,?_,?_⟩, fun first => ?_⟩
+    · intro s mem
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+      have yPositive : 0 < y := by dsimp [y]; omega
+      have firstMarker := (bounds p (positions.subset List.mem_cons_self)).2.1
+      rcases mem with rfl | rfl <;>
+        simp [a, b, c, Run.forward, Run.right, yPositive] <;> omega
+    · simp [word, a,b, labelsOfMarks (p :: rest), labelsOfMarks bottom.reverse, projection, readBottom,
+        List.append_assoc, valleyLabels]
+    · exact check_prefix_of_no_lower_overlap checked (by simp) (by
+        intro r rm s sm lower
+        obtain rfl := List.mem_singleton.mp sm
+        exact ((high r rm).not_gt lower).elim)
+    · intro s mem
+      obtain rfl := List.mem_singleton.mp mem
+      simp [b, Run.forward]
     · obtain ⟨layout, encloses⟩ := exists_layout_of_positioned_valley first p rest bottom c.marks y c.finish
         positions bounds bottomFirst
         (fun m mm => (Nat.lt_add_of_pos_right (by decide : 0 < 2)).trans_le
           ((ascendingValleyMarks_data (y+2) suffix).2.2 m mm).1)
         (by dsimp [c]; omega) checked
       exact ⟨layout, fun empty => encloses (by simp [c, empty, ascendingValleyMarks])⟩
+
+open RayDiagram RayMatching in
+/-- An anchored east-side match leaves the opposite outer run highest.
+With no rays on that last run, its only tunnel contains the whole prefix. -/
+theorem valley_arrangement_has_diagram_and_stack {left middle : List Ray} (suffix : List Ray)
+    {tailBalance : Int} (nonempty : left ≠ []) (alignment : Arrangable 0 tailBalance left.reverse middle) :
+    let w := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels suffix
+    (∃ pre last, word (pre ++ [last]) = w ∧ check (pre ++ [last]) = true ∧
+      ∀ s ∈ pre, s.height < last.height) ∧
+    ∀ first, ∃ layout : TunnelWallOrder first w.get,
+      suffix = [] → ∀ i ≠ Fin.last w.length, InsideTunnel (wallInterval layout.wallRank i)
+        (wallInterval layout.wallRank (Fin.last w.length)) := by
+  intro w
+  obtain ⟨⟨pre,last,read,checked,highest,_⟩,_,layout⟩ :=
+    valley_arrangement_has_extreme_finishes suffix nonempty alignment
+  exact ⟨⟨pre,last,read,checked,highest⟩,layout⟩
 
 open RayMatching in
 /-- A full outer-run match with balanced gaps supplies a checked drawing

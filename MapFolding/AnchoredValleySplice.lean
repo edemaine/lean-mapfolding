@@ -275,6 +275,44 @@ theorem one_east_terminal_exposure_iff_clear_finish (first : Bool)
       have accepted := solveWordCached_append_rays_of_highest_finish valid highest tail
       simpa only [reads,w,valleyLabels,List.map_nil,List.append_nil] using accepted)
 
+/-- Exposure of the terminal walls of a valley allows its
+last run to end beyond the preceding runs. -/
+theorem valley_extreme_finish_of_terminal_exposure (first : Bool)
+    (left middle right : List Ray) (hasLeft : left ≠ []) :
+    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right
+    (∃ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed) →
+      ∃ (pre : List Run) (last : Run),
+        check (pre ++ [last]) = true ∧ word (pre ++ [last]) = w ∧
+          ∀ s ∈ pre, if last.forward then s.right ≤ last.finish else last.finish ≤ s.left := by
+  intro w exposed
+  obtain ⟨pre,last,valid,read,clear⟩ :=
+    (valley_terminal_exposure_iff_clear_finish first left middle right hasLeft).mp exposed
+  obtain ⟨_,fit⟩ := left_match_of_clear_valley_finish valid read hasLeft clear
+  obtain ⟨⟨before,ending,reads,checked,_,extreme⟩,_,_⟩ :=
+    valley_arrangement_has_extreme_finishes right hasLeft fit
+  exact ⟨before,ending,checked,reads,extreme⟩
+
+/-- Exposure after a single east turn permits an extreme finish even
+when the last run lies below the first. -/
+theorem one_east_extreme_finish_of_terminal_exposure (first : Bool)
+    (left middle : List Ray) (hasLeft : left ≠ []) :
+    let w := valleyLabels left ++ [.east] ++ valleyLabels middle
+    (∃ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed) →
+      ∃ (pre : List Run) (last : Run),
+        check (pre ++ [last]) = true ∧ word (pre ++ [last]) = w ∧
+          ∀ s ∈ pre, if last.forward then s.right ≤ last.finish else last.finish ≤ s.left := by
+  intro w exposed
+  have clear := (one_east_terminal_exposure_iff_clear_finish first left middle hasLeft).mp exposed
+  obtain ⟨pre,last,valid,reads,highest⟩ := (exists_check_highest_finish_west_iff w).mpr clear
+  have read : word (pre ++ [last]) =
+      valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels [] := by
+    simpa only [w,valleyLabels,List.map_nil,List.append_nil] using reads
+  obtain ⟨_,fit⟩ := left_match_of_clear_valley_finish valid read hasLeft
+    (fun s mem above => ((highest s mem).not_gt above).elim)
+  obtain ⟨_,⟨before,ending,reads,checked,extreme⟩,_⟩ :=
+    valley_arrangement_has_extreme_finishes [] hasLeft fit
+  exact ⟨before,ending,checked,reads,extreme⟩
+
 /-- Two ray-bounded valleys on either side of an enclosing peak
 supply checked factors with highest final runs. -/
 theorem highest_finishes_of_enclosing_valleys (first : Bool)

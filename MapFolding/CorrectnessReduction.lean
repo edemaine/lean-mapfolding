@@ -864,6 +864,12 @@ def HasTerminalExposureSplit (w : List Junction) : Prop :=
     (∃ left : TunnelWallOrder leftPhase u.get, left.TerminalPageExposed) ∧
     (∃ right : TunnelWallOrder rightPhase v.get, right.TerminalPageExposed)
 
+theorem HasTerminalExposureSplit.of_splitPageExposed
+    {u v : List Junction} {first : Bool} (layout : TunnelWallOrder first (u ++ v).get)
+    (free : layout.SplitPageExposed) : HasTerminalExposureSplit (u ++ v) := by
+  obtain ⟨left,phase,right⟩ := layout.exists_exposed_factors free
+  exact ⟨u,reverseWord v,first,phase,by rw [reverseWord_reverseWord],left,right⟩
+
 theorem HasTerminalExposureSplit.accepted {w : List Junction} (split : HasTerminalExposureSplit w)
     (finish : ∀ (u : List Junction) (phase : Bool),
       (∃ layout : TunnelWallOrder phase u.get, layout.TerminalPageExposed) →

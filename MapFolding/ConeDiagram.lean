@@ -477,11 +477,11 @@ private theorem length_le_markerCount {chunks : List (List Ray)} {rays : List Ra
       simp only [List.map_cons, List.sum_cons]
       omega
 
-/-- An ascending cone ends at a highest run. This choice of endpoint
-permits composition with a descending diagram. -/
-theorem exists_of_no_east_with_highest_finish (w : List Junction) (noEast : .east ∉ w) :
+/-- An ascending cone ends beyond the spans of all preceding runs. -/
+theorem exists_of_no_east_with_extreme_finish (w : List Junction) (noEast : .east ∉ w) :
     ∃ past last, word (past ++ [last]) = w ∧ check (past ++ [last]) = true ∧
-      ∀ r ∈ past, r.height < last.height := by
+      (∀ r ∈ past, r.height < last.height) ∧
+      ∀ r ∈ past, if last.forward then r.right ≤ last.finish else last.finish ≤ r.left := by
   obtain ⟨chunks, ne, reads⟩ := exists_chunks w noEast
   let step := (chunks.map List.length).sum + 1
   have fits (i : Fin chunks.length) : (chunks.get i).length < step :=
@@ -494,11 +494,40 @@ theorem exists_of_no_east_with_highest_finish (w : List Junction) (noEast : .eas
   have asc := cone_heights_pairwise step chunks
   change runs.Pairwise (fun a b => a.height < b.height) at asc
   rw [← eq] at asc
-  refine ⟨past, last, ?_, ?_, fun r hr => (List.pairwise_append.mp asc).2.2 r hr last (by simp)⟩
+  have high r hr := (List.pairwise_append.mp asc).2.2 r hr last (by simp)
+  refine ⟨past, last, ?_, ?_, high, ?_⟩
   · rw [eq]
     exact (cone_word _ _).trans reads
   · rw [eq]
     exact cone_check ne (by omega) fits
+
+  · intro r hr
+    have memR : r ∈ runs := by rw [← eq]; exact List.mem_append_left _ hr
+    have memLast : last ∈ runs := by rw [← eq]; simp
+    obtain ⟨a, ha⟩ := List.mem_ofFn.mp memR
+    obtain ⟨b, hb⟩ := List.mem_ofFn.mp memLast
+    have lt : a.val < b.val := by simpa only [← ha, ← hb, coneRun] using high r hr
+    have oldStart := station_enclosed step chunks.length (show a.val ≤ b.val + 1 by omega)
+    have oldFinish := station_enclosed step chunks.length (show a.val + 1 ≤ b.val + 1 by omega)
+    rw [← ha, ← hb, coneRun_span (by omega)]
+    change (if decide (b.val % 2 = 0) then
+      max (station step chunks.length a.val) (station step chunks.length (a.val + 1)) ≤
+        station step chunks.length (b.val + 1)
+      else station step chunks.length (b.val + 1) ≤
+        min (station step chunks.length a.val) (station step chunks.length (a.val + 1)))
+    rw [station_next step chunks.length b.val]
+    by_cases heading : b.val % 2 = 0
+    · simpa only [heading, decide_true, ↓reduceIte, sidePoint] using max_le oldStart.2 oldFinish.2
+    · simpa only [heading, decide_false, ↓reduceIte, Bool.false_eq_true, sidePoint] using
+        le_min oldStart.1 oldFinish.1
+
+/-- An ascending cone ends at a highest run. This choice of endpoint
+permits composition with a descending diagram. -/
+theorem exists_of_no_east_with_highest_finish (w : List Junction) (noEast : .east ∉ w) :
+    ∃ past last, word (past ++ [last]) = w ∧ check (past ++ [last]) = true ∧
+      ∀ r ∈ past, r.height < last.height := by
+  obtain ⟨past,last,read,valid,highest,_⟩ := exists_of_no_east_with_extreme_finish w noEast
+  exact ⟨past,last,read,valid,highest⟩
 
 /-- Every compass word with no east turn has a valid cone ray diagram. -/
 theorem exists_of_no_east (w : List Junction) (noEast : .east ∉ w) :
