@@ -808,6 +808,17 @@ private theorem check_snoc_terminalTurn {past : List Run} {last : Run} (east : B
     ⟨Bool.and_eq_true_iff.mpr ⟨center, matchingRays_snoc_unmarked matched rfl misses⟩,
       balancedSegments_snoc_unmarked valid rfl misses grid short⟩
 
+/-- The final run contributes its incoming turn and its ray labels. -/
+theorem word_snoc_run (past : List Run) (last added : Run) :
+    word ((past ++ [last]) ++ [added]) =
+      word (past ++ [last]) ++ [if added.height < last.height then .east else .west] ++
+        added.marks.map (fun m => if m.2 = Ray.north then Junction.north else .south) := by
+  induction past with
+  | nil => simp [word, List.append_assoc]
+  | cons r past ih =>
+    cases past <;> simp only [List.cons_append, List.nil_append, word, List.append_assoc] at ih ⊢ <;>
+      simp [← ih]
+
 /-- An unmarked final run contributes only its incoming turn to the word. -/
 theorem word_snoc_unmarked (past : List Run) (last added : Run) (unmarked : added.marks = []) :
     word ((past ++ [last]) ++ [added]) =

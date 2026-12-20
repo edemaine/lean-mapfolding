@@ -551,10 +551,10 @@ theorem check_prefix_of_no_lower_overlap {pre post : List Run} (checked : check 
   have heading := old.1.1.1.1.1.2
   cases pre <;> simp_all
 
-/-- A terminal unmarked run whose sole segment is maximal can be
+/-- A final run whose segments are all maximal can be
 removed without changing the checks on the earlier runs. -/
-theorem check_prefix_of_top_terminal_run {pre : List Run} {r : Run}
-    (checked : check (pre ++ [r]) = true) (nonempty : pre ≠ []) (unmarked : r.marks = [])
+theorem check_prefix_of_maximal_final_run {pre : List Run} {r : Run}
+    (checked : check (pre ++ [r]) = true) (nonempty : pre ≠ [])
     (maximal : ∀ s : Segment (pre ++ [r]), s.run = r → s.IsTop) : check pre = true := by
   apply check_prefix_of_no_lower_overlap checked nonempty
   intro q qm s sm lower
@@ -570,17 +570,26 @@ theorem check_prefix_of_top_terminal_run {pre : List Run} {r : Run}
     intersects.1
   obtain ⟨a, b, piece, left, right⟩ :=
     q.segment_covering_unit (x := x) (le_max_left ..) qr
-  have lone : (r.left, r.right) ∈ r.segments := by
-    simp only [Run.segments, Run.forward, Run.points, unmarked, List.map_nil,
-      Run.left, Run.right, Nat.min_def, Nat.max_def]
-    split <;> simp_all <;> omega
-  let low : Segment (pre ++ [r]) := ⟨r, r.left, r.right, List.mem_append_right _ (by simp), lone⟩
+  have ordered := List.all_eq_true.mp (ordered_of_check checked) r (List.mem_append_right _ (by simp))
+  have nontrivial : r.left < r.right := by
+    have ne := r.start_ne_finish ordered
+    simp only [Run.left, Run.right, Nat.min_def, Nat.max_def]
+    split <;> omega
+  obtain ⟨u, v, reaches, first, last⟩ :=
+    r.segment_covering_unit (x := x) (le_max_right ..) (max_lt intersects.2 nontrivial)
+  let low : Segment (pre ++ [r]) := ⟨r, u, v, List.mem_append_right _ (by simp), reaches⟩
   let high : Segment (pre ++ [r]) := ⟨q, a, b, List.mem_append_left _ qm, piece⟩
-  have meets : low.Overlaps high := ⟨(le_max_right _ _).trans_lt right,
-    left.trans_lt (max_lt intersects.2 (low.nonempty checked))⟩
+  have meets : low.Overlaps high := ⟨first.trans_lt right, left.trans_lt last⟩
   have own := Segment.Within.of_overlap (show low.height ≤ high.height from lower.le) meets
   have eq := maximal low rfl high own
   exact lower.ne (congrArg Segment.height eq)
+
+/-- A terminal unmarked run whose sole segment is maximal can be
+removed without changing the checks on the earlier runs. -/
+theorem check_prefix_of_top_terminal_run {pre : List Run} {r : Run}
+    (checked : check (pre ++ [r]) = true) (nonempty : pre ≠ []) (_unmarked : r.marks = [])
+    (maximal : ∀ s : Segment (pre ++ [r]), s.run = r → s.IsTop) : check pre = true :=
+  check_prefix_of_maximal_final_run checked nonempty maximal
 
 namespace Segment
 
@@ -628,11 +637,12 @@ theorem within_ofPrefix_iff
     exact ⟨short.1, short.2.1,
       Relation.ReflTransGen.lift (ofPrefix (post := post)) (fun _ _ edge => edge) a b short.2.2⟩
 
-/-- If the only removed segment is a maximal root, its lower
-components become the maximal components of the surviving prefix. -/
-theorem topComponent_prefix_eq_iff_connected_below_root
+/-- If the removed segments are maximal and at the same height,
+their lower components become maximal components of the prefix. -/
+theorem topComponent_prefix_eq_iff_connected_below_root_of_maximal_suffix
     {root : Segment (pre ++ post)} (maximal : root.IsTop) (removed : root.run ∉ pre)
-    (onlyRoot : ∀ s : Segment (pre ++ post), s.run ∈ post → s = root)
+    (maximalSuffix : ∀ s : Segment (pre ++ post), s.run ∈ post → s.IsTop)
+    (sameHeight : ∀ s : Segment (pre ++ post), s.run ∈ post → s.height = root.height)
     (whole : check (pre ++ post) = true) (checked : check pre = true)
     {a b : Segment pre} (under : (a.ofPrefix (post := post)).Within root) :
     topComponent checked a = topComponent checked b ↔
@@ -642,7 +652,7 @@ theorem topComponent_prefix_eq_iff_connected_below_root
     obtain ⟨c, ac, bc⟩ := (topComponent_eq_iff_common_container checked).mp same
     have global (p : Segment pre) (here : p.Within c) :
         (p.ofPrefix (post := post)).Within c.ofPrefix :=
-      (within_ofPrefix_iff (fun s hm => onlyRoot s hm ▸ maximal) p c).mpr here
+      (within_ofPrefix_iff maximalSuffix p c).mpr here
     have toward : (c.ofPrefix (post := post)).Within root :=
       ((global a ac).containers_chain under).resolve_right (fun outside =>
         removed ((maximal _ outside).symm ▸ c.runMem))
@@ -658,8 +668,7 @@ theorem topComponent_prefix_eq_iff_connected_below_root
         exact Nat.zero_lt_of_lt (lt_of_le_of_ne under.height_le
           (fun eq => ne (under.eq_of_height_eq whole eq)))
       exact (List.mem_append.mp s.runMem).resolve_right (fun hm => by
-        have eq := onlyRoot s hm
-        subst s
+        have eq := sameHeight s hm
         omega)
     have surviving {s : Segment (pre ++ post)}
         (path : Relation.ReflTransGen (OverlapsBelow (root.height - 1)) a.ofPrefix s)
@@ -678,6 +687,19 @@ theorem topComponent_prefix_eq_iff_connected_below_root
           · exact ⟨source, Within.refl _, Within.of_overlap ge overlap.symm⟩
         exact (ih edge.1).trans next
     exact surviving connected.2.2 connected.2.1
+
+/-- If the only removed segment is a maximal root, its lower
+components become the maximal components of the surviving prefix. -/
+theorem topComponent_prefix_eq_iff_connected_below_root
+    {root : Segment (pre ++ post)} (maximal : root.IsTop) (removed : root.run ∉ pre)
+    (onlyRoot : ∀ s : Segment (pre ++ post), s.run ∈ post → s = root)
+    (whole : check (pre ++ post) = true) (checked : check pre = true)
+    {a b : Segment pre} (under : (a.ofPrefix (post := post)).Within root) :
+    topComponent checked a = topComponent checked b ↔
+      ConnectedBelow (root.height - 1) (a.ofPrefix (post := post)) b.ofPrefix :=
+  topComponent_prefix_eq_iff_connected_below_root_of_maximal_suffix maximal removed
+    (fun s mem => onlyRoot s mem ▸ maximal) (fun s mem => congrArg Segment.height (onlyRoot s mem))
+    whole checked under
 
 end Segment
 

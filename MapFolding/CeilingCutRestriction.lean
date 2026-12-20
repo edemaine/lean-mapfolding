@@ -54,6 +54,30 @@ theorem _root_.MapFolding.RayDiagram.Segment.ofColumn_ofPrefix {pre post : List 
   exact Segment.eq_of_traversalData (RunConditions.of_check whole)
     (congrArg Prod.fst first) (congrArg Prod.snd first)
 
+/-- A column on a surviving run of a prefix has an index in the
+word of that prefix. -/
+theorem _root_.MapFolding.RayDiagram.Segment.column_index_le_of_run_mem_prefix
+    {pre post : List Run} (checked : check pre = true) (whole : check (pre ++ post) = true)
+    (length : (RayDiagram.word pre).length ≤ (RayDiagram.word (pre ++ post)).length)
+    (q : Fin ((RayDiagram.word (pre ++ post)).length + 1))
+    (kept : (Segment.ofColumn whole q).run ∈ pre) : q.val ≤ (RayDiagram.word pre).length := by
+  let s := (Segment.ofColumn whole q).toPrefix kept
+  obtain ⟨j, atJ⟩ := List.mem_iff_get.mp (Segment.mem_all s)
+  have nonempty : pre ≠ [] := List.ne_nil_of_mem kept
+  let i : Fin ((RayDiagram.word pre).length + 1) := j.cast (Segment.all_length nonempty)
+  have prefixS : Segment.ofColumn checked i = s := by
+    unfold Segment.ofColumn
+    change (Segment.all pre).get (Fin.cast _ (j.cast _)) = s
+    simpa only [List.get_eq_getElem, Fin.val_cast] using atJ
+  let k := i.castLE (Nat.add_le_add_right length 1)
+  have lifting := Segment.ofColumn_ofPrefix checked whole i k rfl
+  rw [prefixS, Segment.ofPrefix_toPrefix] at lifting
+  have same := Segment.ofColumn_injective whole lifting
+  have index := congrArg Fin.val same
+  change q.val = i.val at index
+  exact index.symm ▸ Nat.le_of_lt_succ i.isLt
+
+
 /-- Removing an unmarked maximal terminal run produces a checked
 drawing for the word with its final turn removed. -/
 theorem _root_.MapFolding.RayDiagram.check_dropLast_of_top_terminal_run
