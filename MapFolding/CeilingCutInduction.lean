@@ -48,7 +48,33 @@ def CheckedComponentOrders (word : List Junction) : Prop :=
     ∀ i, blocks.HasCheckedComponentOrder order injective i
 
 /-- A local order that encloses the component in its highest gap
-and has opposite exterior interfaces satisfies the induction property. -/
+and satisfies the exterior port order satisfies the induction property. -/
+theorem Blocks.hasCheckedComponentOrder_of_outermost_and_ports
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    {checked : check (drawWord x height) = true}
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    {g : Gap word} (gm : g ∈ blocks.columns i)
+    (highest : ∀ {p}, p ∈ blocks.columns i → p ≠ g → height (gapRun word p) < height (gapRun word g))
+    (result : blocks.LocalWallOrder height i)
+    (enclosed : ∀ p ∈ blocks.columns i, p ≠ g →
+      InsideTunnel (coordinateInterval result.order.coord p) (coordinateInterval result.order.coord g))
+    (ports : blocks.ExteriorPortOrder result) :
+    blocks.HasCheckedComponentOrder order injective i := by
+  have roof := blocks.highest_gap_eq_top_root checked top gm highest
+  refine ⟨result, ?_, ports⟩
+  · intro p q pm qm ne maximal
+    have same := (top q g).mp ((blocks.mem_columns.mp qm).symm.trans (blocks.mem_columns.mp gm))
+    have withinRoof : (gapSegment order injective q).Within (gapSegment order injective g) := by
+      rw [roof, ← same]
+      exact within_topComponent checked _
+    have eq := gapSegment_injective order injective (maximal _ withinRoof)
+    subst q
+    exact enclosed p pm ne
+
+/-- For opposite exterior sides the compatibility condition is vacuous. -/
 theorem Blocks.hasCheckedComponentOrder_of_outermost
     {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
     {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
@@ -66,18 +92,9 @@ theorem Blocks.hasCheckedComponentOrder_of_outermost
       blocks.index (rightTunnelColumn word j) = i → blocks.index (leftTunnelColumn word k) = i →
       j.val % 2 ≠ k.val % 2) :
     blocks.HasCheckedComponentOrder order injective i := by
-  have roof := blocks.highest_gap_eq_top_root checked top gm highest
-  refine ⟨result, ?_, ?_⟩
-  · intro p q pm qm ne maximal
-    have same := (top q g).mp ((blocks.mem_columns.mp qm).symm.trans (blocks.mem_columns.mp gm))
-    have withinRoof : (gapSegment order injective q).Within (gapSegment order injective g) := by
-      rw [roof, ← same]
-      exact within_topComponent checked _
-    have eq := gapSegment_injective order injective (maximal _ withinRoof)
-    subst q
-    exact enclosed p pm ne
-  · intro j k same jCross kCross enters exits
-    exact (opposite jCross kCross enters exits same).elim
+  apply blocks.hasCheckedComponentOrder_of_outermost_and_ports top gm highest result enclosed
+  intro j k same jCross kCross enters exits
+  exact (opposite jCross kCross enters exits same).elim
 
 namespace CeilingCut
 
@@ -468,6 +485,50 @@ theorem exists_half_order_of_shorter_components
 
 /-- An empty cut at a nonterminal ceiling reduces its component to
 the component-order property on strictly shorter checked words. -/
+theorem assemble_of_shorter_component_orders_with_ordered_ports (cut : CeilingCut x g)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (gm : g ∈ blocks.columns i)
+    (highest : ∀ p ∈ blocks.columns i, p ≠ g → height (gapRun word p) < height (gapRun word g))
+    (nonterminal : 0 < g.val ∧ g.val < word.length)
+    (shareSide : cut.SameSideExteriorTurns blocks i)
+    (lowerPorts : ∀ {j k : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+      blocks.index k.castSucc ≠ blocks.index k.succ →
+      blocks.index (rightTunnelColumn word j) = i → blocks.index (leftTunnelColumn word k) = i →
+      j.val % 2 = k.val % 2 → rightTunnelColumn word j ≠ g ∧ leftTunnelColumn word k ≠ g)
+    (smaller : ∀ short : List Junction, short.length < word.length → CheckedComponentOrders short) :
+    blocks.HasCheckedComponentOrder order injective i := by
+  let bound := Finset.univ.sup x
+  have within (p : WordPoint word) : x p ≤ bound := Finset.le_sup (Finset.mem_univ p)
+  have shorter (b : Bool) : (RayDiagram.word (cut.normalizedSlice height bound b)).length < word.length := by
+    rw [cut.word_normalizedSlice order injective checked within b]
+    split
+    · exact (show (word.take g.val).length ≤ g.val by simp).trans_lt nonterminal.2
+    · simp only [List.length_drop]
+      omega
+  have halves (b : Bool) :=
+    cut.exists_half_order_of_shorter_components order injective checked top gm highest within b
+      (smaller _ (shorter b))
+  choose orderHalf specifications using halves
+  obtain ⟨leftFirst, direction⟩ := exists_exit_direction blocks i
+  obtain ⟨result, _, enclosed, across⟩ := cut.assemble_halves_in_direction order leftFirst gm highest
+    orderHalf (fun b => (specifications b).1) (fun b => (specifications b).2.1)
+    (fun b => (specifications b).2.2) shareSide
+  apply blocks.hasCheckedComponentOrder_of_outermost_and_ports top gm (fun {_} => highest _) result enclosed
+  intro j k same jCross kCross enters exits
+  obtain ⟨leftNe, rightNe⟩ := lowerPorts jCross kCross enters exits same
+  have left := cut.entering_port_mem_left gm jCross enters leftNe
+  have right := cut.exiting_port_mem_right gm kCross exits rightNe
+  rw [direction kCross exits]
+  cases leftFirst
+  · exact across (p := (false, rightTunnelColumn word j)) (q := (true, leftTunnelColumn word k)) left right
+  · exact across (p := (true, rightTunnelColumn word j)) (q := (false, leftTunnelColumn word k)) left right
+
+/-- With opposite exterior sides the additional port comparison is
+vacuous. -/
 theorem assemble_of_shorter_component_orders_of_port_separation (cut : CeilingCut x g)
     (order : WordDrawingOrder x height) (injective : Function.Injective height)
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
@@ -484,23 +545,10 @@ theorem assemble_of_shorter_component_orders_of_port_separation (cut : CeilingCu
       j.val % 2 ≠ k.val % 2)
     (smaller : ∀ short : List Junction, short.length < word.length → CheckedComponentOrders short) :
     blocks.HasCheckedComponentOrder order injective i := by
-  let bound := Finset.univ.sup x
-  have within (p : WordPoint word) : x p ≤ bound := Finset.le_sup (Finset.mem_univ p)
-  have shorter (b : Bool) : (RayDiagram.word (cut.normalizedSlice height bound b)).length < word.length := by
-    rw [cut.word_normalizedSlice order injective checked within b]
-    split
-    · exact (show (word.take g.val).length ≤ g.val by simp).trans_lt nonterminal.2
-    · simp only [List.length_drop]
-      omega
-  have halves (b : Bool) :=
-    cut.exists_half_order_of_shorter_components order injective checked top gm highest within b
-      (smaller _ (shorter b))
-  choose orderHalf specifications using halves
-  obtain ⟨result, _, enclosed, _⟩ := cut.assemble_halves_of_port_separation
-    order gm highest orderHalf (fun b => (specifications b).1)
-    (fun b => (specifications b).2.1) (fun b => (specifications b).2.2) shareSide opposite
-  exact blocks.hasCheckedComponentOrder_of_outermost top gm (fun {_} => highest _)
-    result enclosed opposite
+  refine cut.assemble_of_shorter_component_orders_with_ordered_ports order injective stations checked top
+    gm highest nonterminal shareSide ?_ smaller
+  intro j k jCross kCross enters exits same
+  exact (opposite jCross kCross enters exits same).elim
 
 /-- Reassemble the aligned nonterminal case by shorter-word induction. -/
 theorem assemble_of_shorter_component_orders (cut : CeilingCut x g)
@@ -552,10 +600,10 @@ structure Blocks.NonterminalCeilingWithSeparatedPorts {word : List Junction} {x 
   highest : ∀ p ∈ blocks.columns i, p ≠ ceiling → height (gapRun word p) < height (gapRun word ceiling)
   nonterminal : 0 < ceiling.val ∧ ceiling.val < word.length
   shareSide : cut.SameSideExteriorTurns blocks i
-  opposite : ∀ {j k : Fin word.length},
-    blocks.index j.castSucc ≠ blocks.index j.succ → blocks.index k.castSucc ≠ blocks.index k.succ →
-    blocks.index (rightTunnelColumn word j) = i → blocks.index (leftTunnelColumn word k) = i →
-    j.val % 2 ≠ k.val % 2
+  lowerPorts : ∀ {j k : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+      blocks.index k.castSucc ≠ blocks.index k.succ →
+      blocks.index (rightTunnelColumn word j) = i → blocks.index (leftTunnelColumn word k) = i →
+      j.val % 2 = k.val % 2 → rightTunnelColumn word j ≠ ceiling ∧ leftTunnelColumn word k ≠ ceiling
 
 /-- A set with no retained cuts admits a wall order realizing strict
 containment in the drawing. -/
@@ -782,8 +830,8 @@ theorem checkedComponentOrders_of_remaining
       exact blocks.hasCheckedComponentOrder_of_uncovered_chain_ceiling top shape
     by_cases ceiling : Nonempty (blocks.NonterminalCeilingWithSeparatedPorts height i)
     · obtain ⟨c⟩ := ceiling
-      exact c.cut.assemble_of_shorter_component_orders_of_port_separation order injective stations checked top
-        c.member c.highest c.nonterminal c.shareSide c.opposite ih
+      exact c.cut.assemble_of_shorter_component_orders_with_ordered_ports order injective stations checked top
+        c.member c.highest c.nonterminal c.shareSide c.lowerPorts ih
     · exact remaining word first x height order injective stations checked blocks top i
         turns covered cutFree chain ceiling
 

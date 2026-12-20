@@ -48,14 +48,15 @@ variable {blocks} {g : Gap word} {startL nL startR nR : Nat}
 
 /-- Disjoint sets of columns can be assembled side by side if each
 retained cut lies within one set. Exposure in each order survives. -/
-theorem order_union_of_separate_cuts {left right : Finset (Gap word)}
+theorem order_union_of_separate_cuts_left_first {left right : Finset (Gap word)}
     (a : PartialWallOrder first word.get left) (b : PartialWallOrder first word.get right)
     (apart : Disjoint left right)
     (separate : ∀ j, RetainedCut (left ∪ right) j → RetainedCut left j ∨ RetainedCut right j) :
     ∃ walls : PartialWallOrder first word.get (left ∪ right),
       SameComparisons left walls.coord a.coord ∧ SameComparisons right walls.coord b.coord ∧
       (∀ {p : Wall word.length} {side}, p.2 ∈ left → a.Exposed side p → walls.Exposed side p) ∧
-      (∀ {p : Wall word.length} {side}, p.2 ∈ right → b.Exposed side p → walls.Exposed side p) := by
+      (∀ {p : Wall word.length} {side}, p.2 ∈ right → b.Exposed side p → walls.Exposed side p) ∧
+      ∀ {p q : Wall word.length}, p.2 ∈ left → q.2 ∈ right → walls.coord p < walls.coord q := by
   classical
   let width := (Finset.univ.sup a.coord) + 1
   let coord (p : Wall word.length) :=
@@ -104,7 +105,7 @@ theorem order_union_of_separate_cuts {left right : Finset (Gap word)}
       · exact fun cross => noLink km jm v u (Or.symm cross)
       · exact r.links j k jm km ne parity u v
   }
-  refine ⟨walls, leftComp, rightComp, ?_, ?_⟩
+  refine ⟨walls, leftComp, rightComp, ?_, ?_, fun {_ _} => lt⟩
   · intro p side pm free k kept parity v
     rcases separate k kept with kl | kr
     · exact (SameComparisons.exposed_iff (f := l) (h := a) leftComp pm side).mpr free k kl parity v
@@ -121,6 +122,53 @@ theorem order_union_of_separate_cuts {left right : Finset (Gap word)}
       unfold BetweenWalls
       omega
     · exact (SameComparisons.exposed_iff (f := r) (h := b) rightComp pm side).mpr free k kr parity v
+
+/-- Assemble two disjoint orders while preserving their comparisons
+and exposure. -/
+theorem order_union_of_separate_cuts {left right : Finset (Gap word)}
+    (a : PartialWallOrder first word.get left) (b : PartialWallOrder first word.get right)
+    (apart : Disjoint left right)
+    (separate : ∀ j, RetainedCut (left ∪ right) j → RetainedCut left j ∨ RetainedCut right j) :
+    ∃ walls : PartialWallOrder first word.get (left ∪ right),
+      SameComparisons left walls.coord a.coord ∧ SameComparisons right walls.coord b.coord ∧
+      (∀ {p : Wall word.length} {side}, p.2 ∈ left → a.Exposed side p → walls.Exposed side p) ∧
+      (∀ {p : Wall word.length} {side}, p.2 ∈ right → b.Exposed side p → walls.Exposed side p) := by
+  obtain ⟨walls, leftCmp, rightCmp, leftFree, rightFree, _⟩ :=
+    order_union_of_separate_cuts_left_first a b apart separate
+  exact ⟨walls, leftCmp, rightCmp, leftFree, rightFree⟩
+
+/-- Either side may be placed below the other in the union. -/
+theorem order_union_of_separate_cuts_in_direction {left right : Finset (Gap word)}
+    (a : PartialWallOrder first word.get left) (b : PartialWallOrder first word.get right)
+    (apart : Disjoint left right)
+    (separate : ∀ j, RetainedCut (left ∪ right) j → RetainedCut left j ∨ RetainedCut right j)
+    (leftFirst : Bool) :
+    ∃ walls : PartialWallOrder first word.get (left ∪ right),
+      SameComparisons left walls.coord a.coord ∧ SameComparisons right walls.coord b.coord ∧
+      (∀ {p : Wall word.length} {side}, p.2 ∈ left → a.Exposed side p → walls.Exposed side p) ∧
+      (∀ {p : Wall word.length} {side}, p.2 ∈ right → b.Exposed side p → walls.Exposed side p) ∧
+      ∀ {p q : Wall word.length}, p.2 ∈ left → q.2 ∈ right →
+        if leftFirst then walls.coord p < walls.coord q else walls.coord q < walls.coord p := by
+  cases leftFirst
+  · have same := Finset.union_comm right left
+    let otherFirst : ∀ j, RetainedCut (right ∪ left) j → RetainedCut right j ∨ RetainedCut left j :=
+      fun j h => (separate j (same ▸ h)).symm
+    obtain ⟨walls, rightCmp, leftCmp, rightFree, leftFree, compare⟩ :=
+      order_union_of_separate_cuts_left_first b a apart.symm otherFirst
+    let result : PartialWallOrder first word.get (left ∪ right) := same ▸ walls
+    have castOrder {s t : Finset (Gap word)} (eq : s = t) (order : PartialWallOrder first word.get s) :
+        (eq ▸ order : PartialWallOrder first word.get t).coord = order.coord ∧
+          ∀ side p, (eq ▸ order : PartialWallOrder first word.get t).Exposed side p ↔
+            order.Exposed side p := by
+      subst t
+      exact ⟨rfl, fun _ _ => Iff.rfl⟩
+    have ⟨coord, exposed⟩ := castOrder same walls
+    change result.coord = walls.coord at coord
+    exact ⟨result, by rw [coord]; exact leftCmp, by rw [coord]; exact rightCmp,
+      fun {_ side} pm hp => (exposed side _).mpr (leftFree pm hp),
+      fun {_ side} pm hp => (exposed side _).mpr (rightFree pm hp),
+      fun {_ _} pm qm => by simpa only [Bool.false_eq_true, ↓reduceIte, coord] using compare qm pm⟩
+  · exact order_union_of_separate_cuts_left_first a b apart separate
 
 namespace Blocks.UncoveredTwoRunCeiling
 

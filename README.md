@@ -821,10 +821,11 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   Connections below the ceiling stay on one side of the cut.
   [CeilingHalfOrders.lean](MapFolding/CeilingHalfOrders.lean)
   For an uncovered nonterminal ceiling, the component order follows from
-  the component-order property on strictly shorter words when the exterior
-  interfaces have opposite folded sides and every exterior port sharing
-  its folded side with a retained ceiling turn is in that turn's half.
-  Exposure in that half supplies the wall comparison for reassembly.
+  the component-order property on strictly shorter words. A lower exterior
+  port sharing a folded side with a retained ceiling turn must lie in that
+  turn's half. Exposure in that half supplies the comparison for reassembly.
+  When both exterior interfaces share a folded side, both ports must lie
+  below the ceiling. The right interface determines which half lies lower.
   The induction property requires overlap nesting,
   enclosure by the highest gap, and compatibility at exterior ports.
   It holds for turn-only components and for covered or uncovered ceilings with

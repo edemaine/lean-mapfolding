@@ -66,6 +66,56 @@ theorem exists_half_wall_orders_of_flatFoldable (order : WordDrawingOrder x heig
   · exact pre.restrictTo (by simpa only [before, ite_true] using included)
   · exact post.restrictTo (by simpa only [before, Bool.false_eq_true, ite_false] using included)
 
+/-- A lower gap at the left exterior interface belongs to the left half. -/
+theorem entering_port_mem_left (gm : g ∈ blocks.columns i) {j : Fin word.length}
+    (cross : blocks.index j.castSucc ≠ blocks.index j.succ)
+    (enters : blocks.index (rightTunnelColumn word j) = i) (ne : rightTunnelColumn word j ≠ g) :
+    rightTunnelColumn word j ∈ cut.sideColumns blocks i true := by
+  obtain ⟨ray, _, k, left, right, _⟩ := blocks.atBoundary j cross
+  have before : blocks.index (leftTunnelColumn word j) < blocks.index g := by
+    rw [← (blocks.mem_columns.mp gm), ← enters, left, right]
+    exact Nat.lt_succ_self _
+  have bound := blocks.geometricOrder before
+  rw [(adjacent_ray_gaps j ray).1] at bound
+  refine cut.mem_sideColumns.mpr ⟨blocks.mem_columns.mpr enters.symm, ne, ?_⟩
+  have other := cut.excludes _ ne
+  rw [(adjacent_ray_gaps j ray).2] at other
+  exact other.resolve_right (fun beyond => beyond.not_ge (bound.trans cut.inside.1))
+
+/-- A lower gap at the right exterior interface belongs to the right half. -/
+theorem exiting_port_mem_right (gm : g ∈ blocks.columns i) {k : Fin word.length}
+    (cross : blocks.index k.castSucc ≠ blocks.index k.succ)
+    (exits : blocks.index (leftTunnelColumn word k) = i) (ne : leftTunnelColumn word k ≠ g) :
+    leftTunnelColumn word k ∈ cut.sideColumns blocks i false := by
+  obtain ⟨ray, _, j, left, right, _⟩ := blocks.atBoundary k cross
+  have before : blocks.index g < blocks.index (rightTunnelColumn word k) := by
+    rw [← (blocks.mem_columns.mp gm), ← exits, left, right]
+    exact Nat.lt_succ_self _
+  have bound := blocks.geometricOrder before
+  rw [(adjacent_ray_gaps k ray).2] at bound
+  refine cut.mem_sideColumns.mpr ⟨blocks.mem_columns.mpr exits.symm, ne, ?_⟩
+  have other := cut.excludes _ ne
+  rw [(adjacent_ray_gaps k ray).1] at other
+  exact other.resolve_left (fun beyond => cut.inside.2.not_ge (bound.trans beyond))
+
+/-- The right interface fixes the lower-to-upper order for every ray
+that leaves along that interface. -/
+theorem exists_exit_direction (blocks : Blocks first x) (i : Fin (blocks.boundaries + 1)) :
+    ∃ leftFirst : Bool, ∀ {k : Fin word.length},
+      blocks.index k.castSucc ≠ blocks.index k.succ → blocks.index (leftTunnelColumn word k) = i →
+      RayStationStack.leftBelow first word k = leftFirst := by
+  by_cases exits : ∃ k : Fin word.length,
+    blocks.index k.castSucc ≠ blocks.index k.succ ∧ blocks.index (leftTunnelColumn word k) = i
+  · obtain ⟨k, kCross, kExit⟩ := exits
+    obtain ⟨_, _, a, atA, _, dirA⟩ := blocks.atBoundary k kCross
+    refine ⟨blocks.direction a, ?_⟩
+    intro j jCross jExit
+    obtain ⟨_, _, b, atB, _, dirB⟩ := blocks.atBoundary j jCross
+    have same : b = a := Fin.castSucc_injective _
+      (atB.symm.trans (jExit.trans (kExit.symm.trans atA)))
+    exact dirB.symm.trans (congrArg blocks.direction same)
+  · exact ⟨true, fun {_} cross exit => (exits ⟨_, cross, exit⟩).elim⟩
+
 /-- A lower exterior port can share its folded side with a turn of
 the ceiling if the two ports belong to the same clipped half. -/
 def SameSideExteriorTurns (cut : CeilingCut x g) (blocks : Blocks first x)
@@ -103,9 +153,9 @@ theorem sameSideExteriorTurns_of_aligned_interfaces
 
 /-- Assemble two half orders using the exterior wall exposure
 already present in each half. -/
-theorem assemble_halves_of_port_separation
+theorem assemble_halves_in_direction
     (order : WordDrawingOrder x height)
-    (gm : g ∈ blocks.columns i)
+    (leftFirst : Bool) (gm : g ∈ blocks.columns i)
     (highest : ∀ p ∈ blocks.columns i, p ≠ g → height (gapRun word p) < height (gapRun word g))
     (halves : ∀ b, PartialWallOrder first word.get (insert g (cut.sideColumns blocks i b)))
     (inside : ∀ b p, p ∈ cut.sideColumns blocks i b →
@@ -115,16 +165,13 @@ theorem assemble_halves_of_port_separation
       InsideTunnel (coordinateInterval (halves b).coord p) (coordinateInterval (halves b).coord q))
     (exterior : ∀ b (j : Fin word.length) {p : Gap word}, p ∈ cut.sideColumns blocks i b → GapIncident p j →
       blocks.index j.castSucc ≠ blocks.index j.succ → ∀ a, (halves b).Exposed (j.val % 2) (a, p))
-    (shareSide : cut.SameSideExteriorTurns blocks i)
-    (opposite : ∀ {j k : Fin word.length},
-      blocks.index j.castSucc ≠ blocks.index j.succ → blocks.index k.castSucc ≠ blocks.index k.succ →
-      blocks.index (rightTunnelColumn word j) = i → blocks.index (leftTunnelColumn word k) = i →
-      j.val % 2 ≠ k.val % 2) :
+    (shareSide : cut.SameSideExteriorTurns blocks i) :
     ∃ result : blocks.LocalWallOrder height i,
       (∀ b, SameComparisons (cut.sideColumns blocks i b) result.order.coord (halves b).coord) ∧
       (∀ p ∈ blocks.columns i, p ≠ g →
         InsideTunnel (coordinateInterval result.order.coord p) (coordinateInterval result.order.coord g)) ∧
-      blocks.HasLocalOrderWithOppositeInterfaces height i := by
+      ∀ {p q : Wall word.length}, p.2 ∈ cut.sideColumns blocks i true → q.2 ∈ cut.sideColumns blocks i false →
+        if leftFirst then result.order.coord p < result.order.coord q else result.order.coord q < result.order.coord p := by
   let lower (b : Bool) := (halves b).restrictTo (Finset.subset_insert g (cut.sideColumns blocks i b))
   have free (b : Bool) (j : Fin word.length) {p : Gap word} (pm : p ∈ cut.sideColumns blocks i b)
       (port : GapIncident p j) (leaving : GapIncident g j ∨ blocks.index j.castSucc ≠ blocks.index j.succ)
@@ -187,9 +234,37 @@ theorem assemble_halves_of_port_separation
       exact eq (congrArg Prod.snd ((lower b).distinct qb pb equal)).symm
     · intro equal
       exact eq (congrArg Prod.snd ((lower b).distinct pb qb equal))
-  obtain ⟨result, compare, contained⟩ := cut.exists_local_wall_order_of_compatible_side_orders
-    order gm highest lower nested free (fun {_ _ _} => compatible)
-  exact ⟨result, compare, contained, ⟨result⟩, opposite⟩
+  obtain ⟨result, compare, contained, across⟩ := cut.exists_local_wall_order_of_compatible_side_orders
+    order gm highest leftFirst lower nested free (fun {_ _ _} => compatible)
+  exact ⟨result, compare, contained, fun {_ _} => across⟩
+
+/-- If the exterior interfaces have opposite folded sides, either
+order of the two clipped halves can be used. -/
+theorem assemble_halves_of_port_separation
+    (order : WordDrawingOrder x height)
+    (gm : g ∈ blocks.columns i)
+    (highest : ∀ p ∈ blocks.columns i, p ≠ g → height (gapRun word p) < height (gapRun word g))
+    (halves : ∀ b, PartialWallOrder first word.get (insert g (cut.sideColumns blocks i b)))
+    (inside : ∀ b p, p ∈ cut.sideColumns blocks i b →
+      InsideTunnel (coordinateInterval (halves b).coord p) (coordinateInterval (halves b).coord g))
+    (nested : ∀ b {p q}, p ∈ cut.sideColumns blocks i b → q ∈ cut.sideColumns blocks i b →
+      GapOverlap x p q → height (gapRun word p) < height (gapRun word q) →
+      InsideTunnel (coordinateInterval (halves b).coord p) (coordinateInterval (halves b).coord q))
+    (exterior : ∀ b (j : Fin word.length) {p : Gap word}, p ∈ cut.sideColumns blocks i b → GapIncident p j →
+      blocks.index j.castSucc ≠ blocks.index j.succ → ∀ a, (halves b).Exposed (j.val % 2) (a, p))
+    (shareSide : cut.SameSideExteriorTurns blocks i)
+    (opposite : ∀ {j k : Fin word.length},
+      blocks.index j.castSucc ≠ blocks.index j.succ → blocks.index k.castSucc ≠ blocks.index k.succ →
+      blocks.index (rightTunnelColumn word j) = i → blocks.index (leftTunnelColumn word k) = i →
+      j.val % 2 ≠ k.val % 2) :
+    ∃ result : blocks.LocalWallOrder height i,
+      (∀ b, SameComparisons (cut.sideColumns blocks i b) result.order.coord (halves b).coord) ∧
+      (∀ p ∈ blocks.columns i, p ≠ g →
+        InsideTunnel (coordinateInterval result.order.coord p) (coordinateInterval result.order.coord g)) ∧
+      blocks.HasLocalOrderWithOppositeInterfaces height i := by
+  obtain ⟨result, compare, enclosed, _⟩ :=
+    cut.assemble_halves_in_direction order true gm highest halves inside nested exterior shareSide
+  exact ⟨result, compare, enclosed, ⟨result⟩, opposite⟩
 
 /-- Alignment certifies the compatibility of the two half orders
 with the exterior rays. -/

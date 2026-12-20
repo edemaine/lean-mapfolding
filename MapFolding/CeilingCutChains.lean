@@ -890,7 +890,7 @@ the turn's lower port or lie inside it in the side order. -/
 theorem exists_local_wall_order_of_compatible_side_orders
     (order : WordDrawingOrder x height) (gm : g ∈ blocks.columns i)
     (highest : ∀ p ∈ blocks.columns i, p ≠ g → height (gapRun word p) < height (gapRun word g))
-    (sides : ∀ b : Bool, PartialWallOrder first word.get (cut.sideColumns blocks i b))
+    (leftFirst : Bool) (sides : ∀ b : Bool, PartialWallOrder first word.get (cut.sideColumns blocks i b))
     (nested : ∀ b {p q : Gap word}, p ∈ cut.sideColumns blocks i b → q ∈ cut.sideColumns blocks i b →
       GapOverlap x p q → height (gapRun word p) < height (gapRun word q) →
       InsideTunnel (coordinateInterval (sides b).coord p) (coordinateInterval (sides b).coord q))
@@ -906,8 +906,10 @@ theorem exists_local_wall_order_of_compatible_side_orders
           (coordinateInterval (sides b).coord (portColumn g j))) :
     ∃ result : blocks.LocalWallOrder height i,
       (∀ b, SameComparisons (cut.sideColumns blocks i b) result.order.coord (sides b).coord) ∧
-      ∀ p ∈ blocks.columns i, p ≠ g →
-        InsideTunnel (coordinateInterval result.order.coord p) (coordinateInterval result.order.coord g) := by
+      (∀ p ∈ blocks.columns i, p ≠ g →
+        InsideTunnel (coordinateInterval result.order.coord p) (coordinateInterval result.order.coord g)) ∧
+      ∀ {p q : Wall word.length}, p.2 ∈ cut.sideColumns blocks i true → q.2 ∈ cut.sideColumns blocks i false →
+        if leftFirst then result.order.coord p < result.order.coord q else result.order.coord q < result.order.coord p := by
   let left := cut.sideColumns blocks i true
   let right := cut.sideColumns blocks i false
   let lower := left ∪ right
@@ -917,8 +919,9 @@ theorem exists_local_wall_order_of_compatible_side_orders
     rcases Finset.mem_union.mp pm with pm | pm <;> exact (cut.mem_sideColumns.mp pm).2.1 rfl
   have low {p : Gap word} (pm : p ∈ lower) : height (gapRun word p) < height (gapRun word g) :=
     highest p (columns ▸ Finset.mem_insert_of_mem pm) (fun eq => absent (eq ▸ pm))
-  obtain ⟨old, leftCmp, rightCmp, leftKeeps, rightKeeps⟩ := order_union_of_separate_cuts
-    (sides true) (sides false) (cut.separate_columns order) (cut.separate_retained_cuts order)
+  obtain ⟨old, leftCmp, rightCmp, leftKeeps, rightKeeps, across⟩ :=
+    order_union_of_separate_cuts_in_direction (sides true) (sides false)
+      (cut.separate_columns order) (cut.separate_retained_cuts order) leftFirst
   have nestOld {p q : Gap word} (pm : p ∈ lower) (qm : q ∈ lower) (ov : GapOverlap x p q)
       (below : height (gapRun word p) < height (gapRun word q)) :
       InsideTunnel (coordinateInterval old.coord p) (coordinateInterval old.coord q) := by
@@ -997,7 +1000,7 @@ theorem exists_local_wall_order_of_compatible_side_orders
     generalize blocks.columns i = target at columns
     subst target
     exact h⟩
-  refine ⟨result, ?_, ?_⟩
+  refine ⟨result, ?_, ?_, ?_⟩
   · intro b p q pm qm
     change ((columns ▸ extended : PartialWallOrder first word.get (blocks.columns i)).coord p <
       (columns ▸ extended : PartialWallOrder first word.get (blocks.columns i)).coord q ↔ _)
@@ -1011,6 +1014,17 @@ theorem exists_local_wall_order_of_compatible_side_orders
       (coordinateInterval (columns ▸ extended : PartialWallOrder first word.get (blocks.columns i)).coord g)
     rw [coordEq]
     exact inside p ((Finset.mem_insert.mp (columns.symm ▸ pm)).resolve_left ne)
+  · intro p q pm qm
+    change if leftFirst then (columns ▸ extended : PartialWallOrder first word.get (blocks.columns i)).coord p <
+      (columns ▸ extended : PartialWallOrder first word.get (blocks.columns i)).coord q
+      else (columns ▸ extended : PartialWallOrder first word.get (blocks.columns i)).coord q <
+        (columns ▸ extended : PartialWallOrder first word.get (blocks.columns i)).coord p
+    rw [coordEq]
+    have pl := Finset.mem_union_left right pm
+    have qr := Finset.mem_union_right left qm
+    cases leftFirst
+    · exact (compare qr pl).mpr (across pm qm)
+    · exact (compare pl qr).mpr (across pm qm)
 
 /-- Geometric port containment is sufficient for reassembling
 the two side orders at an uncovered ceiling. -/
@@ -1029,18 +1043,20 @@ theorem exists_local_wall_order_preserving_sides
       (∀ b, SameComparisons (cut.sideColumns blocks i b) result.order.coord (sides b).coord) ∧
       ∀ p ∈ blocks.columns i, p ≠ g →
         InsideTunnel (coordinateInterval result.order.coord p) (coordinateInterval result.order.coord g) := by
-  refine cut.exists_local_wall_order_of_compatible_side_orders order gm highest sides nested free ?_
-  intro j k p turn cross incident pm ne parity
-  rcases compatible turn cross incident pm ne parity with eq | ⟨overlap, low⟩
-  · exact Or.inl eq
-  · have port := port_mem turn
-    rcases cut.excludes p ne with pl | pr <;> rcases Finset.mem_union.mp port with ql | qr
-    · have pb : p ∈ cut.sideColumns blocks i true := cut.mem_sideColumns.mpr ⟨pm, ne, pl⟩
-      exact Or.inr ⟨true, pb, ql, nested true pb ql overlap low⟩
-    · exact (overlap.2.not_ge (pl.trans (cut.mem_sideColumns.mp qr).2.2.le)).elim
-    · exact (overlap.1.not_ge ((cut.mem_sideColumns.mp ql).2.2.trans pr.le)).elim
-    · have pb : p ∈ cut.sideColumns blocks i false := cut.mem_sideColumns.mpr ⟨pm, ne, pr⟩
-      exact Or.inr ⟨false, pb, qr, nested false pb qr overlap low⟩
+  obtain ⟨result, compare, enclosed, _⟩ := cut.exists_local_wall_order_of_compatible_side_orders
+    order gm highest true sides nested free (by
+      intro j k p turn cross incident pm ne parity
+      rcases compatible turn cross incident pm ne parity with eq | ⟨overlap, low⟩
+      · exact Or.inl eq
+      · have port := port_mem turn
+        rcases cut.excludes p ne with pl | pr <;> rcases Finset.mem_union.mp port with ql | qr
+        · have pb : p ∈ cut.sideColumns blocks i true := cut.mem_sideColumns.mpr ⟨pm, ne, pl⟩
+          exact Or.inr ⟨true, pb, ql, nested true pb ql overlap low⟩
+        · exact (overlap.2.not_ge (pl.trans (cut.mem_sideColumns.mp qr).2.2.le)).elim
+        · exact (overlap.1.not_ge ((cut.mem_sideColumns.mp ql).2.2.trans pr.le)).elim
+        · have pb : p ∈ cut.sideColumns blocks i false := cut.mem_sideColumns.mpr ⟨pm, ne, pr⟩
+          exact Or.inr ⟨false, pb, qr, nested false pb qr overlap low⟩)
+  exact ⟨result, compare, enclosed⟩
 
 /-- Both sides with the required port exposure give a local order
 for the full component. -/
