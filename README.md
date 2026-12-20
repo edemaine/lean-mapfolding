@@ -799,7 +799,8 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   [CeilingCutChains.lean](MapFolding/CeilingCutChains.lean)
   For cut-free lower children, spanning gaps determine the contact
   sides and expose the required ports. Aligned exterior interfaces
-  then give a certificate from the checked drawing and the cut.
+  then give a certificate from the checked drawing and the cut, even
+  when either side has no lower columns.
   [CeilingCutPorts.lean](MapFolding/CeilingCutPorts.lean)
   Cutting the drawing inside the ceiling preserves the diagram checks
   on both sides. The two slices read the prefix and suffix at the gap

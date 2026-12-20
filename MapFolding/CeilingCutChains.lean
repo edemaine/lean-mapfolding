@@ -976,6 +976,98 @@ theorem exists_local_wall_order_of_sides
     subst target
     exact h
 
+/-- An order for columns on one side of a ceiling, including exposure
+at turns incident to the ceiling and at exterior rays. -/
+structure SideWallOrder (blocks : Blocks first x) (g : Gap word)
+    (height : RunIndex word → Nat) (columns : Finset (Gap word)) where
+  order : PartialWallOrder first word.get columns
+  nested : ∀ {p q}, p ∈ columns → q ∈ columns → GapOverlap x p q →
+    height (gapRun word p) < height (gapRun word q) →
+    InsideTunnel (coordinateInterval order.coord p) (coordinateInterval order.coord q)
+  free : ∀ (j : Fin word.length) {p : Gap word}, p ∈ columns → GapIncident p j →
+    (GapIncident g j ∨ blocks.index j.castSucc ≠ blocks.index j.succ) →
+    ∀ a, order.Exposed (j.val % 2) (a, p)
+
+def SideWallOrder.of_empty {columns : Finset (Gap word)} (empty : columns = ∅) :
+    SideWallOrder blocks g height columns := by
+  subst columns
+  refine ⟨⟨fun _ => 0, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_⟩
+  · intro p pm
+    exact (Finset.notMem_empty _ pm).elim
+  · intro p pm
+    exact (Finset.notMem_empty _ pm).elim
+  · intro p q pm
+    exact (Finset.notMem_empty _ pm).elim
+  · intro j kept
+    exact (Finset.notMem_empty _ kept.1).elim
+  · intro j k kept
+    exact (Finset.notMem_empty _ kept.1).elim
+  · intro p q pm
+    exact (Finset.notMem_empty _ pm).elim
+  · intro j p pm
+    exact (Finset.notMem_empty _ pm).elim
+
+/-- Every relevant port uses the exposed end and folded side of this
+chain, farthest from the empty cut. -/
+def EndPorts {b : Bool} {n : Nat} (chain : CeilingSideChain order injective cut b n)
+    (blocks : Blocks first x) (i : Fin (blocks.boundaries + 1)) (phase : Nat) : Prop :=
+  ∀ (j : Fin word.length) {p : Gap word}, p ∈ cut.sideColumns blocks i b → GapIncident p j →
+    (GapIncident g j ∨ blocks.index j.castSucc ≠ blocks.index j.succ) →
+    if b then chain.Owns 0 p ∧ j.val % 2 = (phase + 1) % 2
+    else chain.Owns (Fin.last n) p ∧ j.val % 2 = (phase + n) % 2
+
+/-- Assemble one open chain, preserving its port exposure at the
+exterior end of the side. -/
+theorem exists_side_wall_order_of_chain
+    (checked : check (drawWord x height) = true)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (gm : g ∈ blocks.columns i)
+    (highest : ∀ p ∈ blocks.columns i, p ≠ g → height (gapRun word p) < height (gapRun word g))
+    {b : Bool} {n : Nat} (phase : Nat) (chain : CeilingSideChain order injective cut b n)
+    (alternates : ∀ k : Fin n, (chain.ray k).val.val % 2 = (phase + k.val) % 2)
+    (children : ∀ k, (chain.partition first phase stations checked alternates).ChildOrder height k)
+    (ends : cut.EndPorts chain blocks i phase) :
+    Nonempty (SideWallOrder blocks g height (cut.sideColumns blocks i b)) := by
+  obtain ⟨lower, nesting, _, start, finish⟩ := chain.exists_open_wall_order first phase stations
+    checked alternates children
+  have eq := CeilingSideChain.columns_eq_sideColumns cut chain checked top gm highest
+  have transfer {cols col : Finset (Gap word)} (eq : cols = col) (o : PartialWallOrder first word.get cols) :
+      (eq ▸ o : PartialWallOrder first word.get col).coord = o.coord := by subst col; rfl
+  refine ⟨⟨eq ▸ lower, ?_, ?_⟩⟩
+  · intro p q pm qm ov low
+    rw [transfer]
+    exact nesting (eq.symm ▸ pm) (eq.symm ▸ qm) ov low
+  · intro j p pm port atCut a
+    have notKept : ¬ RetainedCut chain.columns j := by
+      intro keep
+      have mem (q : Gap word) (qm : q ∈ chain.columns) :=
+        (cut.mem_sideColumns.mp (eq ▸ qm))
+      have left := mem _ keep.1
+      have right := mem _ keep.2
+      rcases atCut with atG | cross
+      · exact atG.elim (fun h => left.2.1 h.symm) (fun h => right.2.1 h.symm)
+      · exact cross ((blocks.mem_columns.mp left.1).symm.trans (blocks.mem_columns.mp right.1))
+    have childExposed {k : Fin (n + 1)} (own : chain.Owns k p) :
+        (children k).order.Exposed (j.val % 2) (a, p) := by
+      let partition := chain.partition first phase stations checked alternates
+      have pOwn := (chain.mem_partition_part first phase stations checked alternates).mpr own
+      exact (children k).exposed j
+        (fun keep => notKept ⟨(partition.mem_part.mp keep.1).1, (partition.mem_part.mp keep.2).1⟩) pOwn port a
+    have endPort := ends j pm port atCut
+    have lowers : lower.Exposed (j.val % 2) (a, p) := by
+      cases b
+      · obtain ⟨own, parity⟩ := endPort
+        rw [parity]
+        exact finish rfl own (parity ▸ childExposed own)
+      · obtain ⟨own, parity⟩ := endPort
+        rw [parity]
+        exact start rfl own (parity ▸ childExposed own)
+    generalize cut.sideColumns blocks i b = target at eq
+    subst target
+    exact lowers
+
 /-- Two open chains assemble a local component order when its incident
 turns and lower exterior ports use their exposed ends. -/
 theorem exists_local_wall_order_of_chains
@@ -989,62 +1081,14 @@ theorem exists_local_wall_order_of_chains
     (chain : ∀ b, CeilingSideChain order injective cut b (contacts b))
     (alternates : ∀ b (k : Fin (contacts b)), ((chain b).ray k).val.val % 2 = (phase b + k.val) % 2)
     (children : ∀ b k, ((chain b).partition first (phase b) stations checked (alternates b)).ChildOrder height k)
-    (ends : ∀ b (j : Fin word.length) {p : Gap word}, p ∈ cut.sideColumns blocks i b → GapIncident p j →
-      (GapIncident g j ∨ blocks.index j.castSucc ≠ blocks.index j.succ) →
-      if b then (chain b).Owns 0 p ∧ j.val % 2 = (phase b + 1) % 2
-      else (chain b).Owns (Fin.last (contacts b)) p ∧ j.val % 2 = (phase b + contacts b) % 2)
+    (ends : ∀ b, cut.EndPorts (chain b) blocks i (phase b))
     (compatible : cut.PortsCompatible blocks i height) :
     Nonempty (blocks.LocalWallOrder height i) := by
-  classical
-  have colEq (b : Bool) := CeilingSideChain.columns_eq_sideColumns cut (chain b) checked top gm highest
-  have side (b : Bool) : ∃ lower : PartialWallOrder first word.get (cut.sideColumns blocks i b),
-      (∀ {p q}, p ∈ cut.sideColumns blocks i b → q ∈ cut.sideColumns blocks i b → GapOverlap x p q →
-        height (gapRun word p) < height (gapRun word q) →
-        InsideTunnel (coordinateInterval lower.coord p) (coordinateInterval lower.coord q)) ∧
-      ∀ (j : Fin word.length) {p : Gap word}, p ∈ cut.sideColumns blocks i b → GapIncident p j →
-        (GapIncident g j ∨ blocks.index j.castSucc ≠ blocks.index j.succ) →
-        ∀ a, lower.Exposed (j.val % 2) (a, p) := by
-    obtain ⟨lower, nesting, _, start, finish⟩ := (chain b).exists_open_wall_order first (phase b) stations
-      checked (alternates b) (children b)
-    have eq := colEq b
-    have transfer {cols col : Finset (Gap word)} (eq : cols = col) (o : PartialWallOrder first word.get cols) :
-        (eq ▸ o : PartialWallOrder first word.get col).coord = o.coord := by subst col; rfl
-    refine ⟨eq ▸ lower, ?_, ?_⟩
-    · intro p q pm qm ov low
-      rw [transfer]
-      exact nesting (eq.symm ▸ pm) (eq.symm ▸ qm) ov low
-    · intro j p pm port atCut a
-      have notKept : ¬ RetainedCut (chain b).columns j := by
-        intro keep
-        have mem (q : Gap word) (qm : q ∈ (chain b).columns) :=
-          (cut.mem_sideColumns.mp (eq ▸ qm))
-        have left := mem _ keep.1
-        have right := mem _ keep.2
-        rcases atCut with atG | cross
-        · exact atG.elim (fun h => left.2.1 h.symm) (fun h => right.2.1 h.symm)
-        · exact cross ((blocks.mem_columns.mp left.1).symm.trans (blocks.mem_columns.mp right.1))
-      have childExposed {k : Fin (contacts b + 1)} (own : (chain b).Owns k p) :
-          (children b k).order.Exposed (j.val % 2) (a, p) := by
-        let partition := (chain b).partition first (phase b) stations checked (alternates b)
-        have pOwn := ((chain b).mem_partition_part first (phase b) stations checked (alternates b)).mpr own
-        exact (children b k).exposed j
-          (fun keep => notKept ⟨(partition.mem_part.mp keep.1).1, (partition.mem_part.mp keep.2).1⟩) pOwn port a
-      have endPort := ends b j pm port atCut
-      have lowers : lower.Exposed (j.val % 2) (a, p) := by
-        cases b
-        · obtain ⟨own, parity⟩ := endPort
-          rw [parity]
-          exact finish rfl own (parity ▸ childExposed own)
-        · obtain ⟨own, parity⟩ := endPort
-          rw [parity]
-          exact start rfl own (parity ▸ childExposed own)
-      generalize cut.sideColumns blocks i b = target at eq
-      subst target
-      exact lowers
+  let sides (b : Bool) := Classical.choice
+    (cut.exists_side_wall_order_of_chain checked stations top gm highest (phase b)
+      (chain b) (alternates b) (children b) (ends b))
   exact cut.exists_local_wall_order_of_sides order gm highest
-    (fun b => Classical.choose (side b))
-    (fun b => (Classical.choose_spec (side b)).1)
-    (fun b => (Classical.choose_spec (side b)).2) compatible
+    (fun b => (sides b).order) (fun b => (sides b).nested) (fun b => (sides b).free) compatible
 
 end CeilingCut
 

@@ -585,14 +585,87 @@ structure Blocks.UncoveredChainCeiling
   chain : ∀ b, CeilingSideChain order injective cut b (contacts b)
   alternates : ∀ b (k : Fin (contacts b)), ((chain b).ray k).val.val % 2 = (phase b + k.val) % 2
   children : ∀ b k, ((chain b).partition first (phase b) stations checked (alternates b)).ChildOrder height k
-  ends : ∀ b (j : Fin word.length) {p : Gap word}, p ∈ cut.sideColumns blocks i b → GapIncident p j →
-    (GapIncident ceiling j ∨ blocks.index j.castSucc ≠ blocks.index j.succ) →
-    if b then (chain b).Owns 0 p ∧ j.val % 2 = (phase b + 1) % 2
-    else (chain b).Owns (Fin.last (contacts b)) p ∧ j.val % 2 = (phase b + contacts b) % 2
+  ends : ∀ b, cut.EndPorts (chain b) blocks i (phase b)
   leftInterface : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
     blocks.index (rightTunnelColumn word j) = i → x (gapLeft word ceiling) = x (markerPoint j)
   rightInterface : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
     blocks.index (leftTunnelColumn word j) = i → x (gapRight word ceiling) = x (markerPoint j)
+
+private theorem data_for_cut_free_side
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (cut : CeilingCut x g) (gm : g ∈ blocks.columns i)
+    (highest : ∀ p ∈ blocks.columns i, p ≠ g → height (gapRun word p) < height (gapRun word g))
+    {b : Bool} {n : Nat} (chain : CeilingSideChain order injective cut b n)
+    (noCut : ∀ k (j : Fin word.length), ¬ (chain.Owns k j.castSucc ∧ chain.Owns k j.succ))
+    (leftInterface : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+      blocks.index (rightTunnelColumn word j) = i → x (gapLeft word g) = x (markerPoint j))
+    (rightInterface : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+      blocks.index (leftTunnelColumn word j) = i → x (gapRight word g) = x (markerPoint j)) :
+    ∃ (phase : Nat) (alternates : ∀ k : Fin n, (chain.ray k).val.val % 2 = (phase + k.val) % 2),
+      Nonempty (∀ k, (chain.partition first phase stations checked alternates).ChildOrder height k) ∧
+      cut.EndPorts chain blocks i phase := by
+  let emptyPhase := if b then (gapLeft word g).val % 2 else ((gapRight word g).val + 1) % 2
+  have phases : ∃ phase, (∀ k : Fin (n),
+      (chain.ray k).val.val % 2 = (phase + k.val) % 2) ∧
+      (n = 0 → phase = emptyPhase) := by
+    by_cases empty : n = 0
+    · exact ⟨emptyPhase, fun k => False.elim (by have := k.isLt; omega), fun _ => rfl⟩
+    · obtain ⟨phase, alternates⟩ := chain.exists_phase_of_spanning_children stations checked (by
+        intro j k next
+        have before : j.succ.val < n := by rw [Fin.val_succ, next]; exact k.isLt
+        obtain ⟨p, _, lo, hi⟩ := chain.interior_child_has_spanning_gap_of_no_cuts
+          checked gm highest (Nat.zero_lt_succ _) before (noCut j.succ)
+        exact ⟨p, lo, hi⟩)
+      exact ⟨phase, alternates, fun h => (empty h).elim⟩
+  obtain ⟨phase, alternates, zeroPhase⟩ := phases
+  have colEq := CeilingSideChain.columns_eq_sideColumns cut chain checked top gm highest
+  refine ⟨phase, alternates, chain.child_orders_of_no_retained_cuts first phase stations checked alternates noCut, ?_⟩
+  intro j p pm port leaving
+  have locate := cut.lower_port_at_ceiling_end order highest leftInterface rightInterface pm port leaving
+  have member : p ∈ chain.columns := colEq.symm ▸ pm
+  obtain ⟨k, own⟩ := chain.mem_columns.mp member
+  have reaches := chain.owner_at_ceiling_end checked own
+  cases b
+  · have atEnd : chain.Owns (Fin.last (n)) p := reaches.2 locate.1.symm.le ▸ own
+    refine ⟨atEnd, ?_⟩
+    by_cases empty : n = 0
+    · have same := RayStationStack.coincident_point_parity order injective stations checked locate.2
+      change (gapRight word g).val % 2 = (j.val + 1) % 2 at same
+      rw [zeroPhase empty, empty]
+      change j.val % 2 = (((gapRight word g).val + 1) % 2 + 0) % 2
+      omega
+    · have pos : 0 < n := Nat.pos_of_ne_zero empty
+      obtain ⟨_, _, atRight, spans⟩ := chain.last_contact_has_spanning_gap
+        checked gm highest colEq pos (noCut _) leftInterface rightInterface member locate.1
+      let t : Fin (n) := ⟨n - 1, by omega⟩
+      have unequal := Blocks.opposite_sides_of_spanning_gap order injective stations checked
+        spans (atRight.trans locate.2)
+      have parity := alternates t
+      change (chain.ray t).val.val % 2 ≠ j.val % 2 at unequal
+      have tValue : t.val + 1 = n := by dsimp [t]; omega
+      omega
+  · have atEnd : chain.Owns 0 p := reaches.1 locate.1.le ▸ own
+    refine ⟨atEnd, ?_⟩
+    by_cases empty : n = 0
+    · have same := RayStationStack.coincident_point_parity order injective stations checked locate.2
+      change (gapLeft word g).val % 2 = (j.val + 1) % 2 at same
+      rw [zeroPhase empty]
+      change j.val % 2 = ((gapLeft word g).val % 2 + 1) % 2
+      omega
+    · have pos : 0 < n := Nat.pos_of_ne_zero empty
+      obtain ⟨_, _, atLeft, spans⟩ := chain.first_contact_has_spanning_gap
+        checked gm highest colEq pos (noCut _) leftInterface rightInterface member locate.1
+      let t : Fin (n) := ⟨0, pos⟩
+      have unequal := Blocks.opposite_sides_of_spanning_gap order injective stations checked
+        (atLeft.trans locate.2) spans
+      have parity := alternates t
+      change j.val % 2 ≠ (chain.ray t).val.val % 2 at unequal
+      have tValue : t.val = 0 := rfl
+      omega
 
 /-- Cut-free interior children give alternating contacts. Cut-free
 outer children give the required exposed ends when each leaving port
@@ -612,67 +685,11 @@ theorem Blocks.exists_uncovered_chain_ceiling_of_cut_free_children
     (rightInterface : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
       blocks.index (leftTunnelColumn word j) = i → x (gapRight word g) = x (markerPoint j)) :
     Nonempty (blocks.UncoveredChainCeiling i order injective stations checked) := by
-  let emptyPhase (b : Bool) := if b then (gapLeft word g).val % 2 else ((gapRight word g).val + 1) % 2
-  have phases (b : Bool) : ∃ phase, (∀ k : Fin (contacts b),
-      ((chain b).ray k).val.val % 2 = (phase + k.val) % 2) ∧
-      (contacts b = 0 → phase = emptyPhase b) := by
-    by_cases empty : contacts b = 0
-    · exact ⟨emptyPhase b, fun k => False.elim (by have := k.isLt; omega), fun _ => rfl⟩
-    · obtain ⟨phase, alternates⟩ := (chain b).exists_phase_of_spanning_children stations checked (by
-        intro j k next
-        have before : j.succ.val < contacts b := by rw [Fin.val_succ, next]; exact k.isLt
-        obtain ⟨p, _, lo, hi⟩ := (chain b).interior_child_has_spanning_gap_of_no_cuts
-          checked gm highest (Nat.zero_lt_succ _) before (noCut b j.succ)
-        exact ⟨p, lo, hi⟩)
-      exact ⟨phase, alternates, fun h => (empty h).elim⟩
-  choose phase alternates zeroPhase using phases
-  have colEq (b : Bool) := CeilingSideChain.columns_eq_sideColumns cut (chain b) checked top gm highest
-  have child (b : Bool) := (chain b).child_orders_of_no_retained_cuts first (phase b) stations checked
-    (alternates b) (noCut b)
-  refine ⟨⟨g, cut, gm, highest, contacts, phase, chain, alternates,
-    fun b => Classical.choice (child b), ?_, leftInterface, rightInterface⟩⟩
-  intro b j p pm port leaving
-  have locate := cut.lower_port_at_ceiling_end order highest leftInterface rightInterface pm port leaving
-  have member : p ∈ (chain b).columns := (colEq b).symm ▸ pm
-  obtain ⟨k, own⟩ := (chain b).mem_columns.mp member
-  have reaches := (chain b).owner_at_ceiling_end checked own
-  cases b
-  · have atEnd : (chain false).Owns (Fin.last (contacts false)) p := reaches.2 locate.1.symm.le ▸ own
-    refine ⟨atEnd, ?_⟩
-    by_cases empty : contacts false = 0
-    · have same := RayStationStack.coincident_point_parity order injective stations checked locate.2
-      change (gapRight word g).val % 2 = (j.val + 1) % 2 at same
-      rw [zeroPhase false empty, empty]
-      change j.val % 2 = (((gapRight word g).val + 1) % 2 + 0) % 2
-      omega
-    · have pos : 0 < contacts false := Nat.pos_of_ne_zero empty
-      obtain ⟨_, _, atRight, spans⟩ := (chain false).last_contact_has_spanning_gap
-        checked gm highest (colEq false) pos (noCut false _) leftInterface rightInterface member locate.1
-      let t : Fin (contacts false) := ⟨contacts false - 1, by omega⟩
-      have unequal := Blocks.opposite_sides_of_spanning_gap order injective stations checked
-        spans (atRight.trans locate.2)
-      have parity := alternates false t
-      change ((chain false).ray t).val.val % 2 ≠ j.val % 2 at unequal
-      have tValue : t.val + 1 = contacts false := by dsimp [t]; omega
-      omega
-  · have atEnd : (chain true).Owns 0 p := reaches.1 locate.1.le ▸ own
-    refine ⟨atEnd, ?_⟩
-    by_cases empty : contacts true = 0
-    · have same := RayStationStack.coincident_point_parity order injective stations checked locate.2
-      change (gapLeft word g).val % 2 = (j.val + 1) % 2 at same
-      rw [zeroPhase true empty]
-      change j.val % 2 = ((gapLeft word g).val % 2 + 1) % 2
-      omega
-    · have pos : 0 < contacts true := Nat.pos_of_ne_zero empty
-      obtain ⟨_, _, atLeft, spans⟩ := (chain true).first_contact_has_spanning_gap
-        checked gm highest (colEq true) pos (noCut true _) leftInterface rightInterface member locate.1
-      let t : Fin (contacts true) := ⟨0, pos⟩
-      have unequal := Blocks.opposite_sides_of_spanning_gap order injective stations checked
-        (atLeft.trans locate.2) spans
-      have parity := alternates true t
-      change j.val % 2 ≠ ((chain true).ray t).val.val % 2 at unequal
-      have tValue : t.val = 0 := rfl
-      omega
+  have data (b : Bool) := data_for_cut_free_side blocks order injective stations checked top cut gm highest
+    (chain b) (noCut b) leftInterface rightInterface
+  choose phase alternates certificate using data
+  exact ⟨⟨g, cut, gm, highest, contacts, phase, chain, alternates,
+    fun b => Classical.choice (certificate b).1, fun b => (certificate b).2, leftInterface, rightInterface⟩⟩
 
 /-- An empty cut with lower columns on both sides gives an uncovered
 ceiling certificate if every lower child is cut-free and the exterior
@@ -718,6 +735,56 @@ theorem Blocks.UncoveredChainCeiling.withOppositeInterfaces
     shape.contacts shape.phase shape.chain shape.alternates shape.children shape.ends
     (shape.cut.portsCompatible_of_aligned_interfaces order injective stations checked shape.highest
       shape.leftInterface shape.rightInterface), ?_⟩
+  intro j k jCross kCross enter exit
+  exact Blocks.opposite_sides_of_spanning_gap order injective stations checked
+    (shape.leftInterface jCross enter) (shape.rightInterface kCross exit)
+
+/-- Geometric conditions for an uncovered ceiling whose lower
+components retain no cuts. Either physical side can be empty. -/
+structure Blocks.CutFreeUncoveredCeiling
+    (i : Fin (blocks.boundaries + 1)) (order : WordDrawingOrder x height) (injective : Function.Injective height) where
+  ceiling : Gap word
+  cut : CeilingCut x ceiling
+  ceilingMem : ceiling ∈ blocks.columns i
+  highest : ∀ p ∈ blocks.columns i, p ≠ ceiling → height (gapRun word p) < height (gapRun word ceiling)
+  noCut : ∀ (A : CeilingContact (gapSegment order injective ceiling)) (j : Fin word.length),
+    ¬ ((gapSegment order injective j.castSucc).Within A.val.val.ofBelowHeight ∧
+      (gapSegment order injective j.succ).Within A.val.val.ofBelowHeight)
+  leftInterface : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+    blocks.index (rightTunnelColumn word j) = i → x (gapLeft word ceiling) = x (markerPoint j)
+  rightInterface : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+    blocks.index (leftTunnelColumn word j) = i → x (gapRight word ceiling) = x (markerPoint j)
+
+/-- Cut-free lower components assemble around the ceiling. When one
+side is empty, only the other side needs a chain order. -/
+theorem Blocks.CutFreeUncoveredCeiling.withOppositeInterfaces
+    {blocks : Blocks first x} {i : Fin (blocks.boundaries + 1)}
+    (shape : blocks.CutFreeUncoveredCeiling i order injective)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b)) :
+    blocks.HasLocalOrderWithOppositeInterfaces height i := by
+  classical
+  have side (b : Bool) : Nonempty (CeilingCut.SideWallOrder blocks shape.ceiling height
+      (shape.cut.sideColumns blocks i b)) := by
+    by_cases nonempty : (shape.cut.sideColumns blocks i b).Nonempty
+    · obtain ⟨p, pm⟩ := nonempty
+      obtain ⟨n, ⟨chain⟩⟩ := blocks.exists_ceiling_side_chain shape.cut order injective stations checked
+        shape.ceilingMem shape.highest b
+        (shape.cut.side_nonempty_of_mem_sideColumns checked top shape.ceilingMem shape.highest pm)
+      obtain ⟨phase, alternates, ⟨children⟩, ends⟩ := data_for_cut_free_side blocks order injective stations
+        checked top shape.cut shape.ceilingMem shape.highest chain
+        (fun k j => shape.noCut (chain.component k).val j) shape.leftInterface shape.rightInterface
+      exact shape.cut.exists_side_wall_order_of_chain checked stations top shape.ceilingMem shape.highest
+        phase chain alternates children ends
+    · exact ⟨CeilingCut.SideWallOrder.of_empty (Finset.not_nonempty_iff_eq_empty.mp nonempty)⟩
+  let sides b := Classical.choice (side b)
+  have compatible : shape.cut.PortsCompatible blocks i height :=
+    shape.cut.portsCompatible_of_aligned_interfaces order injective stations checked
+    shape.highest shape.leftInterface shape.rightInterface
+  refine ⟨shape.cut.exists_local_wall_order_of_sides order shape.ceilingMem shape.highest
+    (fun b => (sides b).order) (fun b => (sides b).nested) (fun b => (sides b).free) compatible, ?_⟩
   intro j k jCross kCross enter exit
   exact Blocks.opposite_sides_of_spanning_gap order injective stations checked
     (shape.leftInterface jCross enter) (shape.rightInterface kCross exit)
