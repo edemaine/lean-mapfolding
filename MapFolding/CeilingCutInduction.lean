@@ -564,6 +564,64 @@ theorem Blocks.hasCheckedComponentOrder_of_no_retained_cuts
     ⟨blocks.mem_columns.mpr (enters.symm.trans left.symm),
       blocks.mem_columns.mpr (enters.symm.trans right.symm)⟩).elim
 
+/-- In a turn-only component the sweep can put the geometric
+maximum outside all other tunnels. -/
+theorem Blocks.hasCheckedComponentOrder_of_internal_turns
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (onlyTurns : blocks.InternalTurns i) :
+    blocks.HasCheckedComponentOrder order injective i := by
+  by_cases nonempty : (blocks.columns i).Nonempty
+  swap
+  · exact blocks.hasCheckedComponentOrder_of_no_retained_cuts order injective stations checked top
+      (fun j kept => nonempty ⟨j.castSucc, kept.1⟩)
+  obtain ⟨start, startMem⟩ := nonempty
+  let seg := gapSegment order injective
+  let root := topComponent checked (seg start)
+  obtain ⟨g, atRoot⟩ := (gapSegment_bijective order injective).2 root.val
+  have sameRoot : topComponent checked (seg g) = root :=
+    topComponent_eq_of_within checked (atRoot.symm ▸ Within.refl root.val)
+  have gm : g ∈ blocks.columns i :=
+    blocks.mem_columns.mpr ((blocks.mem_columns.mp startMem).trans ((top g start).mpr sameRoot).symm)
+  have inside {p} (pm : p ∈ blocks.columns i) : (seg p).Within (seg g) := by
+    rw [show seg g = root.val from atRoot, ← sameRoot, ← (top p g).mp
+      ((blocks.mem_columns.mp pm).symm.trans (blocks.mem_columns.mp gm))]
+    exact within_topComponent checked (seg p)
+  have highest (p) (pm : p ∈ blocks.columns i) (ne : p ≠ g) :
+      height (gapRun word p) < height (gapRun word g) := by
+    have own := inside pm
+    have lt := lt_of_le_of_ne own.height_le
+      (fun eq => ne (gapSegment_injective order injective (own.eq_of_height_eq checked eq)))
+    simpa only [seg, Segment.height, gapSegment_height] using lt
+  obtain ⟨forest, contains, outer⟩ := blocks.exists_turn_forest_of_internal_turns_with_maximum
+    order injective stations checked onlyTurns (some g)
+    (fun selected p pm ne => by cases Option.some.inj selected; exact highest p pm ne)
+  have notRetained (j : Fin word.length) (crosses : blocks.index j.castSucc ≠ blocks.index j.succ)
+      (kept : RetainedCut (blocks.columns i) j) : False :=
+    crosses ((blocks.mem_columns.mp kept.1).symm.trans (blocks.mem_columns.mp kept.2))
+  obtain ⟨walls, overlap, exposed, nested⟩ :=
+    ComponentAssembly.TurnContainments.exists_wall_order_preserving_forest
+      (first := first) contains onlyTurns notRetained
+  let result : blocks.LocalWallOrder height i := ⟨walls, overlap,
+    fun {j} crosses {p} port mem => exposed j crosses (p := p) port mem⟩
+  refine ⟨result, ?_, ?_⟩
+  · intro p q pm qm ne maximal
+    have eq := gapSegment_injective order injective (maximal _ (inside qm))
+    subst q
+    exact nested (outer rfl gm pm ne)
+  · intro j k side jCross kCross enters exits
+    obtain ⟨c, ray, left, right, _, _⟩ := blocks.nonterminal_ray_of_adjacent_interfaces_same_side
+      order injective stations checked jCross kCross (enters.trans exits.symm) side
+    have kept : RetainedCut (blocks.columns i) c :=
+      ⟨blocks.mem_columns.mpr (enters.symm.trans left.symm),
+        blocks.mem_columns.mpr (enters.symm.trans right.symm)⟩
+    exact Bool.noConfusion ((onlyTurns c kept).symm.trans ray)
+
 /-- A spanning covered-ceiling certificate supplies the local
 order and puts the highest gap outside all its lower tunnels. -/
 theorem Blocks.hasCheckedComponentOrder_of_spanning_covered_ceiling
@@ -598,7 +656,7 @@ theorem Blocks.hasCheckedComponentOrder_of_spanning_covered_ceiling
     exact (blocks.opposite_interfaces_of_covered_ceiling_chain shape.chain stations checked shape.covered
       shape.columns shape.opposite shape.exterior jCross kCross enters exits same).elim
 
-/-- The induction needs only components with retained cuts that
+/-- The induction needs only components with retained rays that
 have neither a spanning covered-ceiling certificate nor an aligned
 empty cut through a nonterminal maximal gap. -/
 theorem checkedComponentOrders_of_remaining
@@ -608,7 +666,7 @@ theorem checkedComponentOrders_of_remaining
       (checked : check (drawWord x height) = true) (blocks : Blocks first x),
       (∀ a b : Gap word, blocks.index a = blocks.index b ↔
         topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b)) →
-      ∀ i, (∃ j, RetainedCut (blocks.columns i) j) →
+      ∀ i, ¬ blocks.InternalTurns i →
         ¬ Nonempty (blocks.SpanningCoveredCeiling i order injective _stations checked) →
         ¬ Nonempty (blocks.AlignedNonterminalCeiling height i) →
         blocks.HasCheckedComponentOrder order injective i) :
@@ -617,8 +675,8 @@ theorem checkedComponentOrders_of_remaining
   induction word using (measure (fun word : List Junction => word.length)).wf.induction with
   | h word ih =>
     intro first x height order injective stations checked blocks top i
-    by_cases cutFree : ∀ j, ¬ RetainedCut (blocks.columns i) j
-    · exact blocks.hasCheckedComponentOrder_of_no_retained_cuts order injective stations checked top cutFree
+    by_cases turns : blocks.InternalTurns i
+    · exact blocks.hasCheckedComponentOrder_of_internal_turns order injective stations checked top turns
     by_cases covered : Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked)
     · obtain ⟨shape⟩ := covered
       exact blocks.hasCheckedComponentOrder_of_spanning_covered_ceiling top shape
@@ -627,7 +685,7 @@ theorem checkedComponentOrders_of_remaining
       exact c.cut.assemble_of_shorter_component_orders order injective stations checked top c.member
         c.highest c.nonterminal c.leftInterface c.rightInterface ih
     · exact remaining word first x height order injective stations checked blocks top i
-        (not_forall_not.mp cutFree) covered ceiling
+        turns covered ceiling
 
 /-- The component-order property on a word suffices for soundness of
 the cached gluing search on that word. -/

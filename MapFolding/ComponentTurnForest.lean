@@ -94,7 +94,7 @@ end Blocks
 
 /-- Turn containments give an overlap-compatible order with exposed
 ports in any retained set of columns. -/
-theorem TurnContainments.exists_wall_order
+theorem TurnContainments.exists_wall_order_preserving_forest
     {columns : Finset (Gap word)} {leaves : Fin word.length → Prop}
     {forest : TunnelForest (Gap word)}
     (h : TurnContainments x height columns leaves forest.inside)
@@ -105,7 +105,9 @@ theorem TurnContainments.exists_wall_order
         height (gapRun word p) < height (gapRun word q) →
         InsideTunnel (coordinateInterval order.coord p) (coordinateInterval order.coord q)) ∧
       (∀ j, leaves j → ∀ {p}, GapIncident p j → p ∈ columns →
-        ∀ a, order.Exposed (j.val % 2) (a, p)) := by
+        ∀ a, order.Exposed (j.val % 2) (a, p)) ∧
+      ∀ {p q}, forest.inside p q →
+        InsideTunnel (coordinateInterval order.coord p) (coordinateInterval order.coord q) := by
   obtain ⟨coord, _⟩ := TunnelForest.exists_coordinates_of_priority (forest := forest)
     (priority := Fin.val) Fin.val_injective
   have nested {k} (kept : RetainedCut columns k) :=
@@ -124,7 +126,8 @@ theorem TurnContainments.exists_wall_order
       simp only [coord.inside_iff]
       exact ⟨h.sameSide hj hk ne side, h.sameSide hk hj ne.symm side.symm⟩
   }
-  refine ⟨order, fun ha hb overlap lt => (coord.inside_iff _ _).mpr (h.overlaps ha hb overlap lt), ?_⟩
+  refine ⟨order, fun ha hb overlap lt => (coord.inside_iff _ _).mpr (h.overlaps ha hb overlap lt), ?_,
+    fun {_ _} inside => (coord.inside_iff _ _).mpr inside⟩
   intro j leaving p contact hp b k hk side a
   have portNe {q} (endpt : q = turnInner word.get k ∨ q = turnOuter word.get k) : p ≠ q :=
     Blocks.leaving_port_ne_turn_end hk (notRetained j leaving) contact side.symm endpt
@@ -134,6 +137,22 @@ theorem TurnContainments.exists_wall_order
   change InsideTunnel (TunnelForest.interval coord.wall p) (TunnelForest.interval coord.wall (turnOuter word.get k)) →
     InsideTunnel (TunnelForest.interval coord.wall p) (TunnelForest.interval coord.wall (turnInner word.get k))
   simpa only [coord.inside_iff] using h.ports hk hp ⟨j, leaving, contact, side.symm⟩
+
+/-- Turn containments give an overlap-compatible order with exposed ports. -/
+theorem TurnContainments.exists_wall_order
+    {columns : Finset (Gap word)} {leaves : Fin word.length → Prop}
+    {forest : TunnelForest (Gap word)}
+    (h : TurnContainments x height columns leaves forest.inside)
+    (onlyTurns : ∀ k, RetainedCut columns k → (word.get k).switchWalls = false)
+    (notRetained : ∀ j, leaves j → ¬ RetainedCut columns j) :
+    ∃ order : PartialWallOrder first word.get columns,
+      (∀ {p q}, p ∈ columns → q ∈ columns → GapOverlap x p q →
+        height (gapRun word p) < height (gapRun word q) →
+        InsideTunnel (coordinateInterval order.coord p) (coordinateInterval order.coord q)) ∧
+      (∀ j, leaves j → ∀ {p}, GapIncident p j → p ∈ columns →
+        ∀ a, order.Exposed (j.val % 2) (a, p)) := by
+  obtain ⟨order, overlap, exposed, _⟩ := h.exists_wall_order_preserving_forest onlyTurns notRetained
+  exact ⟨order, overlap, exposed⟩
 
 namespace Blocks
 

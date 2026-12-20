@@ -120,7 +120,7 @@ private theorem ray_port_on_left (order : WordDrawingOrder x height) {j : Fin wo
 
 /-- A sweep gives a containment forest for turn-only columns with
 uniform folded sides and ports at the ends of their combined span. -/
-theorem exists_turn_forest_of_ports_at_span_ends
+theorem exists_turn_forest_of_ports_at_span_ends_with_maximum
     {columns : Finset (Gap word)} {leaves : Fin word.length → Prop}
     (order : WordDrawingOrder x height) (injective : Function.Injective height)
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
@@ -128,10 +128,14 @@ theorem exists_turn_forest_of_ports_at_span_ends
     (onlyTurns : ∀ k, RetainedCut columns k → (word.get k).switchWalls = false)
     (notRetained : ∀ j, leaves j → ¬ RetainedCut columns j)
     {v : Nat} (phase : ∀ p ∈ columns, rightEndParity word p = v)
+    (maximum : Option (Gap word))
+    (maxHeight : ∀ {g}, maximum = some g → ∀ a ∈ columns, a ≠ g →
+      height (gapRun word a) < height (gapRun word g))
     (ports : ∀ {j p}, leaves j → p ∈ columns → GapIncident p j →
       (gapLeft word p = markerPoint j → ∀ q ∈ columns, x (markerPoint j) ≤ x (gapLeft word q)) ∧
       (gapRight word p = markerPoint j → ∀ q ∈ columns, x (gapRight word q) ≤ x (markerPoint j))) :
-    ∃ forest : TunnelForest (Gap word), TurnContainments x height columns leaves forest.inside := by
+    ∃ forest : TunnelForest (Gap word), TurnContainments x height columns leaves forest.inside ∧
+      ∀ {g}, maximum = some g → g ∈ columns → ∀ {a}, a ∈ columns → a ≠ g → forest.inside a g := by
   have turnEndMem {k : Fin word.length} {p : Gap word}
       (kept : RetainedCut columns k) (endpt : p = turnInner word.get k ∨ p = turnOuter word.get k) :
       p ∈ columns := by
@@ -165,8 +169,8 @@ theorem exists_turn_forest_of_ports_at_span_ends
     rcases turnInner_mem word.get k with u | u <;> rcases turnOuter_mem word.get k with v | v
     all_goals rw [u, v]
     all_goals rcases apart with ⟨a, b⟩ | ⟨a, b⟩ <;> omega
-  obtain ⟨rank, rankInj, rankOverlap, leftLinks, rightLinks⟩ :=
-    TurnSweep.exists_rank columns left right level closing (fun a _ => order.gaps a)
+  obtain ⟨rank, rankInj, rankOverlap, leftLinks, rightLinks, rankMax⟩ :=
+    TurnSweep.exists_rank_with_maximum columns left right level closing maximum maxHeight (fun a _ => order.gaps a)
       (fun a _ b _ ne overlap eq => DiagramCut.gap_run_ne_of_overlap order.gaps ne overlap (injective eq))
       (fun _ ha _ hb eq _ _ before after =>
         height_comparison_at_births order injective stations clear (geometryValid_of_check checked).2 onlyTurns ha hb eq before after)
@@ -197,7 +201,8 @@ theorem exists_turn_forest_of_ports_at_span_ends
       · exact Or.inr (Or.inr ⟨ac.2.1, ab.2.1, gt⟩)
   }
   refine ⟨forest, ⟨fun ha hb overlap low => ⟨ha, hb, rankOverlap _ _ ha hb overlap low⟩,
-      fun hk => ⟨turnEndMem hk (Or.inl rfl), turnEndMem hk (Or.inr rfl), turnStep hk⟩, ?_, ?_⟩⟩
+      fun hk => ⟨turnEndMem hk (Or.inl rfl), turnEndMem hk (Or.inr rfl), turnStep hk⟩, ?_, ?_⟩,
+    fun {_} selected hg {_} ha ne => ⟨ha, hg, rankMax selected hg ha ne⟩⟩
   · intro j k hj hk ne sameSide outside middle
     have turnJ := onlyTurns j hj
     have turnK := onlyTurns k hk
@@ -291,17 +296,40 @@ theorem exists_turn_forest_of_ports_at_span_ends
       unfold TurnSweep.Outside at free
       omega
 
-/-- A turn-only component admits a containment forest. Its joining
-rays occur at the ends of the span by the separator property. -/
-theorem Blocks.exists_turn_forest_of_internal_turns
+/-- A sweep gives a containment forest for turn-only columns with
+uniform folded sides and ports at the ends of their combined span. -/
+theorem exists_turn_forest_of_ports_at_span_ends
+    {columns : Finset (Gap word)} {leaves : Fin word.length → Prop}
     (order : WordDrawingOrder x height) (injective : Function.Injective height)
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
-    (checked : check (drawWord x height) = true) (onlyTurns : blocks.InternalTurns i) :
-    ∃ forest : TunnelForest (Gap word), blocks.TurnContainments height i forest.inside := by
+    (checked : check (drawWord x height) = true)
+    (onlyTurns : ∀ k, RetainedCut columns k → (word.get k).switchWalls = false)
+    (notRetained : ∀ j, leaves j → ¬ RetainedCut columns j)
+    {v : Nat} (phase : ∀ p ∈ columns, rightEndParity word p = v)
+    (ports : ∀ {j p}, leaves j → p ∈ columns → GapIncident p j →
+      (gapLeft word p = markerPoint j → ∀ q ∈ columns, x (markerPoint j) ≤ x (gapLeft word q)) ∧
+      (gapRight word p = markerPoint j → ∀ q ∈ columns, x (gapRight word q) ≤ x (markerPoint j))) :
+    ∃ forest : TunnelForest (Gap word), TurnContainments x height columns leaves forest.inside := by
+  obtain ⟨forest, containment, _⟩ := exists_turn_forest_of_ports_at_span_ends_with_maximum
+    order injective stations checked onlyTurns notRetained phase none (by intro g h; contradiction) ports
+  exact ⟨forest, containment⟩
+
+/-- A turn-only component admits a containment forest. Its joining
+rays occur at the ends of the span by the separator property. -/
+theorem Blocks.exists_turn_forest_of_internal_turns_with_maximum
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) (onlyTurns : blocks.InternalTurns i)
+    (maximum : Option (Gap word))
+    (maxHeight : ∀ {g}, maximum = some g → ∀ a ∈ blocks.columns i, a ≠ g →
+      height (gapRun word a) < height (gapRun word g)) :
+    ∃ forest : TunnelForest (Gap word), blocks.TurnContainments height i forest.inside ∧
+      ∀ {g}, maximum = some g → g ∈ blocks.columns i →
+        ∀ {a}, a ∈ blocks.columns i → a ≠ g → forest.inside a g := by
   obtain ⟨v, phase⟩ := blocks.exists_right_end_parity onlyTurns order injective stations checked
-  refine exists_turn_forest_of_ports_at_span_ends order injective stations checked onlyTurns
+  refine exists_turn_forest_of_ports_at_span_ends_with_maximum order injective stations checked onlyTurns
     (fun _ crosses kept => crosses ((blocks.mem_columns.mp kept.1).symm.trans (blocks.mem_columns.mp kept.2)))
-    phase ?_
+    phase maximum maxHeight ?_
   intro j p crosses hp incident
   obtain ⟨ray, _, k, leftIndex, rightIndex, _⟩ := blocks.atBoundary j crosses
   obtain ⟨leftEnd, rightEnd⟩ := adjacent_ray_gaps j ray
@@ -318,6 +346,17 @@ theorem Blocks.exists_turn_forest_of_internal_turns
       rw [rightIndex, ← (blocks.mem_columns.mp hq), blocks.mem_columns.mp hp, e, leftIndex]
       exact Nat.lt_succ_self _
     simpa only [rightEnd] using blocks.geometricOrder idx
+
+/-- A turn-only component admits a containment forest. Its joining
+rays occur at the ends of the span by the separator property. -/
+theorem Blocks.exists_turn_forest_of_internal_turns
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) (onlyTurns : blocks.InternalTurns i) :
+    ∃ forest : TunnelForest (Gap word), blocks.TurnContainments height i forest.inside := by
+  obtain ⟨forest, containment, _⟩ := blocks.exists_turn_forest_of_internal_turns_with_maximum
+    order injective stations checked onlyTurns none (by intro g h; contradiction)
+  exact ⟨forest, containment⟩
 
 /-- A turn-only interior child with opposite facing contacts has a
 local order exposing all its joining walls. -/

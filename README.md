@@ -824,7 +824,7 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   the component order follows from the component-order property on
   strictly shorter words. The property requires overlap nesting,
   enclosure by the highest gap, and compatibility at exterior ports.
-  It holds for cut-free components and for covered ceilings with
+  It holds for turn-only components and for covered ceilings with
   spanning-port certificates. Proving it in the remaining cases
   would give soundness of the public solver.
   [CeilingCutInduction.lean](MapFolding/CeilingCutInduction.lean)
