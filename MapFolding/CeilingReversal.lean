@@ -309,6 +309,10 @@ theorem reversed_gap_span_parity
       (b.left,b.right) = if mirror then (bound-a.right,bound-a.left) else (a.left,a.right)) :
     ((gapSegment order injective g).IsTop → (gapSegment ord inj (e g)).IsTop) ∧
     ((gapSegment ord inj (e g)).SpanSidesOpposite → (gapSegment order injective g).SpanSidesOpposite) ∧
+    ((gapSegment ord inj (e g)).spanLeft =
+      if mirror then bound - (gapSegment order injective g).spanRight else (gapSegment order injective g).spanLeft) ∧
+    ((gapSegment ord inj (e g)).spanRight =
+      if mirror then bound - (gapSegment order injective g).spanLeft else (gapSegment order injective g).spanRight) ∧
     ∀ p q : Gap word,
       ((gapSegment ord inj (e p)).Overlaps (gapSegment ord inj (e q)) ↔
         (gapSegment order injective p).Overlaps (gapSegment order injective q)) ∧
@@ -350,13 +354,9 @@ theorem reversed_gap_span_parity
         Relation.ReflTransGen.lift f.symm (fun {_ _} step => back _ _ step) (f s) (f t) path
     · intro path
       exact Relation.ReflTransGen.lift f (fun {_ _} step => (edge t.height _ _).mpr step) s t path
-  have atRoot : f root = gapSegment ord inj (e g) := applyGap g
-  rw [← atRoot]
-  refine ⟨?_,?_,?_⟩
-  · intro top t under
-    obtain ⟨s,rfl⟩ := f.surjective t
-    exact congrArg f (top s ((contains root s).mp under))
-  · intro parity a b atA atB
+  have spans :
+      (f root).spanLeft = (if mirror then bound-root.spanRight else root.spanLeft) ∧
+      (f root).spanRight = (if mirror then bound-root.spanLeft else root.spanRight) := by
     obtain ⟨sl,slIn,slEdge⟩ := root.spanLeft_attained
     obtain ⟨sr,srIn,srEdge⟩ := root.spanRight_attained
     have rootLeft : root.spanLeft ≤ bound := slEdge ▸ (geometry sl).2.1
@@ -393,6 +393,15 @@ theorem reversed_gap_span_parity
         · have eq : (f sl).right = bound - root.spanLeft := by
             simpa only [m,ite_true,Prod.snd,slEdge] using congrArg Prod.snd (geometry sl).2.2.2
           exact eq.symm.trans_le (span_bounds ((contains sl root).mpr slIn)).2
+    exact ⟨spanLeft,spanRight⟩
+  have atRoot : f root = gapSegment ord inj (e g) := applyGap g
+  rw [← atRoot]
+  refine ⟨?_,?_,spans.1,spans.2,?_⟩
+  · intro top t under
+    obtain ⟨s,rfl⟩ := f.surjective t
+    exact congrArg f (top s ((contains root s).mp under))
+  · intro parity a b atA atB
+    obtain ⟨spanLeft,spanRight⟩ := spans
     have aIndex := (pointData a).1
     have bIndex := (pointData b).1
     have aBound := a.isLt
@@ -462,5 +471,42 @@ theorem gapCovered_of_reversal_geometry
   have run := Horizontal.gap_in_run_span_of_gaps ord.gaps (e q)
   exact ⟨e q,by simpa only [small,Segment.height,gapSegment_height] using below,
     run.1.trans lower,upper.trans_le run.2⟩
+
+/-- Coverage, which concerns unit intervals, reverses along with
+the abscissas of the gaps. -/
+theorem gapCovered_iff_of_reversal_geometry
+    {word short : List Junction} {x : WordPoint word → Nat} {xs : WordPoint short → Nat}
+    {height : RunIndex word → Nat} {hs : RunIndex short → Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (ord : WordDrawingOrder xs hs) (inj : Function.Injective hs)
+    (g : Gap word) (e : Gap word ≃ Gap short) (bound : Nat) (mirror : Bool)
+    (gapData : ∀ p : Gap word,
+      (gapSegment ord inj (e p)).height = (gapSegment order injective p).height ∧
+      let a := gapSegment order injective p
+      let b := gapSegment ord inj (e p)
+      a.left ≤ bound ∧ a.right ≤ bound ∧
+      (b.left,b.right) = if mirror then (bound-a.right,bound-a.left) else (a.left,a.right))
+    : GapCovered xs hs (e g) ↔ GapCovered x height g := by
+  let seg := gapSegment order injective
+  let small := gapSegment ord inj
+  constructor
+  · intro covered
+    have reverseData (q : Gap short) :
+        (seg (e.symm q)).height = (small q).height ∧
+        (small q).left ≤ bound ∧ (small q).right ≤ bound ∧
+        ((seg (e.symm q)).left,(seg (e.symm q)).right) =
+          if mirror then (bound-(small q).right,bound-(small q).left) else ((small q).left,(small q).right) := by
+      obtain ⟨p,rfl⟩ := e.surjective q
+      obtain ⟨level,left,right,edges⟩ := gapData p
+      rw [Equiv.symm_apply_apply]
+      change (seg p).left ≤ bound at left
+      change (seg p).right ≤ bound at right
+      refine ⟨level.symm,?_⟩
+      change ((small (e p)).left,(small (e p)).right) =
+        (if mirror then (bound-(seg p).right,bound-(seg p).left) else ((seg p).left,(seg p).right)) at edges
+      cases mirror <;> simp only [Bool.false_eq_true,ite_false,ite_true,Prod.mk.injEq] at edges ⊢ <;> omega
+    simpa only [Equiv.symm_apply_apply] using
+      gapCovered_of_reversal_geometry ord inj order injective (e g) e.symm bound mirror reverseData covered
+  · exact gapCovered_of_reversal_geometry order injective ord inj g e bound mirror gapData
 
 end MapFolding.ComponentAssembly
