@@ -203,33 +203,38 @@ private def pathRay (face : Bool) (j : Fin middleLength) : Ray :=
   if (face ^^ decide (j.val%2=1)) ^^ decide (proj.pathRank j.castSucc < proj.pathRank j.succ)
   then .north else .south
 
-/-- The rank path of a projected prefix is noncrossing even when it
-has turns. Reading each rank comparison as a ray gives the signed
-balance of a ray chain with the same exposed ends. -/
-private theorem FirstCrossing.path_ray_balance {i : Fin length} (c : proj.FirstCrossing i)
+private theorem repacked_ray_prefix_order (cut : Fin middleLength)
     (outerRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
-    {east : Fin n} (outerEnd : outer.start+length = east.val) (starts : middle.start = east.val+1)
-    (eastKind : word east = .east) (startAt : proj.host 0 = Fin.last length) (face : Bool) :
-    let labels := List.ofFn fun j : Fin c.cut.val => proj.pathRay face ⟨j.val,j.isLt.trans c.cut.isLt⟩
-    balance labels = if c.cut.val%2=1 then if face then 1 else -1 else 0 := by
-  let t := c.cut.val
-  let labels := List.ofFn fun j : Fin t => proj.pathRay face ⟨j.val,j.isLt.trans c.cut.isLt⟩
+    (face : Bool)
+    (startFree : ∀ (j : Fin middleLength), j < cut → j.val%2 = 1 → ∀ b,
+      let e := link (middle.letters word) j b
+      ¬ BetweenWalls (proj.flattenedCoord e.1) (proj.flattenedCoord e.2)
+        (proj.flattenedCoord (false,0)))
+    (finishFree : ∀ (j : Fin middleLength), j < cut → j.val%2 = cut.val%2 → ∀ b,
+      let e := link (middle.letters word) j b
+      ¬ BetweenWalls (proj.flattenedCoord e.1) (proj.flattenedCoord e.2)
+        (proj.pathRank cut.castSucc)) :
+    let labels := List.ofFn fun j : Fin cut.val => proj.pathRay face ⟨j.val,j.isLt.trans cut.isLt⟩
+    ∃ order : RayChain.Order cut.val (RayChain.direction face labels),
+      ∀ k (hk : k ≤ cut.val), order.rank k = proj.pathRank ⟨k,by have := cut.isLt; omega⟩ := by
+  let t := cut.val
+  let labels := List.ofFn fun j : Fin t => proj.pathRay face ⟨j.val,j.isLt.trans cut.isLt⟩
   let vertex (k : Nat) : Fin (middleLength+1) :=
-    if bound : k ≤ t then ⟨k,by have := c.cut.isLt; omega⟩ else 0
+    if bound : k ≤ t then ⟨k,by have := cut.isLt; omega⟩ else 0
   let rank (k : Nat) := proj.pathRank (vertex k)
   have atPoint (k : Nat) (bound : k ≤ t) : (vertex k).val = k := by simp [vertex,bound]
-  have atSource (k : Nat) (lt : k < t) : vertex k = (⟨k, lt.trans c.cut.isLt⟩ : Fin middleLength).castSucc :=
+  have atSource (k : Nat) (lt : k < t) : vertex k = (⟨k, lt.trans cut.isLt⟩ : Fin middleLength).castSucc :=
     Fin.ext (atPoint k lt.le)
-  have into (k : Nat) (lt : k < t) : vertex (k+1) = (⟨k, lt.trans c.cut.isLt⟩ : Fin middleLength).succ :=
+  have into (k : Nat) (lt : k < t) : vertex (k+1) = (⟨k, lt.trans cut.isLt⟩ : Fin middleLength).succ :=
     Fin.ext (atPoint (k+1) lt)
   have linkPath (k : Nat) (lt : k < t) :
-      let j : Fin middleLength := ⟨k, lt.trans c.cut.isLt⟩
+      let j : Fin middleLength := ⟨k, lt.trans cut.isLt⟩
       link (middle.letters word) j (pathWall middle word (vertex k)).1 =
         (pathWall middle word (vertex k),pathWall middle word (vertex (k+1))) := by
     rw [atSource k lt, into k lt]
     exact pathWall_link _
   have atStart : vertex 0 = 0 := Fin.ext (atPoint 0 (Nat.zero_le _))
-  have atEnd : vertex t = c.cut.castSucc := Fin.ext (atPoint t le_rfl)
+  have atEnd : vertex t = cut.castSucc := Fin.ext (atPoint t le_rfl)
   let order : RayChain.Order t (RayChain.direction face labels) := by
     refine ⟨rank, ?_, ?_, ?_, ?_, ?_⟩
     · intro k l hk hl same
@@ -237,7 +242,7 @@ private theorem FirstCrossing.path_ray_balance {i : Fin length} (c : proj.FirstC
         (proj.flattenedCoord_injective same)
       exact (atPoint k hk).symm.trans (cols.trans (atPoint l hl))
     · intro k lt
-      let j : Fin middleLength := ⟨k, lt.trans c.cut.isLt⟩
+      let j : Fin middleLength := ⟨k, lt.trans cut.isLt⟩
       let up := proj.pathRank j.castSucc < proj.pathRank j.succ
       have direction : RayChain.direction face labels k = decide up := by
         unfold RayChain.direction labels
@@ -263,23 +268,44 @@ private theorem FirstCrossing.path_ray_balance {i : Fin length} (c : proj.FirstC
         simp only [decide_eq_false goesUp, Bool.false_eq_true, ↓reduceIte]
         exact lt_of_le_of_ne (Nat.le_of_not_gt goesUp) ne.symm
     · intro j k hj hk distinct side
-      let a : Fin middleLength := ⟨j,hj.trans c.cut.isLt⟩
-      let b : Fin middleLength := ⟨k,hk.trans c.cut.isLt⟩
+      let a : Fin middleLength := ⟨j,hj.trans cut.isLt⟩
+      let b : Fin middleLength := ⟨k,hk.trans cut.isLt⟩
       have clear := proj.flattenedCoord_links outerRays a b (fun eq => distinct (congrArg Fin.val eq))
         side (pathWall middle word (vertex j)).1 (pathWall middle word (vertex k)).1
       simpa only [linkCrosses, a, b, linkPath j hj, linkPath k hk, rank, pathRank] using clear
     · intro k hk side
-      have exposed := proj.flattened_start_free outerEnd starts eastKind startAt ⟨k,hk.trans c.cut.isLt⟩
-        side false (pathWall middle word (vertex k)).1
+      have exposed := startFree ⟨k,hk.trans cut.isLt⟩ hk side
+        (pathWall middle word (vertex k)).1
       dsimp only at exposed
       rw [linkPath k hk] at exposed
       simpa only [atStart, rank, pathRank, pathWall, tunnelPhase_zero] using exposed
     · intro k hk side
-      have exposed := FirstCrossing.flattened_finish_free proj c outerRays ⟨k,hk.trans c.cut.isLt⟩ hk side
-        (pathWall middle word c.cut.castSucc).1 (pathWall middle word (vertex k)).1
+      have exposed := finishFree ⟨k,hk.trans cut.isLt⟩ hk side
+        (pathWall middle word (vertex k)).1
       dsimp only at exposed
       rw [linkPath k hk] at exposed
-      simpa only [atEnd, rank, pathRank, pathWall] using exposed
+      simpa only [atEnd, rank, pathRank] using exposed
+  refine ⟨order,?_⟩
+  intro k hk
+  have eq : vertex k = ⟨k,hk.trans_lt (Nat.lt_succ_of_le cut.isLt.le)⟩ := Fin.ext (atPoint k hk)
+  change proj.pathRank (vertex k) = _
+  rw [eq]
+
+/-- The rank path of a projected prefix is noncrossing even when it
+has turns. Reading each rank comparison as a ray gives the signed
+balance of a ray chain with the same exposed ends. -/
+private theorem FirstCrossing.path_ray_balance {i : Fin length} (c : proj.FirstCrossing i)
+    (outerRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
+    {east : Fin n} (outerEnd : outer.start+length = east.val) (starts : middle.start = east.val+1)
+    (eastKind : word east = .east) (startAt : proj.host 0 = Fin.last length) (face : Bool) :
+    let labels := List.ofFn fun j : Fin c.cut.val => proj.pathRay face ⟨j.val,j.isLt.trans c.cut.isLt⟩
+    balance labels = if c.cut.val%2=1 then if face then 1 else -1 else 0 := by
+  let t := c.cut.val
+  let labels := List.ofFn fun j : Fin t => proj.pathRay face ⟨j.val,j.isLt.trans c.cut.isLt⟩
+  obtain ⟨order,reads⟩ := proj.repacked_ray_prefix_order c.cut outerRays face
+    (fun j _ side b => proj.flattened_start_free outerEnd starts eastKind startAt j side false b)
+    (fun j before side b => FirstCrossing.flattened_finish_free proj c outerRays j before side
+      (pathWall middle word c.cut.castSucc).1 b)
   change balance labels = _
   by_cases odd : t%2=1
   · have upper : i.val+1 < length := by
@@ -297,8 +323,7 @@ private theorem FirstCrossing.path_ray_balance {i : Fin length} (c : proj.FirstC
       exact RayChain.balance_eq_endpoint_sign_of_order_of_odd_length oddLength given
     have gives := result List.length_ofFn odd order
     have down : ¬ order.rank 0 < order.rank t := by
-      change ¬ proj.pathRank (vertex 0) < proj.pathRank (vertex t)
-      rw [atStart, atEnd]
+      rw [reads 0 (by omega), reads t le_rfl]
       exact Nat.not_lt_of_ge falls.le
     simpa [t, odd, down] using gives
   · have even : labels.length%2=0 := by simp only [labels,List.length_ofFn]; omega
@@ -431,7 +456,8 @@ private theorem FirstCrossing.path_prefix_balance {i : Fin length} (c : proj.Fir
   rw [reads] at sum
   exact sum
 
-private theorem phase_along_ray_run {m : Nat} (run : JunctionInterval n m)
+/-- Across a ray run, the seam phase changes by the parity of the gap index. -/
+theorem phase_along_ray_run {m : Nat} (run : JunctionInterval n m)
     (rays : ∀ j : Fin m, (word (run.junction j)).switchWalls = true) (p : Fin (m+1)) :
     tunnelPhase first word (run.gap p) =
       (tunnelPhase first word (run.gap 0) ^^ decide (p.val%2=1)) := by
@@ -684,6 +710,374 @@ private theorem adjusted_crossing_weights {east : Fin n}
     rw [originalMiddle, originalOuter, packed]
     by_cases up : A.2 < B.1 <;> cases phase <;> simp [down, up]
 
+
+private theorem crossing_weights_of_equal_phase
+    (outerRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
+    (i : Fin length) (j : Fin middleLength) (ray : (word (middle.junction j)).switchWalls = true)
+    (samePhase : (tunnelPhase first word (middle.gap 0) ^^ decide (j.val%2=1)) =
+      tunnelPhase first word (outer.gap i.castSucc))
+    (decreasing : Bool)
+    (source : proj.host j.castSucc = if decreasing then i.succ else i.castSucc)
+    (target : proj.host j.succ = if decreasing then i.castSucc else i.succ) :
+    adjustedWeight middle word (tunnelPhase first word (middle.gap 0)) j =
+      (if decreasing then -signedRay (word (outer.junction i)) else signedRay (word (outer.junction i))) ∧
+    (proj.pathRay (tunnelPhase first word (middle.gap 0)) j).turn =
+      (if decreasing then -(if tunnelPhase first word (outer.gap i.castSucc) then -1 else 1)
+       else (if tunnelPhase first word (outer.gap i.castSucc) then -1 else 1)) := by
+  let A := wallInterval layout.wallRank (outer.gap i.castSucc)
+  let B := wallInterval layout.wallRank (outer.gap i.succ)
+  let S := wallInterval layout.wallRank (middle.gap j.castSucc)
+  let T := wallInterval layout.wallRank (middle.gap j.succ)
+  have sWell : S.1 < S.2 := layout.ordered _
+  have tWell : T.1 < T.2 := layout.ordered _
+  have aWell : A.1 < A.2 := layout.ordered _
+  have bWell : B.1 < B.2 := layout.ordered _
+  have neighbor : outer.AdjacentOnSide ((outer.junction i).val%2) i.castSucc i.succ :=
+    ⟨i, rfl, Or.inl ⟨rfl, rfl⟩⟩
+  have apart : BelowTunnel A B ∨ BelowTunnel B A := AdjacentOnSide.disjoint outer layout outerRays neighbor
+  have originalOuter := word_weight_at (layout := layout) outer i (outerRays i)
+  have originalMiddle := adjustedWeight_at_ray (layout := layout) j ray
+  have packed := proj.pathWeight_at_ray outerRays (tunnelPhase first word (middle.gap 0)) j ray
+  rw [samePhase] at originalMiddle packed
+  have inSource := proj.contains j.castSucc
+  have inTarget := proj.contains j.succ
+  rw [source] at inSource
+  rw [target] at inTarget
+  let phase := tunnelPhase first word (outer.gap i.castSucc)
+  change signedRay (word (outer.junction i)) = (if phase ^^ decide (A.2 < B.1) then 1 else -1) at originalOuter
+  change adjustedWeight middle word (tunnelPhase first word (middle.gap 0)) j = (if phase ^^ decide (S.2 < T.1) then 1 else -1) at originalMiddle
+  change (proj.pathRay (tunnelPhase first word (middle.gap 0)) j).turn =
+    (if phase ^^ decide (proj.flattenedCoord (true,j.castSucc) < proj.flattenedCoord (false,j.succ))
+      then 1 else -1) at packed
+  change _ ∧ (proj.pathRay (tunnelPhase first word (middle.gap 0)) j).turn =
+    (if decreasing then -(if phase then -1 else 1) else (if phase then -1 else 1))
+  cases decreasing
+  · have byHost : proj.host j.castSucc < proj.host j.succ := by
+      simp only [Bool.false_eq_true, ↓reduceIte] at source target
+      rw [source,target]
+      exact Nat.lt_succ_self _
+    have ascends : proj.flattenedCoord (true,j.castSucc) < proj.flattenedCoord (false,j.succ) :=
+      proj.flattenedCoord_lt_of_host_lt byHost
+    have eq := asc_iff_of_hosts (s := S) (t := T) (a := A) (b := B) inSource inTarget apart sWell tWell
+    simp only [eq] at originalMiddle
+    rw [originalMiddle, originalOuter, packed]
+    by_cases up : A.2 < B.1 <;> cases phase <;> simp [ascends, up]
+  · have byHost : proj.host j.succ < proj.host j.castSucc := by
+      simp only [↓reduceIte] at source target
+      rw [source,target]
+      exact Nat.lt_succ_self _
+    have descends : proj.flattenedCoord (true,j.succ) < proj.flattenedCoord (false,j.castSucc) :=
+      proj.flattenedCoord_lt_of_host_lt byHost
+    have aBounds := (proj.repackedOrder false outerRays).ordered j.castSucc (Finset.mem_univ _)
+    have bBounds := (proj.repackedOrder false outerRays).ordered j.succ (Finset.mem_univ _)
+    change proj.flattenedCoord (false,j.castSucc) < proj.flattenedCoord (true,j.castSucc) at aBounds
+    change proj.flattenedCoord (false,j.succ) < proj.flattenedCoord (true,j.succ) at bBounds
+    have down : ¬ proj.flattenedCoord (true,j.castSucc) < proj.flattenedCoord (false,j.succ) := by omega
+    have order := asc_iff_of_hosts (s := S) (t := T) (a := B) (b := A) inSource inTarget apart.symm sWell tWell
+    have eq : (S.2 < T.1) ↔ ¬ A.2 < B.1 := by
+      rw [order]
+      simp only [BelowTunnel] at apart
+      rcases apart with up | down <;> omega
+    simp only [eq] at originalMiddle
+    rw [originalMiddle, originalOuter, packed]
+    by_cases up : A.2 < B.1 <;> cases phase <;> simp [down, up]
+
+
+private def ascendingPrefixWeight (face : Bool) (p : Nat) : Int :=
+    if p % 2 = 1 then if face then -1 else 1 else 0
+
+private theorem ascendingPrefixWeight_step (face : Bool) (k : Nat) :
+    ascendingPrefixWeight face (k+1) - ascendingPrefixWeight face k =
+      if (face ^^ decide (k%2=1)) then -1 else 1 := by
+  unfold ascendingPrefixWeight
+  by_cases odd : k % 2 = 1
+  · have even : (k+1)%2 ≠ 1 := by omega
+    cases face <;> simp [odd,even]
+  · have next : (k+1)%2 = 1 := by omega
+    cases face <;> simp [odd,next]
+
+private theorem forward_phase_at_crossing
+    (aRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
+    (phase : tunnelPhase first word (outer.gap 0) = tunnelPhase first word (middle.gap 0))
+    (sameStart : outer.start % 2 = middle.start % 2)
+    {i : Fin length} {j : Fin middleLength}
+    (side : (outer.junction i).val % 2 = (middle.junction j).val % 2) :
+    (tunnelPhase first word (middle.gap 0) ^^ decide (j.val%2=1)) =
+      tunnelPhase first word (outer.gap i.castSucc) := by
+  change (outer.start+i.val)%2 = (middle.start+j.val)%2 at side
+  have parity : j.val % 2 = i.val % 2 := by omega
+  rw [phase_along_ray_run outer aRays,phase]
+  simp only [Fin.val_castSucc,parity]
+
+private def forwardCorrection (outer : JunctionInterval n length) (word : Fin n → Junction)
+    (face : Bool) (p : Fin (length+1)) : Int :=
+  prefixWeight (outer.letters word) p.val - ascendingPrefixWeight face p.val
+
+private theorem forward_correction_step
+    (aRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
+    (bRays : ∀ j : Fin middleLength, (word (middle.junction j)).switchWalls = true)
+    (phase : tunnelPhase first word (outer.gap 0) = tunnelPhase first word (middle.gap 0))
+    (sameStart : outer.start % 2 = middle.start % 2) (j : Fin middleLength) :
+    let face := tunnelPhase first word (middle.gap 0)
+    signedRay (word (middle.junction j)) - (proj.pathRay face j).turn =
+      forwardCorrection outer word face (proj.host j.succ) -
+        forwardCorrection outer word face (proj.host j.castSucc) := by
+  dsimp only
+  rcases proj.follows j with stays | ⟨i,page,ends⟩
+  · rw [stays,sub_self,proj.pathWeight_at_ray aRays _ j (bRays j),
+      word_weight_at (layout := layout) middle j (bRays j),phase_along_ray_run middle bRays j.castSucc]
+    simp only [proj.flattenedCoord_lt_iff_of_same_host (a := (true,j.castSucc)) (b := (false,j.succ)) stays.symm,
+      JunctionInterval.wall,Fin.val_castSucc,sub_self]
+  · have same := forward_phase_at_crossing (first := first) aRays phase sameStart page
+    have added :
+        prefixWeight (outer.letters word) i.succ.val - prefixWeight (outer.letters word) i.castSucc.val =
+          signedRay (word (outer.junction i)) := by
+      simp only [prefixWeight,Fin.val_castSucc,Fin.val_succ,Finset.sum_range_succ,cutWeight,dite_eq_left i.isLt,
+        JunctionInterval.letters,Function.comp_apply,add_sub_cancel_left]
+    have flat := ascendingPrefixWeight_step (tunnelPhase first word (middle.gap 0)) i.val
+    have outerPhase := phase_along_ray_run (first := first) outer aRays i.castSucc
+    simp only [Fin.val_castSucc,phase] at outerPhase
+    rw [← outerPhase] at flat
+    have read := aligned_of_ray (turnsInPairs_of_rays bRays) j (bRays j)
+    have actualMiddle : adjustedWeight middle word (tunnelPhase first word (middle.gap 0)) j =
+        signedRay (word (middle.junction j)) := by
+      simp only [adjustedWeight,bRays j,ite_true,read]
+    have moves (reverse : Bool)
+        (source : proj.host j.castSucc = if reverse then i.succ else i.castSucc)
+        (target : proj.host j.succ = if reverse then i.castSucc else i.succ) :
+        signedRay (word (middle.junction j)) - (proj.pathRay (tunnelPhase first word (middle.gap 0)) j).turn =
+          forwardCorrection outer word (tunnelPhase first word (middle.gap 0)) (proj.host j.succ) -
+            forwardCorrection outer word (tunnelPhase first word (middle.gap 0)) (proj.host j.castSucc) := by
+      obtain ⟨actual,packed⟩ := proj.crossing_weights_of_equal_phase aRays i j (bRays j) same reverse source target
+      rw [actualMiddle] at actual
+      rw [actual,packed,source,target]
+      cases reverse <;> simp only [Bool.false_eq_true,↓reduceIte,forwardCorrection,Fin.val_succ,Fin.val_castSucc] at * <;> omega
+    rcases ends with ⟨l,r⟩ | ⟨l,r⟩
+    · exact moves false l r
+    · exact moves true l r
+
+private theorem forward_prefix_correction
+    (aRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
+    (bRays : ∀ j : Fin middleLength, (word (middle.junction j)).switchWalls = true)
+    (phase : tunnelPhase first word (outer.gap 0) = tunnelPhase first word (middle.gap 0))
+    (sameStart : outer.start % 2 = middle.start % 2)
+    (start : proj.host 0 = 0) (p : Fin (middleLength+1)) :
+    let face := tunnelPhase first word (middle.gap 0)
+    prefixWeight (middle.letters word) p.val - proj.pathPrefixWeight face p.val =
+      forwardCorrection outer word face (proj.host p) := by
+  induction p using Fin.induction with
+  | zero => simp [prefixWeight,pathPrefixWeight,forwardCorrection,ascendingPrefixWeight,start]
+  | succ j ih =>
+    have step := proj.forward_correction_step aRays bRays phase sameStart j
+    dsimp only at step ⊢
+    simp only [Fin.val_castSucc] at ih
+    simp only [Fin.val_succ,prefixWeight,pathPrefixWeight,Finset.sum_range_succ,cutWeight,pathCutWeight,
+      dite_eq_left j.isLt] at ih ⊢
+    have eq : (⟨j.val,j.isLt⟩ : Fin middleLength) = j := rfl
+    rw [eq]
+    change signedRay (word (middle.junction j)) - (proj.pathRay (tunnelPhase first word (middle.gap 0)) j).turn =
+      _ at step
+    simp only [JunctionInterval.letters,Function.comp_apply] at *
+    omega
+
+/-- The first crossing of a host boundary in the forward direction. -/
+structure ForwardCrossing (outerCut : Fin length) where
+  cut : Fin middleLength
+  before : ∀ p : Fin (middleLength+1), p.val ≤ cut.val → (proj.host p).val ≤ outerCut.val
+  source : proj.host cut.castSucc = outerCut.castSucc
+  target : proj.host cut.succ = outerCut.succ
+  side : (outer.junction outerCut).val % 2 = (middle.junction cut).val % 2
+
+private noncomputable def forwardCrossing (start : proj.host 0 = 0)
+    (endAt : proj.host (Fin.last middleLength) = Fin.last length) (i : Fin length) :
+    proj.ForwardCrossing i := by
+  classical
+  have hit : ∃ t : Nat, ∃ p : Fin (middleLength+1), p.val = t ∧ i.val < (proj.host p).val := by
+    exact ⟨middleLength,Fin.last middleLength,rfl,by rw [endAt]; exact i.isLt⟩
+  let t := Nat.find hit
+  let p := (Nat.find_spec hit).choose
+  obtain ⟨time,passed⟩ := (Nat.find_spec hit).choose_spec
+  change p.val = t at time
+  change i.val < (proj.host p).val at passed
+  have pos : 0 < t := by
+    by_contra! zero
+    have atZero : p = 0 := Fin.ext (by change p.val = 0; omega)
+    rw [atZero,start] at passed
+    exact Nat.not_lt_zero _ passed
+  let j : Fin middleLength := ⟨t-1,by have := p.isLt; omega⟩
+  have before (q : Fin (middleLength+1)) (early : q.val ≤ j.val) : (proj.host q).val ≤ i.val := by
+    by_contra! past
+    have small : q.val < t := by change q.val ≤ t-1 at early; omega
+    exact Nat.find_min hit small ⟨q,rfl,past⟩
+  have after : j.succ = p := Fin.ext (by change t-1+1 = p.val; omega)
+  have lo := before j.castSucc le_rfl
+  have hi : i.val < (proj.host j.succ).val := after ▸ passed
+  have step : (proj.host j.castSucc).val+1 = (proj.host j.succ).val := by
+    rcases proj.follows j with no | near
+    · have values := congrArg Fin.val no
+      omega
+    · rcases adjacent_steps_one near with good | wrong
+      · exact good
+      · omega
+  have source : proj.host j.castSucc = i.castSucc := Fin.ext (by change _ = i.val; omega)
+  have target : proj.host j.succ = i.succ := Fin.ext (by change _ = i.val+1; omega)
+  have sameSide : (outer.junction i).val % 2 = (middle.junction j).val % 2 := by
+    have moves := proj.follows j
+    rw [source,target] at moves
+    rcases moves with same | ⟨a,side,⟨l,r⟩ | ⟨l,r⟩⟩
+    · have values := congrArg Fin.val same
+      change i.val+1 = i.val at values
+      omega
+    · have eq : i = a := Fin.ext (congrArg (fun p : Fin (length+1) => p.val) l)
+      exact eq.symm ▸ side
+    · have lo := congrArg Fin.val l
+      have hi := congrArg Fin.val r
+      simp only [Fin.val_castSucc,Fin.val_succ] at lo hi
+      omega
+  exact ⟨j,before,source,target,sameSide⟩
+
+private theorem ForwardCrossing.order {i j : Fin length} (a : proj.ForwardCrossing i) (b : proj.ForwardCrossing j)
+    (before : i < j) : a.cut < b.cut := by
+  have ordered : i.val < j.val := before
+  rcases lt_trichotomy a.cut b.cut with early | same | late
+  · exact early
+  · have eq : i.val+1 = j.val+1 := by
+      rw [← Fin.val_succ i,← Fin.val_succ j,← a.target,← b.target,same]
+    omega
+  · have earlier := a.before b.cut.succ late
+    rw [b.target] at earlier
+    change j.val+1 ≤ i.val at earlier
+    omega
+
+/-- The first wall is outside each link on the folded side of the
+junction immediately preceding the projected run. -/
+def StartWallExposed (middle : JunctionInterval n middleLength)
+    (layout : TunnelWallOrder first word) : Prop :=
+  ∀ (j : Fin middleLength), j.val % 2 = 1 → ∀ b,
+    let e := link (middle.letters word) j b
+    ¬ BetweenWalls (layout.wallRank (middle.wall e.1)).val (layout.wallRank (middle.wall e.2)).val
+      (layout.wallRank (middle.wall (false,0))).val
+
+private theorem flattened_forward_start_free
+    (sameStart : outer.start % 2 = middle.start % 2) (start : proj.host 0 = 0)
+    (exposed : StartWallExposed middle layout) (j : Fin middleLength) (page : j.val%2 = 1)
+    (b : Bool) :
+    let e := link (middle.letters word) j b
+    ¬ BetweenWalls (proj.flattenedCoord e.1) (proj.flattenedCoord e.2)
+      (proj.flattenedCoord (false,0)) := by
+  let e := link (middle.letters word) j b
+  have together : proj.host j.castSucc = 0 ↔ proj.host j.succ = 0 := by
+    rcases proj.follows j with same | ⟨i,side,ends | ends⟩
+    · exact same ▸ Iff.rfl
+    all_goals
+      have noZero : i.castSucc ≠ 0 := by
+        intro eq
+        have zero := congrArg Fin.val eq
+        change i.val = 0 at zero
+        change (outer.start+i.val)%2 = (middle.start+j.val)%2 at side
+        omega
+      have succNotZero : i.succ ≠ 0 := Fin.succ_ne_zero _
+      exact iff_of_false (by rwa [ends.1]) (by rwa [ends.2])
+  by_cases atZero : proj.host j.castSucc = 0
+  · have next := together.mp atZero
+    have left : proj.host e.1.2 = proj.host (0 : Fin (middleLength+1)) := atZero.trans start.symm
+    have right : proj.host e.2.2 = proj.host (0 : Fin (middleLength+1)) := next.trans start.symm
+    change ¬ BetweenWalls (proj.flattenedCoord e.1) (proj.flattenedCoord e.2)
+      (proj.flattenedCoord (false,0))
+    rw [BetweenWalls,proj.flattenedCoord_lt_iff_of_same_host (a := e.1) (b := (false,0)) left,
+      proj.flattenedCoord_lt_iff_of_same_host (a := e.2) (b := (false,0)) right,
+      proj.flattenedCoord_lt_iff_of_same_host (a := (false,0)) (b := e.1) left.symm,
+      proj.flattenedCoord_lt_iff_of_same_host (a := (false,0)) (b := e.2) right.symm]
+    exact exposed j page b
+  · have left : proj.host (0 : Fin (middleLength+1)) < proj.host e.1.2 := by
+      rw [start]
+      exact Fin.pos_iff_ne_zero.mpr atZero
+    have right : proj.host (0 : Fin (middleLength+1)) < proj.host e.2.2 := by
+      rw [start]
+      exact Fin.pos_iff_ne_zero.mpr (fun bad => atZero (together.mpr bad))
+    have lo := proj.flattenedCoord_lt_of_host_lt (a := (false,0)) (b := e.1) left
+    have hi := proj.flattenedCoord_lt_of_host_lt (a := (false,0)) (b := e.2) right
+    change ¬ BetweenWalls (proj.flattenedCoord e.1) (proj.flattenedCoord e.2) (proj.flattenedCoord (false,0))
+    rintro (⟨cross,_⟩ | ⟨cross,_⟩)
+    · exact lo.not_gt cross
+    · exact hi.not_gt cross
+
+private theorem ForwardCrossing.flattened_finish_free {i : Fin length} (c : proj.ForwardCrossing i)
+    (outerRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
+    (j : Fin middleLength) (before : j < c.cut) (side : j.val%2 = c.cut.val%2) (a b : Bool) :
+    let e := link (middle.letters word) j b
+    ¬ BetweenWalls (proj.flattenedCoord e.1) (proj.flattenedCoord e.2)
+      (proj.flattenedCoord (a,c.cut.castSucc)) := by
+  let e := link (middle.letters word) j b
+  let f := link (middle.letters word) c.cut a
+  have left : proj.host e.1.2 < proj.host f.2.2 := by
+    change proj.host j.castSucc < proj.host c.cut.succ
+    rw [c.target]
+    exact Nat.lt_succ_of_le (c.before j.castSucc before.le)
+  have right : proj.host e.2.2 < proj.host f.2.2 := by
+    change proj.host j.succ < proj.host c.cut.succ
+    rw [c.target]
+    exact Nat.lt_succ_of_le (c.before j.succ before)
+  have higher₁ := proj.flattenedCoord_lt_of_host_lt (a := e.1) (b := f.2) left
+  have higher₂ := proj.flattenedCoord_lt_of_host_lt (a := e.2) (b := f.2) right
+  have noCross := proj.flattenedCoord_links outerRays j c.cut before.ne side b a
+  change ¬ Alternates (proj.flattenedCoord e.1) (proj.flattenedCoord e.2)
+    (proj.flattenedCoord f.1) (proj.flattenedCoord f.2) at noCross
+  have ne (p q : Bool) :
+      (if p then j.succ.val else j.castSucc.val) ≠ (if q then c.cut.succ.val else c.cut.castSucc.val) := by
+    have h : j.val < c.cut.val := before
+    cases p <;> cases q <;> simp only [Bool.false_eq_true,↓reduceIte,Fin.val_succ,Fin.val_castSucc] <;> omega
+  have different {p q : Wall middleLength} (h : p.2.val ≠ q.2.val) :
+      proj.flattenedCoord p ≠ proj.flattenedCoord q :=
+    fun eq => h (congrArg (fun p : Wall middleLength => p.2.val) (proj.flattenedCoord_injective eq))
+  have transfer := (not_alternates_iff_between_walls (different (ne false false)) (different (ne false true))
+    (different (ne true false)) (different (ne true true))).mp noCross
+  exact fun between => by
+    rcases transfer.mp between with ⟨_,bad⟩ | ⟨_,bad⟩
+    · exact higher₂.not_gt bad
+    · exact higher₁.not_gt bad
+
+private theorem ForwardCrossing.packed_prefix_balance {i : Fin length} (c : proj.ForwardCrossing i)
+    (aRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
+    (sameStart : outer.start % 2 = middle.start % 2) (start : proj.host 0 = 0)
+    (exposed : StartWallExposed middle layout) (face : Bool) :
+    proj.pathPrefixWeight face c.cut.val = ascendingPrefixWeight face i.val := by
+  let t := c.cut.val
+  let labels := List.ofFn fun j : Fin t => proj.pathRay face ⟨j.val,j.isLt.trans c.cut.isLt⟩
+  have parity : t % 2 = i.val % 2 := by
+    have side := c.side
+    change (outer.start+i.val)%2 = (middle.start+t)%2 at side
+    omega
+  have read : balance labels = proj.pathPrefixWeight face t := by
+    rw [ray_balance_sum,List.map_ofFn,List.sum_ofFn,pathPrefixWeight,
+      ← Fin.sum_univ_eq_sum_range (proj.pathCutWeight face)]
+    apply Finset.sum_congr rfl
+    intro j _
+    simp only [Function.comp_apply,pathCutWeight,dite_eq_left (j.isLt.trans c.cut.isLt)]
+  rw [← read]
+  obtain ⟨order,compares⟩ := proj.repacked_ray_prefix_order c.cut aRays face
+    (fun j _ side b => proj.flattened_forward_start_free sameStart start exposed j side b)
+    (fun j before side b => ForwardCrossing.flattened_finish_free proj c aRays j before side
+      (pathWall middle word c.cut.castSucc).1 b)
+  by_cases odd : t % 2 = 1
+  · have rises : order.rank 0 < order.rank t := by
+      rw [compares 0 (by omega),compares t le_rfl]
+      apply proj.flattenedCoord_lt_of_host_lt
+      change proj.host 0 < proj.host c.cut.castSucc
+      rw [start,c.source]
+      change 0 < i.val
+      omega
+    have result {labels' : List Ray} {n : Nat} (len : labels'.length = n) (oddLength : n%2=1)
+        (given : RayChain.Order n (RayChain.direction face labels')) :
+        balance labels' = if face ^^ decide (given.rank 0 < given.rank n) then 1 else -1 := by
+      subst n
+      exact RayChain.balance_eq_endpoint_sign_of_order_of_odd_length oddLength given
+    have given := result List.length_ofFn odd order
+    cases face <;> simpa [ascendingPrefixWeight,← parity,odd,rises] using given
+  · have even : labels.length % 2 = 0 := by simp only [labels,List.length_ofFn]; omega
+    have given := RayChain.balance_eq_zero_of_order_of_even_length (first := face) even
+      (by simpa only [labels,List.length_ofFn] using order)
+    simpa [ascendingPrefixWeight,← parity,odd] using given
 
 private def balanceCorrection (outer : JunctionInterval n length) (middle : JunctionInterval n middleLength)
     (first : Bool) (word : Fin n → Junction) (p : Fin (length+1)) : Int :=
@@ -1141,5 +1535,78 @@ theorem arrangable_of_reaches_far_end {leftLetters middleLetters : List Ray}
   intro j
   rw [middleReads]
   exact ray_junction_switch _
+
+
+/-- A projection through a ray run in the same traversal direction
+reads the anchored labels and prefix balances of its first crossings. -/
+theorem arrangable_of_forward_projection {outerRays middleRays : List Ray}
+    (outer : JunctionInterval n outerRays.length) (middle : JunctionInterval n middleRays.length)
+    (layout : TunnelWallOrder first word)
+    (readOuter : ∀ j, word (outer.junction j) = (outerRays.get j).junction)
+    (readMiddle : ∀ j, word (middle.junction j) = (middleRays.get j).junction)
+    (sameStart : outer.start % 2 = middle.start % 2)
+    (phase : tunnelPhase first word (outer.gap 0) = tunnelPhase first word (middle.gap 0))
+    {k : Nat} {within : k ≤ middleRays.length} (proj : outer.RayProjection (middle.takePrefix k within) layout)
+    (start : proj.host 0 = 0) (finish : proj.host (Fin.last k) = Fin.last outerRays.length)
+    (exposed : StartWallExposed (middle.takePrefix k within) layout) :
+    Arrangable 0 (balance middleRays - balance outerRays) outerRays middleRays := by
+  let run := middle.takePrefix k within
+  have aRays (j : Fin outerRays.length) : (word (outer.junction j)).switchWalls = true :=
+    (readOuter j).symm ▸ ray_junction_switch (outerRays.get j)
+  have bRays (j : Fin k) : (word (run.junction j)).switchWalls = true :=
+    (readMiddle (j.castLE within)).symm ▸ ray_junction_switch (middleRays.get (j.castLE within))
+  let hit (i : Fin outerRays.length) := proj.forwardCrossing start finish i
+  let matching : Fin outerRays.length ↪o Fin middleRays.length :=
+    OrderEmbedding.ofStrictMono (fun i => (hit i).cut.castLE within)
+      (fun _ _ before => ForwardCrossing.order proj _ _ before)
+  apply arrangable_of_equal_prefix_balances matching
+  · intro i
+    let c := hit i
+    have same := forward_phase_at_crossing (first := first) (middle := run) aRays phase sameStart c.side
+    have ⟨weight,_⟩ := proj.crossing_weights_of_equal_phase aRays i c.cut (bRays c.cut)
+      same false c.source c.target
+    have picks := aligned_of_ray (turnsInPairs_of_rays (middle := run) bRays) c.cut (bRays c.cut)
+    have read : adjustedWeight run word (tunnelPhase first word (run.gap 0)) c.cut =
+        signedRay (word (run.junction c.cut)) := by
+      unfold adjustedWeight
+      rw [ite_eq_left (bRays c.cut),ite_eq_left picks]
+    change adjustedWeight run word (tunnelPhase first word (run.gap 0)) c.cut =
+      signedRay (word (outer.junction i)) at weight
+    rw [read] at weight
+    change signedRay (word (middle.junction (matching i))) = signedRay (word (outer.junction i)) at weight
+    rw [readOuter,readMiddle] at weight
+    generalize outerRays.get i = p at weight ⊢
+    generalize middleRays.get (matching i) = q at weight ⊢
+    cases p <;> cases q <;> simp [Ray.junction,signedRay,GluingCandidate.toRay,Ray.turn] at weight ⊢
+  · intro i
+    let c := hit i
+    have packed := ForwardCrossing.packed_prefix_balance proj c aRays sameStart start exposed
+      (tunnelPhase first word (run.gap 0))
+    have actual := proj.forward_prefix_correction aRays bRays phase sameStart start c.cut.castSucc
+    change prefixWeight (run.letters word) c.cut.castSucc.val -
+      proj.pathPrefixWeight (tunnelPhase first word (run.gap 0)) c.cut.castSucc.val =
+      forwardCorrection outer word (tunnelPhase first word (run.gap 0)) (proj.host c.cut.castSucc) at actual
+    rw [c.source,Fin.val_castSucc,packed] at actual
+    unfold forwardCorrection at actual
+    have weight :
+        prefixWeight (run.letters word) c.cut.val = prefixWeight (outer.letters word) i.val := by
+      simp only [Fin.val_castSucc] at actual
+      omega
+    have through : prefixWeight (run.letters word) c.cut.val =
+        prefixWeight (middle.letters word) (matching i).val := by
+      change prefixWeight (run.letters word) c.cut.val = prefixWeight (middle.letters word) c.cut.val
+      apply Finset.sum_congr rfl
+      intro j hj
+      have valid := (Finset.mem_range.mp hj).trans c.cut.isLt
+      simp only [cutWeight,dite_eq_left valid,dite_eq_left (valid.trans_le within)]
+      rfl
+    rw [through] at weight
+    have balance_at {letters : List Ray} (chunk : JunctionInterval n letters.length)
+        (reads : ∀ j, word (chunk.junction j) = (letters.get j).junction) (j : Fin letters.length) :
+        prefixWeight (chunk.letters word) j.val = balance (letters.take j.val) := by
+      exact prefixWeight_eq_balance_at_ray ((OrderIso.refl _).toOrderEmbedding)
+        reads (fun i _ => ⟨i,rfl⟩) j
+    rw [balance_at outer readOuter, balance_at middle readMiddle] at weight
+    exact weight.symm
 
 end MapFolding.JunctionInterval.RayProjection

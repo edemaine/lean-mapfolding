@@ -346,7 +346,7 @@ valley cases removed. -/
 def RemainingNorthCompleteness : Prop :=
     (∀ w : List Junction, 7 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
       2 < (w.filter (fun j => !j.switchWalls)).length →
-      ¬ ArrangedValleyContinuation w → ¬ ArrangedValleySplice w → ¬ UnbalancedThreeTurnValley w → ¬ AcceptedPairExpansion w → ¬ UnarrangedTwoTurnValleyFactor w → ¬ UnarrangedThreeTurnValleyFactor w →
+      ¬ ArrangedValleyContinuation w → ¬ ArrangedValleySplice w → ¬ MarkedThreeTurnValley w → ¬ AcceptedPairExpansion w → ¬ UnarrangedTwoTurnValleyFactor w → ¬ UnarrangedThreeTurnValleyFactor w →
       ¬ ValleyRayCountObstruction w → ¬ ValleyAdjustedMatchObstruction w →
       TurnContraction.NoEqualTurnPair w → ¬ HasLongAlternatingRayRun w → ¬ [.east, .west] <:+: w →
       w.head? = some .north →
@@ -366,8 +366,8 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
       intro firstNorth lastRay eastBeforeWest folded
       by_cases few : (w.filter (fun j => !j.switchWalls)).length ≤ 2
       · exact (solveWordCached_iff_flatFoldable_of_at_most_two_turns false w few).mpr folded
-      by_cases threeTurn : UnbalancedThreeTurnValley w
-      · exact (threeTurn.solver_correct false).mpr folded
+      by_cases threeTurn : MarkedThreeTurnValley w
+      · exact threeTurn.solver_complete false folded
       by_cases splice : ArrangedValleySplice w
       · exact (splice.accepted_and_folded false).1
       by_cases expanded : AcceptedPairExpansion w
