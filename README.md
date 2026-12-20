@@ -1065,9 +1065,12 @@ matches are necessary and sufficient.
 For a two-turn valley, exposing both terminal walls on the next folded
 side is equivalent to admitting a checked diagram whose final run is
 highest. Extending an exposed stack by a sufficiently long ray suffix
-forces a match of the opposite arm. A tunnel enclosing the two valleys
-at a west-to-east peak provides the exposures and a splice certificate
-for the completeness induction.
+forces a match of the opposite arm. Terminal exposure also characterizes
+the existence of a checked drawing whose endpoint is clear from above,
+for both a two-turn valley and a single east descent. A tunnel enclosing
+two such factors at a west-to-east peak provides the terminal exposures.
+The checked drawings can rise into the shared run at that peak, supplying
+a splice certificate for the completeness induction.
 [AnchoredValleySplice.lean](MapFolding/AnchoredValleySplice.lean)
 [ValleyCorrectness.lean](MapFolding/ValleyCorrectness.lean)
 [ValleyArrangement.lean](MapFolding/ValleyArrangement.lean)

@@ -195,6 +195,86 @@ theorem valley_terminal_exposure_iff_highest_finish (first : Bool)
       have accepted := solveWordCached_append_rays_of_highest_finish checked highest tail
       rwa [read] at accepted)
 
+/-- For a two-turn valley, exposing the terminal walls on the next
+folded side is equivalent to a checked drawing with a clear endpoint. -/
+theorem valley_terminal_exposure_iff_clear_finish (first : Bool)
+    (left middle right : List Ray) (hasLeft : left ≠ []) :
+    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right
+    (∃ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed) ↔
+      ∃ (pre : List Run) (last : Run),
+        check (pre ++ [last]) = true ∧ word (pre ++ [last]) = w ∧
+          ∀ s ∈ pre, last.height < s.height → s.covers last.finish = false := by
+  intro w
+  refine (valley_terminal_exposure_iff_highest_finish first left middle right hasLeft).trans ?_
+  constructor
+  · rintro ⟨pre,last,checked,reads,highest⟩
+    exact ⟨pre,last,checked,reads,fun s mem above => ((highest s mem).not_gt above).elim⟩
+  · rintro ⟨pre,last,checked,reads,clear⟩
+    obtain ⟨_,fit⟩ := left_match_of_clear_valley_finish checked reads hasLeft clear
+    obtain ⟨⟨before,ending,read,valid,highest⟩,_⟩ :=
+      valley_arrangement_has_diagram_and_stack right hasLeft fit
+    exact ⟨before,ending,valid,read,highest⟩
+
+/-- Before a west turn has been added, the same anchored match
+characterizes exposure and a clear finish for a single east turn. -/
+theorem one_east_terminal_exposure_iff_clear_finish (first : Bool)
+    (left middle : List Ray) (hasLeft : left ≠ []) :
+    let w := valleyLabels left ++ [.east] ++ valleyLabels middle
+    (∃ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed) ↔
+      ∃ (pre : List Run) (last : Run), check (pre ++ [last]) = true ∧ word (pre ++ [last]) = w ∧
+        ∀ s ∈ pre, last.height < s.height → s.covers last.finish = false := by
+  intro w
+  have fromFit (fit : ∃ v, Arrangable 0 v left.reverse middle) :
+      (∃ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed) ∧
+        (∃ (pre : List Run) (last : Run), check (pre ++ [last]) = true ∧ word (pre ++ [last]) = w ∧
+          ∀ s ∈ pre, last.height < s.height → s.covers last.finish = false) := by
+    obtain ⟨_,fit⟩ := fit
+    obtain ⟨⟨pre,last,reads,valid,highest⟩,stack⟩ := valley_arrangement_has_diagram_and_stack [] hasLeft fit
+    obtain ⟨layout,encloses⟩ := stack first
+    have terminal : (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels []) =
+        w ++ [.west] := by simp [w, valleyLabels]
+    have exposed : ∃ result : TunnelWallOrder first w.get, result.TerminalPageExposed := by
+      have insert (u : List Junction) (eq : u = w ++ [.west]) (layout : TunnelWallOrder first u.get)
+          (encloses : ∀ i ≠ Fin.last u.length,
+            InsideTunnel (wallInterval layout.wallRank i) (wallInterval layout.wallRank (Fin.last u.length))) :
+          ∃ result : TunnelWallOrder first w.get, result.TerminalPageExposed := by
+        subst u
+        apply layout.exists_prefix_with_terminal_page (v := []) (j := .west)
+        intro q bound
+        have final : (Fin.last (w ++ [Junction.west]).length) =
+            (⟨w.length + 1, by simp⟩ : Fin ((w ++ [Junction.west]).length + 1)) :=
+          Fin.ext (by simp)
+        rw [← final]
+        exact encloses q (fun atLast => by
+          have pos := congrArg Fin.val atLast
+          simp at pos
+          omega)
+      exact insert _ terminal layout (encloses rfl)
+    exact ⟨exposed, (exists_check_highest_finish_west_iff w).mp ⟨pre,last,valid,reads.trans terminal,highest⟩⟩
+  constructor
+  · rintro ⟨layout,free⟩
+    apply (fromFit ?_).2
+    apply left_valley_match_of_long_ray_suffix (right := []) hasLeft
+    intro tail length
+    have hasTail : tail ≠ [] := by rintro rfl; simp at length
+    have noEast : .east ∉ .west :: valleyLabels tail := by
+      simp only [List.mem_cons, reduceCtorEq, false_or]
+      rintro mem
+      obtain ⟨r,_,kind⟩ := List.mem_map.mp mem
+      cases r <;> contradiction
+    have folded := layout.flatFoldable_append_no_east_of_terminal_page free noEast
+    have accepted := solveWordCached_complete_of_valley first left middle tail hasLeft hasTail (by
+      change FlatFoldable (Assignment.fromJunctions first ((w ++ [Junction.west]) ++ valleyLabels tail).get)
+      rw [List.append_assoc]
+      exact folded)
+    simpa only [valleyLabels,List.map_nil,List.append_nil] using accepted
+  · intro clear
+    apply (fromFit ?_).1
+    obtain ⟨pre,last,valid,reads,highest⟩ := (exists_check_highest_finish_west_iff w).mpr clear
+    exact left_valley_match_of_long_ray_suffix (right := []) hasLeft (fun tail _ => by
+      have accepted := solveWordCached_append_rays_of_highest_finish valid highest tail
+      simpa only [reads,w,valleyLabels,List.map_nil,List.append_nil] using accepted)
+
 /-- Two ray-bounded valleys on either side of an enclosing peak
 supply checked factors with highest final runs. -/
 theorem highest_finishes_of_enclosing_valleys (first : Bool)

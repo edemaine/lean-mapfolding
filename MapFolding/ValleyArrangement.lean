@@ -534,9 +534,10 @@ open RayDiagram RayMatching in
 private theorem three_runs_arranged {a b c : Run}
     (checked : check [a,b,c] = true)
     (east : b.height < a.height) (west : b.height < c.height)
-    (left : a.marks ≠ []) (right : c.marks ≠ []) :
+    (left : a.marks ≠ []) :
     (∃ v, Arrangable 0 v (a.marks.map Prod.snd).reverse (b.marks.map Prod.snd)) ∨
-      (∃ v, Arrangable 0 v (c.marks.map Prod.snd) (b.marks.map Prod.snd).reverse) := by
+      (c.height < a.height ∧ a.covers c.finish = true ∧
+        (c.marks ≠ [] → ∃ v, Arrangable 0 v (c.marks.map Prod.snd) (b.marks.map Prod.snd).reverse)) := by
   have simple := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).1
   have aDir : a.forward = true := by
     simp only [simpleCenterline, Bool.and_eq_true] at simple
@@ -561,11 +562,28 @@ private theorem three_runs_arranged {a b c : Run}
   have cRight : c.right = c.finish := Nat.max_eq_right hc.le
   have sharedRight : a.right = b.right := aRight.trans (ab.1.1.trans bRight.symm)
   have sharedLeft : c.left = b.left := cLeft.trans (bc.1.1.symm.trans bLeft.symm)
-  have aOrder := List.all_eq_true.mp (ordered_of_check checked) a (by simp)
   have heights := heights_nodup_of_check checked
   have distinct : a.height ≠ c.height := by
     have clear := (List.nodup_cons.mp heights).1
     exact fun eq => clear (by simp [eq])
+  have leftFit (startsInside : b.left ≤ a.left)
+      (noIntervening : b.height < c.height → c.height < a.height →
+        ∀ x, a.left < x → x < a.right → c.covers x = false) :
+      ∃ v, Arrangable 0 v (a.marks.map Prod.snd).reverse (b.marks.map Prod.snd) := by
+    have face : Facing [a,b,c] a b a.left a.right :=
+      ⟨by simp, by simp, east, le_rfl, le_rfl, startsInside, sharedRight.le, by
+        intro u mem lo hi x start finish
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+        rcases mem with rfl | rfl | rfl
+        · omega
+        · omega
+        · exact noIntervening lo hi x start finish⟩
+    obtain ⟨arranged, _, trailingZero⟩ := fullRun_arrangable checked face
+      (by simpa [Run.marksLeftToRight, aDir] using left)
+    have zero := trailingZero sharedRight
+    have flipped := arranged.reverse
+    rw [zero] at flipped
+    exact ⟨_, by simpa [Run.marksLeftToRight, aDir, bDir, List.map_reverse] using flipped⟩
   rcases lt_or_gt_of_ne distinct with aLow | cLow
   · have noCover : a.covers b.finish = false := by
       simpa [Nat.min_eq_left west.le, Nat.max_eq_right west.le, east, aLow] using bc.2 a (by simp)
@@ -575,17 +593,7 @@ private theorem three_runs_arranged {a b c : Run}
       have endAfter : b.finish ≤ a.finish := hb.trans ab.1.1.ge
       have cover : a.covers b.finish = true := by simp [Run.covers, aLeft, aRight, h.le, endAfter]
       exact (Bool.false_ne_true (noCover.symm.trans cover)).elim
-    have face : Facing [a,b,c] a b a.left a.right := by
-      refine ⟨by simp, by simp, east, le_rfl, le_rfl, staysInside, sharedRight.le, ?_⟩
-      intro u mem lo hi x _ _
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-      rcases mem with rfl | rfl | rfl <;> omega
-    obtain ⟨arranged, _, trailingZero⟩ := fullRun_arrangable checked face
-      (by simpa [Run.marksLeftToRight, aDir] using left)
-    have zero := trailingZero sharedRight
-    have flipped := arranged.reverse
-    rw [zero] at flipped
-    exact Or.inl ⟨_, by simpa [Run.marksLeftToRight, aDir, bDir, List.map_reverse] using flipped⟩
+    exact Or.inl (leftFit staysInside (fun _ hi _ _ _ => (aLow.not_gt hi).elim))
   · have noCover : c.covers a.finish = false := by
       simpa [Nat.min_eq_right east.le, Nat.max_eq_left east.le, west, cLow] using ab.2 c (by simp)
     have staysInside : c.right ≤ b.right := by
@@ -595,6 +603,18 @@ private theorem three_runs_arranged {a b c : Run}
       have endCovered : a.finish ≤ c.finish := ab.1.1.trans_le h.le
       have cover : c.covers a.finish = true := by simp [Run.covers, cLeft, cRight, startBefore, endCovered]
       exact (Bool.false_ne_true (noCover.symm.trans cover)).elim
+    by_cases covered : a.covers c.finish = true
+    swap
+    · have leftOf : c.right < a.left := by
+        have ending : c.finish ≤ a.right := cRight.symm.trans_le (staysInside.trans_eq sharedRight.symm)
+        by_contra! start
+        exact covered (by simp [Run.covers, cRight ▸ start, ending])
+      have cWidth : c.left < c.right := by simpa only [cLeft, cRight] using hc
+      have startsInside : b.left ≤ a.left := sharedLeft.symm.le.trans (cWidth.le.trans leftOf.le)
+      exact Or.inl (leftFit startsInside (fun _ _ x start _ => by
+        have outside : ¬ x ≤ c.right := (leftOf.trans start).not_ge
+        simp [Run.covers, outside]))
+    refine Or.inr ⟨cLow, covered, fun right => ?_⟩
     have face : Facing [a,b,c] c b c.left c.right := by
       refine ⟨by simp, by simp, west, le_rfl, le_rfl, sharedLeft.ge, staysInside, ?_⟩
       intro u mem lo hi x _ _
@@ -604,7 +624,7 @@ private theorem three_runs_arranged {a b c : Run}
       (by simpa [Run.marksLeftToRight, cDir] using right)
     have zero := leadingZero sharedLeft
     rw [zero] at arranged
-    exact Or.inr ⟨_, by simpa [Run.marksLeftToRight, cDir, bDir, List.map_reverse] using arranged⟩
+    exact ⟨_, by simpa [Run.marksLeftToRight, cDir, bDir, List.map_reverse] using arranged⟩
 
 open RayDiagram RayMatching in
 private theorem valleyLabels_isRay {rays : List Ray} {j : Junction} (mem : j ∈ valleyLabels rays) :
@@ -794,7 +814,9 @@ theorem solveWordCached_iff_arrangable_valley (left middle right : List Ray)
     obtain ⟨a,b,c,rfl,east,west,ra,rb,rc⟩ := read_two_turn_valley checked reads'
     have neA : a.marks ≠ [] := fun eq => nonemptyLeft (ra.symm.trans (eq ▸ rfl))
     have neC : c.marks ≠ [] := fun eq => nonemptyRight (rc.symm.trans (eq ▸ rfl))
-    simpa only [ra, rb, rc] using three_runs_arranged checked east west neA neC
+    rcases three_runs_arranged checked east west neA with leftFits | ⟨_, _, rightFits⟩
+    · exact Or.inl (by simpa only [ra, rb] using leftFits)
+    · exact Or.inr (by simpa only [rb, rc] using rightFits neC)
   · rintro (⟨v, leftFits⟩ | ⟨v, rightFits⟩)
     · exact solveWordCached_of_valley_arrangable right nonemptyLeft leftFits
     · have rightReversed : right.reverse ≠ [] := by simpa using nonemptyRight
@@ -807,6 +829,30 @@ theorem solveWordCached_iff_arrangable_valley (left middle right : List Ray)
         rfl
       rw [← solveWordCached_reverseWord, reflected]
       exact accepted
+
+open RayDiagram RayMatching in
+/-- A checked two-turn valley whose final endpoint is clear from above
+has an anchored match of its first run against the valley floor. -/
+theorem left_match_of_clear_valley_finish {pre : List Run} {last : Run} {left middle right : List Ray}
+    (checked : check (pre ++ [last]) = true)
+    (reads : word (pre ++ [last]) = valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right)
+    (nonempty : left ≠ []) (clear : ∀ s ∈ pre, last.height < s.height → s.covers last.finish = false) :
+    ∃ v, Arrangable 0 v left.reverse middle := by
+  have reads' : word (pre ++ [last]) =
+      valleyLabels left ++ .east :: valleyLabels middle ++ .west :: valleyLabels right := by
+    simpa only [List.append_assoc, List.singleton_append] using reads
+  obtain ⟨a,b,c,runs,east,west,ra,rb,_⟩ := read_two_turn_valley checked reads'
+  have ending : last = c := by
+    simpa using congrArg List.getLast? runs
+  have before : pre = [a,b] := by
+    subst last
+    exact List.append_cancel_right (show pre ++ [c] = [a,b] ++ [c] from runs)
+  subst pre
+  subst last
+  have neA : a.marks ≠ [] := fun eq => nonempty (ra.symm.trans (eq ▸ rfl))
+  rcases three_runs_arranged checked east west neA with leftFits | ⟨lower, covered, _⟩
+  · simpa only [ra, rb] using leftFits
+  · exact (Bool.false_ne_true ((clear a (by simp) lower).symm.trans covered)).elim
 
 open RayMatching in
 /-- The cached solver is sound for two-turn valleys with rays on both

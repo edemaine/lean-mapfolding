@@ -371,6 +371,48 @@ theorem HighestFinishSplice.accepted {w : List Junction} (shape : HighestFinishS
   · exact eq.symm ▸ accepted
   · exact (solveWordCached_reverseWord w).symm ▸ (eq.symm ▸ accepted)
 
+/-- An enclosing peak joins two factors whose exposed static walls
+give clear endpoints in checked drawings. -/
+theorem HighestFinishSplice.of_enclosing_peak {u v : List Junction} {first : Bool}
+    (clearLeft : (∃ layout : TunnelWallOrder first u.get, layout.TerminalPageExposed) →
+      ∃ pre last, RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = u ∧
+        ∀ s ∈ pre, last.height < s.height → s.covers last.finish = false)
+    (clearRight : ∀ phase, (∃ layout : TunnelWallOrder phase v.get, layout.TerminalPageExposed) →
+      ∃ pre last, RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = v ∧
+        ∀ s ∈ pre, last.height < s.height → s.covers last.finish = false)
+    (layout : TunnelWallOrder first (u ++ .west :: .east :: reverseWord v).get)
+    (encloses : ∀ q ≠ (⟨u.length + 1, by simp⟩ : Fin ((u ++ .west :: .east :: reverseWord v).length + 1)),
+      InsideTunnel (wallInterval layout.wallRank q)
+        (wallInterval layout.wallRank ⟨u.length + 1, by simp⟩)) :
+    HighestFinishSplice (u ++ .west :: .east :: reverseWord v) := by
+  obtain ⟨left, phase, right⟩ := layout.exists_exposed_prefixes_of_enclosing_peak encloses
+  obtain ⟨pre,a,validA,readA,highA⟩ :=
+    (RayDiagram.exists_check_highest_finish_west_iff u).mpr (clearLeft left)
+  obtain ⟨post,b,validB,readB,highB⟩ :=
+    (RayDiagram.exists_check_highest_finish_west_iff v).mpr (clearRight phase right)
+  refine ⟨pre,post,a,b,[],validA,validB,highA,highB,by decide,Or.inl ?_⟩
+  rw [readA, readB, reverseWord_append]
+  simp [reverseWord,Junction.reverseTurn,List.append_assoc]
+
+/-- Two single east descents read towards an enclosing peak supply
+the splice certificate, including when neither factor finishes highest. -/
+theorem HighestFinishSplice.of_enclosing_peak_between_descents (first : Bool)
+    (outerLeft floorLeft outerRight floorRight : List RayMatching.Ray)
+    (hasLeft : outerLeft ≠ []) (hasRight : outerRight ≠ []) :
+    let u := valleyLabels outerLeft ++ [.east] ++ valleyLabels floorLeft
+    let v := valleyLabels outerRight ++ [.east] ++ valleyLabels floorRight
+    let w := u ++ .west :: .east :: reverseWord v
+    ∀ layout : TunnelWallOrder first w.get,
+      (∀ q ≠ (⟨u.length + 1, by simp [w]⟩ : Fin (w.length + 1)),
+        InsideTunnel (wallInterval layout.wallRank q)
+          (wallInterval layout.wallRank ⟨u.length + 1, by simp [w]⟩)) →
+      HighestFinishSplice w := by
+  intro u v w layout encloses
+  exact HighestFinishSplice.of_enclosing_peak
+    (one_east_terminal_exposure_iff_clear_finish first outerLeft floorLeft hasLeft).mp
+    (fun phase => (one_east_terminal_exposure_iff_clear_finish phase outerRight floorRight hasRight).mp)
+    layout encloses
+
 /-- A static stack with an enclosing west-to-east peak between two
 ray-bounded valleys supplies a splice certificate for completeness. -/
 theorem HighestFinishSplice.of_enclosing_valleys (first : Bool)
