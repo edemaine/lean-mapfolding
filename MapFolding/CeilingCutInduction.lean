@@ -1,4 +1,5 @@
 import MapFolding.CeilingHalfOrders
+import MapFolding.ThreeGapComponents
 
 /-! A cut through an uncovered ceiling produces smaller checked
 instances whose component wall orders can be used for reassembly. -/
@@ -911,6 +912,83 @@ theorem Blocks.hasCheckedComponentOrder_of_internal_turns
         blocks.mem_columns.mpr (enters.symm.trans right.symm)⟩
     exact Bool.noConfusion ((onlyTurns c kept).symm.trans ray)
 
+/-- When every nonmaximal gap is on one run, each of those gaps
+overlaps the maximum, so the local comparison already gives enclosure. -/
+theorem Blocks.hasCheckedComponentOrder_of_single_lower_run
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) =
+        topComponent checked (gapSegment order injective b))
+    (shape : blocks.HasCeilingOverSingleLowerRun height i) :
+    blocks.HasCheckedComponentOrder order injective i := by
+  obtain ⟨g, gm, lower, low, sameRun⟩ := shape
+  obtain ⟨start, n, ⟨chain⟩⟩ := blocks.exists_run_ceiling
+    order injective checked top gm lower low sameRun
+  obtain ⟨⟨result⟩, opposite⟩ := blocks.hasLocalOrderWithOppositeInterfaces_of_single_lower_run
+    order injective stations checked top
+    (show blocks.HasCeilingOverSingleLowerRun height i from ⟨g, gm, lower, @low, @sameRun⟩)
+  apply blocks.hasCheckedComponentOrder_of_outermost top gm low result _ opposite
+  intro p pm ne
+  have onRun : p ∈ rayRunColumns word start n :=
+    (Finset.mem_insert.mp (chain.columns ▸ pm)).resolve_left ne
+  exact result.contains pm gm (chain.overlap onRun) (low pm ne)
+
+/-- A checked drawing with at most two runs has an order for every
+component, including enclosure of the maximal gap and exterior exposure. -/
+theorem checkedComponentOrders_of_at_most_one_turn {word : List Junction}
+    (few : runNumber word word.length ≤ 1) : CheckedComponentOrders word := by
+  intro first x height order injective stations checked blocks top i
+  by_cases free : ∀ j : Fin word.length, ¬ RetainedCut (blocks.columns i) j
+  · exact blocks.hasCheckedComponentOrder_of_no_retained_cuts order injective stations checked top free
+  push Not at free
+  obtain ⟨j, pMem, qMem⟩ := free
+  let seg := gapSegment order injective
+  let roof := topComponent checked (seg j.castSucc)
+  obtain ⟨g, roofEq⟩ := (gapSegment_bijective order injective).2 roof.val
+  change seg g = roof.val at roofEq
+  have maximum : (seg g).IsTop := roofEq ▸ roof.property
+  have gTop : topComponent checked (seg g) = roof := by
+    apply Subtype.ext
+    exact (maximum _ (within_topComponent checked (seg g))).symm.trans roofEq
+  have gm : g ∈ blocks.columns i :=
+    blocks.mem_columns.mpr ((blocks.mem_columns.mp pMem).trans ((top _ _).mpr gTop).symm)
+  have lower : ∃ p ∈ blocks.columns i, p ≠ g := by
+    by_cases eq : j.castSucc = g
+    · exact ⟨j.succ, qMem, fun same => Fin.castSucc_lt_succ.ne (eq.trans same.symm)⟩
+    · exact ⟨j.castSucc, pMem, eq⟩
+  have low {p : Gap word} (pm : p ∈ blocks.columns i) (ne : p ≠ g) :
+      height (gapRun word p) < height (gapRun word g) := by
+    have same := (top p g).mp ((blocks.mem_columns.mp pm).symm.trans (blocks.mem_columns.mp gm))
+    have inside : (seg p).Within (seg g) := by
+      have h := within_topComponent checked (seg p)
+      rw [same, gTop, ← roofEq] at h
+      exact h
+    have less := lt_of_le_of_ne inside.height_le
+      (fun eq => ne (gapSegment_injective order injective (inside.eq_of_height_eq checked eq)))
+    simpa only [seg, Segment.height, gapSegment_height] using less
+  refine blocks.hasCheckedComponentOrder_of_single_lower_run order injective stations checked top
+    ⟨g, gm, lower, @low, ?_⟩
+  intro p q pm pn qm qn
+  have pg := (low pm pn).ne
+  have qg := (low qm qn).ne
+  apply Fin.ext
+  have pBound := (gapRun word p).isLt
+  have qBound := (gapRun word q).isLt
+  have gBound := (gapRun word g).isLt
+  have valNe (p : Gap word) (ne : height (gapRun word p) ≠ height (gapRun word g)) :
+      (gapRun word p).val ≠ (gapRun word g).val :=
+    fun eq => ne (congrArg height (Fin.ext eq))
+  have pNe := valNe p pg
+  have qNe := valNe q qg
+  change (gapRun word p).val < runNumber word word.length + 1 at pBound
+  change (gapRun word q).val < runNumber word word.length + 1 at qBound
+  change (gapRun word g).val < runNumber word word.length + 1 at gBound
+  exact (by omega : (gapRun word p).val = (gapRun word q).val)
+
 /-- A spanning covered-ceiling certificate supplies the local
 order and puts the highest gap outside all its lower tunnels. -/
 theorem Blocks.hasCheckedComponentOrder_of_spanning_covered_ceiling
@@ -1634,8 +1712,8 @@ theorem Blocks.hasCheckedComponentOrder_of_final_run_certificate
     chain phase alternates ends attached compatible opposite (smaller _ shorter)
 
 /-- The induction needs only components with retained rays that
-have neither a covered or uncovered chain certificate nor an
-empty cut at a nonterminal maximum with compatible ports. -/
+have no single lower run, chain certificate, or suitable cut
+through an uncovered maximum. -/
 theorem checkedComponentOrders_of_remaining
     (remaining : ∀ (word : List Junction) first (x : WordPoint word → Nat) (height : RunIndex word → Nat)
       (order : WordDrawingOrder x height) (injective : Function.Injective height)
@@ -1644,6 +1722,7 @@ theorem checkedComponentOrders_of_remaining
       (∀ a b : Gap word, blocks.index a = blocks.index b ↔
         topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b)) →
       ∀ i, ¬ blocks.InternalTurns i →
+        ¬ blocks.HasCeilingOverSingleLowerRun height i →
         ¬ Nonempty (blocks.SpanningCoveredCeiling i order injective _stations checked) →
         ¬ Nonempty (blocks.CutFreeUncoveredCeiling i order injective) →
         ¬ Nonempty (blocks.UncoveredChainCeiling i order injective _stations checked) →
@@ -1658,6 +1737,8 @@ theorem checkedComponentOrders_of_remaining
     intro first x height order injective stations checked blocks top i
     by_cases turns : blocks.InternalTurns i
     · exact blocks.hasCheckedComponentOrder_of_internal_turns order injective stations checked top turns
+    by_cases oneRun : blocks.HasCeilingOverSingleLowerRun height i
+    · exact blocks.hasCheckedComponentOrder_of_single_lower_run order injective stations checked top oneRun
     by_cases covered : Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked)
     · obtain ⟨shape⟩ := covered
       exact blocks.hasCheckedComponentOrder_of_spanning_covered_ceiling top shape
@@ -1678,7 +1759,7 @@ theorem checkedComponentOrders_of_remaining
       exact c.cut.assemble_of_shorter_component_orders_with_ordered_ports order injective stations checked top
         c.member c.highest c.nonterminal c.shareSide c.lowerPorts ih
     · exact remaining word first x height order injective stations checked blocks top i
-        turns covered cutFree chain terminal finalRun ceiling
+        turns oneRun covered cutFree chain terminal finalRun ceiling
 
 /-- The component-order property on a word suffices for soundness of
 the cached gluing search on that word. -/

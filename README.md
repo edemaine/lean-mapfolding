@@ -842,7 +842,9 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   below the ceiling. The right interface determines which half lies lower.
   The induction property requires overlap nesting,
   enclosure by the highest gap, and compatibility at exterior ports.
-  It holds for turn-only components and for covered or uncovered ceilings with
+  It holds for every component in a drawing with at most two runs.
+  More generally, it holds when all gaps below the component maximum
+  lie on a single run, for turn-only components, and for ceilings with
   chain certificates, including cut-free lower components when the ceiling is
   terminal or one side is empty. Proving it in the remaining cases
   would give soundness of the public solver.
