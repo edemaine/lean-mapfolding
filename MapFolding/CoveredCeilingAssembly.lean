@@ -1263,12 +1263,49 @@ private theorem incident_ceiling_of_leaving_turn
   · exact Or.inr ⟨eq _ _ own outside across, chain.mem_lowerColumns.mpr ⟨i, own⟩⟩
   · exact Or.inl ⟨eq _ _ own outside across.symm, chain.mem_lowerColumns.mpr ⟨i, own⟩⟩
 
-/-- A cut-free child of a maximal ceiling has opposite span sides
-when it contains neither word endpoint. -/
-theorem child_spanSidesOpposite_of_no_retained_cuts
+/-- A turn leaving a lower component under an interior child must
+attach to that child's ceiling. A turn cannot leave the parent child
+at an interior position, and every other gap in it is lower. -/
+theorem incident_nested_ceiling_of_leaving_turn
+    {t : Fin (m + 1)} (after : 0 < t.val) (before : t.val < m)
+    {q : Gap word} {n : Nat} (child : CoveredCeilingChain order injective q n)
+    (stations : ∀ {p s}, IsStation word p → x p = x s → p = s)
+    (checked : check (drawWord x height) = true)
+    (root : gapSegment order injective q = (chain.component t).val.val.ofBelowHeight)
+    {i : Fin (n + 1)} {j : Fin word.length} (turn : (word.get j).switchWalls = false)
+    (exits : child.Leaves i j) : IncidentCut child.lowerColumns q j := by
+  have parentOwn {p : Gap word} (own : child.Owns i p) : chain.Owns t p :=
+    (chain.owns_iff_insert_lowerColumns child checked root p).mpr
+      (Finset.mem_insert_of_mem (child.mem_lowerColumns.mpr ⟨i,own⟩))
+  have otherInside (outside : chain.Leaves t j) : False := by
+    obtain ⟨_,ray,_,_⟩ := chain.interior_exit_at_contact stations checked after before outside
+    exact Bool.false_ne_true (turn.symm.trans ray)
+  have toRoot {p s : Gap word} (own : child.Owns i p) (outside : ¬ child.Owns i s)
+      (overlap : GapOverlap x p s) (parentSide : chain.Owns t s) : s = q := by
+    have above : height (gapRun word q) ≤ height (gapRun word s) :=
+      Nat.le_of_not_gt (fun low => outside (child.owns_of_overlap checked own low overlap))
+    have under : (gapSegment order injective s).Within (gapSegment order injective q) := root.symm ▸ parentSide
+    have heights : (gapSegment order injective s).height = (gapSegment order injective q).height :=
+      le_antisymm under.height_le (by simpa only [Segment.height,gapSegment_height] using above)
+    exact (gapSegment_bijective order injective).1 (under.eq_of_height_eq checked heights)
+  have across := RayStationStack.incident_gaps_overlap_of_turn order turn
+  rcases exits with ⟨own,outside⟩ | ⟨own,outside⟩
+  · have stays : chain.Owns t j.succ := by
+      by_contra h
+      exact otherInside (Or.inl ⟨parentOwn own,h⟩)
+    exact Or.inr ⟨toRoot own outside across stays,child.mem_lowerColumns.mpr ⟨i,own⟩⟩
+  · have stays : chain.Owns t j.castSucc := by
+      by_contra h
+      exact otherInside (Or.inr ⟨parentOwn own,h⟩)
+    exact Or.inl ⟨toRoot own outside across.symm stays,child.mem_lowerColumns.mpr ⟨i,own⟩⟩
+
+/-- A cut-free child with neither word endpoint has opposite span sides
+when every exiting turn attaches directly to the ceiling. -/
+theorem child_spanSidesOpposite_of_no_retained_cuts_of_turn_attachment
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
-    (checked : check (drawWord x height) = true) (maximal : (gapSegment order injective g).IsTop)
-    (i : Fin (m + 1))
+    (checked : check (drawWord x height) = true) (i : Fin (m + 1))
+    (attaches : ∀ {j}, (word.get j).switchWalls = false → chain.Leaves i j →
+      IncidentCut chain.lowerColumns g j)
     (noCut : ∀ j : Fin word.length, ¬ (chain.Owns i j.castSucc ∧ chain.Owns i j.succ))
     (noStart : ¬ chain.Owns i 0) (noFinish : ¬ chain.Owns i (Fin.last word.length)) :
     (chain.component i).val.val.ofBelowHeight.SpanSidesOpposite := by
@@ -1283,17 +1320,17 @@ theorem child_spanSidesOpposite_of_no_retained_cuts
       (turn : (word.get j).switchWalls = false) (leaves : chain.Leaves i j) :
       (x (markerPoint j) = x (gapLeft word g) ∧ x (gapLeft word p) = x (markerPoint j)) ∨
       (x (markerPoint j) = x (gapRight word g) ∧ x (gapRight word p) = x (markerPoint j)) := by
-    have attaches := chain.incident_ceiling_of_leaving_turn checked maximal turn leaves
+    have attached := attaches turn leaves
     have different : p ≠ g := fun eq => (lt_irrefl _) (eq ▸ chain.owner_low own)
     have same : portColumn g j = p := by
-      rcases attaches with ⟨before, _⟩ | ⟨after, _⟩ <;>
+      rcases attached with ⟨before, _⟩ | ⟨after, _⟩ <;>
         rcases incident with atLeft | atRight
       · exact (different (atLeft.trans before)).elim
       · simp [portColumn, before, atRight]
       · have notLeft : j.castSucc ≠ g := fun eg => different (atLeft.trans eg)
         simp [portColumn, notLeft, atLeft]
       · exact (different (atRight.trans after)).elim
-    have ports := chain.incident_turn_port_at_end stations checked attaches
+    have ports := chain.incident_turn_port_at_end stations checked attached
     rw [same] at ports
     exact ports.imp And.right And.right
   obtain ⟨s, underLeft, leftEnd⟩ := child.spanLeft_attained
@@ -1336,6 +1373,18 @@ theorem child_spanSidesOpposite_of_no_retained_cuts
   have qSides := gapParity q
   have capSides := gapParity g
   omega
+
+/-- A cut-free child of a maximal ceiling has opposite span sides
+when it contains neither word endpoint. -/
+theorem child_spanSidesOpposite_of_no_retained_cuts
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) (maximal : (gapSegment order injective g).IsTop)
+    (i : Fin (m + 1))
+    (noCut : ∀ j : Fin word.length, ¬ (chain.Owns i j.castSucc ∧ chain.Owns i j.succ))
+    (noStart : ¬ chain.Owns i 0) (noFinish : ¬ chain.Owns i (Fin.last word.length)) :
+    (chain.component i).val.val.ofBelowHeight.SpanSidesOpposite := by
+  exact chain.child_spanSidesOpposite_of_no_retained_cuts_of_turn_attachment stations checked i
+    (chain.incident_ceiling_of_leaving_turn checked maximal) noCut noStart noFinish
 
 /-- Both ends of a gap in an interior child lie strictly inside the
 ceiling. -/

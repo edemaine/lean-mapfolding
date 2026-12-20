@@ -199,8 +199,10 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   extends this construction to arbitrary depth. Descending into an
   interior child adds its parent ceiling to the gaps passing through
   each contact. The construction uses cut-free end children at each
-  ceiling and spanning gaps in its interior children whenever the
-  number of through gaps is even.
+  ceiling. A nested ceiling supplies its own span parity recursively.
+  At odd crossing parity, a turn-only interior child must have
+  opposite span sides. A turn-only traversal that reaches both ends of
+  the child certifies those sides, even if it uses several gaps.
 - [RayLinkReduction.lean](MapFolding/RayLinkReduction.lean) shows that in a
   wall order respecting overlap nesting and junction steps, a crossing pair
   of ray links can have horizontal overlap only between its facing gaps.
