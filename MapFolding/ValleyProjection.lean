@@ -288,7 +288,7 @@ private theorem wall_between_iff_inside {n : Nat} {word : Fin n → Junction} {f
   rcases layout.laminar different with low | high | inside | around <;> cases a <;>
     simp only [BetweenWalls, InsideTunnel, BelowTunnel, wallInterval] at * <;> omega
 
-private theorem valley_end_links_clear {n : Nat} {word : Fin n → Junction} {first : Bool}
+theorem valley_end_links_clear {n : Nat} {word : Fin n → Junction} {first : Bool}
     (layout : TunnelWallOrder first word) {east west j : Fin n}
     (eastKind : word east = .east) (westKind : word west = .west)
     (eastBefore : east < j) (westAfter : j < west)
@@ -393,5 +393,94 @@ theorem valley_exists_boundary_crossing_on_turn_side {n : Nat} {word : Fin n →
   · change InsideTunnel (wallInterval layout.wallRank (middle.gap (Fin.last m)))
       (wallInterval layout.wallRank (middle.gap 0))
     rwa [lastGap, firstGap]
+
+/-- A ray leaving an east turn's outer tunnel on the turn's side must
+start inside its inner tunnel. The two inner tunnels can be joined on
+that side without crossing any retained ray that stays in the outer
+tunnel. -/
+theorem east_turn_exit_links_clear {n : Nat} {word : Fin n → Junction} {first : Bool}
+    (layout : TunnelWallOrder first word) {east k : Fin n}
+    (before : east < k) (side : east.val%2 = k.val%2)
+    (eastKind : word east = .east) (exitRay : (word k).switchWalls = true)
+    (held : InsideTunnel (wallInterval layout.wallRank k.castSucc) (wallInterval layout.wallRank east.castSucc))
+    (exits : ¬ InsideTunnel (wallInterval layout.wallRank k.succ) (wallInterval layout.wallRank east.castSucc)) :
+    InsideTunnel (wallInterval layout.wallRank k.castSucc) (wallInterval layout.wallRank east.succ) ∧
+    ∀ j : Fin n, east < j → j < k → east.val%2 = j.val%2 →
+      InsideTunnel (wallInterval layout.wallRank j.castSucc) (wallInterval layout.wallRank east.castSucc) →
+      InsideTunnel (wallInterval layout.wallRank j.succ) (wallInterval layout.wallRank east.castSucc) →
+      ∀ a b, ¬ Alternates (layout.wallRank (a,east.succ)).val (layout.wallRank (a,k.castSucc)).val
+        (layout.wallRank (link word j b).1).val (layout.wallRank (link word j b).2).val := by
+  let rank := fun (p : Wall n) => (layout.wallRank p).val
+  let intervals := wallInterval layout.wallRank
+  have turn : (word east).switchWalls = false := by rw [eastKind]; rfl
+  have inside : InsideTunnel (intervals east.succ) (intervals east.castSucc) := by
+    simpa only [turnInner, turnOuter, eastKind, ↓reduceIte] using layout.turn_inner_inside east turn
+  have regions := TunnelForest.turn_ray_regions layout before.ne side turn exitRay
+  simp only [turnOuter, turnInner, eastKind, ↓reduceIte] at regions
+  have nested : InsideTunnel (intervals k.castSucc) (intervals east.succ) := by
+    rcases regions with separate | both
+    · exact separate.1.resolve_left (fun outside => outside held)
+    · exact (exits both.2.1).elim
+  refine ⟨nested, ?_⟩
+  change InsideTunnel (intervals k.castSucc) (intervals east.castSucc) at held
+  have kWell : (intervals k.castSucc).1 < (intervals k.castSucc).2 := layout.ordered _
+  have exitWell : (intervals k.succ).1 < (intervals k.succ).2 := layout.ordered _
+  have outside : BelowTunnel (intervals east.castSucc) (intervals k.succ) ∨
+      BelowTunnel (intervals k.succ) (intervals east.castSucc) := by
+    have different : east.castSucc ≠ k.succ := by
+      intro eq
+      have values := congrArg Fin.val eq
+      change east.val = k.val+1 at values
+      exact before.not_ge (by change k.val ≤ east.val; omega)
+    rcases layout.laminar different with low | high | encloses | enclosed
+    · exact Or.inl low
+    · exact Or.inr high
+    · have kApart := layout.step k
+      change TunnelStep _ _ (intervals k.castSucc) (intervals k.succ) at kApart
+      change InsideTunnel (intervals east.castSucc) (intervals k.succ) at encloses
+      generalize word k = label at exitRay kApart
+      cases label <;> cases face : tunnelPhase first word k.castSucc <;>
+        simp only [Junction.switchWalls, Bool.false_eq_true] at exitRay <;>
+        simp only [face, TunnelStep, Bool.false_eq_true, ↓reduceIte, BelowTunnel] at kApart <;>
+        simp only [InsideTunnel] at held encloses <;> omega
+    · exact (exits enclosed).elim
+  intro j after earlier page jLeft jRight a b
+  let e := link word j b
+  have afterE : east.val + 1 < j.val := by change east.val < j.val at after; omega
+  have beforeK : j.val + 1 < k.val := by change j.val < k.val at earlier; omega
+  have different {x y : Wall n} (ne : x.2.val ≠ y.2.val) : rank x ≠ rank y :=
+    fun eq => ne (congrArg (fun p : Wall n => p.2.val) (layout.distinct (Fin.ext eq)))
+  have beginLeft : rank (a,east.succ) ≠ rank e.1 := different (by change east.val+1 ≠ j.val; omega)
+  have beginRight : rank (a,east.succ) ≠ rank e.2 := different (by change east.val+1 ≠ j.val+1; omega)
+  have finishLeft : rank (a,k.castSucc) ≠ rank e.1 := different (by change k.val ≠ j.val; omega)
+  have finishRight : rank (a,k.castSucc) ≠ rank e.2 := different (by change k.val ≠ j.val+1; omega)
+  have fromTurn := layout.same_side_link_between after.ne page a b
+  have fromRay := layout.same_side_link_between earlier.ne.symm (side.symm.trans page) a b
+  have within {p : Fin (n+1)} (heldP : InsideTunnel (intervals p) (intervals east.castSucc)) (wall : Bool) :
+      rank (false,east.castSucc) < rank (wall,p) ∧ rank (wall,p) < rank (true,east.castSucc) := by
+    have well := layout.ordered p
+    change rank (false,p) < rank (true,p) at well
+    change rank (false,east.castSucc) < rank (false,p) ∧ rank (true,p) < rank (true,east.castSucc) at heldP
+    cases wall <;> omega
+  have x : rank (false,east.castSucc) < rank e.1 ∧ rank e.1 < rank (true,east.castSucc) :=
+    within jLeft b
+  have y : rank (false,east.castSucc) < rank e.2 ∧ rank e.2 < rank (true,east.castSucc) :=
+    within jRight (b ^^ (word j).switchWalls)
+  refine (not_alternates_iff_between_walls beginLeft beginRight finishLeft finishRight).mpr ?_
+  change BetweenWalls (rank (a,east.castSucc)) (rank (a ^^ (word east).switchWalls,east.succ)) (rank e.1) ↔
+    BetweenWalls (rank (a,east.castSucc)) (rank (a ^^ (word east).switchWalls,east.succ)) (rank e.2) at fromTurn
+  change BetweenWalls (rank (a,k.castSucc)) (rank (a ^^ (word k).switchWalls,k.succ)) (rank e.1) ↔
+    BetweenWalls (rank (a,k.castSucc)) (rank (a ^^ (word k).switchWalls,k.succ)) (rank e.2) at fromRay
+  simp only [turn, exitRay, Bool.xor_false, Bool.xor_true] at fromTurn fromRay
+  change rank (false,k.castSucc) < rank (true,k.castSucc) at kWell
+  change rank (false,east.castSucc) < rank (false,east.succ) ∧ rank (true,east.succ) < rank (true,east.castSucc) at inside
+  change rank (false,east.succ) < rank (false,k.castSucc) ∧ rank (true,k.castSucc) < rank (true,east.succ) at nested
+  change BelowTunnel (intervals east.castSucc) (intervals k.succ) ∨
+    BelowTunnel (intervals k.succ) (intervals east.castSucc) at outside
+  suffices cut :
+      BetweenWalls (rank (a,east.succ)) (rank (a,k.castSucc)) (rank e.1) ↔
+      BetweenWalls (rank (a,east.succ)) (rank (a,k.castSucc)) (rank e.2) from cut
+  rcases outside with low | high <;> cases a <;>
+    simp only [intervals, BelowTunnel, wallInterval, rank, BetweenWalls, Bool.not_false, Bool.not_true] at * <;> omega
 
 end MapFolding.TunnelWallOrder

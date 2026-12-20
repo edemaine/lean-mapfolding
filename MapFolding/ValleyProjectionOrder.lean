@@ -358,4 +358,93 @@ def flattenedOrder (face : Bool)
     simpa only [link, flattenedWord_switch, JunctionInterval.letters, Function.comp_apply, middleRays] using
       proj.flattenedCoord_links outerRays j k diff side a b
 
+
+private theorem no_last_neighbor {side : Nat} (page : (outer.start+length)%2=side)
+    {p : Fin (length+1)} (near : outer.AdjacentOnSide side (Fin.last length) p) : False := by
+  obtain ⟨k, same, ends⟩ := near
+  have bound := k.isLt
+  change (outer.start+k.val)%2=side at same
+  rcases ends with ⟨eq, _⟩ | ⟨eq, _⟩
+  · have atEnd : length = k.val := congrArg Fin.val eq
+    omega
+  · have atEnd : length = k.val+1 := congrArg Fin.val eq
+    omega
+
+private theorem last_host_iff {j : Fin middleLength}
+    (page : (outer.start+length)%2 = (middle.junction j).val%2) :
+    proj.host j.castSucc = Fin.last length ↔ proj.host j.succ = Fin.last length := by
+  rcases proj.follows j with eq | moves
+  · rw [eq]
+  · constructor
+    · intro start
+      exact (no_last_neighbor page (start ▸ moves)).elim
+    · intro finish
+      exact (no_last_neighbor page (finish ▸ moves.symm)).elim
+
+/-- Repacking can only leave a turn-side closing link exposed to a
+middle link if both walls of that middle link lie in the outermost host. -/
+private theorem flattened_end_links_clear
+    (page : middle.start%2 ≠ (outer.start+length)%2)
+    (startAt : proj.host 0 = Fin.last length) (endAt : proj.host (Fin.last middleLength) = Fin.last length)
+    (localClear : ∀ j : Fin middleLength, j.val%2=1 →
+      proj.host j.castSucc = Fin.last length → proj.host j.succ = Fin.last length →
+      ∀ a b,
+        ¬ Alternates (layout.wallRank (a,middle.gap 0)).val
+          (layout.wallRank (a,middle.gap (Fin.last middleLength))).val
+          (layout.wallRank (b,middle.gap j.castSucc)).val
+          (layout.wallRank (!b,middle.gap j.succ)).val)
+    (j : Fin middleLength) (side : j.val%2 = 1) (a b : Bool) :
+    ¬ Alternates (proj.flattenedCoord (a,0)) (proj.flattenedCoord (a,Fin.last middleLength))
+      (proj.flattenedCoord (b,j.castSucc)) (proj.flattenedCoord (!b,j.succ)) := by
+  have sameSide : (outer.start+length)%2 = (middle.junction j).val%2 := by
+    change _ = (middle.start+j.val)%2
+    omega
+  by_cases atLast : proj.host j.castSucc = Fin.last length
+  · have nextLast := (proj.last_host_iff sameSide).mp atLast
+    simpa only [Alternates, flattenedCoord, JunctionInterval.wall, startAt, endAt, atLast, nextLast,
+      min_add_add_left, max_add_add_left, Nat.add_lt_add_iff_left] using localClear j side atLast nextLast a b
+  · have nextEarlier : proj.host j.succ ≠ Fin.last length :=
+      fun eq => atLast ((proj.last_host_iff sameSide).mpr eq)
+    have left : proj.host j.castSucc < Fin.last length :=
+      lt_of_le_of_ne (Fin.le_last _) atLast
+    have right : proj.host j.succ < Fin.last length :=
+      lt_of_le_of_ne (Fin.le_last _) nextEarlier
+    have low₁ := proj.flattenedCoord_lt_of_host_lt (a := (b,j.castSucc)) (b := (a,0)) (startAt ▸ left)
+    have low₂ := proj.flattenedCoord_lt_of_host_lt (a := (b,j.castSucc)) (b := (a,Fin.last middleLength)) (endAt ▸ left)
+    have low₃ := proj.flattenedCoord_lt_of_host_lt (a := (!b,j.succ)) (b := (a,0)) (startAt ▸ right)
+    have low₄ := proj.flattenedCoord_lt_of_host_lt (a := (!b,j.succ)) (b := (a,Fin.last middleLength)) (endAt ▸ right)
+    unfold Alternates
+    omega
+
+/-- A projection cannot start and finish at the outermost host if its
+odd ray run has nested ends that can be joined inside that host on
+the folded side without an incident outer ray. -/
+theorem no_nested_end_closure_at_last_host
+    (outerRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
+    (middleRays : ∀ j : Fin middleLength, (word (middle.junction j)).switchWalls = true)
+    (odd : middleLength%2=1) (page : middle.start%2 ≠ (outer.start+length)%2)
+    (startAt : proj.host 0 = Fin.last length) (endAt : proj.host (Fin.last middleLength) = Fin.last length)
+    (nested : InsideTunnel (wallInterval layout.wallRank (middle.gap (Fin.last middleLength)))
+      (wallInterval layout.wallRank (middle.gap 0)))
+    (localClear : ∀ j : Fin middleLength, j.val%2=1 →
+      proj.host j.castSucc = Fin.last length → proj.host j.succ = Fin.last length →
+      ∀ a b,
+        ¬ Alternates (layout.wallRank (a,middle.gap 0)).val
+          (layout.wallRank (a,middle.gap (Fin.last middleLength))).val
+          (layout.wallRank (b,middle.gap j.castSucc)).val
+          (layout.wallRank (!b,middle.gap j.succ)).val) :
+    False := by
+  let packed := proj.flattenedOrder false outerRays middleRays
+  refine packed.not_nested_ends_of_odd_closed_ray_run (proj.flattenedWord_switch false) odd ?_ (Or.inl ?_)
+  · intro j side a b
+    change ¬ Alternates (proj.flattenedCoord (a,0)) (proj.flattenedCoord (a,Fin.last middleLength))
+      (proj.flattenedCoord (b,j.castSucc))
+      (proj.flattenedCoord (b ^^ (proj.flattenedWord false j).switchWalls,j.succ))
+    simpa only [flattenedWord_switch, Bool.xor_true] using
+      proj.flattened_end_links_clear page startAt endAt localClear j side a b
+  · change InsideTunnel (coordinateInterval proj.flattenedCoord (Fin.last middleLength))
+      (coordinateInterval proj.flattenedCoord 0)
+    simpa only [InsideTunnel, coordinateInterval, wallInterval, flattenedCoord, JunctionInterval.wall,
+      startAt, endAt, Nat.add_lt_add_iff_left] using nested
+
 end MapFolding.JunctionInterval.RayProjection

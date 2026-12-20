@@ -133,6 +133,8 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   an odd ray run with a turn. In a valley whose same-side turns enclose
   one another, this forces a middle ray on that side to cross the
   boundary of the smaller enclosing tunnel.
+  [ValleyProjectionSteps.lean](MapFolding/ValleyProjectionSteps.lean)
+  proves that at least one side reaches the far end of its outer run.
 - [CoveredCeilingBlock.lean](MapFolding/CoveredCeilingBlock.lean)
   derives the assembly conditions when exterior ports span their children
   and the ceiling turns reach the inner contacts of their end children.
