@@ -346,7 +346,7 @@ valley cases removed. -/
 def RemainingNorthCompleteness : Prop :=
     (∀ w : List Junction, 7 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
       2 < (w.filter (fun j => !j.switchWalls)).length →
-      ¬ ArrangedValleyContinuation w → ¬ ArrangedValleySplice w → ¬ MarkedThreeTurnValley w → ¬ ArrangedRightValleyPrefix w →
+      ¬ ArrangedValleyContinuation w → ¬ ArrangedValleySplice w → ¬ MarkedThreeTurnValley w → ¬ ArrangedRightValleyPrefix w → ¬ ArrangedNestedValleyPrefix w →
       ¬ AcceptedPairExpansion w → ¬ UnarrangedTwoTurnValleyFactor w → ¬ UnarrangedThreeTurnValleyFactor w →
       ¬ ValleyRayCountObstruction w → ¬ ValleyAdjustedMatchObstruction w →
       TurnContraction.NoEqualTurnPair w → ¬ HasLongAlternatingRayRun w → ¬ [.east, .west] <:+: w →
@@ -359,7 +359,7 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
     RemainingNorthCompleteness := by
   rw [solveAssignment_complete_iff_north_endpoint_with_east_before_west]
   constructor
-  · intro complete w _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+  · intro complete w _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
     exact complete w
   · intro complete w
     induction w using (measure (fun w : List Junction => w.length)).wf.induction with
@@ -371,6 +371,8 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
       · exact threeTurn.solver_complete false folded
       by_cases rightPrefix : ArrangedRightValleyPrefix w
       · exact (rightPrefix.accepted_and_folded false).1
+      by_cases nestedPrefix : ArrangedNestedValleyPrefix w
+      · exact (nestedPrefix.accepted_and_folded false).1
       by_cases splice : ArrangedValleySplice w
       · exact (splice.accepted_and_folded false).1
       by_cases expanded : AcceptedPairExpansion w
@@ -392,7 +394,7 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
                   (fun bad => bad.not_flatFoldable false folded) reduced (List.infix_refl w)
                   (by simp [firstNorth,Junction.switchWalls]) lastRay
                 exact complete w (Nat.lt_of_not_ge length)
-                  (fun obstruction => obstruction.not_flatFoldable false folded) descent (Nat.lt_of_not_ge few) matching splice threeTurn rightPrefix expanded
+                  (fun obstruction => obstruction.not_flatFoldable false folded) descent (Nat.lt_of_not_ge few) matching splice threeTurn rightPrefix nestedPrefix expanded
                   (fun bad => bad.not_flatFoldable false folded) (fun bad => bad.not_flatFoldable false folded)
                   (fun bad => bad.not_flatFoldable false folded) (fun bad => bad.not_flatFoldable false folded)
                   reduced alternating separated
@@ -430,14 +432,14 @@ theorem solveAssignment_complete_iff_remaining_north_cases :
     exact (solveAssignment_complete_iff_north_endpoint_with_east_before_west.mp complete) w
   · intro complete
     apply solveAssignment_complete_iff_no_long_alternating_runs.mpr
-    intro w length unobstructed notDescent _ _ _ _ _ _ _ _ _ _ reduced _ _
+    intro w length unobstructed notDescent _ _ _ _ _ _ _ _ _ _ _ reduced _ _
     exact complete w length unobstructed notDescent reduced.isReduced
 
 /-- Soundness for a checked word whose unresolved component still
 contains an internal ray. -/
 def RemainingComponentSoundnessAt (w : List Junction) : Prop :=
     7 < w.length → TurnContraction.NoEqualTurnPair w → ¬ KnownValleyObstruction w →
-      ¬ TwoTurnValley w → ¬ ThreeTurnValleyWithMarkedEnds w → ¬ ArrangedRightValleyPrefix w →
+      ¬ TwoTurnValley w → ¬ ThreeTurnValleyWithMarkedEnds w → ¬ ArrangedRightValleyPrefix w → ¬ ArrangedNestedValleyPrefix w →
       ¬ UnarrangedTwoTurnValleyFactor w → ¬ PrunableTerminalTurn w →
       (∀ leading core trailing : List Junction, w = leading ++ (core ++ trailing) →
         (∀ j ∈ leading, j = .east ∨ j = .west) → (∀ j ∈ trailing, j = .east ∨ j = .west) →
@@ -471,7 +473,7 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
     (∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true → FlatFoldable mv) ↔
     (∀ w, ¬ HasLongAlternatingRayRun w → RemainingComponentSoundnessAt w) := by
   constructor
-  · intro sound w _ _ _ _ _ _ _ _ _ _ x height order injective stations checked _ _ _
+  · intro sound w _ _ _ _ _ _ _ _ _ _ _ x height order injective stations checked _ _ _
     exact (solveAssignment_sound_iff_word.mp sound) w
       ((AcceptedGap.solveWordCached_iff_indexed_diagram w).mpr
         ⟨x, height, order, injective, stations, checked⟩)
@@ -487,6 +489,8 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
       · exact threeTurn.sound false accepted
       by_cases rightPrefix : ArrangedRightValleyPrefix w
       · exact (rightPrefix.accepted_and_folded false).2
+      by_cases nestedPrefix : ArrangedNestedValleyPrefix w
+      · exact (nestedPrefix.accepted_and_folded false).2
       by_cases unreduced : ¬ TurnContraction.NoEqualTurnPair w
       · obtain ⟨leading,trailing,east,rfl⟩ := not_not.mp unreduced
         have smaller : (leading ++ trailing).length <
@@ -553,7 +557,7 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
           have lacksSpanningAssembly :
               ¬ Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked) :=
             fun ⟨cert⟩ => missing (cert.withOppositeInterfaces blocks order injective stations checked)
-          apply sound w alternating (Nat.lt_of_not_ge small) (not_not.mp unreduced) ?_ twoTurnWord threeTurn rightPrefix ?_ prunable ?_ x height order injective stations checked blocks top
+          apply sound w alternating (Nat.lt_of_not_ge small) (not_not.mp unreduced) ?_ twoTurnWord threeTurn rightPrefix nestedPrefix ?_ prunable ?_ x height order injective stations checked blocks top
             ⟨i, five, pairs, missing, obstruction, multipleLowerRuns, lacksTwoRunAssembly,
               lacksUncoveredChainAssembly, lacksCutFreeAssembly, lacksSpanningAssembly⟩
           · intro bad
@@ -601,7 +605,7 @@ theorem solveAssignment_correct_iff_remaining_cases :
   constructor
   · intro correct
     refine ⟨?_, ?_⟩
-    · intro w _ _ _ _ _ _ _ _ _ x height order injective stations checked _ _ _
+    · intro w _ _ _ _ _ _ _ _ _ _ x height order injective stations checked _ _ _
       exact (solveAssignment_sound_iff_word.mp fun mv => (correct mv).mp) w
         ((AcceptedGap.solveWordCached_iff_indexed_diagram w).mpr
           ⟨x, height, order, injective, stations, checked⟩)
@@ -647,7 +651,7 @@ theorem solveAssignment_correct_iff_reduced_and_isolation :
   · rintro ⟨reducedCorrect, _⟩
     apply solveAssignment_correct_iff_remaining_cases.mpr
     refine ⟨?_, ?_⟩
-    · intro w _ reduced _ _ _ _ _ _ _ x height order injective stations checked _ _ _
+    · intro w _ reduced _ _ _ _ _ _ _ _ x height order injective stations checked _ _ _
       have accepted := (AcceptedGap.solveWordCached_iff_indexed_diagram w).mpr
         ⟨x, height, order, injective, stations, checked⟩
       exact (reducedCorrect w reduced.isReduced).mp accepted

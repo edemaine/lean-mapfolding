@@ -184,6 +184,7 @@ import MapFolding.ValleyStackTrace
 import MapFolding.ValleyProjection
 import MapFolding.ValleyProjectionOrder
 import MapFolding.ValleyProjectionSteps
+import MapFolding.ValleyThreeProjection
 import MapFolding.ValleyProjectionBalance
 import MapFolding.ValleyCorrectness
 import MapFolding.TerminalValleyCorrectness

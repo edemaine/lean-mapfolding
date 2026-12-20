@@ -996,8 +996,12 @@ east turn can then be prepended at that wall. The same construction
 orders the ascent's overlap components when it is marked, so soundness
 holds for all three-turn valleys with marked outer runs. The
 completeness reduction excludes the case with an unmarked ascent.
-A balanced right match with an unmarked ascent continues to certify
-both models when any sequence of east turns and rays precedes the valley.
+A nested match continues to certify both models when any sequence of
+east turns and rays precedes the valley. For the converse, the floor
+projects into the ascent when the left match fails. The projection
+identifies where the floor enters the final descent. If the descent
+stays inside the ascent, the floor also reaches its last ray.
+[ValleyThreeProjection.lean](MapFolding/ValleyThreeProjection.lean)
 [ValleyThirdTurnStack.lean](MapFolding/ValleyThirdTurnStack.lean)
 [ValleyThirdTurnStatic.lean](MapFolding/ValleyThirdTurnStatic.lean)
 

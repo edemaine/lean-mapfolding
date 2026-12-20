@@ -3,8 +3,8 @@ import MapFolding.CoveredCeilingTwoLevels
 import MapFolding.SuffixWallOrder
 import MapFolding.CeilingCutPorts
 
-/-! A nested valley folds by ordering the overlap components of the
-central ascent, then extending the exposed floor wall through the prefix. -/
+/-! A balanced floor suffix folds by ordering the covered central run,
+then extending its exposed floor wall through the preceding junctions. -/
 
 namespace MapFolding.ComponentAssembly
 
@@ -2121,6 +2121,59 @@ theorem flatFoldable_of_three_turn_valley_right_match (first : Bool)
   obtain ⟨ordered,before⟩ := exposed_suffix_of_three_turn_valley_right_match first left pre suffix right marked zero fits
   exact (flatFoldable_iff_tunnelWallOrder _ _).mpr (ordered.complete before)
 
+private theorem accepted_and_folded_of_west_free_prefix
+    (first : Bool) (leading core : List Junction) (noWest : .west ∉ leading)
+    {head : Run} {tail : List Run} (checked : check (head :: tail) = true)
+    (reads : word (head :: tail) = core)
+    (highest : ∀ r ∈ tail, r.height < head.height)
+    (orders : ∀ phase, ∃ suffix : TunnelInsertion.ExposedSuffixOrder phase core.get,
+      ∀ j : Fin core.length, j.val < suffix.start → core.get j ≠ .west) :
+    solveWordCached (leading ++ core) = true ∧ FlatFoldable (Assignment.fromJunctions first (leading ++ core).get) := by
+  have clear : .east ∉ reverseWord leading := by
+    intro mem
+    obtain ⟨j,hj,tag⟩ := List.mem_map.mp mem
+    have eq : j = .west := by
+      simpa only [Junction.reverseTurn_reverseTurn,show Junction.east.reverseTurn = .west from rfl]
+        using congrArg Junction.reverseTurn tag
+    exact noWest (eq ▸ List.mem_reverse.mp hj)
+  have folded := TunnelInsertion.ExposedSuffixOrder.foldable_of_prepend_no_west first leading core noWest orders
+  obtain ⟨past,cap,valid,backwards,high⟩ := exists_check_reverseWord_of_highest_start checked highest
+  obtain ⟨runs,last,good,wordRead,_⟩ := check_append_no_east_of_highest_finish valid high (reverseWord leading) clear
+  have accepted : solveWordCached (reverseWord (leading ++ core)) = true :=
+    (AcceptedGap.solveWordCached_iff_diagram _).mpr
+      ⟨_,wordRead.trans ((congrArg (· ++ reverseWord leading)
+        (backwards.trans (congrArg reverseWord reads))).trans (reverseWord_append leading core).symm),good⟩
+  exact ⟨(solveWordCached_reverseWord (leading ++ core)).symm.trans accepted,folded⟩
+
+/-- A nested match also accepts and folds after any prefix with east
+turns and rays, even if the central ascent contains rays. -/
+theorem accepted_and_folded_of_three_turn_rays_nested_prefix (first : Bool)
+    (leading : List Junction) (clear : .west ∉ leading)
+    (pre underLast beyondLast ascent right : List Ray) (marked : right ≠ [])
+    (fitLast : Arrangable 0 0 right underLast) (fitAscent : Arrangable 0 0 ascent.reverse (right ++ beyondLast)) :
+    let w := leading ++ [.east] ++ valleyLabels (pre ++ (underLast ++ beyondLast)) ++
+      [.west] ++ valleyLabels ascent ++ [.east] ++ valleyLabels right
+    solveWordCached w = true ∧ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  let core := [.east] ++ valleyLabels (pre ++ (underLast ++ beyondLast)) ++
+    [.west] ++ valleyLabels ascent ++ [.east] ++ valleyLabels right
+  let target := leading ++ [.east] ++ valleyLabels (pre ++ (underLast ++ beyondLast)) ++
+    [.west] ++ valleyLabels ascent ++ [.east] ++ valleyLabels right
+  change solveWordCached target = true ∧ FlatFoldable (Assignment.fromJunctions first target.get)
+  rw [show target = leading ++ core by simp [target,core,List.append_assoc]]
+  obtain ⟨floor,foot,entry,far,middle,last,checked,reads,_⟩ :=
+    exists_positioned_three_turn_rays_of_nested_match [] pre underLast beyondLast ascent right fitLast fitAscent
+  apply accepted_and_folded_of_west_free_prefix first leading core clear checked
+    (by simpa [core,valleyLabels,List.append_assoc] using reads)
+  · intro r mem
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+    rcases mem with rfl | rfl | rfl
+    · exact (by decide : 0 < 3)
+    · exact (by decide : 2 < 3)
+    · exact (by decide : 1 < 3)
+  · intro phase
+    exact exposed_suffix_of_three_turn_rays_nested_match phase [] pre underLast beyondLast ascent right
+      marked fitLast fitAscent
+
 /-- The balanced right match tolerates any preceding sequence of
 east turns and rays. -/
 theorem accepted_and_folded_of_three_turn_valley_right_prefix (first : Bool)
@@ -2131,36 +2184,20 @@ theorem accepted_and_folded_of_three_turn_valley_right_prefix (first : Bool)
       [Junction.west,Junction.east] ++ valleyLabels right
     solveWordCached w = true ∧ FlatFoldable (Assignment.fromJunctions first w.get) := by
   let core : List Junction := [.east] ++ valleyLabels (pre ++ suffix) ++ [.west,.east] ++ valleyLabels right
-  have clear : .east ∉ reverseWord leading := by
-    intro mem
-    obtain ⟨j,hj,tag⟩ := List.mem_map.mp mem
-    have eq : j = .west := by
-      simpa only [Junction.reverseTurn_reverseTurn,show Junction.east.reverseTurn = .west from rfl]
-        using congrArg Junction.reverseTurn tag
-    exact noWest (eq ▸ List.mem_reverse.mp hj)
-  have static : FlatFoldable (Assignment.fromJunctions first (leading ++ core).get) :=
-    TunnelInsertion.ExposedSuffixOrder.foldable_of_prepend_no_west first leading core noWest
-      (fun phase => exposed_suffix_of_three_turn_valley_right_match phase [] pre suffix right marked zero fits)
+  let target := leading ++ [.east] ++ valleyLabels (pre ++ suffix) ++ [.west,.east] ++ valleyLabels right
+  change solveWordCached target = true ∧ FlatFoldable (Assignment.fromJunctions first target.get)
+  rw [show target = leading ++ core by simp [target,core,List.append_assoc]]
   obtain ⟨floor,foot,entry,far,last,checked,reads,_⟩ :=
     exists_positioned_three_turn_valley_of_balanced_suffix [] pre suffix right marked zero fits
-  have readCore : _ = core := reads
-  obtain ⟨past,cap,valid,backwards,highest⟩ := exists_check_reverseWord_of_highest_start checked
-    (by intro r mem; simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
-        rcases mem with rfl | rfl | rfl
-        · exact (by decide : 0 < 3)
-        · exact (by decide : 2 < 3)
-        · exact (by decide : 1 < 3))
-  obtain ⟨runs,last,good,wordRead,_⟩ := check_append_no_east_of_highest_finish valid highest (reverseWord leading) clear
-  have reverseAccepted : solveWordCached (reverseWord (leading ++ core)) = true :=
-    (AcceptedGap.solveWordCached_iff_diagram _).mpr
-      ⟨_,wordRead.trans ((congrArg (· ++ reverseWord leading)
-        (backwards.trans (congrArg reverseWord readCore))).trans (reverseWord_append leading core).symm),good⟩
-  have accepted : solveWordCached (leading ++ core) = true :=
-    (solveWordCached_reverseWord (leading ++ core)).symm.trans reverseAccepted
-  have associates : leading ++ core =
-      leading ++ [.east] ++ valleyLabels (pre ++ suffix) ++ [.west,.east] ++ valleyLabels right := by
-    simp only [core,List.append_assoc]
-  exact associates ▸ ⟨accepted,static⟩
+  apply accepted_and_folded_of_west_free_prefix first leading core noWest checked reads
+  · intro r mem
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+    rcases mem with rfl | rfl | rfl
+    · exact (by decide : 0 < 3)
+    · exact (by decide : 2 < 3)
+    · exact (by decide : 1 < 3)
+  · intro phase
+    exact exposed_suffix_of_three_turn_valley_right_match phase [] pre suffix right marked zero fits
 
 /-- A balanced right-arm match preceded by east turns and rays, in
 either traversal direction. -/
@@ -2179,5 +2216,26 @@ theorem ArrangedRightValleyPrefix.accepted_and_folded {w : List Junction}
     exact accepted_and_folded_of_three_turn_valley_right_prefix first leading clear pre suffix right marked zero fit
   · rw [← solveWordCached_reverseWord w,flatFoldable_iff_reverseWord first w,reads]
     exact accepted_and_folded_of_three_turn_valley_right_prefix first leading clear pre suffix right marked zero fit
+
+/-- A nested valley match preceded by east turns and rays, in either
+traversal direction. -/
+def ArrangedNestedValleyPrefix (w : List Junction) : Prop :=
+  ∃ (leading : List Junction) (pre underLast beyondLast ascent right : List Ray),
+    .west ∉ leading ∧ right ≠ [] ∧ Arrangable 0 0 right underLast ∧
+    Arrangable 0 0 ascent.reverse (right ++ beyondLast) ∧
+    let shape := leading ++ [.east] ++ valleyLabels (pre ++ (underLast ++ beyondLast)) ++
+      [.west] ++ valleyLabels ascent ++ [.east] ++ valleyLabels right
+    w = shape ∨ reverseWord w = shape
+
+theorem ArrangedNestedValleyPrefix.accepted_and_folded {w : List Junction}
+    (shape : ArrangedNestedValleyPrefix w) (first : Bool) :
+    solveWordCached w = true ∧ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  obtain ⟨leading,pre,underLast,beyondLast,ascent,right,clear,marked,fitLast,fitAscent,reads | reads⟩ := shape
+  · rw [reads]
+    exact accepted_and_folded_of_three_turn_rays_nested_prefix first leading clear
+      pre underLast beyondLast ascent right marked fitLast fitAscent
+  · rw [← solveWordCached_reverseWord w,flatFoldable_iff_reverseWord first w,reads]
+    exact accepted_and_folded_of_three_turn_rays_nested_prefix first leading clear
+      pre underLast beyondLast ascent right marked fitLast fitAscent
 
 end MapFolding.GluingCandidate
