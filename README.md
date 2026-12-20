@@ -823,6 +823,11 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   Reassembly preserves strict containment throughout the component,
   since every connection below the ceiling stays on one side of the cut.
   [CeilingHalfOrders.lean](MapFolding/CeilingHalfOrders.lean)
+  For an uncovered nonterminal ceiling with aligned exterior ports,
+  the component order follows from the stronger component-order
+  property on strictly shorter words. This property also suffices
+  for soundness of the public solver.
+  [CeilingCutInduction.lean](MapFolding/CeilingCutInduction.lean)
   The word has no EEE or WWW. After trimming leading and trailing E/W
   turns, it still has at least seven junctions and an east turn before a
   west turn.
