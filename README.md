@@ -969,6 +969,13 @@ matches are necessary and sufficient.
 [ValleyCorrectness.lean](MapFolding/ValleyCorrectness.lean)
 [ValleyArrangement.lean](MapFolding/ValleyArrangement.lean)
 
+For a descent, ascent, and descent with no rays between the last two
+turns, a checked drawing either matches the left arm to the floor or
+matches the last arm to a balanced suffix of the floor. When the last
+arm is marked and there is no nonempty balanced suffix, the cached
+solver accepts exactly when the left arm has an anchored match.
+[ValleyThirdTurn.lean](MapFolding/ValleyThirdTurn.lean)
+
 For the two-middle-ray case, there is also a separate certificate proof.
 A contiguous factor caps each outer run at three rays. Lean checks
 the symbolic wall-order constraints and verifies each refutation with

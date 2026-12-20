@@ -705,6 +705,52 @@ private theorem read_two_turn_valley {runs : List Run} {left middle right : List
   · apply valleyLabels_injective
     simpa [word, valleyLabels, List.map_map, Function.comp_def] using second.2.2
 
+open RayDiagram RayMatching in
+/-- Read the four runs of a descent, ascent, and descent with no
+rays between the ascent and the second descent. -/
+theorem read_three_turn_valley {runs : List Run} {left middle right : List Ray}
+    (checked : check runs = true)
+    (read : word runs = valleyLabels left ++ .east :: valleyLabels middle ++ .west :: .east :: valleyLabels right) :
+    ∃ a b c d : Run, runs = [a,b,c,d] ∧ b.height < a.height ∧ b.height < c.height ∧
+      d.height < c.height ∧ a.marks.map Prod.snd = left ∧ b.marks.map Prod.snd = middle ∧
+      c.marks = [] ∧ d.marks.map Prod.snd = right := by
+  have count (rays : List Ray) : (valleyLabels rays).countP (fun j => !j.switchWalls) = 0 :=
+    List.countP_eq_zero.mpr (fun _ mem => by simp [valleyLabels_isRay mem])
+  have turns := word_turn_count runs
+  rw [read, List.countP_append, List.countP_cons, List.countP_append, List.countP_cons, List.countP_cons,
+    count, count, count] at turns
+  have length : runs.length = 4 := by simp [Junction.switchWalls] at turns; omega
+  rcases runs with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, rest⟩⟩⟩⟩
+  all_goals simp only [List.length_nil, List.length_cons] at length
+  all_goals try omega
+  have empty : rest = [] := List.length_eq_zero_iff.mp (by omega)
+  subst rest
+  simp only [word_eq_markLabels a (b :: c :: d :: []), List.append_assoc, List.singleton_append] at read
+  have first := ray_prefix_eq (a := if b.height < a.height then .east else .west) (b := .east)
+    (by split <;> rfl) rfl (fun _ => valleyLabels_isRay) (fun _ => valleyLabels_isRay) read
+  have afterFirst := first.2.2
+  simp only [word_eq_markLabels b [c,d], List.append_assoc, List.singleton_append] at afterFirst
+  have second := ray_prefix_eq (a := if c.height < b.height then .east else .west) (b := .west)
+    (by split <;> rfl) rfl (fun _ => valleyLabels_isRay) (fun _ => valleyLabels_isRay) afterFirst
+  have afterSecond := second.2.2
+  simp only [word_eq_markLabels c [d], List.append_assoc, List.singleton_append] at afterSecond
+  have third := ray_prefix_eq (y := valleyLabels []) (a := if d.height < c.height then .east else .west)
+    (b := .east) (by split <;> rfl) rfl (fun _ => valleyLabels_isRay) (fun _ => valleyLabels_isRay) afterSecond
+  refine ⟨a,b,c,d,rfl,?_,?_,?_,valleyLabels_injective first.1,valleyLabels_injective second.1,?_,?_⟩
+  · have kind := first.2.1
+    split at kind <;> simp_all
+  · have kind := second.2.1
+    have distinct := (List.nodup_cons.mp (List.nodup_cons.mp (heights_nodup_of_check checked)).2).1
+    have noEq : b.height ≠ c.height := fun eq => distinct (by simp [eq])
+    split at kind
+    · contradiction
+    · omega
+  · have kind := third.2.1
+    split at kind <;> simp_all
+  · exact List.map_eq_nil_iff.mp (valleyLabels_injective third.1)
+  · apply valleyLabels_injective
+    simpa [word, valleyLabels, List.map_map, Function.comp_def] using third.2.2
+
 open RayMatching in
 private theorem reverseWord_valleyLabels (rays : List Ray) :
     reverseWord (valleyLabels rays) = valleyLabels rays.reverse := by

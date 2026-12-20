@@ -130,7 +130,7 @@ private theorem run_axes (r : Run) :
 
 /-- Read the two words from their shared turn, in either traversal
 direction, when the lower run extends beyond the upper run's far end. -/
-private theorem lower_outer_arm_arranged {runs : List Run} {top bottom : Run}
+theorem lower_outer_arm_arranged {runs : List Run} {top bottom : Run}
     (checked : check runs = true) (topMem : top ∈ runs) (bottomMem : bottom ∈ runs)
     (below : bottom.height < top.height) (nonempty : top.marks ≠ [])
     (direction : top.forward ≠ bottom.forward) (atStart : Bool)
