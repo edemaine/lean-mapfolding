@@ -505,13 +505,9 @@ theorem Blocks.hasCheckedComponentOrder_of_covered_terminal_ray_with_left_ports
     (drawn : drawWord x height = pre ++ [r]) (marks : r.marks = keep ++ [m])
     {n : Nat} (chain : CoveredCeilingChain order injective (Fin.last _) n)
     (columns : blocks.columns i = insert (Fin.last _) chain.lowerColumns)
-    (leftPorts : ∀ {j : Fin (RayDiagram.word (pre ++ [r])).length} {p},
-      blocks.index j.castSucc ≠ blocks.index j.succ →
-      GapIncident p j → p ∈ blocks.columns i → p ≠ Fin.last _ → p = rightTunnelColumn _ j)
-    (opposite : ∀ {j k : Fin (RayDiagram.word (pre ++ [r])).length},
-      blocks.index j.castSucc ≠ blocks.index j.succ → blocks.index k.castSucc ≠ blocks.index k.succ →
-      blocks.index (rightTunnelColumn _ j) = i → blocks.index (leftTunnelColumn _ k) = i →
-      j.val % 2 ≠ k.val % 2)
+    (covered : GapCovered x height (Fin.last _))
+    (noLowerExit : ∀ {j : Fin (RayDiagram.word (pre ++ [r])).length},
+      blocks.index j.castSucc ≠ blocks.index j.succ → leftTunnelColumn _ j ∉ chain.lowerColumns)
     (smaller : ∀ short : List Junction, short.length < (RayDiagram.word (pre ++ [r])).length →
       CheckedComponentOrders short) :
     blocks.HasCheckedComponentOrder order injective i := by
@@ -573,6 +569,14 @@ theorem Blocks.hasCheckedComponentOrder_of_covered_terminal_ray_with_left_ports
       InsideTunnel (coordinateInterval castWalls.coord p) (coordinateInterval castWalls.coord ceiling) := by
     rw [coords]
     exact enclosed p ((Finset.mem_insert.mp (columns ▸ pm)).resolve_left ne)
+  have noExit {j : Fin long.length} (cross : blocks.index j.castSucc ≠ blocks.index j.succ)
+      (exit : blocks.index (leftTunnelColumn long j) = i) : False := by
+    have pm := blocks.mem_columns.mpr exit.symm
+    rcases Finset.mem_insert.mp (columns ▸ pm) with roof | low
+    · obtain ⟨k, crosses, lower⟩ := blocks.exists_lower_exit_at_covered_ceiling chain stations checked
+        top covered cross roof
+      exact noLowerExit crosses lower
+    · exact noLowerExit cross low
   let result : blocks.LocalWallOrder height i :=
     ⟨castWalls, by
       intro p q pm qm ov low
@@ -582,10 +586,14 @@ theorem Blocks.hasCheckedComponentOrder_of_covered_terminal_ray_with_left_ports
       by_cases roof : p = ceiling
       · subst p
         exact castWalls.exposed_of_enclosing gm encloses _ a
-      · have right := leftPorts cross incident pm roof
+      · have port : p = leftTunnelColumn long j ∨ p = rightTunnelColumn long j := by
+          cases travel : goingRight long j.val <;>
+            simpa [GapIncident,leftTunnelColumn,rightTunnelColumn,travel,or_comm] using incident
+        have right := port.resolve_left (fun eq => noExit cross (eq ▸ (blocks.mem_columns.mp pm).symm))
         subst p
         exact (exposedCast _ _).mpr (free j ⟨cross,(blocks.mem_columns.mp pm).symm,roof⟩ a)⟩
-  exact blocks.hasCheckedComponentOrder_of_outermost top gm (fun {_} => highest) result encloses opposite
+  exact blocks.hasCheckedComponentOrder_of_outermost top gm (fun {_} => highest) result encloses
+    (fun _ cross _ exit => (noExit cross exit).elim)
 
 /-- If every exterior port is on the terminal gap itself, they
 cannot form a facing pair. -/
@@ -602,6 +610,7 @@ theorem Blocks.hasCheckedComponentOrder_of_covered_terminal_ray_with_ceiling_por
     (drawn : drawWord x height = pre ++ [r]) (marks : r.marks = keep ++ [m])
     {n : Nat} (chain : CoveredCeilingChain order injective (Fin.last _) n)
     (columns : blocks.columns i = insert (Fin.last _) chain.lowerColumns)
+    (covered : GapCovered x height (Fin.last _))
     (ceilingPorts : ∀ {j : Fin (RayDiagram.word (pre ++ [r])).length} {p},
       blocks.index j.castSucc ≠ blocks.index j.succ →
       GapIncident p j → p ∈ blocks.columns i → p = Fin.last _)
@@ -609,30 +618,16 @@ theorem Blocks.hasCheckedComponentOrder_of_covered_terminal_ray_with_ceiling_por
       CheckedComponentOrders short) :
     blocks.HasCheckedComponentOrder order injective i := by
   apply blocks.hasCheckedComponentOrder_of_covered_terminal_ray_with_left_ports stations checked top
-    drawn marks chain columns (fun h cross pm different => (different (ceilingPorts h cross pm)).elim) _ smaller
-  let long := RayDiagram.word (pre ++ [r])
-  let ceiling := Fin.last long.length
-  intro j k jCross kCross enters exits _
-  have right (j : Fin long.length) : GapIncident (rightTunnelColumn long j) j := by
-    cases h : goingRight long j.val <;> simp [rightTunnelColumn, GapIncident, h]
-  have left (j : Fin long.length) : GapIncident (leftTunnelColumn long j) j := by
-    cases h : goingRight long j.val <;> simp [leftTunnelColumn, GapIncident, h]
-  have enter := ceilingPorts jCross (right j) (blocks.mem_columns.mpr enters.symm)
-  have exit := ceilingPorts kCross (left k) (blocks.mem_columns.mpr exits.symm)
-  have last {j : Fin long.length} (incident : GapIncident ceiling j) : j.val + 1 = long.length := by
-    rcases incident with eq | eq
-    · exact (j.isLt.ne (congrArg Fin.val eq).symm).elim
-    · exact (congrArg Fin.val eq).symm
-  have jLast := last (enter ▸ right j)
-  have kLast := last (exit ▸ left k)
-  have eq : j = k := Fin.ext (by omega)
-  subst k
-  have same : rightTunnelColumn long j = leftTunnelColumn long j := enter.trans exit.symm
-  have col : j.castSucc = j.succ := by
-    cases h : goingRight long j.val
-    · simpa [rightTunnelColumn,leftTunnelColumn,h] using same
-    · simpa [rightTunnelColumn,leftTunnelColumn,h] using same.symm
-  exact jCross (congrArg blocks.index col)
+    drawn marks chain columns covered _ smaller
+  intro j cross low
+  have member := columns.symm ▸ Finset.mem_insert_of_mem low
+  have incident : GapIncident (leftTunnelColumn _ j) j := by
+    cases travel : goingRight (RayDiagram.word (pre ++ [r])) j.val <;>
+      simp [leftTunnelColumn, GapIncident, travel]
+  have port := ceilingPorts cross incident member
+  have below := (chain.mem_lowerColumns_iff_within checked).mp low
+  rw [port] at below
+  exact (lt_irrefl _) below.1
 
 /-- The marked terminal gap is a covered maximum whose lower
 exterior ports enter from the left. -/
@@ -649,13 +644,9 @@ structure Blocks.CoveredFinalRayWithLeftPorts {word : List Junction} {x : WordPo
   member : Fin.last word.length ∈ blocks.columns i
   highest : ∀ {p}, p ∈ blocks.columns i → p ≠ Fin.last word.length →
     height (gapRun word p) < height (gapRun word (Fin.last word.length))
-  leftPorts : ∀ {j : Fin word.length} {p},
+  noLowerExit : ∀ {j : Fin word.length},
     blocks.index j.castSucc ≠ blocks.index j.succ →
-    GapIncident p j → p ∈ blocks.columns i → p ≠ Fin.last word.length → p = rightTunnelColumn word j
-  opposite : ∀ {j k : Fin word.length},
-    blocks.index j.castSucc ≠ blocks.index j.succ → blocks.index k.castSucc ≠ blocks.index k.succ →
-    blocks.index (rightTunnelColumn word j) = i → blocks.index (leftTunnelColumn word k) = i →
-    j.val % 2 ≠ k.val % 2
+    leftTunnelColumn word j ∈ blocks.columns i → leftTunnelColumn word j = Fin.last word.length
 
 theorem Blocks.CoveredFinalRayWithLeftPorts.assemble
     {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
@@ -668,13 +659,18 @@ theorem Blocks.CoveredFinalRayWithLeftPorts.assemble
       topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
     (smaller : ∀ short : List Junction, short.length < word.length → CheckedComponentOrders short) :
     blocks.HasCheckedComponentOrder order injective i := by
-  obtain ⟨pre,r,keep,m,drawn,marks,covered,member,highest,leftPorts,opposite⟩ := shape
+  obtain ⟨pre,r,keep,m,drawn,marks,covered,member,highest,noLowerExit⟩ := shape
   have read := (word_drawWord_of_order order).symm.trans (congrArg RayDiagram.word drawn)
   subst word
   obtain ⟨_, ⟨chain⟩⟩ := exists_covered_ceiling_chain order injective stations checked covered
-  exact blocks.hasCheckedComponentOrder_of_covered_terminal_ray_with_left_ports stations checked top
-    drawn marks chain (blocks.columns_eq_insert_lowerColumns chain checked top member highest)
-    leftPorts opposite smaller
+  have columns := blocks.columns_eq_insert_lowerColumns chain checked top member highest
+  apply blocks.hasCheckedComponentOrder_of_covered_terminal_ray_with_left_ports stations checked top
+    drawn marks chain columns covered _ smaller
+  intro j cross low
+  have atCeiling := noLowerExit cross (columns.symm ▸ Finset.mem_insert_of_mem low)
+  have below := (chain.mem_lowerColumns_iff_within checked).mp low
+  rw [atCeiling] at below
+  exact (lt_irrefl _) below.1
 
 /-- Data for reassembling a covered terminal gap after its last ray is
 removed. Its lower children get their orders from the shorter word. -/

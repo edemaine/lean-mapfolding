@@ -474,6 +474,60 @@ private theorem lower_gap_at_ceiling_interface
     unfold GapOverlap
     omega
 
+/-- A right exterior interface at a covered ceiling also
+has an exit through a lower gap of that component. -/
+theorem Blocks.exists_lower_exit_at_covered_ceiling
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (covered : GapCovered x height g)
+    {j : Fin word.length} (cross : blocks.index j.castSucc ≠ blocks.index j.succ)
+    (exit : leftTunnelColumn word j = g) :
+    ∃ k : Fin word.length, blocks.index k.castSucc ≠ blocks.index k.succ ∧
+      leftTunnelColumn word k ∈ chain.lowerColumns := by
+  obtain ⟨ray, separator, _⟩ := blocks.atBoundary j cross
+  have atEdge : x (gapRight word g) = x (markerPoint j) :=
+    congrArg x (exit ▸ (adjacent_ray_gaps j ray).1)
+  obtain ⟨p, pm, edge⟩ := (lower_gap_at_ceiling_interface chain checked covered separator).2 atEdge
+  have nonstation : ¬ IsStation word (gapRight word p) := by
+    intro station
+    exact markerPoint_not_station ((switchWalls_eq_isRay j).symm.trans ray)
+      (stations station edge ▸ station)
+  obtain ⟨k, point, rayK⟩ := RayParity.exists_ray_of_not_station nonstation
+  have incident : p = k.castSucc ∨ p = k.succ := by
+    have val := congrArg Fin.val point
+    change k.val + 1 = (gapRight word p).val at val
+    cases travel : goingRight word p.val
+    · exact Or.inr (Fin.ext (by simpa [gapRight,travel] using val.symm))
+    · exact Or.inl (Fin.ext (by simpa [gapRight,travel] using val.symm))
+  have isPort : p = leftTunnelColumn word k := by
+    have port : p = leftTunnelColumn word k ∨ p = rightTunnelColumn word k := by
+      cases travel : goingRight word k.val <;>
+        simpa [leftTunnelColumn,rightTunnelColumn,travel,or_comm] using incident
+    refine port.resolve_right ?_
+    intro right
+    have ends := (adjacent_ray_gaps k rayK).2
+    exact (order.gaps p).ne (congrArg x ((right ▸ ends).trans point))
+  have both : blocks.index (leftTunnelColumn word k) ≠ blocks.index (rightTunnelColumn word k) := by
+    intro same
+    have opposite := topComponent_ne_of_separator checked
+      (show (gapSegment order injective (leftTunnelColumn word k)).right ≤ x (markerPoint j) from
+        (congrArg x (adjacent_ray_gaps k rayK).1).trans_le ((congrArg x point).trans edge).le)
+      (show x (markerPoint j) ≤ (gapSegment order injective (rightTunnelColumn word k)).left from by
+        change x (markerPoint j) ≤ x (gapLeft word (rightTunnelColumn word k))
+        rw [(adjacent_ray_gaps k rayK).2, point, edge])
+      (fun s => by
+        obtain ⟨q,rfl⟩ := (gapSegment_bijective order injective).2 s
+        exact separator.separated q)
+    exact opposite ((top _ _).mp same)
+  have atWord : blocks.index k.castSucc ≠ blocks.index k.succ := by
+    cases travel : goingRight word k.val
+    · simpa [leftTunnelColumn,rightTunnelColumn,travel,ne_comm] using both
+    · simpa [leftTunnelColumn,rightTunnelColumn,travel] using both
+  exact ⟨k,atWord,isPort ▸ pm⟩
+
 /-- Every lower gap reaching an exterior interface spans its child.
 This property only concerns gaps incident to actual interfaces of the
 maximal component. -/
