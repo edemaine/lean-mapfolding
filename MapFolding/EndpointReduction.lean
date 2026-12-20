@@ -17,6 +17,31 @@ theorem solveWordCached_append_rays_of_highest_finish {pre : List RayDiagram.Run
   obtain ⟨before, last, valid, read, _⟩ := RayDiagram.check_append_rays_of_highest_finish checked highest labels
   exact (AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨before ++ [last], read, valid⟩
 
+/-- A prefix of an accepted highest final run remains accepted after
+deleting its trailing rays. -/
+theorem solveWordCached_prefix_of_highest_finish
+    {pre : List RayDiagram.Run} {r : RayDiagram.Run} {keep drop : List RayMatching.Mark}
+    (checked : RayDiagram.check (pre ++ [r]) = true)
+    (highest : ∀ s ∈ pre, s.height ≤ r.height) (marks : r.marks = keep ++ drop) :
+    ∃ w, solveWordCached w = true ∧ RayDiagram.word (pre ++ [r]) = w ++
+      drop.map (fun m => if m.2 = .north then Junction.north else .south) := by
+  obtain ⟨valid,read⟩ := RayDiagram.check_trim_rays_of_highest_finish checked highest marks
+  exact ⟨_,(AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨_,rfl,valid⟩,read⟩
+
+/-- An uncovered terminal gap lets the solver delete an exposed
+suffix of ray labels while keeping the remaining run endpoints. -/
+theorem solveWordCached_prefix_of_exposed_final_rays
+    {pre : List RayDiagram.Run} {r : RayDiagram.Run} {keep drop : List RayMatching.Mark} {lo hi : Nat}
+    (checked : RayDiagram.check (pre ++ [r]) = true) (marks : r.marks = keep ++ drop)
+    (exposed : ∀ m ∈ drop, ∀ s ∈ pre, r.height < s.height → s.covers m.1 = false)
+    (terminal : (lo,hi) ∈ r.segments) (atFinish : lo = r.finish ∨ hi = r.finish)
+    (uncovered : RayDiagram.constrained (pre ++ [r]) r lo hi = false) :
+    ∃ w, solveWordCached w = true ∧ RayDiagram.word (pre ++ [r]) = w ++
+      drop.map (fun m => if m.2 = .north then Junction.north else Junction.south) := by
+  obtain ⟨valid,read⟩ := RayDiagram.check_trim_exposed_rays_of_uncovered_finish
+    checked marks exposed terminal atFinish uncovered
+  exact ⟨_,(AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨_,rfl,valid⟩,read⟩
+
 private theorem noEast_reverseWord {w : List Junction} (noWest : .west ∉ w) :
     .east ∉ reverseWord w := by
   intro mem

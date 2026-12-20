@@ -950,6 +950,11 @@ run preserves both cached acceptance and static foldability.
   The word has no adjacent EE or WW. After trimming leading and trailing E/W
   turns, it still has at least seven junctions and an east turn before a
   west turn.
+  A checked final run also permits deleting an exposed suffix of
+  rays. If the original terminal gap is uncovered, the enlarged gap
+  stays uncovered and the run endpoints can stay fixed. A highest
+  final run can instead stretch its terminal gap beyond all lower runs.
+  [RayExtension.lean](MapFolding/RayExtension.lean)
 - Completeness for statically foldable words of length at least eight
   with a north opening, an N/S endpoint, an east turn before a west turn,
   and no adjacent EE, WW, or EW. A contiguous EW between rays in a
