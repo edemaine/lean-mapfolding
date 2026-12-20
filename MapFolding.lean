@@ -184,6 +184,7 @@ import MapFolding.ValleyProjectionSteps
 import MapFolding.ValleyProjectionBalance
 import MapFolding.ValleyCorrectness
 import MapFolding.TerminalValleyCorrectness
+import MapFolding.TerminalPruning
 import MapFolding.ValleyContinuation
 import MapFolding.TwoTurnCorrectness
 import MapFolding.ValleyTwoMiddle

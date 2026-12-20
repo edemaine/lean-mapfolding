@@ -29,7 +29,8 @@ private theorem Run.start_station_of_check {runs : List Run} (checked : check ru
     rw [shape]
     exact List.mem_append_left _ (List.getLast_mem _)
 
-private theorem Run.mark_inside_cover_of_check {runs : List Run} (checked : check runs = true)
+/-- A marker covered by a run is strictly between that run’s stations. -/
+theorem Run.mark_inside_cover_of_check {runs : List Run} (checked : check runs = true)
     {r s : Run} (rMem : r ∈ runs) (sMem : s ∈ runs)
     {mark : Mark} (marked : mark ∈ r.marks) (cover : s.covers mark.1 = true) :
     s.left < mark.1 ∧ mark.1 < s.right := by

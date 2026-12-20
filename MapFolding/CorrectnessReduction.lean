@@ -9,6 +9,7 @@ import MapFolding.AlternatingRayReduction
 import MapFolding.ValleyTwoMiddle
 import MapFolding.TwoTurnCorrectness
 import MapFolding.ValleyContinuation
+import MapFolding.TerminalPruning
 
 namespace MapFolding.GluingCandidate
 
@@ -378,7 +379,7 @@ theorem solveAssignment_complete_iff_remaining_north_cases :
 contains an internal ray. -/
 def RemainingComponentSoundnessAt (w : List Junction) : Prop :=
     TurnContraction.IsReduced w → ¬ KnownValleyObstruction w → ¬ TwoTurnValley w →
-      ¬ UnarrangedTwoTurnValleyFactor w →
+      ¬ UnarrangedTwoTurnValleyFactor w → ¬ PrunableTerminalTurn w →
       (∀ leading core trailing : List Junction, w = leading ++ (core ++ trailing) →
         (∀ j ∈ leading, j = .east ∨ j = .west) → (∀ j ∈ trailing, j = .east ∨ j = .west) →
         6 < core.length ∧ [.east, .west] <+ core ∧ ¬ RayBoundedTurnChains core ∧
@@ -409,7 +410,7 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
     (∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true → FlatFoldable mv) ↔
     (∀ w, ¬ HasLongAlternatingRayRun w → RemainingComponentSoundnessAt w) := by
   constructor
-  · intro sound w _ _ _ _ _ _ x height order injective stations checked _ _ _
+  · intro sound w _ _ _ _ _ _ _ x height order injective stations checked _ _ _
     exact (solveAssignment_sound_iff_word.mp sound) w
       ((AcceptedGap.solveWordCached_iff_indexed_diagram w).mpr
         ⟨x, height, order, injective, stations, checked⟩)
@@ -419,6 +420,9 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
     induction w using (measure (fun w : List Junction => w.length)).wf.induction with
     | h w ih =>
       intro accepted
+      by_cases prunable : PrunableTerminalTurn w
+      · obtain ⟨short, smaller, solver, stack⟩ := prunable.exists_shorter false
+        exact stack (ih short smaller solver)
       by_cases twoTurnWord : TwoTurnValley w
       · exact twoTurnWord.sound accepted
       by_cases alternating : HasLongAlternatingRayRun w
@@ -479,7 +483,7 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
             have lacksSpanningAssembly :
                 ¬ Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked) :=
               fun ⟨cert⟩ => missing (cert.withOppositeInterfaces blocks order injective stations checked)
-            apply sound w alternating reduced ?_ twoTurnWord ?_ ?_ x height order injective stations checked blocks top
+            apply sound w alternating reduced ?_ twoTurnWord ?_ prunable ?_ x height order injective stations checked blocks top
               ⟨i, five, pairs, missing, obstruction, multipleLowerRuns, lacksTwoRunAssembly,
                 lacksUncoveredChainAssembly, lacksCutFreeAssembly, lacksSpanningAssembly⟩
             · intro bad
@@ -517,7 +521,7 @@ theorem solveAssignment_correct_iff_remaining_cases :
   constructor
   · intro correct
     refine ⟨?_, ?_⟩
-    · intro w _ _ _ _ _ x height order injective stations checked _ _ _
+    · intro w _ _ _ _ _ _ x height order injective stations checked _ _ _
       exact (solveAssignment_sound_iff_word.mp fun mv => (correct mv).mp) w
         ((AcceptedGap.solveWordCached_iff_indexed_diagram w).mpr
           ⟨x, height, order, injective, stations, checked⟩)
@@ -563,7 +567,7 @@ theorem solveAssignment_correct_iff_reduced_and_isolation :
   · rintro ⟨reducedCorrect, _⟩
     apply solveAssignment_correct_iff_remaining_cases.mpr
     refine ⟨?_, ?_⟩
-    · intro w reduced _ _ _ _ x height order injective stations checked _ _ _
+    · intro w reduced _ _ _ _ _ x height order injective stations checked _ _ _
       have accepted := (AcceptedGap.solveWordCached_iff_indexed_diagram w).mpr
         ⟨x, height, order, injective, stations, checked⟩
       exact (reducedCorrect w reduced).mp accepted

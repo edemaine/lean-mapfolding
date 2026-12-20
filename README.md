@@ -147,6 +147,9 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   for rays hidden by unmarked runs inside a covered gap.
   [TerminalValleyCorrectness.lean](MapFolding/TerminalValleyCorrectness.lean)
   uses this balance to extend valley correctness to arbitrary terminal turns.
+  [TerminalPruning.lean](MapFolding/TerminalPruning.lean) reduces soundness
+  to a shorter word when a terminal turn can be dropped. This includes a
+  covered terminal run whose hidden rays all reach one gap after deletion.
   [ValleyContinuation.lean](MapFolding/ValleyContinuation.lean) extends an
   anchored valley by any suffix whose west turns precede its east turns.
   The drawing extends and splices highest runs. The stack inserts the valley
