@@ -110,8 +110,8 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   outer tunnels enclose the run.
   The balance proof also applies to an even ray run that stays on one
   side of its starting tunnel and then returns to its band. At a
-  same-side exit from a descent's enclosing tunnel, the exiting ray
-  must match the adjacent outer ray in compass label.
+  first exit from an east turn's enclosing tunnel, the exit must
+  use the folded side and compass label of the preceding outer ray.
   An odd ray chain with exposed ends has signed balance one unit,
   with sign fixed by its endpoint order. For a subword with a single
   turn, exposed end walls and nesting in the direction of the turn

@@ -1,6 +1,7 @@
 import MapFolding.CeilingComponents
 import MapFolding.RayChainBalance
 import MapFolding.ThreeGapRayOrders
+import MapFolding.TurnForest
 
 /-! A ceiling above a single run of rays can be assembled without a bound
 on the number of lower tunnels. -/
@@ -210,16 +211,19 @@ private theorem RayRun.direction_eq {start n : Nat}
 private def runWall (initial : Bool) (k : Nat) : Bool :=
   initial ^^ decide (k % 2 = 1)
 
-private theorem RayRun.balance_of_exposed_wall_path {start n : Nat} (chain : RayRun word start n)
+private theorem RayRun.exists_order_of_exposed_wall_path {start n : Nat} (chain : RayRun word start n)
     (old : PartialWallOrder first word.get (rayRunColumns word start n))
-    (even : n % 2 = 0) (initial : Bool)
+    (initial : Bool)
     (startFree : ∀ k : Fin n, k.val % 2 = 1 →
       let e := link word.get (chain.cut k) (runWall initial k.val)
       ¬ BetweenWalls (old.coord e.1) (old.coord e.2) (old.coord (initial, chain.gap 0)))
-    (finishFree : ∀ k : Fin n, k.val % 2 = 0 →
+    (finishFree : ∀ k : Fin n, k.val % 2 = n % 2 →
       let e := link word.get (chain.cut k) (runWall initial k.val)
-      ¬ BetweenWalls (old.coord e.1) (old.coord e.2) (old.coord (initial, chain.gap (Fin.last n)))) :
-    balance (List.ofFn chain.rayAt) = 0 := by
+      ¬ BetweenWalls (old.coord e.1) (old.coord e.2) (old.coord (runWall initial n, chain.gap (Fin.last n)))) :
+    ∃ order : RayChain.Order n
+      (RayChain.direction (tunnelPhase first word.get (chain.gap 0)) (List.ofFn chain.rayAt)),
+      order.rank 0 = old.coord (initial, chain.gap 0) ∧
+      order.rank n = old.coord (runWall initial n, chain.gap (Fin.last n)) := by
   let selected := runWall initial
   let path (k : Nat) : Wall word.length :=
     (selected k, if hk : k ≤ n then chain.gap ⟨k, by omega⟩ else chain.gap 0)
@@ -228,8 +232,8 @@ private theorem RayRun.balance_of_exposed_wall_path {start n : Nat} (chain : Ray
     have le : k.val ≤ n := by have := k.isLt; omega
     simp [path, le]
   have startPath : path 0 = (initial, chain.gap 0) := by simpa [selected, runWall] using atGap 0
-  have finishPath : path n = (initial, chain.gap (Fin.last n)) := by
-    simpa [selected, runWall, even] using atGap (Fin.last n)
+  have finishPath : path n = (runWall initial n, chain.gap (Fin.last n)) :=
+    atGap (Fin.last n)
   have flip (k : Nat) : selected (k+1) = (selected k ^^ true) := by
     unfold selected runWall
     by_cases odd : k % 2 = 1
@@ -248,7 +252,7 @@ private theorem RayRun.balance_of_exposed_wall_path {start n : Nat} (chain : Ray
   have retained {k : Nat} (bound : k < n) :
       RetainedCut (rayRunColumns word start n) (chain.cut ⟨k, bound⟩) :=
     ⟨chain.gap_mem ⟨k, by omega⟩, show _ from (chain.gap_mem ⟨k+1, by omega⟩)⟩
-  have made : RayChain.Order n
+  let made : RayChain.Order n
       (RayChain.direction (tunnelPhase first word.get (chain.gap 0)) (List.ofFn chain.rayAt)) := by
     refine ⟨rank, ?_, ?_, ?_, ?_, ?_⟩
     · intro i j hi hj same
@@ -299,8 +303,24 @@ private theorem RayRun.balance_of_exposed_wall_path {start n : Nat} (chain : Ray
       have clear := startFree ⟨j,hj⟩ side
       simpa only [show runWall initial j = selected j from rfl, reads hj, startPath, rank] using clear
     · intro j hj side
-      have clear := finishFree ⟨j,hj⟩ (side.trans even)
+      have clear := finishFree ⟨j,hj⟩ side
       simpa only [show runWall initial j = selected j from rfl, reads hj, finishPath, rank] using clear
+  exact ⟨made, congrArg old.coord startPath, congrArg old.coord finishPath⟩
+
+private theorem RayRun.balance_of_exposed_wall_path {start n : Nat} (chain : RayRun word start n)
+    (old : PartialWallOrder first word.get (rayRunColumns word start n))
+    (even : n % 2 = 0) (initial : Bool)
+    (startFree : ∀ k : Fin n, k.val % 2 = 1 →
+      let e := link word.get (chain.cut k) (runWall initial k.val)
+      ¬ BetweenWalls (old.coord e.1) (old.coord e.2) (old.coord (initial, chain.gap 0)))
+    (finishFree : ∀ k : Fin n, k.val % 2 = 0 →
+      let e := link word.get (chain.cut k) (runWall initial k.val)
+      ¬ BetweenWalls (old.coord e.1) (old.coord e.2) (old.coord (initial, chain.gap (Fin.last n)))) :
+    balance (List.ofFn chain.rayAt) = 0 := by
+  obtain ⟨made, _, _⟩ := chain.exists_order_of_exposed_wall_path old initial startFree (by
+    intro k side
+    simpa only [runWall, even, Nat.zero_ne_one, decide_false, Bool.xor_false] using
+      finishFree k (side.trans even))
   apply RayChain.balance_eq_zero_of_order_of_even_length
   · simpa only [List.length_ofFn] using even
   · simpa only [List.length_ofFn] using made
@@ -322,17 +342,66 @@ theorem RayRun.balance_of_exposed_ends {start n : Nat} (chain : RayRun word star
   · intro k side
     exact finishFree false (chain.cut k) (retained k) (by change (start+k.val)%2 = _; omega) _
 
-/-- If the walls outside both boundaries of an even ray run are
-exposed to its internal links, the run is balanced. Neither
-boundary cut needs to be a turn. -/
-theorem RayRun.balance_of_exposed_neighbors {start n : Nat}
+/-- An odd ray run with both end tunnels exposed on their outward folded
+sides has disjoint end tunnels. The two wall paths exchange lower and upper
+walls, yet their endpoint comparisons must yield the same ray balance. -/
+theorem RayRun.disjoint_of_odd_exposed_ends {start n : Nat} (chain : RayRun word start n)
+    (old : PartialWallOrder first word.get (rayRunColumns word start n))
+    (odd : n % 2 = 1)
+    (startFree : ∀ a, old.Exposed ((start + 1) % 2) (a, chain.gap 0))
+    (finishFree : ∀ a, old.Exposed ((start + n) % 2) (a, chain.gap (Fin.last n))) :
+    BelowTunnel (coordinateInterval old.coord (chain.gap 0))
+      (coordinateInterval old.coord (chain.gap (Fin.last n))) ∨
+    BelowTunnel (coordinateInterval old.coord (chain.gap (Fin.last n)))
+      (coordinateInterval old.coord (chain.gap 0)) := by
+  have retained (k : Fin n) : RetainedCut (rayRunColumns word start n) (chain.cut k) := by
+    have next : (chain.cut k).succ = chain.gap k.succ := Fin.ext (Nat.add_assoc start k.val 1)
+    exact ⟨chain.gap_mem k.castSucc, next.symm ▸ chain.gap_mem k.succ⟩
+  have sign {face : Bool} {rays : List Ray} {m : Nat} (length : rays.length = m)
+      (oddLength : m % 2 = 1) (order : RayChain.Order m (RayChain.direction face rays)) :
+      balance rays = if face ^^ decide (order.rank 0 < order.rank m) then 1 else -1 := by
+    subst m
+    exact RayChain.balance_eq_endpoint_sign_of_order_of_odd_length oddLength order
+  have read (a : Bool) : balance (List.ofFn chain.rayAt) =
+      if tunnelPhase first word.get (chain.gap 0) ^^ decide
+        (old.coord (a, chain.gap 0) < old.coord (!a, chain.gap (Fin.last n))) then 1 else -1 := by
+    obtain ⟨order, startAt, finishAt⟩ := chain.exists_order_of_exposed_wall_path old a
+      (fun k side => startFree a (chain.cut k) (retained k) (by change (start+k.val)%2 = _; omega) _)
+      (fun k side => finishFree _ (chain.cut k) (retained k) (by change (start+k.val)%2 = _; omega) _)
+    rw [sign List.length_ofFn odd order, startAt, finishAt]
+    simp only [runWall, odd, decide_true, Bool.xor_true]
+  have distinct : chain.gap 0 ≠ chain.gap (Fin.last n) := by
+    intro eq
+    have same := congrArg Fin.val eq
+    change start + 0 = start + n at same
+    omega
+  have lower := read false
+  have upper := read true
+  simp only [Bool.not_false, Bool.not_true] at lower upper
+  have startOrdered := old.ordered _ (chain.gap_mem 0)
+  have finishOrdered := old.ordered _ (chain.gap_mem (Fin.last n))
+  rcases old.laminar (chain.gap_mem 0) (chain.gap_mem (Fin.last n)) distinct with
+    apart | apart | inside | inside
+  · exact Or.inl apart
+  · exact Or.inr apart
+  all_goals
+    simp only [InsideTunnel, coordinateInterval] at inside startOrdered finishOrdered
+    have rise : old.coord (false, chain.gap 0) < old.coord (true, chain.gap (Fin.last n)) := by omega
+    have fall : ¬ old.coord (true, chain.gap 0) < old.coord (false, chain.gap (Fin.last n)) := by omega
+    cases h : tunnelPhase first word.get (chain.gap 0) <;>
+      simp [h, rise, fall] at lower upper <;> omega
+
+private theorem RayRun.exposed_ends_of_neighbors {start n : Nat}
     (chain : RayRun word start n) (layout : TunnelWallOrder first word.get)
-    (even : n % 2 = 0) (starts : 0 < start) (finishes : start + n < word.length)
+    (starts : 0 < start) (finishes : start + n < word.length)
     (before : ∀ a, (PartialWallOrder.restrict layout (rayRunColumns word start n)).Exposed
       ((start+1)%2) (a, ⟨start-1, by omega⟩))
     (after : ∀ a, (PartialWallOrder.restrict layout (rayRunColumns word start n)).Exposed
       ((start+n)%2) (a, ⟨start+n+1, by omega⟩)) :
-    balance (List.ofFn chain.rayAt) = 0 := by
+    (∀ a, (PartialWallOrder.restrict layout (rayRunColumns word start n)).Exposed
+      ((start+1)%2) (a, chain.gap 0)) ∧
+    (∀ a, (PartialWallOrder.restrict layout (rayRunColumns word start n)).Exposed
+      ((start+n)%2) (a, chain.gap (Fin.last n))) := by
   let l : Fin word.length := ⟨start-1, by omega⟩
   let r : Fin word.length := ⟨start+n, finishes⟩
   have leftAbsent : l.castSucc ∉ rayRunColumns word start n := by simp [l]; omega
@@ -343,7 +412,7 @@ theorem RayRun.balance_of_exposed_neighbors {start n : Nat}
     Or.inl ⟨rfl, leftPort.symm ▸ chain.gap_mem 0⟩
   have rightIncident : IncidentCut (rayRunColumns word start n) r.succ r :=
     Or.inr ⟨rfl, rightPort.symm ▸ chain.gap_mem (Fin.last n)⟩
-  apply chain.balance_of_exposed_ends (PartialWallOrder.restrict layout _) even
+  constructor
   · intro a
     have parity : l.val % 2 = (start+1) % 2 := by change (start-1)%2 = _; omega
     have free := (PartialWallOrder.exposed_iff_across_incident_cut layout leftAbsent leftIncident a).mpr
@@ -357,19 +426,33 @@ theorem RayRun.balance_of_exposed_neighbors {start n : Nat}
     simp only [portColumn, here, ↓reduceIte] at free
     exact rightPort ▸ free
 
-/-- If the entire run lies within the start tunnel and the exit goes
-to a disjoint tunnel, both outside walls miss every retained link.
-An even run in this configuration must be balanced. -/
-theorem RayRun.balance_before_exit {start n : Nat}
+/-- If the walls outside both boundaries of an even ray run are
+exposed to its internal links, the run is balanced. Neither
+boundary cut needs to be a turn. -/
+theorem RayRun.balance_of_exposed_neighbors {start n : Nat}
     (chain : RayRun word start n) (layout : TunnelWallOrder first word.get)
     (even : n % 2 = 0) (starts : 0 < start) (finishes : start + n < word.length)
+    (before : ∀ a, (PartialWallOrder.restrict layout (rayRunColumns word start n)).Exposed
+      ((start+1)%2) (a, ⟨start-1, by omega⟩))
+    (after : ∀ a, (PartialWallOrder.restrict layout (rayRunColumns word start n)).Exposed
+      ((start+n)%2) (a, ⟨start+n+1, by omega⟩)) :
+    balance (List.ofFn chain.rayAt) = 0 := by
+  obtain ⟨startFree, finishFree⟩ := chain.exposed_ends_of_neighbors layout starts finishes before after
+  exact chain.balance_of_exposed_ends _ even startFree finishFree
+
+private theorem exposed_neighbors_before_exit {start n : Nat}
+    (layout : TunnelWallOrder first word.get)
+    (starts : 0 < start) (finishes : start + n < word.length)
     (inside : ∀ p ∈ rayRunColumns word start n,
       InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank ⟨start-1, by omega⟩))
     (disjoint : BelowTunnel (wallInterval layout.wallRank ⟨start-1, by omega⟩)
         (wallInterval layout.wallRank ⟨start+n+1, by omega⟩) ∨
       BelowTunnel (wallInterval layout.wallRank ⟨start+n+1, by omega⟩)
         (wallInterval layout.wallRank ⟨start-1, by omega⟩)) :
-    balance (List.ofFn chain.rayAt) = 0 := by
+    (∀ a, (PartialWallOrder.restrict layout (rayRunColumns word start n)).Exposed
+      ((start+1)%2) (a, ⟨start-1, by omega⟩)) ∧
+    (∀ a, (PartialWallOrder.restrict layout (rayRunColumns word start n)).Exposed
+      ((start+n)%2) (a, ⟨start+n+1, by omega⟩)) := by
   let host : Gap word := ⟨start-1, by omega⟩
   let exit : Gap word := ⟨start+n+1, by omega⟩
   have bounds (p : Gap word) (pm : p ∈ rayRunColumns word start n) (a : Bool) :
@@ -380,7 +463,7 @@ theorem RayRun.balance_before_exit {start n : Nat}
     change InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank host) at container
     change (layout.wallRank (false,p)).val < (layout.wallRank (true,p)).val at ordered
     cases a <;> simp only [InsideTunnel, wallInterval] at container ⊢ <;> omega
-  apply chain.balance_of_exposed_neighbors layout even starts finishes
+  constructor
   · intro a j kept _ b
     have lo := bounds j.castSucc kept.1 b
     have hi := bounds j.succ kept.2 (b ^^ (word.get j).switchWalls)
@@ -397,6 +480,22 @@ theorem RayRun.balance_before_exit {start n : Nat}
     change ¬ BetweenWalls (layout.wallRank (b,j.castSucc)).val
       (layout.wallRank (b ^^ (word.get j).switchWalls, j.succ)).val (layout.wallRank (a,exit)).val
     cases a <;> simp only [BelowTunnel, wallInterval, BetweenWalls] at disjoint ⊢ <;> omega
+
+/-- If the entire run lies within the start tunnel and the exit goes
+to a disjoint tunnel, both outside walls miss every retained link.
+An even run in this configuration must be balanced. -/
+theorem RayRun.balance_before_exit {start n : Nat}
+    (chain : RayRun word start n) (layout : TunnelWallOrder first word.get)
+    (even : n % 2 = 0) (starts : 0 < start) (finishes : start + n < word.length)
+    (inside : ∀ p ∈ rayRunColumns word start n,
+      InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank ⟨start-1, by omega⟩))
+    (disjoint : BelowTunnel (wallInterval layout.wallRank ⟨start-1, by omega⟩)
+        (wallInterval layout.wallRank ⟨start+n+1, by omega⟩) ∨
+      BelowTunnel (wallInterval layout.wallRank ⟨start+n+1, by omega⟩)
+        (wallInterval layout.wallRank ⟨start-1, by omega⟩)) :
+    balance (List.ofFn chain.rayAt) = 0 := by
+  obtain ⟨before, after⟩ := exposed_neighbors_before_exit layout starts finishes inside disjoint
+  exact chain.balance_of_exposed_neighbors layout even starts finishes before after
 
 /-- Before a middle run exits the outer tunnel of a descent through
 a ray on the side of the preceding outer ray, its interior rays
@@ -456,6 +555,81 @@ theorem RayRun.balance_and_match_of_same_side_exit {j k : Fin word.length} {n : 
     simp only [a, b, phase, Junction.switchWalls, TunnelStep, Bool.false_eq_true, Bool.not_true, Bool.not_false,
       ↓reduceIte] at leftRay exitRay stepLeft stepExit ⊢ <;>
     simp only [intervals, BelowTunnel, InsideTunnel] at stepLeft stepExit startInside other <;> omega
+
+/-- The first ray exiting the outer tunnel of an east turn is on the same
+folded side as the preceding outer ray. Its label agrees with that ray,
+and the middle prefix before it has zero signed balance. -/
+theorem RayRun.balance_and_match_of_first_exit {j k : Fin word.length} {n : Nat}
+    (chain : RayRun word (j.val+2) n) (layout : TunnelWallOrder first word.get)
+    (endAt : k.val = j.val+2+n)
+    (leftRay : (word.get j).switchWalls = true) (exitRay : (word.get k).switchWalls = true)
+    (descent : word.get ⟨j.val+1, by have := k.isLt; omega⟩ = .east)
+    (held : ∀ p ∈ rayRunColumns word (j.val+2) n,
+      InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank j.succ))
+    (exits : ¬ InsideTunnel (wallInterval layout.wallRank k.succ) (wallInterval layout.wallRank j.succ)) :
+    j.val % 2 = k.val % 2 ∧ balance (List.ofFn chain.rayAt) = 0 ∧ word.get k = word.get j := by
+  suffices side : j.val % 2 = k.val % 2 from
+    ⟨side, chain.balance_and_match_of_same_side_exit layout endAt side leftRay exitRay descent held exits⟩
+  by_contra wrongSide
+  let intervals := wallInterval layout.wallRank
+  let d : Fin word.length := ⟨j.val+1, by have := k.isLt; omega⟩
+  have east : word.get d = .east := descent
+  have turn : (word.get d).switchWalls = false := by rw [east]; rfl
+  have odd : n % 2 = 1 := by omega
+  have turnSide : d.val % 2 = k.val % 2 := by change (j.val+1) % 2 = _; omega
+  have different : d ≠ k := by
+    intro eq
+    have values := congrArg Fin.val eq
+    change j.val+1 = k.val at values
+    omega
+  have firstGap : chain.gap 0 = d.succ := rfl
+  have lastGap : chain.gap (Fin.last n) = k.castSucc := Fin.ext endAt.symm
+  have lastHeld : InsideTunnel (intervals k.castSucc) (intervals j.succ) :=
+    held _ (lastGap ▸ chain.gap_mem (Fin.last n))
+  have regions := TunnelForest.turn_ray_regions layout different turnSide turn exitRay
+  simp only [turnOuter, turnInner, east, ↓reduceIte] at regions
+  have outer : d.castSucc = j.succ := rfl
+  rw [outer] at regions
+  have nested : InsideTunnel (intervals k.castSucc) (intervals d.succ) := by
+    rcases regions with exitsRegion | insideRegion
+    · exact exitsRegion.1.resolve_left (fun outside => outside lastHeld)
+    · exact False.elim (exits insideRegion.2.1)
+  have distinct : j.succ ≠ k.succ := by
+    intro eq
+    have values := congrArg Fin.val eq
+    change j.val+1 = k.val+1 at values
+    omega
+  have separated : BelowTunnel (intervals k.castSucc) (intervals k.succ) ∨
+      BelowTunnel (intervals k.succ) (intervals k.castSucc) := by
+    have apart := layout.disjoint_ray_columns k exitRay
+    cases side : goingRight word k.val
+    · simpa [leftTunnelColumn, rightTunnelColumn, side, intervals, or_comm] using apart
+    · simpa [leftTunnelColumn, rightTunnelColumn, side, intervals] using apart
+  have lastOrdered : (intervals k.castSucc).1 < (intervals k.castSucc).2 := layout.ordered _
+  have firstOrdered : (intervals d.succ).1 < (intervals d.succ).2 := layout.ordered _
+  have exitOrdered : (intervals k.succ).1 < (intervals k.succ).2 := layout.ordered _
+  have apart : BelowTunnel (intervals j.succ) (intervals k.succ) ∨
+      BelowTunnel (intervals k.succ) (intervals j.succ) := by
+    rcases layout.laminar distinct with low | high | encloses | enclosed
+    · exact Or.inl low
+    · exact Or.inr high
+    · change InsideTunnel (intervals j.succ) (intervals k.succ) at encloses
+      simp only [InsideTunnel, BelowTunnel] at encloses lastHeld separated
+      rcases separated with low | high <;> omega
+    · exact False.elim (exits enclosed)
+  have starts : 0 < j.val+2 := by omega
+  have finishes : j.val+2+n < word.length := endAt ▸ k.isLt
+  have host : (⟨j.val+2-1, by omega⟩ : Gap word) = j.succ := Fin.ext (by simp)
+  have finish : (⟨j.val+2+n+1, by omega⟩ : Gap word) = k.succ := Fin.ext (by simp [endAt])
+  obtain ⟨before, after⟩ := exposed_neighbors_before_exit layout starts finishes
+    (fun p pm => host.symm ▸ held p pm) (host.symm ▸ finish.symm ▸ apart)
+  obtain ⟨startFree, finishFree⟩ := chain.exposed_ends_of_neighbors layout starts finishes before after
+  have endApart := chain.disjoint_of_odd_exposed_ends _ odd startFree finishFree
+  change BelowTunnel (intervals (chain.gap 0)) (intervals (chain.gap (Fin.last n))) ∨
+    BelowTunnel (intervals (chain.gap (Fin.last n))) (intervals (chain.gap 0)) at endApart
+  rw [firstGap, lastGap] at endApart
+  simp only [InsideTunnel, BelowTunnel] at nested endApart
+  rcases endApart with low | high <;> omega
 
 /-- If an even ray run stays on one side of its starting tunnel,
 a following ray returning to the band of that starting tunnel
