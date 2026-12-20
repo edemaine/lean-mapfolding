@@ -861,9 +861,10 @@ one ascent chain after trimming terminal turns. They also exclude turn
 subdivisions of accepted words of length at most six after trimming.
 The word avoids the patterns in `KnownValleyObstruction`. Completeness also
 excludes E/W valleys with one middle ray and nonempty ray runs on both
-sides. A highest final run can be extended by any ray suffix. If both
-outer runs have at least two rays, the stack and diagram models both
-reject the valley. [CorrectnessReduction.lean](MapFolding/CorrectnessReduction.lean)
+sides. If both outer runs have at least two rays, the stack and diagram
+models both reject the valley. A singleton outer ray can also match a
+middle ray preceded by a balanced ray sequence. The resulting drawing has
+a highest final run, so an arbitrary ray suffix can be appended. [CorrectnessReduction.lean](MapFolding/CorrectnessReduction.lean)
 
 A construction through tunnel coordinates must account for both the
 choice of stack and the balance of the drawing. In
