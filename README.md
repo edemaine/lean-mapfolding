@@ -140,6 +140,8 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   [ValleyCorrectness.lean](MapFolding/ValleyCorrectness.lean) combines this
   with the constructive direction to prove solver correctness for two-turn
   valleys with nonempty outer runs.
+  [TwoTurnCorrectness.lean](MapFolding/TwoTurnCorrectness.lean) extends this
+  to every word with at most two turns, including terminal turns.
 - [CoveredCeilingBlock.lean](MapFolding/CoveredCeilingBlock.lean)
   derives the assembly conditions when exterior ports span their children
   and the ceiling turns reach the inner contacts of their end children.
