@@ -803,7 +803,9 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   [CeilingCutPorts.lean](MapFolding/CeilingCutPorts.lean)
   Cutting the drawing inside the ceiling preserves the diagram checks
   on both sides. The two slices read the prefix and suffix at the gap
-  and certify solver acceptance of each.
+  and certify solver acceptance of each. Clipping preserves the
+  overlap components of retained columns and keeps the shortened
+  ceiling as the root of its component.
   [CeilingCutRestriction.lean](MapFolding/CeilingCutRestriction.lean)
   The word has no EEE or WWW. After trimming leading and trailing E/W
   turns, it still has at least seven junctions and an east turn before a

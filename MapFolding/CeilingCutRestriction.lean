@@ -1,6 +1,7 @@
 import MapFolding.CeilingCutChains
 import MapFolding.DiagramSeparation
 import MapFolding.SingleCrossingSlice
+import MapFolding.SliceOverlap
 
 /-! Clipping at an isolated interior point of a ceiling preserves the
 horizontal run checks. The two neighboring units of the cut guarantee
@@ -8,7 +9,7 @@ that both pieces of the shortened ceiling remain uncovered. -/
 
 namespace MapFolding.ComponentAssembly
 
-open GluingCandidate RayDiagram
+open GluingCandidate RayDiagram RayFaceAccounting
 
 variable {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
 variable {g : Gap word}
@@ -337,5 +338,217 @@ theorem CeilingCut.solveWordCached_take_drop (cut : CeilingCut x g)
   · obtain ⟨pre, post⟩ : RayDiagram.word left = word.take g.val ∧ RayDiagram.word right = word.drop g.val := by
       simpa [dir] using reads
     exact ⟨pre ▸ laccepted, post ▸ raccepted⟩
+
+/-- The window on the chosen side of a cut, after doubling the
+drawing's coordinates. -/
+def CeilingCut.doubledWindow (cut : CeilingCut x g) (bound : Nat) (onLeft : Bool) : Nat × Nat :=
+  if onLeft then (0, 2 * cut.left + 1) else (2 * cut.left + 1, 2 * bound)
+
+/-- On either side of an empty cut, clipping the doubled drawing
+preserves every height-restricted overlap connection between retained
+segments. In particular, a retained descendant of the ceiling remains
+a descendant of its shortened piece. -/
+theorem CeilingCut.doubled_slice_connectedBelow_iff (cut : CeilingCut x g)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true) {bound : Nat} (within : ∀ p, x p ≤ bound)
+    (onLeft : Bool) (h : Nat) :
+    let runs := drawWord (fun p => 2 * x p) height
+    let valid := RunConditions.of_check (doubled_drawing_checked checked)
+    let window := cut.doubledWindow bound onLeft
+    ∀ a b : Segment.InWindow runs window.1 window.2,
+      (Segment.clip valid a).ConnectedBelow h (Segment.clip valid b) ↔ a.val.ConnectedBelow h b.val := by
+  let y (p : WordPoint word) := 2 * x p
+  let runs := drawWord y height
+  let line := 2 * cut.left + 1
+  have drawing : WordDrawingOrder y height := doubled_drawing_order order
+  let root := gapSegment drawing injective g
+  have limits (s : Segment runs) : 0 ≤ s.left ∧ s.right ≤ 2 * bound := by
+    obtain ⟨p, hp⟩ := (gapSegment_bijective drawing injective).2 s
+    have right : s.right = 2 * x (gapRight word p) :=
+      (congrArg Segment.right hp).symm
+    exact ⟨Nat.zero_le _, right.trans_le (Nat.mul_le_mul_left 2 (within _))⟩
+  have cross : root.left < line ∧ line < root.right :=
+    ⟨Nat.lt_succ_of_le (cut.doubled 0 (by decide)).inside.1, (cut.doubled 1 (by decide)).inside.2⟩
+  have separate (s : Segment runs) (ne : s ≠ root) : s.right ≤ line ∨ line ≤ s.left := by
+    obtain ⟨p, rfl⟩ := (gapSegment_bijective drawing injective).2 s
+    have different : p ≠ g := fun eq => ne (congrArg (gapSegment drawing injective) eq)
+    have split := (cut.doubled 1 (by decide)).excludes p different
+    exact split.imp id Nat.le_of_lt
+  have equiv := Segment.connectedBelow_clip_iff_of_single_crossing
+    (RunConditions.of_check (doubled_drawing_checked checked)) limits cross separate onLeft h
+  cases onLeft <;> exact equiv
+
+private theorem doubled_connectedBelow_iff
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (a b : Gap word) (h : Nat) :
+    (gapSegment (doubled_drawing_order order) injective a).ConnectedBelow h
+        (gapSegment (doubled_drawing_order order) injective b) ↔
+      (gapSegment order injective a).ConnectedBelow h (gapSegment order injective b) := by
+  let old := gapSegment order injective
+  let new := gapSegment (doubled_drawing_order order) injective
+  let oldEquiv := Equiv.ofBijective old (gapSegment_bijective order injective)
+  let newEquiv := Equiv.ofBijective new (gapSegment_bijective (doubled_drawing_order order) injective)
+  let reindex := oldEquiv.symm.trans newEquiv
+  have image (p : Gap word) : reindex (old p) = new p := by simp [reindex, oldEquiv, newEquiv]
+  have sameHeight (p : Segment (drawWord x height)) : (reindex p).height = p.height := by
+    obtain ⟨q, rfl⟩ := (gapSegment_bijective order injective).2 p
+    change (reindex (old q)).height = (old q).height
+    rw [image]
+    simp only [new, old, Segment.height, gapSegment_height]
+  have sameEdge (p q : Segment (drawWord x height)) :
+      (reindex p).OverlapsBelow h (reindex q) ↔ p.OverlapsBelow h q := by
+    simp only [Segment.OverlapsBelow, sameHeight]
+    apply and_congr_right
+    intro _
+    apply and_congr_right
+    intro _
+    obtain ⟨r, rfl⟩ := (gapSegment_bijective order injective).2 p
+    obtain ⟨s, rfl⟩ := (gapSegment_bijective order injective).2 q
+    change (reindex (old r)).Overlaps (reindex (old s)) ↔ _
+    rw [image, image]
+    change (2 * x (gapLeft word r) < 2 * x (gapRight word s) ∧
+      2 * x (gapLeft word s) < 2 * x (gapRight word r)) ↔ GapOverlap x r s
+    unfold GapOverlap
+    omega
+  change (new a).ConnectedBelow h (new b) ↔ (old a).ConnectedBelow h (old b)
+  rw [← image a, ← image b]
+  simp only [Segment.ConnectedBelow, sameHeight]
+  apply and_congr_right
+  intro _
+  apply and_congr_right
+  intro _
+  constructor
+  · intro path
+    have invEdge p q (edge : p.OverlapsBelow h q) :
+        (reindex.symm p).OverlapsBelow h (reindex.symm q) :=
+      (sameEdge (reindex.symm p) (reindex.symm q)).mp (by simpa only [Equiv.apply_symm_apply] using edge)
+    simpa only [Function.onFun, Equiv.symm_apply_apply] using
+      (Relation.ReflTransGen.lift reindex.symm invEdge (reindex (old a)) (reindex (old b)) path)
+  · intro path
+    exact Relation.ReflTransGen.lift reindex (fun p q => (sameEdge p q).mpr) (old a) (old b) path
+
+/-- The piece of an original gap in the doubled window on its side.
+The ceiling gap itself has a nonempty piece in both windows. -/
+noncomputable def CeilingCut.doubled_retained_gap (cut : CeilingCut x g)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    {bound : Nat} (within : ∀ p, x p ≤ bound) (onLeft : Bool) (p : Gap word)
+    (kept : p = g ∨ if onLeft then x (gapRight word p) ≤ cut.left else cut.left < x (gapLeft word p)) :
+    let window := cut.doubledWindow bound onLeft
+    Segment.InWindow (drawWord (fun p => 2 * x p) height) window.1 window.2 := by
+  refine ⟨gapSegment (doubled_drawing_order order) injective p, ?_⟩
+  change max (cut.doubledWindow bound onLeft).1 (2 * x (gapLeft word p)) <
+    min (cut.doubledWindow bound onLeft).2 (2 * x (gapRight word p))
+  have inside := cut.inside
+  have low := within (gapLeft word p)
+  have high := within (gapRight word p)
+  have width := order.gaps p
+  cases onLeft <;> simp only [CeilingCut.doubledWindow, Bool.false_eq_true, ite_false, ite_true, Nat.zero_le, Nat.max_eq_right] at kept ⊢ <;>
+    rcases kept with rfl | side <;> omega
+
+/-- A gap belongs to the same height-restricted component as another
+gap exactly when their retained pieces do in the corresponding slice. -/
+theorem CeilingCut.doubled_retained_gap_connectedBelow_iff (cut : CeilingCut x g)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true)
+    {bound : Nat} (within : ∀ p, x p ≤ bound) (onLeft : Bool) (h : Nat) {a b : Gap word}
+    (aKept : a = g ∨ if onLeft then x (gapRight word a) ≤ cut.left else cut.left < x (gapLeft word a))
+    (bKept : b = g ∨ if onLeft then x (gapRight word b) ≤ cut.left else cut.left < x (gapLeft word b)) :
+    let valid := RunConditions.of_check (doubled_drawing_checked checked)
+    let ac := Segment.clip valid (cut.doubled_retained_gap order injective within onLeft a aKept)
+    let bc := Segment.clip valid (cut.doubled_retained_gap order injective within onLeft b bKept)
+    ac.ConnectedBelow h bc ↔ (gapSegment order injective a).ConnectedBelow h (gapSegment order injective b) := by
+  exact (cut.doubled_slice_connectedBelow_iff order injective checked within onLeft h _ _).trans
+    (doubled_connectedBelow_iff order injective a b h)
+
+/-- Every clipped segment can be indexed by a retained gap of the
+original word. -/
+theorem CeilingCut.exists_retained_gap_of_slice_segment (cut : CeilingCut x g)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true)
+    {bound : Nat} (within : ∀ p, x p ≤ bound) (onLeft : Bool) :
+    let runs := drawWord (fun p => 2 * x p) height
+    let valid := RunConditions.of_check (doubled_drawing_checked checked)
+    let window := cut.doubledWindow bound onLeft
+    ∀ s : Segment (slice runs window.1 window.2),
+      ∃ (p : Gap word)
+        (kept : p = g ∨ if onLeft then x (gapRight word p) ≤ cut.left else cut.left < x (gapLeft word p)),
+        Segment.clip valid (cut.doubled_retained_gap order injective within onLeft p kept) = s := by
+  intro runs valid window s
+  obtain ⟨⟨old, wide⟩, eq⟩ := Segment.clip_surjective valid s
+  let drawing := doubled_drawing_order order
+  obtain ⟨p, hp⟩ := (gapSegment_bijective drawing injective).2 old
+  have pl : old.left = 2 * x (gapLeft word p) := (congrArg Segment.left hp).symm
+  have pr : old.right = 2 * x (gapRight word p) := (congrArg Segment.right hp).symm
+  have kept : p = g ∨ if onLeft then x (gapRight word p) ≤ cut.left else cut.left < x (gapLeft word p) := by
+    by_cases same : p = g
+    · exact Or.inl same
+    · refine Or.inr ?_
+      have sides := cut.excludes p same
+      change max (cut.doubledWindow bound onLeft).1 old.left <
+        min (cut.doubledWindow bound onLeft).2 old.right at wide
+      rw [pl, pr] at wide
+      cases onLeft <;> simp [CeilingCut.doubledWindow] at wide ⊢ <;> omega
+  refine ⟨p, kept, ?_⟩
+  have sameInput : cut.doubled_retained_gap order injective within onLeft p kept = ⟨old, wide⟩ := Subtype.ext hp
+  rw [sameInput]
+  exact eq
+
+/-- Clipping preserves which retained gaps lie in the component of a
+maximal uncovered ceiling. Its shortened segment remains the root
+of that component in either slice. -/
+theorem CeilingCut.doubled_slice_ceiling_root (cut : CeilingCut x g)
+    {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      Segment.topComponent checked (gapSegment order injective a) =
+        Segment.topComponent checked (gapSegment order injective b))
+    (gm : g ∈ blocks.columns i)
+    (highest : ∀ p ∈ blocks.columns i, p ≠ g → height (gapRun word p) < height (gapRun word g))
+    {bound : Nat} (within : ∀ p, x p ≤ bound) (onLeft : Bool) :
+    let valid := RunConditions.of_check (doubled_drawing_checked checked)
+    let ceiling := Segment.clip valid (cut.doubled_retained_gap order injective within onLeft g (Or.inl rfl))
+    ceiling.IsTop ∧
+      ∀ (p : Gap word)
+        (kept : p = g ∨ if onLeft then x (gapRight word p) ≤ cut.left else cut.left < x (gapLeft word p)),
+        (Segment.clip valid (cut.doubled_retained_gap order injective within onLeft p kept)).Within ceiling ↔
+          p ∈ blocks.columns i := by
+  intro valid ceiling
+  have root := blocks.highest_gap_eq_top_root checked top gm (fun {_} => highest _)
+  have belongs (p : Gap word)
+      (kept : p = g ∨ if onLeft then x (gapRight word p) ≤ cut.left else cut.left < x (gapLeft word p)) :
+      (Segment.clip valid (cut.doubled_retained_gap order injective within onLeft p kept)).Within ceiling ↔
+        p ∈ blocks.columns i := by
+    have ceilingHeight : ceiling.height = (gapSegment order injective g).height := by
+      change (Segment.clip valid (cut.doubled_retained_gap order injective within onLeft g (Or.inl rfl))).height = _
+      rw [Segment.clip_height]
+      simp only [CeilingCut.doubled_retained_gap, Segment.height, gapSegment_height]
+    rw [Segment.Within, ceilingHeight]
+    refine (cut.doubled_retained_gap_connectedBelow_iff order injective checked within onLeft _
+      kept (Or.inl rfl)).trans ?_
+    change (gapSegment order injective p).Within (gapSegment order injective g) ↔ p ∈ blocks.columns i
+    constructor
+    · intro inCeiling
+      have same := Segment.topComponent_eq_of_within checked (root ▸ inCeiling)
+      exact blocks.mem_columns.mpr ((blocks.mem_columns.mp gm).trans ((top p g).mpr same).symm)
+    · intro pm
+      have same := (top p g).mp ((blocks.mem_columns.mp pm).symm.trans (blocks.mem_columns.mp gm))
+      rw [root, ← same]
+      exact Segment.within_topComponent checked _
+  refine ⟨?_, belongs⟩
+  intro s hs
+  obtain ⟨p, kept, rfl⟩ := cut.exists_retained_gap_of_slice_segment order injective checked within onLeft s
+  have conn : ceiling.ConnectedBelow (gapSegment order injective p).height
+      (Segment.clip valid (cut.doubled_retained_gap order injective within onLeft p kept)) := by
+    rw [Segment.Within, Segment.clip_height] at hs
+    simpa only [CeilingCut.doubled_retained_gap, Segment.height, gapSegment_height] using hs
+  have original : (gapSegment order injective g).Within (gapSegment order injective p) :=
+    (cut.doubled_retained_gap_connectedBelow_iff order injective checked within onLeft _
+      (Or.inl rfl) kept).mp conn
+  have oldTop : (gapSegment order injective g).IsTop :=
+    root.symm ▸ (Segment.topComponent checked (gapSegment order injective g)).property
+  have same := (gapSegment_bijective order injective).1 (oldTop _ original)
+  subst p
+  rfl
 
 end MapFolding.ComponentAssembly
