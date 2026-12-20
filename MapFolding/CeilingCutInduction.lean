@@ -352,7 +352,7 @@ theorem exists_indexed_lower_components_of_terminal_root {pre : List Run} {r : R
 
 /-- The normalized half reads its original interval, preserving the
 component containment relation under the embedding of its gap indices. -/
-theorem exists_normalizedSlice_geometry (order : WordDrawingOrder x height)
+theorem exists_normalizedSlice_geometry_with_endpoints (order : WordDrawingOrder x height)
     (injective : Function.Injective height) (checked : check (drawWord x height) = true)
     {bound : Nat} (within : ∀ p, x p ≤ bound) (b : Bool) :
     let short := RayDiagram.word (cut.normalizedSlice height bound b)
@@ -364,13 +364,18 @@ theorem exists_normalizedSlice_geometry (order : WordDrawingOrder x height)
       (∀ p q : Gap short, (gapSegment ord inj p).Within (gapSegment ord inj q) ↔
         (gapSegment order injective (interval.gap p)).Within (gapSegment order injective (interval.gap q))) ∧
       (∀ p q : Gap short, GapOverlap xs p q ↔ GapOverlap x (interval.gap p) (interval.gap q)) ∧
-      ∀ p : Gap short, hs (gapRun short p) = height (gapRun word (interval.gap p)) := by
+      (∀ p : Gap short, hs (gapRun short p) = height (gapRun word (interval.gap p))) ∧
+      ∃ forward : Bool, ∀ p : Gap short,
+        let window := cut.doubledWindow bound b
+        let transform (t : Nat) := if forward then t else 2 * bound - t
+        xs p.castSucc = transform (min window.2 (max window.1 (2 * x (interval.gap p).castSucc))) ∧
+          xs p.succ = transform (min window.2 (max window.1 (2 * x (interval.gap p).succ))) := by
   let normalized := cut.normalizedSlice height bound b
   let short := RayDiagram.word normalized
   let interval := cut.normalizedSliceInterval order injective checked within b
   have valid : check normalized = true := cut.doubled_slice_orientRight_checked order injective checked within b
   obtain ⟨xs, hs, ord, inj, stations, drawing⟩ := exists_indexed_drawing_of_check valid
-  obtain ⟨e, levels, overlaps, relates, columns⟩ := cut.doubled_slice_orientRight_equiv order injective checked within b
+  obtain ⟨e, levels, overlaps, relates, columns, ends⟩ := cut.doubled_slice_orientRight_equiv_with_endpoints order injective checked within b
   let old := fun p => gapSegment order injective (interval.gap p)
   let validOld := RunConditions.of_check (doubled_drawing_checked checked)
   have keeps (p : Gap short) : interval.gap p = g ∨
@@ -389,7 +394,7 @@ theorem exists_normalizedSlice_geometry (order : WordDrawingOrder x height)
       split <;> simp
     subst j
     exact oldCol.trans atJ.symm
-  refine ⟨xs, hs, ord, inj, stations, drawing.symm ▸ valid, ?_, ?_, ?_⟩
+  refine ⟨xs, hs, ord, inj, stations, drawing.symm ▸ valid, ?_, ?_, ?_, ?_⟩
   · intro p q
     have castWithin {rs ts : List Run} (eq : rs = ts) (s t : Segment rs) :
         (cast (congrArg Segment eq) s).Within (cast (congrArg Segment eq) t) ↔ s.Within t := by
@@ -433,6 +438,45 @@ theorem exists_normalizedSlice_geometry (order : WordDrawingOrder x height)
         height (gapRun word (interval.gap p)) := by
       simp only [doubled_retained_gap, Segment.height, gapSegment_height]
     exact values.symm.trans (hp.trans original)
+  · let window := cut.doubledWindow bound b
+    let clipped := slice (drawWord (fun p => 2 * x p) height) window.1 window.2
+    refine ⟨(clipped.head?.map Run.forward).getD false, ?_⟩
+    intro p
+    have castEnds {rs ts : List Run} (eq : rs = ts) (s : Segment rs) :
+        (cast (congrArg Segment eq) s).traversalEndpoints = s.traversalEndpoints := by
+      cases eq
+      rfl
+    have forward := ends (piece p)
+    have same := (gapSegment_traversalEndpoints ord inj (drawing.symm ▸ valid) p).symm.trans
+      ((castEnds drawing (gapSegment ord inj p)).symm.trans
+        ((congrArg Segment.traversalEndpoints (atColumn p)).trans forward))
+    have bounds := Segment.clip_traversalEndpoints validOld
+      (cut.doubled_retained_gap order injective within b (interval.gap p) (keeps p))
+    have oldEnds := gapSegment_traversalEndpoints (doubled_drawing_order order) injective
+      (doubled_drawing_checked checked) (interval.gap p)
+    change (gapSegment (doubled_drawing_order order) injective (interval.gap p)).traversalEndpoints =
+      (2 * x (interval.gap p).castSucc, 2 * x (interval.gap p).succ) at oldEnds
+    change (piece p).traversalEndpoints = _ at bounds
+    rw [doubled_retained_gap, oldEnds] at bounds
+    rw [bounds] at same
+    exact ⟨congrArg Prod.fst same,congrArg Prod.snd same⟩
+
+theorem exists_normalizedSlice_geometry (order : WordDrawingOrder x height)
+    (injective : Function.Injective height) (checked : check (drawWord x height) = true)
+    {bound : Nat} (within : ∀ p, x p ≤ bound) (b : Bool) :
+    let short := RayDiagram.word (cut.normalizedSlice height bound b)
+    let interval := cut.normalizedSliceInterval order injective checked within b
+    ∃ (xs : WordPoint short → Nat) (hs : RunIndex short → Nat)
+      (ord : WordDrawingOrder xs hs) (inj : Function.Injective hs),
+      (∀ {s t}, IsStation short s → xs s = xs t → s = t) ∧
+      check (drawWord xs hs) = true ∧
+      (∀ p q : Gap short, (gapSegment ord inj p).Within (gapSegment ord inj q) ↔
+        (gapSegment order injective (interval.gap p)).Within (gapSegment order injective (interval.gap q))) ∧
+      (∀ p q : Gap short, GapOverlap xs p q ↔ GapOverlap x (interval.gap p) (interval.gap q)) ∧
+      ∀ p : Gap short, hs (gapRun short p) = height (gapRun word (interval.gap p)) := by
+  obtain ⟨xs,hs,ord,inj,stations,valid,relates,overlaps,levels,_⟩ :=
+    cut.exists_normalizedSlice_geometry_with_endpoints order injective checked within b
+  exact ⟨xs,hs,ord,inj,stations,valid,relates,overlaps,levels⟩
 
 theorem normalizedSliceInterval_mem (order : WordDrawingOrder x height)
     (injective : Function.Injective height) (checked : check (drawWord x height) = true)

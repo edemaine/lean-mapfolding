@@ -471,6 +471,59 @@ theorem _root_.MapFolding.RayDiagram.Segment.spanSidesOpposite_of_endpoint_span
     RayStationStack.coincident_point_parity order injective stations checked (atB.trans right)]
   cases heading : goingRight word g.val <;> simp [gapLeft,gapRight,heading] <;> omega
 
+/-- A ray at least as high as a gap bounds its overlap component
+whenever it lies at an endpoint of the gap. -/
+theorem _root_.MapFolding.RayDiagram.Segment.span_edges_of_endpoint_ray
+    (checked : check (drawWord x height) = true) {j : Fin word.length}
+    (ray : (word.get j).switchWalls = true)
+    (level : height (gapRun word g) ≤ height (gapRun word j.castSucc)) :
+    (x (gapLeft word g) = x (markerPoint j) →
+      (gapSegment order injective g).spanLeft = x (gapLeft word g)) ∧
+    (x (gapRight word g) = x (markerPoint j) →
+      (gapSegment order injective g).spanRight = x (gapRight word g)) := by
+  let seg := gapSegment order injective
+  let roof := seg g
+  let atX := x (markerPoint j)
+  have barrier (s : Segment (drawWord x height)) (low : s.height ≤ roof.height) :
+      ¬ (s.left < atX ∧ atX < s.right) := by
+    obtain ⟨p,rfl⟩ := (gapSegment_bijective order injective).2 s
+    intro through
+    have higher := RayStationStack.through_higher order injective (geometryValid_of_check checked).2
+      ray (show InGap x (markerPoint j) p from through)
+    have level' : height (gapRun word p) ≤ height (gapRun word g) := by
+      simpa only [roof, seg, Segment.height, gapSegment_height] using low
+    exact (level'.trans level).not_gt higher
+  constructor
+  · intro edge
+    apply le_antisymm (span_bounds (Within.refl roof)).1
+    obtain ⟨left, inside, atLeft⟩ := roof.spanLeft_attained
+    rw [← atLeft]
+    rw [show roof.left = atX from edge]
+    by_contra! before
+    have stays := inside.stays_left_of (le_of_not_gt (fun after => barrier left inside.height_le ⟨before,after⟩)) barrier
+    exact (order.gaps g).not_ge (stays.trans_eq edge.symm)
+  · intro edge
+    refine le_antisymm ?_ (span_bounds (Within.refl roof)).2
+    obtain ⟨right, inside, atRight⟩ := roof.spanRight_attained
+    rw [← atRight]
+    rw [edge]
+    exact inside.symm.stays_left_of (show roof.right ≤ atX from edge.le) barrier
+
+/-- Two bounding rays fix the span parity without a coverage assumption. -/
+theorem _root_.MapFolding.RayDiagram.Segment.spanSidesOpposite_of_ray_endpoints
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    {j k : Fin word.length}
+    (rayJ : (word.get j).switchWalls = true) (rayK : (word.get k).switchWalls = true)
+    (levelJ : height (gapRun word g) ≤ height (gapRun word j.castSucc))
+    (levelK : height (gapRun word g) ≤ height (gapRun word k.castSucc))
+    (left : x (gapLeft word g) = x (markerPoint j))
+    (right : x (gapRight word g) = x (markerPoint k)) :
+    (gapSegment order injective g).SpanSidesOpposite :=
+  Segment.spanSidesOpposite_of_endpoint_span stations checked
+    ((Segment.span_edges_of_endpoint_ray checked rayJ levelJ).1 left)
+    ((Segment.span_edges_of_endpoint_ray checked rayK levelK).2 right)
+
 /-- A middle child's span parity determines the sides of its two contacts. -/
 theorem opposite_contacts_of_child_span_parity
     (parity : ∀ i, (chain.component i).val.val.ofBelowHeight.SpanSidesOpposite)

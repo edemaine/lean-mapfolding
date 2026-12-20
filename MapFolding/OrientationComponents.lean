@@ -54,15 +54,17 @@ private theorem orientData_injective (valid : RunConditions runs)
 
 /-- The normalized drawing has a segment at every original traversal
 index, with the same height and reflected bounds if its heading changed. -/
-theorem exists_orientRight_equiv
+theorem exists_orientRight_equiv_with_endpoints
     (within : ∀ r ∈ runs, ∀ x ∈ r.points, x ≤ bound)
     (path : RunConnections runs) (conditions : RunConditions runs) (nonempty : runs ≠ []) :
     ∃ e : Segment runs ≃ Segment (orientRight runs bound),
       (∀ s, (e s).height = s.height) ∧
       (∀ s t, (e s).Overlaps (e t) ↔ s.Overlaps t) ∧
       (∀ s t, (e s).Within (e t) ↔ s.Within t) ∧
-      ∀ (i : Nat) (old : i < (all runs).length) (new : i < (all (orientRight runs bound)).length),
-        e ((all runs)[i]'old) = (all (orientRight runs bound))[i]'new := by
+      (∀ (i : Nat) (old : i < (all runs).length) (new : i < (all (orientRight runs bound)).length),
+        e ((all runs)[i]'old) = (all (orientRight runs bound))[i]'new) ∧
+      ∀ s, let point (t : Nat) := if (runs.head?.map Run.forward).getD false then t else bound - t
+        (e s).traversalEndpoints = (point s.traversalEndpoints.1, point s.traversalEndpoints.2) := by
   have checked := check_orientRight within path conditions nonempty
   let oriented := RunConditions.of_check checked
   have length := orientRight_length runs bound
@@ -116,7 +118,14 @@ theorem exists_orientRight_equiv
     · simp [orientCoordinate, forward] at alo ahi blo bhi
       unfold Overlaps
       omega
-  refine ⟨e, heights, overlaps, ?_, ?_⟩
+  refine ⟨e, heights, overlaps, ?_, ?_, ?_⟩
+  rotate_left
+  rotate_left
+  · intro s
+    have h := congrArg Prod.snd (data s)
+    change (f s).traversalEndpoints = _
+    by_cases dir : (runs.head?.map Run.forward).getD false = true <;>
+      simpa [orientationData,orientCoordinate,dir] using h
   · intro a b
     have edge (h : Nat) (s t : Segment runs) :
         (e s).OverlapsBelow h (e t) ↔ s.OverlapsBelow h t := by
@@ -139,5 +148,18 @@ theorem exists_orientRight_equiv
     have expected := orientRight_get_traversalData old new
     have same := (data ((all runs)[i]'old)).trans expected.symm
     exact eq_of_traversalData oriented (congrArg Prod.fst same) (congrArg Prod.snd same)
+
+theorem exists_orientRight_equiv
+    (within : ∀ r ∈ runs, ∀ x ∈ r.points, x ≤ bound)
+    (path : RunConnections runs) (conditions : RunConditions runs) (nonempty : runs ≠ []) :
+    ∃ e : Segment runs ≃ Segment (orientRight runs bound),
+      (∀ s, (e s).height = s.height) ∧
+      (∀ s t, (e s).Overlaps (e t) ↔ s.Overlaps t) ∧
+      (∀ s t, (e s).Within (e t) ↔ s.Within t) ∧
+      ∀ (i : Nat) (old : i < (all runs).length) (new : i < (all (orientRight runs bound)).length),
+        e ((all runs)[i]'old) = (all (orientRight runs bound))[i]'new := by
+  obtain ⟨e, heights, overlaps, within', indices, _⟩ :=
+    exists_orientRight_equiv_with_endpoints within path conditions nonempty
+  exact ⟨e, heights, overlaps, within', indices⟩
 
 end MapFolding.RayDiagram.Segment

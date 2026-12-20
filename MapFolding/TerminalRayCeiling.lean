@@ -524,6 +524,354 @@ theorem checkedSpanSides_of_no_turn {word : List Junction}
     exact atS.symm
   exact Segment.spanSidesOpposite_of_endpoint_span stations checked left right
 
+/-- On the endpoint side of an uncovered final gap, the ceiling cut
+leaves no other gap. The final ray bounds the other side of the span. -/
+theorem CeilingCut.spanSidesOpposite_of_final_ray
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    (cut : CeilingCut x (Fin.last word.length))
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    {j : Fin word.length} (last : j.succ = Fin.last word.length)
+    (ray : (word.get j).switchWalls = true) :
+    (gapSegment order injective (Fin.last word.length)).SpanSidesOpposite := by
+  let g := Fin.last word.length
+  let roof := gapSegment order injective g
+  have atRay : g.castSucc = markerPoint j := Fin.ext (congrArg Fin.val last).symm
+  have level : height (gapRun word g) ≤ height (gapRun word j.castSucc) := by
+    rw [show g = j.succ from last.symm, ← ray_same_run j ray]
+  have rayEnds := Segment.span_edges_of_endpoint_ray (g := g) (order := order) (injective := injective) checked ray level
+  have before (p : Gap word) (pNe : p ≠ g) : p.val + 1 ≤ word.length := by
+    have diff := Fin.val_injective.ne pNe
+    change p.val ≠ word.length at diff
+    have bound := p.isLt
+    omega
+  apply Segment.spanSidesOpposite_of_endpoint_span stations checked
+  · cases travel : goingRight word g.val
+    · apply le_antisymm (span_bounds (Within.refl roof)).1
+      obtain ⟨s,under,edge⟩ := roof.spanLeft_attained
+      obtain ⟨p,rfl⟩ := (gapSegment_bijective order injective).2 s
+      rw [← edge]
+      by_cases pg : p = g
+      · exact pg.symm ▸ le_rfl
+      have starts := (cut.word_point_le_iff order (gapLeft word p))
+      change x (gapLeft word p) ≤ cut.left ↔
+        (if goingRight word g.val then (gapLeft word p).val ≤ g.val else g.val < (gapLeft word p).val) at starts
+      rw [travel] at starts
+      have pval : (gapLeft word p).val ≤ word.length := by
+        have b := before p pg
+        cases h : goingRight word p.val <;> simp [gapLeft,h] <;> omega
+      exact cut.inside.1.trans (lt_of_not_ge (fun le => (Nat.not_lt.mpr pval) (starts.mp le))).le
+    · exact rayEnds.1 (congrArg x (by simp [gapLeft,travel,atRay]))
+  · cases travel : goingRight word g.val
+    · exact rayEnds.2 (congrArg x (by simp [gapRight,travel,atRay]))
+    · refine le_antisymm ?_ (span_bounds (Within.refl roof)).2
+      obtain ⟨s,under,edge⟩ := roof.spanRight_attained
+      obtain ⟨p,rfl⟩ := (gapSegment_bijective order injective).2 s
+      rw [← edge]
+      by_cases pg : p = g
+      · exact pg.symm ▸ le_rfl
+      have finish := cut.word_point_le_iff order (gapRight word p)
+      change x (gapRight word p) ≤ cut.left ↔
+        (if goingRight word g.val then (gapRight word p).val ≤ g.val else g.val < (gapRight word p).val) at finish
+      rw [travel] at finish
+      have pval : (gapRight word p).val ≤ word.length := by
+        have b := before p pg
+        cases h : goingRight word p.val <;> simp [gapRight,h] <;> omega
+      exact ((finish.mpr pval).trans_lt cut.inside.2).le
+
+/-- An uncovered initial gap with an outgoing ray has the parity
+of its own two endpoints. Its ceiling cut leaves no gap on the left. -/
+theorem CeilingCut.spanSidesOpposite_of_initial_ray
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    (cut : CeilingCut x (0 : Gap word))
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    {j : Fin word.length} (initial : j.castSucc = (0 : Gap word))
+    (ray : (word.get j).switchWalls = true) :
+    (gapSegment order injective (0 : Gap word)).SpanSidesOpposite := by
+  let g : Gap word := 0
+  let roof := gapSegment order injective g
+  have index : g.val = 0 := rfl
+  have atRay : g.succ = markerPoint j := by
+    have first : j.val = 0 := congrArg Fin.val initial
+    exact Fin.ext (by change g.val + 1 = j.val + 1; rw [index,first])
+  have direction : goingRight word g.val = true := rfl
+  have level : height (gapRun word g) ≤ height (gapRun word j.castSucc) := by
+    rw [initial]
+  have right := (Segment.span_edges_of_endpoint_ray (g := g) (order := order)
+    (injective := injective) checked ray level).2 (congrArg x (by simp [gapRight,direction,atRay]))
+  apply Segment.spanSidesOpposite_of_endpoint_span stations checked _ right
+  apply le_antisymm (span_bounds (Within.refl roof)).1
+  obtain ⟨s,under,edge⟩ := roof.spanLeft_attained
+  obtain ⟨p,rfl⟩ := (gapSegment_bijective order injective).2 s
+  rw [← edge]
+  by_cases pg : p = g
+  · exact pg.symm ▸ le_rfl
+  have starts := cut.word_point_le_iff order (gapLeft word p)
+  change x (gapLeft word p) ≤ cut.left ↔
+    (if goingRight word g.val then (gapLeft word p).val ≤ g.val else g.val < (gapLeft word p).val) at starts
+  rw [direction] at starts
+  have pVal : g.val < (gapLeft word p).val := by
+    have neq := Fin.val_injective.ne pg
+    cases travel : goingRight word p.val <;> simp [gapLeft,travel,index] at neq ⊢
+    all_goals omega
+  exact cut.inside.1.trans (lt_of_not_ge (fun h => pVal.not_ge (starts.mp h))).le
+
+private theorem clip_span_outer (b : Bool) {bound left edge : Nat}
+    (_lineBound : 2 * left + 1 ≤ 2 * bound) (edgeBound : edge ≤ bound)
+    (side : if b then 2 * edge ≤ 2 * left + 1 else 2 * left + 1 ≤ 2 * edge) :
+    min (if b then 2 * left + 1 else 2 * bound) (max (if b then 0 else 2 * left + 1) (2 * edge)) =
+      2 * edge := by
+  cases b <;> simp at side ⊢ <;> omega
+
+private theorem clip_span_inner (b : Bool) {bound left point : Nat}
+    (_lineBound : 2 * left + 1 ≤ 2 * bound) (_pointBound : point ≤ bound)
+    (side : if b then left < point else point ≤ left) :
+    min (if b then 2 * left + 1 else 2 * bound) (max (if b then 0 else 2 * left + 1) (2 * point)) =
+      2 * left + 1 := by
+  cases b <;> simp at side ⊢ <;> omega
+
+private theorem clip_inside_span (b : Bool) {bound left edge point : Nat}
+    (_lineBound : 2 * left + 1 ≤ 2 * bound) (edgeBound : edge ≤ bound)
+    (side : if b then 2 * edge ≤ 2 * left + 1 else 2 * left + 1 ≤ 2 * edge)
+    (inside : if b then edge ≤ point else point ≤ edge) (_pointBound : point ≤ bound) :
+    let t := min (if b then 2 * left + 1 else 2 * bound) (max (if b then 0 else 2 * left + 1) (2 * point))
+    min (2 * edge) (2 * left + 1) ≤ t ∧ t ≤ max (2 * edge) (2 * left + 1) := by
+  cases b <;> simp at side inside ⊢ <;> omega
+
+set_option maxHeartbeats 1100000 in
+/-- The extreme on one side of an empty cut has the opposite parity
+to the ceiling point on the other side. The clipped half provides the
+comparison with its new endpoint on the cut. -/
+theorem CeilingCut.span_half_parity_of_shorter
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat} {g : Gap word}
+    (cut : CeilingCut x g)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (maximal : (gapSegment order injective g).IsTop)
+    {bound : Nat} (within : ∀ p, x p ≤ bound) (b : Bool)
+    (smaller : CheckedSpanSides (RayDiagram.word (cut.normalizedSlice height bound b)))
+    (p : WordPoint word)
+    (extreme : x p = if b then (gapSegment order injective g).spanLeft
+      else (gapSegment order injective g).spanRight) :
+    p.val % 2 ≠ (if b then gapRight word g else gapLeft word g).val % 2 := by
+  let short := RayDiagram.word (cut.normalizedSlice height bound b)
+  let interval := cut.normalizedSliceInterval order injective checked within b
+  let seg := gapSegment order injective
+  let roof := seg g
+  let edge := if b then roof.spanLeft else roof.spanRight
+  let point (side : Bool) (q : Gap word) :=
+    if side then gapLeft word q else gapRight word q
+  have attained : ∃ q : Gap word, (seg q).Within roof ∧ x (point b q) = edge := by
+    cases b
+    · obtain ⟨s, under, atS⟩ := roof.spanRight_attained
+      obtain ⟨q, rfl⟩ := (gapSegment_bijective order injective).2 s
+      exact ⟨q,under,atS⟩
+    · obtain ⟨s, under, atS⟩ := roof.spanLeft_attained
+      obtain ⟨q, rfl⟩ := (gapSegment_bijective order injective).2 s
+      exact ⟨q,under,atS⟩
+  obtain ⟨q,qBelow,atQ⟩ := attained
+  have retained (u : Gap word) (kept : u = g ∨
+      if b then x (gapRight word u) ≤ cut.left else cut.left < x (gapLeft word u)) :
+      ∃ a : Gap short, interval.gap a = u := by
+    apply interval.mem_columns.mp
+    apply (cut.normalizedSliceInterval_mem order injective checked within b u).mpr
+    rcases kept with rfl | cutSide
+    · split <;> exact le_rfl
+    · have head := cut.word_point_le_iff order u.castSucc
+      have tail := cut.word_point_le_iff order u.succ
+      change (x u.castSucc ≤ cut.left ↔ if goingRight word g.val then u.val ≤ g.val else g.val < u.val) at head
+      change (x u.succ ≤ cut.left ↔ if goingRight word g.val then u.val + 1 ≤ g.val else g.val < u.val+1) at tail
+      cases b <;> cases dir : goingRight word g.val <;> cases travel : goingRight word u.val <;>
+        simp [dir,travel,gapLeft,gapRight] at cutSide head tail ⊢ <;> omega
+  obtain ⟨a,atA⟩ := retained q (by
+    by_cases equal : q = g
+    · exact Or.inl equal
+    · apply Or.inr
+      have outside := cut.excludes q equal
+      have roofBounds := span_bounds (Within.refl roof)
+      cases b
+      · change cut.left < x (gapLeft word q)
+        exact outside.resolve_left (fun lo => cut.inside.2.not_ge (roofBounds.2.trans_eq atQ.symm |>.trans lo))
+      · change x (gapRight word q) ≤ cut.left
+        exact outside.resolve_right (fun hi => hi.not_ge (atQ.trans_le (roofBounds.1.trans cut.inside.1))))
+  obtain ⟨r,atR⟩ := retained g (Or.inl rfl)
+  obtain ⟨xs,hs,ord,inj,_,valid,related,_,_,forward,coords⟩ :=
+    cut.exists_normalizedSlice_geometry_with_endpoints order injective checked within b
+  let nh := gapSegment ord inj
+  have rootTop : (nh r).IsTop := by
+    intro s rel
+    obtain ⟨u,rfl⟩ := (gapSegment_bijective ord inj).2 s
+    have rel := (related r u).mp rel
+    rw [atR] at rel
+    have eq := (gapSegment_bijective order injective).1 (maximal _ rel)
+    exact congrArg nh (interval.gapEmbedding.injective (atR.trans eq))
+  have atRoot : (nh a).Within (nh r) := (related a r).mpr (by rw [atA,atR]; exact qBelow)
+  let window := cut.doubledWindow bound b
+  let transform (t : Nat) := if forward then t else 2 * bound - t
+  let clip (t : Nat) := min window.2 (max window.1 (2*t))
+  let slot (side : Bool) (u : Gap short) : WordPoint short :=
+    if side = goingRight word (interval.gap u).val then u.castSucc else u.succ
+  have coordinate (side : Bool) (u : Gap short) :
+      xs (slot side u) = transform (clip (x (point side (interval.gap u)))) := by
+    obtain ⟨before,after⟩ := coords u
+    cases side <;> cases travel : goingRight word (interval.gap u).val <;>
+      first | simpa [slot,point,travel,gapLeft,gapRight,transform,clip,window] using before |
+        simpa [slot,point,travel,gapLeft,gapRight,transform,clip,window] using after
+  have index (side : Bool) (u : Gap short) :
+      (point side (interval.gap u)).val = interval.start + (slot side u).val := by
+    cases side <;> cases dir : goingRight word (interval.gap u).val <;>
+      simp [point,slot,gapLeft,gapRight,dir] <;>
+      simp [JunctionInterval.gap,Nat.add_assoc]
+  let outer := slot b a
+  let inner := slot (!b) r
+  let line := 2 * cut.left + 1
+  have lineBound : line ≤ 2 * bound := by
+    have top := (cut.inside.2.trans_le (within (gapRight word g)))
+    omega
+  have edgeBound : edge ≤ bound := by rw [← atQ]; exact within _
+  have edgeSide : if b then 2 * edge ≤ line else line ≤ 2 * edge := by
+    have roofBounds := span_bounds (Within.refl roof)
+    cases b
+    · have start : x (gapRight word g) ≤ edge := roofBounds.2
+      have cut := cut.inside.2
+      change line ≤ 2 * edge
+      omega
+    · have finish : edge ≤ x (gapLeft word g) := roofBounds.1
+      have cut := cut.inside.1
+      change 2 * edge ≤ line
+      omega
+  have minWindow : window.1 = (if b then 0 else line) := by cases b <;> rfl
+  have maxWindow : window.2 = (if b then line else 2 * bound) := by cases b <;> rfl
+  have clipOuter : clip edge = 2 * edge := by
+    simpa only [clip,minWindow,maxWindow] using clip_span_outer b lineBound edgeBound edgeSide
+  have innerSide : if b then cut.left < x (point (!b) g) else x (point (!b) g) ≤ cut.left := by
+    by_cases side : b = true
+    · simpa [side,point] using cut.inside.2
+    · have side : b = false := Bool.eq_false_iff.mpr side
+      simpa [side,point] using cut.inside.1
+  have clipInner : clip (x (point (!b) g)) = line := by
+    simpa only [clip,minWindow,maxWindow] using clip_span_inner b lineBound (within _) innerSide
+  have aAt : xs outer = transform (2 * edge) := by
+    rw [show xs outer = _ from coordinate b a, atA, atQ, clipOuter]
+  have rAt : xs inner = transform line := by
+    rw [show xs inner = _ from coordinate (!b) r, atR, clipInner]
+  have clippedBounds (u : Gap short) (kept : (nh u).Within (nh r)) (side : Bool) :
+      min (2 * edge) line ≤ clip (x (point side (interval.gap u))) ∧
+        clip (x (point side (interval.gap u))) ≤ max (2 * edge) line := by
+    have original := (related u r).mp kept
+    rw [atR] at original
+    have h := span_bounds original
+    have wide := (order.gaps (interval.gap u)).le
+    change roof.spanLeft ≤ x (gapLeft word (interval.gap u)) ∧
+      x (gapRight word (interval.gap u)) ≤ roof.spanRight at h
+    have bounds : x (gapLeft word (interval.gap u)) ≤ x (point side (interval.gap u)) ∧
+        x (point side (interval.gap u)) ≤ x (gapRight word (interval.gap u)) := by
+      cases side
+      · exact ⟨wide,le_rfl⟩
+      · exact ⟨le_rfl,wide⟩
+    have pointSide : if b then edge ≤ x (point side (interval.gap u))
+        else x (point side (interval.gap u)) ≤ edge := by
+      by_cases hb : b = true
+      · simpa [edge,hb] using h.1.trans bounds.1
+      · have hb : b = false := Bool.eq_false_iff.mpr hb
+        simpa [edge,hb] using bounds.2.trans h.2
+    simpa only [clip,minWindow,maxWindow] using
+      clip_inside_span b lineBound edgeBound edgeSide pointSide (within _)
+  have pointBounds (u : Gap short) (kept : (nh u).Within (nh r)) (side : Bool) :
+      min (xs outer) (xs inner) ≤ xs (slot side u) ∧ xs (slot side u) ≤ max (xs outer) (xs inner) := by
+    rw [aAt,rAt,coordinate]
+    have bnd := clippedBounds u kept side
+    have left := (Nat.min_le_left (2*edge) line).trans (Nat.le_max_left (2*edge) line)
+    cases direction : forward
+    · simp only [transform,direction, Bool.false_eq_true, ↓reduceIte]
+      omega
+    · simp only [transform,direction, ↓reduceIte]
+      exact bnd
+  have allBounds (s : Segment (drawWord xs hs)) (under : s.Within (nh r)) :
+      min (xs outer) (xs inner) ≤ s.left ∧ s.right ≤ max (xs outer) (xs inner) := by
+    obtain ⟨u,rfl⟩ := (gapSegment_bijective ord inj).2 s
+    have low := pointBounds u under true
+    have high := pointBounds u under false
+    change min (xs outer) (xs inner) ≤ xs (gapLeft short u) ∧
+      xs (gapRight short u) ≤ max (xs outer) (xs inner)
+    cases hd : goingRight short u.val <;>
+      cases hd' : goingRight word (interval.gap u).val <;>
+      simp [gapLeft,gapRight,slot,hd,hd'] at low high ⊢ <;>
+      exact ⟨by first | exact low.1 | exact high.1, by first | exact low.2 | exact high.2⟩
+  have localBound (u : Gap short) (under : (nh u).Within (nh r)) (side : Bool) :
+      (nh r).spanLeft ≤ xs (slot side u) ∧ xs (slot side u) ≤ (nh r).spanRight := by
+    have limits := span_bounds under
+    have wide := (ord.gaps u).le
+    change xs (gapLeft short u) ≤ xs (gapRight short u) at wide
+    change (nh r).spanLeft ≤ xs (gapLeft short u) ∧
+      xs (gapRight short u) ≤ (nh r).spanRight at limits
+    have both : ((nh r).spanLeft ≤ xs u.castSucc ∧ xs u.castSucc ≤ (nh r).spanRight) ∧
+        ((nh r).spanLeft ≤ xs u.succ ∧ xs u.succ ≤ (nh r).spanRight) := by
+      cases hd : goingRight short u.val <;> simp [gapLeft,gapRight,hd] at wide limits
+      · exact ⟨⟨limits.1.trans wide,limits.2⟩,⟨limits.1,wide.trans limits.2⟩⟩
+      · exact ⟨⟨limits.1,wide.trans limits.2⟩,⟨limits.1.trans wide,limits.2⟩⟩
+    unfold slot
+    split
+    · exact both.1
+    · exact both.2
+  have rootLeft : (nh r).spanLeft = min (xs outer) (xs inner) := by
+    apply le_antisymm (le_min (localBound a atRoot b).1 (localBound r (Within.refl _) (!b)).1)
+    obtain ⟨s,under,atS⟩ := (nh r).spanLeft_attained
+    exact (allBounds s under).1.trans_eq atS
+  have rootRight : (nh r).spanRight = max (xs outer) (xs inner) := by
+    apply le_antisymm _ (max_le (localBound a atRoot b).2 (localBound r (Within.refl _) (!b)).2)
+    obtain ⟨s,under,atS⟩ := (nh r).spanRight_attained
+    exact atS.symm.trans_le (allBounds s under).2
+  have opposites : outer.val % 2 ≠ inner.val % 2 := by
+    have parity := smaller xs hs ord inj valid r rootTop
+    change ∀ p q : WordPoint short, xs p = (nh r).spanLeft → xs q = (nh r).spanRight →
+      p.val % 2 ≠ q.val % 2 at parity
+    rw [rootLeft,rootRight] at parity
+    rcases le_total (xs outer) (xs inner) with le | le
+    · exact parity outer inner (Nat.min_eq_left le).symm (Nat.max_eq_right le).symm
+    · exact (parity inner outer (Nat.min_eq_right le).symm (Nat.max_eq_left le).symm).symm
+  have sameSide := RayStationStack.coincident_point_parity order injective stations checked
+    (extreme.trans atQ.symm)
+  have aIndex := index b a
+  rw [atA] at aIndex
+  have rIndex := index (!b) r
+  rw [atR] at rIndex
+  change p.val % 2 = (point b q).val % 2 at sameSide
+  change (point b q).val = interval.start + outer.val at aIndex
+  change (point (!b) g).val = interval.start + inner.val at rIndex
+  have oppositePoint : point (!b) g = (if b then gapRight word g else gapLeft word g) := by
+    cases b <;> rfl
+  rw [oppositePoint] at rIndex
+  omega
+
+set_option maxHeartbeats 450000 in
+/-- Parities of both normalized halves determine the parity of the
+original span in a cut crossed only by its ceiling. -/
+theorem CeilingCut.spanSidesOpposite_of_shorter_halves
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat} {g : Gap word}
+    (cut : CeilingCut x g)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (maximal : (gapSegment order injective g).IsTop)
+    {bound : Nat} (within : ∀ p, x p ≤ bound)
+    (smaller : ∀ b, CheckedSpanSides (RayDiagram.word (cut.normalizedSlice height bound b))) :
+    (gapSegment order injective g).SpanSidesOpposite := by
+  intro a b lo hi
+  have left := cut.span_half_parity_of_shorter order injective stations checked maximal within
+    true (smaller true) a lo
+  have right := cut.span_half_parity_of_shorter order injective stations checked maximal within
+    false (smaller false) b hi
+  change a.val % 2 ≠ (gapRight word g).val % 2 at left
+  change b.val % 2 ≠ (gapLeft word g).val % 2 at right
+  have endpoints : (gapLeft word g).val % 2 ≠ (gapRight word g).val % 2 := by
+    cases dir : goingRight word g.val <;> simp [gapLeft,gapRight,dir] <;> omega
+  omega
+
 /-- Clipping the final ray of a maximal gap preserves the indices and
 extreme abscissas of every lower child. The child appears as a maximal
 component in the shorter word. -/
@@ -720,6 +1068,188 @@ theorem Blocks.hasCheckedComponentOrder_of_covered_terminal_ray_with_span_parity
   apply blocks.hasCheckedComponentOrder_of_outermost top gm (fun {_} => highest) result ?_ opposite
   intro p pm different
   exact enclosed p ((Finset.mem_insert.mp (columns ▸ pm)).resolve_left different)
+
+/-- The maximal gap after the last ray has opposite span parities.
+A covered final gap uses the smaller components of the clipped word;
+an uncovered gap has an empty cut on the terminal side. -/
+theorem Blocks.spanSidesOpposite_of_marked_final_gap
+    {pre : List Run} {r : Run} {keep : List RayMatching.Mark} {m : RayMatching.Mark}
+    {x : WordPoint (RayDiagram.word (pre ++ [r])) → Nat}
+    {height : RunIndex (RayDiagram.word (pre ++ [r])) → Nat} {first : Bool}
+    (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (stations : ∀ {s t}, IsStation (RayDiagram.word (pre ++ [r])) s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap (RayDiagram.word (pre ++ [r])), blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (drawn : drawWord x height = pre ++ [r]) (marks : r.marks = keep ++ [m])
+    (gm : Fin.last _ ∈ blocks.columns i)
+    (highest : ∀ {p}, p ∈ blocks.columns i → p ≠ Fin.last _ →
+      height (gapRun _ p) < height (gapRun _ (Fin.last _)))
+    (smaller : ∀ w : List Junction, w.length < (RayDiagram.word (pre ++ [r])).length →
+      CheckedSpanSides w) :
+    (gapSegment order injective (Fin.last _)).SpanSidesOpposite := by
+  let long := RayDiagram.word (pre ++ [r])
+  let g := Fin.last long.length
+  have whole : check (pre ++ [r]) = true := drawn ▸ checked
+  have maximal := final_gap_isTop blocks checked top drawn rfl gm (fun _ => highest)
+  by_cases covered : GapCovered x height g
+  · obtain ⟨_,⟨chain⟩⟩ := exists_covered_ceiling_chain order injective stations checked covered
+    exact chain.spanSidesOpposite_of_children checked covered
+      (chain.child_span_parity_of_top_final_ray stations checked drawn whole marks maximal smaller)
+  · obtain ⟨cut⟩ := blocks.exists_ceiling_cut_of_uncovered order gm covered (fun _ => highest)
+    obtain ⟨runs,valid,embed,deleted,read,_,_,_⟩ :=
+      exists_scaled_top_final_ray_clip_preserving_components whole marks maximal
+    let short := RayDiagram.word runs
+    have len : long.length = short.length + 1 := by
+      change long = short ++ [_] at read
+      rw [read,List.length_append,List.length_singleton]
+    let j : Fin long.length := ⟨short.length, by omega⟩
+    have atLast : j.succ = g := Fin.ext (show short.length + 1 = long.length from len.symm)
+    exact cut.spanSidesOpposite_of_final_ray order injective stations checked
+      (j := j) atLast (last_written_ray read j rfl)
+
+/-- An empty cut through a nonterminal maximal gap has strictly
+shorter words on both sides. -/
+theorem spanSidesOpposite_of_uncovered_nonterminal
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    {g : Gap word} (maximal : (gapSegment order injective g).IsTop)
+    (uncovered : ¬ GapCovered x height g) (head : g ≠ 0) (tail : g ≠ Fin.last word.length)
+    (smaller : ∀ short : List Junction, short.length < word.length → CheckedSpanSides short) :
+    (gapSegment order injective g).SpanSidesOpposite := by
+  obtain ⟨blocks,top⟩ := exists_blocks false order injective stations checked
+  let i := blocks.index g
+  have gm : g ∈ blocks.columns i := blocks.mem_columns.mpr rfl
+  let root := gapSegment order injective g
+  have topRoot : (topComponent checked root).val = root := (maximal _ (within_topComponent checked root)).symm
+  have highest (p : Gap word) (pm : p ∈ blocks.columns i) (ne : p ≠ g) :
+      height (gapRun word p) < height (gapRun word g) := by
+    have same := (top p g).mp (blocks.mem_columns.mp pm).symm
+    have inside := within_topComponent checked (gapSegment order injective p)
+    rw [same,show (topComponent checked (gapSegment order injective g)).val = root from topRoot] at inside
+    have low := lt_of_le_of_ne inside.height_le
+      (fun eq => ne (gapSegment_injective order injective (inside.eq_of_height_eq checked eq)))
+    simpa only [root,Segment.height,gapSegment_height] using low
+  obtain ⟨cut⟩ := blocks.exists_ceiling_cut_of_uncovered order gm uncovered highest
+  let bound := Finset.univ.sup x
+  have within (p : WordPoint word) : x p ≤ bound := Finset.le_sup (Finset.mem_univ p)
+  apply cut.spanSidesOpposite_of_shorter_halves order injective stations checked maximal within
+  intro b
+  apply smaller
+  rw [cut.word_normalizedSlice order injective checked within]
+  have before : 0 < g.val := Nat.pos_of_ne_zero (fun h => head (Fin.ext h))
+  have after : g.val < word.length := lt_of_le_of_ne (Nat.le_of_lt_succ g.isLt) (fun h => tail (Fin.ext h))
+  split
+  · simp only [List.length_take, Nat.min_eq_left after.le]
+    exact after
+  · simp only [List.length_drop]
+    omega
+
+private theorem height_eq_of_endpoint_marker
+    {word : List Junction} {height : RunIndex word → Nat}
+    {g : Gap word} {j : Fin word.length} (ray : (word.get j).switchWalls = true)
+    (point : markerPoint j = g.castSucc ∨ markerPoint j = g.succ) :
+    height (gapRun word g) = height (gapRun word j.castSucc) := by
+  rcases point with left | right
+  · have eq : j.succ = g := Fin.ext (congrArg (fun p : WordPoint word => p.val) left)
+    rw [← eq, ← ray_same_run j ray]
+  · have eq : j.castSucc = g := Fin.ext (Nat.add_right_cancel (congrArg (fun p : WordPoint word => p.val) right))
+    rw [← eq]
+
+/-- What remains of the span parity induction after the empty cuts,
+marked final gaps, and gaps bounded by two rays have been handled. -/
+def RemainingSpanSides (word : List Junction) : Prop :=
+  ∀ (x : WordPoint word → Nat) (height : RunIndex word → Nat)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (_stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (_checked : check (drawWord x height) = true) (g : Gap word),
+    (gapSegment order injective g).IsTop →
+    (IsStation word (gapLeft word g) ∨ IsStation word (gapRight word g)) →
+    (∀ pre r keep m, drawWord x height = pre ++ [r] → r.marks = keep ++ [m] → g ≠ Fin.last _) →
+    (¬ GapCovered x height g → (g = 0 ∨ g = Fin.last word.length)) →
+    (¬ GapCovered x height g → g = 0 →
+      ∀ j : Fin word.length, j.castSucc = 0 → (word.get j).switchWalls = false) →
+    (∀ s : List Junction, s.length < word.length → CheckedSpanSides s) →
+    (gapSegment order injective g).SpanSidesOpposite
+
+theorem checkedSpanSides_iff_remaining :
+    (∀ word, CheckedSpanSides word) ↔ ∀ word, RemainingSpanSides word := by
+  constructor
+  · intro all word x height order injective _ checked g maximal _ _ _ _ _
+    exact all word x height order injective checked g maximal
+  · intro remaining word
+    induction word using (measure (fun w : List Junction => w.length)).wf.induction with
+    | h word ih =>
+      intro x height order injective checked g maximal
+      let roof := gapSegment order injective g
+      have stations : ∀ {s t}, IsStation word s → x s = x t → s = t :=
+        drawWord_stations_separate_of_check order checked
+      by_cases station : IsStation word (gapLeft word g) ∨ IsStation word (gapRight word g)
+      swap
+      · have lStation : ¬ IsStation word (gapLeft word g) := fun h => station (Or.inl h)
+        have rStation : ¬ IsStation word (gapRight word g) := fun h => station (Or.inr h)
+        obtain ⟨j,left,jRay⟩ := RayParity.exists_ray_of_not_station lStation
+        obtain ⟨k,right,kRay⟩ := RayParity.exists_ray_of_not_station rStation
+        have jEnd : markerPoint j = g.castSucc ∨ markerPoint j = g.succ := by
+          cases travel : goingRight word g.val
+          · exact Or.inr (by simpa [gapLeft,travel] using left)
+          · exact Or.inl (by simpa [gapLeft,travel] using left)
+        have kEnd : markerPoint k = g.castSucc ∨ markerPoint k = g.succ := by
+          cases travel : goingRight word g.val
+          · exact Or.inl (by simpa [gapRight,travel] using right)
+          · exact Or.inr (by simpa [gapRight,travel] using right)
+        exact Segment.spanSidesOpposite_of_ray_endpoints stations checked jRay kRay
+          (height_eq_of_endpoint_marker jRay jEnd).le (height_eq_of_endpoint_marker kRay kEnd).le
+          (congrArg x left.symm) (congrArg x right.symm)
+      have shorter : ∀ s : List Junction, s.length < word.length → CheckedSpanSides s := ih
+      by_cases final : ∃ pre r keep m, drawWord x height = pre ++ [r] ∧ r.marks = keep ++ [m] ∧
+          g = Fin.last word.length
+      · obtain ⟨pre,r,keep,m,drawn,marks,rfl⟩ := final
+        have read := (word_drawWord_of_order order).symm.trans (congrArg RayDiagram.word drawn)
+        subst word
+        obtain ⟨blocks,top⟩ := exists_blocks false order injective stations checked
+        let i := blocks.index (Fin.last (RayDiagram.word (pre ++ [r])).length)
+        have gm : Fin.last _ ∈ blocks.columns i := blocks.mem_columns.mpr rfl
+        have highest {p : Gap (RayDiagram.word (pre ++ [r]))} (pm : p ∈ blocks.columns i) (ne : p ≠ Fin.last _) :
+            height (gapRun _ p) < height (gapRun _ (Fin.last _)) := by
+          have same := (top p (Fin.last _)).mp (blocks.mem_columns.mp pm).symm
+          have inside := within_topComponent checked (gapSegment order injective p)
+          rw [same, ← maximal _ (within_topComponent checked _)] at inside
+          have low := lt_of_le_of_ne inside.height_le
+            (fun eq => ne (gapSegment_injective order injective (inside.eq_of_height_eq checked eq)))
+          simpa only [Segment.height,gapSegment_height] using low
+        exact blocks.spanSidesOpposite_of_marked_final_gap stations checked top drawn marks gm highest shorter
+      have notMarked : ∀ pre r keep m, drawWord x height = pre ++ [r] → r.marks = keep ++ [m] →
+          g ≠ Fin.last word.length := fun pre r keep m drawn marks atEnd => final ⟨pre,r,keep,m,drawn,marks,atEnd⟩
+      by_cases endGap : g = 0 ∨ g = Fin.last word.length
+      swap
+      · by_cases covered : GapCovered x height g
+        · exact remaining word x height order injective stations checked g maximal station notMarked
+            (fun uncovered => (uncovered covered).elim) (fun uncovered => (uncovered covered).elim) shorter
+        · exact spanSidesOpposite_of_uncovered_nonterminal order injective stations checked maximal
+            covered (fun eq => endGap (Or.inl eq)) (fun eq => endGap (Or.inr eq)) shorter
+      by_cases initial : ∃ j : Fin word.length, j.castSucc = 0 ∧ (word.get j).switchWalls = true ∧
+          g = 0 ∧ ¬ GapCovered x height g
+      · obtain ⟨j,jZero,jRay,rfl,uncovered⟩ := initial
+        obtain ⟨blocks,top⟩ := exists_blocks false order injective stations checked
+        let i := blocks.index (0 : Gap word)
+        have gm : (0 : Gap word) ∈ blocks.columns i := blocks.mem_columns.mpr rfl
+        have highest (p : Gap word) (pm : p ∈ blocks.columns i) (ne : p ≠ 0) :
+            height (gapRun word p) < height (gapRun word (0 : Gap word)) := by
+          have same := (top p (0 : Gap word)).mp (blocks.mem_columns.mp pm).symm
+          have inside := within_topComponent checked (gapSegment order injective p)
+          rw [same, ← maximal _ (within_topComponent checked _)] at inside
+          have low := lt_of_le_of_ne inside.height_le
+            (fun eq => ne (gapSegment_injective order injective (inside.eq_of_height_eq checked eq)))
+          simpa only [Segment.height,gapSegment_height] using low
+        obtain ⟨cut⟩ := blocks.exists_ceiling_cut_of_uncovered order gm uncovered highest
+        exact cut.spanSidesOpposite_of_initial_ray order injective stations checked jZero jRay
+      exact remaining word x height order injective stations checked g maximal station notMarked
+        (fun _ => endGap) (fun openGap zero j start => Bool.eq_false_iff.mpr
+          (fun ray => initial ⟨j,start,ray,zero,openGap⟩)) shorter
 
 /-- For a covered maximal final gap, orders and span parities for
 shorter words give both induction properties for this component. -/

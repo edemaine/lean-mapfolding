@@ -141,7 +141,7 @@ theorem CeilingCut.run_conditions_at_internal_line (before after : CeilingCut x 
   have unit : after.left - 1 = before.left := by omega
   exact ⟨fun covers => clear before (unit ▸ covers), clear after⟩
 
-private theorem doubled_drawing_order (order : WordDrawingOrder x height) :
+theorem doubled_drawing_order (order : WordDrawingOrder x height) :
     WordDrawingOrder (fun p => 2 * x p) height := by
   refine ⟨fun p => ?_, order.east, order.west⟩
   have step := order.gaps p
@@ -791,6 +791,52 @@ theorem CeilingCut.doubled_retained_gap_traversalIndex (cut : CeilingCut x g)
 /-- Normalizing the clipped drawing preserves its overlap components.
 Every retained word gap corresponds to the same traversal index before
 and after normalization. -/
+theorem CeilingCut.doubled_slice_orientRight_equiv_with_endpoints (cut : CeilingCut x g)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true)
+    {bound : Nat} (within : ∀ p, x p ≤ bound) (onLeft : Bool) :
+    let runs := drawWord (fun p => 2 * x p) height
+    let window := cut.doubledWindow bound onLeft
+    let clipped := slice runs window.1 window.2
+    let normalized := orientRight clipped (2 * bound)
+    let valid := cut.doubled_slice_orientRight_checked order injective checked within onLeft
+    ∃ e : Segment clipped ≃ Segment normalized,
+      (∀ a, (e a).height = a.height) ∧
+      (∀ a b, (e a).Overlaps (e b) ↔ a.Overlaps b) ∧
+      (∀ a b, (e a).Within (e b) ↔ a.Within b) ∧
+      (∀ (p : Gap word)
+        (kept : p = g ∨ if onLeft then x (gapRight word p) ≤ cut.left else cut.left < x (gapLeft word p)),
+        ∃ j : Fin ((RayDiagram.word normalized).length + 1),
+          j.val = (if onLeft == goingRight word g.val then p.val else p.val - g.val) ∧
+          e (Segment.clip (RunConditions.of_check (doubled_drawing_checked checked))
+            (cut.doubled_retained_gap order injective within onLeft p kept)) = Segment.ofColumn valid j) ∧
+      ∀ s, let point (t : Nat) := if (clipped.head?.map Run.forward).getD false then t else 2 * bound - t
+        (e s).traversalEndpoints = (point s.traversalEndpoints.1, point s.traversalEndpoints.2) := by
+  let runs := drawWord (fun p => 2 * x p) height
+  let window := cut.doubledWindow bound onLeft
+  let clipped := slice runs window.1 window.2
+  let normalized := orientRight clipped (2 * bound)
+  obtain ⟨points, path, conditions, nonempty⟩ := doubled_slice_inputs cut order injective checked within onLeft
+  obtain ⟨e, heights, overlaps, relates, atIndex, ends⟩ := Segment.exists_orientRight_equiv_with_endpoints points path conditions nonempty
+  refine ⟨e, heights, overlaps, relates, ?_, ends⟩
+  intro p kept
+  let k := if onLeft == goingRight word g.val then p.val else p.val - g.val
+  let valid := cut.doubled_slice_orientRight_checked order injective checked within onLeft
+  have nonempty' : normalized ≠ [] := by
+    intro eq
+    change check normalized = true at valid
+    rw [eq] at valid
+    cases valid
+  obtain ⟨old, atOld⟩ := cut.doubled_retained_gap_traversalIndex order injective checked within onLeft p kept
+  have length : (Segment.all normalized).length = (Segment.all clipped).length :=
+    Segment.orientRight_length clipped (2 * bound)
+  have next : k < (Segment.all normalized).length := length.symm ▸ old
+  let j := Fin.cast (Segment.all_length nonempty') (⟨k, next⟩ : Fin (Segment.all normalized).length)
+  refine ⟨j, rfl, ?_⟩
+  have atNew : e ((Segment.all clipped)[k]'old) = (Segment.all normalized)[k]'next := atIndex k old next
+  change e (Segment.clip _ _) = (Segment.all normalized)[k]'next
+  exact (congrArg e atOld).symm.trans atNew
+
 theorem CeilingCut.doubled_slice_orientRight_equiv (cut : CeilingCut x g)
     (order : WordDrawingOrder x height) (injective : Function.Injective height)
     (checked : check (drawWord x height) = true)
@@ -810,30 +856,9 @@ theorem CeilingCut.doubled_slice_orientRight_equiv (cut : CeilingCut x g)
           j.val = (if onLeft == goingRight word g.val then p.val else p.val - g.val) ∧
           e (Segment.clip (RunConditions.of_check (doubled_drawing_checked checked))
             (cut.doubled_retained_gap order injective within onLeft p kept)) = Segment.ofColumn valid j := by
-  let runs := drawWord (fun p => 2 * x p) height
-  let window := cut.doubledWindow bound onLeft
-  let clipped := slice runs window.1 window.2
-  let normalized := orientRight clipped (2 * bound)
-  obtain ⟨points, path, conditions, nonempty⟩ := doubled_slice_inputs cut order injective checked within onLeft
-  obtain ⟨e, heights, overlaps, relates, atIndex⟩ := Segment.exists_orientRight_equiv points path conditions nonempty
-  refine ⟨e, heights, overlaps, relates, ?_⟩
-  intro p kept
-  let k := if onLeft == goingRight word g.val then p.val else p.val - g.val
-  let valid := cut.doubled_slice_orientRight_checked order injective checked within onLeft
-  have nonempty' : normalized ≠ [] := by
-    intro eq
-    change check normalized = true at valid
-    rw [eq] at valid
-    cases valid
-  obtain ⟨old, atOld⟩ := cut.doubled_retained_gap_traversalIndex order injective checked within onLeft p kept
-  have length : (Segment.all normalized).length = (Segment.all clipped).length :=
-    Segment.orientRight_length clipped (2 * bound)
-  have next : k < (Segment.all normalized).length := length.symm ▸ old
-  let j := Fin.cast (Segment.all_length nonempty') (⟨k, next⟩ : Fin (Segment.all normalized).length)
-  refine ⟨j, rfl, ?_⟩
-  have atNew : e ((Segment.all clipped)[k]'old) = (Segment.all normalized)[k]'next := atIndex k old next
-  change e (Segment.clip _ _) = (Segment.all normalized)[k]'next
-  exact (congrArg e atOld).symm.trans atNew
+  obtain ⟨e, heights, overlaps, relates, columns, _⟩ :=
+    cut.doubled_slice_orientRight_equiv_with_endpoints order injective checked within onLeft
+  exact ⟨e, heights, overlaps, relates, columns⟩
 
 /-- A gap belongs to the same height-restricted component as another
 gap exactly when their retained pieces do in the corresponding slice. -/
