@@ -95,6 +95,12 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   A nonempty set of visible rays also supplies two consecutive opposite
   contacts. The middle component consists exactly of the lower gaps
   between their abscissas.
+- [CoveredCeilingAssembly.lean](MapFolding/CoveredCeilingAssembly.lean)
+  identifies the lower components of a covered ceiling with the
+  consecutive slots of its visible-ray chain. Given child orders with
+  exposed ports and opposite facing sides, balance supplies an order for
+  the lower tunnels. The ceiling can be inserted when its incident turns
+  use the exposed side of an end component.
 - [RayLinkReduction.lean](MapFolding/RayLinkReduction.lean) shows that in a
   wall order respecting overlap nesting and junction steps, a crossing pair
   of ray links can have horizontal overlap only between its facing gaps.

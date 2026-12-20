@@ -146,6 +146,8 @@ import MapFolding.TurnSweepAssembly
 import MapFolding.InternalRayColumns
 import MapFolding.CeilingComponents
 import MapFolding.RayChainOrder
+import MapFolding.RayChainAssembly
+import MapFolding.CoveredCeilingAssembly
 import MapFolding.CoveredRunCeiling
 import MapFolding.FourGapComponents
 import MapFolding.FourGapRayChains

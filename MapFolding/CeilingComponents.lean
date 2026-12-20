@@ -435,6 +435,130 @@ noncomputable def visibleToCeilingContacts (order : WordDrawingOrder x height)
         ⟨same.le, same ▸ lower_span_nonempty checked (contact (some mark)).val⟩
         ⟨le_rfl, lower_span_nonempty checked B.val⟩)⟩
 
+/-- A covered ceiling's lower components in geometric order, with one
+visible ray joining each consecutive pair. -/
+structure CoveredCeilingChain (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (g : Gap word) (n : Nat) where
+  component : Fin (n + 1) ≃ CeilingContact (gapSegment order injective g)
+  ray : Fin n ≃ {j : Fin word.length // VisibleToGap x height j g}
+  ordered : StrictMono fun i => (component i).val.val.spanLeft
+  leftEnd : ∀ i : Fin n, (component i.castSucc).val.val.spanRight = x (markerPoint (ray i).val)
+  rightStart : ∀ i : Fin n, (component i.succ).val.val.spanLeft = x (markerPoint (ray i).val)
+  leftPort : ∀ i : Fin n, (gapSegment order injective (leftTunnelColumn word (ray i).val)).Within
+    (component i.castSucc).val.val.ofBelowHeight
+  rightPort : ∀ i : Fin n, (gapSegment order injective (rightTunnelColumn word (ray i).val)).Within
+    (component i.succ).val.val.ofBelowHeight
+
+/-- Sorting the contacting lower components places the two components
+at each visible ray at consecutive indices. -/
+theorem exists_covered_ceiling_chain (order : WordDrawingOrder x height)
+    (injective : Function.Injective height)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) {g : Gap word} (covered : GapCovered x height g) :
+    ∃ n, Nonempty (CoveredCeilingChain order injective g n) := by
+  classical
+  let top := gapSegment order injective g
+  let Visible := {j : Fin word.length // VisibleToGap x height j g}
+  let n := Fintype.card Visible
+  obtain ⟨contact, first, atRay⟩ := visibleToCeilingContacts order injective stations checked g covered
+  let : Fintype (CeilingContact top) := Fintype.ofEquiv (Option Visible) contact
+  have size : Fintype.card (CeilingContact top) = n + 1 :=
+    (Fintype.card_congr contact.symm).trans (Fintype.card_option)
+  have keyInj : Function.Injective (fun A : CeilingContact top => A.val.val.spanLeft) := by
+    intro A B eq
+    by_contra ne
+    have apart := below_top_spans_separated checked (show A.val ≠ B.val from fun h => ne (Subtype.ext h))
+    have aWidth := lower_span_nonempty checked A.val
+    have bWidth := lower_span_nonempty checked B.val
+    change A.val.val.spanLeft = B.val.val.spanLeft at eq
+    omega
+  obtain ⟨rank, rankInj, rankCmp⟩ := exists_rank_of_coordinates size keyInj
+  let groupRank := Equiv.ofBijective rank ((Fintype.bijective_iff_injective_and_card _).mpr
+    ⟨rankInj, size.trans (Fintype.card_fin _).symm⟩)
+  let group := groupRank.symm
+  have orderOf (i j : Fin (n + 1)) : i < j ↔ (group i).val.val.spanLeft < (group j).val.val.spanLeft := by
+    have cmp := rankCmp (group i) (group j)
+    change groupRank (group i) < groupRank (group j) ↔ _ at cmp
+    simpa [group] using cmp
+  have afterFirst (j : Visible) : (rank (contact (some j))).val ≠ 0 := by
+    have before : rank (contact none) < rank (contact (some j)) := by
+      apply (rankCmp _ _).mpr
+      exact first.trans_lt ((atRay j).symm ▸ j.property.2.1.1)
+    exact Nat.ne_of_gt (Nat.zero_le _ |>.trans_lt before)
+  let locate (j : Visible) : Fin n :=
+    ⟨(rank (contact (some j))).val - 1, by
+      have b := (rank (contact (some j))).isLt
+      have nz := afterFirst j
+      omega⟩
+  have locateInj : Function.Injective locate := by
+    intro a b same
+    have eq := congrArg Fin.val same
+    have posA := afterFirst a
+    have posB := afterFirst b
+    apply Option.some.inj
+    apply contact.injective
+    apply rankInj
+    apply Fin.ext
+    change (rank (contact (some a))).val - 1 = (rank (contact (some b))).val - 1 at eq
+    omega
+  let rayRank := Equiv.ofBijective locate ((Fintype.bijective_iff_injective_and_card _).mpr
+    ⟨locateInj, (Fintype.card_fin _).symm⟩)
+  let ray := rayRank.symm
+  have each (k : Fin n) :
+      (group k.castSucc).val.val.spanRight = x (markerPoint (ray k).val) ∧
+      (group k.succ).val.val.spanLeft = x (markerPoint (ray k).val) ∧
+      (gapSegment order injective (leftTunnelColumn word (ray k).val)).Within
+        (group k.castSucc).val.val.ofBelowHeight ∧
+      (gapSegment order injective (rightTunnelColumn word (ray k).val)).Within
+        (group k.succ).val.val.ofBelowHeight := by
+    let j := ray k
+    have atJ := atRay j
+    have atK : locate j = k := rayRank.apply_symm_apply k
+    have after : rank (contact (some j)) = k.succ := by
+      have z := afterFirst j
+      have e := congrArg Fin.val atK
+      change (rank (contact (some j))).val - 1 = k.val at e
+      exact Fin.ext (by change (rank (contact (some j))).val = k.val + 1; omega)
+    have rightGroup : contact (some j) = group k.succ :=
+      groupRank.injective (after.trans (groupRank.apply_symm_apply _).symm)
+    obtain ⟨A, B, endA, startB, portA, portB⟩ :=
+      components_at_visible_ray order injective checked j.property
+    have bEq : B = (contact (some j)).val := same_lower_component_at checked
+      ⟨startB.le, startB ▸ lower_span_nonempty checked B⟩
+      ⟨atJ.le, atJ ▸ lower_span_nonempty checked (contact (some j)).val⟩
+    have aWidth := lower_span_nonempty checked A
+    have aMeet : MeetsCeiling top A := by
+      exact ⟨aWidth.trans (endA.symm ▸ j.property.2.1.2), endA.symm ▸ j.property.2.1.1⟩
+    let left : CeilingContact top := ⟨A, aMeet⟩
+    have leftBefore : rank left < k.succ := by
+      rw [← after]
+      exact (rankCmp _ _).mpr (by change A.val.spanLeft < _; omega)
+    have noBetween : (rank left).val + 1 = k.val + 1 := by
+      by_contra different
+      have before : (rank left).val < k.val + 1 := leftBefore
+      let i : Fin (n + 1) := ⟨(rank left).val + 1, by have := k.isLt; omega⟩
+      have iBefore : i < k.succ := by change (rank left).val + 1 < k.val + 1; omega
+      have beforeI : rank left < i := Nat.lt_succ_self _
+      have leftGroup : group (rank left) = left := groupRank.symm_apply_apply left
+      have fromLeft := (orderOf _ _).mp beforeI
+      have fromRight := (orderOf _ _).mp iBefore
+      rw [leftGroup] at fromLeft
+      rw [← rightGroup, atJ] at fromRight
+      have apart := below_top_spans_separated checked
+        (show A ≠ (group i).val from fun eq =>
+          fromLeft.ne (congrArg (fun C => C.val.spanLeft) eq))
+      have iWidth := lower_span_nonempty checked (group i).val
+      change A.val.spanLeft < (group i).val.val.spanLeft at fromLeft
+      omega
+    have leftGroup : left = group k.castSucc :=
+      groupRank.injective ((Fin.ext (by change (rank left).val = k.val; omega)).trans
+        (groupRank.apply_symm_apply _).symm)
+    have sameA : A = (group k.castSucc).val := congrArg Subtype.val leftGroup
+    have sameB : B = (group k.succ).val := bEq.trans (congrArg Subtype.val rightGroup)
+    exact ⟨sameA ▸ endA, sameB ▸ startB, sameA ▸ portA, sameB ▸ portB⟩
+  exact ⟨n, ⟨⟨group, ray, fun _ _ h => (orderOf _ _).mp h,
+    fun k => (each k).1, fun k => (each k).2.1, fun k => (each k).2.2.1, fun k => (each k).2.2.2⟩⟩⟩
+
 private def forgetRayColor {g : Gap word} {color : RayMatching.Ray} (j : VisibleRays x height g color) :
     {j : Fin word.length // VisibleToGap x height j g} := ⟨j.val, j.property.1⟩
 
