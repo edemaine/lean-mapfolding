@@ -489,6 +489,47 @@ theorem Blocks.hasCheckedComponentOrder_of_uncovered_terminal_ray
     (fun b => (sides b).order) (fun b => (sides b).nested) (fun b => (sides b).free) compatible
   exact blocks.hasCheckedComponentOrder_of_outermost top gm (fun {_} => highest _) result enclosed opposite
 
+/-- A covered terminal gap with lower component span parities inherits
+a complete local order regardless of which ends have exterior ports. -/
+theorem Blocks.hasCheckedComponentOrder_of_covered_terminal_ray_with_span_parity
+    {pre : List Run} {r : Run} {keep : List RayMatching.Mark} {m : RayMatching.Mark}
+    {x : WordPoint (RayDiagram.word (pre ++ [r])) → Nat}
+    {height : RunIndex (RayDiagram.word (pre ++ [r])) → Nat} {first : Bool}
+    (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (stations : ∀ {s t}, IsStation (RayDiagram.word (pre ++ [r])) s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap (RayDiagram.word (pre ++ [r])), blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (drawn : drawWord x height = pre ++ [r]) (marks : r.marks = keep ++ [m])
+    {n : Nat} (chain : CoveredCeilingChain order injective (Fin.last _) n)
+    (columns : blocks.columns i = insert (Fin.last _) chain.lowerColumns)
+    (covered : GapCovered x height (Fin.last _))
+    (parity : ∀ k, (chain.component k).val.val.ofBelowHeight.SpanSidesOpposite)
+    (smaller : ∀ short : List Junction, short.length < (RayDiagram.word (pre ++ [r])).length →
+      CheckedComponentOrders short) :
+    blocks.HasCheckedComponentOrder order injective i := by
+  let long := RayDiagram.word (pre ++ [r])
+  let ceiling := Fin.last long.length
+  have gm : ceiling ∈ blocks.columns i := columns.symm ▸ Finset.mem_insert_self _ _
+  have lower (p : Gap long) (pm : p ∈ chain.lowerColumns) :
+      height (gapRun long p) < height (gapRun long ceiling) := by
+    simpa only [Segment.height, gapSegment_height] using
+      ((chain.mem_lowerColumns_iff_within checked).mp pm).1
+  have highest {q : Gap long} (qm : q ∈ blocks.columns i) (ne : q ≠ ceiling) :
+      height (gapRun long q) < height (gapRun long ceiling) :=
+    lower q ((Finset.mem_insert.mp (columns ▸ qm)).resolve_left ne)
+  have whole : check (pre ++ [r]) = true := drawn ▸ checked
+  have maximal := final_gap_isTop blocks checked top drawn rfl gm (fun _ => highest)
+  obtain ⟨children⟩ := chain.exists_child_orders_of_top_final_ray stations checked drawn whole
+    marks maximal (chain.opposite_contacts_of_child_span_parity parity) smaller
+  have noCut := no_lower_cut_at_final_ray (pre := pre) marks height chain.lowerColumns lower
+  obtain ⟨result,enclosed,opposite⟩ := blocks.exists_local_order_of_covered_ceiling_with_span_parity
+    chain stations checked covered top columns noCut parity children
+  apply blocks.hasCheckedComponentOrder_of_outermost top gm (fun {_} => highest) result ?_ opposite
+  intro p pm different
+  exact enclosed p ((Finset.mem_insert.mp (columns ▸ pm)).resolve_left different)
+
 /-- Reassemble a covered terminal gap whose lower exterior
 ports enter from the left. The clipped prefix supplies the child
 orders, including comparisons at contacts on the same folded side. -/

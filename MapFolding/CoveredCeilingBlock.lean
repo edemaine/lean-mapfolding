@@ -441,6 +441,179 @@ theorem Blocks.exists_local_order_of_covered_ceiling_chain
     chain stations checked covered columns opposite children turnSpans exteriorSpans
   exact ⟨result⟩
 
+/-- The abscissa of an exterior ray is the corresponding endpoint
+of the whole component span. -/
+theorem Blocks.span_edges_at_interfaces
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (gm : g ∈ blocks.columns i)
+    (highest : ∀ {p}, p ∈ blocks.columns i → p ≠ g → height (gapRun word p) < height (gapRun word g))
+    {j : Fin word.length} (cross : blocks.index j.castSucc ≠ blocks.index j.succ) :
+    (blocks.index (rightTunnelColumn word j) = i →
+      (gapSegment order injective g).spanLeft = x (markerPoint j)) ∧
+    (blocks.index (leftTunnelColumn word j) = i →
+      (gapSegment order injective g).spanRight = x (markerPoint j)) := by
+  let seg := gapSegment order injective
+  let a := leftTunnelColumn word j
+  let b := rightTunnelColumn word j
+  obtain ⟨ray,_,t,left,right,_⟩ := blocks.atBoundary j cross
+  have distinct : blocks.index a ≠ blocks.index b := by
+    change blocks.index (leftTunnelColumn word j) ≠ blocks.index (rightTunnelColumn word j)
+    rw [left,right]
+    exact (fun h => (Nat.succ_ne_self _ (congrArg Fin.val h).symm).elim)
+  let u := topComponent checked (seg a)
+  let v := topComponent checked (seg b)
+  have ne : u ≠ v := fun same => distinct ((top a b).mpr same)
+  have ab : ¬ u.val.Within v.val := fun h => ne (Subtype.ext (u.property _ h))
+  have ba : ¬ v.val.Within u.val := fun h => ne (Subtype.ext (v.property _ h).symm)
+  obtain ⟨atL,atR⟩ := adjacent_ray_gaps j ray
+  have ends := spans_touch checked (within_topComponent checked (seg a))
+    (within_topComponent checked (seg b)) _ (congrArg x atL) (congrArg x atR) ab ba
+  have root := blocks.highest_gap_eq_top_root checked top gm highest
+  constructor
+  · intro enters
+    have same : v = topComponent checked (seg g) :=
+      (top b g).mp (enters.trans (blocks.mem_columns.mp gm))
+    rw [root]
+    change (topComponent checked (seg g)).val.spanLeft = _
+    rw [← same]
+    exact ends.2
+  · intro exits
+    have same : u = topComponent checked (seg g) :=
+      (top a g).mp (exits.trans (blocks.mem_columns.mp gm))
+    rw [root]
+    change (topComponent checked (seg g)).val.spanRight = _
+    rw [← same]
+    exact ends.1
+
+/-- Assemble a covered ceiling with no lower incident cuts using the
+parities of the child spans instead of spanning gaps. -/
+theorem Blocks.exists_local_order_of_covered_ceiling_with_span_parity
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (columns : blocks.columns i = insert g chain.lowerColumns)
+    (noCut : ∀ j, ¬ IncidentCut chain.lowerColumns g j)
+    (parity : ∀ k, (chain.component k).val.val.ofBelowHeight.SpanSidesOpposite)
+    (children : ∀ j, (chain.partition first stations checked
+      (chain.opposite_contacts_of_child_span_parity parity)).ChildOrder height j) :
+    ∃ result : blocks.LocalWallOrder height i,
+      (∀ p ∈ chain.lowerColumns,
+        InsideTunnel (coordinateInterval result.order.coord p) (coordinateInterval result.order.coord g)) ∧
+      (∀ {j k : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+        blocks.index k.castSucc ≠ blocks.index k.succ → blocks.index (rightTunnelColumn word j) = i →
+        blocks.index (leftTunnelColumn word k) = i → j.val % 2 ≠ k.val % 2) := by
+  let opposite := chain.opposite_contacts_of_child_span_parity parity
+  let partition := chain.partition first stations checked opposite
+  have gm : g ∈ blocks.columns i := columns.symm ▸ Finset.mem_insert_self _ _
+  have highest {p : Gap word} (pm : p ∈ blocks.columns i) (ne : p ≠ g) :
+      height (gapRun word p) < height (gapRun word g) := by
+    have low := (chain.mem_lowerColumns_iff_within checked).mp
+      ((Finset.mem_insert.mp (columns ▸ pm)).resolve_left ne)
+    simpa only [Segment.height, gapSegment_height] using low.1
+  obtain ⟨spanLeft,spanRight⟩ := chain.span_eq_child_ends checked covered
+  have oppositeOuter {j k : Fin word.length} (jc : blocks.index j.castSucc ≠ blocks.index j.succ)
+      (kc : blocks.index k.castSucc ≠ blocks.index k.succ) (enter : blocks.index (rightTunnelColumn word j) = i)
+      (exit : blocks.index (leftTunnelColumn word k) = i) : j.val % 2 ≠ k.val % 2 := by
+    have sides := chain.spanSidesOpposite_of_children checked covered parity (markerPoint j) (markerPoint k)
+      (((blocks.span_edges_at_interfaces checked top gm highest jc).1 enter).symm)
+      (((blocks.span_edges_at_interfaces checked top gm highest kc).2 exit).symm)
+    change (j.val + 1) % 2 ≠ (k.val + 1) % 2 at sides
+    omega
+  obtain ⟨lower,contains,compare,start,finish⟩ := chain.exists_lower_wall_order stations checked covered opposite children
+  have freeChild {j : Fin word.length} {p : Wall word.length} {k : Fin (m + 1)}
+      (cross : blocks.index j.castSucc ≠ blocks.index j.succ)
+      (incident : GapIncident p.2 j) (own : chain.Owns k p.2) :
+      (children k).order.Exposed (j.val % 2) p := by
+    have mem := (chain.mem_partition_part (first := first) stations checked opposite).mpr own
+    apply (children k).exposed j _ mem incident p.1
+    intro kept
+    have toBlock {q : Gap word} (qm : q ∈ partition.part k) : q ∈ blocks.columns i :=
+      columns.symm ▸ Finset.mem_insert_of_mem (partition.mem_part.mp qm).1
+    exact cross ((blocks.mem_columns.mp (toBlock kept.1)).symm.trans
+      (blocks.mem_columns.mp (toBlock kept.2)))
+  have free {j : Fin word.length} {p : Wall word.length} (cross : blocks.index j.castSucc ≠ blocks.index j.succ)
+      (inc : GapIncident p.2 j) (pm : p.2 ∈ chain.lowerColumns) :
+      lower.Exposed (j.val % 2) p := by
+    obtain ⟨s,own⟩ := chain.mem_lowerColumns.mp pm
+    by_cases empty : m = 0
+    · have one (t : Fin (m + 1)) : t = s := Fin.ext (by have := t.isLt; have := s.isLt; omega)
+      intro k kept side a
+      have toPart {q : Gap word} (qm : q ∈ chain.lowerColumns) : q ∈ partition.part s :=
+        partition.mem_part.mpr ⟨qm, one _⟩
+      have childFree := freeChild cross inc own k ⟨toPart kept.1,toPart kept.2⟩ side a
+      have comparisons : SameComparisons (partition.part s) lower.coord (children s).order.coord := compare s
+      exact fun (h : BetweenWalls _ _ _) => childFree (h.imp
+        (fun hl => ⟨(comparisons (toPart kept.1) (toPart pm)).mp hl.1,
+          (comparisons (toPart pm) (toPart kept.2)).mp hl.2⟩)
+        (fun hr => ⟨(comparisons (toPart kept.2) (toPart pm)).mp hr.1,
+          (comparisons (toPart pm) (toPart kept.1)).mp hr.2⟩))
+    have nonempty := Nat.pos_of_ne_zero empty
+    have member : p.2 ∈ blocks.columns i := columns.symm ▸ Finset.mem_insert_of_mem pm
+    have atPort : p.2 = rightTunnelColumn word j ∨ p.2 = leftTunnelColumn word j := by
+      cases travel : goingRight word j.val <;>
+        simpa [GapIncident, leftTunnelColumn, rightTunnelColumn, travel, or_comm] using inc
+    obtain ⟨a,p, rfl⟩ := show ∃ (a : Bool) (q : Gap word), (a,q) = p from ⟨p.1,p.2,rfl⟩
+    rcases atPort with rfl | rfl
+    · have enter := (blocks.mem_columns.mp member).symm
+      have ext := (blocks.span_edges_at_interfaces checked top gm highest cross).1 enter
+      have atLeft := congrArg x (adjacent_ray_gaps j (blocks.atBoundary j cross).1).2
+      have near := (exterior_bounds blocks cross gm).1 enter
+      have atFirst := (chain.owner_at_ceiling_end checked own).1 (atLeft.trans_le near)
+      have owns : chain.Owns 0 (rightTunnelColumn word j) := atFirst ▸ own
+      let k : Fin m := ⟨0,nonempty⟩
+      have head : (chain.component 0).val.val.spanRight = x (markerPoint (chain.ray k).val) :=
+        chain.leftEnd k
+      have side := parity 0 (markerPoint j) (markerPoint (chain.ray k).val)
+        (by simpa only [spans_ofBelowHeight, ← spanLeft] using ext.symm)
+        (by simpa only [spans_ofBelowHeight] using head.symm)
+      change (j.val + 1) % 2 ≠ ((chain.ray k).val.val + 1) % 2 at side
+      have atHead := chain.contact_parity opposite k
+      change (chain.ray k).val.val % 2 = (chain.phase + 0) % 2 at atHead
+      have page : j.val % 2 = (chain.phase + 1) % 2 := by omega
+      exact page.symm ▸ start owns (page ▸ freeChild cross inc owns)
+    · have exit := (blocks.mem_columns.mp member).symm
+      have ext := (blocks.span_edges_at_interfaces checked top gm highest cross).2 exit
+      have atRight := congrArg x (adjacent_ray_gaps j (blocks.atBoundary j cross).1).1
+      have near := (exterior_bounds blocks cross gm).2 exit
+      have atLast := (chain.owner_at_ceiling_end checked own).2 (near.trans_eq atRight.symm)
+      have owns : chain.Owns (Fin.last m) (leftTunnelColumn word j) := atLast ▸ own
+      let k : Fin m := ⟨m - 1,by omega⟩
+      have fin : k.succ = Fin.last m := Fin.ext (by change m - 1 + 1 = m; omega)
+      have tail := chain.rightStart k
+      rw [fin] at tail
+      have side := parity (Fin.last m) (markerPoint (chain.ray k).val) (markerPoint j)
+        (by simpa only [spans_ofBelowHeight] using tail.symm)
+        (by simpa only [spans_ofBelowHeight, ← spanRight] using ext.symm)
+      change ((chain.ray k).val.val + 1) % 2 ≠ (j.val + 1) % 2 at side
+      have atTail := chain.contact_parity opposite k
+      change (chain.ray k).val.val % 2 = (chain.phase + (m - 1)) % 2 at atTail
+      have page : j.val % 2 = (chain.phase + m) % 2 := by omega
+      exact page.symm ▸ finish owns (page ▸ freeChild cross inc owns)
+  let ports : Set (Nat × Wall word.length) := {tag | ∃ j : Fin word.length,
+    blocks.index j.castSucc ≠ blocks.index j.succ ∧ GapIncident tag.2.2 j ∧
+    tag.2.2 ∈ insert g chain.lowerColumns ∧ tag.1 = j.val % 2}
+  obtain ⟨walls,nested,enclosed,exposed⟩ := chain.extend_outermost_of_no_incident_cut lower
+    (fun {_ _} => contains) noCut ports (fun {_ _} ⟨_,_,_,mem,_⟩ => mem)
+    (by
+      intro side p request pm
+      obtain ⟨j,cross,inc,_,same⟩ := request
+      change side = j.val % 2 at same
+      subst side
+      exact free cross inc pm)
+  let result : blocks.LocalWallOrder height i := ⟨columns.symm ▸ walls, by
+    intro p q pm qm ov low
+    rw [cast_coord]
+    exact nested (columns ▸ pm) (columns ▸ qm) ov low, by
+    intro j cross p inc pm a
+    exact (cast_exposed columns.symm walls _ _).mpr
+      (exposed _ _ ⟨j,cross,inc,columns ▸ pm,rfl⟩)⟩
+  have coords : result.order.coord = walls.coord := cast_coord columns.symm walls
+  exact ⟨result, coords.symm ▸ enclosed, fun crossJ crossK enter exit => oppositeOuter crossJ crossK enter exit⟩
+
 /-- A lower gap meets a covered ceiling's exterior interface whenever
 the ceiling itself meets that interface. -/
 private theorem lower_gap_at_ceiling_interface
