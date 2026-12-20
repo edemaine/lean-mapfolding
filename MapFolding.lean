@@ -66,6 +66,7 @@ import MapFolding.GluingCandidate
 import MapFolding.Exact
 import MapFolding.PositionedStrip
 import MapFolding.DiagramStrip
+import MapFolding.BlockedStripBalance
 import MapFolding.DiagramTransition
 import MapFolding.SegmentGlue
 import MapFolding.VerticalContact
