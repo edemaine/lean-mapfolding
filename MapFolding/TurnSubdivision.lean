@@ -107,7 +107,7 @@ private instance (pivot : Fin n) (j : Fin (n + 2)) : Decidable (Short pivot j) :
 def insertPair (word : Fin n → Junction) (pivot : Fin n) (east : Bool) : Fin (n + 2) → Junction :=
   fun j => if Short pivot j then (if east then .east else .west) else word (sourceCut pivot j)
 
-private theorem insertPair_eq_expand {word : Fin n → Junction} (pivot : Fin n) (east : Bool)
+theorem insertPair_eq_expand {word : Fin n → Junction} (pivot : Fin n) (east : Bool)
     (kind : word pivot = if east then .east else .west) :
     insertPair word pivot east = expand word pivot := by
   funext j
@@ -174,6 +174,15 @@ private theorem phase {first : Bool} {word : Fin n → Junction} (pivot : Fin n)
       cases east <;> simp [insertPair, h, cut, col, Junction.switchWalls]
     · rw [source_before pivot j h, tunnelPhase_succ]
       simp only [insertPair, h, ite_false]
+
+/-- Inserting a pair of turns preserves the phase at each column
+corresponding to the original column at the given index. -/
+theorem tunnelPhase_insertPair {first : Bool} {word : Fin n → Junction} (pivot : Fin n)
+    (east : Bool) (i : Fin (n + 3)) (j : Fin (n + 1))
+    (index : min i.val (pivot.val + 1) + (i.val - (pivot.val + 3)) = j.val) :
+    tunnelPhase first (insertPair word pivot east) i = tunnelPhase first word j := by
+  rw [phase pivot east i]
+  exact congrArg (tunnelPhase first word) (Fin.ext index)
 
 /-- Every retained column has its original wall orientation after
 subdivision. The two inserted columns have the phase at the end of the turn. -/
@@ -447,7 +456,7 @@ theorem flatFoldable_expand {first : Bool} {word : Fin n → Junction} (pivot : 
   | east => rw [← insertPair_eq_expand pivot true letter]; exact flatFoldable_insertPair pivot true folded
   | west => rw [← insertPair_eq_expand pivot false letter]; exact flatFoldable_insertPair pivot false folded
 
-private theorem insertPair_list_get (leading trailing : List Junction) (pivotLetter : Junction) (east : Bool)
+theorem insertPair_list_get (leading trailing : List Junction) (pivotLetter : Junction) (east : Bool)
     (pivot : Fin (leading ++ pivotLetter :: trailing).length) (position : pivot.val = leading.length)
     (newLen : (leading ++ pivotLetter :: (if east then .east else .west) ::
       (if east then .east else .west) :: trailing).length = (leading ++ pivotLetter :: trailing).length + 2) :

@@ -359,7 +359,7 @@ def RemainingNorthCompleteness : Prop :=
     (∀ w : List Junction, 6 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
       2 < (w.filter (fun j => !j.switchWalls)).length →
       ¬ ArrangedValleyContinuation w → ¬ AcceptedPairExpansion w → ¬ UnarrangedTwoTurnValleyFactor w → ¬ ValleyRayCountObstruction w → ¬ ValleyAdjustedMatchObstruction w →
-      TurnContraction.IsReduced w → ¬ HasLongAlternatingRayRun w →
+      TurnContraction.NoEqualTurnPair w → ¬ HasLongAlternatingRayRun w →
       w.head? = some .north →
       w.getLast?.any Junction.switchWalls = true → [.east, .west] <+ w →
       FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true)
@@ -379,7 +379,7 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
       · exact (solveWordCached_iff_flatFoldable_of_at_most_two_turns false w few).mpr folded
       by_cases expanded : AcceptedPairExpansion w
       · exact (expanded.accepted_and_folded false).1
-      by_cases reduced : TurnContraction.IsReduced w
+      by_cases reduced : TurnContraction.NoEqualTurnPair w
       · by_cases length : w.length ≤ 6
         · exact (solveWordCached_iff_flatFoldable_of_length_le_six w length).mpr folded
         · by_cases descent : RayBoundedTurnChains w
@@ -397,21 +397,25 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
                   (fun bad => bad.not_flatFoldable false folded) (fun bad => bad.not_flatFoldable false folded)
                   (fun bad => bad.not_flatFoldable false folded) reduced alternating
                   firstNorth lastRay eastBeforeWest folded
-      · obtain ⟨leading, trailing, turn, isTurn, rfl⟩ := not_not.mp reduced
-        let short := leading ++ turn :: trailing
+      · obtain ⟨leading, trailing, east, rfl⟩ := not_not.mp reduced
+        let turn : Junction := if east then .east else .west
+        let short := leading ++ trailing
         have contracted : FlatFoldable (Assignment.fromJunctions false short.get) :=
-          TurnContraction.flatFoldable_contract false leading trailing turn isTurn folded
+          TurnContraction.flatFoldable_contract_turn_pair false leading trailing east folded
         have shortAccepted : solveWordCached short = true := by
           by_cases valley : [.east, .west] <+ short
-          · have shorter : short.length < (leading ++ turn :: turn :: turn :: trailing).length := by
-              simp [short]
+          · have shorter : short.length < (leading ++ turn :: turn :: trailing).length := by simp [short]
             have head : short.head? = some .north := by
-              cases leading <;> simpa [short] using firstNorth
+              cases leading with
+              | nil => cases east <;> simp at firstNorth
+              | cons a rest => simpa [short] using firstNorth
             have last : short.getLast?.any Junction.switchWalls = true := by
-              cases trailing <;> simpa [short, List.getLast?_append] using lastRay
+              cases trailing with
+              | nil => cases east <;> simp [List.getLast?_append, Junction.switchWalls] at lastRay
+              | cons a rest => simpa [short, List.getLast?_append] using lastRay
             exact ih short shorter head last valley contracted
           · exact solveWordCached_of_no_east_before_west valley
-        exact solveWordCached_triple_turn leading trailing turn isTurn shortAccepted
+        exact solveWordCached_insert_turn_pair leading trailing east shortAccepted
 
 /-- Completeness reduces to long reduced words with a north opening,
 a ray at the other endpoint, and an east turn before a west turn. -/
@@ -427,7 +431,7 @@ theorem solveAssignment_complete_iff_remaining_north_cases :
   · intro complete
     apply solveAssignment_complete_iff_no_long_alternating_runs.mpr
     intro w length unobstructed notDescent _ _ _ _ _ _ reduced _
-    exact complete w length unobstructed notDescent reduced
+    exact complete w length unobstructed notDescent reduced.isReduced
 
 /-- Soundness for a checked word whose unresolved component still
 contains an internal ray. -/

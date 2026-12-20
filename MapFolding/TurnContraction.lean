@@ -2,17 +2,19 @@ import MapFolding.Stack
 import MapFolding.TunnelLinkOrder
 import MapFolding.TurnSubdivision
 import MapFolding.WordReversal
+import MapFolding.TerminalTurn
 import Mathlib.Tactic.SplitIfs
 
-/-! Contract three consecutive east or west turns in a static stack.
+/-! Contract two consecutive equal turns in a static stack.
 
-For east turns, the four tunnels are nested. Before removing the middle
-two, we exchange the intervening wall bands on either side of the
-innermost tunnel. Noncrossing of the old creases gives a closed band on
-each folded side. The band exchanges also preserve laminarity of the
-retained tunnels. Reversing the word gives the west-turn construction. -/
+Two east turns give three nested tunnels. Exchanging the intervening
+wall bands preserves the laminar order and the surviving links. At the
+preceding cut the outer endpoint can then be moved to the relocated
+inner wall. Reversing the word gives west-turn contraction. -/
 
 namespace MapFolding.TurnContraction
+
+open TunnelWallOrder
 
 /-- Two consecutive half-open intervals of layer ranks. -/
 private structure WallBandSwap where
@@ -392,45 +394,62 @@ private theorem relocate_no_alternates {onShortcutSide : Bool} {a b c d : Nat}
       (aBands.1.trans (highAB.trans bBands.1.symm)) (cBands.1.trans (highCD.trans dBands.1.symm))
       (w.lowerSwap.no_alternates_of_upper_closed lowAB lowCD old)
 
-/-- A surviving wall lies within the new lower crease exactly when it
-lay within the first or the third old lower crease. -/
-private theorem relocate_between_lower {outer x : Nat} (outerLow : outer < w.b₀)
-    (notB : x ≠ w.b₀) (notC : x ≠ w.c₀) (notD : x ≠ w.d₀) :
-    TunnelWallOrder.BetweenWalls (w.relocate outer) (w.relocate w.d₀) (w.relocate x) ↔
-      (outer < x ∧ x < w.b₀) ∨ (w.c₀ < x ∧ x < w.d₀) := by
-  have hb := w.bc₀
-  have hc := w.cd₀
-  have hd := w.d_order
-  have he := w.dc₁
-  have hf := w.cb₁
-  have mo := w.relocate_formula (x := outer)
-  have md := w.relocate_formula (x := w.d₀)
-  have mx := w.relocate_formula (x := x)
-  have mo' : w.relocate outer = outer := by omega
-  have md' : w.relocate w.d₀ = w.d₀ - w.lowSize := by omega
-  rw [mo', md']
-  unfold TunnelWallOrder.BetweenWalls
-  unfold lowShift lowSize highShift highSize at *
-  omega
+private def outerEndpoint (side : Bool) : Nat := if side then w.b₁ else w.b₀
+private def middleEndpoint (side : Bool) : Nat := if side then w.c₁ else w.c₀
+private def innerEndpoint (side : Bool) : Nat := if side then w.d₁ else w.d₀
 
-/-- The corresponding exposure characterization for the upper crease. -/
-private theorem relocate_between_upper {outer x : Nat} (outerHigh : w.b₁ < outer)
-    (notB : x ≠ w.b₁) (notC : x ≠ w.c₁) (notD : x ≠ w.d₁) :
-    TunnelWallOrder.BetweenWalls (w.relocate outer) (w.relocate w.d₁) (w.relocate x) ↔
-      (w.b₁ < x ∧ x < outer) ∨ (w.d₁ < x ∧ x < w.c₁) := by
+private theorem relocate_between_endpoints (side : Bool) {x : Nat}
+    (notC : x ≠ w.middleEndpoint side) (notD : x ≠ w.innerEndpoint side) :
+    BetweenWalls (w.relocate (w.outerEndpoint side)) (w.relocate (w.innerEndpoint side)) (w.relocate x) ↔
+      BetweenWalls (w.middleEndpoint side) (w.innerEndpoint side) x := by
   have hb := w.bc₀
   have hc := w.cd₀
   have hd := w.d_order
   have he := w.dc₁
   have hf := w.cb₁
-  have mo := w.relocate_formula (x := outer)
-  have md := w.relocate_formula (x := w.d₁)
   have mx := w.relocate_formula (x := x)
-  have mo' : w.relocate outer = outer := by omega
-  have md' : w.relocate w.d₁ = w.d₁ + w.highShift := by omega
-  rw [mo', md']
-  unfold TunnelWallOrder.BetweenWalls
-  unfold lowShift lowSize highShift highSize at *
+  cases side
+  · have mb := w.relocate_formula (x := w.b₀)
+    have md := w.relocate_formula (x := w.d₀)
+    simp only [outerEndpoint, middleEndpoint, innerEndpoint, Bool.false_eq_true, ite_false] at notC notD ⊢
+    unfold BetweenWalls lowShift lowSize highShift highSize at *
+    omega
+  · have mb := w.relocate_formula (x := w.b₁)
+    have md := w.relocate_formula (x := w.d₁)
+    simp only [outerEndpoint, middleEndpoint, innerEndpoint, ite_true] at notC notD ⊢
+    unfold BetweenWalls lowShift lowSize highShift highSize at *
+    omega
+
+private theorem closed_of_outside_inner_bands {a : Nat}
+    (low : ¬ BetweenWalls w.c₀ w.d₀ a) (high : ¬ BetweenWalls w.c₁ w.d₁ a)
+    (notC : ∀ side, a ≠ w.middleEndpoint side)
+    (notD : ∀ side, a ≠ w.innerEndpoint side) (side : Bool) :
+    w.ClosedLink true a (w.outerEndpoint side) := by
+  have bc := w.bc₀
+  have cd := w.cd₀
+  have order := w.d_order
+  have dc := w.dc₁
+  have cb := w.cb₁
+  have c₀ : a ≠ w.c₀ := notC false
+  have c₁ : a ≠ w.c₁ := notC true
+  have d₀ : a ≠ w.d₀ := notD false
+  have d₁ : a ≠ w.d₁ := notD true
+  cases side <;>
+    simp only [ClosedLink, outerEndpoint, Bool.false_eq_true, ite_false, ite_true, lowerSwap, upperSwap,
+      WallBandSwap.upper, WallBandSwap.lower] at * <;>
+    simp only [BetweenWalls] at low high <;> omega
+
+private theorem switch_endpoint_lt {x : Nat} (side : Bool)
+    (notB : x ≠ w.outerEndpoint side) (notC : x ≠ w.middleEndpoint side) (notD : x ≠ w.innerEndpoint side)
+    (outside : ¬ BetweenWalls (w.middleEndpoint side) (w.innerEndpoint side) x) :
+    (w.relocate x < w.relocate (w.innerEndpoint side) ↔
+      w.relocate x < w.relocate (w.outerEndpoint side)) ∧
+    (w.relocate (w.innerEndpoint side) < w.relocate x ↔
+      w.relocate (w.outerEndpoint side) < w.relocate x) := by
+  have between := (w.relocate_between_endpoints side notC notD).not.mpr outside
+  have b : w.relocate x ≠ w.relocate (w.outerEndpoint side) := fun eq => notB (w.relocate_injective eq)
+  have d : w.relocate x ≠ w.relocate (w.innerEndpoint side) := fun eq => notD (w.relocate_injective eq)
+  unfold BetweenWalls at between
   omega
 
 end NestedWalls
@@ -440,22 +459,27 @@ open StackAssembly TunnelWallOrder TurnSubdivision
 variable {n : Nat}
 
 private theorem keep_letter (word : Fin n → Junction) (pivot cut : Fin n) :
-    TurnSubdivision.expand word pivot (keepCut pivot cut) = word cut := by
-  unfold TurnSubdivision.expand
+    TurnSubdivision.insertPair word pivot true (keepCut pivot cut) = word cut := by
+  change (if pivot.val < (keepCut pivot cut).val ∧ (keepCut pivot cut).val ≤ pivot.val + 2 then
+        .east else word ⟨min (keepCut pivot cut).val pivot.val +
+          ((keepCut pivot cut).val - (pivot.val + 2)), _⟩) = word cut
+  have read : ¬ (pivot.val < (keepCut pivot cut).val ∧ (keepCut pivot cut).val ≤ pivot.val + 2) := by
+    change ¬ (pivot.val < (if cut.val ≤ pivot.val then cut.val else cut.val+2) ∧
+      (if cut.val ≤ pivot.val then cut.val else cut.val+2) ≤ pivot.val+2)
+    split_ifs <;> omega
+  rw [ite_eq_right read]
   apply congrArg word
   apply Fin.ext
-  change min (keepCut pivot cut).val pivot.val + ((keepCut pivot cut).val - (pivot.val + 2)) = cut.val
-  change min (if cut.val ≤ pivot.val then cut.val else cut.val + 2) pivot.val +
-    ((if cut.val ≤ pivot.val then cut.val else cut.val + 2) - (pivot.val + 2)) = cut.val
+  change min (if cut.val ≤ pivot.val then cut.val else cut.val+2) pivot.val +
+    ((if cut.val ≤ pivot.val then cut.val else cut.val+2) - (pivot.val+2)) = cut.val
   split_ifs <;> omega
 
-private theorem turn_letter (word : Fin n → Junction) (pivot : Fin n) (i : Fin 3) :
-    TurnSubdivision.expand word pivot (blockCut pivot i) = word pivot := by
-  unfold TurnSubdivision.expand
-  apply congrArg word
-  apply Fin.ext
-  change min (pivot.val + i.val) pivot.val + (pivot.val + i.val - (pivot.val + 2)) = pivot.val
-  omega
+private theorem turn_letter (word : Fin n → Junction) (pivot : Fin n) (i : Fin 3) (inserted : i ≠ 0) :
+    TurnSubdivision.insertPair word pivot true (blockCut pivot i) = .east := by
+  change (if pivot.val < pivot.val+i.val ∧ pivot.val+i.val ≤ pivot.val+2 then .east else word _) = _
+  have ne : i.val ≠ 0 := fun eq => inserted (Fin.ext eq)
+  have bound := i.isLt
+  exact ite_eq_left ⟨by omega,by omega⟩
 
 private theorem keep_ends_avoid_shortcut (pivot j : Fin n) (ne : j ≠ pivot)
     (parity : j.val % 2 = pivot.val % 2) :
@@ -478,28 +502,28 @@ private theorem keep_ends_avoid_shortcut (pivot j : Fin n) (ne : j ≠ pivot)
 section Layout
 
 variable {first : Bool} {word : Fin n → Junction} (pivot : Fin n)
-  (layout : TunnelWallOrder first (TurnSubdivision.expand word pivot))
+  (layout : TunnelWallOrder first (TurnSubdivision.insertPair word pivot true))
 
 private def turnWall (side : Bool) (i : Fin 4) : Nat :=
   (layout.wallRank (side, blockColumn pivot i)).val
 
-private theorem east_inside (east : word pivot = .east) (i : Fin 3) :
+private theorem east_inside (i : Fin 3) (inserted : i ≠ 0) :
     turnWall pivot layout false ⟨i.val, by omega⟩ < turnWall pivot layout false ⟨i.val + 1, by omega⟩ ∧
       turnWall pivot layout true ⟨i.val + 1, by omega⟩ < turnWall pivot layout true ⟨i.val, by omega⟩ := by
   have step := layout.step (blockCut pivot i)
-  simpa only [turn_letter, east, TunnelStep, InsideTunnel, wallInterval, block_left, block_right, turnWall] using step
+  simpa only [turn_letter word pivot i inserted, TunnelStep, InsideTunnel, wallInterval, block_left, block_right, turnWall] using step
 
-private def walls (east : word pivot = .east) : NestedWalls :=
+private def walls : NestedWalls :=
   ⟨turnWall pivot layout false 1, turnWall pivot layout false 2, turnWall pivot layout false 3,
     turnWall pivot layout true 3, turnWall pivot layout true 2, turnWall pivot layout true 1,
-    (east_inside pivot layout east 1).1, (east_inside pivot layout east 2).1,
+    (east_inside pivot layout 1 (by decide)).1, (east_inside pivot layout 2 (by decide)).1,
     layout.ordered (blockColumn pivot 3),
-    (east_inside pivot layout east 2).2, (east_inside pivot layout east 1).2⟩
+    (east_inside pivot layout 2 (by decide)).2, (east_inside pivot layout 1 (by decide)).2⟩
 
 private def base (p : Wall n) : Nat := (layout.wallRank (p.1, keepColumn pivot p.2)).val
 
-private def contracted (east : word pivot = .east) (p : Wall n) : Nat :=
-  (walls pivot layout east).relocate (base pivot layout p)
+private def contracted  (p : Wall n) : Nat :=
+  (walls pivot layout).relocate (base pivot layout p)
 
 private theorem base_injective : Function.Injective (base pivot layout) := by
   rintro ⟨a, i⟩ ⟨b, j⟩ eq
@@ -507,33 +531,33 @@ private theorem base_injective : Function.Injective (base pivot layout) := by
   have eqs : a = b ∧ keepColumn pivot i = keepColumn pivot j := by simpa only [Prod.mk.injEq] using same
   exact Prod.ext eqs.1 (keep_injective pivot eqs.2)
 
-private theorem contracted_injective (east : word pivot = .east) :
-    Function.Injective (contracted pivot layout east) :=
-  (walls pivot layout east).relocate_injective.comp (base_injective pivot layout)
+private theorem contracted_injective  :
+    Function.Injective (contracted pivot layout) :=
+  (walls pivot layout).relocate_injective.comp (base_injective pivot layout)
 
-private theorem base_survives (east : word pivot = .east) (i : Fin (n + 1)) :
-    (walls pivot layout east).IsSurvivingTunnel (base pivot layout (false, i)) (base pivot layout (true, i)) := by
+private theorem base_survives  (i : Fin (n + 1)) :
+    (walls pivot layout).IsSurvivingTunnel (base pivot layout (false, i)) (base pivot layout (true, i)) := by
   have keep := keep_away_from_removed pivot i
   refine ⟨layout.ordered _, layout.laminar keep.1, layout.laminar keep.2, ?_⟩
   by_cases same : keepColumn pivot i = blockColumn pivot 3
   · exact Or.inl (by simp [base, walls, turnWall, same])
   · exact Or.inr (layout.laminar same)
 
-private theorem contracted_ordered (east : word pivot = .east) (i : Fin (n + 1)) :
-    contracted pivot layout east (false, i) < contracted pivot layout east (true, i) :=
-  (walls pivot layout east).relocated_order (base_survives pivot layout east i)
+private theorem contracted_ordered  (i : Fin (n + 1)) :
+    contracted pivot layout (false, i) < contracted pivot layout (true, i) :=
+  (walls pivot layout).relocated_order (base_survives pivot layout i)
 
-private theorem contracted_laminar (east : word pivot = .east) {i j : Fin (n + 1)} (ne : i ≠ j) :
-    LaminarTunnels (coordinateInterval (contracted pivot layout east) i)
-      (coordinateInterval (contracted pivot layout east) j) :=
-  (walls pivot layout east).relocated_laminar (base_survives pivot layout east i)
-    (base_survives pivot layout east j) (layout.laminar (fun h => ne (keep_injective pivot h)))
+private theorem contracted_laminar  {i j : Fin (n + 1)} (ne : i ≠ j) :
+    LaminarTunnels (coordinateInterval (contracted pivot layout) i)
+      (coordinateInterval (contracted pivot layout) j) :=
+  (walls pivot layout).relocated_laminar (base_survives pivot layout i)
+    (base_survives pivot layout j) (layout.laminar (fun h => ne (keep_injective pivot h)))
 
 
 private theorem old_link (j : Fin n) (ne : j ≠ pivot) (side : Bool) :
-    (layout.wallRank (link (TurnSubdivision.expand word pivot) (keepCut pivot j) side).1).val =
+    (layout.wallRank (link (TurnSubdivision.insertPair word pivot true) (keepCut pivot j) side).1).val =
       base pivot layout (link word j side).1 ∧
-    (layout.wallRank (link (TurnSubdivision.expand word pivot) (keepCut pivot j) side).2).val =
+    (layout.wallRank (link (TurnSubdivision.insertPair word pivot true) (keepCut pivot j) side).2).val =
       base pivot layout (link word j side).2 := by
   simp [link, base, keep_left, keep_right pivot j ne, keep_letter]
 
@@ -546,7 +570,7 @@ private theorem base_away {i : Fin 4} {p : Wall n}
     congrArg (fun p : Bool × Fin (n + 3) => p.2) same
   exact notSame cols.symm
 
-private theorem band_closed (east : word pivot = .east) (i : Fin 3) (j : Fin n) (ne : j ≠ pivot)
+private theorem band_closed (i : Fin 3) (inserted : i ≠ 0) (j : Fin n) (ne : j ≠ pivot)
     (sameSide : (blockCut pivot i).val % 2 = j.val % 2) (side oldSide : Bool)
     (a₀ : keepColumn pivot (link word j oldSide).1.2 ≠ blockColumn pivot ⟨i.val, by omega⟩)
     (a₁ : keepColumn pivot (link word j oldSide).1.2 ≠ blockColumn pivot ⟨i.val + 1, by omega⟩)
@@ -565,17 +589,17 @@ private theorem band_closed (east : word pivot = .east) (i : Fin 3) (j : Fin n) 
   have kept := old_link pivot layout j ne oldSide
   have noncrossing := layout.links (blockCut pivot i) (keepCut pivot j) different
       (sameSide.trans (keep_parity pivot j).symm) side oldSide
-  change ¬ Alternates _ _ (layout.wallRank (link (TurnSubdivision.expand word pivot)
+  change ¬ Alternates _ _ (layout.wallRank (link (TurnSubdivision.insertPair word pivot true)
       (keepCut pivot j) oldSide).1).val
-      (layout.wallRank (link (TurnSubdivision.expand word pivot) (keepCut pivot j) oldSide).2).val at noncrossing
-  rw [kept.1, kept.2, turn_letter, east] at noncrossing
+      (layout.wallRank (link (TurnSubdivision.insertPair word pivot true) (keepCut pivot j) oldSide).2).val at noncrossing
+  rw [kept.1, kept.2, turn_letter word pivot i inserted] at noncrossing
   simp only [Junction.switchWalls, Bool.xor_false, block_left, block_right] at noncrossing
   exact (not_alternates_iff_between_walls (base_away pivot layout a₀ side) (base_away pivot layout b₀ side)
     (base_away pivot layout a₁ side) (base_away pivot layout b₁ side)).mp noncrossing
 
 
-private theorem old_link_closed (east : word pivot = .east) (j : Fin n) (ne : j ≠ pivot) (side : Bool) :
-    (walls pivot layout east).ClosedLink (decide (j.val % 2 = pivot.val % 2))
+private theorem old_link_closed  (j : Fin n) (ne : j ≠ pivot) (side : Bool) :
+    (walls pivot layout).ClosedLink (decide (j.val % 2 = pivot.val % 2))
       (base pivot layout (link word j side).1) (base pivot layout (link word j side).2) := by
   let p := (link word j side).1
   let q := (link word j side).2
@@ -591,8 +615,8 @@ private theorem old_link_closed (east : word pivot = .east) (j : Fin n) (ne : j 
     base_away pivot layout yq.1 side
   have yC (side : Bool) : turnWall pivot layout side 2 ≠ y :=
     base_away pivot layout yq.2 side
-  have ⟨bc₀, cd₀⟩ := east_inside pivot layout east 1
-  have ⟨bc₁, cd₁⟩ := east_inside pivot layout east 2
+  have ⟨bc₀, cd₀⟩ := east_inside pivot layout 1 (by decide)
+  have ⟨bc₁, cd₁⟩ := east_inside pivot layout 2 (by decide)
   by_cases same : j.val % 2 = pivot.val % 2
   · have ends := keep_ends_avoid_shortcut pivot j ne same
     have xD : keepColumn pivot p.2 ≠ blockColumn pivot 3 := by
@@ -602,8 +626,8 @@ private theorem old_link_closed (east : word pivot = .east) (j : Fin n) (ne : j 
     have parity : (blockCut pivot 2).val % 2 = j.val % 2 := by
       change (pivot.val + 2) % 2 = j.val % 2
       omega
-    have onLow := band_closed pivot layout east 2 j ne parity false side xp.2 xD yq.2 yD
-    have onHigh := band_closed pivot layout east 2 j ne parity true side xp.2 xD yq.2 yD
+    have onLow := band_closed pivot layout 2 (by decide) j ne parity false side xp.2 xD yq.2 yD
+    have onHigh := band_closed pivot layout 2 (by decide) j ne parity true side xp.2 xD yq.2 yD
     have xD' (side : Bool) : turnWall pivot layout side 3 ≠ x := base_away pivot layout xD side
     have yD' (side : Bool) : turnWall pivot layout side 3 ≠ y := base_away pivot layout yD side
     simp only [same, decide_true, NestedWalls.ClosedLink, ite_true, NestedWalls.lowerSwap,
@@ -622,8 +646,8 @@ private theorem old_link_closed (east : word pivot = .east) (j : Fin n) (ne : j 
   · have parity : (blockCut pivot 1).val % 2 = j.val % 2 := by
       change (pivot.val + 1) % 2 = j.val % 2
       omega
-    have onLow := band_closed pivot layout east 1 j ne parity false side xp.1 xp.2 yq.1 yq.2
-    have onHigh := band_closed pivot layout east 1 j ne parity true side xp.1 xp.2 yq.1 yq.2
+    have onLow := band_closed pivot layout 1 (by decide) j ne parity false side xp.1 xp.2 yq.1 yq.2
+    have onHigh := band_closed pivot layout 1 (by decide) j ne parity true side xp.1 xp.2 yq.1 yq.2
     simp only [same, decide_false, NestedWalls.ClosedLink, NestedWalls.lowerSwap,
       NestedWalls.upperSwap, WallBandSwap.upper, WallBandSwap.lower]
     change (turnWall pivot layout false 1 + 1 ≤ x ∧ x < turnWall pivot layout false 2 ↔
@@ -638,55 +662,119 @@ private theorem old_link_closed (east : word pivot = .east) (j : Fin n) (ne : j 
     exact ⟨by omega, by omega⟩
 
 
-private theorem shortcut_inside (east : word pivot = .east) :
-    InsideTunnel (coordinateInterval (contracted pivot layout east) pivot.succ)
-      (coordinateInterval (contracted pivot layout east) pivot.castSucc) := by
-  let w := walls pivot layout east
-  let a := turnWall pivot layout false 0
-  let b := turnWall pivot layout true 0
-  have old : a < w.b₀ ∧ w.b₁ < b := east_inside pivot layout east 0
-  have ⟨keepA, keepD⟩ := pivot_columns pivot
-  simp only [coordinateInterval, InsideTunnel, contracted, base, keepA, keepD]
-  change w.relocate a < w.relocate w.d₀ ∧ w.relocate w.d₁ < w.relocate b
-  have ha := w.relocate_formula (x := a)
-  have hd₀ := w.relocate_formula (x := w.d₀)
-  have hd₁ := w.relocate_formula (x := w.d₁)
-  have hb := w.relocate_formula (x := b)
-  have aeq : w.relocate a = a := by
-    have := w.bc₀; have := w.cd₀; have := w.d_order; have := w.dc₁; have := w.cb₁
-    omega
-  have beq : w.relocate b = b := by
-    have := w.bc₀; have := w.cd₀; have := w.d_order; have := w.dc₁; have := w.cb₁
-    omega
-  have d₀eq : w.relocate w.d₀ = w.d₀ - w.lowSize := by
-    have := w.bc₀; have := w.cd₀; have := w.d_order; have := w.dc₁; have := w.cb₁
-    omega
-  have d₁eq : w.relocate w.d₁ = w.d₁ + w.highShift := by
-    have := w.bc₀; have := w.cd₀; have := w.d_order; have := w.dc₁; have := w.cb₁
-    omega
-  rw [aeq, beq, d₀eq, d₁eq]
-  have left : w.b₀ < w.d₀ - w.lowSize := by
-    have h₁ := w.bc₀
-    have h₂ := w.cd₀
-    unfold NestedWalls.lowSize
-    omega
-  have right : w.d₁ + w.highShift < w.b₁ := by
-    have h₁ := w.dc₁
-    have h₂ := w.cb₁
-    unfold NestedWalls.highShift
-    omega
-  exact ⟨old.1.trans left, right.trans old.2⟩
+private theorem pivot_letter :
+    TurnSubdivision.insertPair word pivot true (blockCut pivot 0) = word pivot := by
+  have same : keepCut pivot pivot = blockCut pivot 0 := Fin.ext (by simp [keepCut,blockCut])
+  exact same ▸ keep_letter word pivot pivot
 
-private theorem contracted_step (east : word pivot = .east) (j : Fin n) :
+private theorem pivot_wall_avoids (a : Bool) (k : Fin 4) (notZero : k ≠ 0) (b : Bool) :
+    turnWall pivot layout a 0 ≠ turnWall pivot layout b k := by
+  intro rank
+  have same := layout.distinct (Fin.ext rank)
+  have gap := congrArg Prod.snd same
+  have sameIndex := congrArg Fin.val gap
+  change pivot.val + 0 = pivot.val + k.val at sameIndex
+  exact notZero (Fin.ext (by omega))
+
+private theorem pivot_outside (side a : Bool) :
+    ¬ BetweenWalls (turnWall pivot layout side 2) (turnWall pivot layout side 3)
+      (turnWall pivot layout a 0) := by
+  have sameSide : (blockCut pivot 2).val%2 = (blockCut pivot 0).val%2 := by
+    change (pivot.val+2)%2=(pivot.val+0)%2
+    omega
+  have different : blockCut pivot 2 ≠ blockCut pivot 0 := by
+    intro eq
+    have same := congrArg Fin.val eq
+    change pivot.val+2 = pivot.val+0 at same
+    omega
+  have closed := layout.link_between_iff different sameSide side a
+  change BetweenWalls _ _ _ ↔ BetweenWalls _ _ _ at closed
+  simp only [turn_letter word pivot 2 (by decide), pivot_letter,
+    Junction.switchWalls, Bool.xor_false, block_left, block_right] at closed
+  change BetweenWalls (turnWall pivot layout side 2) (turnWall pivot layout side 3) (turnWall pivot layout a 0) ↔
+    BetweenWalls (turnWall pivot layout side 2) (turnWall pivot layout side 3)
+      (turnWall pivot layout (a ^^ (word pivot).switchWalls) 1) at closed
+  have bc₀ : turnWall pivot layout false 1 < turnWall pivot layout false 2 :=
+    (east_inside pivot layout 1 (by decide)).1
+  have cd₀ : turnWall pivot layout false 2 < turnWall pivot layout false 3 :=
+    (east_inside pivot layout 2 (by decide)).1
+  have dc₁ : turnWall pivot layout true 3 < turnWall pivot layout true 2 :=
+    (east_inside pivot layout 2 (by decide)).2
+  have cb₁ : turnWall pivot layout true 2 < turnWall pivot layout true 1 :=
+    (east_inside pivot layout 1 (by decide)).2
+  have ord : turnWall pivot layout false 3 < turnWall pivot layout true 3 := layout.ordered _
+  intro between
+  have inn := closed.mp between
+  generalize (a ^^ (word pivot).switchWalls) = tag at inn
+  cases side <;> cases tag <;> unfold BetweenWalls at inn <;> omega
+
+private theorem pivot_closed (a b : Bool) :
+    (walls pivot layout).ClosedLink true (turnWall pivot layout a 0) ((walls pivot layout).outerEndpoint b) := by
+  apply (walls pivot layout).closed_of_outside_inner_bands (pivot_outside pivot layout false a)
+    (pivot_outside pivot layout true a)
+  · intro side
+    cases side <;> exact pivot_wall_avoids pivot layout a 2 (by decide) _
+  · intro side
+    cases side <;> exact pivot_wall_avoids pivot layout a 3 (by decide) _
+
+private theorem pivot_comparison (a b : Bool) :
+    let w := walls pivot layout
+    let v := turnWall pivot layout a 0
+    (w.relocate v < w.relocate (w.innerEndpoint b) ↔ v < w.outerEndpoint b) ∧
+    (w.relocate (w.innerEndpoint b) < w.relocate v ↔ w.outerEndpoint b < v) := by
+  dsimp only
+  have outer := (walls pivot layout).relocate_link_lt_iff (pivot_closed pivot layout a b)
+  have inner := (walls pivot layout).relocate_link_lt_iff (onShortcutSide := true)
+    ⟨(pivot_closed pivot layout a b).1.symm, (pivot_closed pivot layout a b).2.symm⟩
+  have switch := (walls pivot layout).switch_endpoint_lt b
+    (by cases b <;> exact pivot_wall_avoids pivot layout a 1 (by decide) _)
+    (by cases b <;> exact pivot_wall_avoids pivot layout a 2 (by decide) _)
+    (by cases b <;> exact pivot_wall_avoids pivot layout a 3 (by decide) _)
+    (by cases b <;> exact pivot_outside pivot layout _ a)
+  exact ⟨switch.1.trans outer, switch.2.trans inner⟩
+
+private theorem pivot_step :
+    TunnelStep (word pivot) (tunnelPhase first word pivot.castSucc)
+      (coordinateInterval (contracted pivot layout) pivot.castSucc)
+      (coordinateInterval (contracted pivot layout) pivot.succ) := by
+  have ⟨atA,atD⟩ := pivot_columns pivot
+  have phase : tunnelPhase first (TurnSubdivision.insertPair word pivot true) (blockColumn pivot 0) =
+      tunnelPhase first word pivot.castSucc := by
+    apply TurnSubdivision.tunnelPhase_insertPair pivot true
+    change min (pivot.val+0) (pivot.val+1) + (pivot.val+0-(pivot.val+3)) = pivot.val
+    omega
+  have old := layout.step (blockCut pivot 0)
+  rw [pivot_letter pivot, block_left, block_right] at old
+  change TunnelStep (word pivot) (tunnelPhase first (TurnSubdivision.insertPair word pivot true) (blockColumn pivot 0))
+    (wallInterval layout.wallRank (blockColumn pivot 0)) (wallInterval layout.wallRank (blockColumn pivot 1)) at old
+  rw [phase] at old
+  have cmp (a b : Bool) :
+      (contracted pivot layout (a,pivot.castSucc) < contracted pivot layout (b,pivot.succ) ↔
+        turnWall pivot layout a 0 < turnWall pivot layout b 1) ∧
+      (contracted pivot layout (b,pivot.succ) < contracted pivot layout (a,pivot.castSucc) ↔
+        turnWall pivot layout b 1 < turnWall pivot layout a 0) := by
+    simp only [contracted, base, atA, atD]
+    cases b
+    · exact pivot_comparison pivot layout a false
+    · exact pivot_comparison pivot layout a true
+  have ll := cmp false false
+  have hh := cmp true true
+  have hl := cmp true false
+  have lh := cmp false true
+  cases letter : word pivot <;> cases orientation : tunnelPhase first word pivot.castSucc <;>
+    simp only [letter,orientation,TunnelStep,coordinateInterval,wallInterval,BelowTunnel,InsideTunnel,
+      ll.1,ll.2,hh.1,hh.2,hl.1,lh.2,turnWall] at old ⊢ <;> exact old
+
+private theorem contracted_step  (j : Fin n) :
     TunnelStep (word j) (tunnelPhase first word j.castSucc)
-      (coordinateInterval (contracted pivot layout east) j.castSucc)
-      (coordinateInterval (contracted pivot layout east) j.succ) := by
+      (coordinateInterval (contracted pivot layout) j.castSucc)
+      (coordinateInterval (contracted pivot layout) j.succ) := by
   by_cases ne : j = pivot
   · subst j
-    simpa only [east, TunnelStep] using shortcut_inside pivot layout east
-  · have phase : tunnelPhase first (TurnSubdivision.expand word pivot) (keepColumn pivot j.castSucc) =
+    exact pivot_step pivot layout
+  · have phase : tunnelPhase first (TurnSubdivision.insertPair word pivot true) (keepColumn pivot j.castSucc) =
         tunnelPhase first word j.castSucc := by
-      apply TurnSubdivision.tunnelPhase_expand pivot (by rw [east]; rfl)
+      apply TurnSubdivision.tunnelPhase_insertPair pivot true
       change min (keepColumn pivot j.castSucc).val (pivot.val + 1) +
         ((keepColumn pivot j.castSucc).val - (pivot.val + 3)) = j.val
       change min (if j.val ≤ pivot.val then j.val else j.val + 2) (pivot.val + 1) +
@@ -695,13 +783,13 @@ private theorem contracted_step (east : word pivot = .east) (j : Fin n) :
     have old := layout.step (keepCut pivot j)
     rw [keep_letter, ← keep_left, ← keep_right pivot j ne, phase] at old
     have move (side : Bool) :
-        (contracted pivot layout east (link word j side).1 < contracted pivot layout east (link word j side).2 ↔
+        (contracted pivot layout (link word j side).1 < contracted pivot layout (link word j side).2 ↔
           base pivot layout (link word j side).1 < base pivot layout (link word j side).2) ∧
-        (contracted pivot layout east (link word j side).2 < contracted pivot layout east (link word j side).1 ↔
+        (contracted pivot layout (link word j side).2 < contracted pivot layout (link word j side).1 ↔
           base pivot layout (link word j side).2 < base pivot layout (link word j side).1) := by
-      have closed := old_link_closed pivot layout east j ne side
-      refine ⟨(walls pivot layout east).relocate_link_lt_iff closed, ?_⟩
-      refine (walls pivot layout east).relocate_link_lt_iff (onShortcutSide := decide (j.val % 2 = pivot.val % 2)) ?_
+      have closed := old_link_closed pivot layout j ne side
+      refine ⟨(walls pivot layout).relocate_link_lt_iff closed, ?_⟩
+      refine (walls pivot layout).relocate_link_lt_iff (onShortcutSide := decide (j.val % 2 = pivot.val % 2)) ?_
       generalize decide (j.val % 2 = pivot.val % 2) = onSide at closed ⊢
       cases onSide <;> exact ⟨closed.1.symm, closed.2.symm⟩
     have low := move false
@@ -713,88 +801,120 @@ private theorem contracted_step (east : word pivot = .east) (j : Fin n) :
       tauto
 
 
-private theorem shortcut_no_cross (east : word pivot = .east) (j : Fin n) (ne : j ≠ pivot)
+private theorem between_transfer {a b d x y : Nat}
+    (ax : a ≠ x) (ay : a ≠ y) (bx : b ≠ x) (by' : b ≠ y)
+    (dx : d ≠ x) (dy : d ≠ y)
+    (before : BetweenWalls a b x ↔ BetweenWalls a b y)
+    (moved : BetweenWalls b d x ↔ BetweenWalls b d y) :
+    BetweenWalls a d x ↔ BetweenWalls a d y := by
+  unfold BetweenWalls at *
+  omega
+
+private theorem shortcut_no_cross (j : Fin n) (ne : j ≠ pivot)
     (parity : j.val % 2 = pivot.val % 2) (side other : Bool) :
-    ¬ linkCrosses (contracted pivot layout east) (link word pivot side) (link word j other) := by
-  let w := walls pivot layout east
+    ¬ linkCrosses (contracted pivot layout) (link word pivot side) (link word j other) := by
+  let w := walls pivot layout
   let p := (link word j other).1
   let q := (link word j other).2
   let x := base pivot layout p
   let y := base pivot layout q
-  have remaining := keep_ends_avoid_shortcut pivot j ne parity
-  have xCols : keepColumn pivot p.2 ≠ blockColumn pivot 0 ∧
-      keepColumn pivot p.2 ≠ blockColumn pivot 3 := by
-    simpa only [p, link, keep_left] using ⟨remaining.1, remaining.2.1⟩
-  have yCols : keepColumn pivot q.2 ≠ blockColumn pivot 0 ∧
-      keepColumn pivot q.2 ≠ blockColumn pivot 3 := by
-    simpa only [q, link, keep_right pivot j ne] using remaining.2.2
+  let a := turnWall pivot layout side 0
+  let wall := side ^^ (word pivot).switchWalls
+  let b := w.outerEndpoint wall
+  let d := w.innerEndpoint wall
+  have ends := keep_ends_avoid_shortcut pivot j ne parity
+  have xA : keepColumn pivot p.2 ≠ blockColumn pivot 0 := by simpa only [p, link, keep_left] using ends.1
+  have yA : keepColumn pivot q.2 ≠ blockColumn pivot 0 := by simpa only [q, link, keep_right pivot j ne] using ends.2.2.1
+  have xD : keepColumn pivot p.2 ≠ blockColumn pivot 3 := by simpa only [p, link, keep_left] using ends.2.1
+  have yD : keepColumn pivot q.2 ≠ blockColumn pivot 3 := by simpa only [q, link, keep_right pivot j ne] using ends.2.2.2
   have xBC := keep_away_from_removed pivot p.2
   have yBC := keep_away_from_removed pivot q.2
-  have firstParity : (blockCut pivot 0).val % 2 = j.val % 2 := by
-    change (pivot.val + 0) % 2 = j.val % 2
+  have x_ne_A : a ≠ x := base_away pivot layout xA side
+  have y_ne_A : a ≠ y := base_away pivot layout yA side
+  have readB : b = turnWall pivot layout wall 1 := by
+    dsimp only [b]
+    cases wall <;> rfl
+  have x_ne_B : b ≠ x := readB ▸ base_away pivot layout xBC.1 wall
+  have y_ne_B : b ≠ y := readB ▸ base_away pivot layout yBC.1 wall
+  have x_ne_D : d ≠ x := by
+    dsimp only [d]
+    cases wall <;> exact base_away pivot layout xD _
+  have y_ne_D : d ≠ y := by
+    dsimp only [d]
+    cases wall <;> exact base_away pivot layout yD _
+  have page : (blockCut pivot 2).val%2 = j.val%2 := by
+    change (pivot.val+2)%2=j.val%2
     omega
-  have thirdParity : (blockCut pivot 2).val % 2 = j.val % 2 := by
-    change (pivot.val + 2) % 2 = j.val % 2
-    omega
-  have firstBand := band_closed pivot layout east 0 j ne firstParity side other xCols.1 xBC.1 yCols.1 yBC.1
-  have thirdBand := band_closed pivot layout east 2 j ne thirdParity side other xBC.2 xCols.2 yBC.2 yCols.2
-  have firstNested := east_inside pivot layout east 0
-  have thirdNested := east_inside pivot layout east 2
-  have ⟨keepA, keepD⟩ := pivot_columns pivot
-  simp only [linkCrosses, link, east, Junction.switchWalls, Bool.xor_false, contracted, base, keepA, keepD]
-  change ¬ Alternates (w.relocate (turnWall pivot layout side 0)) (w.relocate (turnWall pivot layout side 3))
+  have band := band_closed pivot layout 2 (by decide) j ne page wall other xBC.2 xD yBC.2 yD
+  have sameBand :
+      BetweenWalls (w.middleEndpoint wall) d x ↔ BetweenWalls (w.middleEndpoint wall) d y := by
+    have cAt (tag : Bool) : w.middleEndpoint tag = turnWall pivot layout tag 2 := by
+      cases tag <;> rfl
+    have dAt (tag : Bool) : w.innerEndpoint tag = turnWall pivot layout tag 3 := by
+      cases tag <;> rfl
+    rw [cAt, show d = w.innerEndpoint wall from rfl, dAt]
+    exact band
+  have clear :
+      ¬ Alternates a b x y := by
+    have diff : keepCut pivot j ≠ blockCut pivot 0 := by
+      intro eq
+      have same := congrArg Fin.val eq
+      have outside := keep_cut_separated pivot j ne
+      change (keepCut pivot j).val = pivot.val + 0 at same
+      omega
+    have h := layout.links (blockCut pivot 0) (keepCut pivot j) diff.symm
+      (by rw [keep_parity]; exact parity.symm) side other
+    change ¬ Alternates (layout.wallRank (link (TurnSubdivision.insertPair word pivot true) (blockCut pivot 0) side).1).val
+      (layout.wallRank (link (TurnSubdivision.insertPair word pivot true) (blockCut pivot 0) side).2).val
+      (layout.wallRank (link (TurnSubdivision.insertPair word pivot true) (keepCut pivot j) other).1).val
+      (layout.wallRank (link (TurnSubdivision.insertPair word pivot true) (keepCut pivot j) other).2).val at h
+    have old := old_link pivot layout j ne other
+    rw [old.1,old.2] at h
+    simp only [link,pivot_letter,block_left,block_right] at h
+    change ¬ Alternates a (turnWall pivot layout wall 1) x y at h
+    simpa only [readB] using h
+  have closed := old_link_closed pivot layout j ne other
+  simp only [parity,decide_true] at closed
+  have relocated := w.relocate_no_alternates (pivot_closed pivot layout side wall) closed clear
+  have oldClear := (not_alternates_iff_between_walls
+    (fun eq => x_ne_A (w.relocate_injective eq)) (fun eq => y_ne_A (w.relocate_injective eq))
+    (fun eq => x_ne_B (w.relocate_injective eq)) (fun eq => y_ne_B (w.relocate_injective eq))).mp relocated
+  have relX := w.relocate_between_endpoints wall
+    (x := x) (by cases wall <;> exact (base_away pivot layout xBC.2 _).symm) x_ne_D.symm
+  have relY := w.relocate_between_endpoints wall
+    (x := y) (by cases wall <;> exact (base_away pivot layout yBC.2 _).symm) y_ne_D.symm
+  have newBand := relX.trans (sameBand.trans relY.symm)
+  have ⟨atA,atD⟩ := pivot_columns pivot
+  simp only [linkCrosses,link,contracted,base,atA,atD]
+  have rd : (layout.wallRank (wall,blockColumn pivot 3)).val = d := by
+    dsimp only [d]
+    cases wall <;> rfl
+  change ¬ Alternates (w.relocate a) (w.relocate (layout.wallRank (wall,blockColumn pivot 3)).val)
     (w.relocate x) (w.relocate y)
-  have xA := base_away pivot layout (p := p) xCols.1 side
-  have yA := base_away pivot layout (p := q) yCols.1 side
-  have xD := base_away pivot layout (p := p) xCols.2 side
-  have yD := base_away pivot layout (p := q) yCols.2 side
+  rw [rd]
   apply (not_alternates_iff_between_walls
-    (fun eq => xA (w.relocate_injective eq)) (fun eq => yA (w.relocate_injective eq))
-    (fun eq => xD (w.relocate_injective eq)) (fun eq => yD (w.relocate_injective eq))).mpr
-  cases side
-  · have low : turnWall pivot layout false 0 < w.b₀ := firstNested.1
-    have xB : x ≠ w.b₀ := (base_away pivot layout (p := p) xBC.1 false).symm
-    have yB : y ≠ w.b₀ := (base_away pivot layout (p := q) yBC.1 false).symm
-    have xC : x ≠ w.c₀ := (base_away pivot layout (p := p) xBC.2 false).symm
-    have yC : y ≠ w.c₀ := (base_away pivot layout (p := q) yBC.2 false).symm
-    change TunnelWallOrder.BetweenWalls (w.relocate (turnWall pivot layout false 0)) (w.relocate w.d₀)
-        (w.relocate x) ↔
-      TunnelWallOrder.BetweenWalls (w.relocate (turnWall pivot layout false 0)) (w.relocate w.d₀)
-        (w.relocate y)
-    rw [w.relocate_between_lower low xB xC xD.symm, w.relocate_between_lower low yB yC yD.symm]
-    change TunnelWallOrder.BetweenWalls (turnWall pivot layout false 0) w.b₀ x ↔
-      TunnelWallOrder.BetweenWalls (turnWall pivot layout false 0) w.b₀ y at firstBand
-    change TunnelWallOrder.BetweenWalls w.c₀ w.d₀ x ↔ TunnelWallOrder.BetweenWalls w.c₀ w.d₀ y at thirdBand
-    have chain := w.cd₀
-    simp only [TunnelWallOrder.BetweenWalls] at firstBand thirdBand
-    omega
-  · have high : w.b₁ < turnWall pivot layout true 0 := firstNested.2
-    have xB : x ≠ w.b₁ := (base_away pivot layout (p := p) xBC.1 true).symm
-    have yB : y ≠ w.b₁ := (base_away pivot layout (p := q) yBC.1 true).symm
-    have xC : x ≠ w.c₁ := (base_away pivot layout (p := p) xBC.2 true).symm
-    have yC : y ≠ w.c₁ := (base_away pivot layout (p := q) yBC.2 true).symm
-    change TunnelWallOrder.BetweenWalls (w.relocate (turnWall pivot layout true 0)) (w.relocate w.d₁)
-        (w.relocate x) ↔
-      TunnelWallOrder.BetweenWalls (w.relocate (turnWall pivot layout true 0)) (w.relocate w.d₁)
-        (w.relocate y)
-    rw [w.relocate_between_upper high xB xC xD.symm, w.relocate_between_upper high yB yC yD.symm]
-    change TunnelWallOrder.BetweenWalls (turnWall pivot layout true 0) w.b₁ x ↔
-      TunnelWallOrder.BetweenWalls (turnWall pivot layout true 0) w.b₁ y at firstBand
-    change TunnelWallOrder.BetweenWalls w.c₁ w.d₁ x ↔ TunnelWallOrder.BetweenWalls w.c₁ w.d₁ y at thirdBand
-    have chain := w.dc₁
-    simp only [TunnelWallOrder.BetweenWalls] at firstBand thirdBand
-    omega
+    (fun eq => x_ne_A (w.relocate_injective eq)) (fun eq => y_ne_A (w.relocate_injective eq))
+    (fun eq => x_ne_D (w.relocate_injective eq)) (fun eq => y_ne_D (w.relocate_injective eq))).mpr
+  change BetweenWalls (w.relocate a) (w.relocate b) (w.relocate x) ↔
+    BetweenWalls (w.relocate a) (w.relocate b) (w.relocate y) at oldClear
+  change BetweenWalls (w.relocate b) (w.relocate d) (w.relocate x) ↔
+    BetweenWalls (w.relocate b) (w.relocate d) (w.relocate y) at newBand
+  exact between_transfer
+    (fun eq => x_ne_A (w.relocate_injective eq)) (fun eq => y_ne_A (w.relocate_injective eq))
+    (fun eq => x_ne_B (w.relocate_injective eq)) (fun eq => y_ne_B (w.relocate_injective eq))
+    (fun eq => x_ne_D (w.relocate_injective eq)) (fun eq => y_ne_D (w.relocate_injective eq))
+    oldClear newBand
 
-private theorem contracted_noncrossing (east : word pivot = .east) (j k : Fin n) (ne : j ≠ k)
+private theorem contracted_noncrossing (j k : Fin n) (ne : j ≠ k)
     (parity : j.val % 2 = k.val % 2) (a b : Bool) :
-    ¬ linkCrosses (contracted pivot layout east) (link word j a) (link word k b) := by
+    ¬ linkCrosses (contracted pivot layout) (link word j a) (link word k b) := by
   by_cases hj : j = pivot
   · subst j
-    exact shortcut_no_cross pivot layout east k (Ne.symm ne) parity.symm a b
+    exact shortcut_no_cross pivot layout k (Ne.symm ne) parity.symm a b
   by_cases hk : k = pivot
   · subst k
     intro alt
-    exact shortcut_no_cross pivot layout east j ne parity b a (WallBandSwap.alternates_comm.mp alt)
+    exact shortcut_no_cross pivot layout j ne parity b a (WallBandSwap.alternates_comm.mp alt)
   have old := layout.links (keepCut pivot j) (keepCut pivot k) (fun eq => ne (keep_cut_injective pivot eq))
     ((keep_parity pivot j).trans (parity.trans (keep_parity pivot k).symm)) a b
   have ja := old_link pivot layout j hj a
@@ -805,49 +925,100 @@ private theorem contracted_noncrossing (east : word pivot = .east) (j k : Fin n)
       (base pivot layout (link word k b).1) (base pivot layout (link word k b).2) := by
     rw [← ja.1, ← ja.2, ← kb.1, ← kb.2]
     exact old
-  have same := old_link_closed pivot layout east j hj a
+  have same := old_link_closed pivot layout j hj a
   rw [parity] at same
-  exact (walls pivot layout east).relocate_no_alternates same
-    (old_link_closed pivot layout east k hk b) noncross
+  exact (walls pivot layout).relocate_no_alternates same
+    (old_link_closed pivot layout k hk b) noncross
 
 end Layout
 
-/-- A stack for an east-turn subdivision can be contracted to a stack for
-the original word by swapping the wall bands of the two deleted tunnels. -/
+/-- Contract a pair of east turns inserted immediately after a junction. -/
+theorem flatFoldable_contract_insert_east {first : Bool} {word : Fin n → Junction} (pivot : Fin n)
+    (folded : FlatFoldable (Assignment.fromJunctions first (TurnSubdivision.insertPair word pivot true))) :
+    FlatFoldable (Assignment.fromJunctions first word) := by
+  obtain ⟨layout⟩ := (flatFoldable_iff_tunnelWallOrder first _).mp folded
+  obtain ⟨short, _⟩ := exists_wall_order_of_coordinates (contracted pivot layout)
+    (contracted_injective pivot layout) (contracted_ordered pivot layout)
+    (contracted_laminar pivot layout) (contracted_step pivot layout)
+    (contracted_noncrossing pivot layout)
+  exact (flatFoldable_iff_tunnelWallOrder first _).mpr ⟨short⟩
+
+/-- Contracting three consecutive east turns to one preserves foldability. -/
 theorem flatFoldable_contract_east {first : Bool} {word : Fin n → Junction} (pivot : Fin n)
     (east : word pivot = .east)
     (folded : FlatFoldable (Assignment.fromJunctions first (TurnSubdivision.expand word pivot))) :
     FlatFoldable (Assignment.fromJunctions first word) := by
-  obtain ⟨layout⟩ := (flatFoldable_iff_tunnelWallOrder first _).mp folded
-  obtain ⟨short, _⟩ := exists_wall_order_of_coordinates (contracted pivot layout east)
-    (contracted_injective pivot layout east) (contracted_ordered pivot layout east)
-    (contracted_laminar pivot layout east) (contracted_step pivot layout east)
-    (contracted_noncrossing pivot layout east)
-  exact (flatFoldable_iff_tunnelWallOrder first _).mpr ⟨short⟩
+  apply flatFoldable_contract_insert_east pivot
+  rw [TurnSubdivision.insertPair_eq_expand pivot true east]
+  exact folded
 
-
-private theorem flatFoldable_contract_east_list (first : Bool) (leading trailing : List Junction)
-    (folded : FlatFoldable (Assignment.fromJunctions first (leading ++ .east :: .east :: .east :: trailing).get)) :
-    FlatFoldable (Assignment.fromJunctions first (leading ++ .east :: trailing).get) := by
-  let short := leading ++ .east :: trailing
-  let long := leading ++ .east :: .east :: .east :: trailing
-  let pivot : Fin short.length := ⟨leading.length, by simp [short]⟩
-  have east : short.get pivot = .east := by
-    simp [short, pivot, List.get_eq_getElem, List.getElem_append_right]
-  have newLen : long.length = short.length + 2 := by simp [long, short]; omega
-  have letters := TurnSubdivision.expand_list_get leading trailing .east pivot rfl newLen
-  apply flatFoldable_contract_east pivot east
+private theorem flatFoldable_contract_insert_east_list (first : Bool) (leading trailing : List Junction)
+    (folded : FlatFoldable (Assignment.fromJunctions first (leading ++ .east :: .east :: trailing).get)) :
+    FlatFoldable (Assignment.fromJunctions first (leading ++ trailing).get) := by
+  by_cases empty : leading = []
+  · subst leading
+    exact (flatFoldable_iff_prepend_terminal_turns first [.east,.east] trailing (by simp)).mp folded
+  let pre := leading.dropLast
+  let last := leading.getLast empty
+  have split : pre ++ [last] = leading := List.dropLast_append_getLast empty
+  let short := pre ++ last :: trailing
+  let long := pre ++ last :: .east :: .east :: trailing
+  have shortEq : short = leading ++ trailing := by
+    rw [← split]
+    simp [short,List.append_assoc]
+  have longEq : long = leading ++ .east :: .east :: trailing := by
+    rw [← split]
+    simp [long,List.append_assoc]
+  let pivot : Fin short.length := ⟨pre.length, by simp [short]⟩
+  have size : long.length = short.length+2 := by simp [long,short]; omega
+  have letters := TurnSubdivision.insertPair_list_get pre trailing last true pivot rfl size
+  rw [← shortEq]
+  apply flatFoldable_contract_insert_east pivot
   rw [letters]
   have transfer {m k : Nat} (eq : m = k) (word : Fin k → Junction) :
       FlatFoldable (Assignment.fromJunctions first word) →
         FlatFoldable (Assignment.fromJunctions first (fun j => word (j.cast eq))) := by
     subst k
     exact id
-  exact transfer _ _ folded
+  exact transfer _ long.get (by rw [longEq]; exact folded)
 
-private theorem reverse_cons_west (w : List Junction) :
-    reverseWord (.west :: w) = reverseWord w ++ [.east] := by
-  simp [reverseWord, Junction.reverseTurn]
+/-- Deleting two consecutive equal turns preserves static flat foldability. -/
+theorem flatFoldable_contract_turn_pair (first : Bool) (leading trailing : List Junction) (east : Bool)
+    (folded : FlatFoldable (Assignment.fromJunctions first
+      (leading ++ (if east then .east else .west) :: (if east then .east else .west) :: trailing).get)) :
+    FlatFoldable (Assignment.fromJunctions first (leading ++ trailing).get) := by
+  cases east
+  · have rev : reverseWord (leading ++ .west :: .west :: trailing) =
+        reverseWord trailing ++ .east :: .east :: reverseWord leading := by
+      change reverseWord (leading ++ ([.west,.west] ++ trailing)) = _
+      simp only [reverseWord_append,List.append_assoc]
+      rfl
+    change FlatFoldable (Assignment.fromJunctions first (leading ++ .west :: .west :: trailing).get) at folded
+    have fold := (flatFoldable_iff_reverseWord first _).mp folded
+    rw [rev] at fold
+    apply (flatFoldable_iff_reverseWord first _).mpr
+    rw [reverseWord_append]
+    exact flatFoldable_contract_insert_east_list first _ _ fold
+  · exact flatFoldable_contract_insert_east_list first leading trailing folded
+
+/-- A pair of consecutive equal turns can be inserted or removed
+at any gap without changing static flat foldability. -/
+theorem flatFoldable_turn_pair_iff (first : Bool) (leading trailing : List Junction) (east : Bool) :
+    FlatFoldable (Assignment.fromJunctions first
+      (leading ++ (if east then .east else .west) :: (if east then .east else .west) :: trailing).get) ↔
+    FlatFoldable (Assignment.fromJunctions first (leading ++ trailing).get) := by
+  refine ⟨flatFoldable_contract_turn_pair first leading trailing east,?_⟩
+  intro fold
+  by_cases empty : leading = []
+  · subst leading
+    exact (flatFoldable_iff_prepend_terminal_turns first
+      [if east then .east else .west, if east then .east else .west] trailing
+      (by cases east <;> simp)).mpr fold
+  let pre := leading.dropLast
+  let last := leading.getLast empty
+  have split : pre ++ [last] = leading := List.dropLast_append_getLast empty
+  rw [← split, List.append_assoc, List.singleton_append] at fold ⊢
+  exact TurnSubdivision.flatFoldable_insert_pair first pre trailing last east fold
 
 /-- A triple east or west turn in any context can be contracted to one
 turn of the same kind. -/
@@ -858,15 +1029,8 @@ theorem flatFoldable_contract (first : Bool) (leading trailing : List Junction) 
   cases turn with
   | north => simp [Junction.switchWalls] at isTurn
   | south => simp [Junction.switchWalls] at isTurn
-  | east => exact flatFoldable_contract_east_list first leading trailing folded
-  | west =>
-    let folds (w : List Junction) := FlatFoldable (Assignment.fromJunctions first w.get)
-    have backward : folds (reverseWord (leading ++ .west :: .west :: .west :: trailing)) :=
-      (flatFoldable_iff_reverseWord first (leading ++ .west :: .west :: .west :: trailing)).mp folded
-    apply (flatFoldable_iff_reverseWord first (leading ++ .west :: trailing)).mpr
-    change folds (reverseWord (leading ++ .west :: trailing))
-    simp only [reverseWord_append, reverse_cons_west, List.append_assoc, List.cons_append, List.nil_append] at backward ⊢
-    exact flatFoldable_contract_east_list first (reverseWord trailing) (reverseWord leading) backward
+  | east => exact flatFoldable_contract_turn_pair first leading (.east :: trailing) true folded
+  | west => exact flatFoldable_contract_turn_pair first leading (.west :: trailing) false folded
 
 theorem flatFoldable_triple_turn_iff (first : Bool) (leading trailing : List Junction) (turn : Junction)
     (isTurn : turn.switchWalls = false) :
@@ -875,9 +1039,22 @@ theorem flatFoldable_triple_turn_iff (first : Bool) (leading trailing : List Jun
   ⟨flatFoldable_contract first leading trailing turn isTurn,
     TurnSubdivision.flatFoldable_triple_turn first leading trailing turn isTurn⟩
 
+/-- The word contains neither two consecutive east turns nor two
+consecutive west turns. -/
+def NoEqualTurnPair (w : List Junction) : Prop :=
+  ¬ ∃ (leading trailing : List Junction) (east : Bool),
+    w = leading ++ (if east then .east else .west) :: (if east then .east else .west) :: trailing
+
 /-- Every maximal run of equal east or west turns has length at most two. -/
 def IsReduced (w : List Junction) : Prop :=
   ¬ ∃ (leading trailing : List Junction) (turn : Junction),
     turn.switchWalls = false ∧ w = leading ++ turn :: turn :: turn :: trailing
+
+theorem NoEqualTurnPair.isReduced {w : List Junction} (reduced : NoEqualTurnPair w) : IsReduced w := by
+  rintro ⟨leading,trailing,turn,kind,rfl⟩
+  cases turn with
+  | north | south => simp [Junction.switchWalls] at kind
+  | east => exact reduced ⟨leading,.east :: trailing,true,rfl⟩
+  | west => exact reduced ⟨leading,.west :: trailing,false,rfl⟩
 
 end MapFolding.TurnContraction

@@ -218,10 +218,10 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   Inserting such a pair also preserves static foldability.
   Repeated subdivisions of accepted words of length at most six give
   certified positive instances of arbitrary length.
-- [TurnContraction.lean](MapFolding/TurnContraction.lean) contracts EEE to E
-  and WWW to W in any static folding. It exchanges the intervening wall
-  bands before deleting the two columns, preserving both tunnel laminarity
-  and noncrossing of the crease links.
+- [TurnContraction.lean](MapFolding/TurnContraction.lean) removes two
+  consecutive east or west turns in any static folding. It exchanges
+  the intervening wall bands and reconnects the entering crease while
+  preserving laminarity and noncrossing.
 - [RayTurnBalance.lean](MapFolding/RayTurnBalance.lean) contracts any triple
   of equal turns in a checked ray diagram, preserving all three checks.
   [RayTurnSubdivision.lean](MapFolding/RayTurnSubdivision.lean) derives
@@ -930,7 +930,7 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   west turn.
 - Completeness for statically foldable words of length at least seven
   with a north opening, an N/S endpoint, an east turn before a west turn,
-  and no occurrence of EEE or WWW.
+  and no occurrence of EE or WW.
   [RayReflection.lean](MapFolding/RayReflection.lean) exchanges north and
   south while preserving static foldability and cached solver acceptance.
 
