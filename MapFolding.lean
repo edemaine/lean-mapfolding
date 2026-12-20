@@ -189,6 +189,7 @@ import MapFolding.TerminalValleyCorrectness
 import MapFolding.TerminalPruning
 import MapFolding.ValleyContinuation
 import MapFolding.ValleyThirdTurn
+import MapFolding.ValleyThirdTurnStatic
 import MapFolding.AnchoredValleySplice
 import MapFolding.TwoTurnCorrectness
 import MapFolding.ValleyTwoMiddle

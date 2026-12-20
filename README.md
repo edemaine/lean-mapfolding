@@ -975,6 +975,11 @@ when the left arm has an anchored match on the floor or the last arm
 has an anchored match on a balanced suffix of the floor. Lean proves
 both the balance condition and the drawing construction.
 [ValleyThirdTurn.lean](MapFolding/ValleyThirdTurn.lean)
+When the floor has no nonempty balanced suffix, a static stack also
+exists exactly when the left arm matches. This settles the case in
+both directions of the correctness reduction. A contiguous occurrence
+with neither a balanced suffix nor a left match also rules out a static fold.
+[ValleyThirdTurnStatic.lean](MapFolding/ValleyThirdTurnStatic.lean)
 
 For the two-middle-ray case, there is also a separate certificate proof.
 A contiguous factor caps each outer run at three rays. Lean checks

@@ -739,6 +739,28 @@ private theorem arranged_length_bound {l r : Int} {top bottom : List Ray}
   | done => simp
   | matchRay _ _ ih => simp only [List.length_cons,List.length_append]; omega
 
+/-- An anchored left arm supplies both folding witnesses for a
+three-turn valley, including whenever the floor suffix cannot match. -/
+theorem accepted_and_folded_of_three_turn_valley_left_match (first : Bool)
+    (left middle right : List Ray) (nonempty : left ≠ []) {v : Int}
+    (fit : Arrangable 0 v left.reverse middle) :
+    let w : List Junction := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west,.east] ++ valleyLabels right
+    solveWordCached w = true ∧ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  have noWest : ¬ .west ∈ .east :: valleyLabels right := by
+    intro belongs
+    rcases List.mem_cons.mp belongs with different | mem
+    · cases different
+    · obtain ⟨r,_,eq⟩ := List.mem_map.mp mem
+      cases r <;> cases eq
+  have noValley : ¬ [.east,.west] <+ .east :: valleyLabels right :=
+    fun sub => noWest (sub.subset (by simp))
+  let w := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [.west,.east] ++ valleyLabels right
+  change solveWordCached w = true ∧ FlatFoldable (Assignment.fromJunctions first w.get)
+  have shape : w = (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west]) ++
+      (.east :: valleyLabels right) := by simp [w,List.append_assoc]
+  rw [shape]
+  exact accepted_and_folded_of_arranged_valley_continuation first nonempty fit _ noValley
+
 /-- A marked three-turn valley with an unmarked run between the
 last two turns admits a checked drawing exactly in the two matching cases. -/
 theorem solveWordCached_iff_three_turn_valley_matches (left middle right : List Ray)
@@ -751,16 +773,7 @@ theorem solveWordCached_iff_three_turn_valley_matches (left middle right : List 
   refine ⟨three_turn_valley_matches_of_solveWordCached left middle right nonempty,?_⟩
   rintro (hit | ⟨suffix,⟨pre, rfl⟩,zero,v,fit⟩)
   · obtain ⟨v,fit⟩ := hit
-    have noWest : ¬ .west ∈ .east :: valleyLabels right := by
-      intro belongs
-      rcases List.mem_cons.mp belongs with different | mem
-      · cases different
-      · obtain ⟨r,_,eq⟩ := List.mem_map.mp mem
-        cases r <;> cases eq
-    have noValley : ¬ [.east,.west] <+ .east :: valleyLabels right :=
-      fun sub => noWest (sub.subset (by simp))
-    simpa [List.append_assoc] using
-      (accepted_and_folded_of_arranged_valley_continuation false nonempty fit _ noValley).1
+    exact (accepted_and_folded_of_three_turn_valley_left_match false left middle right nonempty fit).1
   · obtain ⟨runs,checked,read⟩ :=
       exists_check_three_turn_valley_of_balanced_suffix left pre suffix right lastMarked zero fit
     exact (AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨runs,read,checked⟩
