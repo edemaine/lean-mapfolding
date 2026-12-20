@@ -1017,7 +1017,9 @@ run preserves both cached acceptance and static foldability.
 - Completeness for statically foldable words of length at least eight
   with a north opening, an N/S endpoint, an east turn before a west turn,
   and no adjacent EE, WW, or EW. Every strictly shorter contiguous factor
-  is accepted by the cached solver. A contiguous EW between rays in a
+  is accepted by the cached solver. A checked prefix ending at its
+  highest run can be extended by a suffix whose west turns precede
+  its east turns, in either traversal direction. A contiguous EW between rays in a
   reduced word would belong to a ray-bounded alternating valley, which
   both the cached solver and the static stack model reject.
   [AlternatingValleys.lean](MapFolding/AlternatingValleys.lean)

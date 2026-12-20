@@ -341,6 +341,30 @@ theorem UnarrangedTwoMiddleValleyFactor.not_flatFoldable {w : List Junction}
   exact not_flatFoldable_of_unarranged_two_middle_valley_factor first left right a b
     nonemptyL nonemptyR factor noLeft noRight
 
+/-- A checked prefix with a highest final run can continue through
+west turns followed by east turns, in either traversal direction. -/
+def HighestFinishContinuation (w : List Junction) : Prop :=
+  ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run) (suffix : List Junction),
+    RayDiagram.check (pre ++ [last]) = true ∧ (∀ s ∈ pre, s.height < last.height) ∧
+    (¬ [.east, .west] <+ suffix) ∧
+    let reads := RayDiagram.word (pre ++ [last]) ++ suffix
+    w = reads ∨ reverseWord w = reads
+
+theorem HighestFinishContinuation.accepted {w : List Junction} (shape : HighestFinishContinuation w) :
+    solveWordCached w = true := by
+  obtain ⟨pre,last,suffix,valid,highest,noValley,read⟩ := shape
+  obtain ⟨up,down,split,noEast,noWest⟩ := split_west_then_east noValley
+  obtain ⟨before,peak,validPeak,readPeak,highPeak⟩ :=
+    RayDiagram.check_append_no_east_of_highest_finish valid highest up noEast
+  obtain ⟨runs,validRuns,readRuns⟩ :=
+    RayDiagram.exists_check_append_no_west_of_highest_finish validPeak highPeak down noWest
+  have letters : RayDiagram.word runs = RayDiagram.word (pre ++ [last]) ++ suffix := by
+    rw [readRuns,readPeak,split,List.append_assoc]
+  have accepted := (AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨runs,letters,validRuns⟩
+  rcases read with eq | eq
+  · exact eq.symm ▸ accepted
+  · exact (solveWordCached_reverseWord w).symm ▸ (eq.symm ▸ accepted)
+
 /-- The remaining completeness case after contracting equal turn pairs
 and sufficiently long alternating ray runs, with the explicit
 valley cases removed. Every proper contiguous factor is accepted. -/
@@ -351,6 +375,7 @@ def RemainingNorthCompleteness : Prop :=
       ¬ AcceptedPairExpansion w → ¬ UnarrangedTwoTurnValleyFactor w → ¬ RejectedAlternatingThreeTurnFactor w →
       ¬ ValleyRayCountObstruction w → ¬ ValleyAdjustedMatchObstruction w →
       TurnContraction.NoEqualTurnPair w → ¬ HasLongAlternatingRayRun w → ¬ [.east, .west] <:+: w →
+      ¬ HighestFinishContinuation w →
       (∀ u : List Junction, u <:+: w → u.length < w.length → solveWordCached u = true) →
       w.head? = some .north →
       w.getLast?.any Junction.switchWalls = true → [.east, .west] <+ w →
@@ -361,12 +386,14 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
     RemainingNorthCompleteness := by
   rw [solveAssignment_complete_iff_north_endpoint_with_east_before_west]
   constructor
-  · intro complete w _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+  · intro complete w _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
     exact complete w
   · intro complete w
     induction w using (measure (fun w : List Junction => w.length)).wf.induction with
     | h w ih =>
       intro firstNorth lastRay eastBeforeWest folded
+      by_cases continuation : HighestFinishContinuation w
+      · exact continuation.accepted
       by_cases few : (w.filter (fun j => !j.switchWalls)).length ≤ 2
       · exact (solveWordCached_iff_flatFoldable_of_at_most_two_turns false w few).mpr folded
       by_cases threeTurn : AlternatingThreeTurnValley w
@@ -404,7 +431,7 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
                   (fun obstruction => obstruction.not_flatFoldable false folded) descent (Nat.lt_of_not_ge few) matching splice threeTurn rightPrefix nestedPrefix expanded
                   (fun bad => bad.not_flatFoldable false folded) (fun bad => bad.not_flatFoldable false folded)
                   (fun bad => bad.not_flatFoldable false folded) (fun bad => bad.not_flatFoldable false folded)
-                  reduced alternating separated properFactors
+                  reduced alternating separated continuation properFactors
                   firstNorth lastRay eastBeforeWest folded
       · obtain ⟨leading, trailing, east, rfl⟩ := not_not.mp reduced
         let turn : Junction := if east then .east else .west
@@ -439,7 +466,7 @@ theorem solveAssignment_complete_iff_remaining_north_cases :
     exact (solveAssignment_complete_iff_north_endpoint_with_east_before_west.mp complete) w
   · intro complete
     apply solveAssignment_complete_iff_no_long_alternating_runs.mpr
-    intro w length unobstructed notDescent _ _ _ _ _ _ _ _ _ _ _ reduced _ _ _
+    intro w length unobstructed notDescent _ _ _ _ _ _ _ _ _ _ _ reduced _ _ _ _
     exact complete w length unobstructed notDescent reduced.isReduced
 
 /-- Soundness for a checked word whose unresolved component still
