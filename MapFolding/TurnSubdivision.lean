@@ -103,6 +103,24 @@ private def Short (pivot : Fin n) (j : Fin (n + 2)) : Prop := pivot.val < j.val 
 
 private instance (pivot : Fin n) (j : Fin (n + 2)) : Decidable (Short pivot j) := by unfold Short; infer_instance
 
+/-- Insert two consecutive east or west turns immediately after a cut. -/
+def insertPair (word : Fin n → Junction) (pivot : Fin n) (east : Bool) : Fin (n + 2) → Junction :=
+  fun j => if Short pivot j then (if east then .east else .west) else word (sourceCut pivot j)
+
+private theorem insertPair_eq_expand {word : Fin n → Junction} (pivot : Fin n) (east : Bool)
+    (kind : word pivot = if east then .east else .west) :
+    insertPair word pivot east = expand word pivot := by
+  funext j
+  by_cases h : Short pivot j
+  · have atPivot : sourceCut pivot j = pivot := by
+      unfold Short at h
+      apply Fin.ext
+      change collapse pivot.val j.val = pivot.val
+      unfold collapse
+      omega
+    simp only [insertPair, expand, h, ite_true, atPivot, kind]
+  · simp only [insertPair, expand, h, ite_false]
+
 private theorem source_after (pivot : Fin n) (j : Fin (n + 2)) :
     sourceColumn pivot j.succ = (sourceCut pivot j).succ := by
   apply Fin.ext
@@ -145,17 +163,17 @@ private theorem sourceCut_inj (pivot : Fin n) {j k : Fin (n + 2)} (hj : ¬ Short
   exact Fin.ext (by omega)
 
 private theorem phase {first : Bool} {word : Fin n → Junction} (pivot : Fin n)
-    (turn : (word pivot).switchWalls = false) (i : Fin (n + 3)) :
-    tunnelPhase first (expand word pivot) i = tunnelPhase first word (sourceColumn pivot i) := by
+    (east : Bool) (i : Fin (n + 3)) :
+    tunnelPhase first (insertPair word pivot east) i = tunnelPhase first word (sourceColumn pivot i) := by
   induction i using Fin.induction with
   | zero => have eq : sourceColumn pivot 0 = 0 := Fin.ext (by simp [sourceColumn, collapse]); rw [eq]; rfl
   | succ j ih =>
     rw [tunnelPhase_succ, ih, source_after]
     by_cases h : Short pivot j
     · have ⟨cut, col⟩ := source_short pivot h
-      simp only [expand, cut, col, turn, Bool.xor_false]
+      cases east <;> simp [insertPair, h, cut, col, Junction.switchWalls]
     · rw [source_before pivot j h, tunnelPhase_succ]
-      rfl
+      simp only [insertPair, h, ite_false]
 
 /-- Every retained column has its original wall orientation after
 subdivision. The two inserted columns have the phase at the end of the turn. -/
@@ -163,7 +181,14 @@ theorem tunnelPhase_expand {first : Bool} {word : Fin n → Junction} (pivot : F
     (turn : (word pivot).switchWalls = false) (i : Fin (n + 3)) (j : Fin (n + 1))
     (index : min i.val (pivot.val + 1) + (i.val - (pivot.val + 3)) = j.val) :
     tunnelPhase first (expand word pivot) i = tunnelPhase first word j := by
-  rw [phase pivot turn i]
+  have kind : ∃ east : Bool, word pivot = if east then .east else .west := by
+    cases letter : word pivot with
+    | north => simp [letter, Junction.switchWalls] at turn
+    | south => simp [letter, Junction.switchWalls] at turn
+    | east => exact ⟨true, rfl⟩
+    | west => exact ⟨false, rfl⟩
+  obtain ⟨east, kind⟩ := kind
+  rw [← insertPair_eq_expand pivot east kind, phase pivot east i]
   exact congrArg (tunnelPhase first word) (Fin.ext index)
 
 /-- The two inserted columns sit immediately next to the old turn wall. -/
@@ -279,21 +304,17 @@ private theorem coord_laminar {i j : Fin (n + 3)} (different : i ≠ j) :
   · simpa only [LaminarTunnels, below_iff layout pivot east same, below_iff layout pivot east (Ne.symm same),
       inside_iff layout pivot east same, inside_iff layout pivot east (Ne.symm same)] using layout.laminar same
 
-private theorem turn_false (kind : word pivot = if east then .east else .west) :
-    (word pivot).switchWalls = false := by
-  cases east <;> simp [kind, Junction.switchWalls]
-
-private theorem coord_step (kind : word pivot = if east then .east else .west) (j : Fin (n + 2)) :
-    TunnelStep (expand word pivot j) (tunnelPhase first (expand word pivot) j.castSucc)
+private theorem coord_step (j : Fin (n + 2)) :
+    TunnelStep (insertPair word pivot east j) (tunnelPhase first (insertPair word pivot east) j.castSucc)
       (coordinateInterval (coord layout pivot east) j.castSucc)
       (coordinateInterval (coord layout pivot east) j.succ) := by
-  rw [phase pivot (turn_false pivot east kind)]
+  rw [phase pivot east]
   by_cases h : Short pivot j
   · have ⟨cut, col⟩ := source_short pivot h
     have same : sourceColumn pivot j.succ = sourceColumn pivot j.castSucc := by rw [source_after, cut, col]
     have inside := near_inside layout pivot east same (show distance pivot j.succ < distance pivot j.castSucc by
       rw [distance_short pivot h]; exact Nat.lt_succ_self _)
-    cases east <;> simpa only [expand, cut, kind, Bool.false_eq_true, ite_true, ite_false, TunnelStep] using inside
+    cases east <;> simpa only [insertPair, h, ite_true, Bool.false_eq_true, ite_true, ite_false, TunnelStep] using inside
   · have cmp : sourceColumn pivot j.castSucc ≠ sourceColumn pivot j.succ := by
       rw [source_before pivot j h, source_after]
       intro eq
@@ -301,7 +322,7 @@ private theorem coord_step (kind : word pivot = if east then .east else .west) (
       exact Nat.ne_of_lt (Nat.lt_succ_self _) val
     have old := layout.step (sourceCut pivot j)
     rw [← source_before pivot j h, ← source_after pivot j] at old
-    change TunnelStep (word (sourceCut pivot j)) _ _ _
+    rw [show insertPair word pivot east j = word (sourceCut pivot j) by simp only [insertPair, h, ite_false]]
     cases letter : word (sourceCut pivot j) <;>
       cases below : tunnelPhase first word (sourceColumn pivot j.castSucc) <;>
       simpa only [letter, below, TunnelStep, below_iff layout pivot east cmp, below_iff layout pivot east cmp.symm,
@@ -309,41 +330,42 @@ private theorem coord_step (kind : word pivot = if east then .east else .west) (
 
 
 private theorem origin_link (j : Fin (n + 2)) (h : ¬ Short pivot j) (side : Bool) :
-    Prod.map (origin pivot) (origin pivot) (link (expand word pivot) j side) =
+    Prod.map (origin pivot) (origin pivot) (link (insertPair word pivot east) j side) =
       link word (sourceCut pivot j) side := by
-  simp [link, origin, expand, source_before pivot j h, source_after]
+  simp [link, origin, insertPair, h, source_before pivot j h, source_after]
 
-private theorem short_adjacent (kind : word pivot = if east then .east else .west)
+private theorem short_adjacent
     {j : Fin (n + 2)} (h : Short pivot j) (side : Bool) :
-    let edge := link (expand word pivot) j side
+    let edge := link (insertPair word pivot east) j side
     coord layout pivot east edge.1 + 1 = coord layout pivot east edge.2 ∨
       coord layout pivot east edge.2 + 1 = coord layout pivot east edge.1 := by
   have ⟨cut, col⟩ := source_short pivot h
   have same : sourceColumn pivot j.castSucc = sourceColumn pivot j.succ := by rw [col, source_after, cut]
   have d := distance_short pivot h
   have bound := distance_le pivot j.castSucc
-  have turn := turn_false pivot east kind
-  simp only [link, expand, cut, turn, Bool.xor_false, coord, rank, origin, ← same]
+  have turn : (insertPair word pivot east j).switchWalls = false := by
+    cases east <;> simp [insertPair, h, Junction.switchWalls]
+  simp only [link, turn, Bool.xor_false, coord, rank, origin, ← same]
   unfold offset
   split_ifs <;> omega
 
-private theorem no_crossing_short_left (kind : word pivot = if east then .east else .west)
+private theorem no_crossing_short_left
     {j : Fin (n + 2)} (h : Short pivot j) (k : Fin (n + 2)) (a b : Bool) :
-    ¬ linkCrosses (coord layout pivot east) (link (expand word pivot) j a) (link (expand word pivot) k b) := by
-  have adjacent := short_adjacent layout pivot east kind h a
+    ¬ linkCrosses (coord layout pivot east) (link (insertPair word pivot east) j a) (link (insertPair word pivot east) k b) := by
+  have adjacent := short_adjacent layout pivot east h a
   unfold linkCrosses Alternates
   dsimp only at adjacent
   omega
 
 private theorem no_crossing_long {j k : Fin (n + 2)} (hj : ¬ Short pivot j) (hk : ¬ Short pivot k)
     (ne : j ≠ k) (side : j.val % 2 = k.val % 2) (a b : Bool) :
-    ¬ linkCrosses (coord layout pivot east) (link (expand word pivot) j a) (link (expand word pivot) k b) := by
+    ¬ linkCrosses (coord layout pivot east) (link (insertPair word pivot east) j a) (link (insertPair word pivot east) k b) := by
   have disjoint := fun eq => ne (sourceCut_inj pivot hj hk eq)
   have same : (sourceCut pivot j).val % 2 = (sourceCut pivot k).val % 2 := by
     rw [parity pivot j hj, parity pivot k hk, side]
   obtain ⟨ll, lr, rl, rr⟩ := separated_cuts disjoint same
-  let e := link (expand word pivot) j a
-  let f := link (expand word pivot) k b
+  let e := link (insertPair word pivot east) j a
+  let f := link (insertPair word pivot east) k b
   have n11 : origin pivot e.1 ≠ origin pivot f.1 := by
     intro eq
     have c := congrArg Prod.snd eq
@@ -372,8 +394,8 @@ private theorem no_crossing_long {j k : Fin (n + 2)} (hj : ¬ Short pivot j) (hk
     coord_lt layout pivot east n21, coord_lt layout pivot east n22, coord_lt layout pivot east (Ne.symm n11),
     coord_lt layout pivot east (Ne.symm n12), coord_lt layout pivot east (Ne.symm n21),
     coord_lt layout pivot east (Ne.symm n22)]
-  have me := origin_link pivot (word := word) j hj a
-  have mf := origin_link pivot (word := word) k hk b
+  have me := origin_link pivot east (word := word) j hj a
+  have mf := origin_link pivot east (word := word) k hk b
   change Prod.map (origin pivot) (origin pivot) e = _ at me
   change Prod.map (origin pivot) (origin pivot) f = _ at mf
   have me₁ := congrArg Prod.fst me
@@ -387,39 +409,100 @@ private theorem no_crossing_long {j k : Fin (n + 2)} (hj : ¬ Short pivot j) (hk
   simp only [rank, me₁, me₂, mf₁, mf₂]
   exact layout.link_between_iff disjoint same a b
 
-private theorem no_crossing (kind : word pivot = if east then .east else .west) (j k : Fin (n + 2))
+private theorem no_crossing (j k : Fin (n + 2))
     (ne : j ≠ k) (side : j.val % 2 = k.val % 2) (a b : Bool) :
-    ¬ linkCrosses (coord layout pivot east) (link (expand word pivot) j a) (link (expand word pivot) k b) := by
+    ¬ linkCrosses (coord layout pivot east) (link (insertPair word pivot east) j a) (link (insertPair word pivot east) k b) := by
   by_cases hj : Short pivot j
-  · exact no_crossing_short_left layout pivot east kind hj k a b
+  · exact no_crossing_short_left layout pivot east hj k a b
   by_cases hk : Short pivot k
-  · exact fun crossing => no_crossing_short_left layout pivot east kind hk j b a (Or.symm crossing)
+  · exact fun crossing => no_crossing_short_left layout pivot east hk j b a (Or.symm crossing)
   exact no_crossing_long layout pivot east hj hk ne side a b
 
 include layout in
-private theorem exists_layout (kind : word pivot = if east then .east else .west) :
-    Nonempty (TunnelWallOrder first (expand word pivot)) := by
+private theorem exists_layout :
+    Nonempty (TunnelWallOrder first (insertPair word pivot east)) := by
   obtain ⟨result, _⟩ := exists_wall_order_of_coordinates (coord layout pivot east)
     (coord_injective layout pivot east) (coord_ordered layout pivot east)
-    (coord_laminar layout pivot east) (coord_step layout pivot east kind)
-    (no_crossing layout pivot east kind)
+    (coord_laminar layout pivot east) (coord_step layout pivot east)
+    (no_crossing layout pivot east)
   exact ⟨result⟩
 
 end Coordinates
+
+/-- Inserting two equal turns after a cut preserves static flat foldability. -/
+theorem flatFoldable_insertPair {first : Bool} {word : Fin n → Junction} (pivot : Fin n) (east : Bool)
+    (folded : FlatFoldable (Assignment.fromJunctions first word)) :
+    FlatFoldable (Assignment.fromJunctions first (insertPair word pivot east)) := by
+  obtain ⟨layout⟩ := (flatFoldable_iff_tunnelWallOrder first word).mp folded
+  exact (flatFoldable_iff_tunnelWallOrder first _).mpr (exists_layout layout pivot east)
 
 /-- Replacing any turn by three copies preserves static flat foldability. -/
 theorem flatFoldable_expand {first : Bool} {word : Fin n → Junction} (pivot : Fin n)
     (turn : (word pivot).switchWalls = false)
     (folded : FlatFoldable (Assignment.fromJunctions first word)) :
     FlatFoldable (Assignment.fromJunctions first (expand word pivot)) := by
-  obtain ⟨layout⟩ := (flatFoldable_iff_tunnelWallOrder first word).mp folded
-  apply (flatFoldable_iff_tunnelWallOrder first _).mpr
   cases letter : word pivot with
   | north => simp [letter, Junction.switchWalls] at turn
   | south => simp [letter, Junction.switchWalls] at turn
-  | east => exact exists_layout layout pivot true letter
-  | west => exact exists_layout layout pivot false letter
+  | east => rw [← insertPair_eq_expand pivot true letter]; exact flatFoldable_insertPair pivot true folded
+  | west => rw [← insertPair_eq_expand pivot false letter]; exact flatFoldable_insertPair pivot false folded
 
+private theorem insertPair_list_get (leading trailing : List Junction) (pivotLetter : Junction) (east : Bool)
+    (pivot : Fin (leading ++ pivotLetter :: trailing).length) (position : pivot.val = leading.length)
+    (newLen : (leading ++ pivotLetter :: (if east then .east else .west) ::
+      (if east then .east else .west) :: trailing).length = (leading ++ pivotLetter :: trailing).length + 2) :
+    insertPair (leading ++ pivotLetter :: trailing).get pivot east =
+      fun i => (leading ++ pivotLetter :: (if east then .east else .west) ::
+        (if east then .east else .west) :: trailing).get (i.cast newLen.symm) := by
+  let turn : Junction := if east then .east else .west
+  change insertPair (leading ++ pivotLetter :: trailing).get pivot east =
+    fun i => (leading ++ pivotLetter :: turn :: turn :: trailing).get (i.cast newLen.symm)
+  funext i
+  by_cases before : i.val < leading.length
+  · have long : ¬ Short pivot i := by simp [Short, position]; omega
+    have same : collapse pivot.val i.val = i.val := by unfold collapse; omega
+    simp only [insertPair, long, ite_false, List.get_eq_getElem, sourceCut, same, Fin.val_cast]
+    rw [List.getElem_append_left before, List.getElem_append_left before]
+  · have past : leading.length ≤ i.val := by omega
+    simp only [List.get_eq_getElem, Fin.val_cast, List.getElem_append_right past]
+    by_cases atPivot : i.val = leading.length
+    · have long : ¬ Short pivot i := by simp [Short, position, atPivot]
+      simp [insertPair, long, List.get_eq_getElem, sourceCut, collapse, atPivot, position]
+    · by_cases short : Short pivot i
+      · have offsets : i.val-leading.length = 1 ∨ i.val-leading.length = 2 := by
+          simp only [Short, position] at short
+          omega
+        rcases offsets with step | step <;> simp [insertPair, short, step, turn]
+      · have away : leading.length + 2 < i.val := by simp only [Short, position] at short; omega
+        have same : collapse pivot.val i.val = i.val-2 := by unfold collapse; omega
+        have after : leading.length ≤ i.val-2 := by omega
+        simp only [insertPair, short, ite_false, List.get_eq_getElem, sourceCut, same,
+          List.getElem_append_right after]
+        let k := i.val-2-leading.length-1
+        have index : i.val-leading.length = k+1+1+1 := by dsimp [k]; omega
+        have oldIndex : i.val-2-leading.length = k+1 := by dsimp [k]; omega
+        simp only [oldIndex, index, List.getElem_cons_succ]
+
+/-- A pair of consecutive equal turns can be inserted after any letter
+of a statically foldable compass word. -/
+theorem flatFoldable_insert_pair (first : Bool) (leading trailing : List Junction)
+    (pivotLetter : Junction) (east : Bool)
+    (folded : FlatFoldable (Assignment.fromJunctions first (leading ++ pivotLetter :: trailing).get)) :
+    FlatFoldable (Assignment.fromJunctions first (leading ++ pivotLetter ::
+      (if east then .east else .west) :: (if east then .east else .west) :: trailing).get) := by
+  let old := leading ++ pivotLetter :: trailing
+  let new := leading ++ pivotLetter :: (if east then .east else .west) ::
+    (if east then .east else .west) :: trailing
+  let pivot : Fin old.length := ⟨leading.length, by simp [old]⟩
+  have size : new.length = old.length + 2 := by simp [old, new]; omega
+  have enlarged := flatFoldable_insertPair pivot east folded
+  rw [insertPair_list_get leading trailing pivotLetter east pivot rfl size] at enlarged
+  have transfer {m k : Nat} (eq : m = k) (word : Fin k → Junction) :
+      FlatFoldable (Assignment.fromJunctions first (fun j => word (j.cast eq))) →
+        FlatFoldable (Assignment.fromJunctions first word) := by
+    subst k
+    exact id
+  exact transfer size.symm new.get enlarged
 
 /-- The indexed subdivision reads as three copies of the chosen letter
 in the same two list contexts. -/
