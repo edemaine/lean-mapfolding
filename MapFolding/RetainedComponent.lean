@@ -9,8 +9,8 @@ open GluingCandidate RayDiagram RayDiagram.Segment RayFaceAccounting
   StackAssembly TunnelInsertion
 
 /-- Transport the full local order of a component that survives in an
-initial interval, including its exterior comparisons. -/
-theorem Blocks.hasCheckedComponentOrder_from_prefix
+initial interval, including new exposed ports at its highest gap. -/
+theorem Blocks.hasCheckedComponentOrder_from_prefix_with_outer_ports
     {word short : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
     {xs : WordPoint short → Nat} {hs : RunIndex short → Nat} {first : Bool}
     (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
@@ -23,7 +23,12 @@ theorem Blocks.hasCheckedComponentOrder_from_prefix
     (image : (small.columns k).map interval.gapEmbedding = blocks.columns i)
     (overlap : ∀ p q, GapOverlap x (interval.gap p) (interval.gap q) → GapOverlap xs p q)
     (levels : ∀ p, height (gapRun word (interval.gap p)) = hs (gapRun short p))
-    (available : ∀ j p, p ∈ blocks.columns i → GapIncident p j → j.val < short.length)
+    (newRoot : ∀ j p, p ∈ blocks.columns i → GapIncident p j → short.length ≤ j.val →
+      (gapSegment order injective p).IsTop)
+    (portsRetained : ∀ j l : Fin word.length, j.val % 2 = l.val % 2 →
+      blocks.index j.castSucc ≠ blocks.index j.succ → blocks.index l.castSucc ≠ blocks.index l.succ →
+      blocks.index (rightTunnelColumn word j) = i → blocks.index (leftTunnelColumn word l) = i →
+      j.val < short.length ∧ l.val < short.length)
     (maximal : ∀ q ∈ small.columns k, (gapSegment order injective (interval.gap q)).IsTop →
       (gapSegment ord inj q).IsTop)
     (orders : small.HasCheckedComponentOrder ord inj k) :
@@ -90,9 +95,9 @@ theorem Blocks.hasCheckedComponentOrder_from_prefix
     rintro (lo | hi)
     · exact Or.inl (interval.gapEmbedding.injective (lo.trans (interval.gap_castSucc _).symm))
     · exact Or.inr (interval.gapEmbedding.injective (hi.trans (interval.gap_succ _).symm))
-  have lowerCut (j : Fin word.length) (p : Gap word) (pm : p ∈ blocks.columns i)
-      (incident : GapIncident p j) : ∃ k, interval.junction k = j := by
-    exact ⟨⟨j.val, available j p pm incident⟩, Fin.ext (by simp [JunctionInterval.junction,zero])⟩
+  have lowerCut (j : Fin word.length) (occurs : j.val < short.length) :
+      ∃ k, interval.junction k = j := by
+    exact ⟨⟨j.val,occurs⟩, Fin.ext (by simp [JunctionInterval.junction,zero])⟩
   have oldCross {j : Fin short.length} {q : Gap short} (qm : q ∈ small.columns k) (port : GapIncident q j)
       (cross : blocks.index (interval.junction j).castSucc ≠ blocks.index (interval.junction j).succ) :
       small.index j.castSucc ≠ small.index j.succ := by
@@ -116,17 +121,25 @@ theorem Blocks.hasCheckedComponentOrder_from_prefix
     rw [tunnel s sm, tunnel t tm]
     exact old.contains sm tm (overlap s t ov) ((levels s) ▸ (levels t) ▸ lo), by
     intro j cross p port pm wall
-    obtain ⟨j', rfl⟩ := lowerCut j p pm port
-    obtain ⟨q, qm, rfl⟩ := inImage p pm
-    have shortPort := lowerIncident port
-    have free := old.exposed (oldCross qm shortPort cross) shortPort qm wall
-    have carry : source.Exposed (j'.val % 2) (wall,q) := by
-      generalize tunnelPhase first word.get (interval.gap 0) = b at phase source
-      generalize interval.letters word.get = w at letters source
-      subst b
-      subst w
-      exact free
-    exact (exposedCast _ _).mpr (exposed j' (wall,q) qm carry)⟩
+    by_cases occurs : j.val < short.length
+    · obtain ⟨j', rfl⟩ := lowerCut j occurs
+      obtain ⟨q, qm, rfl⟩ := inImage p pm
+      have shortPort := lowerIncident port
+      have free := old.exposed (oldCross qm shortPort cross) shortPort qm wall
+      have carry : source.Exposed (j'.val % 2) (wall,q) := by
+        generalize tunnelPhase first word.get (interval.gap 0) = b at phase source
+        generalize interval.letters word.get = w at letters source
+        subst b
+        subst w
+        exact free
+      exact (exposedCast _ _).mpr (exposed j' (wall,q) qm carry)
+    · have high := newRoot j p pm port (Nat.le_of_not_gt occurs)
+      obtain ⟨q,qm,rfl⟩ := inImage p pm
+      apply result.exposed_of_enclosing pm _ _ wall
+      intro p other ne
+      obtain ⟨s, sm, rfl⟩ := inImage p other
+      rw [tunnel s sm, tunnel q qm]
+      exact enclosed sm qm (fun same => ne (congrArg interval.gap same)) (maximal q qm high)⟩
   refine ⟨localOrder, ?_, ?_⟩
   · intro p q pm qm ne highest
     obtain ⟨s, sm, rfl⟩ := inImage p pm
@@ -136,14 +149,15 @@ theorem Blocks.hasCheckedComponentOrder_from_prefix
     rw [tunnel s sm, tunnel t tm]
     exact enclosed sm tm (fun same => ne (congrArg interval.gap same)) (maximal t tm highest)
   · intro j l same crossJ crossL atJ atL
+    have memJ := blocks.mem_columns.mpr atJ.symm
+    have memL := blocks.mem_columns.mpr atL.symm
+    obtain ⟨jBefore,lBefore⟩ := portsRetained j l same crossJ crossL atJ atL
+    obtain ⟨j', rfl⟩ := lowerCut j jBefore
+    obtain ⟨l', rfl⟩ := lowerCut l lBefore
     have rightPort {w : List Junction} (s : Fin w.length) : GapIncident (rightTunnelColumn w s) s := by
       cases heading : goingRight w s.val <;> simp [rightTunnelColumn, GapIncident, heading]
     have leftPort {w : List Junction} (s : Fin w.length) : GapIncident (leftTunnelColumn w s) s := by
       cases heading : goingRight w s.val <;> simp [leftTunnelColumn, GapIncident, heading]
-    have memJ := blocks.mem_columns.mpr atJ.symm
-    have memL := blocks.mem_columns.mpr atL.symm
-    obtain ⟨j', rfl⟩ := lowerCut j _ memJ (rightPort j)
-    obtain ⟨l', rfl⟩ := lowerCut l _ memL (leftPort l)
     rw [← enters] at memJ
     rw [← exits] at memL
     have jMem := lives _ memJ
@@ -160,10 +174,42 @@ theorem Blocks.hasCheckedComponentOrder_from_prefix
     rw [side, ← enters, ← exits, tunnel _ jMem, tunnel _ lMem]
     exact inside
 
-/-- A component away from the two gaps incident to a maximal terminal
-ray inherits its order, including all exterior comparisons, after
-clipping that ray. -/
-theorem Blocks.hasCheckedComponentOrder_of_clipped_final_ray
+/-- Transport the full local order of a component that survives in an
+initial interval, including its exterior comparisons. -/
+theorem Blocks.hasCheckedComponentOrder_from_prefix
+    {word short : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {xs : WordPoint short → Nat} {hs : RunIndex short → Nat} {first : Bool}
+    (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    (small : Blocks first xs) {k : Fin (small.boundaries + 1)}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    {ord : WordDrawingOrder xs hs} {inj : Function.Injective hs}
+    (suffix : List Junction) (read : word = short ++ suffix)
+    (interval : JunctionInterval word.length short.length) (zero : interval.start = 0)
+    (letters : interval.letters word.get = short.get)
+    (image : (small.columns k).map interval.gapEmbedding = blocks.columns i)
+    (overlap : ∀ p q, GapOverlap x (interval.gap p) (interval.gap q) → GapOverlap xs p q)
+    (levels : ∀ p, height (gapRun word (interval.gap p)) = hs (gapRun short p))
+    (available : ∀ j p, p ∈ blocks.columns i → GapIncident p j → j.val < short.length)
+    (maximal : ∀ q ∈ small.columns k, (gapSegment order injective (interval.gap q)).IsTop →
+      (gapSegment ord inj q).IsTop)
+    (orders : small.HasCheckedComponentOrder ord inj k) :
+    blocks.HasCheckedComponentOrder order injective i := by
+  apply blocks.hasCheckedComponentOrder_from_prefix_with_outer_ports small suffix read interval zero
+    letters image overlap levels _ _ maximal orders
+  · intro j p pm port outside
+    exact (outside.not_gt (available j p pm port)).elim
+  · intro j l same crossJ crossL atJ atL
+    have rightPort : GapIncident (rightTunnelColumn word j) j := by
+      cases heading : goingRight word j.val <;> simp [rightTunnelColumn, GapIncident, heading]
+    have leftPort : GapIncident (leftTunnelColumn word l) l := by
+      cases heading : goingRight word l.val <;> simp [leftTunnelColumn, GapIncident, heading]
+    exact ⟨available j _ (blocks.mem_columns.mpr atJ.symm) rightPort,
+      available l _ (blocks.mem_columns.mpr atL.symm) leftPort⟩
+
+/-- A retained component can inherit its local order when the final
+ray is incident to its highest gap and has no exterior comparison
+on the same folded side. -/
+theorem Blocks.hasCheckedComponentOrder_of_clipped_final_ray_with_outer_ports
     {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
     {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
     {order : WordDrawingOrder x height} {injective : Function.Injective height}
@@ -174,7 +220,13 @@ theorem Blocks.hasCheckedComponentOrder_of_clipped_final_ray
     {pre : List Run} {r : Run} {keep : List RayMatching.Mark} {m : RayMatching.Mark}
     (drawn : drawWord x height = pre ++ [r]) (marks : r.marks = keep ++ [m])
     (maximal : (gapSegment order injective (Fin.last word.length)).IsTop)
-    (away : ∀ q ∈ blocks.columns i, q.val + 1 < word.length)
+    (retains : Fin.last word.length ∉ blocks.columns i)
+    (outermost : ∀ q ∈ blocks.columns i, q.val + 1 = word.length →
+      (gapSegment order injective q).IsTop)
+    (sameSideBefore : ∀ j l : Fin word.length, j.val % 2 = l.val % 2 →
+      blocks.index j.castSucc ≠ blocks.index j.succ → blocks.index l.castSucc ≠ blocks.index l.succ →
+      blocks.index (rightTunnelColumn word j) = i → blocks.index (leftTunnelColumn word l) = i →
+      j.val + 1 < word.length ∧ l.val + 1 < word.length)
     (shorter : ∀ s : List Junction, word = s ++ [if m.2 = .north then .north else .south] →
       CheckedComponentOrders s) :
     blocks.HasCheckedComponentOrder order injective i := by
@@ -226,7 +278,13 @@ theorem Blocks.hasCheckedComponentOrder_of_clipped_final_ray
       _ = short[j.val]? := by rw [idx, readPrefix, List.getElem?_append_left j.isLt]
       _ = some (short.get j) := List.getElem?_eq_getElem j.isLt
   have shortIndex (q : Gap long) (qm : q ∈ blocks.columns i) : q.val < short.length + 1 := by
-    have before : q.val + 1 < long.length := away q qm
+    have ne : q.val ≠ long.length := by
+      intro eq
+      have same : q = last := Fin.ext eq
+      apply retains
+      change last ∈ blocks.columns i
+      rwa [← same]
+    have bound : q.val < long.length + 1 := q.isLt
     omega
   let rep : Gap short := ⟨p.val, shortIndex p pm⟩
   let index := small.index rep
@@ -245,8 +303,7 @@ theorem Blocks.hasCheckedComponentOrder_of_clipped_final_ray
     have lastTop := topComponent_eq_of_within whole (b := ⟨full last,roofTop⟩) (Within.refl _)
     have mem : last ∈ blocks.columns i := blocks.mem_columns.mpr
       ((blocks.mem_columns.mp pm).trans ((fullTop p last).mpr (same.trans lastTop.symm)))
-    have impossible : long.length + 1 < long.length := away last mem
-    omega
+    exact retains mem
   have forward {a b : Segment runs} (inside : a.Within b) : (embed a).Within (embed b) := by
     have step (s t : Segment runs) (next : s.OverlapsBelow b.height t) :
         (embed s).OverlapsBelow (embed b).height (embed t) := by
@@ -303,11 +360,29 @@ theorem Blocks.hasCheckedComponentOrder_of_clipped_final_ray
     unfold shortSeg at same
     rw [overlap_cast drawn, overlap_cast drawing] at same
     exact same.mp
-  have available (j : Fin long.length) (q : Gap long) (qm : q ∈ blocks.columns i)
-      (incident : GapIncident q j) : j.val < short.length := by
-    have before : q.val + 1 < long.length := away q qm
+  have newRoot (j : Fin long.length) (q : Gap long) (qm : q ∈ blocks.columns i)
+      (incident : GapIncident q j) (outside : short.length ≤ j.val) : (gapSegment order injective q).IsTop := by
+    have bound : j.val < long.length := j.isLt
     have index : q.val = j.val ∨ q.val = j.val + 1 := incident.imp (congrArg Fin.val) (congrArg Fin.val)
-    omega
+    have before : q.val < short.length + 1 := shortIndex q qm
+    have shrunk : j.val < short.length + 1 := by rwa [← length]
+    have atEnd : j.val = short.length := le_antisymm (Nat.le_of_lt_succ shrunk) outside
+    have qIndex : q.val = short.length := index.elim
+      (fun eq => eq.trans atEnd)
+      (fun eq => by
+        have same := eq.trans (congrArg (· + 1) atEnd)
+        exact (Nat.lt_irrefl _ (before.trans_eq same.symm)).elim)
+    exact outermost q qm ((congrArg (· + 1) qIndex).trans length.symm)
+  have portsRetained (j l : Fin long.length) (same : j.val % 2 = l.val % 2)
+      (jCross : blocks.index j.castSucc ≠ blocks.index j.succ)
+      (lCross : blocks.index l.castSucc ≠ blocks.index l.succ)
+      (enter : blocks.index (rightTunnelColumn long j) = i)
+      (exit : blocks.index (leftTunnelColumn long l) = i) : j.val < short.length ∧ l.val < short.length := by
+    have ⟨lo,hi⟩ : j.val + 1 < long.length ∧ l.val + 1 < long.length :=
+      sameSideBefore j l same jCross lCross enter exit
+    have left : j.val + 1 < short.length + 1 := by rwa [← length]
+    have right : l.val + 1 < short.length + 1 := by rwa [← length]
+    exact ⟨Nat.lt_of_succ_lt_succ left, Nat.lt_of_succ_lt_succ right⟩
   have topAfter (q : Gap short) (_ : q ∈ small.columns index)
       (oldTop : (gapSegment order injective (interval.gap q)).IsTop) : (gapSegment ord inj q).IsTop := by
     have fullMax : (full (interval.gap q)).IsTop := castGap _ ▸ (carryTop drawn _).mpr oldTop
@@ -322,8 +397,54 @@ theorem Blocks.hasCheckedComponentOrder_of_clipped_final_ray
       cases eq
       exact fun _ _ h => h
     exact cancel drawing (embed.injective same)
-  exact blocks.hasCheckedComponentOrder_from_prefix small _ readPrefix interval rfl letters image
-    intersect level available topAfter (shorter short readPrefix first xs hs ord inj shortStations valid small shortTop index)
+  exact blocks.hasCheckedComponentOrder_from_prefix_with_outer_ports small _ readPrefix interval rfl letters image
+    intersect level newRoot portsRetained topAfter (shorter short readPrefix first xs hs ord inj shortStations valid small shortTop index)
+
+private theorem ports_before_last_of_away
+    {word : List Junction} {x : WordPoint word → Nat} {first : Bool}
+    (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    (away : ∀ q ∈ blocks.columns i, q.val + 1 < word.length) :
+    ∀ j l : Fin word.length, j.val % 2 = l.val % 2 →
+      blocks.index j.castSucc ≠ blocks.index j.succ → blocks.index l.castSucc ≠ blocks.index l.succ →
+      blocks.index (rightTunnelColumn word j) = i → blocks.index (leftTunnelColumn word l) = i →
+      j.val + 1 < word.length ∧ l.val + 1 < word.length := by
+  intro j l _ _ _ enter exit
+  have jMem := blocks.mem_columns.mpr enter.symm
+  have lMem := blocks.mem_columns.mpr exit.symm
+  have jIndex : (rightTunnelColumn word j).val = j.val ∨ (rightTunnelColumn word j).val = j.val + 1 := by
+    cases heading : goingRight word j.val <;> simp [rightTunnelColumn, heading]
+  have lIndex : (leftTunnelColumn word l).val = l.val ∨ (leftTunnelColumn word l).val = l.val + 1 := by
+    cases heading : goingRight word l.val <;> simp [leftTunnelColumn, heading]
+  have jBound := away _ jMem
+  have lBound := away _ lMem
+  omega
+
+/-- A component away from the two gaps incident to a maximal terminal
+ray inherits its order, including all exterior comparisons, after
+clipping that ray. -/
+theorem Blocks.hasCheckedComponentOrder_of_clipped_final_ray
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    {pre : List Run} {r : Run} {keep : List RayMatching.Mark} {m : RayMatching.Mark}
+    (drawn : drawWord x height = pre ++ [r]) (marks : r.marks = keep ++ [m])
+    (maximal : (gapSegment order injective (Fin.last word.length)).IsTop)
+    (away : ∀ q ∈ blocks.columns i, q.val + 1 < word.length)
+    (shorter : ∀ s : List Junction, word = s ++ [if m.2 = .north then .north else .south] →
+      CheckedComponentOrders s) :
+    blocks.HasCheckedComponentOrder order injective i := by
+  apply blocks.hasCheckedComponentOrder_of_clipped_final_ray_with_outer_ports stations checked top
+    drawn marks maximal _ _ _ shorter
+  · intro member
+    have impossible : word.length + 1 < word.length := away _ member
+    omega
+  · intro q qm eq
+    exact ((away q qm).ne eq).elim
+  · exact ports_before_last_of_away blocks away
 
 /-- Data allowing a component to be read in the prefix obtained by
 clipping a maximal final ray. -/
@@ -338,10 +459,31 @@ structure Blocks.RetainedByTerminalClip {word : List Junction} {x : WordPoint wo
   drawing : drawWord x height = prefixRuns ++ [last]
   marks : last.marks = retained ++ [mark]
   maximal : (gapSegment order injective (Fin.last word.length)).IsTop
-  away : ∀ q ∈ blocks.columns i, q.val + 1 < word.length
+  retains : Fin.last word.length ∉ blocks.columns i
+  outermost : ∀ q ∈ blocks.columns i, q.val + 1 = word.length →
+    (gapSegment order injective q).IsTop
+  sameSideBefore : ∀ j l : Fin word.length, j.val % 2 = l.val % 2 →
+    blocks.index j.castSucc ≠ blocks.index j.succ → blocks.index l.castSucc ≠ blocks.index l.succ →
+    blocks.index (rightTunnelColumn word j) = i → blocks.index (leftTunnelColumn word l) = i →
+    j.val + 1 < word.length ∧ l.val + 1 < word.length
 
-/-- The component-order induction can discard a maximal terminal ray
-when the component uses neither of its incident gaps. -/
+/-- A component away from both incidences of the last ray can be
+transported without introducing an exterior port. -/
+def Blocks.RetainedByTerminalClip.of_away
+    {word : List Junction} {x : WordPoint word → Nat} {first : Bool}
+    {height : RunIndex word → Nat} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    {pre : List Run} {r : Run} {keep : List RayMatching.Mark} {m : RayMatching.Mark}
+    (drawn : drawWord x height = pre ++ [r]) (marks : r.marks = keep ++ [m])
+    (maximal : (gapSegment order injective (Fin.last word.length)).IsTop)
+    (away : ∀ q ∈ blocks.columns i, q.val + 1 < word.length) :
+    blocks.RetainedByTerminalClip i order injective :=
+  ⟨pre,r,keep,m,drawn,marks,maximal,
+    (fun h => (Nat.not_lt_of_ge (Nat.le_succ word.length)) (away _ h)),
+    (fun q qm eq => ((away q qm).ne eq).elim), ports_before_last_of_away blocks away⟩
+
+/-- The component-order induction transports components that retain
+compatible exterior ports after clipping the maximal terminal ray. -/
 theorem checkedComponentOrders_of_remaining_after_terminal_clipping
     (remaining : ∀ (word : List Junction) first (x : WordPoint word → Nat) (height : RunIndex word → Nat)
       (order : WordDrawingOrder x height) (injective : Function.Injective height)
@@ -370,8 +512,9 @@ theorem checkedComponentOrders_of_remaining_after_terminal_clipping
     turns single spanning aligned cutFree chain terminal finalRun coveredFinal nonterminal covered uncovered smaller
   by_cases clip : Nonempty (blocks.RetainedByTerminalClip i order injective)
   · obtain ⟨shape⟩ := clip
-    exact blocks.hasCheckedComponentOrder_of_clipped_final_ray stations checked top
-      shape.drawing shape.marks shape.maximal shape.away (fun s read => smaller s (by rw [read]; simp))
+    exact blocks.hasCheckedComponentOrder_of_clipped_final_ray_with_outer_ports stations checked top
+      shape.drawing shape.marks shape.maximal shape.retains shape.outermost shape.sameSideBefore
+      (fun s read => smaller s (by rw [read]; simp))
   · exact remaining word first x height order injective stations checked blocks top i
       turns single spanning aligned cutFree chain terminal finalRun coveredFinal nonterminal covered uncovered clip smaller
 

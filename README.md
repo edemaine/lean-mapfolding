@@ -964,6 +964,8 @@ run preserves both cached acceptance and static foldability.
   [TerminalRayCeiling.lean](MapFolding/TerminalRayCeiling.lean)
   Components away from the clipped ray inherit their full wall order,
   including exposure and comparisons at exterior ports.
+  A new exterior port is also exposed if it lies on the enclosing gap
+  and adds no same-side comparison.
   [RetainedComponent.lean](MapFolding/RetainedComponent.lean)
   [RayExtension.lean](MapFolding/RayExtension.lean)
 - Completeness for statically foldable words of length at least eight
