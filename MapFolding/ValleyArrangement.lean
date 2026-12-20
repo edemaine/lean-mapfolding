@@ -9,12 +9,12 @@ namespace MapFolding.GluingCandidate
 open List
 
 open RayDiagram RayMatching in
-private def descendingValleyMarks : List Ray → List Mark
+def descendingValleyMarks : List Ray → List Mark
   | [] => []
   | ray :: rest => (3 * (rest.length + 1), ray) :: descendingValleyMarks rest
 
 open RayDiagram RayMatching in
-private theorem descendingValleyMarks_bounds (rays : List Ray) :
+theorem descendingValleyMarks_bounds (rays : List Ray) :
     ∀ m ∈ descendingValleyMarks rays, 3 ≤ m.1 ∧ m.1 ≤ 3 * rays.length := by
   induction rays with
   | nil => simp [descendingValleyMarks]
@@ -28,7 +28,7 @@ private theorem descendingValleyMarks_bounds (rays : List Ray) :
       omega
 
 open RayDiagram RayMatching in
-private theorem descendingValleyMarks_ordered (rays : List Ray) :
+theorem descendingValleyMarks_ordered (rays : List Ray) :
     ((descendingValleyMarks rays).map Prod.fst).Pairwise (fun a b => b < a) := by
   induction rays with
   | nil => exact .nil
@@ -40,12 +40,12 @@ private theorem descendingValleyMarks_ordered (rays : List Ray) :
     omega
 
 open RayDiagram RayMatching in
-private def ascendingValleyMarks (start : Nat) : List Ray → List Mark
+def ascendingValleyMarks (start : Nat) : List Ray → List Mark
   | [] => []
   | ray :: rest => (start, ray) :: ascendingValleyMarks (start + 1) rest
 
 open RayDiagram RayMatching in
-private theorem ascendingValleyMarks_data (start : Nat) (rays : List Ray) :
+theorem ascendingValleyMarks_data (start : Nat) (rays : List Ray) :
     (ascendingValleyMarks start rays).map Prod.snd = rays ∧
     (ascendingValleyMarks start rays).Pairwise (fun a b => a.1 < b.1) ∧
     ∀ m ∈ ascendingValleyMarks start rays, start ≤ m.1 ∧ m.1 < start + rays.length := by
@@ -62,7 +62,7 @@ private theorem ascendingValleyMarks_data (start : Nat) (rays : List Ray) :
       exact ⟨by omega, by simp only [List.length_cons]; omega⟩
 
 open RayDiagram RayMatching in
-private theorem wellOrdered_of_pairwise_points {r : Run}
+theorem wellOrdered_of_pairwise_points {r : Run}
     (ordered : r.points.Pairwise (fun a b => if r.forward then a < b else b < a)) :
     r.wellOrdered = true := by
   generalize eq : r.points = xs at ordered
@@ -83,7 +83,7 @@ private theorem wellOrdered_of_pairwise_points {r : Run}
         simpa only [List.tail_cons, List.zip_cons_cons, List.all_cons, near, decide_true, Bool.true_and]
           using tailOrdered
 
-private theorem zip_adjacent_snoc {α : Type} (xs : List α) (endAt : α) (ne : xs ≠ []) :
+theorem zip_adjacent_snoc {α : Type} (xs : List α) (endAt : α) (ne : xs ≠ []) :
     (xs ++ [endAt]).zip (xs ++ [endAt]).tail =
       xs.zip xs.tail ++ [(xs.getLast ne,endAt)] := by
   induction xs with

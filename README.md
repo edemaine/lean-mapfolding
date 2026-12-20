@@ -970,10 +970,10 @@ matches are necessary and sufficient.
 [ValleyArrangement.lean](MapFolding/ValleyArrangement.lean)
 
 For a descent, ascent, and descent with no rays between the last two
-turns, a checked drawing either matches the left arm to the floor or
-matches the last arm to a balanced suffix of the floor. When the last
-arm is marked and there is no nonempty balanced suffix, the cached
-solver accepts exactly when the left arm has an anchored match.
+turns and with marked outer runs, a checked drawing exists exactly
+when the left arm has an anchored match on the floor or the last arm
+has an anchored match on a balanced suffix of the floor. Lean proves
+both the balance condition and the drawing construction.
 [ValleyThirdTurn.lean](MapFolding/ValleyThirdTurn.lean)
 
 For the two-middle-ray case, there is also a separate certificate proof.
