@@ -3,6 +3,75 @@ import MapFolding.ValleyContinuation
 /-! The matching conditions for a valley followed by one east turn.
 In the nested drawing, the central ascent sees the final descent and the exposed floor. -/
 
+namespace MapFolding.RayMatching
+
+private theorem annotate_after_balance (offset : Int) (gap tail : List Ray) :
+    (annotate (offset + balance gap) tail).Sublist (annotate offset (gap ++ tail)) := by
+  induction gap generalizing offset with
+  | nil => simp [balance]
+  | cons ray gap ih =>
+    simpa only [List.cons_append,annotate,balance,← Int.add_assoc] using
+      (ih (offset + ray.turn)).cons (offset,ray)
+
+private theorem annotate_balanced_insertion (offset : Int) (pre gap tail : List Ray)
+    (zero : balance gap = 0) :
+    (annotate offset (pre ++ tail)).Sublist (annotate offset (pre ++ gap ++ tail)) := by
+  induction pre generalizing offset with
+  | nil => simpa [zero] using annotate_after_balance offset gap tail
+  | cons r pre ih =>
+    simp only [List.cons_append,annotate]
+    exact (ih (offset + r.turn)).cons_cons (offset,r)
+
+/-- Inserting a ray sequence of net balance zero anywhere in the lower
+word preserves an existing match and both boundary balances. -/
+theorem Arrangable.insert_balanced_bottom {left right : Int} {upper pre gap tail : List Ray}
+    (fit : Arrangable left right upper (pre ++ tail)) (zero : balance gap = 0) :
+    Arrangable left right upper (pre ++ gap ++ tail) := by
+  have h := (check_iff left right upper (pre ++ tail)).mpr fit
+  simp only [check,Bool.and_eq_true,List.isSublist_iff_sublist,decide_eq_true_eq] at h
+  apply (check_iff _ _ _ _).mp
+  simp only [check,Bool.and_eq_true,List.isSublist_iff_sublist,decide_eq_true_eq]
+  exact ⟨h.1.trans (annotate_balanced_insertion 0 pre gap tail zero),
+    by simpa only [balance_append,zero,Int.add_zero] using h.2⟩
+
+/-- The matched window can start and end at its first and last matched rays.
+The removed prefix has balance zero, and the removed suffix has the original right balance. -/
+theorem Arrangable.trim_end_gaps {top lower : List Ray} {v : Int}
+    (fit : Arrangable 0 v top lower) (marked : top ≠ []) :
+    ∃ pre core post : List Ray, lower = pre ++ core ++ post ∧
+      balance pre = 0 ∧ balance post = v ∧
+      ((∃ r, top = [r] ∧ core = [r]) ∨
+        ∃ first middle last between, top = first :: middle ++ [last] ∧
+          core = first :: between ++ [last] ∧ Arrangable 0 0 middle between) := by
+  cases fit with
+  | done _ => exact (marked rfl).elim
+  | @matchRay _ _ first tail pre rest preZero inner =>
+    cases tail with
+    | nil =>
+      cases inner with
+      | done tailZero =>
+        exact ⟨pre,[first],rest,by simp [List.append_assoc],preZero,by simpa using tailZero,
+          Or.inl ⟨first,rfl,rfl⟩⟩
+    | cons next tail =>
+      cases read : (next :: tail).reverse with
+      | nil => simp at read
+      | cons last middleReverse =>
+        have reversed := inner.reverse
+        rw [read] at reversed
+        generalize rev : rest.reverse = lower at reversed
+        cases reversed with
+        | @matchRay _ _ _ _ post betweenReverse postZero between =>
+          have topEq : next :: tail = middleReverse.reverse ++ [last] := by
+            simpa [List.reverse_cons] using congrArg List.reverse read
+          have lowerEq : rest = betweenReverse.reverse ++ last :: post.reverse := by
+            simpa [List.reverse_append,List.reverse_cons,List.append_assoc] using congrArg List.reverse rev
+          refine ⟨pre, first :: betweenReverse.reverse ++ [last],post.reverse,?_,preZero,
+            by simpa [balance_reverse] using postZero,Or.inr ⟨first,middleReverse.reverse,last,
+              betweenReverse.reverse,congrArg (List.cons first) topEq,rfl,between.reverse⟩⟩
+          simp [lowerEq,List.append_assoc]
+
+end MapFolding.RayMatching
+
 namespace MapFolding.RayDiagram
 
 open RayMatching
@@ -143,85 +212,6 @@ theorem Facing.balance_full_span {runs : List Run} {top bottom : Run}
     gapBalance top.left top.right bottom.marks = balance (top.marks.map Prod.snd) := by
   simpa only [gapBalance,balanceWhere,balance_leftToRight,Int.zero_add,Int.add_zero] using
     (gapBalance_leftToRight bottom top.left top.right).symm.trans (face.arrangable_full_span checked).total_balance
-
-private theorem balance_partition (marks : List Mark) (p q : Mark → Bool) :
-    balanceWhere p marks =
-      balanceWhere (fun m => p m && q m) marks + balanceWhere (fun m => p m && !q m) marks := by
-  induction marks with
-  | nil => rfl
-  | cons m rest ih =>
-    simp only [balanceWhere] at ih ⊢
-    cases hp : p m <;> cases hq : q m <;>
-      simp only [List.filter_cons,hp,hq,Bool.false_and,Bool.true_and,Bool.not_false,Bool.not_true,
-        Bool.false_eq_true, ↓reduceIte,List.map_cons,balance] <;> omega
-
-private theorem balance_after_nested_run {a b c d : Run}
-    (bd : b.height < d.height) (dc : d.height < c.height) (ca : c.height < a.height)
-    (insideD : c.left ≤ d.left ∧ d.right ≤ c.right)
-    (ordered : d.wellOrdered = true)
-    (noBoundaryMark : ∀ m ∈ b.marks, m.1 ≠ d.left ∧ m.1 ≠ d.right)
-    (conserved : gapBalance d.left d.right b.marks = balance (d.marks.map Prod.snd)) :
-    visibleBalance [a,b,c,d] c c.left c.right = gapBalance c.left c.right b.marks := by
-  let runs := [a,b,c,d]
-  let inside (m : Mark) := c.left < m.1 && m.1 < c.right
-  let direct (m : Mark) := inside m && !(d.covers m.1)
-  have bc := bd.trans dc
-  have band : balanceWhere (fun m => inside m && d.covers m.1) b.marks =
-      gapBalance d.left d.right b.marks := by
-    unfold gapBalance balanceWhere
-    congr 1
-    apply congrArg (List.map Prod.snd)
-    apply List.filter_congr
-    intro m hm
-    obtain ⟨lo,hi⟩ := noBoundaryMark m hm
-    simp only [inside,Run.covers]
-    apply Bool.eq_iff_iff.mpr
-    simp only [Bool.and_eq_true,decide_eq_true_eq]
-    omega
-  have seenB (x : Nat) : visible runs b c x = (c.covers x && !d.covers x) := by
-    have notA : ¬ a.height < c.height := ca.not_gt
-    simp [visible,runs,bd,dc,bc,notA]
-  have seenD (x : Nat) : visible runs d c x = c.covers x := by
-    simp [visible,runs,dc,bd.not_gt,ca.not_gt]
-  have inC {x : Nat} (lo : c.left < x) (hi : x < c.right) : c.covers x = true := by
-    simp [Run.covers,lo.le,hi.le]
-  have fromB :
-      balanceWhere (fun m => inside m && visible runs b c m.1) b.marks = balanceWhere direct b.marks := by
-    unfold balanceWhere
-    congr 1
-    apply congrArg (List.map Prod.snd)
-    apply List.filter_congr
-    intro m _
-    by_cases lo : c.left < m.1 <;> by_cases hi : m.1 < c.right <;>
-      simp [inside,direct,lo,hi,seenB,inC]
-  have fromD :
-      balanceWhere (fun m => inside m && visible runs d c m.1) d.marks =
-        balance (d.marks.map Prod.snd) := by
-    unfold balanceWhere
-    rw [List.filter_eq_self.mpr]
-    intro m hm
-    obtain ⟨low,high⟩ := d.mark_inside ordered hm
-    have cl := insideD.1.trans_lt low
-    have cr := high.trans_le insideD.2
-    simp [inside,cl,cr,seenD,inC cl cr]
-  have fromA :
-      balanceWhere (fun m => inside m && visible runs a c m.1) a.marks = 0 := by
-    simp [balanceWhere,visible,ca.not_gt,balance]
-  have fromC :
-      balanceWhere (fun m => inside m && visible runs c c m.1) c.marks = 0 := by
-    simp [balanceWhere,visible,balance]
-  have parts := balance_partition b.marks inside (fun m => d.covers m.1)
-  change balanceWhere inside b.marks =
-    balanceWhere (fun m => inside m && d.covers m.1) b.marks + balanceWhere direct b.marks at parts
-  rw [band,conserved] at parts
-  change visibleBalance runs c c.left c.right = balanceWhere inside b.marks
-  unfold visibleBalance
-  change (balanceWhere (fun m => inside m && visible runs a c m.1) a.marks +
-    (balanceWhere (fun m => inside m && visible runs b c m.1) b.marks +
-      (balanceWhere (fun m => inside m && visible runs c c m.1) c.marks +
-        (balanceWhere (fun m => inside m && visible runs d c m.1) d.marks + 0)))) = _
-  rw [fromA,fromB,fromC,fromD,parts]
-  omega
 
 private theorem split_descending_at_column (xs : List Mark) (x : Nat)
     (ordered : xs.Pairwise (fun a b => b.1 < a.1))
@@ -740,56 +730,6 @@ private theorem check_positioned_three_turn_rays {floor foot entry far : Nat}
           ((floorPos.trans floorFoot).trans lo).ne.symm]
   exact path.check conditions aDir
 
-private theorem check_positioned_third_turn {floor foot entry far : Nat}
-    (floorPos : 0 < floor) (floorFoot : floor < foot) (footEntry : foot < entry) (entryFar : entry < far)
-    (upper bottom last : List Mark)
-    (upperSorted : upper.Pairwise (fun a b => a.1 < b.1))
-    (bottomSorted : bottom.Pairwise (fun a b => b.1 < a.1))
-    (lastSorted : last.Pairwise (fun a b => b.1 < a.1))
-    (upperBounds : ∀ m ∈ upper, 0 < m.1 ∧ m.1 < floor)
-    (bottomBounds : ∀ m ∈ bottom, floor < m.1 ∧ m.1 < far ∧ m.1 ≠ foot ∧ m.1 ≠ entry)
-    (lastBounds : ∀ m ∈ last, foot < m.1 ∧ m.1 < entry)
-    (lastMatched : ∀ m ∈ last, m ∈ bottom)
-    (gaps : ∀ u v, (u,v) ∈ (Run.mk entry foot 1 last).segments → gapBalance u v bottom = 0)
-    (lastBalance : gapBalance foot entry bottom = balance (last.map Prod.snd))
-    (floorBalance : gapBalance floor entry bottom = 0) :
-    check [⟨0,far,3,upper⟩,⟨far,floor,0,bottom⟩,⟨floor,entry,2,[]⟩,⟨entry,foot,1,last⟩] = true := by
-  let a : Run := ⟨0,far,3,upper⟩
-  let b : Run := ⟨far,floor,0,bottom⟩
-  let c : Run := ⟨floor,entry,2,[]⟩
-  let d : Run := ⟨entry,foot,1,last⟩
-  refine check_positioned_three_turn_rays floorPos floorFoot footEntry entryFar upper bottom [] last
-    upperSorted bottomSorted (by simp) lastSorted upperBounds bottomBounds (by simp) lastBounds
-    (by simp) lastMatched gaps ?_
-  intro u v gap
-  have cLeft : c.left = floor := min_eq_left (floorFoot.trans footEntry).le
-  have cRight : c.right = entry := max_eq_right (floorFoot.trans footEntry).le
-  have dLeft : d.left = foot := min_eq_right footEntry.le
-  have dRight : d.right = entry := max_eq_left footEntry.le
-  have dDir : d.forward = false := decide_eq_false footEntry.not_gt
-  have dOrdered : d.wellOrdered = true := by
-    apply GluingCandidate.wellOrdered_of_pairwise_points
-    simpa only [dDir,Bool.false_eq_true,↓reduceIte,d,Run.points] using pairwiseWithEnds
-      (rel := fun x y => y < x) lastSorted (fun m hm => ⟨(lastBounds m hm).2,(lastBounds m hm).1⟩) footEntry
-  have cut : c.pointsLeftToRight = [floor,entry] := by
-    rw [Run.pointsLeftToRight_eq,cLeft,cRight]
-    simp [c,Run.marksLeftToRight]
-  change (u,v) ∈ c.segments at gap
-  change (u,v) ∈ c.pointsLeftToRight.zip c.pointsLeftToRight.tail at gap
-  rw [cut] at gap
-  simp at gap
-  obtain ⟨rfl,rfl⟩ := gap
-  have bd : b.height < d.height := by change 0 < 1; decide
-  have dc : d.height < c.height := by change 1 < 2; decide
-  have ca : c.height < a.height := by change 2 < 3; decide
-  have conserved := balance_after_nested_run (a := a) (b := b) (c := c) (d := d)
-    bd dc ca (by rw [cLeft,dLeft,cRight,dRight]; exact ⟨floorFoot.le,le_rfl⟩) dOrdered
-    (fun m hm => by rw [dLeft,dRight]; exact ⟨(bottomBounds m hm).2.2.1,(bottomBounds m hm).2.2.2⟩)
-    (by simpa only [dLeft,dRight] using lastBalance)
-  rw [visibleBalance_nested (bd.trans dc) bd dc ca (dRight.trans cRight.symm) le_rfl le_rfl,
-    cLeft,cRight,dLeft] at conserved
-  exact conserved.trans floorBalance
-
 private def floorMarks (floor : Nat) (rays : List Ray) : List Mark :=
   (GluingCandidate.descendingValleyMarks rays).map fun m => (floor + m.1,m.2)
 
@@ -885,12 +825,131 @@ private theorem gapBalance_reverse (lo hi : Nat) (marks : List Mark) :
     gapBalance lo hi marks.reverse = gapBalance lo hi marks := by
   simp [gapBalance,balanceWhere,List.filter_reverse,List.map_reverse,balance_reverse]
 
+/-- A match between the middle of two increasing lists can retain the
+first and last lower markers as the matching end markers. -/
+private theorem positioned_with_matched_extremes {first last : Mark} {middle : List Ray}
+    {lower : List Mark}
+    (ordered : (first :: lower ++ [last]).Pairwise (fun p q => p.1 < q.1))
+    (fit : Arrangable 0 0 middle (lower.map Prod.snd)) :
+    ∃ top : List Mark,
+      top.map Prod.snd = first.2 :: middle ++ [last.2] ∧
+      top.Sublist (first :: lower ++ [last]) ∧
+      BoundaryBalances 0 0 top (first :: lower ++ [last]) ∧
+      (∀ pair ∈ top.zip top.tail, gapBalance pair.1.1 pair.2.1 (first :: lower ++ [last]) = 0) ∧
+      top.head? = some first ∧ top.getLast? = some last := by
+  have sorted : lower.Pairwise (fun p q => p.1 < q.1) :=
+    (List.pairwise_append.mp (List.pairwise_cons.mp ordered).2).1
+  have inside (m : Mark) (hm : m ∈ lower) : first.1 < m.1 ∧ m.1 < last.1 :=
+    ⟨(List.pairwise_cons.mp ordered).1 m (List.mem_append_left _ hm),
+      (List.pairwise_append.mp (List.pairwise_cons.mp ordered).2).2.2 m hm last (by simp)⟩
+  have firstLast : first.1 < last.1 :=
+    (List.pairwise_cons.mp ordered).1 last (List.mem_append_right _ (by simp))
+  obtain ⟨center,projection,sub,ends,gaps⟩ := fit.positioned lower rfl sorted
+  let top := first :: center ++ [last]
+  have subAll : top.Sublist (first :: lower ++ [last]) := (sub.append (List.Sublist.refl _)).cons_cons _
+  have leftMost (p : Mark) (hp : p ∈ first :: lower ++ [last]) : first.1 ≤ p.1 := by
+    rcases List.mem_cons.mp hp with rfl | hp
+    · exact le_rfl
+    · rcases List.mem_append.mp hp with lo | hi
+      · exact (inside p lo).1.le
+      · exact (List.mem_singleton.mp hi).symm ▸ firstLast.le
+  have rightMost (p : Mark) (hp : p ∈ first :: lower ++ [last]) : p.1 ≤ last.1 := by
+    rcases List.mem_cons.mp hp with rfl | hp
+    · exact firstLast.le
+    · rcases List.mem_append.mp hp with lo | hi
+      · exact (inside p lo).2.le
+      · simp only [List.mem_singleton] at hi
+        subst p
+        exact le_rfl
+  have lastIs : top.getLast? = some last := by
+    change ((first :: center) ++ [last]).getLast? = some last
+    rw [List.getLast?_append_of_ne_nil _ (by simp)]
+    rfl
+  refine ⟨top,by simp [top,projection],subAll,?_,?_,rfl,lastIs⟩
+  · change leading top (first :: lower ++ [last]) = 0 ∧ trailing top (first :: lower ++ [last]) = 0
+    have before : (first :: lower ++ [last]).filter (fun m => m.1 < first.1) = [] :=
+      List.filter_eq_nil_iff.mpr fun m hm => by simp [(leftMost m hm).not_gt]
+    have after : (first :: lower ++ [last]).filter (fun m => last.1 < m.1) = [] :=
+      List.filter_eq_nil_iff.mpr fun m hm => by simp [(rightMost m hm).not_gt]
+    constructor
+    · change balanceWhere (fun m => m.1 < first.1) (first :: lower ++ [last]) = 0
+      unfold balanceWhere
+      rw [before]
+      rfl
+    · rw [trailing,lastIs]
+      change balance ((List.filter (fun m => m.1 > last.1) (first :: lower ++ [last])).map Prod.snd) = 0
+      rw [after]
+      rfl
+  · intro pair adj
+    obtain ⟨p,q⟩ := pair
+    have hp := subAll.subset (List.of_mem_zip adj).1
+    have hq := subAll.subset (List.mem_of_mem_tail (List.of_mem_zip adj).2)
+    have dropEnds : gapBalance p.1 q.1 (first :: lower ++ [last]) = gapBalance p.1 q.1 lower := by
+      simp [gapBalance,balanceWhere,List.filter_append,(leftMost p hp).not_gt,(rightMost q hq).not_gt]
+    rw [dropEnds]
+    have edge : (p.1,q.1) ∈
+        (first.1 :: center.map Prod.fst ++ [last.1]).zip (first.1 :: center.map Prod.fst ++ [last.1]).tail := by
+      obtain ⟨left,right,eq⟩ := (adjacent_iff _ _ _).mp adj
+      have projected := congrArg (List.map Prod.fst) eq
+      apply (adjacent_iff _ _ _).mpr
+      exact ⟨left.map Prod.fst,right.map Prod.fst,by simpa [top] using projected⟩
+    exact zero_gapBalance_of_positioned inside ends gaps edge
+
+private def TightMatch (top window : List Ray) : Prop :=
+  (∃ r, top = [r] ∧ window = [r]) ∨
+    ∃ first middle last between, top = first :: middle ++ [last] ∧
+      window = first :: between ++ [last] ∧ Arrangable 0 0 middle between
+
+private theorem TightMatch.arrangable {top window : List Ray} (tight : TightMatch top window) :
+    Arrangable 0 0 top window := by
+  rcases tight with ⟨r,rfl,rfl⟩ | ⟨a,top,b,bottom,rfl,rfl,mid⟩
+  · exact .matchRay (gap := []) rfl (.done rfl)
+  · have final : Arrangable 0 0 [b] [b] := .matchRay (gap := []) rfl (.done rfl)
+    have matched : Arrangable 0 0 (top ++ [b]) (bottom ++ [b]) :=
+      mid.append (by simpa only [Int.neg_zero] using final)
+    exact .matchRay (gap := []) rfl matched
+
+private theorem positioned_floor_window_tight (base : Nat) {top window : List Ray}
+    (tight : TightMatch top window) :
+    let lower := (floorMarks base window).reverse
+    ∃ topMarks, topMarks.map Prod.snd = top.reverse ∧ topMarks.Sublist lower ∧
+      BoundaryBalances 0 0 topMarks lower ∧
+      (∀ pair ∈ topMarks.zip topMarks.tail, gapBalance pair.1.1 pair.2.1 lower = 0) ∧
+      ∃ lo hi, topMarks.head? = some lo ∧ topMarks.getLast? = some hi ∧
+        lo.1 = base + 3 ∧ hi.1 = base + 3 * window.length := by
+  rcases tight with ⟨r,rfl,rfl⟩ | ⟨first,middle,last,between,rfl,rfl,fit⟩
+  · let m : Mark := (base+3,r)
+    refine ⟨[m],rfl,List.Sublist.refl _,?_,by simp, m,m,rfl,rfl,rfl,by simp [m]⟩
+    change BoundaryBalances 0 0 [m] [m]
+    simp [BoundaryBalances,leading,trailing,balanceWhere,balance]
+  · let a : Mark := (base+3,last)
+    let b : Mark := (base+3*((first :: between ++ [last]).length),first)
+    let inner := (floorMarks (base+3) between).reverse
+    have windowEq : (floorMarks base (first :: between ++ [last])).reverse = a :: inner ++ [b] := by
+      change (floorMarks base (([first] ++ between) ++ [last])).reverse = _
+      rw [floorMarks_append,floorMarks_append,List.reverse_append,List.reverse_append]
+      have eq : floorMarks (base+3+3*between.length) [first] = [b] := by
+        simp [floorMarks,GluingCandidate.descendingValleyMarks,b]
+        omega
+      rw [show base + 3 * ([last] : List Ray).length = base+3 by simp,eq]
+      rfl
+    have sorted : (a :: inner ++ [b]).Pairwise (fun p q => p.1 < q.1) := windowEq ▸
+      List.pairwise_reverse.mpr (floorMarks_data base (first :: between ++ [last])).2.1
+    have readInner : inner.map Prod.snd = between.reverse := by
+      rw [show inner = (floorMarks (base+3) between).reverse from rfl,List.map_reverse,(floorMarks_data _ _).1]
+    have matchInner : Arrangable 0 0 middle.reverse (inner.map Prod.snd) := readInner.symm ▸ fit.reverse
+    obtain ⟨placed,reads,sub,ends,gaps,hFirst,hLast⟩ := positioned_with_matched_extremes sorted matchInner
+    rw [windowEq]
+    refine ⟨placed,?_,sub,ends,gaps,a,b,hFirst,hLast,rfl,rfl⟩
+    simpa [a,b,List.reverse_cons,List.reverse_append,List.append_assoc] using reads
+
 /-- Realize the nested branch of a three-turn valley by first placing the
 final descent on the floor and then matching the ascent to the rays it sees. -/
-theorem exists_positioned_three_turn_rays_of_nested_match
+private theorem exists_positioned_three_turn_rays
     (left pre underLast beyondLast ascent right : List Ray)
     (fitLast : Arrangable 0 0 right underLast)
-    (fitAscent : Arrangable 0 0 ascent.reverse (right ++ beyondLast)) :
+    (fitAscent : Arrangable 0 0 ascent.reverse (right ++ beyondLast))
+    (tight : Bool) (trimmed : tight = true → TightMatch right underLast) :
     ∃ (floor foot entry far : Nat) (middle last : List Mark),
       let upper := GluingCandidate.ascendingValleyMarks 1 left
       let lower := floorMarks floor (pre ++ (underLast ++ beyondLast))
@@ -899,12 +958,15 @@ theorem exists_positioned_three_turn_rays_of_nested_match
       word runs = GluingCandidate.valleyLabels left ++ [.east] ++
         GluingCandidate.valleyLabels (pre ++ (underLast ++ beyondLast)) ++ [.west] ++
         GluingCandidate.valleyLabels ascent ++ [.east] ++ GluingCandidate.valleyLabels right ∧
-      0 < floor ∧ floor < foot ∧ foot < entry ∧ entry < far := by
+      middle.map Prod.snd = ascent ∧ last.Sublist lower ∧
+      0 < floor ∧ floor < foot ∧ foot < entry ∧ entry < far ∧
+      (tight = true → ∃ head tail, last.head? = some head ∧ last.getLast? = some tail ∧
+        head.1 + 1 = entry ∧ foot + 1 = tail.1) := by
   let floor := left.length + 2
   let base := floor + 3 * beyondLast.length
   let covered := base + 3 * underLast.length
-  let foot := base + 1
-  let entry := covered + 2
+  let foot := base + if tight then 2 else 1
+  let entry := covered + if tight then 1 else 2
   let far := covered + 3 * pre.length + 3
   let upper := GluingCandidate.ascendingValleyMarks 1 left
   let lower := floorMarks floor (pre ++ (underLast ++ beyondLast))
@@ -912,9 +974,16 @@ theorem exists_positioned_three_turn_rays_of_nested_match
   let rightFloor := floorMarks base underLast
   let exposed := floorMarks covered pre
   have floorPos : 0 < floor := by dsimp [floor]; omega
-  have floorFoot : floor < foot := by dsimp [foot,base]; omega
-  have footEntry : foot < entry := by dsimp [foot,entry,covered]; omega
-  have entryFar : entry < far := by dsimp [entry,far]; omega
+  have floorFoot : floor < foot := by
+    cases tight <;> (dsimp [foot,base]; omega)
+  have footEntry : foot < entry := by
+    by_cases enabled : tight = true
+    · have len : 0 < underLast.length := by
+        rcases trimmed enabled with ⟨_,_,eq⟩ | ⟨_,_,_,_,_,eq,_⟩ <;> rw [eq] <;> simp
+      simp [foot,entry,covered,enabled]
+      omega
+    · simp [foot,entry,covered,enabled]
+  have entryFar : entry < far := by cases tight <;> (dsimp [entry,far]; omega)
   have lowerParts : lower = exposed ++ rightFloor ++ leftFloor := by
     have baseAbove : covered = floor + 3 * (underLast ++ beyondLast).length := by
       dsimp [covered,base]
@@ -929,16 +998,13 @@ theorem exists_positioned_three_turn_rays_of_nested_match
   obtain ⟨rightRead,rightSorted,rightBounds⟩ := floorMarks_data base underLast
   have onRight (m : Mark) (hm : m ∈ rightFloor) : foot < m.1 ∧ m.1 < entry := by
     have h := rightBounds m hm
-    dsimp [foot,entry,covered]
-    omega
+    cases tight <;> simp [foot,entry,covered] <;> omega
   have onLeft (m : Mark) (hm : m ∈ leftFloor) : floor < m.1 ∧ m.1 < foot := by
     have h := leftBounds m hm
-    dsimp [foot,base]
-    omega
+    cases tight <;> simp [foot,base] <;> omega
   have onExposed (m : Mark) (hm : m ∈ exposed) : entry < m.1 := by
     have h := (floorMarks_data covered pre).2.2 m hm
-    dsimp [entry]
-    omega
+    cases tight <;> simp [entry] <;> omega
   have leftWindow : lower.filter (fun m => m.1 < foot) = leftFloor := by
     rw [lowerParts,List.filter_append,List.filter_append,
       List.filter_eq_nil_iff.mpr (fun m hm => by simp [(footEntry.trans (onExposed m hm)).not_gt]),
@@ -952,8 +1018,18 @@ theorem exists_positioned_three_turn_rays_of_nested_match
       List.filter_eq_nil_iff.mpr (fun m hm => by simp [(onLeft m hm).2.not_gt])]
     simp
   have risingRight : rightFloor.reverse.Pairwise (fun l r => l.1 < r.1) := List.pairwise_reverse.mpr rightSorted
-  obtain ⟨lastUp,lastRead,lastSub,lastEnds,lastGaps⟩ := fitLast.reverse.positioned rightFloor.reverse
-    (by rw [List.map_reverse]; exact congrArg List.reverse rightRead) risingRight
+  have possible : ∃ lastUp, lastUp.map Prod.snd = right.reverse ∧ lastUp.Sublist rightFloor.reverse ∧
+      BoundaryBalances 0 0 lastUp rightFloor.reverse ∧
+      (∀ pair ∈ lastUp.zip lastUp.tail, gapBalance pair.1.1 pair.2.1 rightFloor.reverse = 0) ∧
+      (tight = true → ∃ lo hi, lastUp.head? = some lo ∧ lastUp.getLast? = some hi ∧
+        lo.1 = base+3 ∧ hi.1 = covered) := by
+    by_cases enabled : tight = true
+    · obtain ⟨lastUp,reads,sub,ends,gaps,ports⟩ := positioned_floor_window_tight base (trimmed enabled)
+      exact ⟨lastUp,reads,sub,ends,gaps,fun _ => ports⟩
+    · obtain ⟨lastUp,reads,sub,ends,gaps⟩ := fitLast.reverse.positioned rightFloor.reverse
+        (by rw [List.map_reverse]; exact congrArg List.reverse rightRead) risingRight
+      exact ⟨lastUp,reads,sub,ends,gaps,fun falseCase => (enabled falseCase).elim⟩
+  obtain ⟨lastUp,lastRead,lastSub,lastEnds,lastGaps,lastPorts⟩ := possible
   have lastBounds (m : Mark) (hm : m ∈ lastUp) : foot < m.1 ∧ m.1 < entry :=
     onRight m (List.mem_reverse.mp (lastSub.subset hm))
   let seen := leftFloor.reverse ++ lastUp
@@ -1020,10 +1096,12 @@ theorem exists_positioned_three_turn_rays_of_nested_match
     · dsimp [far,covered,base]
       simp only [List.length_append] at hi
       omega
-    · dsimp [foot,base]
-      omega
-    · dsimp [entry,covered,base]
-      omega
+    · cases tight <;> simp [foot,base] <;> omega
+    · cases tight <;> simp [entry,covered,base] <;> omega
+  have subLower : lastUp.reverse.Sublist lower := by
+    have sub : lastUp.reverse.Sublist rightFloor := by simpa using lastSub.reverse
+    rw [lowerParts]
+    exact List.sublist_append_of_sublist_left (List.sublist_append_of_sublist_right sub)
   have checked := check_positioned_three_turn_rays floorPos floorFoot footEntry entryFar
     upper lower middle lastUp.reverse upperSorted lowerSorted (seenSorted.sublist middleSub)
     (List.pairwise_reverse.mpr (risingRight.sublist lastSub))
@@ -1035,18 +1113,69 @@ theorem exists_positioned_three_turn_rays_of_nested_match
       rcases List.mem_append.mp (middleSub.subset hm) with hl | hd
       · exact List.mem_append_left _ (List.mem_reverse.mp hl)
       · exact List.mem_append_right _ (List.mem_reverse.mpr hd))
-    (fun m hm => by
-      have yes : m ∈ rightFloor := List.mem_reverse.mp (lastSub.subset (List.mem_reverse.mp hm))
-      rw [lowerParts]
-      exact List.mem_append_left _ (List.mem_append_right _ yes))
-    zerosD zerosC
-  refine ⟨floor,foot,entry,far,middle,lastUp.reverse,checked,?_,floorPos,floorFoot,footEntry,entryFar⟩
+    (fun m hm => subLower.subset hm) zerosD zerosC
+  refine ⟨floor,foot,entry,far,middle,lastUp.reverse,checked,?_,middleRead,subLower,floorPos,floorFoot,footEntry,entryFar,?_⟩
+  swap
+  · intro enabled
+    obtain ⟨lo,hi,head,last,firstCoord,lastCoord⟩ := lastPorts enabled
+    refine ⟨hi,lo,by rwa [List.head?_reverse],by rwa [List.getLast?_reverse],?_,?_⟩
+    · simp [entry,enabled,lastCoord]
+    · simp [foot,enabled,firstCoord]
   have reads (marks : List Mark) :
       marks.map (fun m => if m.2 = Ray.north then Junction.north else .south) =
         GluingCandidate.valleyLabels (marks.map Prod.snd) := by
     simp [GluingCandidate.valleyLabels,List.map_map,Function.comp_def]
   have lastReads : lastUp.reverse.map Prod.snd = right := by simp [List.map_reverse,lastRead]
   simp [word,reads,List.append_assoc,upperRead,lowerRead,middleRead,lastReads]
+
+/-- Realize the nested branch of a three-turn valley by first placing the
+final descent on the floor and then matching the ascent to the rays it sees. -/
+theorem exists_positioned_three_turn_rays_of_nested_match
+    (left pre underLast beyondLast ascent right : List Ray)
+    (fitLast : Arrangable 0 0 right underLast)
+    (fitAscent : Arrangable 0 0 ascent.reverse (right ++ beyondLast)) :
+    ∃ (floor foot entry far : Nat) (middle last : List Mark),
+      let upper := GluingCandidate.ascendingValleyMarks 1 left
+      let lower := floorMarks floor (pre ++ (underLast ++ beyondLast))
+      let runs := [⟨0,far,3,upper⟩,⟨far,floor,0,lower⟩,⟨floor,entry,2,middle⟩,⟨entry,foot,1,last⟩]
+      check runs = true ∧
+      word runs = GluingCandidate.valleyLabels left ++ [.east] ++
+        GluingCandidate.valleyLabels (pre ++ (underLast ++ beyondLast)) ++ [.west] ++
+        GluingCandidate.valleyLabels ascent ++ [.east] ++ GluingCandidate.valleyLabels right ∧
+      0 < floor ∧ floor < foot ∧ foot < entry ∧ entry < far := by
+  obtain ⟨floor,foot,entry,far,middle,last,checked,reads,_,_,fp,ff,fe,ef,_⟩ :=
+    exists_positioned_three_turn_rays left pre underLast beyondLast ascent right fitLast fitAscent false
+      (by simp)
+  exact ⟨floor,foot,entry,far,middle,last,checked,reads,fp,ff,fe,ef⟩
+
+/-- Place the nested matches with both end segments of the final descent
+of unit width. Every other segment of that descent ends at two rays. -/
+theorem exists_tight_three_turn_drawing
+    (left pre underLast beyondLast ascent right : List Ray)
+    (marked : right ≠ []) (fitLast : Arrangable 0 0 right underLast)
+    (fitAscent : Arrangable 0 0 ascent.reverse (right ++ beyondLast)) :
+    ∃ (floor foot entry far : Nat) (middle last : List Mark),
+      let upper := GluingCandidate.ascendingValleyMarks 1 left
+      let lower := floorMarks floor (pre ++ (underLast ++ beyondLast))
+      let runs := [⟨0,far,3,upper⟩,⟨far,floor,0,lower⟩,⟨floor,entry,2,middle⟩,⟨entry,foot,1,last⟩]
+      check runs = true ∧
+      word runs = GluingCandidate.valleyLabels left ++ [.east] ++
+        GluingCandidate.valleyLabels (pre ++ (underLast ++ beyondLast)) ++ [.west] ++
+        GluingCandidate.valleyLabels ascent ++ [.east] ++ GluingCandidate.valleyLabels right ∧
+      0 < floor ∧ floor < foot ∧ foot < entry ∧ entry < far ∧
+      ∃ head tail, last.head? = some head ∧ last.getLast? = some tail ∧
+        head.1 + 1 = entry ∧ foot + 1 = tail.1 := by
+  obtain ⟨skipped,retained,trailing,split,_,zero,matched⟩ := fitLast.trim_end_gaps marked
+  have arranged := fitAscent.insert_balanced_bottom (gap := trailing) zero
+  have shape : pre ++ (underLast ++ beyondLast) = (pre ++ skipped) ++ (retained ++ (trailing ++ beyondLast)) := by
+    rw [split]
+    simp only [List.append_assoc]
+  obtain ⟨floor,foot,entry,far,middle,last,checked,reads,_,_,fp,ff,fe,ef,ports⟩ :=
+    exists_positioned_three_turn_rays left (pre ++ skipped) retained (trailing ++ beyondLast) ascent right
+      (TightMatch.arrangable matched) (by simpa only [List.append_assoc] using arranged) true (fun _ => matched)
+  have shape : (pre ++ skipped) ++ (retained ++ (trailing ++ beyondLast)) = pre ++ (underLast ++ beyondLast) := shape.symm
+  simp only [shape] at checked reads
+  exact ⟨floor,foot,entry,far,middle,last,checked,reads,fp,ff,fe,ef,ports rfl⟩
 
 /-- A marked last arm anchored in a balanced floor suffix gives a
 four-run drawing with the first arm above the unmarked third run. -/
@@ -1062,236 +1191,25 @@ theorem exists_positioned_three_turn_valley_of_balanced_suffix (left pre suffix 
       0 < floor ∧ floor < foot ∧ foot < entry ∧ entry < far ∧
       (∃ m, last.head? = some m ∧ m.1 + 1 = entry ∧ m ∈ bottom) ∧
       (∃ m, last.getLast? = some m ∧ foot + 1 = m.1 ∧ m ∈ bottom) := by
-  let floor := left.length + 2
-  let entry := floor + 3 * suffix.length + 1
-  let far := floor + 3 * (pre ++ suffix).length + 2
-  let upper := GluingCandidate.ascendingValleyMarks 1 left
-  let bottom := floorMarks floor (pre ++ suffix)
-  let ys := (floorMarks floor suffix).reverse
-  obtain ⟨readsA,sortedA,boundsA⟩ := GluingCandidate.ascendingValleyMarks_data 1 left
-  obtain ⟨readsB,sortedB,boundsB⟩ := floorMarks_data floor (pre ++ suffix)
-  obtain ⟨readsS,sortedS,boundsS⟩ := floorMarks_data floor suffix
-  have yRead : ys.map Prod.snd = suffix.reverse := by simp [ys,List.map_reverse,readsS]
-  have ySorted : ys.Pairwise (fun a b => a.1 < b.1) := List.pairwise_reverse.mpr sortedS
-  obtain ⟨ts,readsD,subD,ends,gaps⟩ := fits.reverse.positioned ys yRead ySorted
-  cases ts with
-  | nil => exact (marked (List.reverse_eq_nil_iff.mp readsD.symm)).elim
-  | cons p rest =>
-    let top := p :: rest
-    let foot := p.1 - 1
-    let d : Run := ⟨entry,foot,1,top.reverse⟩
-    have pBounds := boundsS p (List.mem_reverse.mp (subD.subset List.mem_cons_self))
-    have footFloor : floor < foot := by dsimp [foot]; omega
-    have footEntry : foot < entry := by dsimp [foot,entry]; omega
-    have entryFar : entry < far := by simp [entry,far,List.length_append]
-    have footGrid : foot % 3 ≠ floor % 3 := by dsimp [foot]; omega
-    have entryGrid : entry % 3 ≠ floor % 3 := by dsimp [entry]; omega
-    have part (m : Mark) (hm : m ∈ ys) : floor < m.1 ∧ m.1 < entry := by
-      have data := boundsS m (List.mem_reverse.mp hm)
-      dsimp [entry]
-      omega
-    have window : bottom.filter (fun m => floor < m.1 && m.1 < entry) = ys.reverse := by
-      unfold bottom
-      rw [floorMarks_append,List.filter_append]
-      have preEmpty : (floorMarks (floor + 3 * suffix.length) pre).filter
-          (fun m => floor < m.1 && m.1 < entry) = [] := by
-        apply List.filter_eq_nil_iff.mpr
-        intro m hm
-        have low := (floorMarks_data _ _).2.2 m hm
-        have outside : ¬ m.1 < entry := by dsimp [entry]; omega
-        simp [outside]
-      have suffixAll : (floorMarks floor suffix).filter
-          (fun m => floor < m.1 && m.1 < entry) = floorMarks floor suffix := by
-        apply List.filter_eq_self.mpr
-        intro m hm
-        have h := part m (List.mem_reverse.mpr hm)
-        simp [h.1,h.2]
-      simp [preEmpty,suffixAll,ys]
-    have crop {lo hi : Nat} (l : floor ≤ lo) (h : hi ≤ entry) :
-        gapBalance lo hi bottom = gapBalance lo hi ys := by
-      rw [← gapBalance_leftToRight (Run.mk 0 0 0 ys) lo hi]
-      change gapBalance lo hi bottom = gapBalance lo hi ys.reverse
-      rw [← window]
-      unfold gapBalance balanceWhere
-      rw [List.filter_filter]
-      congr 1
-      apply congrArg (List.map Prod.snd)
-      apply List.filter_congr
-      intro m _
-      by_cases low : lo < m.1 <;> by_cases high : m.1 < hi
-      · simp [low,high,l.trans_lt low,high.trans_le h]
-      all_goals simp [low,high]
-    have floorZero : gapBalance floor entry bottom = 0 := by
-      change balance ((bottom.filter (fun m => floor < m.1 && m.1 < entry)).map Prod.snd) = 0
-      rw [window,List.map_reverse,balance_reverse,yRead,balance_reverse,zero]
-    have markedInside (m : Mark) (hm : m ∈ top) : foot < m.1 ∧ m.1 < entry := by
-      have hi := (part m (subD.subset hm)).2
-      rcases List.mem_cons.mp hm with rfl | hm
-      · exact ⟨by dsimp [foot]; omega,hi⟩
-      · exact ⟨by
-          have q := (List.pairwise_cons.mp (ySorted.sublist subD)).1 m hm
-          dsimp [foot]; omega, hi⟩
-    have yBound (m : Mark) (hm : m ∈ ys) : m.1 < entry := (part m hm).2
-    have trailZero : trailing top ys = 0 := ends.2
-    have conserved : gapBalance foot entry bottom = balance (d.marks.map Prod.snd) := by
-      have total := (positioned_arrangable (ySorted.sublist subD) ySorted subD gaps).total_balance
-      change balance (ys.map Prod.snd) =
-        leading top ys + balance (top.map Prod.snd) + trailing top ys at total
-      rw [trailZero,Int.add_zero] at total
-      have partition := balance_partition ys (fun _ => true) (fun m => m.1 < p.1)
-      simp only [Bool.true_and,balanceWhere,List.filter_true] at partition
-      change balance (ys.map Prod.snd) = leading top ys +
-        balance ((ys.filter (fun m => !decide (m.1 < p.1))).map Prod.snd) at partition
-      have behind : ys.filter (fun m => !decide (m.1 < p.1)) =
-          ys.filter (fun m => foot < m.1 && m.1 < entry) := by
-        apply List.filter_congr
-        intro m hm
-        by_cases before : m.1 < p.1
-        · have misses : ¬ foot < m.1 := by dsimp [foot]; omega
-          simp [before,misses]
-        · have reaches : foot < m.1 := by dsimp [foot]; omega
-          simp [before,reaches,yBound m hm]
-      rw [behind] at partition
-      rw [crop footFloor.le le_rfl]
-      change balance ((ys.filter (fun m => foot < m.1 && m.1 < entry)).map Prod.snd) =
-        balance (top.reverse.map Prod.snd)
-      rw [List.map_reverse,balance_reverse]
-      omega
-    have dBackward : d.forward = false := decide_eq_false footEntry.not_gt
-    have topNonempty : top ≠ [] := by simp [top]
-    let last := top.getLast topNonempty
-    have segmentList : d.segments = (foot,p.1) ::
-        ((top.zip top.tail).map (fun (m,n) => (m.1,n.1))) ++ [(last.1,entry)] := by
-      simp only [Run.segments,dBackward,Bool.false_eq_true,↓reduceIte,Run.points,d,
-        List.reverse_cons,List.reverse_append,List.map_reverse,List.reverse_reverse]
-      have mappedNonempty : top.map Prod.fst ≠ [] :=
-        fun empty => topNonempty (List.map_eq_nil_iff.mp empty)
-      change (foot,p.1) :: ((top.map Prod.fst ++ [entry]).zip (top.map Prod.fst ++ [entry]).tail) = _
-      rw [GluingCandidate.zip_adjacent_snoc _ _ mappedNonempty,List.getLast_map]
-      rw [← List.map_tail,List.zip_map]
-      rfl
-    have zeroD (u w : Nat) (gap : (u,w) ∈ d.segments) : gapBalance u w bottom = 0 := by
-      rw [segmentList] at gap
-      rcases List.mem_cons.mp gap with init | later
-      · obtain ⟨rfl,rfl⟩ := Prod.mk.inj init
-        have empty : bottom.filter (fun m => foot < m.1 && m.1 < p.1) = [] := by
-          apply List.filter_eq_nil_iff.mpr
-          intro m hm
-          have impossible : ¬ (foot < m.1 ∧ m.1 < p.1) := by dsimp [foot]; omega
-          simp [Bool.and_eq_true,impossible]
-        simp [gapBalance,balanceWhere,empty,balance]
-      · rcases List.mem_append.mp later with inside | tail
-        · obtain ⟨⟨m,n⟩,adj,read⟩ := List.mem_map.mp inside
-          change (m.1,n.1) = (u,w) at read
-          obtain ⟨rfl,rfl⟩ := Prod.mk.inj read
-          rw [crop (footFloor.trans (markedInside m (List.of_mem_zip adj).1).1).le
-            (markedInside n (List.mem_of_mem_tail (List.of_mem_zip adj).2)).2.le]
-          exact gaps (m,n) adj
-        · obtain ⟨rfl,rfl⟩ := Prod.mk.inj (List.mem_singleton.mp tail)
-          have hm := markedInside last (List.getLast_mem _)
-          rw [crop (footFloor.trans hm.1).le le_rfl]
-          have same : (ys.filter (fun m => last.1 < m.1 && m.1 < entry)) =
-              ys.filter (fun m => last.1 < m.1) := by
-            apply List.filter_congr
-            intro m h
-            simp [yBound m h]
-          change balance ((ys.filter (fun m => last.1 < m.1 && m.1 < entry)).map Prod.snd) = 0
-          rw [same]
-          rw [trailing,List.getLast?_eq_some_getLast topNonempty] at trailZero
-          exact trailZero
-    have inB (m : Mark) (hm : m ∈ top.reverse) : m ∈ bottom := by
-      have ysHas := subD.subset (List.mem_reverse.mp hm)
-      have memWindow : m ∈ bottom.filter (fun m => floor < m.1 && m.1 < entry) :=
-        window.symm ▸ List.mem_reverse.mpr ysHas
-      exact (List.mem_filter.mp memWindow).1
-    let near := last.1+1
-    have nearLe : near ≤ entry := Nat.succ_le_of_lt (markedInside last (List.getLast_mem _)).2
-    have footNear : foot < near := (markedInside last (List.getLast_mem _)).1.trans (Nat.lt_succ_self _)
-    have nearFar : near < far := nearLe.trans_lt entryFar
-    have markNear (m : Mark) (hm : m ∈ top.reverse) : m.1 < near := by
-      have order := List.pairwise_reverse.mpr (ySorted.sublist subD)
-      have nonempty : top.reverse ≠ [] := List.reverse_ne_nil_iff.mpr topNonempty
-      have head : top.reverse.head? = some last := by rw [List.head?_reverse,List.getLast?_eq_some_getLast topNonempty]
-      obtain ⟨rest,reads⟩ := List.head?_eq_some_iff.mp head
-      rw [reads] at hm order
-      rcases List.mem_cons.mp hm with rfl | later
-      · exact Nat.lt_succ_self _
-      · exact ((List.pairwise_cons.mp order).1 _ later).trans (Nat.lt_succ_self _)
-    have nearGrid : near % 3 ≠ floor % 3 := by
-      have grid := (boundsS last (List.mem_reverse.mp (subD.subset (List.getLast_mem _)))).2.2
-      dsimp [near]
-      omega
-    have sameGap (lo : Nat) (low : floor ≤ lo) (high : lo ≤ last.1) :
-        gapBalance lo entry bottom = gapBalance lo near bottom := by
-      rw [crop low le_rfl,crop low nearLe]
-      have entire : ys.filter (fun m => lo < m.1 && m.1 < entry) =
-          ys.filter (fun m => lo < m.1) := by
-        apply List.filter_congr
-        intro m hm
-        simp [yBound m hm]
-      have shorter : ys.filter (fun m => lo < m.1 && m.1 < near) =
-          ys.filter (fun m => decide (lo < m.1) && !decide (last.1 < m.1)) := by
-        apply List.filter_congr
-        intro m _
-        have equivalence : m.1 < near ↔ ¬ last.1 < m.1 := by dsimp [near]; omega
-        by_cases lower : lo < m.1 <;> by_cases after : last.1 < m.1 <;> simp [lower,after,equivalence]
-      have partition := balance_partition ys (fun m => lo < m.1) (fun m => last.1 < m.1)
-      have ahead : ys.filter (fun m => lo < m.1 && last.1 < m.1) =
-          ys.filter (fun m => last.1 < m.1) := by
-        apply List.filter_congr
-        intro m _
-        by_cases reaches : last.1 < m.1
-        · simp [reaches,high.trans_lt reaches]
-        · simp [reaches]
-      rw [trailing,List.getLast?_eq_some_getLast topNonempty] at trailZero
-      simp only [gapBalance,balanceWhere,entire,shorter]
-      unfold balanceWhere at partition trailZero
-      change balance ((ys.filter (fun m => last.1 < m.1)).map Prod.snd) = 0 at trailZero
-      rwa [ahead,trailZero,Int.zero_add] at partition
-    have newGaps (u v : Nat) (gap : (u,v) ∈ (Run.mk near foot 1 top.reverse).segments) :
-        gapBalance u v bottom = 0 := by
-      have segs : (Run.mk near foot 1 top.reverse).segments =
-          (foot,p.1) :: ((top.zip top.tail).map (fun (m,n) => (m.1,n.1))) ++ [(last.1,near)] := by
-        have dir : (Run.mk near foot 1 top.reverse).forward = false := decide_eq_false footNear.not_gt
-        simp only [Run.segments,dir,Bool.false_eq_true,↓reduceIte,Run.points,
-          List.reverse_cons,List.reverse_append,List.map_reverse,List.reverse_reverse]
-        have mappedNonempty : top.map Prod.fst ≠ [] :=
-          fun empty => topNonempty (List.map_eq_nil_iff.mp empty)
-        change (foot,p.1) :: ((top.map Prod.fst ++ [near]).zip (top.map Prod.fst ++ [near]).tail) = _
-        rw [GluingCandidate.zip_adjacent_snoc _ _ mappedNonempty,List.getLast_map]
-        rw [← List.map_tail,List.zip_map]
-        rfl
-      rw [segs] at gap
-      rcases List.mem_cons.mp gap with first | rest
-      · exact zeroD u v (segmentList.symm ▸ List.mem_cons.mpr (Or.inl first))
-      · rcases List.mem_append.mp rest with inner | final
-        · exact zeroD u v (segmentList.symm ▸ List.mem_cons.mpr (Or.inr (List.mem_append_left _ inner)))
-        · obtain ⟨rfl,rfl⟩ := Prod.mk.inj (List.mem_singleton.mp final)
-          rw [← sameGap _ (footFloor.le.trans (markedInside last (List.getLast_mem _)).1.le) le_rfl]
-          exact zeroD _ _ (segmentList.symm ▸ List.mem_cons.mpr (Or.inr (List.mem_append_right _ (by simp))))
-    have footBeforeLast : foot ≤ last.1 := (markedInside last (List.getLast_mem _)).1.le
-    have checked := check_positioned_third_turn (by dsimp [floor]; omega) footFloor footNear nearFar
-      upper bottom top.reverse sortedA sortedB (List.pairwise_reverse.mpr (ySorted.sublist subD))
-      (fun m hm => by have h := boundsA m hm; dsimp [floor]; omega)
-      (fun m hm => by
-        obtain ⟨lo,hi,grid⟩ := boundsB m hm
-        exact ⟨by omega,by dsimp [far]; omega,fun eq => footGrid (eq ▸ grid),fun eq => nearGrid (eq ▸ grid)⟩)
-      (fun m hm => ⟨(markedInside m (List.mem_reverse.mp hm)).1,markNear m hm⟩) inB newGaps
-      ((sameGap foot footFloor.le footBeforeLast).symm.trans conserved)
-      ((sameGap floor le_rfl ((Nat.le_of_lt footFloor).trans footBeforeLast)).symm.trans floorZero)
-    have rightRead : top.reverse.map Prod.snd = right := by
-      rw [List.map_reverse,show top.map Prod.snd = right.reverse from readsD,List.reverse_reverse]
-    have labels (marks : List Mark) :
-        marks.map (fun m => if m.2 = Ray.north then Junction.north else .south) =
-          GluingCandidate.valleyLabels (marks.map Prod.snd) := by
-      simp [GluingCandidate.valleyLabels,List.map_map,Function.comp_def]
-    have lastHead : top.reverse.head? = some last := by
-      rw [List.head?_reverse,List.getLast?_eq_some_getLast topNonempty]
-    refine ⟨floor,foot,near,far,top.reverse,checked,?_,by dsimp [floor]; omega,footFloor,footNear,nearFar,
-      ⟨last,lastHead,rfl,inB _ (List.mem_reverse.mpr (List.getLast_mem _))⟩,
-      ⟨p,by simp [top],by dsimp [foot]; omega,inB _ (List.mem_reverse.mpr (by simp [top]))⟩⟩
-    simp [word,labels,List.append_assoc,readsA,readsB,rightRead]
-    rfl
+  obtain ⟨skipped,retained,trailing,split,_,postBalance,matched⟩ := fits.trim_end_gaps marked
+  have total := fits.total_balance
+  have sees : Arrangable 0 0 ([] : List Ray).reverse (right ++ trailing) := .done (by
+    rw [zero] at total
+    rw [balance_append,postBalance]
+    omega)
+  obtain ⟨floor,foot,entry,far,middle,last,checked,reads,ascentLabels,subLower,fp,ff,fe,ef,ports⟩ :=
+    exists_positioned_three_turn_rays left (pre ++ skipped) retained trailing [] right
+      (TightMatch.arrangable matched) sees true (fun _ => matched)
+  have shape : (pre ++ skipped) ++ (retained ++ trailing) = pre ++ suffix := by
+    rw [split]
+    simp only [List.append_assoc]
+  have empty := List.map_eq_nil_iff.mp ascentLabels
+  rw [shape,empty] at checked reads
+  rw [shape] at subLower
+  obtain ⟨head,tail,firstMark,lastMark,firstCoord,lastCoord⟩ := ports rfl
+  exact ⟨floor,foot,entry,far,last,checked,by simpa [GluingCandidate.valleyLabels,List.append_assoc] using reads,
+    fp,ff,fe,ef,⟨head,firstMark,firstCoord,subLower.subset (List.mem_of_head? firstMark)⟩,
+    ⟨tail,lastMark,lastCoord,subLower.subset (List.mem_of_getLast? lastMark)⟩⟩
 
 /-- A marked last arm anchored in a balanced floor suffix gives a
 four-run drawing with the first arm above the unmarked third run. -/

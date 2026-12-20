@@ -65,27 +65,27 @@ private theorem four_run_gap_height (order : WordDrawingOrder x height)
 
 private theorem last_run_shape (order : WordDrawingOrder x height)
     {a b c d : Run} (drawn : drawWord x height = [a,b,c,d])
-    (empty : c.marks = []) (joins : c.finish = d.start)
+    (joins : c.finish = d.start)
     {first last : Mark} (firstMark : d.marks.head? = some first)
     (lastMark : d.marks.getLast? = some last)
     (nearFirst : first.1 + 1 = d.start) (nearLast : d.finish + 1 = last.1)
     (heights : a.height = 3 ∧ b.height = 0 ∧ c.height = 2 ∧ d.height = 1)
     (q : Gap word) (atD : height (gapRun word q) = 1) :
-    ((q.val = a.marks.length+b.marks.length+3 ∨ q.val = word.length) →
+    ((q.val = a.marks.length+b.marks.length+c.marks.length+3 ∨ q.val = word.length) →
       x (gapRight word q) = x (gapLeft word q)+1) ∧
     (x (gapRight word q) = x (gapLeft word q)+1 ∨
       ∃ j k : Fin word.length, (word.get j).switchWalls = true ∧ (word.get k).switchWalls = true ∧
         height (gapRun word j.castSucc) = 1 ∧ height (gapRun word k.castSucc) = 1 ∧
         x (gapLeft word q) = x (markerPoint j) ∧ x (gapRight word q) = x (markerPoint k)) := by
-  let offset := a.marks.length+b.marks.length+3
+  let offset := a.marks.length+b.marks.length+c.marks.length+3
   have readWord := (word_drawWord_of_order order).symm.trans (congrArg RayDiagram.word drawn)
   have size : word.length = offset+d.marks.length := by
     rw [readWord]
-    simp [RayDiagram.word,empty,offset]
+    simp [RayDiagram.word,offset]
     omega
   have lower : offset ≤ q.val := by
     have atQ := four_run_gap_height order drawn q
-    simp only [heights.1,heights.2.1,heights.2.2.1,heights.2.2.2,empty,List.length_nil, Nat.add_zero] at atQ
+    simp only [heights.1,heights.2.1,heights.2.2.1,heights.2.2.2] at atQ
     rw [atD] at atQ
     dsimp [offset]
     split at atQ <;> (try split at atQ) <;> (try split at atQ) <;> omega
@@ -102,14 +102,15 @@ private theorem last_run_shape (order : WordDrawingOrder x height)
       exact mem
     have drop : (RayDiagram.word [a,b,c,d]).drop offset = d.marks.map
         (fun m => if m.2 = .north then Junction.north else .south) := by
-      simp only [RayDiagram.word,empty,List.map_nil,List.nil_append]
       let front := a.marks.map (fun m : Mark => if m.2 = .north then Junction.north else .south) ++
         [if a.height > b.height then Junction.east else .west] ++
         b.marks.map (fun m : Mark => if m.2 = .north then Junction.north else .south) ++
-        [if b.height > c.height then Junction.east else .west,if c.height > d.height then Junction.east else .west]
+        [if b.height > c.height then Junction.east else .west] ++
+        c.marks.map (fun m : Mark => if m.2 = .north then .north else .south) ++
+        [if c.height > d.height then Junction.east else .west]
       have frontLen : front.length = offset := by simp [front,offset]; omega
       rw [← frontLen]
-      simpa [front,List.append_assoc] using (List.drop_left (l₁ := front) (l₂ := d.marks.map (fun m => if m.2 = .north then Junction.north else .south)))
+      simpa [RayDiagram.word,front,List.append_assoc] using (List.drop_left (l₁ := front) (l₂ := d.marks.map (fun m => if m.2 = .north then Junction.north else .south)))
     rw [drop] at subset
     obtain ⟨mark,_,eq⟩ := List.mem_map.mp subset
     rw [← eq]
@@ -121,17 +122,17 @@ private theorem last_run_shape (order : WordDrawingOrder x height)
     dsimp [offset] at late
     rw [h]
     change (if j.val ≤ _ then _ else if j.val ≤ _ then _ else if j.val ≤ _ then _ else _) = _
-    simp [heights.2.2.2,empty,show ¬ j.val ≤ a.marks.length by omega,
+    simp [heights.2.2.2,show ¬ j.val ≤ a.marks.length by omega,
       show ¬ j.val ≤ a.marks.length+b.marks.length+1 by omega,
-      show ¬ j.val ≤ a.marks.length+b.marks.length+2 by omega]
-  let coords := (a.marks.map Prod.fst ++ [a.finish] ++ b.marks.map Prod.fst ++ [b.finish,c.finish])
+      show ¬ j.val ≤ a.marks.length+b.marks.length+c.marks.length+2 by omega]
+  let coords := (a.marks.map Prod.fst ++ [a.finish] ++ b.marks.map Prod.fst ++ [b.finish] ++ c.marks.map Prod.fst ++ [c.finish])
   have coordsLen : coords.length = offset := by simp [coords,offset]; omega
   have readX (j : Fin word.length) : (coords ++ d.marks.map Prod.fst)[j.val]? = some (x (markerPoint j)) := by
     have all := (junctionAbscissas_drawWord x height).symm
     rw [drawn] at all
     have point := congrArg (fun xs : List Nat => xs[j.val]?) all
     have eq : (List.finRange word.length)[j.val] = j := Fin.ext (by simp)
-    simp [eq,junctionAbscissas,empty,List.append_assoc,Function.comp_def] at point
+    simp [eq,junctionAbscissas,List.append_assoc,Function.comp_def] at point
     simpa [coords,List.append_assoc] using point.symm
   have finalPoint : x (Fin.last (word.length+1)) = d.finish := by
     have ends := congrArg List.getLast? (drawWord_stations x height)
@@ -166,7 +167,7 @@ private theorem last_run_shape (order : WordDrawingOrder x height)
     rw [List.getElem?_append_left cap] at xK
     have lastCoord : coords[offset-1]? = some c.finish := by
       rw [← coordsLen, ← List.getLast?_eq_getElem?]
-      have append : coords = (a.marks.map Prod.fst ++ [a.finish] ++ b.marks.map Prod.fst ++ [b.finish]) ++ [c.finish] := by
+      have append : coords = (a.marks.map Prod.fst ++ [a.finish] ++ b.marks.map Prod.fst ++ [b.finish] ++ c.marks.map Prod.fst) ++ [c.finish] := by
         simp [coords,List.append_assoc]
       rw [append,List.getLast?_append_of_ne_nil _ (by simp)]
       rfl
@@ -202,26 +203,12 @@ private theorem last_run_shape (order : WordDrawingOrder x height)
   · exact ⟨j,k,wordRay j lateJ,wordRay k lateK,heightRay j lateJ,heightRay k lateK,
       by rw [atJ]; simp [gapLeft,dir],by rw [atK]; simp [gapRight,dir]⟩
 
-private theorem point_in_adjacent_pair (middle : List Nat) {l r t : Nat} (lo : l ≤ t) (hi : t < r) :
-    ∃ u v, (u,v) ∈ (l :: middle ++ [r]).zip (middle ++ [r]) ∧ u ≤ t ∧ t < v := by
-  induction middle generalizing l with
-  | nil => exact ⟨l,r,by simp,lo,hi⟩
-  | cons head tail ih =>
-    by_cases before : t < head
-    · exact ⟨l,head,List.mem_cons_self,lo,before⟩
-    · obtain ⟨u,v,mem,left,right⟩ := ih (Nat.le_of_not_gt before)
-      exact ⟨u,v,List.mem_cons_of_mem _ mem,left,right⟩
-
 private theorem gap_at_unit_in_drawn_run (order : WordDrawingOrder x height)
     (injective : Function.Injective height) {r : Run} (mem : r ∈ drawWord x height)
     {t : Nat} (lo : r.left ≤ t) (hi : t < r.right) :
     ∃ p : Gap word, height (gapRun word p) = r.height ∧
       x (gapLeft word p) ≤ t ∧ t < x (gapRight word p) := by
-  obtain ⟨u,v,edge,left,right⟩ := point_in_adjacent_pair (r.marksLeftToRight.map Prod.fst) lo hi
-  have segment : (u,v) ∈ r.segments := by
-    change (u,v) ∈ r.pointsLeftToRight.zip r.pointsLeftToRight.tail
-    rw [Run.pointsLeftToRight_eq]
-    exact edge
+  obtain ⟨u,v,segment,left,right⟩ := r.segment_covering_unit lo hi
   let s : Segment (drawWord x height) := ⟨r,u,v,mem,segment⟩
   obtain ⟨p,read⟩ := (gapSegment_bijective order injective).surjective s
   exact ⟨p,(gapSegment_height order injective p).symm.trans (congrArg Segment.height read),
@@ -429,7 +416,7 @@ private theorem exposed_suffix_of_positioned_valley (order : WordDrawingOrder x 
   obtain ⟨m,⟨chain⟩⟩ := exists_covered_ceiling_chain order injective stations checked coveredG
   obtain ⟨opposite,⟨children⟩⟩ := chain.two_level_orders first stations checked allHeights (by decide : 0 < 1)
     floorRun floorOnly (fun p h => (upperData p h).1) (fun p h => (upperData p h).2)
-    (fun p hp => (last_run_shape order drawn rfl rfl firstMark lastMark nearHead nearTail ⟨rfl,rfl,rfl,rfl⟩ p hp).2)
+    (fun p hp => (last_run_shape order drawn rfl firstMark lastMark nearHead nearTail ⟨rfl,rfl,rfl,rfl⟩ p hp).2)
   let seg := gapSegment order injective
   have gRun : (seg g).run = c := drawWord_run_eq_of_height injective (seg g).runMem cMem
     ((gapSegment_height order injective g).trans heightG)
@@ -506,7 +493,7 @@ private theorem exposed_suffix_of_positioned_valley (order : WordDrawingOrder x 
     rw [pE] at atEnd
     exact atEnd.resolve_left (fun other => (floorFoot.trans footEntry).ne
       (gCoordinates.1.symm.trans (other.2.1.symm.trans stationE)))
-  have rightUnit := (last_run_shape order drawn rfl rfl firstMark lastMark nearHead nearTail ⟨rfl,rfl,rfl,rfl⟩ right hRight).1
+  have rightUnit := (last_run_shape order drawn rfl firstMark lastMark nearHead nearTail ⟨rfl,rfl,rfl,rfl⟩ right hRight).1
     (Or.inl rfl)
   have rightRange : x (gapRight word right) = entry := rightAt.trans stationE
   have leftRange : x (gapLeft word left) = floor := leftAt.trans stationW
@@ -530,7 +517,7 @@ private theorem exposed_suffix_of_positioned_valley (order : WordDrawingOrder x 
           change height (gapRun word left) = height (gapRun word q) at eqh
           omega)
         have overlaps : GapOverlap x left q := atCrown.symm ▸ nearLeft.2
-        rcases (last_run_shape order drawn rfl rfl firstMark lastMark nearHead nearTail ⟨rfl,rfl,rfl,rfl⟩ q atQ).2
+        rcases (last_run_shape order drawn rfl firstMark lastMark nearHead nearTail ⟨rfl,rfl,rfl,rfl⟩ q atQ).2
           with width | ⟨j,_,ray,_,_,_,xJ,_⟩
         · exact width
         · obtain ⟨color,readColor⟩ : ∃ color, toRay (word.get j) = some color := by
