@@ -2424,7 +2424,7 @@ private theorem exists_column_of_segment {runs : List Run} (checked : check runs
 /-- Deleting the last ray removes exactly its outgoing gap. The map
 from retained gaps back to the original diagram preserves each height,
 overlap edge, and traversal index. -/
-theorem exists_scaled_final_ray_clip_embedding_of_top
+theorem exists_scaled_final_ray_clip_embedding_of_top_with_endpoints
     {past : List Run} {r : Run} {keep : List Mark} {m : Mark}
     (checked : check (past ++ [r]) = true)
     (marks : r.marks = keep ++ [m])
@@ -2436,8 +2436,10 @@ theorem exists_scaled_final_ray_clip_embedding_of_top
       (∀ a b, (embed a).Overlaps (embed b) ↔ a.Overlaps b) ∧
       (∀ s, s ∈ Set.range embed ↔ s ≠ deleted) ∧ deleted.height = r.height ∧
       deleted = Segment.ofColumn checked (Fin.last (word (past ++ [r])).length) ∧
-      ∀ (p : Fin ((word shortened).length + 1)) (q : Fin ((word (past ++ [r])).length + 1)),
-        p.val = q.val → embed (Segment.ofColumn valid p) = Segment.ofColumn checked q := by
+      (∀ (p : Fin ((word shortened).length + 1)) (q : Fin ((word (past ++ [r])).length + 1)),
+        p.val = q.val → embed (Segment.ofColumn valid p) = Segment.ofColumn checked q) ∧
+      ∀ s : Segment shortened, (embed s).height < deleted.height →
+        s.left = 2 * (embed s).left + 2 ∧ s.right = 2 * (embed s).right + 2 := by
   classical
   let scale := fun x : Nat => 2 * x + 2
   let finish := if r.forward then scale m.1 - 1 else scale m.1 + 1
@@ -2460,7 +2462,7 @@ theorem exists_scaled_final_ray_clip_embedding_of_top
   let last := Fin.last (word (past ++ [r])).length
   let deleted := Segment.ofColumn checked last
   have gone : deleted.height = r.height := congrArg Run.height (last_column_data checked marks).1
-  refine ⟨shortened, valid, embed, deleted, read, ?_, ?_, ?_, gone, rfl, ?_⟩
+  refine ⟨shortened, valid, embed, deleted, read, ?_, ?_, ?_, gone, rfl, ?_, ?_⟩
   · intro a
     have h := (scaled_final_ray_clip_columns marks checked valid (col a) (toFull (col a)) rfl).1
     rw [atCol] at h
@@ -2488,6 +2490,44 @@ theorem exists_scaled_final_ray_clip_embedding_of_top
   · intro p q same
     have pick := Segment.ofColumn_injective valid (atCol (Segment.ofColumn valid p))
     exact congrArg (Segment.ofColumn checked) (Fin.ext ((Fin.ext_iff.mp pick).trans same))
+  · intro s low
+    let p := col s
+    let q := toFull p
+    have mapped : embed s = Segment.ofColumn checked q := rfl
+    have endpoints := scaled_final_ray_clip_columns marks checked valid p q rfl
+    rw [atCol s, ← mapped] at endpoints
+    have finish := endpoints.2.2.resolve_right (fun different =>
+      low.ne (different.2.1.trans gone.symm))
+    have minmax {rs : List Run} (ok : check rs = true) (s : Segment rs) :
+        min s.traversalEndpoints.1 s.traversalEndpoints.2 = s.left ∧
+        max s.traversalEndpoints.1 s.traversalEndpoints.2 = s.right := by
+      have width := s.nonempty ok
+      cases dir : s.run.forward <;>
+        simp [Segment.traversalEndpoints,dir,Nat.min_eq_left width.le,Nat.min_eq_right width.le,
+          Nat.max_eq_left width.le,Nat.max_eq_right width.le]
+    have new := minmax valid s
+    have old := minmax checked (embed s)
+    rw [← new.1, ← new.2, endpoints.2.1, finish, ← old.1, ← old.2]
+    simp only [Nat.min_def, Nat.max_def]
+    split <;> split <;> omega
+
+theorem exists_scaled_final_ray_clip_embedding_of_top
+    {past : List Run} {r : Run} {keep : List Mark} {m : Mark}
+    (checked : check (past ++ [r]) = true)
+    (marks : r.marks = keep ++ [m])
+    (maximal : (Segment.ofColumn checked (Fin.last (word (past ++ [r])).length)).IsTop) :
+    ∃ (shortened : List Run) (valid : check shortened = true)
+      (embed : Segment shortened ↪ Segment (past ++ [r])) (deleted : Segment (past ++ [r])),
+      word (past ++ [r]) = word shortened ++ [if m.2 = .north then Junction.north else .south] ∧
+      (∀ a, (embed a).height = a.height) ∧
+      (∀ a b, (embed a).Overlaps (embed b) ↔ a.Overlaps b) ∧
+      (∀ s, s ∈ Set.range embed ↔ s ≠ deleted) ∧ deleted.height = r.height ∧
+      deleted = Segment.ofColumn checked (Fin.last (word (past ++ [r])).length) ∧
+      ∀ (p : Fin ((word shortened).length + 1)) (q : Fin ((word (past ++ [r])).length + 1)),
+        p.val = q.val → embed (Segment.ofColumn valid p) = Segment.ofColumn checked q := by
+  obtain ⟨shortened,valid,embed,deleted,read,levels,overlaps,kept,gone,last,columns,_⟩ :=
+    exists_scaled_final_ray_clip_embedding_of_top_with_endpoints checked marks maximal
+  exact ⟨shortened,valid,embed,deleted,read,levels,overlaps,kept,gone,last,columns⟩
 
 /-- Deleting the last ray removes exactly its outgoing gap. The map
 from retained gaps back to the original diagram preserves each height,
@@ -2600,6 +2640,43 @@ private theorem topComponent_clip_eq_iff_connected_below_deleted {full short : L
 
 /-- Every original component except the deleted terminal gap's
 component survives unchanged as a component of the shorter diagram. -/
+theorem exists_scaled_top_final_ray_clip_preserving_components_with_endpoints
+    {past : List Run} {r : Run} {keep : List Mark} {m : Mark}
+    (checked : check (past ++ [r]) = true)
+    (marks : r.marks = keep ++ [m])
+    (maximal : (Segment.ofColumn checked (Fin.last (word (past ++ [r])).length)).IsTop) :
+    ∃ (shortened : List Run) (valid : check shortened = true)
+      (embed : Segment shortened ↪ Segment (past ++ [r])) (deleted : Segment (past ++ [r])),
+      word (past ++ [r]) = word shortened ++ [if m.2 = .north then Junction.north else .south] ∧
+      (∀ a, (embed a).height = a.height) ∧
+      (∀ a b, (embed a).Overlaps (embed b) ↔ a.Overlaps b) ∧
+      (∀ s, s ∈ Set.range embed ↔ s ≠ deleted) ∧
+      (∀ (p : Fin ((word shortened).length + 1)) (q : Fin ((word (past ++ [r])).length + 1)),
+        p.val = q.val → embed (Segment.ofColumn valid p) = Segment.ofColumn checked q) ∧
+      deleted = Segment.ofColumn checked (Fin.last (word (past ++ [r])).length) ∧
+      deleted.IsTop ∧
+      (∀ (a : Segment shortened) (b : Segment (past ++ [r])),
+        b.IsTop → b ≠ deleted → (embed a).Within b →
+        embed (Segment.topComponent valid a).val = b) ∧
+      (∀ a b, (embed a).Within deleted →
+        (Segment.topComponent valid a = Segment.topComponent valid b ↔
+          (embed a).ConnectedBelow (deleted.height - 1) (embed b))) ∧
+      ∀ s : Segment shortened, (embed s).height < deleted.height →
+        s.left = 2 * (embed s).left + 2 ∧ s.right = 2 * (embed s).right + 2 := by
+  obtain ⟨shortened,valid,embed,deleted,read,levels,overlaps,kept,_,atLast,columns,ends⟩ :=
+    exists_scaled_final_ray_clip_embedding_of_top_with_endpoints checked marks maximal
+  have topDeleted : deleted.IsTop := atLast.symm ▸ maximal
+  refine ⟨shortened,valid,embed,deleted,read,levels,overlaps,kept,columns,atLast,topDeleted,?_,
+    fun _ _ under => topComponent_clip_eq_iff_connected_below_deleted checked valid embed deleted
+      levels overlaps kept topDeleted under, ends⟩
+  intro a b top survives within
+  obtain ⟨c, rfl⟩ := (kept b).mpr survives
+  have preserves (s t : Segment shortened) :=
+    within_clip_embedding_iff embed deleted levels overlaps kept topDeleted s t
+  have cTop : c.IsTop := fun t ct => embed.injective (top _ ((preserves c t).mpr ct))
+  have eq := Segment.topComponent_eq_of_within valid (b := ⟨c,cTop⟩) ((preserves a c).mp within)
+  exact congrArg (fun root : Segment.TopComponent shortened => embed root.val) eq
+
 theorem exists_scaled_top_final_ray_clip_preserving_components
     {past : List Run} {r : Run} {keep : List Mark} {m : Mark}
     (checked : check (past ++ [r]) = true)
@@ -2621,19 +2698,9 @@ theorem exists_scaled_top_final_ray_clip_preserving_components
       ∀ a b, (embed a).Within deleted →
         (Segment.topComponent valid a = Segment.topComponent valid b ↔
           (embed a).ConnectedBelow (deleted.height - 1) (embed b)) := by
-  obtain ⟨shortened,valid,embed,deleted,read,levels,overlaps,kept,_,atLast,columns⟩ :=
-    exists_scaled_final_ray_clip_embedding_of_top checked marks maximal
-  have topDeleted : deleted.IsTop := atLast.symm ▸ maximal
-  refine ⟨shortened,valid,embed,deleted,read,levels,overlaps,kept,columns,atLast,topDeleted,?_,
-    fun _ _ under => topComponent_clip_eq_iff_connected_below_deleted checked valid embed deleted
-      levels overlaps kept topDeleted under⟩
-  intro a b top survives within
-  obtain ⟨c, rfl⟩ := (kept b).mpr survives
-  have preserves (s t : Segment shortened) :=
-    within_clip_embedding_iff embed deleted levels overlaps kept topDeleted s t
-  have cTop : c.IsTop := fun t ct => embed.injective (top _ ((preserves c t).mpr ct))
-  have eq := Segment.topComponent_eq_of_within valid (b := ⟨c,cTop⟩) ((preserves a c).mp within)
-  exact congrArg (fun root : Segment.TopComponent shortened => embed root.val) eq
+  obtain ⟨shortened,valid,embed,deleted,read,levels,overlaps,kept,columns,last,top,survives,children,_⟩ :=
+    exists_scaled_top_final_ray_clip_preserving_components_with_endpoints checked marks maximal
+  exact ⟨shortened,valid,embed,deleted,read,levels,overlaps,kept,columns,last,top,survives,children⟩
 
 /-- Every original component except the deleted terminal gap's
 component survives unchanged as a component of the shorter diagram. -/

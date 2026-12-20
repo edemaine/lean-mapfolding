@@ -458,6 +458,19 @@ def _root_.MapFolding.RayDiagram.Segment.SpanSidesOpposite
     (segment : Segment (drawWord x height)) : Prop :=
   ∀ p q : WordPoint word, x p = segment.spanLeft → x q = segment.spanRight → p.val % 2 ≠ q.val % 2
 
+/-- When the span endpoints are the gap's own endpoints, the
+span has the parity of two consecutive points of the word. -/
+theorem _root_.MapFolding.RayDiagram.Segment.spanSidesOpposite_of_endpoint_span
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (left : (gapSegment order injective g).spanLeft = x (gapLeft word g))
+    (right : (gapSegment order injective g).spanRight = x (gapRight word g)) :
+    (gapSegment order injective g).SpanSidesOpposite := by
+  intro a b atA atB
+  rw [RayStationStack.coincident_point_parity order injective stations checked (atA.trans left),
+    RayStationStack.coincident_point_parity order injective stations checked (atB.trans right)]
+  cases heading : goingRight word g.val <;> simp [gapLeft,gapRight,heading] <;> omega
+
 /-- A middle child's span parity determines the sides of its two contacts. -/
 theorem opposite_contacts_of_child_span_parity
     (parity : ∀ i, (chain.component i).val.val.ofBelowHeight.SpanSidesOpposite)
@@ -1487,6 +1500,44 @@ theorem spanSidesOpposite_of_children
   change a.val % 2 ≠ ((chain.ray u).val.val + 1) % 2 at leftOpposite
   change ((chain.ray v).val.val + 1) % 2 ≠ b.val % 2 at rightOpposite
   omega
+
+/-- With only one lower height, each child consists of one gap.
+Its endpoint parities therefore give the parity of the covered span. -/
+theorem spanSidesOpposite_of_single_lower_height
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (same : ∀ p ∈ chain.lowerColumns, ∀ q ∈ chain.lowerColumns,
+      height (gapRun word p) = height (gapRun word q)) :
+    (gapSegment order injective g).SpanSidesOpposite := by
+  apply chain.spanSidesOpposite_of_children checked covered
+  intro k
+  let child := (chain.component k).val.val.ofBelowHeight
+  obtain ⟨p, atP⟩ := (gapSegment_bijective order injective).2 child
+  have pOwn : chain.Owns k p := by
+    change (gapSegment order injective p).Within child
+    rw [atP]
+    exact Within.refl _
+  have pm := chain.mem_lowerColumns.mpr ⟨k,pOwn⟩
+  have plow := (chain.mem_lowerColumns_iff_within checked).mp pm
+  have childLow : child.height < (gapSegment order injective g).height := atP ▸ plow.1
+  have underRoof : child.Within (gapSegment order injective g) := atP ▸ plow.2
+  have only (s : Segment (drawWord x height)) (under : s.Within child) : s = child := by
+    obtain ⟨q,rfl⟩ := (gapSegment_bijective order injective).2 s
+    have qm := (chain.mem_lowerColumns_iff_within checked).mpr
+      ⟨under.height_le.trans_lt childLow, under.trans underRoof⟩
+    have level : (gapSegment order injective q).height = (gapSegment order injective p).height := by
+      simpa only [Segment.height,gapSegment_height] using same q qm p pm
+    exact under.eq_of_height_eq checked (level.trans (congrArg Segment.height atP))
+  have left : child.spanLeft = x (gapLeft word p) := by
+    obtain ⟨s,under,edge⟩ := child.spanLeft_attained
+    exact edge.symm.trans ((congrArg Segment.left (only s under)).trans (congrArg Segment.left atP.symm))
+  have right : child.spanRight = x (gapRight word p) := by
+    obtain ⟨s,under,edge⟩ := child.spanRight_attained
+    exact edge.symm.trans ((congrArg Segment.right (only s under)).trans (congrArg Segment.right atP.symm))
+  change child.SpanSidesOpposite
+  rw [← atP]
+  exact Segment.spanSidesOpposite_of_endpoint_span stations checked
+    ((congrArg Segment.spanLeft atP).trans left) ((congrArg Segment.spanRight atP).trans right)
 
 /-- Inserting the ceiling preserves overlap nesting and the specified
 exterior port exposure. -/

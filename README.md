@@ -965,6 +965,9 @@ run preserves both cached acceptance and static foldability.
   facing-port order needed when consecutive contacts below the ceiling
   use the same folded side. Lower ports entering from the left can
   stay exposed even when they share a side with the first contact.
+  When the clipped components have opposite parities at their span
+  endpoints, the full terminal component can be reassembled with
+  exterior ports at either end and inherits the same parity property.
   [TerminalRayCeiling.lean](MapFolding/TerminalRayCeiling.lean)
   Components away from the clipped ray inherit their full wall order,
   including exposure and comparisons at exterior ports.
