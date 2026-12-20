@@ -143,6 +143,7 @@ import MapFolding.EvenDescentValley
 import MapFolding.SixJunctions
 import MapFolding.RisingOverlap
 import MapFolding.TurnSweepAssembly
+import MapFolding.RecursiveCeilingAssembly
 import MapFolding.InternalRayColumns
 import MapFolding.CeilingComponents
 import MapFolding.RayChainOrder

@@ -372,10 +372,9 @@ theorem Blocks.lowerPortsSpan_of_no_retained_cuts
   blocks.lowerPortsSpan_of_no_retained_end_cuts chain stations checked columns nonempty
     (fun t _ => noCut t) nonterminal
 
-/-- An interior child topped by a covered ceiling has a wall order
-with exposed ports when its own lower children are cut-free and
-both word endpoints lie outside the interior child. -/
-theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.exists_interior_child_order_of_covered_ceiling
+/-- Given the orders under a child's own covered ceiling, cut-free
+end children then give the spans needed to assemble it. -/
+theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.assemble_interior_covered_child
     (parent : CoveredCeilingChain order injective g m)
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
     (checked : check (drawWord x height) = true)
@@ -386,7 +385,11 @@ theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.exists_interior_
     (covered : GapCovered x height q) (contacts : 0 < n)
     (root : gapSegment order injective q = (parent.component t).val.val.ofBelowHeight)
     (start : ¬ parent.Owns t 0) (finish : ¬ parent.Owns t (Fin.last word.length))
-    (noCut : ∀ u (j : Fin word.length), ¬ (child.Owns u j.castSucc ∧ child.Owns u j.succ)) :
+    (noEndCuts : ∀ u : Fin (n + 1), (u = 0 ∨ u = Fin.last n) →
+      ∀ j : Fin word.length, ¬ (child.Owns u j.castSucc ∧ child.Owns u j.succ))
+    (childOpposite : ∀ l r : Fin n, l.val + 1 = r.val →
+      (child.ray l).val.val % 2 ≠ (child.ray r).val.val % 2)
+    (children : ∀ u, (child.partition first stations checked childOpposite).ChildOrder height u) :
     Nonempty ((parent.partition first stations checked opposite).ChildOrder height t) := by
   let columns := insert q child.lowerColumns
   have mem (p : Gap word) : p ∈ columns ↔ parent.Owns t p :=
@@ -396,16 +399,6 @@ theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.exists_interior_
     (mem _).mp (Finset.mem_insert_of_mem (child.mem_lowerColumns.mpr ⟨u, own⟩))
   have nonterminal {p : Gap word} (own : parent.Owns t p) : p ≠ 0 ∧ p ≠ Fin.last word.length :=
     ⟨fun eq => start (eq ▸ own), fun eq => finish (eq ▸ own)⟩
-  have childOpposite (l r : Fin n) (next : l.val + 1 = r.val) :
-      (child.ray l).val.val % 2 ≠ (child.ray r).val.val % 2 := by
-    have atRight : l.succ = r.castSucc := Fin.ext next
-    have before : l.succ.val < n := by change l.val + 1 < n; rw [next]; exact r.isLt
-    obtain ⟨p, _, left, right⟩ := child.interior_child_has_spanning_gap stations checked
-      (Nat.zero_lt_succ _) before (noCut l.succ) (fun h => start (lower _ h.1))
-    rw [child.rightStart l] at left
-    rw [atRight, child.leftEnd r] at right
-    exact Blocks.opposite_sides_of_spanning_gap order injective stations checked left right
-  obtain ⟨children⟩ := child.child_orders_of_no_retained_cuts first stations checked childOpposite noCut
   have turnPorts (j : Fin word.length) (inc : IncidentCut child.lowerColumns q j) :
       portColumn q j ≠ 0 ∧ portColumn q j ≠ Fin.last word.length := by
     have hm : portColumn q j ∈ child.lowerColumns := TunnelInsertion.port_mem inc
@@ -422,7 +415,7 @@ theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.exists_interior_
     · exact Or.inr ⟨own, fun h => out ⟨(mem _).mpr h, (mem _).mpr own⟩⟩
   obtain ⟨walls, contains, exposed⟩ := child.exists_order_with_spanning_ports stations checked covered
     childOpposite children
-    (fun j inc count => child.nonterminal_turn_port_reaches_contact stations checked noCut inc count
+    (fun j inc count => child.nonterminal_turn_port_reaches_contact_of_no_end_cuts stations checked noEndCuts inc count
       (turnPorts j inc).1 (turnPorts j inc).2) (parent.Leaves t) notRetained leavesRay (by
       intro j p leaves adjacent pm
       obtain ⟨u, own⟩ := child.mem_lowerColumns.mp pm
@@ -441,12 +434,15 @@ theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.exists_interior_
         · exact Or.inr ⟨congrArg x left, bounds.2 left q ceilingOwn⟩
         · exact Or.inl ⟨congrArg x right, bounds.1 right q ceilingOwn⟩
       have boundary := geometry aboveOwn adjacent
+      have endChild := child.owner_at_ceiling_end checked own
+      have noCut := noEndCuts u (boundary.imp
+        (fun h => endChild.1 (h.1.trans_le h.2)) (fun h => endChild.2 (h.2.trans h.1.symm.le)))
       exact ⟨u, child.nonterminal_exterior_ray_port_spans stations checked contacts own ray notStart notFinish
-        (noCut u) (fun k port turn => by
+        noCut (fun k port turn => by
           have kept : RetainedCut columns k := by
             by_contra out
             exact Bool.noConfusion (turn.symm.trans (leavesRay k (exits aboveOwn port out)))
-          exact child.turn_incident_to_cut_free_child checked own port turn kept (noCut u k))
+          exact child.turn_incident_to_cut_free_child checked own port turn kept (noCut k))
         boundary, boundary⟩)
   have columnEq : (parent.partition first stations checked opposite).part t = insert q child.lowerColumns :=
     Finset.ext fun p => (parent.mem_partition_part stations checked opposite).trans (mem p).symm
@@ -460,6 +456,38 @@ theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.exists_interior_
     have out : ¬ RetainedCut (insert q child.lowerColumns) j := columnEq ▸ notKept
     exact (cast_exposed columnEq.symm walls _ _).mpr
       (exposed (exits own port out) port (columnEq ▸ pm) a)
+
+/-- An interior child topped by a covered ceiling has a wall order
+with exposed ports when its own lower children are cut-free and
+both word endpoints lie outside the interior child. -/
+theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.exists_interior_child_order_of_covered_ceiling
+    (parent : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (opposite : ∀ j k : Fin m, j.val + 1 = k.val →
+      (parent.ray j).val.val % 2 ≠ (parent.ray k).val.val % 2)
+    (t : Fin (m + 1)) (after : 0 < t.val) (before : t.val < m)
+    {q : Gap word} {n : Nat} (child : CoveredCeilingChain order injective q n)
+    (covered : GapCovered x height q) (contacts : 0 < n)
+    (root : gapSegment order injective q = (parent.component t).val.val.ofBelowHeight)
+    (start : ¬ parent.Owns t 0) (finish : ¬ parent.Owns t (Fin.last word.length))
+    (noCut : ∀ u (j : Fin word.length), ¬ (child.Owns u j.castSucc ∧ child.Owns u j.succ)) :
+    Nonempty ((parent.partition first stations checked opposite).ChildOrder height t) := by
+  have lower (u : Fin (n + 1)) {p : Gap word} (own : child.Owns u p) : parent.Owns t p :=
+    (parent.owns_iff_insert_lowerColumns child checked root p).mpr
+      (Finset.mem_insert_of_mem (child.mem_lowerColumns.mpr ⟨u, own⟩))
+  have childOpposite (l r : Fin n) (next : l.val + 1 = r.val) :
+      (child.ray l).val.val % 2 ≠ (child.ray r).val.val % 2 := by
+    have atRight : l.succ = r.castSucc := Fin.ext next
+    have before : l.succ.val < n := by change l.val + 1 < n; rw [next]; exact r.isLt
+    obtain ⟨p, _, left, right⟩ := child.interior_child_has_spanning_gap stations checked
+      (Nat.zero_lt_succ _) before (noCut l.succ) (fun h => start (lower _ h.1))
+    rw [child.rightStart l] at left
+    rw [atRight, child.leftEnd r] at right
+    exact Blocks.opposite_sides_of_spanning_gap order injective stations checked left right
+  obtain ⟨children⟩ := child.child_orders_of_no_retained_cuts first stations checked childOpposite noCut
+  exact parent.assemble_interior_covered_child stations checked opposite t after before child covered contacts
+    root start finish (fun u _ => noCut u) childOpposite children
 
 /-- At two exterior interfaces of a covered component, spanning
 lower ports inherit the opposite exterior sides of its balanced chain. -/

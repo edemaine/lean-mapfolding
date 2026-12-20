@@ -129,6 +129,12 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   cut-free lower children, each of its visible ray abscissas crosses both
   ceilings. When both word endpoints belong to another child, this gives
   even ray counts and allows the two covered ceilings to assemble.
+  [RecursiveCeilingAssembly.lean](MapFolding/RecursiveCeilingAssembly.lean)
+  extends this construction to arbitrary depth. Descending into an
+  interior child adds its parent ceiling to the gaps passing through
+  each contact. The construction uses cut-free end children at each
+  ceiling and spanning gaps in its interior children whenever the
+  number of through gaps is even.
 - [RayLinkReduction.lean](MapFolding/RayLinkReduction.lean) shows that in a
   wall order respecting overlap nesting and junction steps, a crossing pair
   of ray links can have horizontal overlap only between its facing gaps.

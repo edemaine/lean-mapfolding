@@ -465,6 +465,195 @@ private theorem even_retained_rays_of_even_children
     _ = (m : ZMod 2) := by simp
     _ = 0 := (Nat.even_iff.mpr (chain.even_contacts checked covered)).natCast_zmod_two
 
+/-- A fixed set of higher gaps passes through every interior word
+point of this ceiling that is in the ceiling's horizontal interval. -/
+def CeilingUpperGaps (x : WordPoint word → Nat) (height : RunIndex word → Nat)
+    (g : Gap word) (higher : Finset (Gap word)) : Prop :=
+  (∀ p ∈ higher, height (gapRun word g) < height (gapRun word p)) ∧
+  ∀ {s : WordPoint word}, InGap x s g → ∀ p, height (gapRun word g) < height (gapRun word p) →
+    (InGap x s p ↔ p ∈ higher)
+
+/-- Both terminal word points are on one side of the entire gap. -/
+def WordEndsToOneSide (x : WordPoint word → Nat) (g : Gap word) : Prop :=
+  (x 0 ≤ x (gapLeft word g) ∧ x (Fin.last (word.length + 1)) ≤ x (gapLeft word g)) ∨
+    (x (gapRight word g) ≤ x 0 ∧ x (gapRight word g) ≤ x (Fin.last (word.length + 1)))
+
+theorem WordEndsToOneSide.of_inside {q : Gap word} (ends : WordEndsToOneSide x g)
+    (inside : x (gapLeft word g) ≤ x (gapLeft word q) ∧ x (gapRight word q) ≤ x (gapRight word g)) :
+    WordEndsToOneSide x q :=
+  ends.imp (fun h => ⟨h.1.trans inside.1, h.2.trans inside.1⟩)
+    (fun h => ⟨inside.2.trans h.1, inside.2.trans h.2⟩)
+
+theorem WordEndsToOneSide.same_side (ends : WordEndsToOneSide x g)
+    {s : WordPoint word} (inside : InGap x s g) :
+    x 0 < x s ↔ x (Fin.last (word.length + 1)) < x s := by
+  rcases ends with ⟨start, finish⟩ | ⟨start, finish⟩
+  · exact ⟨fun _ => finish.trans_lt inside.1, fun _ => start.trans_lt inside.1⟩
+  · exact ⟨fun h => ((inside.2.trans_le start).not_gt h).elim,
+      fun h => ((inside.2.trans_le finish).not_gt h).elim⟩
+
+/-- No higher gap passes over the root of a maximal component. -/
+theorem Blocks.ceilingUpperGaps_empty
+    (chain : CoveredCeilingChain order injective g m)
+    (checked : check (drawWord x height) = true)
+    (columns : blocks.columns i = insert g chain.lowerColumns) :
+    CeilingUpperGaps x height g ∅ := by
+  refine ⟨fun p mem => (Finset.notMem_empty p mem).elim, fun {s} pass p high => ?_⟩
+  constructor
+  · intro also
+    have gm : g ∈ blocks.columns i := columns.symm ▸ Finset.mem_insert_self _ _
+    have overlap : GapOverlap x p g := ⟨also.1.trans pass.2, pass.1.trans also.2⟩
+    have pm := blocks.mem_columns.mpr ((blocks.mem_columns.mp gm).trans (blocks.overlaps overlap).symm)
+    have different : p ≠ g := fun eq => (lt_irrefl _) (eq ▸ high)
+    have low := (Finset.mem_insert.mp (columns ▸ pm)).resolve_left different
+    have below := ((chain.mem_lowerColumns_iff_within checked).mp low).1
+    exact (high.not_gt (by simpa only [Segment.height, gapSegment_height] using below)).elim
+  · exact fun h => (Finset.notMem_empty _ h).elim
+
+/-- An interior child's ceiling inherits all the parent's higher gaps,
+and the parent ceiling itself becomes one more through gap. -/
+theorem ceilingUpperGaps_of_interior_child
+    (parent : CoveredCeilingChain order injective g m)
+    (checked : check (drawWord x height) = true)
+    {t : Fin (m + 1)} (after : 0 < t.val) (before : t.val < m)
+    {q : Gap word} {n : Nat} (child : CoveredCeilingChain order injective q n)
+    (root : gapSegment order injective q = (parent.component t).val.val.ofBelowHeight)
+    {higher : Finset (Gap word)} (above : CeilingUpperGaps x height g higher) :
+    CeilingUpperGaps x height q (insert g higher) := by
+  have mem := parent.owns_iff_insert_lowerColumns child checked root
+  have qOwn : parent.Owns t q := (mem _).mpr (Finset.mem_insert_self _ _)
+  have qLow := ((parent.owns_iff_span_overlap checked).mp qOwn).1
+  have inside := parent.gap_strictly_inside_ceiling checked after before qOwn
+  have bounds := span_bounds qOwn
+  rw [(spans_ofBelowHeight _).1, (spans_ofBelowHeight _).2] at bounds
+  change (parent.component t).val.val.spanLeft ≤ x (gapLeft word q) ∧
+    x (gapRight word q) ≤ (parent.component t).val.val.spanRight at bounds
+  refine ⟨fun p hp => ?_, fun {s} pass p high => ?_⟩
+  · rcases Finset.mem_insert.mp hp with rfl | hp
+    · exact qLow
+    · exact qLow.trans (above.1 _ hp)
+  · have throughParent : InGap x s g := ⟨inside.1.trans pass.1, pass.2.trans inside.2⟩
+    rw [Finset.mem_insert]
+    constructor
+    · intro passes
+      by_cases equal : p = g
+      · exact Or.inl equal
+      · right
+        have overlap : GapOverlap x p g := ⟨passes.1.trans throughParent.2, throughParent.1.trans passes.2⟩
+        apply (above.2 throughParent p ?_).mp passes
+        rcases lt_trichotomy (height (gapRun word p)) (height (gapRun word g)) with below | eq | higher
+        · have own := (parent.owns_iff_span_overlap checked).mpr
+            ⟨below, bounds.1.trans_lt (pass.1.trans passes.2),
+              (passes.1.trans pass.2).trans_le bounds.2⟩
+          rcases Finset.mem_insert.mp ((mem _).mp own) with rfl | lower
+          · exact (lt_irrefl _ high).elim
+          · have low := ((child.mem_lowerColumns_iff_within checked).mp lower).1
+            exact (high.not_gt (by simpa only [Segment.height, gapSegment_height] using low)).elim
+        · exact (DiagramCut.gap_run_ne_of_overlap order.gaps equal overlap (injective eq)).elim
+        · exact higher
+    · rintro (rfl | h)
+      · exact throughParent
+      · exact (above.2 throughParent p (above.1 p h)).mpr h
+
+include order injective in
+/-- At a visible ray the only through gaps are its ceiling and the
+higher gaps. -/
+theorem throughAt_eq_ceiling_and_upper_gaps
+    (checked : check (drawWord x height) = true) {j : Fin word.length}
+    (visible : VisibleToGap x height j g) {higher : Finset (Gap word)}
+    (above : CeilingUpperGaps x height g higher) :
+    throughAt x (x (markerPoint j)) = insert g higher := by
+  ext p
+  rw [mem_throughAt, Finset.mem_insert]
+  constructor
+  · intro pass
+    by_cases equal : p = g
+    · exact Or.inl equal
+    · right
+      have overlap : GapOverlap x p g := ⟨pass.1.trans visible.2.1.2, visible.2.1.1.trans pass.2⟩
+      apply (above.2 visible.2.1 p ?_).mp pass
+      rcases lt_trichotomy (height (gapRun word p)) (height (gapRun word g)) with below | eq | high
+      · have aboveRay := RayStationStack.through_higher order injective (geometryValid_of_check checked).2 visible.1 pass
+        have spans := Horizontal.gap_in_run_span_of_gaps order.gaps p
+        exact (visible.2.2.2 ⟨p, aboveRay, below, spans.1.trans pass.1.le, pass.2.le.trans spans.2⟩).elim
+      · exact (DiagramCut.gap_run_ne_of_overlap order.gaps equal overlap (injective eq)).elim
+      · exact high
+  · rintro (rfl | mem)
+    · exact visible.2.1
+    · exact (above.2 visible.2.1 p (above.1 p mem)).mpr mem
+
+/-- When both word endpoints belong to a different child, they are on
+the same side of any gap owned by this child. -/
+theorem wordEndsToOneSide_of_distinct_children
+    (chain : CoveredCeilingChain order injective g m) (checked : check (drawWord x height) = true)
+    {t u : Fin (m + 1)} (apart : t ≠ u)
+    (start : chain.Owns u 0) (finish : chain.Owns u (Fin.last word.length))
+    {q : Gap word} (own : chain.Owns t q) : WordEndsToOneSide x q := by
+  have distinct : (chain.component t).val ≠ (chain.component u).val :=
+    fun eq => apart (chain.component.injective (Subtype.ext eq))
+  have separated := below_top_spans_separated checked distinct
+  have fromStart := endpoint_reaches_child chain start (Or.inl rfl)
+  have fromFinish := endpoint_reaches_child chain finish (Or.inr rfl)
+  have reach := span_bounds own
+  rw [(spans_ofBelowHeight _).1, (spans_ofBelowHeight _).2] at reach
+  exact separated.elim
+    (fun side => Or.inr ⟨reach.2.trans (side.trans fromStart.1), reach.2.trans (side.trans fromFinish.1)⟩)
+    (fun side => Or.inl ⟨fromStart.2.trans (side.trans reach.1), fromFinish.2.trans (side.trans reach.1)⟩)
+
+include order injective in
+/-- All visible contacts have the same crossing parity if the word
+ends lie to one side and the set of higher gaps is constant. -/
+theorem raysAt_parity_of_ceiling_upper_gaps
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) {j : Fin word.length}
+    (visible : VisibleToGap x height j g) {higher : Finset (Gap word)}
+    (above : CeilingUpperGaps x height g higher) (ends : WordEndsToOneSide x g) :
+    ((raysAt x (x (markerPoint j))).card : ZMod 2) = ((higher.card + 1 : Nat) : ZMod 2) := by
+  have parity := raysAt_parity_eq_throughAt_of_same_side order.gaps stations
+    ⟨j, mem_raysAt.mpr ⟨visible.1, rfl⟩⟩ (ends.same_side visible.2.1)
+  rw [throughAt_eq_ceiling_and_upper_gaps (order := order) (injective := injective) checked visible above,
+    Finset.card_insert_of_notMem (fun h => (lt_irrefl _) (above.1 _ h))] at parity
+  exact parity
+
+private theorem even_child_rays_of_contact_sum
+    (parent : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) {t : Fin (m + 1)}
+    {q : Gap word} {n : Nat} (child : CoveredCeilingChain order injective q n)
+    (root : gapSegment order injective q = (parent.component t).val.val.ofBelowHeight)
+    (evenChildren : ∀ v, Even (child.childRays v).card)
+    (sum : ∑ k : Fin n, ((raysAt x (x (markerPoint (child.ray k).val))).card : ZMod 2) = 0) :
+    Even (parent.childRays t).card := by
+  have count := retained_rays_card_eq_child_and_contact_counts child stations checked (parent.Owns t)
+    (parent.owns_iff_insert_lowerColumns child checked root)
+  apply ZMod.natCast_eq_zero_iff_even.mp
+  change ((raysBetween (parent.Owns t)).card : ZMod 2) = 0
+  rw [count, Nat.cast_add, Nat.cast_sum, Nat.cast_sum]
+  simp only [(evenChildren _).natCast_zmod_two, Finset.sum_const_zero, zero_add, sum]
+
+/-- At arbitrary depth, uniform parity and the even number of contacts
+of a covered ceiling give an even total across the contacts. -/
+theorem even_child_rays_of_covered_ceiling
+    (parent : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) {t : Fin (m + 1)}
+    {q : Gap word} {n : Nat} (child : CoveredCeilingChain order injective q n)
+    (root : gapSegment order injective q = (parent.component t).val.val.ofBelowHeight)
+    (covered : GapCovered x height q) {higher : Finset (Gap word)}
+    (above : CeilingUpperGaps x height q higher) (ends : WordEndsToOneSide x q)
+    (evenChildren : ∀ v, Even (child.childRays v).card) :
+    Even (parent.childRays t).card := by
+  apply even_child_rays_of_contact_sum parent stations checked child root evenChildren
+  let parity : ZMod 2 := (higher.card + 1 : Nat)
+  have lengthEven : (n : ZMod 2) = 0 :=
+    (Nat.even_iff.mpr (child.even_contacts checked covered)).natCast_zmod_two
+  calc
+    _ = ∑ _k : Fin n, parity := Finset.sum_congr rfl fun k _ =>
+      raysAt_parity_of_ceiling_upper_gaps (order := order) (injective := injective)
+        stations checked (child.ray k).property above ends
+    _ = (n : ZMod 2) * parity := by simp [Finset.sum_const, nsmul_eq_mul]
+    _ = 0 := by rw [lengthEven, zero_mul]
+
 /-- If both endpoints belong to another child, a ray under the
 interior child's own ceiling sees exactly two through gaps. With
 cut-free grandchildren this makes the child's retained ray count even. -/
@@ -478,99 +667,31 @@ theorem Blocks.even_child_rays_of_nested_covered_ceiling
     (root : gapSegment order injective q = (parent.component t).val.val.ofBelowHeight)
     (noCut : ∀ v (j : Fin word.length), ¬ (child.Owns v j.castSucc ∧ child.Owns v j.succ)) :
     Even (parent.childRays t).card := by
-  have same := parent.owns_iff_insert_lowerColumns child checked root
-  have qOwn : parent.Owns t q := (same q).mpr (Finset.mem_insert_self _ _)
-  have qat := (parent.owns_iff_span_overlap checked).mp qOwn
-  have qne : q ≠ g := fun eq => (lt_irrefl _) (eq ▸ qat.1)
-  have bounds := span_bounds qOwn
-  rw [(spans_ofBelowHeight _).1, (spans_ofBelowHeight _).2] at bounds
-  change (parent.component t).val.val.spanLeft ≤ x (gapLeft word q) ∧
-    x (gapRight word q) ≤ (parent.component t).val.val.spanRight at bounds
-  let l : Fin m := ⟨t.val - 1, by omega⟩
-  let r : Fin m := ⟨t.val, before⟩
-  have leftIndex : l.succ = t := Fin.ext (by change t.val - 1 + 1 = t.val; omega)
-  have rightIndex : r.castSucc = t := rfl
-  have left := parent.rightStart l
-  have right := parent.leftEnd r
-  rw [leftIndex] at left
-  rw [rightIndex] at right
-  have withinTop : x (gapLeft word g) < x (gapLeft word q) ∧ x (gapRight word q) < x (gapRight word g) :=
-    ⟨((parent.ray l).property.2.1.1.trans_eq left.symm).trans_le bounds.1,
-      bounds.2.trans_lt (right.trans_lt (parent.ray r).property.2.1.2)⟩
-  have evenAt (k : Fin n) : Even (raysAt x (x (markerPoint (child.ray k).val))).card := by
-    let j := (child.ray k).val
-    let atX := x (markerPoint j)
-    have visible : VisibleToGap x height j q := (child.ray k).property
-    have passParent : InGap x (markerPoint j) g :=
-      ⟨withinTop.1.trans visible.2.1.1, visible.2.1.2.trans withinTop.2⟩
-    have span : (parent.component t).val.val.spanLeft < atX ∧ atX < (parent.component t).val.val.spanRight :=
-      ⟨bounds.1.trans_lt visible.2.1.1, visible.2.1.2.trans_le bounds.2⟩
-    have through : throughAt x atX = {q, g} := by
-      ext p
-      rw [mem_throughAt, Finset.mem_insert, Finset.mem_singleton]
-      constructor
-      · intro pass
-        by_cases pg : p = g
-        · exact Or.inr pg
-        · left
-          have ov : GapOverlap x p g := ⟨pass.1.trans passParent.2, passParent.1.trans pass.2⟩
-          have gm : g ∈ blocks.columns i := columns.symm ▸ Finset.mem_insert_self _ _
-          have pm := blocks.mem_columns.mpr ((blocks.mem_columns.mp gm).trans (blocks.overlaps ov).symm)
-          have low := (Finset.mem_insert.mp (columns ▸ pm)).resolve_left pg
-          have h := ((parent.mem_lowerColumns_iff_within checked).mp low).1
-          have lowParent : height (gapRun word p) < height (gapRun word g) := by
-            simpa only [Segment.height, gapSegment_height] using h
-          have pOwn := (parent.owns_iff_span_overlap checked).mpr
-            ⟨lowParent, span.1.trans pass.2, pass.1.trans span.2⟩
-          rcases Finset.mem_insert.mp ((same _).mp pOwn) with eq | lower
-          · exact eq
-          · have lowChild := ((child.mem_lowerColumns_iff_within checked).mp lower).1
-            have lowQ : height (gapRun word p) < height (gapRun word q) := by
-              simpa only [Segment.height, gapSegment_height] using lowChild
-            have above := RayStationStack.through_higher order injective
-              (geometryValid_of_check checked).2 visible.1 pass
-            have crosses := Horizontal.gap_in_run_span_of_gaps order.gaps p
-            exact (visible.2.2.2 ⟨p, above, lowQ, crosses.1.trans pass.1.le, pass.2.le.trans crosses.2⟩).elim
-      · rintro (rfl | rfl)
-        · exact visible.2.1
-        · exact passParent
-    have distinct : (parent.component t).val ≠ (parent.component u).val :=
-      fun eq => different (parent.component.injective (Subtype.ext eq))
-    have separated := below_top_spans_separated checked distinct
-    have fromStart := endpoint_reaches_child parent start (Or.inl rfl)
-    have fromFinish := endpoint_reaches_child parent finish (Or.inr rfl)
-    change (parent.component u).val.val.spanLeft ≤ x 0 ∧
-      x 0 ≤ (parent.component u).val.val.spanRight at fromStart
-    change (parent.component u).val.val.spanLeft ≤ x (Fin.last (word.length + 1)) ∧
-      x (Fin.last (word.length + 1)) ≤ (parent.component u).val.val.spanRight at fromFinish
-    have side : x 0 < atX ↔ x (Fin.last (word.length + 1)) < atX := by
-      rcases separated with h | h <;> omega
-    have parity := raysAt_parity_eq_throughAt_of_same_side order.gaps stations
-      ⟨j, mem_raysAt.mpr ⟨visible.1, rfl⟩⟩ side
-    rw [through, Finset.card_insert_of_notMem (by simpa using qne), Finset.card_singleton] at parity
-    exact ZMod.natCast_eq_zero_iff_even.mp (parity.trans (by decide))
-  have count := retained_rays_card_eq_child_and_contact_counts child stations checked (parent.Owns t) same
-  apply ZMod.natCast_eq_zero_iff_even.mp
-  change ((raysBetween (parent.Owns t)).card : ZMod 2) = 0
-  rw [count, Nat.cast_add, Nat.cast_sum, Nat.cast_sum]
-  have empty (v : Fin (n + 1)) : child.childRays v = ∅ :=
-    child.childRays_eq_empty_of_internal_turns v (fun j a b => (noCut v j ⟨a, b⟩).elim)
-  simp only [empty, Finset.card_empty, Nat.cast_zero, (evenAt _).natCast_zmod_two, Finset.sum_const_zero, zero_add]
+  have above := ceilingUpperGaps_of_interior_child parent checked after before child root
+    (blocks.ceilingUpperGaps_empty parent checked columns)
+  have qOwn := (parent.owns_iff_insert_lowerColumns child checked root q).mpr (Finset.mem_insert_self _ _)
+  have ends := wordEndsToOneSide_of_distinct_children parent checked different start finish qOwn
+  have evenChildren (v : Fin (n + 1)) : Even (child.childRays v).card := by
+    rw [child.childRays_eq_empty_of_internal_turns v (fun j a b => (noCut v j ⟨a, b⟩).elim), Finset.card_empty]
+    exact Even.zero
+  apply even_child_rays_of_contact_sum parent stations checked child root evenChildren
+  apply Finset.sum_eq_zero
+  intro k _
+  have parity := raysAt_parity_of_ceiling_upper_gaps (order := order) (injective := injective)
+    stations checked (child.ray k).property above ends
+  simpa using parity.trans (by decide : ((1 + 1 : Nat) : ZMod 2) = 0)
 
 /-- When the left contact has odd ray count and neither word endpoint
 belongs to the child, opposite contacts are equivalent to an even
 number of retained rays in that child. -/
-theorem Blocks.opposite_contacts_iff_even_child_rays
+theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.opposite_contacts_iff_even_child_rays
     (chain : CoveredCeilingChain order injective g m)
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
     (checked : check (drawWord x height) = true)
-    (columns : blocks.columns i = insert g chain.lowerColumns)
     (l r : Fin m) (next : l.val + 1 = r.val)
     (start : ¬ chain.Owns l.succ 0) (finish : ¬ chain.Owns l.succ (Fin.last word.length))
-    (sameSide : x 0 < x (markerPoint (chain.ray l).val) ↔
-      x (Fin.last (word.length + 1)) < x (markerPoint (chain.ray l).val)) :
+    (odd : Odd (raysAt x (x (markerPoint (chain.ray l).val))).card) :
     (chain.ray l).val.val % 2 ≠ (chain.ray r).val.val % 2 ↔ Even (chain.childRays l.succ).card := by
-  have odd := blocks.odd_rays_at_contact chain stations checked columns l sameSide
   have count := chain.childRayCount_parity stations checked l r (Fin.ext next)
   simp only [childEndState, ite_eq_right start, ite_eq_right finish, odd.natCast_zmod_two,
     one_mul, sub_self] at count
@@ -580,6 +701,19 @@ theorem Blocks.opposite_contacts_iff_even_child_rays
             chain.childContactOffset l r := by abel
       _ = _ := by rw [count, zero_sub, ZMod.neg_eq_self_mod_two]
   rw [← chain.childContactOffset_eq_zero_iff, ← equal, ZMod.natCast_eq_zero_iff_even]
+
+theorem Blocks.opposite_contacts_iff_even_child_rays
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (columns : blocks.columns i = insert g chain.lowerColumns)
+    (l r : Fin m) (next : l.val + 1 = r.val)
+    (start : ¬ chain.Owns l.succ 0) (finish : ¬ chain.Owns l.succ (Fin.last word.length))
+    (sameSide : x 0 < x (markerPoint (chain.ray l).val) ↔
+      x (Fin.last (word.length + 1)) < x (markerPoint (chain.ray l).val)) :
+    (chain.ray l).val.val % 2 ≠ (chain.ray r).val.val % 2 ↔ Even (chain.childRays l.succ).card :=
+  chain.opposite_contacts_iff_even_child_rays stations checked l r next start finish
+    (blocks.odd_rays_at_contact chain stations checked columns l sameSide)
 
 /-- An interior child retaining only turns and owning neither word
 endpoint has opposite facing contacts if both endpoints lie on the

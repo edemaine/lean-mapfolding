@@ -1126,6 +1126,24 @@ theorem owns_iff_insert_lowerColumns
     · exact Within.refl _
     · exact own
 
+/-- Both ends of a gap in an interior child lie strictly inside the
+ceiling. -/
+theorem gap_strictly_inside_ceiling (checked : check (drawWord x height) = true)
+    {t : Fin (m + 1)} (after : 0 < t.val) (before : t.val < m)
+    {q : Gap word} (own : chain.Owns t q) :
+    x (gapLeft word g) < x (gapLeft word q) ∧ x (gapRight word q) < x (gapRight word g) := by
+  have bounds := chain.owner_bounds checked own
+  let l : Fin m := ⟨t.val - 1, by omega⟩
+  let r : Fin m := ⟨t.val, before⟩
+  have leftIndex : l.succ = t := Fin.ext (by change t.val - 1 + 1 = t.val; omega)
+  have rightIndex : r.castSucc = t := rfl
+  have left := chain.rightStart l
+  have right := chain.leftEnd r
+  rw [leftIndex] at left
+  rw [rightIndex] at right
+  exact ⟨((chain.ray l).property.2.1.1.trans_eq left.symm).trans_le bounds.1,
+    bounds.2.trans_lt (right.trans_lt (chain.ray r).property.2.1.2)⟩
+
 include chain in
 /-- A covered ceiling has an even number of internal contacts. -/
 theorem even_contacts (checked : check (drawWord x height) = true) (covered : GapCovered x height g) :
