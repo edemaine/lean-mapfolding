@@ -509,4 +509,44 @@ theorem gapCovered_iff_of_reversal_geometry
       gapCovered_of_reversal_geometry ord inj order injective (e g) e.symm bound mirror reverseData covered
   · exact gapCovered_of_reversal_geometry order injective ord inj g e bound mirror gapData
 
+/-- A gap maximal below a ceiling remains the root of its lower
+component after reversing the drawing. -/
+theorem reversed_lower_component_at_root
+    {word short : List Junction} {x : WordPoint word → Nat} {xs : WordPoint short → Nat}
+    {height : RunIndex word → Nat} {hs : RunIndex short → Nat}
+    {order : WordDrawingOrder x height} {ord : WordDrawingOrder xs hs}
+    {injective : Function.Injective height} {inj : Function.Injective hs}
+    (valid : check (drawWord xs hs) = true)
+    (e : Gap word ≃ Gap short) {p g : Gap word} {rg : Gap short} (atRoof : e g = rg)
+    (level : ∀ q, (gapSegment ord inj (e q)).height = (gapSegment order injective q).height)
+    (preserves : ∀ a b, (gapSegment ord inj (e a)).Within (gapSegment ord inj (e b)) ↔
+      (gapSegment order injective a).Within (gapSegment order injective b))
+    (low : (gapSegment order injective p).height < (gapSegment order injective g).height)
+    (under : (gapSegment order injective p).Within (gapSegment order injective g))
+    (maximal : ∀ q, (gapSegment order injective p).Within (gapSegment order injective q) →
+      (gapSegment order injective q).height < (gapSegment order injective g).height →
+      gapSegment order injective p = gapSegment order injective q) :
+    ∃ lower : LowerComponent (gapSegment ord inj rg),
+      gapSegment ord inj (e p) = lower.val.ofBelowHeight ∧
+      lower.val.ofBelowHeight.Within (gapSegment ord inj rg) := by
+  let rev := gapSegment ord inj
+  have pBelow : (rev (e p)).height < (rev rg).height := by rw [← atRoof,level,level]; exact low
+  obtain ⟨lower,withinLow⟩ := exists_top_belowHeight valid ((rev (e p)).toBelowHeight pBelow)
+  have within : (rev (e p)).Within lower.val.ofBelowHeight := by
+    simpa only [ofBelowHeight_toBelowHeight] using within_ofBelowHeight_iff.mpr withinLow
+  obtain ⟨q,atQ⟩ := (gapSegment_bijective ord inj).2 lower.val.ofBelowHeight
+  obtain ⟨r,rfl⟩ := e.surjective q
+  have rBelow : (rev (e r)).height < (rev (e g)).height := by
+    change (gapSegment ord inj (e r)).height < (rev (e g)).height
+    rw [atQ,atRoof]
+    exact (mem_belowHeight.mp lower.val.runMem).2
+  have pWithin := (preserves p r).mp (atQ.symm ▸ within)
+  have pr := gapSegment_injective order injective (maximal r pWithin (by
+    rw [← level r,← level g]
+    exact rBelow))
+  have root : rev (e p) = lower.val.ofBelowHeight := pr.symm ▸ atQ
+  have roof : (rev (e p)).Within (rev rg) := atRoof ▸ (preserves p g).mpr under
+  exact ⟨lower,root,root ▸ roof⟩
+
+
 end MapFolding.ComponentAssembly
