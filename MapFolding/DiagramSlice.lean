@@ -184,6 +184,40 @@ private theorem any_covers_slice {runs : List Run} (ordered : runs.all Run.wellO
     · simpa only [Run.clipped_height] using hp
     · rwa [Run.clipped_covers positive (Nat.le_of_lt l) (Nat.le_of_lt h)]
 
+/-- A retained turn keeps its connector clearance when both incident
+runs meet the window and the turn lies within its boundaries. -/
+theorem joins_slice_of_positive {runs : List Run} (valid : check runs = true) {a b : Run}
+    (pair : (a, b) ∈ runs.zip runs.tail) {lo hi : Nat} (left : lo ≤ a.finish) (right : a.finish ≤ hi)
+    (aPositive : max lo a.left < min hi a.right) (bPositive : max lo b.left < min hi b.right) :
+    joins (slice runs lo hi) (a.clipped lo hi) (b.clipped lo hi) = true := by
+  have joinsOld := joins_of_check valid pair
+  simp only [joins, Bool.and_eq_true, beq_iff_eq] at joinsOld
+  obtain ⟨⟨same, reverse⟩, clear⟩ := joinsOld
+  have finish : (a.clipped lo hi).finish = a.finish := by
+    by_cases direction : a.start < a.finish
+    · have forward : a.forward = true := by simp [Run.forward, direction]
+      simp [Run.clipped, forward, Run.right, Nat.max_eq_right (Nat.le_of_lt direction),
+        Nat.min_eq_right right]
+    · have forward : a.forward = false := by simp [Run.forward, direction]
+      simp [Run.clipped, forward, Run.left, Nat.min_eq_right (Nat.le_of_not_gt direction),
+        Nat.max_eq_right left]
+  have start : (b.clipped lo hi).start = b.start := by
+    rw [same] at left right
+    by_cases direction : b.start < b.finish
+    · have forward : b.forward = true := by simp [Run.forward, direction]
+      simp [Run.clipped, forward, Run.left, Nat.min_eq_left (Nat.le_of_lt direction),
+        Nat.max_eq_right left]
+    · have forward : b.forward = false := by simp [Run.forward, direction]
+      simp [Run.clipped, forward, Run.right, Nat.max_eq_left (Nat.le_of_not_gt direction),
+        Nat.min_eq_right right]
+  simp only [joins, Bool.and_eq_true, beq_iff_eq, finish, start, (Run.clipped_bounds aPositive).2.2,
+    (Run.clipped_bounds bPositive).2.2, Run.clipped_height]
+  refine ⟨⟨same, reverse⟩, List.all_eq_true.mpr ?_⟩
+  intro c mem
+  obtain ⟨r, old, positive, rfl⟩ := mem_slice.mp mem
+  rw [Run.clipped_height, Run.clipped_covers positive left right]
+  exact List.all_eq_true.mp clear r old
+
 /-- A turn strictly inside the window retains both incident pieces and
 the clearance of its vertical connector. -/
 theorem joins_slice {runs : List Run} (valid : check runs = true) {a b : Run}
@@ -203,31 +237,8 @@ theorem joins_slice {runs : List Run} (valid : check runs = true) {a b : Run}
   have bPositive : max lo b.left < min hi b.right := by
     unfold Run.left Run.right
     omega
-  have finish : (a.clipped lo hi).finish = a.finish := by
-    by_cases direction : a.start < a.finish
-    · have forward : a.forward = true := by simp [Run.forward, direction]
-      simp [Run.clipped, forward, Run.right, Nat.max_eq_right (Nat.le_of_lt direction),
-        Nat.min_eq_right (Nat.le_of_lt right)]
-    · have forward : a.forward = false := by simp [Run.forward, direction]
-      simp [Run.clipped, forward, Run.left, Nat.min_eq_right (Nat.le_of_not_gt direction),
-        Nat.max_eq_right (Nat.le_of_lt left)]
-  have start : (b.clipped lo hi).start = b.start := by
-    rw [same] at left right
-    by_cases direction : b.start < b.finish
-    · have forward : b.forward = true := by simp [Run.forward, direction]
-      simp [Run.clipped, forward, Run.left, Nat.min_eq_left (Nat.le_of_lt direction),
-        Nat.max_eq_right (Nat.le_of_lt left)]
-    · have forward : b.forward = false := by simp [Run.forward, direction]
-      simp [Run.clipped, forward, Run.right, Nat.max_eq_left (Nat.le_of_not_gt direction),
-        Nat.min_eq_right (Nat.le_of_lt right)]
-  refine ⟨mem_slice.mpr ⟨a, aMem, aPositive, rfl⟩, mem_slice.mpr ⟨b, bMem, bPositive, rfl⟩, ?_⟩
-  simp only [joins, Bool.and_eq_true, beq_iff_eq, finish, start, (Run.clipped_bounds aPositive).2.2,
-    (Run.clipped_bounds bPositive).2.2, Run.clipped_height]
-  refine ⟨⟨same, reverse⟩, List.all_eq_true.mpr ?_⟩
-  intro c mem
-  obtain ⟨r, old, positive, rfl⟩ := mem_slice.mp mem
-  rw [Run.clipped_height, Run.clipped_covers positive (Nat.le_of_lt left) (Nat.le_of_lt right)]
-  exact List.all_eq_true.mp clear r old
+  exact ⟨mem_slice.mpr ⟨a, aMem, aPositive, rfl⟩, mem_slice.mpr ⟨b, bMem, bPositive, rfl⟩,
+    joins_slice_of_positive valid pair (Nat.le_of_lt left) (Nat.le_of_lt right) aPositive bPositive⟩
 
 /-- A marker strictly in the window first sees the same run above it. -/
 theorem visible_slice {runs : List Run} (ordered : runs.all Run.wellOrdered = true)
@@ -557,6 +568,58 @@ theorem RunConditions.slice {runs : List Run} (valid : RunConditions runs) {lo h
   ⟨all_ordered_slice valid.ordered lo hi, heights_nodup_slice valid.heights lo hi,
     matchingRays_slice valid.matched lo hi,
     balancedSegments_slice valid.ordered valid.balanced separateLeft separateRight⟩
+
+/-- A window preserves balance if every segment shortened by clipping
+is uncovered in the window. -/
+theorem balancedSegments_slice_of_uncovered_clips {runs : List Run}
+    (ordered : runs.all Run.wellOrdered = true) (balanced : balancedSegments runs = true)
+    {lo hi : Nat}
+    (uncovered : ∀ r ∈ runs, ∀ a b, (a, b) ∈ r.segments → max lo a < min hi b →
+      a < lo ∨ hi < b → constrained runs r (max lo a) (min hi b) = false) :
+    balancedSegments (slice runs lo hi) = true := by
+  simp only [balancedSegments, List.all_eq_true]
+  intro s mem
+  obtain ⟨r, old, positive, rfl⟩ := mem_slice.mp mem
+  rintro ⟨a, b⟩ clipped
+  obtain ⟨c, d, segment, rfl, rfl, width⟩ :=
+    (Run.clipped_segments_iff_intersects (List.all_eq_true.mp ordered r old) positive).mp clipped
+  rw [constrained_slice (Nat.le_max_left ..) (Nat.min_le_left ..),
+    visibleBalance_slice ordered (Nat.le_max_left ..) (Nat.min_le_left ..) positive]
+  by_cases shortened : c < lo ∨ hi < d
+  · simp only [uncovered r old c d segment width shortened, Bool.not_false, Bool.true_or]
+  · have left : max lo c = c := Nat.max_eq_right (by omega)
+    have right : min hi d = d := Nat.min_eq_right (by omega)
+    rw [left, right]
+    exact List.all_eq_true.mp (List.all_eq_true.mp balanced r old) (c, d) segment
+
+/-- A cut splitting segments but crossing no lower run in either
+adjacent unit preserves the horizontal run conditions on both sides. -/
+theorem RunConditions.slice_at_isolated_cut {runs : List Run} (valid : RunConditions runs)
+    {lo cut hi : Nat} (before : lo < cut) (after : cut < hi)
+    (loSeparate : IsSeparator runs lo) (hiSeparate : IsSeparator runs hi)
+    (isolated : ∀ r ∈ runs, ∀ a b, (a, b) ∈ r.segments → a < cut → cut < b →
+      ∀ low ∈ runs, low.height < r.height →
+        ¬ (low.left ≤ cut - 1 ∧ cut - 1 < low.right) ∧ ¬ (low.left ≤ cut ∧ cut < low.right)) :
+    RunConditions (RayDiagram.slice runs lo cut) ∧ RunConditions (RayDiagram.slice runs cut hi) := by
+  have conditions {a b : Nat} (balance : balancedSegments (RayDiagram.slice runs a b) = true) :
+      RunConditions (RayDiagram.slice runs a b) :=
+    ⟨all_ordered_slice valid.ordered a b, heights_nodup_slice valid.heights a b,
+      matchingRays_slice valid.matched a b, balance⟩
+  constructor <;> apply conditions <;> apply balancedSegments_slice_of_uncovered_clips valid.ordered valid.balanced
+  · intro r rm a b segment positive clipped
+    have crossRight : cut < b := clipped.resolve_left (fun h => loSeparate r rm a b segment ⟨h, by omega⟩)
+    have crossLeft : a < cut := by omega
+    rw [Bool.eq_false_iff]
+    intro constrained
+    obtain ⟨low, lm, lower, hl, hr⟩ := (constrained_iff ..).mp constrained (cut - 1) (by omega) (by omega)
+    exact (isolated r rm a b segment crossLeft crossRight low lm lower).1 ⟨hl, hr⟩
+  · intro r rm a b segment positive clipped
+    have crossLeft : a < cut := clipped.resolve_right (fun h => hiSeparate r rm a b segment ⟨by omega, h⟩)
+    have crossRight : cut < b := by omega
+    rw [Bool.eq_false_iff]
+    intro constrained
+    obtain ⟨low, lm, lower, hl, hr⟩ := (constrained_iff ..).mp constrained cut (by omega) (by omega)
+    exact (isolated r rm a b segment crossLeft crossRight low lm lower).2 ⟨hl, hr⟩
 
 /-- Any original separator remains a separator after slicing. -/
 theorem IsSeparator.slice {runs : List Run} {x lo hi : Nat} (separator : IsSeparator runs x)

@@ -1,5 +1,5 @@
 import MapFolding.IndexedMatching
-import MapFolding.RayDiagram
+import MapFolding.RayNormalization
 import MapFolding.RunEndpoints
 
 /-! Reading a word as a centerline drawing with prescribed coordinates.
@@ -212,6 +212,73 @@ def drawingPoints {w : List Junction} (x : WordPoint w → Nat) (height : RunInd
 heights. -/
 def drawWord {w : List Junction} (x : WordPoint w → Nat) (height : RunIndex w → Nat) : List Run :=
   draw (x 0) (x (Fin.last (w.length + 1))) (height (gapRun w 0)) (drawingPoints x height)
+
+private theorem drawFrom_reindex (f g : Nat → Nat) (points : List DrawingPoint) (start finish level : Nat) :
+    drawFrom (f start) (f finish) (g level)
+        (points.map fun p => ⟨p.junction, f p.x, g p.nextHeight⟩) =
+      ((drawFrom start finish level points).1.reindex f g,
+        (drawFrom start finish level points).2.map (Run.reindex f g)) := by
+  induction points generalizing start level with
+  | nil => rfl
+  | cons p rest ih =>
+    cases kind : p.junction <;>
+      simp [drawFrom, kind, ih, addMark, Run.reindex] <;> rfl
+
+/-- Applying a coordinate map to the indexed drawing agrees with
+applying it to each run of the resulting centerline. -/
+theorem drawWord_reindex {w : List Junction} (x : WordPoint w → Nat) (height : RunIndex w → Nat)
+    (f g : Nat → Nat) :
+    drawWord (f ∘ x) (g ∘ height) = (drawWord x height).map (Run.reindex f g) := by
+  have points : drawingPoints (f ∘ x) (g ∘ height) =
+      (drawingPoints x height).map (fun p => ⟨p.junction, f p.x, g p.nextHeight⟩) := by
+    simp [drawingPoints, locatedAt, List.map_map, Function.comp_def]
+  simp only [drawWord, draw, Function.comp_apply, points, drawFrom_reindex, List.map_cons]
+
+/-- The abscissas of the marked junctions and the connecting turns in
+centerline traversal order. -/
+def junctionAbscissas : List Run → List Nat
+  | [] => []
+  | r :: rest => r.marks.map Prod.fst ++
+      (match rest with | [] => [] | _ :: _ => [r.finish]) ++ junctionAbscissas rest
+
+theorem junctionAbscissas_length (runs : List Run) : (junctionAbscissas runs).length = (word runs).length := by
+  induction runs with
+  | nil => rfl
+  | cons a rest ih =>
+    cases rest with
+    | nil => simp [junctionAbscissas, word]
+    | cons b rest =>
+      have positions : junctionAbscissas (a :: b :: rest) =
+          a.marks.map Prod.fst ++ [a.finish] ++ junctionAbscissas (b :: rest) := rfl
+      have reads : word (a :: b :: rest) =
+          a.marks.map (fun m => if m.2 = .north then .north else .south) ++
+            [if b.height < a.height then .east else .west] ++ word (b :: rest) := rfl
+      rw [positions, reads]
+      simp only [List.length_append, List.length_map, List.length_singleton, ih]
+
+private theorem junctionAbscissas_addMark (start : Nat) (mark : Mark) (drawing : Run × List Run) :
+    let result := addMark start mark drawing
+    junctionAbscissas (result.1 :: result.2) = mark.1 :: junctionAbscissas (drawing.1 :: drawing.2) := by
+  rcases drawing with ⟨first, rest⟩
+  cases rest <;> simp [addMark, junctionAbscissas]
+
+theorem junctionAbscissas_draw (start finish level : Nat) (points : List DrawingPoint) :
+    junctionAbscissas (draw start finish level points) = points.map DrawingPoint.x := by
+  induction points generalizing start level with
+  | nil => rfl
+  | cons p rest ih =>
+    cases h : p.junction
+    · simpa [draw, drawFrom, h, junctionAbscissas_addMark] using
+        congrArg (List.cons p.x) (ih p.x level)
+    · simpa [draw, drawFrom, h, junctionAbscissas_addMark] using
+        congrArg (List.cons p.x) (ih p.x level)
+    · simpa [draw, drawFrom, h, junctionAbscissas] using congrArg (List.cons p.x) (ih p.x p.nextHeight)
+    · simpa [draw, drawFrom, h, junctionAbscissas] using congrArg (List.cons p.x) (ih p.x p.nextHeight)
+
+theorem junctionAbscissas_drawWord {w : List Junction} (x : WordPoint w → Nat) (height : RunIndex w → Nat) :
+    junctionAbscissas (drawWord x height) = (List.finRange w.length).map (x ∘ markerPoint) := by
+  rw [drawWord, junctionAbscissas_draw]
+  simp [drawingPoints, locatedAt, List.map_map, Function.comp_def]
 
 private theorem drawingPoints_junctions {w : List Junction} (x : WordPoint w → Nat) (height : RunIndex w → Nat) :
     (drawingPoints x height).map DrawingPoint.junction = w := by

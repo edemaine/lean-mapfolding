@@ -1,0 +1,341 @@
+import MapFolding.CeilingCutChains
+import MapFolding.DiagramSeparation
+import MapFolding.SingleCrossingSlice
+
+/-! Clipping at an isolated interior point of a ceiling preserves the
+horizontal run checks. The two neighboring units of the cut guarantee
+that both pieces of the shortened ceiling remain uncovered. -/
+
+namespace MapFolding.ComponentAssembly
+
+open GluingCandidate RayDiagram
+
+variable {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+variable {g : Gap word}
+
+/-- Consecutive units crossed only by the ceiling permit slicing along
+their common boundary. All other gaps keep their balance tests. -/
+theorem CeilingCut.run_conditions_at_internal_line (before after : CeilingCut x g)
+    (adjacent : before.left + 1 = after.left)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true)
+    {lo hi : Nat} (within : ∀ p, lo ≤ x p ∧ x p ≤ hi) :
+    RunConditions (slice (drawWord x height) lo after.left) ∧
+      RunConditions (slice (drawWord x height) after.left hi) := by
+  let runs := drawWord x height
+  have lowerBound : lo < after.left := by
+    have inside := before.inside.1
+    have bound := (within (gapLeft word g)).1
+    omega
+  have upperBound : after.left < hi := after.inside.2.trans_le (within _).2
+  have separated : IsSeparator runs lo ∧ IsSeparator runs hi := by
+    have bounds (r : Run) (rm : r ∈ runs) (a b : Nat) (seg : (a, b) ∈ r.segments) : lo ≤ a ∧ b ≤ hi := by
+      obtain ⟨p, _, left, right⟩ := DiagramSeparator.gap_of_segment order injective rm seg
+      exact ⟨left.symm ▸ (within _).1, right.symm ▸ (within _).2⟩
+    exact ⟨fun r rm a b seg h => h.1.not_ge (bounds r rm a b seg).1,
+      fun r rm a b seg h => h.2.not_ge (bounds r rm a b seg).2⟩
+  apply (RunConditions.of_check checked).slice_at_isolated_cut
+    lowerBound upperBound separated.1 separated.2
+  intro r rm a b seg left right low lm lower
+  obtain ⟨p, ph, pl, pr⟩ := DiagramSeparator.gap_of_segment order injective rm seg
+  have eq : p = g := by
+    by_contra ne
+    rw [pl] at left
+    rw [pr] at right
+    exact (after.excludes p ne).elim right.not_ge (fun h => left.not_ge h.le)
+  have clear (cut : CeilingCut x g) (covers : low.left ≤ cut.left ∧ cut.left < low.right) : False := by
+    obtain ⟨l, h, segment, hl, hh⟩ := low.segment_covering_unit covers.1 covers.2
+    obtain ⟨q, qh, ql, qr⟩ := DiagramSeparator.gap_of_segment order injective lm segment
+    have ne : q ≠ g := fun same => lower.ne (qh.trans (same ▸ eq.symm ▸ ph).symm)
+    rw [ql] at hl
+    rw [qr] at hh
+    exact (cut.excludes q ne).elim hh.not_ge hl.not_gt
+  have unit : after.left - 1 = before.left := by omega
+  exact ⟨fun covers => clear before (unit ▸ covers), clear after⟩
+
+private theorem doubled_drawing_order (order : WordDrawingOrder x height) :
+    WordDrawingOrder (fun p => 2 * x p) height := by
+  refine ⟨fun p => ?_, order.east, order.west⟩
+  have step := order.gaps p
+  omega
+
+private theorem doubled_drawing_checked (checked : check (drawWord x height) = true) :
+    check (drawWord (fun p => 2 * x p) height) = true := by
+  let f (a : Nat) := 2 * a
+  change check (drawWord (f ∘ x) (id ∘ height)) = true
+  rw [drawWord_reindex]
+  have preserve : CoordinateOrder (drawWord x height) f id :=
+    ⟨fun {_ _} _ _ => by unfold f; omega, fun {_ _} _ _ => Iff.rfl⟩
+  exact preserve.check_reindex.trans checked
+
+/-- The two unit intervals obtained by doubling an empty cut are both
+crossed only by its ceiling gap. -/
+def CeilingCut.doubled (cut : CeilingCut x g) (offset : Nat) (small : offset ≤ 1) :
+    CeilingCut (fun p => 2 * x p) g where
+  left := 2 * cut.left + offset
+  inside := by
+    have inside := cut.inside
+    omega
+  excludes := fun p ne => by
+    rcases cut.excludes p ne with left | right
+    · exact Or.inl (by omega)
+    · exact Or.inr (by omega)
+
+/-- Every empty cut can be placed strictly between word points by
+doubling the abscissas. Both resulting slices inherit the run checks. -/
+theorem CeilingCut.doubled_run_conditions (cut : CeilingCut x g)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true)
+    {bound : Nat} (within : ∀ p, x p ≤ bound) :
+    let runs := drawWord (fun p => 2 * x p) height
+    let line := 2 * cut.left + 1
+    RunConditions (slice runs 0 line) ∧ RunConditions (slice runs line (2 * bound)) := by
+  exact (cut.doubled 0 (by decide)).run_conditions_at_internal_line (cut.doubled 1 (by decide))
+    rfl (doubled_drawing_order order) injective (doubled_drawing_checked checked)
+    (fun p => ⟨Nat.zero_le _, Nat.mul_le_mul_left 2 (within p)⟩)
+
+/-- In the doubled drawing, the ceiling run is the only run meeting
+the cut. -/
+theorem CeilingCut.doubled_run_split (cut : CeilingCut x g)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true) :
+    let runs := drawWord (fun p => 2 * x p) height
+    let line := 2 * cut.left + 1
+    ∃ (pre post : List Run) (r : Run), runs = pre ++ r :: post ∧
+      r.height = height (gapRun word g) ∧ r.left < line ∧ line < r.right ∧
+      (∀ s ∈ pre ++ post, s.right < line ∨ line < s.left) := by
+  let y (p : WordPoint word) := 2 * x p
+  let runs := drawWord y height
+  let line := 2 * cut.left + 1
+  have drawing : WordDrawingOrder y height := doubled_drawing_order order
+  have valid : check runs = true := doubled_drawing_checked checked
+  obtain ⟨r, rm, rh, rl, rr⟩ := drawWord_run_of_gap_of_order drawing.gaps injective g
+  have bounds := Horizontal.gap_in_run_span_of_gaps drawing.gaps g
+  have inside := (cut.doubled 1 (by decide)).inside
+  have loInside := (cut.doubled 0 (by decide)).inside.1
+  have left : r.left < line := by
+    rw [rl]
+    exact bounds.1.trans_lt (Nat.lt_succ_of_le loInside)
+  have right : line < r.right := rr ▸ inside.2.trans_le bounds.2
+  have apart (s : Run) (sm : s ∈ runs) (ne : s ≠ r) : s.right < line ∨ line < s.left := by
+    by_contra! straddle
+    obtain ⟨p, _, sl, sr⟩ := drawWord_run_span_of_gaps drawing.gaps sm
+    have sl' : s.left = 2 * x (runLeftPoint p).val := sl
+    have sr' : s.right = 2 * x (runRightPoint p).val := sr
+    have low : s.left ≤ 2 * cut.left := by dsimp [line] at straddle; omega
+    have high : 2 * cut.left < s.right := by dsimp [line] at straddle; omega
+    obtain ⟨a, b, member, al, br⟩ := s.segment_covering_unit low high
+    obtain ⟨q, qh, qa, qb⟩ := DiagramSeparator.gap_of_segment drawing injective sm member
+    have notCeiling : q ≠ g := fun eq => ne (drawWord_run_eq_of_height injective sm rm (qh.trans (eq ▸ rh.symm)))
+    have classified := (cut.doubled 0 (by decide)).excludes q notCeiling
+    change y (gapRight word q) ≤ 2 * cut.left ∨ 2 * cut.left < y (gapLeft word q) at classified
+    exact classified.elim (fun h => br.not_ge (qb.trans_le h)) (fun h => al.not_gt (h.trans_eq qa.symm))
+  obtain ⟨pre, post, split⟩ := List.append_of_mem rm
+  change runs = pre ++ r :: post at split
+  have noRepeat : ∀ s ∈ pre ++ post, s ≠ r := by
+    intro s sm eq
+    have nodup := heights_nodup_of_check valid
+    rw [split] at nodup
+    simp only [List.map_append, List.map_cons, List.nodup_append, List.nodup_cons] at nodup
+    subst s
+    rcases List.mem_append.mp sm with earlier | later
+    · exact nodup.2.2 _ (List.mem_map_of_mem earlier) _ List.mem_cons_self rfl
+    · exact nodup.2.1.1 (List.mem_map_of_mem later)
+  refine ⟨pre, post, r, split, rh, left, right, fun s sm => apart s ?_ (noRepeat s sm)⟩
+  rw [split]
+  exact (List.mem_append.mp sm).elim (List.mem_append_left _)
+    (fun h => List.mem_append_right _ (List.mem_cons_of_mem _ h))
+
+private theorem doubled_run_bounds (order : WordDrawingOrder x height)
+    {bound : Nat} (within : ∀ p, x p ≤ bound) :
+    ∀ s ∈ drawWord (fun p => 2 * x p) height, 0 ≤ s.left ∧ s.right ≤ 2 * bound := by
+  intro s sm
+  obtain ⟨p, _, _, right⟩ := drawWord_run_span_of_gaps (doubled_drawing_order order).gaps sm
+  exact ⟨Nat.zero_le _, right.trans_le (Nat.mul_le_mul_left 2 (within (runRightPoint p).val))⟩
+
+private theorem doubled_cut_clear (cut : CeilingCut x g) (order : WordDrawingOrder x height) :
+    ClearCut (drawWord (fun p => 2 * x p) height) (2 * cut.left + 1) := by
+  intro s sm m mm eq
+  obtain ⟨j, color, _, _, marker⟩ := drawWord_mark_origin_of_order (doubled_drawing_order order) sm mm
+  have hp := (congrArg Prod.fst marker).symm.trans eq
+  change 2 * x (markerPoint j) = 2 * cut.left + 1 at hp
+  omega
+
+/-- The slices at an empty ceiling cut retain both the connector
+geometry and the horizontal run checks. -/
+theorem CeilingCut.doubled_slice_conditions (cut : CeilingCut x g)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true)
+    {bound : Nat} (within : ∀ p, x p ≤ bound) :
+    let runs := drawWord (fun p => 2 * x p) height
+    let line := 2 * cut.left + 1
+    (RunConnections (slice runs 0 line) ∧ RunConditions (slice runs 0 line)) ∧
+      (RunConnections (slice runs line (2 * bound)) ∧ RunConditions (slice runs line (2 * bound))) := by
+  let runs := drawWord (fun p => 2 * x p) height
+  let line := 2 * cut.left + 1
+  obtain ⟨pre, post, r, split, _, lo, hi, apart⟩ := cut.doubled_run_split order injective checked
+  change runs = pre ++ r :: post at split
+  have oldValid : check runs = true := doubled_drawing_checked checked
+  have fresh : line ∉ stationAbscissas runs := by
+    intro present
+    dsimp [runs] at present
+    rw [drawWord_stations] at present
+    obtain ⟨p, _, hp⟩ := List.mem_map.mp present
+    change 2 * x p = 2 * cut.left + 1 at hp
+    omega
+  have runBounds : ∀ s ∈ runs, 0 ≤ s.left ∧ s.right ≤ 2 * bound := doubled_run_bounds order within
+  have clear : ClearCut runs line := doubled_cut_clear cut order
+  have connections := RunConnections.slice_at_single_crossing (split ▸ oldValid)
+    ⟨lo, hi⟩ (split ▸ runBounds) apart (split ▸ fresh) (split ▸ clear)
+  rw [← split] at connections
+  have conditions := cut.doubled_run_conditions order injective checked within
+  exact ⟨⟨connections.1, conditions.1⟩, ⟨connections.2, conditions.2⟩⟩
+
+private theorem length_finRange_before {k n : Nat} (within : k ≤ n) :
+    ((List.finRange n).filter (fun j => j.val < k)).length = k := by
+  induction n generalizing k with
+  | zero => simp [Nat.eq_zero_of_le_zero within]
+  | succ n ih =>
+    by_cases before : k ≤ n
+    · rw [List.finRange_succ_last, List.filter_append, List.length_append, List.filter_map, List.length_map]
+      change ((List.finRange n).filter (fun j => j.val < k)).length +
+        ([Fin.last n].filter (fun j => j.val < k)).length = k
+      simp [ih before, Nat.not_lt_of_ge before]
+    · have eq : k = n + 1 := by omega
+      subst k
+      rw [List.filter_eq_self.mpr (fun j _ => decide_eq_true j.isLt), List.length_finRange]
+
+/-- The slices at an empty ceiling cut read the prefix and suffix of
+the original word at the ceiling's gap index. -/
+theorem CeilingCut.doubled_words (cut : CeilingCut x g)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true)
+    {bound : Nat} (within : ∀ p, x p ≤ bound) :
+    let runs := drawWord (fun p => 2 * x p) height
+    let line := 2 * cut.left + 1
+    let prefixRuns := if goingRight word g.val then slice runs 0 line else slice runs line (2 * bound)
+    let suffixRuns := if goingRight word g.val then slice runs line (2 * bound) else slice runs 0 line
+    RayDiagram.word prefixRuns = word.take g.val ∧ RayDiagram.word suffixRuns = word.drop g.val := by
+  let y (p : WordPoint word) := 2 * x p
+  let runs := drawWord y height
+  let line := 2 * cut.left + 1
+  have drawing : WordDrawingOrder y height := doubled_drawing_order order
+  obtain ⟨pre, post, r, split, hr, lo, hi, apart⟩ := cut.doubled_run_split order injective checked
+  change runs = pre ++ r :: post at split
+  have rm : r ∈ runs := split.symm ▸ List.mem_append_right _ List.mem_cons_self
+  have startSide : (r.start < line) ↔ goingRight word g.val = true := by
+    obtain ⟨p, ph, start, finish⟩ := drawWord_run_endpoints rm
+    have same := injective (ph.symm.trans hr)
+    have dirEq : goingRight word p.val = goingRight word g.val :=
+      congrArg (fun t : RunIndex word => t.val % 2 == 0) same
+    have ends := runEndpoints_ordered_of_gaps drawing.gaps p
+    change r.left < line at lo
+    change line < r.right at hi
+    simp only [Run.left, Run.right] at lo hi
+    cases dir : goingRight word p.val
+    · simp only [dir] at dirEq
+      have direction : r.finish < r.start := by rw [start, finish]; simpa [runLeftPoint, runRightPoint, dir] using ends
+      exact ⟨fun h => (by omega : False).elim, fun h => Bool.noConfusion (dirEq.trans h)⟩
+    · have direction : r.start < r.finish := by rw [start, finish]; simpa [runLeftPoint, runRightPoint, dir] using ends
+      exact ⟨fun _ => dirEq.symm.trans dir, fun _ => by omega⟩
+  have valid : check runs = true := doubled_drawing_checked checked
+  let preRuns := if r.start < line then slice runs 0 line else slice runs line (2 * bound)
+  let postRuns := if r.start < line then slice runs line (2 * bound) else slice runs 0 line
+  have runBounds : ∀ s ∈ runs, 0 ≤ s.left ∧ s.right ≤ 2 * bound := doubled_run_bounds order within
+  have clear : ClearCut runs line := doubled_cut_clear cut order
+  have concat := word_slice_append_of_single_crossing (split ▸ valid)
+    ⟨lo, hi⟩ (split ▸ runBounds) apart (split ▸ clear)
+  rw [← split] at concat
+  have read : word = RayDiagram.word preRuns ++ RayDiagram.word postRuns := by
+    have reads : RayDiagram.word runs = word := word_drawWord_of_order drawing
+    by_cases h : r.start < line <;> dsimp [line] at h <;>
+      simpa only [preRuns, postRuns, line, h, ite_true, ite_false, reads] using concat
+  have positions := junctionAbscissas_first_slice (split ▸ valid)
+    ⟨lo, hi⟩ (split ▸ runBounds) apart
+  rw [← split] at positions
+  let isBefore (u : Nat) : Bool := if r.start < line then u < line else line < u
+  have prefixPositions : junctionAbscissas preRuns = (junctionAbscissas runs).filter isBefore := by
+    by_cases h : r.start < line <;> dsimp [line] at h <;>
+      simpa only [preRuns, isBefore, line, h, ite_true, ite_false] using positions
+  have length : (RayDiagram.word preRuns).length = g.val := by
+    rw [← junctionAbscissas_length, prefixPositions]
+    change ((junctionAbscissas (drawWord y height)).filter isBefore).length = g.val
+    rw [junctionAbscissas_drawWord, List.filter_map, List.length_map]
+    have membership : ∀ j : Fin word.length, (isBefore ∘ (y ∘ markerPoint)) j = decide (j.val < g.val) := by
+      intro j
+      have side := cut.word_point_le_iff order (markerPoint j)
+      change x (markerPoint j) ≤ cut.left ↔
+        if goingRight word g.val then j.val + 1 ≤ g.val else g.val < j.val + 1 at side
+      apply Bool.eq_iff_iff.mpr
+      cases dir : goingRight word g.val
+      · have start : ¬ r.start < line := fun h => Bool.noConfusion (dir.symm.trans (startSide.mp h))
+        simp only [dir, Bool.false_eq_true, ite_false] at side
+        simp only [Function.comp_apply, isBefore, start, ite_false, decide_eq_true_eq, line, y]
+        omega
+      · have start := startSide.mpr dir
+        simp only [dir, ite_true] at side
+        simp only [Function.comp_apply, isBefore, start, ite_true, decide_eq_true_eq, line, y]
+        omega
+    rw [List.filter_congr (fun j _ => membership j)]
+    exact length_finRange_before (Nat.le_of_lt_succ g.isLt)
+  have prefixRead : RayDiagram.word preRuns = word.take g.val := by
+    simpa only [← length, List.take_append_of_le_length (Nat.le_refl _), List.take_length] using (congrArg (List.take g.val) read).symm
+  have suffixRead : RayDiagram.word postRuns = word.drop g.val := by
+    simpa only [← length, List.drop_append, List.drop_length, Nat.sub_self, List.drop_zero, List.nil_append] using (congrArg (List.drop g.val) read).symm
+  cases dir : goingRight word g.val
+  · have start : ¬ r.start < line := fun h => Bool.noConfusion (dir.symm.trans (startSide.mp h))
+    exact ⟨by simpa [preRuns, start] using prefixRead, by simpa [postRuns, start] using suffixRead⟩
+  · have start := startSide.mpr dir
+    exact ⟨by simpa [preRuns, start] using prefixRead, by simpa [postRuns, start] using suffixRead⟩
+
+/-- An empty cut through one gap of a checked drawing gives solver
+acceptance of the prefix and suffix at that gap. -/
+theorem CeilingCut.solveWordCached_take_drop (cut : CeilingCut x g)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true) :
+    solveWordCached (word.take g.val) = true ∧ solveWordCached (word.drop g.val) = true := by
+  classical
+  let bound := Finset.univ.sup x
+  have within (p : WordPoint word) : x p ≤ bound := Finset.le_sup (Finset.mem_univ p)
+  let y (p : WordPoint word) := 2 * x p
+  let runs := drawWord y height
+  let line := 2 * cut.left + 1
+  let left := slice runs 0 line
+  let right := slice runs line (2 * bound)
+  have drawing : WordDrawingOrder y height := doubled_drawing_order order
+  have firstUnit := (cut.doubled 0 (by decide)).inside.1
+  have secondUnit := (cut.doubled 1 (by decide)).inside.2
+  have boundRight := within (gapRight word g)
+  have leftWidth : max 0 (y (gapLeft word g)) < min line (y (gapRight word g)) := by
+    dsimp [line, y]
+    change 2 * x (gapLeft word g) ≤ 2 * cut.left + 0 at firstUnit
+    change 2 * cut.left + 1 < 2 * x (gapRight word g) at secondUnit
+    omega
+  have rightWidth : max line (y (gapLeft word g)) < min (2 * bound) (y (gapRight word g)) := by
+    dsimp [line, y]
+    change 2 * x (gapLeft word g) ≤ 2 * cut.left + 0 at firstUnit
+    change 2 * cut.left + 1 < 2 * x (gapRight word g) at secondUnit
+    omega
+  obtain ⟨l, lm, _, _⟩ := DiagramSeparator.gap_in_slice drawing injective g leftWidth
+  obtain ⟨r, rm, _, _⟩ := DiagramSeparator.gap_in_slice drawing injective g rightWidth
+  have accept {rs : List Run} (nonempty : rs ≠ []) (path : RunConnections rs)
+      (conditions : RunConditions rs) : solveWordCached (RayDiagram.word rs) = true := by
+    obtain ⟨reversed, reads, hp⟩ := exists_check_reverseWord_of_conditions nonempty path conditions
+    rw [← solveWordCached_reverseWord]
+    exact (AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨reversed, reads, hp⟩
+  obtain ⟨⟨lpath, lconditions⟩, ⟨rpath, rconditions⟩⟩ :=
+    cut.doubled_slice_conditions order injective checked within
+  have laccepted : solveWordCached (RayDiagram.word left) = true :=
+    accept (rs := left) (fun eq => List.not_mem_nil (eq ▸ (show l ∈ left from lm))) lpath lconditions
+  have raccepted : solveWordCached (RayDiagram.word right) = true :=
+    accept (rs := right) (fun eq => List.not_mem_nil (eq ▸ (show r ∈ right from rm))) rpath rconditions
+  have reads := cut.doubled_words order injective checked within
+  cases dir : goingRight word g.val
+  · obtain ⟨pre, post⟩ : RayDiagram.word right = word.take g.val ∧ RayDiagram.word left = word.drop g.val := by
+      simpa [dir] using reads
+    exact ⟨pre ▸ raccepted, post ▸ laccepted⟩
+  · obtain ⟨pre, post⟩ : RayDiagram.word left = word.take g.val ∧ RayDiagram.word right = word.drop g.val := by
+      simpa [dir] using reads
+    exact ⟨pre ▸ laccepted, post ▸ raccepted⟩
+
+end MapFolding.ComponentAssembly

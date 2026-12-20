@@ -797,6 +797,10 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   exterior and turn ports. When both exterior interfaces align with
   the ends of the ceiling, this gives a certified component order.
   [CeilingCutChains.lean](MapFolding/CeilingCutChains.lean)
+  Cutting the drawing inside the ceiling preserves the diagram checks
+  on both sides. The two slices read the prefix and suffix at the gap
+  and certify solver acceptance of each.
+  [CeilingCutRestriction.lean](MapFolding/CeilingCutRestriction.lean)
   The word has no EEE or WWW. After trimming leading and trailing E/W
   turns, it still has at least seven junctions and an east turn before a
   west turn.

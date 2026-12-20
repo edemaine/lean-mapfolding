@@ -303,13 +303,13 @@ private theorem reverse_balance {r : Run} (hr : r ∈ runs) {a b : Nat} (ha : a 
         Bool.eq_iff_iff.mpr (by simpa only [decide_eq_true_eq] using right),
       Bool.and_comm (decide (m.1 < b)) (decide (a < m.1))]
 
-private theorem reverse_balanced (checked : check runs = true) :
+private theorem reverse_balanced (conditions : RunConditions runs) :
     balancedSegments (reverseRuns runs bound mirror) = true := by
   apply List.all_eq_true.mpr
   intro s hs
   obtain ⟨r, hrev, rfl⟩ := List.mem_map.mp hs
   have hr := List.mem_reverse.mp hrev
-  have ord := List.all_eq_true.mp (ordered_of_check checked) r hr
+  have ord := List.all_eq_true.mp conditions.ordered r hr
   have start := within r hr r.start (by simp [Run.points])
   have finish := within r hr r.finish (by simp [Run.points])
   have carry (a b : Nat) (segment : (a, b) ∈ r.segments) :
@@ -321,8 +321,7 @@ private theorem reverse_balanced (checked : check runs = true) :
     have ha := within r hr a atA
     have hb := within r hr b atB
     rw [reverse_constrained within _ ha hb, reverse_balance within hr ha hb]
-    have balanced := (Bool.and_eq_true_iff.mp checked).2
-    exact List.all_eq_true.mp (List.all_eq_true.mp balanced r hr) (a, b) segment
+    exact List.all_eq_true.mp (List.all_eq_true.mp conditions.balanced r hr) (a, b) segment
   apply List.all_eq_true.mpr
   intro pair mem
   rw [reverse_segments start finish (r.start_ne_finish ord)] at mem
@@ -396,26 +395,22 @@ private theorem reverse_stations
     simp [stationAbscissas, reverseRuns, reverseRun, List.head?_reverse, List.map_map,
       Function.comp_def, List.reverse_append, List.map_reverse, last]
 
-private theorem reverse_unoriented_conditions (checked : check runs = true) :
+private theorem reverse_unoriented_conditions (path : RunConnections runs) (conditions : RunConditions runs) :
     RunConnections (reverseRuns runs bound mirror) ∧ RunConditions (reverseRuns runs bound mirror) := by
-  have original := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).1
-  simp only [simpleCenterline, Bool.and_eq_true, decide_eq_true_eq] at original
-  obtain ⟨⟨⟨⟨⟨⟨_, _⟩, ordered⟩, heights⟩, stations⟩, joinsAll⟩, marks⟩ := original
   have meet (a b : Run) (mem : (a, b) ∈ runs.zip runs.tail) : a.finish = b.start := by
-    have ok := List.all_eq_true.mp joinsAll (a, b) mem
+    have ok := path.connectors a b mem
     simp only [joins, Bool.and_eq_true, beq_iff_eq] at ok
     exact ok.1.1
   have stationOrder := reverse_stations (mirror := mirror) (bound := bound) meet
   have injective {x y : Nat} (hx : x ≤ bound) (hy : y ≤ bound)
       (eq : reverseX bound mirror x = reverseX bound mirror y) : x = y := by
     cases mirror <;> simp [reverseX] at eq <;> omega
-  have matched := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).2
   refine ⟨⟨?_, ?_, ?_⟩,
-    ⟨?_, ?_, reverse_matching within matched, reverse_balanced within checked⟩⟩
+    ⟨?_, ?_, reverse_matching within conditions.matched, reverse_balanced within conditions⟩⟩
   · rw [stationOrder]
     exact List.Nodup.map_on
       (fun _ hx _ hy eq => injective (station_bound within (List.mem_reverse.mp hx))
-        (station_bound within (List.mem_reverse.mp hy)) eq) (List.nodup_reverse.mpr stations)
+        (station_bound within (List.mem_reverse.mp hy)) eq) (List.nodup_reverse.mpr path.stations)
   · have joined : ((reverseRuns runs bound mirror).zip (reverseRuns runs bound mirror).tail).all
         (fun (a,b) => joins (reverseRuns runs bound mirror) a b) = true := by
       unfold reverseRuns
@@ -425,16 +420,15 @@ private theorem reverse_unoriented_conditions (checked : check runs = true) :
       rintro ⟨a, b⟩ mem
       have ha := (List.of_mem_zip mem).1
       have hb := List.mem_of_mem_tail (List.of_mem_zip mem).2
-      exact reverse_join within ha hb (List.all_eq_true.mp ordered a ha)
-        (List.all_eq_true.mp ordered b hb) (List.all_eq_true.mp joinsAll (a, b) mem)
+      exact reverse_join within ha hb (List.all_eq_true.mp conditions.ordered a ha)
+        (List.all_eq_true.mp conditions.ordered b hb) (path.connectors a b mem)
     exact fun a b mem => List.all_eq_true.mp joined (a,b) mem
   · intro s mem
     obtain ⟨r, hrev, rfl⟩ := List.mem_map.mp mem
     have hr := List.mem_reverse.mp hrev
     intro m hm
     obtain ⟨old, hmOld, rfl⟩ := List.mem_map.mp (List.mem_reverse.mp hm)
-    have clear := List.all_eq_true.mp (List.all_eq_true.mp marks r hr) old hmOld
-    have outside : old.1 ∉ stationAbscissas runs := by simpa using clear
+    have outside := path.marks r hr old hmOld
     have oldBound := within r hr old.1 (by simp [Run.points, List.mem_map_of_mem hmOld])
     have newOutside : (reverseMark bound mirror old).1 ∉ stationAbscissas (reverseRuns runs bound mirror) := by
       rw [stationOrder]
@@ -447,8 +441,8 @@ private theorem reverse_unoriented_conditions (checked : check runs = true) :
     intro s mem
     obtain ⟨r, hrev, rfl⟩ := List.mem_map.mp mem
     have hr := List.mem_reverse.mp hrev
-    exact reverse_wellOrdered (List.all_eq_true.mp ordered r hr) (within r hr)
-  · simpa [reverseRuns, reverseRun, List.map_map, List.map_reverse, Function.comp_def] using heights
+    exact reverse_wellOrdered (List.all_eq_true.mp conditions.ordered r hr) (within r hr)
+  · simpa [reverseRuns, reverseRun, List.map_map, List.map_reverse, Function.comp_def] using conditions.heights
 
 end
 
@@ -506,7 +500,8 @@ theorem exists_reverse_oriented {past : List Run} {last : Run} (bound : Nat) (mi
   let head := reverseRun bound mirror last
   let tail := past.reverse.map (reverseRun bound mirror)
   have eq : reverseRuns (past ++ [last]) bound mirror = head :: tail := by simp [reverseRuns, head, tail]
-  obtain ⟨path, conditions⟩ := reverse_unoriented_conditions (bound := bound) (mirror := mirror) within checked
+  obtain ⟨path, conditions⟩ := reverse_unoriented_conditions (bound := bound) (mirror := mirror) within
+      (RunConnections.of_check checked) (RunConditions.of_check checked)
   rw [eq] at path conditions
   have ml : last ∈ past ++ [last] := by simp
   have ordered := List.all_eq_true.mp (ordered_of_check checked) last ml
@@ -523,21 +518,35 @@ theorem exists_reverse_oriented {past : List Run} {last : Run} (bound : Nat) (mi
     exact ⟨s, orig, rfl, reverse_bounds (within s orig s.start (by simp [Run.points]))
       (within s orig s.finish (by simp [Run.points]))⟩
 
-/-- A checked ray diagram can be read from the other end. Reflect
-the abscissas if the reversed first run would otherwise point left. -/
-theorem exists_check_reverseWord {runs : List Run} (checked : check runs = true) :
+/-- A nonempty diagram satisfying the unoriented checks admits a
+checked drawing of its reverse word, regardless of its first heading. -/
+theorem exists_check_reverseWord_of_conditions {runs : List Run}
+    (nonempty : runs ≠ []) (path : RunConnections runs) (conditions : RunConditions runs) :
     ∃ result : List Run, word result = reverseWord (word runs) ∧ check result = true := by
-  have nonempty : runs ≠ [] := fun eq => by rw [eq] at checked; cases checked
   obtain ⟨past, last, rfl⟩ : ∃ past last, runs = past ++ [last] :=
     ⟨runs.dropLast, runs.getLast nonempty, (List.dropLast_append_getLast nonempty).symm⟩
   let bound := (abscissas (past ++ [last])).toFinset.sup id
   have within (r : Run) (mem : r ∈ past ++ [last]) (x : Nat) (point : x ∈ r.points) : x ≤ bound :=
     Finset.le_sup (f := id) (List.mem_toFinset.mpr (List.mem_flatMap.mpr ⟨r, mem, point⟩))
-  obtain ⟨head, tail, reads, path, conditions, _, direction, _, _⟩ :=
-    exists_reverse_oriented bound last.forward checked within
-  refine ⟨head :: tail, reads, path.check conditions ?_⟩
-  change head.forward = true
-  rw [direction]
-  cases last.forward <;> rfl
+  let mirror := last.forward
+  let result := reverseRuns (past ++ [last]) bound mirror
+  obtain ⟨reversed, valid⟩ := reverse_unoriented_conditions (mirror := mirror) within path conditions
+  have ordered := List.all_eq_true.mp conditions.ordered last (by simp)
+  have dir := reverse_forward (mirror := mirror) (within last (by simp) _ (by simp [Run.points]))
+    (within last (by simp) _ (by simp [Run.points])) (last.start_ne_finish ordered)
+  have starts : (result.head?.map Run.forward).getD false = true := by
+    have heading : (reverseRun bound mirror last).forward = true := by
+      rw [dir]
+      dsimp [mirror]
+      by_cases h : last.forward = true <;> simp [h]
+    simpa [result, reverseRuns] using heading
+  exact ⟨result, reverse_runs_word bound mirror conditions.heights, reversed.check valid starts⟩
+
+/-- A checked ray diagram can be read from the other end. Reflect
+the abscissas if the reversed first run would otherwise point left. -/
+theorem exists_check_reverseWord {runs : List Run} (checked : check runs = true) :
+    ∃ result : List Run, word result = reverseWord (word runs) ∧ check result = true := by
+  have nonempty : runs ≠ [] := fun eq => by rw [eq] at checked; cases checked
+  exact exists_check_reverseWord_of_conditions nonempty (RunConnections.of_check checked) (RunConditions.of_check checked)
 
 end MapFolding.RayDiagram
