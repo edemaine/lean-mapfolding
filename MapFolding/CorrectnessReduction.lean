@@ -1,7 +1,7 @@
 import MapFolding.TurnSweepAssembly
 import MapFolding.EvenDescentValley
 import MapFolding.RayTurnSubdivision
-import MapFolding.RayTurnPairInsertion
+import MapFolding.RayTurnPairContraction
 import MapFolding.RayReflection
 import MapFolding.SixJunctions
 import MapFolding.CeilingCutPorts
@@ -62,22 +62,8 @@ theorem TurnPairExpansion.accepted_and_folded {seed w : List Junction}
   induction expansion with
   | refl => exact ⟨accepted,folded⟩
   | @insert leading trailing east _ ih =>
-    refine ⟨solveWordCached_insert_turn_pair leading trailing east ih.1,?_⟩
-    cases leading with
-    | nil =>
-      exact (flatFoldable_iff_prepend_terminal_turns first
-        [if east then .east else .west, if east then .east else .west] trailing
-        (by cases east <;> simp)).mpr ih.2
-    | cons pivot rest =>
-      let pre := (pivot :: rest).dropLast
-      let last := (pivot :: rest).getLast (List.cons_ne_nil _ _)
-      have eq : pre ++ [last] = pivot :: rest := List.dropLast_append_getLast _
-      have condensed : FlatFoldable (Assignment.fromJunctions first (pre ++ last :: trailing).get) := by
-        rw [← List.singleton_append, ← List.append_assoc, eq]
-        exact ih.2
-      have longer := TurnSubdivision.flatFoldable_insert_pair first pre trailing last east condensed
-      rw [← eq, List.append_assoc, List.singleton_append]
-      exact longer
+    exact ⟨solveWordCached_insert_turn_pair leading trailing east ih.1,
+      (TurnContraction.flatFoldable_turn_pair_iff first leading trailing east).mpr ih.2⟩
 
 /-- Pair expansions of accepted short words and accepted words with at
 most two turns satisfy both the solver and the static specification. -/
@@ -436,7 +422,7 @@ theorem solveAssignment_complete_iff_remaining_north_cases :
 /-- Soundness for a checked word whose unresolved component still
 contains an internal ray. -/
 def RemainingComponentSoundnessAt (w : List Junction) : Prop :=
-    TurnContraction.IsReduced w → ¬ KnownValleyObstruction w → ¬ TwoTurnValley w →
+    TurnContraction.NoEqualTurnPair w → ¬ KnownValleyObstruction w → ¬ TwoTurnValley w →
       ¬ UnarrangedTwoTurnValleyFactor w → ¬ PrunableTerminalTurn w →
       (∀ leading core trailing : List Junction, w = leading ++ (core ++ trailing) →
         (∀ j ∈ leading, j = .east ∨ j = .west) → (∀ j ∈ trailing, j = .east ∨ j = .west) →
@@ -478,6 +464,13 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
     induction w using (measure (fun w : List Junction => w.length)).wf.induction with
     | h w ih =>
       intro accepted
+      by_cases unreduced : ¬ TurnContraction.NoEqualTurnPair w
+      · obtain ⟨leading,trailing,east,rfl⟩ := not_not.mp unreduced
+        have smaller : (leading ++ trailing).length <
+            (leading ++ (if east then Junction.east else .west) ::
+              (if east then Junction.east else .west) :: trailing).length := by simp
+        exact (TurnContraction.flatFoldable_turn_pair_iff false leading trailing east).mpr
+          (ih _ smaller ((solveWordCached_turn_pair_iff leading trailing east).mp accepted))
       by_cases prunable : PrunableTerminalTurn w
       · obtain ⟨short, smaller, solver, stack⟩ := prunable.exists_shorter false
         exact stack (ih short smaller solver)
@@ -486,83 +479,73 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
       by_cases alternating : HasLongAlternatingRayRun w
       · obtain ⟨short, smaller, solver, stack⟩ := alternating.exists_shorter_equivalent false
         exact stack.mpr (ih short smaller (solver.mp accepted))
-      · by_cases isolated : RayDiagram.HasIsolatedTurnChain w
-        · obtain ⟨leading, trailing, turn, isTurn, long, shortAccepted⟩ :=
-            (hasIsolatedTurnChain_iff_accepted_contraction w).mp isolated
-          let short := leading ++ turn :: trailing
-          have smaller : short.length < w.length := by rw [long]; simp [short]
-          rw [long]
-          exact TurnSubdivision.flatFoldable_triple_turn false leading trailing turn isTurn
-            (ih short smaller shortAccepted)
-        · apply flatFoldable_of_opposite_interface_component_soundness w accepted
-          intro x height order injective stations checked blocks top unresolved
-          by_cases simple : ∃ leading core trailing : List Junction, w = leading ++ (core ++ trailing) ∧
-              (∀ j ∈ leading, j = .east ∨ j = .west) ∧ (∀ j ∈ trailing, j = .east ∨ j = .west) ∧
-              (core.length ≤ 6 ∨ (¬ [.east, .west] <+ core) ∨ RayBoundedTurnChains core ∨
-                AcceptedPairExpansion core ∨ ArrangedValleyContinuation core ∨
-                (core.filter (fun j => !j.switchWalls)).length ≤ 2)
-          · obtain ⟨leading, core, trailing, rfl, leftTurns, rightTurns, length | peak | descent | expanded | arranged | few⟩ := simple
-            · exact (solveWordCached_iff_flatFoldable_of_core_length_le_six
-                leading core trailing length leftTurns rightTurns).mp accepted
-            · exact (solveWordCached_iff_flatFoldable_of_peak_core
-                false leading core trailing leftTurns rightTurns peak).mp accepted
-            · exact (solveWordCached_iff_flatFoldable_of_turn_chains_core
-                false leading core trailing leftTurns rightTurns descent).mp accepted
-            · rw [flatFoldable_iff_prepend_terminal_turns false leading (core ++ trailing) leftTurns,
-                flatFoldable_iff_append_terminal_turns false core trailing rightTurns]
-              exact (expanded.accepted_and_folded false).2
-            · rw [flatFoldable_iff_prepend_terminal_turns false leading (core ++ trailing) leftTurns,
-                flatFoldable_iff_append_terminal_turns false core trailing rightTurns]
-              exact (arranged.accepted_and_folded false).2
-            · exact (solveWordCached_iff_flatFoldable_of_at_most_two_core_turns false leading core trailing
-                few leftTurns rightTurns).mp accepted
-          · have reduced : TurnContraction.IsReduced w := not_not.mp fun unreduced =>
-              isolated (hasIsolatedTurnChain_of_accepted_of_not_reduced accepted unreduced)
-            obtain ⟨i, large, pairs, missing⟩ := unresolved
-            have obstruction : ¬ blocks.InternalTurns i := fun turns =>
-              missing ((blocks.hasLocalOrderWithTerminalRays_of_internal_turns
-                order injective stations checked turns).withOppositeInterfaces blocks
-                  order injective stations checked)
-            have five : 4 < (blocks.columns i).card := by
-              by_contra! small
-              exact missing (blocks.hasLocalOrderWithOppositeInterfaces_of_four_gaps
-                order injective stations checked top (by omega) pairs obstruction)
-            have multipleLowerRuns : ¬ blocks.HasCeilingOverSingleLowerRun height i := fun shape =>
-              missing (blocks.hasLocalOrderWithOppositeInterfaces_of_single_lower_run
-                order injective stations checked top shape)
-            have lacksTwoRunAssembly : ¬ blocks.HasUncoveredTwoRunCeiling height i := fun shape =>
-              missing (blocks.hasLocalOrderWithOppositeInterfaces_of_uncovered_two_run_ceiling
-                order injective stations checked shape)
-            have lacksUncoveredChainAssembly :
-                ¬ Nonempty (blocks.UncoveredChainCeiling i order injective stations checked) :=
-              fun ⟨cert⟩ => missing (cert.withOppositeInterfaces top)
-            have lacksCutFreeAssembly : ¬ Nonempty (blocks.CutFreeUncoveredCeiling i order injective) :=
-              fun ⟨cert⟩ => missing (cert.withOppositeInterfaces stations checked top)
-            have lacksSpanningAssembly :
-                ¬ Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked) :=
-              fun ⟨cert⟩ => missing (cert.withOppositeInterfaces blocks order injective stations checked)
-            apply sound w alternating reduced ?_ twoTurnWord ?_ prunable ?_ x height order injective stations checked blocks top
-              ⟨i, five, pairs, missing, obstruction, multipleLowerRuns, lacksTwoRunAssembly,
-                lacksUncoveredChainAssembly, lacksCutFreeAssembly, lacksSpanningAssembly⟩
-            · intro bad
-              exact Bool.noConfusion (accepted.symm.trans bad.solveWordCached_eq_false)
-            · intro bad
-              exact Bool.noConfusion (accepted.symm.trans bad.solveWordCached_eq_false)
-            · intro leading core trailing reads leftTurns rightTurns
-              have long := fun small => simple ⟨leading, core, trailing, reads, leftTurns, rightTurns, Or.inl small⟩
-              have valley := fun missing => simple
-                ⟨leading, core, trailing, reads, leftTurns, rightTurns, Or.inr (Or.inl missing)⟩
-              have descent := fun occurs => simple
-                ⟨leading, core, trailing, reads, leftTurns, rightTurns, Or.inr (Or.inr (Or.inl occurs))⟩
-              have expansion := fun expanded => simple
-                ⟨leading, core, trailing, reads, leftTurns, rightTurns, Or.inr (Or.inr (Or.inr (Or.inl expanded)))⟩
-              have arranged := fun shape => simple
-                ⟨leading, core, trailing, reads, leftTurns, rightTurns,
-                  Or.inr (Or.inr (Or.inr (Or.inr (Or.inl shape))))⟩
-              have few := fun bound => simple
-                ⟨leading, core, trailing, reads, leftTurns, rightTurns,
-                  Or.inr (Or.inr (Or.inr (Or.inr (Or.inr bound))))⟩
-              exact ⟨Nat.lt_of_not_ge long, not_not.mp valley, descent, expansion, arranged, Nat.lt_of_not_ge few⟩
+      · apply flatFoldable_of_opposite_interface_component_soundness w accepted
+        intro x height order injective stations checked blocks top unresolved
+        by_cases simple : ∃ leading core trailing : List Junction, w = leading ++ (core ++ trailing) ∧
+            (∀ j ∈ leading, j = .east ∨ j = .west) ∧ (∀ j ∈ trailing, j = .east ∨ j = .west) ∧
+            (core.length ≤ 6 ∨ (¬ [.east, .west] <+ core) ∨ RayBoundedTurnChains core ∨
+              AcceptedPairExpansion core ∨ ArrangedValleyContinuation core ∨
+              (core.filter (fun j => !j.switchWalls)).length ≤ 2)
+        · obtain ⟨leading, core, trailing, rfl, leftTurns, rightTurns, length | peak | descent | expanded | arranged | few⟩ := simple
+          · exact (solveWordCached_iff_flatFoldable_of_core_length_le_six
+              leading core trailing length leftTurns rightTurns).mp accepted
+          · exact (solveWordCached_iff_flatFoldable_of_peak_core
+              false leading core trailing leftTurns rightTurns peak).mp accepted
+          · exact (solveWordCached_iff_flatFoldable_of_turn_chains_core
+              false leading core trailing leftTurns rightTurns descent).mp accepted
+          · rw [flatFoldable_iff_prepend_terminal_turns false leading (core ++ trailing) leftTurns,
+              flatFoldable_iff_append_terminal_turns false core trailing rightTurns]
+            exact (expanded.accepted_and_folded false).2
+          · rw [flatFoldable_iff_prepend_terminal_turns false leading (core ++ trailing) leftTurns,
+              flatFoldable_iff_append_terminal_turns false core trailing rightTurns]
+            exact (arranged.accepted_and_folded false).2
+          · exact (solveWordCached_iff_flatFoldable_of_at_most_two_core_turns false leading core trailing
+              few leftTurns rightTurns).mp accepted
+        · obtain ⟨i, large, pairs, missing⟩ := unresolved
+          have obstruction : ¬ blocks.InternalTurns i := fun turns =>
+            missing ((blocks.hasLocalOrderWithTerminalRays_of_internal_turns
+              order injective stations checked turns).withOppositeInterfaces blocks
+                order injective stations checked)
+          have five : 4 < (blocks.columns i).card := by
+            by_contra! small
+            exact missing (blocks.hasLocalOrderWithOppositeInterfaces_of_four_gaps
+              order injective stations checked top (by omega) pairs obstruction)
+          have multipleLowerRuns : ¬ blocks.HasCeilingOverSingleLowerRun height i := fun shape =>
+            missing (blocks.hasLocalOrderWithOppositeInterfaces_of_single_lower_run
+              order injective stations checked top shape)
+          have lacksTwoRunAssembly : ¬ blocks.HasUncoveredTwoRunCeiling height i := fun shape =>
+            missing (blocks.hasLocalOrderWithOppositeInterfaces_of_uncovered_two_run_ceiling
+              order injective stations checked shape)
+          have lacksUncoveredChainAssembly :
+              ¬ Nonempty (blocks.UncoveredChainCeiling i order injective stations checked) :=
+            fun ⟨cert⟩ => missing (cert.withOppositeInterfaces top)
+          have lacksCutFreeAssembly : ¬ Nonempty (blocks.CutFreeUncoveredCeiling i order injective) :=
+            fun ⟨cert⟩ => missing (cert.withOppositeInterfaces stations checked top)
+          have lacksSpanningAssembly :
+              ¬ Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked) :=
+            fun ⟨cert⟩ => missing (cert.withOppositeInterfaces blocks order injective stations checked)
+          apply sound w alternating (not_not.mp unreduced) ?_ twoTurnWord ?_ prunable ?_ x height order injective stations checked blocks top
+            ⟨i, five, pairs, missing, obstruction, multipleLowerRuns, lacksTwoRunAssembly,
+              lacksUncoveredChainAssembly, lacksCutFreeAssembly, lacksSpanningAssembly⟩
+          · intro bad
+            exact Bool.noConfusion (accepted.symm.trans bad.solveWordCached_eq_false)
+          · intro bad
+            exact Bool.noConfusion (accepted.symm.trans bad.solveWordCached_eq_false)
+          · intro leading core trailing reads leftTurns rightTurns
+            have long := fun small => simple ⟨leading, core, trailing, reads, leftTurns, rightTurns, Or.inl small⟩
+            have valley := fun missing => simple
+              ⟨leading, core, trailing, reads, leftTurns, rightTurns, Or.inr (Or.inl missing)⟩
+            have descent := fun occurs => simple
+              ⟨leading, core, trailing, reads, leftTurns, rightTurns, Or.inr (Or.inr (Or.inl occurs))⟩
+            have expansion := fun expanded => simple
+              ⟨leading, core, trailing, reads, leftTurns, rightTurns, Or.inr (Or.inr (Or.inr (Or.inl expanded)))⟩
+            have arranged := fun shape => simple
+              ⟨leading, core, trailing, reads, leftTurns, rightTurns,
+                Or.inr (Or.inr (Or.inr (Or.inr (Or.inl shape))))⟩
+            have few := fun bound => simple
+              ⟨leading, core, trailing, reads, leftTurns, rightTurns,
+                Or.inr (Or.inr (Or.inr (Or.inr (Or.inr bound))))⟩
+            exact ⟨Nat.lt_of_not_ge long, not_not.mp valley, descent, expansion, arranged, Nat.lt_of_not_ge few⟩
 
 /-- Full correctness reduces to two cases on reduced words. Soundness
 requires a large unresolved component with an internal ray.
@@ -628,7 +611,7 @@ theorem solveAssignment_correct_iff_reduced_and_isolation :
     · intro w reduced _ _ _ _ _ x height order injective stations checked _ _ _
       have accepted := (AcceptedGap.solveWordCached_iff_indexed_diagram w).mpr
         ⟨x, height, order, injective, stations, checked⟩
-      exact (reducedCorrect w reduced).mp accepted
+      exact (reducedCorrect w reduced.isReduced).mp accepted
     · intro w _ _ _ reduced _ _ _ folded
       exact (reducedCorrect w reduced).mpr folded
 
@@ -641,5 +624,27 @@ theorem solveAssignment_correct_iff_reduced :
         (solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions false w.get)) := by
   rw [solveAssignment_correct_iff_reduced_and_isolation]
   exact ⟨And.left, fun reduced => ⟨reduced, fun _ => hasIsolatedTurnChain_of_accepted_of_not_reduced⟩⟩
+
+/-- Full correctness reduces to words without adjacent EE or WW. -/
+theorem solveAssignment_correct_iff_no_equal_turn_pairs :
+    (∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true ↔ FlatFoldable mv) ↔
+      ∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
+        (solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions false w.get)) := by
+  rw [solveAssignment_correct_iff_reduced]
+  refine ⟨fun correct w reduced => correct w reduced.isReduced,?_⟩
+  intro correct
+  suffices all : ∀ w : List Junction,
+      solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions false w.get) from fun w _ => all w
+  intro w
+  induction w using (measure (fun w : List Junction => w.length)).wf.induction with
+  | h w ih =>
+    by_cases reduced : TurnContraction.NoEqualTurnPair w
+    · exact correct w reduced
+    · obtain ⟨leading,trailing,east,rfl⟩ := not_not.mp reduced
+      have smaller : (leading ++ trailing).length <
+          (leading ++ (if east then Junction.east else .west) ::
+            (if east then Junction.east else .west) :: trailing).length := by simp
+      rw [solveWordCached_turn_pair_iff, TurnContraction.flatFoldable_turn_pair_iff]
+      exact ih _ smaller
 
 end MapFolding.GluingCandidate

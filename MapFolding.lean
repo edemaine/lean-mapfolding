@@ -193,6 +193,7 @@ import MapFolding.TurnSubdivision
 import MapFolding.TurnContraction
 import MapFolding.RayTurnSubdivision
 import MapFolding.RayTurnPairInsertion
+import MapFolding.RayTurnPairContraction
 import MapFolding.RayTurnContraction
 import MapFolding.RayWireBundle
 import MapFolding.RayTurnBalance

@@ -833,11 +833,15 @@ sum of visible word markers at each covered gap.
 with the same ray-diagram specification.
 [CorrectnessReduction.lean](MapFolding/CorrectnessReduction.lean) combines
 the remaining obligations in `solveAssignment_correct_iff_no_long_alternating_runs`.
-`solveAssignment_correct_iff_reduced` reduces full correctness to words
-without EEE or WWW. The stronger reduction rules out alternating ray runs
-with more disjoint internal tunnel pairs than walls outside the run.
-Contraction of such a run preserves both cached acceptance and static
-foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.lean)
+Its soundness and completeness obligations both exclude adjacent EE and
+WW. Deleting such a pair preserves cached acceptance and static
+foldability.
+[RayTurnPairContraction.lean](MapFolding/RayTurnPairContraction.lean)
+[TurnContraction.lean](MapFolding/TurnContraction.lean)
+The reduction also rules out alternating ray runs with more disjoint
+internal tunnel pairs than walls outside the run. Contraction of such a
+run preserves both cached acceptance and static foldability.
+[AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.lean)
 
 - Soundness for checked drawings with a maximal overlap component of
   at least five gaps and at least two distinct nonoverlapping pairs.
@@ -925,7 +929,7 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   force a link crossing, even though the word admits a fold that
   respects direct overlaps and enclosure by the highest gap.
   [CeilingContainmentExamples.lean](MapFolding/CeilingContainmentExamples.lean)
-  The word has no EEE or WWW. After trimming leading and trailing E/W
+  The word has no adjacent EE or WW. After trimming leading and trailing E/W
   turns, it still has at least seven junctions and an east turn before a
   west turn.
 - Completeness for statically foldable words of length at least seven
