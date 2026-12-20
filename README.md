@@ -122,6 +122,10 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   An increasing sequence of such contacts along the full outer run
   gives the anchored match used by the search.
   [ValleyStackTrace.lean](MapFolding/ValleyStackTrace.lean)
+  [ValleyProjection.lean](MapFolding/ValleyProjection.lean) shows how
+  the middle ray path follows the incident outer rays. Its starting
+  tunnel determines the projection, and two projections preserve
+  the nesting of their host tunnels.
 - [CoveredCeilingBlock.lean](MapFolding/CoveredCeilingBlock.lean)
   derives the assembly conditions when exterior ports span their children
   and the ceiling turns reach the inner contacts of their end children.
