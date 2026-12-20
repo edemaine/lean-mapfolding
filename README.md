@@ -954,9 +954,11 @@ run preserves both cached acceptance and static foldability.
   rays. If the original terminal gap is uncovered, the enlarged gap
   stays uncovered and the run endpoints can stay fixed. A highest
   final run can instead stretch its terminal gap beyond all lower runs.
-  Doubling the abscissas also lets us clip a highest run immediately
-  before its last ray. The surviving gaps retain their traversal indices,
-  heights and overlaps. Components with a retained root keep that root.
+  Doubling the abscissas lets us clip the last ray when its outgoing
+  gap is maximal in its overlap component. The surviving gaps retain
+  their traversal indices, heights and overlaps. Components with a
+  retained root keep that root, and the children of the deleted root
+  become maximal components of the shorter drawing.
   [RayExtension.lean](MapFolding/RayExtension.lean)
 - Completeness for statically foldable words of length at least eight
   with a north opening, an N/S endpoint, an east turn before a west turn,

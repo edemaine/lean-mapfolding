@@ -364,6 +364,48 @@ private theorem joins_withFinish_of_forward {past : List Run} {r : Run} {finish 
     | none => rfl
     | some s => simpa using endPair s (List.mem_of_getLast? last)
 
+private theorem joins_withFinish_of_smaller_cover {past : List Run} {r : Run} {finish : Nat}
+    (heading : (r.withFinish finish).forward = r.forward)
+    (cover : ∀ x, (r.withFinish finish).covers x = true → r.covers x = true)
+    (joined : ((past ++ [r]).zip (past ++ [r]).tail).all
+      (fun (a,b) => joins (past ++ [r]) a b) = true) :
+    ((past ++ [r.withFinish finish]).zip (past ++ [r.withFinish finish]).tail).all
+      (fun (a,b) => joins (past ++ [r.withFinish finish]) a b) = true := by
+  let short := r.withFinish finish
+  rw [zip_tail_snoc] at joined ⊢
+  simp only [List.all_append, Bool.and_eq_true, List.all_map] at joined ⊢
+  have connectors (a b : Run) :
+      ((past ++ [r]).all fun c =>
+        !(decide (min a.height b.height < c.height ∧ c.height < max a.height b.height)
+          && c.covers a.finish)) = true →
+      ((past ++ [short]).all fun c =>
+        !(decide (min a.height b.height < c.height ∧ c.height < max a.height b.height)
+          && c.covers a.finish)) = true := by
+    simp only [List.all_append, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true, Bool.not_eq_true']
+    intro ⟨rest, last⟩
+    refine ⟨rest, ?_⟩
+    by_contra! crosses
+    have eq := Bool.eq_true_of_not_eq_false crosses
+    have ⟨between, covers⟩ := Bool.and_eq_true_iff.mp eq
+    exact Bool.noConfusion (last.symm.trans (Bool.and_eq_true_iff.mpr ⟨between, cover _ covers⟩))
+  constructor
+  · apply List.all_eq_true.mpr
+    rintro ⟨a,b⟩ mem
+    have good := List.all_eq_true.mp joined.1 _ mem
+    simp only [joins, Bool.and_eq_true] at good ⊢
+    exact ⟨good.1, connectors a b good.2⟩
+  · cases last : past.getLast? with
+    | none => simp
+    | some a =>
+      have good : joins (past ++ [r]) a r = true := by simpa [last] using joined.2
+      have stays : joins (past ++ [short]) a short = true := by
+        simp only [joins, Bool.and_eq_true] at good ⊢
+        refine ⟨⟨good.1.1, ?_⟩, ?_⟩
+        · rw [show short.forward = r.forward from heading]
+          exact good.1.2
+        · exact connectors a r good.2
+      simpa using stays
+
 private theorem joins_withFinish {past : List Run} {r : Run} {finish : Nat}
     (ordered : r.wellOrdered = true)
     (highest : ∀ s ∈ past, s.height ≤ r.height)
@@ -403,7 +445,10 @@ private theorem finish_not_earlierStations {past : List Run} {r : Run} {finish :
 
 private theorem simpleCenterline_withFinish_of_clear_finish {past : List Run} {r : Run} {finish : Nat}
     (simple : simpleCenterline (past ++ [r]) = true)
-    (highest : ∀ s ∈ past, s.height ≤ r.height)
+    (connections :
+      ((past ++ [r]).zip (past ++ [r]).tail).all (fun (a,b) => joins (past ++ [r]) a b) = true →
+      ((past ++ [r.withFinish finish]).zip (past ++ [r.withFinish finish]).tail).all
+        (fun (a,b) => joins (past ++ [r.withFinish finish]) a b) = true)
     (newOrdered : (r.withFinish finish).wellOrdered = true)
     (newHeading : (r.withFinish finish).forward = r.forward)
     (clearStation : finish ∉ earlierStations past r)
@@ -424,8 +469,7 @@ private theorem simpleCenterline_withFinish_of_clear_finish {past : List Run} {r
     intro x hx y hy eq
     have same : x = finish := eq.trans (List.mem_singleton.mp hy)
     exact clearStation (same ▸ hx)
-  · rw [joins_withFinish_of_forward highest newHeading]
-    exact joined
+  · exact connections joined
   · apply List.all_eq_true.mpr
     intro s hs
     have orig : ∃ t ∈ past ++ [r], t.marks = s.marks := by
@@ -457,7 +501,9 @@ private theorem simpleCenterline_withFinish {past : List Run} {r : Run} {finish 
     (by
       simp only [simpleCenterline,Bool.and_eq_true] at simple
       exact simple.1.1.1.1.2) s (List.mem_append_left _ hs)
-  apply simpleCenterline_withFinish_of_clear_finish simple highest (withFinish_ordered ordered outward)
+  apply simpleCenterline_withFinish_of_clear_finish simple
+    (fun h => (joins_withFinish_of_forward highest (withFinish_forward ordered outward)).trans h)
+    (withFinish_ordered ordered outward)
     (withFinish_forward ordered outward) (finish_not_earlierStations ordered pastOrdered outward exposed)
   intro s sm m hm
   rcases List.mem_append.mp sm with old | last
@@ -487,19 +533,16 @@ theorem check_extend_finish {past : List Run} {r : Run} {finish : Nat}
     matchingRays_withFinish finish highest, matched,
     balancedSegments_extend_finish ordered highest outward exposed balanced]
 
-/-- Move the free endpoint of a highest run past its retained points.
-Only the balance of the terminal segment must be checked again. -/
-theorem check_move_highest_finish {past : List Run} {r : Run} {finish : Nat}
+private theorem simpleCenterline_move_finish {past : List Run} {r : Run} {finish : Nat}
     (simple : simpleCenterline (past ++ [r]) = true)
-    (matched : matchingRays (past ++ [r]) = true)
-    (highest : ∀ s ∈ past, s.height ≤ r.height)
     (after : ∀ x ∈ r.points, x ≠ r.finish → if r.forward then x < finish else finish < x)
     (unused : finish ∉ abscissas (past ++ [r]))
-    (balanced : BalancedAwayFromFinish past r)
-    (terminal : ∀ a b, (a,b) ∈ (r.withFinish finish).segments → a = finish ∨ b = finish →
-      constrained (past ++ [r.withFinish finish]) (r.withFinish finish) a b = true →
-      visibleBalance (past ++ [r.withFinish finish]) (r.withFinish finish) a b = 0) :
-    check (past ++ [r.withFinish finish]) = true := by
+    (connections : (r.withFinish finish).forward = r.forward →
+      ((past ++ [r]).zip (past ++ [r]).tail).all (fun (a,b) => joins (past ++ [r]) a b) = true →
+      ((past ++ [r.withFinish finish]).zip (past ++ [r.withFinish finish]).tail).all
+        (fun (a,b) => joins (past ++ [r.withFinish finish]) a b) = true) :
+    r.wellOrdered = true ∧ (r.withFinish finish).wellOrdered = true ∧
+      (r.withFinish finish).forward = r.forward ∧ simpleCenterline (past ++ [r.withFinish finish]) = true := by
   have ordered : r.wellOrdered = true := by
     have all := simple
     simp only [simpleCenterline,Bool.and_eq_true] at all
@@ -534,10 +577,207 @@ theorem check_move_highest_finish {past : List Run} {r : Run} {finish : Nat}
     fun eq => unused (pointUsed sm (by
       rw [← eq]
       exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_map_of_mem hm))))
-  have good := simpleCenterline_withFinish_of_clear_finish simple highest newOrdered forward freeStation freeMarks
-  rw [check,matchingRays_withFinish finish highest,good,matched,
-    balancedSegments_withFinish_of_terminal_balance ordered highest coordinates balanced terminal]
-  decide
+  exact ⟨ordered, newOrdered, forward,
+    simpleCenterline_withFinish_of_clear_finish simple (connections forward) newOrdered forward freeStation freeMarks⟩
+
+private theorem matchingRays_withFinish_of_smaller_cover {past : List Run} {r : Run} {finish : Nat}
+    (matched : matchingRays (past ++ [r]) = true)
+    (cover : ∀ x, (r.withFinish finish).covers x = true → r.covers x = true) :
+    matchingRays (past ++ [r.withFinish finish]) = true := by
+  let short := r.withFinish finish
+  have origin (s : Run) (sm : s ∈ past ++ [short]) :
+      ∃ t ∈ past ++ [r], t.height = s.height ∧ t.marks = s.marks ∧
+        ∀ x, s.covers x = true → t.covers x = true := by
+    rcases List.mem_append.mp sm with old | last
+    · exact ⟨s, List.mem_append_left _ old, rfl, rfl, fun _ h => h⟩
+    · obtain rfl := List.mem_singleton.mp last
+      exact ⟨r, List.mem_append_right _ (by simp), rfl, rfl, cover⟩
+  apply List.all_eq_true.mpr
+  intro s sm
+  obtain ⟨a, am, level, marks, _⟩ := origin s sm
+  apply List.all_eq_true.mpr
+  intro m mm
+  apply List.all_eq_true.mpr
+  intro t tm
+  obtain ⟨b, bm, lower, marks', covers⟩ := origin t tm
+  by_cases checks : b.height < a.height ∧ t.covers m.1 = true
+  · have mark := match_of_matchingRays matched am bm (marks.symm ▸ mm) checks.1 (covers _ checks.2)
+    simp [← lower, ← level, checks.1, checks.2, ← marks', mark]
+  · have notChecks : ¬(t.height < s.height ∧ t.covers m.1 = true) := by rwa [← lower, ← level]
+    rcases not_and_or.mp notChecks with low | miss
+    · simp [low]
+    · simp [Bool.eq_false_iff.mpr miss]
+
+private theorem constrained_withFinish_of_same_units {past : List Run} {r : Run} {finish : Nat}
+    (top : Run) (a b : Nat)
+    (same : ∀ x, a ≤ x → x < b → r.height < top.height →
+      ((r.withFinish finish).left ≤ x ∧ x < (r.withFinish finish).right ↔ r.left ≤ x ∧ x < r.right)) :
+    constrained (past ++ [r.withFinish finish]) top a b = constrained (past ++ [r]) top a b := by
+  apply Bool.eq_iff_iff.mpr
+  rw [constrained_iff, constrained_iff]
+  constructor <;> intro covered x lo hi
+  · obtain ⟨t, tm, low, bounds⟩ := covered x lo hi
+    rcases List.mem_append.mp tm with old | last
+    · exact ⟨t, List.mem_append_left _ old, low, bounds⟩
+    · obtain rfl := List.mem_singleton.mp last
+      exact ⟨r, List.mem_append_right _ (by simp), low, (same x lo hi low).mp bounds⟩
+  · obtain ⟨t, tm, low, bounds⟩ := covered x lo hi
+    rcases List.mem_append.mp tm with old | last
+    · exact ⟨t, List.mem_append_left _ old, low, bounds⟩
+    · have sameRun : t = r := List.mem_singleton.mp last
+      subst t
+      exact ⟨r.withFinish finish, List.mem_append_right _ (by simp), low, (same x lo hi low).mpr bounds⟩
+
+private theorem visibleBalance_withFinish_of_same_cover {past : List Run} {r : Run} {finish : Nat}
+    (top newTop : Run) (a b : Nat) (level : newTop.height = top.height)
+    (targetCover : ∀ x, a < x → x < b → newTop.covers x = top.covers x)
+    (same : ∀ x, a < x → x < b → r.height < top.height →
+      (r.withFinish finish).covers x = r.covers x) :
+    visibleBalance (past ++ [r.withFinish finish]) newTop a b =
+      visibleBalance (past ++ [r]) top a b := by
+  let short := r.withFinish finish
+  have unchanged (low newLow : Run) (height : newLow.height = low.height)
+      (marks : newLow.marks = low.marks) :
+      balanceWhere (fun (x,_) => a < x && x < b && visible (past ++ [short]) newLow newTop x) newLow.marks =
+      balanceWhere (fun (x,_) => a < x && x < b && visible (past ++ [r]) low top x) low.marks := by
+    unfold balanceWhere
+    rw [marks]
+    apply congrArg (fun xs : List Mark => balance (xs.map Prod.snd))
+    apply List.filter_congr
+    rintro ⟨x,m⟩ _
+    by_cases inside : a < x ∧ x < b
+    · simp only [inside.1, inside.2, decide_true, Bool.true_and, visible, List.any_append,
+        List.any_cons, List.any_nil, Bool.or_false, height, level, targetCover x inside.1 inside.2]
+      by_cases below : r.height < top.height
+      · rw [show short.height = r.height from rfl, same x inside.1 inside.2 below]
+      · simp [short, Run.withFinish, below]
+    · by_cases lo : a < x
+      · have hi : ¬ x < b := fun hi => inside ⟨lo,hi⟩
+        simp [lo,hi]
+      · simp [lo]
+  simp only [visibleBalance, List.map_append, List.sum_append, List.map_cons, List.map_nil,
+    List.sum_cons, List.sum_nil, Int.add_zero]
+  apply congrArg₂ (· + ·)
+  · congr 1
+    apply List.map_congr_left
+    intro s _
+    exact unchanged s s rfl rfl
+  · exact unchanged r short rfl rfl
+
+private theorem check_shrink_finish_of_clear_upper {past : List Run} {r : Run} {finish : Nat}
+    (simple : simpleCenterline (past ++ [r]) = true)
+    (matched : matchingRays (past ++ [r]) = true)
+    (after : ∀ x ∈ r.points, x ≠ r.finish → if r.forward then x < finish else finish < x)
+    (unused : finish ∉ abscissas (past ++ [r]))
+    (inward : if r.forward then finish ≤ r.finish else r.finish ≤ finish)
+    (clear : ∀ s ∈ past, r.height < s.height → ∀ x, s.left ≤ x → x ≤ s.right →
+      if r.forward then x < finish ∨ r.finish < x else x < r.finish ∨ finish < x)
+    (balanced : BalancedAwayFromFinish past r)
+    (terminal : ∀ a b, (a,b) ∈ (r.withFinish finish).segments → a = finish ∨ b = finish →
+      constrained (past ++ [r.withFinish finish]) (r.withFinish finish) a b = true →
+      visibleBalance (past ++ [r.withFinish finish]) (r.withFinish finish) a b = 0) :
+    check (past ++ [r.withFinish finish]) = true := by
+  let short := r.withFinish finish
+  have order := List.all_eq_true.mp
+    (show (past ++ [r]).all Run.wellOrdered = true by
+      simp only [simpleCenterline, Bool.and_eq_true] at simple
+      exact simple.1.1.1.1.2) r (List.mem_append_right _ (by simp))
+  have start := after r.start (by simp [Run.points]) (r.start_ne_finish order)
+  have limits : if r.forward then
+      r.left = r.start ∧ r.right = r.finish ∧ short.left = r.start ∧ short.right = finish
+      else r.left = r.finish ∧ r.right = r.start ∧ short.left = finish ∧ short.right = r.start := by
+    cases head : r.forward
+    · have backward : r.finish ≤ r.start := Nat.le_of_not_gt (of_decide_eq_false head)
+      have after : finish < r.start := by simpa only [head, Bool.false_eq_true, ↓reduceIte] using start
+      simp [short, Run.withFinish, Run.left, Run.right, min_eq_right backward,
+        max_eq_left backward, min_eq_right after.le, max_eq_left after.le]
+    · have forward : r.start ≤ r.finish := (of_decide_eq_true head : r.start < r.finish).le
+      have after : r.start < finish := by simpa only [head, ↓reduceIte] using start
+      simp [short, Run.withFinish, Run.left, Run.right, min_eq_left forward,
+        max_eq_right forward, min_eq_left after.le, max_eq_right after.le]
+  have cover : ∀ x, short.covers x = true → r.covers x = true := by
+    intro x h
+    cases head : r.forward <;>
+      simp only [Run.covers, Bool.and_eq_true, decide_eq_true_eq, head, Bool.false_eq_true, ↓reduceIte]
+        at h limits inward ⊢ <;> omega
+  obtain ⟨ordered, shortened, _, center⟩ := simpleCenterline_move_finish simple after unused
+    (fun heading => joins_withFinish_of_smaller_cover heading cover)
+  have coordinates := finishMap_order_of_clear_finish ordered after
+  refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr
+    ⟨center,matchingRays_withFinish_of_smaller_cover matched cover⟩,?_⟩
+  apply List.all_eq_true.mpr
+  intro s sm
+  apply List.all_eq_true.mpr
+  rintro ⟨a,b⟩ seg
+  change (!constrained (past ++ [short]) s a b || visibleBalance (past ++ [short]) s a b == 0) = true
+  by_cases covered : constrained (past ++ [short]) s a b = true
+  swap
+  · simp [Bool.eq_false_iff.mpr covered]
+  have zero : visibleBalance (past ++ [short]) s a b = 0 := by
+    rcases List.mem_append.mp sm with old | last
+    · have sorted := List.all_eq_true.mp
+        (show (past ++ [r]).all Run.wellOrdered = true by
+          simp only [simpleCenterline, Bool.and_eq_true] at simple
+          exact simple.1.1.1.1.2) s (List.mem_append_left _ old)
+      obtain ⟨left, right⟩ := Run.segment_endpoints_mem seg
+      have lo := (s.point_between_edges sorted left).1
+      have hi := (s.point_between_edges sorted right).2
+      have stable (x : Nat) (xa : a ≤ x) (xb : x ≤ b) (above : r.height < s.height) :
+          (short.left ≤ x ∧ x ≤ short.right ↔ r.left ≤ x ∧ x ≤ r.right) ∧
+          (short.left ≤ x ∧ x < short.right ↔ r.left ≤ x ∧ x < r.right) := by
+        have apart := clear s old above x (lo.trans xa) (xb.trans hi)
+        cases head : r.forward
+        · simp only [head, Bool.false_eq_true, ↓reduceIte] at apart limits inward
+          rw [limits.1, limits.2.1, limits.2.2.1, limits.2.2.2]
+          omega
+        · simp only [head, ↓reduceIte] at apart limits inward
+          rw [limits.1, limits.2.1, limits.2.2.1, limits.2.2.2]
+          omega
+      have same : constrained (past ++ [short]) s a b = constrained (past ++ [r]) s a b :=
+        constrained_withFinish_of_same_units s a b (fun x xa xb high => (stable x xa xb.le high).2)
+      have balance := visibleBalance_withFinish_of_same_cover (past := past) s s a b rfl (fun _ _ _ => rfl)
+        (fun x xa xb high => by
+          apply Bool.eq_iff_iff.mpr
+          simp only [Run.covers, Bool.and_eq_true, decide_eq_true_eq]
+          exact (stable x xa.le xb.le high).1)
+      rw [balance]
+      exact balanced.1 s old a b seg (same ▸ covered)
+    · obtain rfl := List.mem_singleton.mp last
+      by_cases moves : a = finish ∨ b = finish
+      · exact terminal a b seg moves covered
+      · have expanded : short.segments = r.segments.map (fun (u,v) => (finishMap r finish u, finishMap r finish v)) := by
+          rw [show short = r.reindex (finishMap r finish) id from (withFinish_reindex ordered finish).symm]
+          exact coordinates.segments List.mem_cons_self
+        rw [expanded] at seg
+        obtain ⟨⟨u,v⟩, old, same⟩ := List.mem_map.mp seg
+        have uOld : u ≠ r.finish := by
+          intro eq
+          have atA := congrArg Prod.fst same
+          exact (not_or.mp moves).1 (atA.symm.trans (by simp [finishMap, eq]))
+        have vOld : v ≠ r.finish := by
+          intro eq
+          have atB := congrArg Prod.snd same
+          exact (not_or.mp moves).2 (atB.symm.trans (by simp [finishMap, eq]))
+        have bounds : (u,v) = (a,b) := by simpa [finishMap,uOld,vOld] using same
+        obtain ⟨lu,rv⟩ := Prod.mk.inj bounds
+        subst u
+        subst v
+        rw [constrained_without_highest past a b (last := short) le_rfl] at covered
+        have same : constrained (past ++ [r]) r a b = constrained past short a b :=
+          constrained_without_highest past a b (last := r) le_rfl
+        have range (t : Run) (ord : t.wellOrdered = true) (pair : (a,b) ∈ t.segments)
+            (x : Nat) (left : a < x) (right : x < b) : t.covers x = true := by
+          obtain ⟨lo,hi⟩ := Run.segment_endpoints_mem pair
+          have xlo := (t.point_between_edges ord lo).1.trans left.le
+          have xhi := right.le.trans (t.point_between_edges ord hi).2
+          simp [Run.covers,xlo,xhi]
+        have preserved := visibleBalance_withFinish_of_same_cover (past := past) (finish := finish) r short a b rfl (fun x lo hi => by
+          rw [range short shortened (expanded.symm ▸ List.mem_map.mpr ⟨(a,b),old,by simp [finishMap,uOld,vOld]⟩) x lo hi,
+            range r ordered old x lo hi])
+          (fun _ _ _ impossible => (Nat.lt_irrefl _ impossible).elim)
+        rw [preserved]
+        exact balanced.2 a b old uOld vOld (same.symm ▸ covered)
+  simp [covered, zero]
 
 /-- Moving the free endpoint leaves the junction word unchanged. -/
 theorem word_extend_finish (past : List Run) (r : Run) (finish : Nat) :
@@ -1290,17 +1530,17 @@ private theorem adjacent_replace_terminal_endpoint {xs : List Nat} {a x y : Nat}
   · obtain ⟨p,pm,same⟩ := List.mem_map.mp last
     exact List.mem_append_right _ (List.mem_map.mpr ⟨p,pm,by cases same; rfl⟩)
 
-/-- Trim one exposed ray from a highest final run by placing its end
-immediately before that ray. Neither the positions of the retained
-markers nor their visibility to the rest of the drawing change. -/
-theorem check_clip_highest_before_final_ray
+/-- Clip the terminal ray when every higher run is disjoint from the
+part removed from the end of the run. -/
+theorem check_clip_before_exposed_final_ray
     {past : List Run} {r : Run} {keep : List Mark} {m : Mark} {finish : Nat}
     (checked : check (past ++ [r]) = true)
-    (highest : ∀ s ∈ past, s.height ≤ r.height)
     (marks : r.marks = keep ++ [m])
     (before : if r.forward then finish < m.1 else m.1 < finish)
     (near : ∀ x ∈ abscissas (past ++ [r]),
-      if r.forward then x < finish ∨ m.1 ≤ x else x ≤ m.1 ∨ finish < x) :
+      if r.forward then x < finish ∨ m.1 ≤ x else x ≤ m.1 ∨ finish < x)
+    (clear : ∀ s ∈ past, r.height < s.height → ∀ x, s.left ≤ x → x ≤ s.right →
+      if r.forward then x < finish ∨ r.finish < x else x < r.finish ∨ finish < x) :
     let clipped : Run := {r with finish := finish, marks := keep}
     check (past ++ [clipped]) = true ∧
       word (past ++ [r]) = word (past ++ [clipped]) ++
@@ -1311,9 +1551,9 @@ theorem check_clip_highest_before_final_ray
   have oldPoints : r.points = pts ++ [m.1,r.finish] := by simp [Run.points,marks,pts,List.append_assoc]
   have shortPoints : short.points = pts ++ [r.finish] := by simp [short,Run.points,pts]
   have newPoints : clipped.points = pts ++ [finish] := by simp [clipped,short,Run.withFinish,Run.points,pts]
+  have oldOrdered := List.all_eq_true.mp (ordered_of_check checked) r (List.mem_append_right _ (by simp))
   have fits : ∀ x ∈ pts, if r.forward then x < finish else finish < x := by
-    have ordered := List.all_eq_true.mp (ordered_of_check checked) r (List.mem_append_right _ (by simp))
-    have paths := r.pointsLeftToRight_increasing ordered
+    have paths := r.pointsLeftToRight_increasing oldOrdered
     have beforeM {x : Nat} (mem : x ∈ pts) : if r.forward then x < m.1 else m.1 < x := by
       cases face : r.forward
       · have ord : r.points.Pairwise (fun a b => b < a) := List.pairwise_reverse.mp
@@ -1334,8 +1574,28 @@ theorem check_clip_highest_before_final_ray
     intro mem
     have range := near finish mem
     cases face : r.forward <;> simp only [face,Bool.false_eq_true,↓reduceIte] at before range <;> omega
-  obtain ⟨simple,matching,balanced,reads⟩ := trim_exposed_final_rays checked marks
-    (fun _ _ s hs low => (low.not_ge (highest s hs)).elim)
+  have mIn : m ∈ r.marks := by simp [marks]
+  have markBound := r.mark_inside oldOrdered mIn
+  have oldAfter : if r.forward then m.1 < r.finish else r.finish < m.1 := by
+    cases head : r.forward
+    · have back : r.finish ≤ r.start := Nat.le_of_not_gt (of_decide_eq_false head)
+      simpa only [head, Bool.false_eq_true, ↓reduceIte, Run.left, min_eq_right back] using markBound.1
+    · have forward : r.start ≤ r.finish := (of_decide_eq_true head : r.start < r.finish).le
+      simpa only [head, ↓reduceIte, Run.right, max_eq_right forward] using markBound.2
+  have inward : if r.forward then finish ≤ r.finish else r.finish ≤ finish := by
+    cases head : r.forward <;> simp only [head, Bool.false_eq_true, ↓reduceIte]
+      at before oldAfter ⊢ <;> omega
+  have exposed : ∀ k ∈ [m], ∀ s ∈ past, r.height < s.height → s.covers k.1 = false := by
+    intro k km s sm low
+    have eq : k = m := List.mem_singleton.mp km
+    subst k
+    apply Bool.eq_false_iff.mpr
+    intro cover
+    simp only [Run.covers, Bool.and_eq_true, decide_eq_true_eq] at cover
+    have apart := clear s sm low m.1 cover.1 cover.2
+    cases head : r.forward <;> simp only [head, Bool.false_eq_true, ↓reduceIte]
+      at before oldAfter apart <;> omega
+  obtain ⟨simple,matching,balanced,reads⟩ := trim_exposed_final_rays checked marks exposed
   have after : ∀ x ∈ short.points, x ≠ short.finish → if short.forward then x < finish else finish < x := by
     intro x mem different
     rw [shortPoints,List.mem_append,List.mem_singleton] at mem
@@ -1375,7 +1635,7 @@ theorem check_clip_highest_before_final_ray
       List.mem_cons_self]
     exact orderShort
   have newValid : check (past ++ [clipped]) = true := by
-    apply check_move_highest_finish simple matching highest after unusedShort balanced
+    apply check_shrink_finish_of_clear_upper simple matching after unusedShort inward clear balanced
     intro a b gap endGap covered
     change (a,b) ∈ clipped.segments at gap
     let low := if r.forward then a else m.1
@@ -1482,6 +1742,24 @@ theorem check_clip_highest_before_final_ray
   refine ⟨newValid,?_⟩
   change word (past ++ [r]) = word (past ++ [short.withFinish finish]) ++ _
   simpa only [word_extend_finish,List.map_cons,List.map_nil] using reads
+
+/-- Trim one exposed ray from a highest final run by placing its end
+immediately before that ray. Neither the positions of the retained
+markers nor their visibility to the rest of the drawing change. -/
+theorem check_clip_highest_before_final_ray
+    {past : List Run} {r : Run} {keep : List Mark} {m : Mark} {finish : Nat}
+    (checked : check (past ++ [r]) = true)
+    (highest : ∀ s ∈ past, s.height ≤ r.height)
+    (marks : r.marks = keep ++ [m])
+    (before : if r.forward then finish < m.1 else m.1 < finish)
+    (near : ∀ x ∈ abscissas (past ++ [r]),
+      if r.forward then x < finish ∨ m.1 ≤ x else x ≤ m.1 ∨ finish < x) :
+    let clipped : Run := {r with finish := finish, marks := keep}
+    check (past ++ [clipped]) = true ∧
+      word (past ++ [r]) = word (past ++ [clipped]) ++
+        [if m.2 = .north then Junction.north else Junction.south] :=
+  check_clip_before_exposed_final_ray checked marks before near
+    (fun s sm above => (above.not_ge (highest s sm)).elim)
 
 /-- Trailing rays on a highest final run can be deleted and the
 surviving terminal gap stretched into exposed space. -/
@@ -1694,12 +1972,11 @@ theorem check_append_no_east_of_highest_finish {past : List Run} {r : Run}
       obtain ⟨before, last, valid, read, high⟩ := check_append_ray_of_highest_finish checked highest .south
       exact next before last valid read high
 
-/-- Double the abscissas so that the terminal gap can be clipped one
-unit before its final ray, with no other point in the removed sliver. -/
-theorem check_clip_scaled_highest_final_ray
+private theorem check_clip_scaled_of_upper_separation
     {past : List Run} {r : Run} {keep : List Mark} {m : Mark}
     (checked : check (past ++ [r]) = true)
-    (highest : ∀ s ∈ past, s.height ≤ r.height)
+    (separate : ∀ s ∈ past, r.height < s.height →
+      s.right < min m.1 r.finish ∨ max m.1 r.finish < s.left)
     (marks : r.marks = keep ++ [m]) :
     let scale := fun x : Nat => 2 * x + 2
     let old := r.reindex scale id
@@ -1721,10 +1998,6 @@ theorem check_clip_scaled_highest_final_ray
     ⟨fun _ _ => by dsimp [scale]; omega, fun _ _ => Iff.rfl⟩
   have scaledCheck : check (scaledPast ++ [old]) = true := by
     simpa only [List.map_append, List.map_singleton] using order.check_reindex.trans checked
-  have scaledHeight : ∀ s ∈ scaledPast, s.height ≤ old.height := by
-    intro s mem
-    obtain ⟨t, tm, rfl⟩ := List.mem_map.mp mem
-    exact highest t tm
   have scaledMarks : old.marks = kept ++ [(scale m.1,m.2)] := by
     change r.marks.map _ = _
     rw [marks, List.map_append]
@@ -1753,12 +2026,56 @@ theorem check_clip_scaled_highest_final_ray
     cases face : r.forward <;> simp only [finish, face, Bool.false_eq_true, ↓reduceIte, scale] <;> omega
   have read : word (scaledPast ++ [old]) = word (past ++ [r]) := by
     simpa only [List.map_append, List.map_singleton] using order.word_reindex
-  have ⟨valid, words⟩ := check_clip_highest_before_final_ray scaledCheck scaledHeight scaledMarks before near
+  have clear : ∀ s ∈ scaledPast, old.height < s.height → ∀ x, s.left ≤ x → x ≤ s.right →
+      if old.forward then x < finish ∨ old.finish < x else x < old.finish ∨ finish < x := by
+    intro s sm high x lo hi
+    obtain ⟨t, tm, rfl⟩ := List.mem_map.mp sm
+    have disjoint := separate t tm high
+    have left (u : Run) : (u.reindex scale id).left = scale u.left := by
+      simp only [Run.reindex, Run.left, Nat.min_def]
+      have scaleLe : scale u.start ≤ scale u.finish ↔ u.start ≤ u.finish := by dsimp [scale]; omega
+      by_cases h : u.start ≤ u.finish <;> simp [scaleLe,h]
+    have right (u : Run) : (u.reindex scale id).right = scale u.right := by
+      simp only [Run.reindex, Run.right, Nat.max_def]
+      have scaleLe : scale u.start ≤ scale u.finish ↔ u.start ≤ u.finish := by dsimp [scale]; omega
+      by_cases h : u.start ≤ u.finish <;> simp [scaleLe,h]
+    rw [left] at lo
+    rw [right] at hi
+    change scale t.left ≤ x at lo
+    change x ≤ scale t.right at hi
+    rw [direction]
+    change if r.forward then x < finish ∨ scale r.finish < x else x < scale r.finish ∨ finish < x
+    cases head : r.forward <;> simp only [finish, head, Bool.false_eq_true, ↓reduceIte, scale] at lo hi ⊢
+    all_goals
+      rcases disjoint with before | after
+      · have fromMark := before.trans_le (min_le_left _ _)
+        have fromEnd := before.trans_le (min_le_right _ _)
+        omega
+      · have pastMark := (le_max_left _ _).trans_lt after
+        have pastEnd := (le_max_right _ _).trans_lt after
+        omega
+  have ⟨valid, words⟩ := check_clip_before_exposed_final_ray scaledCheck scaledMarks before near clear
   exact ⟨valid, read.symm.trans words⟩
+
+/-- Double the abscissas so that the terminal gap can be clipped one
+unit before its final ray, with no other point in the removed sliver. -/
+theorem check_clip_scaled_highest_final_ray
+    {past : List Run} {r : Run} {keep : List Mark} {m : Mark}
+    (checked : check (past ++ [r]) = true)
+    (highest : ∀ s ∈ past, s.height ≤ r.height)
+    (marks : r.marks = keep ++ [m]) :
+    let scale := fun x : Nat => 2 * x + 2
+    let old := r.reindex scale id
+    let finish := if r.forward then scale m.1 - 1 else scale m.1 + 1
+    let clipped : Run := {old with finish := finish, marks := keep.map fun k => (scale k.1,k.2)}
+    let shortened := past.map (Run.reindex scale id) ++ [clipped]
+    check shortened = true ∧ word (past ++ [r]) = word shortened ++
+      [if m.2 = .north then Junction.north else Junction.south] :=
+  check_clip_scaled_of_upper_separation checked (fun s sm high => (high.not_ge (highest s sm)).elim) marks
 
 /-- The clipped diagram retains the traversal data of every surviving
 gap, up to scaling and shortening the last retained gap by one unit. -/
-private theorem scaled_final_ray_clip_data
+theorem scaled_final_ray_clip_data
     (past : List Run) (r : Run) (keep : List Mark) (m : Mark)
     (marks : r.marks = keep ++ [m]) :
     let scale := fun x : Nat => 2 * x + 2
@@ -1836,9 +2153,153 @@ private theorem segment_data_at {runs : List Run} (checked : check runs = true)
   rw [List.getElem?_map, List.getElem?_eq_getElem bound]
   rfl
 
+private theorem last_column_data {past : List Run} {r : Run} {keep : List Mark} {m : Mark}
+    (checked : check (past ++ [r]) = true) (marks : r.marks = keep ++ [m]) :
+    let s := Segment.ofColumn checked (Fin.last (word (past ++ [r])).length)
+    s.run = r ∧ s.left = min m.1 r.finish ∧ s.right = max m.1 r.finish := by
+  let last := Fin.last (word (past ++ [r])).length
+  let s := Segment.ofColumn checked last
+  obtain ⟨shared, a, oldData, _⟩ := scaled_final_ray_clip_data past r keep m marks
+  change (Segment.all (past ++ [r])).map (fun s => (s.run.height, s.traversalEndpoints)) = _ at oldData
+  have len := congrArg List.length oldData
+  simp only [List.length_map, Segment.all_length (show past ++ [r] ≠ [] by simp),
+    List.length_append, List.length_cons, List.length_nil] at len
+  have lastIndex : last.val = shared.length + 1 := by
+    change (word (past ++ [r])).length = shared.length + 1
+    omega
+  have item := segment_data_at checked last
+  rw [oldData, List.getElem?_append_right (by omega)] at item
+  have diff : last.val - shared.length = 1 := by omega
+  rw [diff] at item
+  have data : (r.height,m.1,r.finish) = (s.run.height,s.traversalEndpoints) := Option.some.inj item
+  have run := List.inj_on_of_nodup_map (heights_nodup_of_check checked) s.runMem
+    (List.mem_append_right _ (by simp)) (congrArg Prod.fst data).symm
+  have ends : (m.1,r.finish) = s.traversalEndpoints := congrArg Prod.snd data
+  have width := s.nonempty checked
+  change s.run = r ∧ s.left = min m.1 r.finish ∧ s.right = max m.1 r.finish
+  refine ⟨run, ?_⟩
+  cases dir : s.run.forward
+  · simp only [Segment.traversalEndpoints, dir, Bool.false_eq_true, ↓reduceIte, Prod.mk.injEq] at ends
+    rw [ends.1, ends.2, min_eq_right width.le, max_eq_left width.le]
+    exact ⟨rfl,rfl⟩
+  · simp only [Segment.traversalEndpoints, dir, ↓reduceIte, Prod.mk.injEq] at ends
+    rw [ends.1, ends.2, min_eq_left width.le, max_eq_right width.le]
+    exact ⟨rfl,rfl⟩
+
+private theorem start_mem_stationAbscissas_prefix {past : List Run} {r s : Run}
+    (checked : check (past ++ [r]) = true) (mem : s ∈ past) : s.start ∈ stationAbscissas past := by
+  obtain ⟨pre, after, shape⟩ := List.append_of_mem mem
+  cases pre with
+  | nil => simp [shape, stationAbscissas]
+  | cons h tl =>
+    let prior := (h :: tl).getLast (by simp)
+    have split : h :: tl = (h :: tl).dropLast ++ [prior] := (List.dropLast_append_getLast (by simp)).symm
+    have edge : (prior,s) ∈ (past ++ [r]).zip (past ++ [r]).tail :=
+      (adjacent_iff (past ++ [r]) prior s).mpr
+        ⟨(h :: tl).dropLast, after ++ [r], by rw [shape, split]; simp [List.append_assoc]⟩
+    have atStart : prior.finish = s.start :=
+      beq_iff_eq.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (joins_of_check checked edge)).1).1
+    rw [← atStart, stationAbscissas]
+    apply List.mem_append_right
+    apply List.mem_map_of_mem
+    rw [shape]
+    exact List.mem_append_left _ (List.getLast_mem _)
+
+private theorem strict_separation_of_top_last_column {past : List Run} {r : Run} {keep : List Mark} {m : Mark}
+    (checked : check (past ++ [r]) = true) (marks : r.marks = keep ++ [m])
+    (maximal : (Segment.ofColumn checked (Fin.last (word (past ++ [r])).length)).IsTop) :
+    ∀ s ∈ past, r.height < s.height → s.right < min m.1 r.finish ∨ max m.1 r.finish < s.left := by
+  let last := Segment.ofColumn checked (Fin.last (word (past ++ [r])).length)
+  obtain ⟨atRun,left,right⟩ := last_column_data checked marks
+  change last.run = r at atRun
+  change last.left = min m.1 r.finish at left
+  change last.right = max m.1 r.finish at right
+  intro s sm lower
+  have levels : last.height < s.height := by simpa only [Segment.height,atRun] using lower
+  have noOverlap : ¬ (s.left < last.right ∧ last.left < s.right) := by
+    intro ov
+    have sValid := List.all_eq_true.mp (ordered_of_check checked) s (List.mem_append_left _ sm)
+    have sWidth : s.left < s.right := by
+      have diff := s.start_ne_finish sValid
+      rcases min_choice s.start s.finish with lo | lo <;>
+        rcases max_choice s.start s.finish with hi | hi <;>
+        simp only [Run.left,Run.right,lo,hi] <;>
+        have loBound := min_le_left s.start s.finish <;>
+        have hiBound := le_max_left s.start s.finish <;>
+        have loBound' := min_le_right s.start s.finish <;>
+        have hiBound' := le_max_right s.start s.finish <;> omega
+    let x := max last.left s.left
+    obtain ⟨a,b,gap,lo,hi⟩ := s.segment_covering_unit (x := x) (le_max_right _ _)
+      (max_lt ov.2 sWidth)
+    let high : Segment (past ++ [r]) := ⟨s,a,b,List.mem_append_left _ sm,gap⟩
+    have within : last.Within high := Segment.Within.of_overlap levels.le
+      ⟨(le_max_left _ _).trans_lt hi, lo.trans_lt (max_lt (last.nonempty checked) ov.1)⟩
+    exact levels.ne (congrArg Segment.height (maximal high within))
+  have earlier : earlierStations past r = stationAbscissas past := by
+    cases past with
+    | nil => simp at sm
+    | cons h t => rfl
+  have oldSide (x : Nat) (station : x ∈ stationAbscissas past) : x ≠ m.1 ∧ x ≠ r.finish := by
+    have early : x ∈ earlierStations past r := earlier.symm ▸ station
+    have clear := RunConnections.of_check checked
+    have mark : m ∈ r.marks := by simp [marks]
+    refine ⟨?_, ?_⟩
+    · intro same
+      apply clear.marks r (List.mem_append_right _ (by simp)) m mark
+      rw [stationAbscissas_snoc]
+      exact List.mem_append_left _ (same ▸ early)
+    · have distinct := clear.stations
+      rw [stationAbscissas_snoc, List.nodup_append] at distinct
+      exact distinct.2.2 x early r.finish (by simp)
+  have start := oldSide s.start (start_mem_stationAbscissas_prefix checked sm)
+  have finish := oldSide s.finish (List.mem_append_right _ (List.mem_map_of_mem sm))
+  have minAway : s.right ≠ min m.1 r.finish := by
+    rcases max_choice s.start s.finish with endS | endS <;>
+      rcases min_choice m.1 r.finish with beginR | beginR <;>
+      simp only [Run.right, endS, beginR] <;> first | exact start.1 | exact start.2 | exact finish.1 | exact finish.2
+  have maxAway : max m.1 r.finish ≠ s.left := by
+    rcases min_choice s.start s.finish with beginS | beginS <;>
+      rcases max_choice m.1 r.finish with endR | endR <;>
+      simp only [Run.left, beginS, endR] <;>
+      first | exact Ne.symm start.1 | exact Ne.symm start.2 | exact Ne.symm finish.1 | exact Ne.symm finish.2
+  rcases not_and_or.mp noOverlap with before | after
+  · exact Or.inr (lt_of_le_of_ne (right ▸ Nat.le_of_not_gt before) maxAway)
+  · exact Or.inl (lt_of_le_of_ne (left ▸ Nat.le_of_not_gt after) minAway)
+
+/-- A highest gap in the final run's component can be clipped
+even if other components contain higher runs. -/
+theorem check_clip_scaled_maximal_final_ray
+    {past : List Run} {r : Run} {keep : List Mark} {m : Mark}
+    (checked : check (past ++ [r]) = true)
+    (marks : r.marks = keep ++ [m])
+    (maximal : (Segment.ofColumn checked (Fin.last (word (past ++ [r])).length)).IsTop) :
+    let scale := fun x : Nat => 2 * x + 2
+    let old := r.reindex scale id
+    let finish := if r.forward then scale m.1 - 1 else scale m.1 + 1
+    let clipped : Run := {old with finish := finish, marks := keep.map fun k => (scale k.1,k.2)}
+    let shortened := past.map (Run.reindex scale id) ++ [clipped]
+    check shortened = true ∧ word (past ++ [r]) = word shortened ++
+      [if m.2 = .north then Junction.north else Junction.south] :=
+  check_clip_scaled_of_upper_separation checked (strict_separation_of_top_last_column checked marks maximal) marks
+
+private theorem last_column_top_of_highest_run {past : List Run} {r : Run} {keep : List Mark} {m : Mark}
+    (checked : check (past ++ [r]) = true) (highest : ∀ s ∈ past, s.height ≤ r.height)
+    (marks : r.marks = keep ++ [m]) :
+    (Segment.ofColumn checked (Fin.last (word (past ++ [r])).length)).IsTop := by
+  let root := Segment.ofColumn checked (Fin.last (word (past ++ [r])).length)
+  have atRun : root.run = r := (last_column_data checked marks).1
+  intro s within
+  have le : s.height ≤ r.height := by
+    rcases List.mem_append.mp s.runMem with prior | last
+    · exact highest _ prior
+    · exact le_of_eq (congrArg Run.height (List.mem_singleton.mp last))
+  exact within.eq_of_height_eq checked
+    (le_antisymm within.height_le (show s.height ≤ root.height by simpa only [Segment.height, atRun] using le))
+
+
 /-- On every retained gap the height and first endpoint are preserved.
 Only the end of the last retained gap moves inside the doubled gap. -/
-private theorem scaled_final_ray_clip_columns
+theorem scaled_final_ray_clip_columns
     {past : List Run} {r : Run} {keep : List Mark} {m : Mark}
     (marks : r.marks = keep ++ [m]) (checked : check (past ++ [r]) = true) :
     let scale := fun x : Nat => 2 * x + 2
@@ -1900,7 +2361,7 @@ private theorem scaled_final_ray_clip_columns
 
 /-- Any two surviving gaps overlap after clipping exactly when they
 overlapped before, and retain their original relative heights. -/
-private theorem scaled_final_ray_clip_overlaps
+theorem scaled_final_ray_clip_overlaps
     {past : List Run} {r : Run} {keep : List Mark} {m : Mark}
     (marks : r.marks = keep ++ [m]) (checked : check (past ++ [r]) = true) :
     let scale := fun x : Nat => 2 * x + 2
@@ -1963,16 +2424,18 @@ private theorem exists_column_of_segment {runs : List Run} (checked : check runs
 /-- Deleting the last ray removes exactly its outgoing gap. The map
 from retained gaps back to the original diagram preserves each height,
 overlap edge, and traversal index. -/
-theorem exists_scaled_final_ray_clip_embedding
+theorem exists_scaled_final_ray_clip_embedding_of_top
     {past : List Run} {r : Run} {keep : List Mark} {m : Mark}
     (checked : check (past ++ [r]) = true)
-    (highest : ∀ s ∈ past, s.height ≤ r.height) (marks : r.marks = keep ++ [m]) :
+    (marks : r.marks = keep ++ [m])
+    (maximal : (Segment.ofColumn checked (Fin.last (word (past ++ [r])).length)).IsTop) :
     ∃ (shortened : List Run) (valid : check shortened = true)
       (embed : Segment shortened ↪ Segment (past ++ [r])) (deleted : Segment (past ++ [r])),
       word (past ++ [r]) = word shortened ++ [if m.2 = .north then Junction.north else .south] ∧
       (∀ a, (embed a).height = a.height) ∧
       (∀ a b, (embed a).Overlaps (embed b) ↔ a.Overlaps b) ∧
       (∀ s, s ∈ Set.range embed ↔ s ≠ deleted) ∧ deleted.height = r.height ∧
+      deleted = Segment.ofColumn checked (Fin.last (word (past ++ [r])).length) ∧
       ∀ (p : Fin ((word shortened).length + 1)) (q : Fin ((word (past ++ [r])).length + 1)),
         p.val = q.val → embed (Segment.ofColumn valid p) = Segment.ofColumn checked q := by
   classical
@@ -1982,7 +2445,7 @@ theorem exists_scaled_final_ray_clip_embedding
   let shortened := past.map (Run.reindex scale id) ++ [clipped]
   have ⟨valid, read⟩ : check shortened = true ∧
       word (past ++ [r]) = word shortened ++ [if m.2 = .north then Junction.north else .south] :=
-    check_clip_scaled_highest_final_ray checked highest marks
+    check_clip_scaled_maximal_final_ray checked marks maximal
   have length : (word (past ++ [r])).length = (word shortened).length + 1 := by
     rw [read, List.length_append, List.length_singleton]
   let col := fun s => Classical.choose (exists_column_of_segment valid s)
@@ -1996,22 +2459,8 @@ theorem exists_scaled_final_ray_clip_embedding
       exact (atCol _).symm.trans ((congrArg (Segment.ofColumn valid) (Fin.ext eq)).trans (atCol _))⟩
   let last := Fin.last (word (past ++ [r])).length
   let deleted := Segment.ofColumn checked last
-  have gone : deleted.height = r.height := by
-    obtain ⟨shared, a, oldData, newData⟩ := scaled_final_ray_clip_data past r keep m marks
-    change (Segment.all (past ++ [r])).map _ = _ at oldData
-    change (Segment.all shortened).map _ = shared.map _ ++ _ at newData
-    have len := congrArg List.length newData
-    simp only [List.length_map, Segment.all_length (show shortened ≠ [] by simp [shortened]),
-      List.length_append, List.length_singleton] at len
-    have lastIndex : last.val = shared.length + 1 := by
-      change (word (past ++ [r])).length = shared.length + 1
-      omega
-    have item := segment_data_at checked last
-    rw [oldData, List.getElem?_append_right (by omega)] at item
-    have diff : last.val - shared.length = 1 := by omega
-    rw [diff] at item
-    exact (congrArg Prod.fst (Option.some.inj item)).symm
-  refine ⟨shortened, valid, embed, deleted, read, ?_, ?_, ?_, gone, ?_⟩
+  have gone : deleted.height = r.height := congrArg Run.height (last_column_data checked marks).1
+  refine ⟨shortened, valid, embed, deleted, read, ?_, ?_, ?_, gone, rfl, ?_⟩
   · intro a
     have h := (scaled_final_ray_clip_columns marks checked valid (col a) (toFull (col a)) rfl).1
     rw [atCol] at h
@@ -2040,20 +2489,36 @@ theorem exists_scaled_final_ray_clip_embedding
     have pick := Segment.ofColumn_injective valid (atCol (Segment.ofColumn valid p))
     exact congrArg (Segment.ofColumn checked) (Fin.ext ((Fin.ext_iff.mp pick).trans same))
 
-private theorem within_clip_embedding_iff {full short : List Run}
-    (checked : check full = true) (embed : Segment short ↪ Segment full)
+/-- Deleting the last ray removes exactly its outgoing gap. The map
+from retained gaps back to the original diagram preserves each height,
+overlap edge, and traversal index. -/
+theorem exists_scaled_final_ray_clip_embedding
+    {past : List Run} {r : Run} {keep : List Mark} {m : Mark}
+    (checked : check (past ++ [r]) = true)
+    (highest : ∀ s ∈ past, s.height ≤ r.height) (marks : r.marks = keep ++ [m]) :
+    ∃ (shortened : List Run) (valid : check shortened = true)
+      (embed : Segment shortened ↪ Segment (past ++ [r])) (deleted : Segment (past ++ [r])),
+      word (past ++ [r]) = word shortened ++ [if m.2 = .north then Junction.north else .south] ∧
+      (∀ a, (embed a).height = a.height) ∧
+      (∀ a b, (embed a).Overlaps (embed b) ↔ a.Overlaps b) ∧
+      (∀ s, s ∈ Set.range embed ↔ s ≠ deleted) ∧ deleted.height = r.height ∧
+      ∀ (p : Fin ((word shortened).length + 1)) (q : Fin ((word (past ++ [r])).length + 1)),
+        p.val = q.val → embed (Segment.ofColumn valid p) = Segment.ofColumn checked q := by
+  obtain ⟨shortened, valid, embed, deleted, read, levels, overlaps, kept, gone, _, columns⟩ :=
+    exists_scaled_final_ray_clip_embedding_of_top checked marks (last_column_top_of_highest_run checked highest marks)
+  exact ⟨shortened, valid, embed, deleted, read, levels, overlaps, kept, gone, columns⟩
+
+private theorem connectedBelow_clip_embedding_iff {full short : List Run}
+    (embed : Segment short ↪ Segment full)
     (deleted : Segment full)
     (levels : ∀ s, (embed s).height = s.height)
     (overlaps : ∀ s t, (embed s).Overlaps (embed t) ↔ s.Overlaps t)
     (kept : ∀ s, s ∈ Set.range embed ↔ s ≠ deleted)
-    (ceiling : ∀ s : Segment full, s.height ≤ deleted.height) (a b : Segment short) :
-    (embed a).Within (embed b) ↔ a.Within b := by
-  let h := (embed b).height
+    (a b : Segment short) (h : Nat) (avoids : ¬ deleted.ConnectedBelow h (embed b)) :
+    (embed a).ConnectedBelow h (embed b) ↔ a.ConnectedBelow h b := by
   have edges (s t : Segment short) :
       (embed s).OverlapsBelow h (embed t) ↔ s.OverlapsBelow h t := by
     simp only [Segment.OverlapsBelow, levels, overlaps]
-  change (embed a).ConnectedBelow h (embed b) ↔ a.ConnectedBelow b.height b
-  rw [show b.height = h from (levels b).symm]
   constructor
   · intro connected
     have reverse := connected.symm
@@ -2065,10 +2530,8 @@ private theorem within_clip_embedding_iff {full short : List Run}
       | @tail u t walk edge ih =>
         have survives : t ≠ deleted := by
           intro gone
-          have atHeight : t.height = h := le_antisymm bound (gone ▸ ceiling (embed b))
-          have same : embed b = t :=
-            (show (embed b).ConnectedBelow h t from ⟨le_rfl, bound, walk.tail edge⟩).top_unique checked rfl atHeight
-          exact (kept (embed b)).mp ⟨b,rfl⟩ (same.trans gone)
+          exact avoids (gone ▸ (show (embed b).ConnectedBelow h t from
+            ⟨reverse.1, bound, walk.tail edge⟩).symm)
         obtain ⟨s, rfl⟩ := (kept t).mpr survives
         obtain ⟨p, rfl, lifted⟩ := ih edge.1
         exact ⟨s,rfl,lifted.tail ((edges p s).mp edge)⟩
@@ -2080,6 +2543,97 @@ private theorem within_clip_embedding_iff {full short : List Run}
   · intro shortened
     exact ⟨(levels a).symm ▸ shortened.1, (levels b).symm ▸ shortened.2.1,
       Relation.ReflTransGen.lift embed (fun p q => (edges p q).mpr) a b shortened.2.2⟩
+
+private theorem within_clip_embedding_iff {full short : List Run}
+    (embed : Segment short ↪ Segment full) (deleted : Segment full)
+    (levels : ∀ s, (embed s).height = s.height)
+    (overlaps : ∀ s t, (embed s).Overlaps (embed t) ↔ s.Overlaps t)
+    (kept : ∀ s, s ∈ Set.range embed ↔ s ≠ deleted)
+    (maximal : deleted.IsTop) (a b : Segment short) :
+    (embed a).Within (embed b) ↔ a.Within b := by
+  unfold Segment.Within
+  rw [← levels b]
+  exact connectedBelow_clip_embedding_iff embed deleted levels overlaps kept a b (embed b).height
+    (fun reaches => (kept (embed b)).mp ⟨b,rfl⟩ (maximal _ reaches).symm)
+
+private theorem topComponent_clip_eq_iff_connected_below_deleted {full short : List Run}
+    (checked : check full = true) (valid : check short = true)
+    (embed : Segment short ↪ Segment full) (deleted : Segment full)
+    (levels : ∀ s, (embed s).height = s.height)
+    (overlaps : ∀ s t, (embed s).Overlaps (embed t) ↔ s.Overlaps t)
+    (kept : ∀ s, s ∈ Set.range embed ↔ s ≠ deleted)
+    (maximal : deleted.IsTop) {a b : Segment short} (under : (embed a).Within deleted) :
+    Segment.topComponent valid a = Segment.topComponent valid b ↔
+      (embed a).ConnectedBelow (deleted.height - 1) (embed b) := by
+  have lower {s : Segment full} (survives : s ≠ deleted) (inside : s.Within deleted) :
+      s.height < deleted.height := lt_of_le_of_ne inside.height_le
+    (fun eq => survives (inside.eq_of_height_eq checked eq))
+  have positive : 0 < deleted.height := Nat.zero_lt_of_lt
+    (lower ((kept (embed a)).mp ⟨a,rfl⟩) under)
+  constructor
+  · intro same
+    obtain ⟨c,ac,bc⟩ := (Segment.topComponent_eq_iff_common_container valid).mp same
+    have lift (s : Segment short) (inside : s.Within c) : (embed s).Within (embed c) :=
+      (within_clip_embedding_iff embed deleted levels overlaps kept maximal s c).mpr inside
+    have inDeleted : (embed c).Within deleted :=
+      ((lift a ac).containers_chain under).resolve_right (fun out =>
+        (kept (embed c)).mp ⟨c,rfl⟩ (maximal _ out).symm)
+    have height := lower ((kept (embed c)).mp ⟨c,rfl⟩) inDeleted
+    exact (Segment.ConnectedBelow.trans (lift a ac) (lift b bc).symm).mono (by omega)
+  · intro fullConnected
+    have avoids : ¬ deleted.ConnectedBelow (deleted.height - 1) (embed b) := by
+      intro impossible
+      have := impossible.1
+      omega
+    have shortConnected := (connectedBelow_clip_embedding_iff embed deleted levels overlaps kept
+      a b (deleted.height - 1) avoids).mp fullConnected
+    have path := shortConnected.2.2
+    clear shortConnected fullConnected avoids
+    induction path with
+    | refl => rfl
+    | @tail p q _ edge ih =>
+      apply ih.trans
+      apply (Segment.topComponent_eq_iff_common_container valid).mpr
+      rcases le_total p.height q.height with le | ge
+      · exact ⟨q, Segment.Within.of_overlap le edge.2.2, Segment.Within.refl q⟩
+      · exact ⟨p, Segment.Within.refl p, Segment.Within.of_overlap ge edge.2.2.symm⟩
+
+/-- Every original component except the deleted terminal gap's
+component survives unchanged as a component of the shorter diagram. -/
+theorem exists_scaled_top_final_ray_clip_preserving_components
+    {past : List Run} {r : Run} {keep : List Mark} {m : Mark}
+    (checked : check (past ++ [r]) = true)
+    (marks : r.marks = keep ++ [m])
+    (maximal : (Segment.ofColumn checked (Fin.last (word (past ++ [r])).length)).IsTop) :
+    ∃ (shortened : List Run) (valid : check shortened = true)
+      (embed : Segment shortened ↪ Segment (past ++ [r])) (deleted : Segment (past ++ [r])),
+      word (past ++ [r]) = word shortened ++ [if m.2 = .north then Junction.north else .south] ∧
+      (∀ a, (embed a).height = a.height) ∧
+      (∀ a b, (embed a).Overlaps (embed b) ↔ a.Overlaps b) ∧
+      (∀ s, s ∈ Set.range embed ↔ s ≠ deleted) ∧
+      (∀ (p : Fin ((word shortened).length + 1)) (q : Fin ((word (past ++ [r])).length + 1)),
+        p.val = q.val → embed (Segment.ofColumn valid p) = Segment.ofColumn checked q) ∧
+      deleted = Segment.ofColumn checked (Fin.last (word (past ++ [r])).length) ∧
+      deleted.IsTop ∧
+      (∀ (a : Segment shortened) (b : Segment (past ++ [r])),
+        b.IsTop → b ≠ deleted → (embed a).Within b →
+        embed (Segment.topComponent valid a).val = b) ∧
+      ∀ a b, (embed a).Within deleted →
+        (Segment.topComponent valid a = Segment.topComponent valid b ↔
+          (embed a).ConnectedBelow (deleted.height - 1) (embed b)) := by
+  obtain ⟨shortened,valid,embed,deleted,read,levels,overlaps,kept,_,atLast,columns⟩ :=
+    exists_scaled_final_ray_clip_embedding_of_top checked marks maximal
+  have topDeleted : deleted.IsTop := atLast.symm ▸ maximal
+  refine ⟨shortened,valid,embed,deleted,read,levels,overlaps,kept,columns,atLast,topDeleted,?_,
+    fun _ _ under => topComponent_clip_eq_iff_connected_below_deleted checked valid embed deleted
+      levels overlaps kept topDeleted under⟩
+  intro a b top survives within
+  obtain ⟨c, rfl⟩ := (kept b).mpr survives
+  have preserves (s t : Segment shortened) :=
+    within_clip_embedding_iff embed deleted levels overlaps kept topDeleted s t
+  have cTop : c.IsTop := fun t ct => embed.injective (top _ ((preserves c t).mpr ct))
+  have eq := Segment.topComponent_eq_of_within valid (b := ⟨c,cTop⟩) ((preserves a c).mp within)
+  exact congrArg (fun root : Segment.TopComponent shortened => embed root.val) eq
 
 /-- Every original component except the deleted terminal gap's
 component survives unchanged as a component of the shorter diagram. -/
@@ -2099,22 +2653,9 @@ theorem exists_scaled_final_ray_clip_preserving_components
       ∀ (a : Segment shortened) (b : Segment (past ++ [r])),
         b.IsTop → b ≠ deleted → (embed a).Within b →
         embed (Segment.topComponent valid a).val = b := by
-  obtain ⟨shortened,valid,embed,deleted,read,levels,overlaps,kept,atHeight,columns⟩ :=
-    exists_scaled_final_ray_clip_embedding checked highest marks
-  have ceiling (s : Segment (past ++ [r])) : s.height ≤ deleted.height := by
-    rw [atHeight]
-    rcases List.mem_append.mp s.runMem with prior | last
-    · exact highest _ prior
-    · exact le_of_eq (congrArg Run.height (List.mem_singleton.mp last))
-  have maximal : deleted.IsTop := fun s within =>
-    within.eq_of_height_eq checked (le_antisymm within.height_le (ceiling s))
-  refine ⟨shortened,valid,embed,deleted,read,levels,overlaps,kept,columns,maximal,?_⟩
-  intro a b top survives within
-  obtain ⟨c, rfl⟩ := (kept b).mpr survives
-  have preserves (s t : Segment shortened) :=
-    within_clip_embedding_iff checked embed deleted levels overlaps kept ceiling s t
-  have cTop : c.IsTop := fun t ct => embed.injective (top _ ((preserves c t).mpr ct))
-  have eq := Segment.topComponent_eq_of_within valid (b := ⟨c,cTop⟩) ((preserves a c).mp within)
-  exact congrArg (fun root : Segment.TopComponent shortened => embed root.val) eq
+  obtain ⟨shortened,valid,embed,deleted,read,levels,overlaps,kept,columns,_,top,component,_⟩ :=
+    exists_scaled_top_final_ray_clip_preserving_components checked marks
+      (last_column_top_of_highest_run checked highest marks)
+  exact ⟨shortened,valid,embed,deleted,read,levels,overlaps,kept,columns,top,component⟩
 
 end MapFolding.RayDiagram
