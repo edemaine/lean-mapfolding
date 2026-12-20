@@ -304,6 +304,18 @@ theorem Blocks.SpanningCoveredCeiling.withOppositeInterfaces
     blocks.opposite_interfaces_of_covered_ceiling_chain cert.chain stations checked cert.covered
       cert.columns cert.opposite cert.exterior⟩
 
+theorem Blocks.AlignedCoveredCeiling.withOppositeInterfaces
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    {i : Fin (blocks.boundaries + 1)}
+    (cert : blocks.AlignedCoveredCeiling i order injective stations checked) :
+    blocks.HasLocalOrderWithOppositeInterfaces height i := by
+  obtain ⟨result,_,opposite⟩ := blocks.exists_local_order_of_aligned_covered_ceiling cert.chain
+    stations checked cert.covered cert.columns cert.opposite cert.children cert.turns
+    cert.leftAligned cert.rightAligned cert.leftWitness cert.rightWitness
+  exact ⟨⟨result⟩,opposite⟩
+
 /-- Assemble small components and components with a local order and
 opposite folded sides at facing interfaces. -/
 private theorem Blocks.exists_layout_of_small_or_opposite_interface_orders

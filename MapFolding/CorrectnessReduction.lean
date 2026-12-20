@@ -462,7 +462,8 @@ def RemainingComponentSoundnessAt (w : List Junction) : Prop :=
             ¬ blocks.HasUncoveredTwoRunCeiling height i ∧
             ¬ Nonempty (blocks.UncoveredChainCeiling i order injective stations checked) ∧
             ¬ Nonempty (blocks.CutFreeUncoveredCeiling i order injective) ∧
-            ¬ Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked)) →
+            ¬ Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked) ∧
+            ¬ Nonempty (blocks.AlignedCoveredCeiling i order injective stations checked)) →
           FlatFoldable (Assignment.fromJunctions false w.get)
 
 def RemainingComponentSoundness : Prop := ∀ w, RemainingComponentSoundnessAt w
@@ -557,9 +558,12 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
           have lacksSpanningAssembly :
               ¬ Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked) :=
             fun ⟨cert⟩ => missing (cert.withOppositeInterfaces blocks order injective stations checked)
+          have lacksAlignedAssembly :
+              ¬ Nonempty (blocks.AlignedCoveredCeiling i order injective stations checked) :=
+            fun ⟨cert⟩ => missing (cert.withOppositeInterfaces blocks order injective stations checked)
           apply sound w alternating (Nat.lt_of_not_ge small) (not_not.mp unreduced) ?_ twoTurnWord threeTurn rightPrefix nestedPrefix ?_ prunable ?_ x height order injective stations checked blocks top
             ⟨i, five, pairs, missing, obstruction, multipleLowerRuns, lacksTwoRunAssembly,
-              lacksUncoveredChainAssembly, lacksCutFreeAssembly, lacksSpanningAssembly⟩
+              lacksUncoveredChainAssembly, lacksCutFreeAssembly, lacksSpanningAssembly, lacksAlignedAssembly⟩
           · intro bad
             exact Bool.noConfusion (accepted.symm.trans bad.solveWordCached_eq_false)
           · intro bad

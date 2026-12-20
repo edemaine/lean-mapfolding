@@ -1015,6 +1015,30 @@ theorem Blocks.hasCheckedComponentOrder_of_spanning_covered_ceiling
     (blocks.opposite_interfaces_of_covered_ceiling_chain shape.chain stations checked shape.covered
       shape.columns shape.opposite shape.exterior)
 
+/-- An aligned covered ceiling supplies its local order, including the
+exposure of exterior ports and enclosure by the highest gap. -/
+theorem Blocks.hasCheckedComponentOrder_of_aligned_covered_ceiling
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    {stations : ∀ {s t}, IsStation word s → x s = x t → s = t}
+    {checked : check (drawWord x height) = true}
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (shape : blocks.AlignedCoveredCeiling i order injective stations checked) :
+    blocks.HasCheckedComponentOrder order injective i := by
+  obtain ⟨result,ceiling,opposite⟩ := blocks.exists_local_order_of_aligned_covered_ceiling shape.chain
+    stations checked shape.covered shape.columns shape.opposite shape.children shape.turns
+    shape.leftAligned shape.rightAligned shape.leftWitness shape.rightWitness
+  have gm : shape.ceiling ∈ blocks.columns i := shape.columns.symm ▸ Finset.mem_insert_self _ _
+  have highest {p} (pm : p ∈ blocks.columns i) (ne : p ≠ shape.ceiling) :
+      height (gapRun word p) < height (gapRun word shape.ceiling) := by
+    have lower := (Finset.mem_insert.mp (shape.columns ▸ pm)).resolve_left ne
+    have h := ((shape.chain.mem_lowerColumns_iff_within checked).mp lower).1
+    simpa only [Segment.height, gapSegment_height] using h
+  exact blocks.hasCheckedComponentOrder_of_outermost top gm highest result
+    (fun p pm ne => ceiling p ((Finset.mem_insert.mp (shape.columns ▸ pm)).resolve_left ne)) opposite
+
 /-- An uncovered ceiling can enclose its component when both open
 chains supply orders for their children and exposed end ports. -/
 theorem Blocks.hasCheckedComponentOrder_of_uncovered_chain_ceiling
@@ -2089,6 +2113,7 @@ theorem checkedComponentOrders_of_remaining
       ∀ i, ¬ blocks.InternalTurns i →
         ¬ blocks.HasCeilingOverSingleLowerRun height i →
         ¬ Nonempty (blocks.SpanningCoveredCeiling i order injective _stations checked) →
+        ¬ Nonempty (blocks.AlignedCoveredCeiling i order injective _stations checked) →
         ¬ Nonempty (blocks.CutFreeUncoveredCeiling i order injective) →
         ¬ Nonempty (blocks.UncoveredChainCeiling i order injective _stations checked) →
         ¬ Nonempty (blocks.TerminalPrefixCeiling i order injective) →
@@ -2109,6 +2134,9 @@ theorem checkedComponentOrders_of_remaining
     by_cases covered : Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked)
     · obtain ⟨shape⟩ := covered
       exact blocks.hasCheckedComponentOrder_of_spanning_covered_ceiling top shape
+    by_cases aligned : Nonempty (blocks.AlignedCoveredCeiling i order injective stations checked)
+    · obtain ⟨shape⟩ := aligned
+      exact blocks.hasCheckedComponentOrder_of_aligned_covered_ceiling top shape
     by_cases cutFree : Nonempty (blocks.CutFreeUncoveredCeiling i order injective)
     · obtain ⟨shape⟩ := cutFree
       exact blocks.hasCheckedComponentOrder_of_cut_free_uncovered_ceiling stations checked top shape
@@ -2129,7 +2157,7 @@ theorem checkedComponentOrders_of_remaining
       exact c.cut.assemble_of_shorter_component_orders_with_ordered_ports order injective stations checked top
         c.member c.highest c.nonterminal c.shareSide c.lowerPorts ih
     · exact remaining word first x height order injective stations checked blocks top i
-        turns oneRun covered cutFree chain terminal finalRun coveredRun ceiling ih
+        turns oneRun covered aligned cutFree chain terminal finalRun coveredRun ceiling ih
 
 /-- The component-order property on a word suffices for soundness of
 the cached gluing search on that word. -/

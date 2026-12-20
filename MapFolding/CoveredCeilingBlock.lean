@@ -288,6 +288,138 @@ theorem Blocks.exists_local_order_with_covered_ceiling_outermost
   have coords : result.order.coord = combined.coord := cast_coord columns.symm combined
   exact ⟨result, coords.symm ▸ inside⟩
 
+/-- An aligned exterior ray can use a spanning gap in its end child
+to certify its page, even when its own port stops before the contact. -/
+theorem Blocks.exists_local_order_of_aligned_covered_ceiling
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (columns : blocks.columns i = insert g chain.lowerColumns)
+    (opposite : ∀ j k : Fin m, j.val + 1 = k.val → (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2)
+    (children : ∀ j, (chain.partition first stations checked opposite).ChildOrder height j)
+    (turnSpans : ∀ j, IncidentCut chain.lowerColumns g j → 0 < m →
+      (x (markerPoint j) = x (gapLeft word g) →
+        x (gapRight word (portColumn g j)) = (chain.component 0).val.val.spanRight) ∧
+      (x (markerPoint j) = x (gapRight word g) →
+        x (gapLeft word (portColumn g j)) = (chain.component (Fin.last m)).val.val.spanLeft))
+    (leftAligned : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+      blocks.index (rightTunnelColumn word j) = i → x (gapLeft word g) = x (markerPoint j))
+    (rightAligned : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+      blocks.index (leftTunnelColumn word j) = i → x (gapRight word g) = x (markerPoint j))
+    (leftWitness : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+      blocks.index (rightTunnelColumn word j) = i → rightTunnelColumn word j ∈ chain.lowerColumns →
+      ∃ q, chain.Spans 0 q ∧ x (gapLeft word q) = x (markerPoint j))
+    (rightWitness : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+      blocks.index (leftTunnelColumn word j) = i → leftTunnelColumn word j ∈ chain.lowerColumns →
+      ∃ q, chain.Spans (Fin.last m) q ∧ x (gapRight word q) = x (markerPoint j)) :
+    ∃ result : blocks.LocalWallOrder height i,
+      (∀ p ∈ chain.lowerColumns,
+        InsideTunnel (coordinateInterval result.order.coord p) (coordinateInterval result.order.coord g)) ∧
+      (∀ {j k : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+        blocks.index k.castSucc ≠ blocks.index k.succ →
+        blocks.index (rightTunnelColumn word j) = i → blocks.index (leftTunnelColumn word k) = i →
+        j.val % 2 ≠ k.val % 2) := by
+  let partition := chain.partition first stations checked opposite
+  let ports : Set (Nat × Wall word.length) := {tag | ∃ j : Fin word.length,
+    blocks.index j.castSucc ≠ blocks.index j.succ ∧ GapIncident tag.2.2 j ∧
+      tag.2.2 ∈ insert g chain.lowerColumns ∧ tag.1 = j.val % 2}
+  have active {side p} (tag : (side, p) ∈ ports) : p.2 ∈ insert g chain.lowerColumns := by
+    obtain ⟨_, _, _, mem, _⟩ := tag
+    exact mem
+  have exterior {j : Fin word.length} {p : Gap word}
+      (cross : blocks.index j.castSucc ≠ blocks.index j.succ)
+      (port : GapIncident p j) (pm : p ∈ insert g chain.lowerColumns) :
+      (p = rightTunnelColumn word j ∧ x (gapLeft word g) = x (markerPoint j)) ∨
+      (p = leftTunnelColumn word j ∧ x (gapRight word g) = x (markerPoint j)) := by
+    have placed := (blocks.mem_columns.mp (columns.symm ▸ pm)).symm
+    have choices : p = rightTunnelColumn word j ∨ p = leftTunnelColumn word j := by
+      cases travel : goingRight word j.val <;>
+        simpa [GapIncident,rightTunnelColumn,leftTunnelColumn,travel,or_comm] using port
+    exact choices.imp (fun h => ⟨h,leftAligned cross (h ▸ placed)⟩)
+      (fun h => ⟨h,rightAligned cross (h ▸ placed)⟩)
+  have free {j : Fin word.length} {p : Wall word.length} {t : Fin (m + 1)}
+      (cross : blocks.index j.castSucc ≠ blocks.index j.succ) (port : GapIncident p.2 j)
+      (own : chain.Owns t p.2) : (children t).order.Exposed (j.val % 2) p := by
+    have ownPart := (chain.mem_partition_part (first := first) stations checked opposite).mpr own
+    have leaves : ¬ RetainedCut (partition.part t) j := by
+      intro kept
+      exact cross ((blocks.mem_columns.mp (columns.symm ▸ Finset.mem_insert_of_mem
+        (partition.mem_part.mp kept.1).1)).symm.trans
+        (blocks.mem_columns.mp (columns.symm ▸ Finset.mem_insert_of_mem (partition.mem_part.mp kept.2).1)))
+    exact (children t).exposed j leaves ownPart port p.1
+  have portEnds {side p} (tag : (side, p) ∈ ports) (pm : p.2 ∈ chain.lowerColumns) :
+      (chain.Owns 0 p.2 ∧ side = (chain.phase + 1) % 2 ∧ (children 0).order.Exposed side p) ∨
+      (chain.Owns (Fin.last m) p.2 ∧ side = (chain.phase + m) % 2 ∧
+        (children (Fin.last m)).order.Exposed side p) := by
+    obtain ⟨j,cross,port,mem,rfl⟩ := tag
+    obtain ⟨t,own⟩ := chain.mem_lowerColumns.mp pm
+    have lowWitness : ∃ (u : Fin (m+1)) (q : Gap word), chain.Spans u q ∧ chain.Owns u p.2 ∧
+        ((x (gapLeft word q) = x (markerPoint j) ∧ x (markerPoint j) ≤ x (gapLeft word g)) ∨
+          (x (gapRight word q) = x (markerPoint j) ∧ x (gapRight word g) ≤ x (markerPoint j))) := by
+      have placed := (blocks.mem_columns.mp (columns.symm ▸ mem)).symm
+      obtain ⟨eq,edge⟩ | ⟨eq,edge⟩ := exterior cross port mem
+      · obtain ⟨q,spans,starts⟩ := leftWitness cross (eq ▸ placed) (eq ▸ pm)
+        have atP : x (gapLeft word p.2) = x (markerPoint j) :=
+          eq.symm ▸ congrArg x (adjacent_ray_gaps j (blocks.atBoundary j cross).1).2
+        have atFirst := (chain.owner_at_ceiling_end checked own).1 (atP.trans_le edge.ge)
+        exact ⟨0,q,spans,atFirst ▸ own,Or.inl ⟨starts,edge.ge⟩⟩
+      · obtain ⟨q,spans,ends⟩ := rightWitness cross (eq ▸ placed) (eq ▸ pm)
+        have atP : x (gapRight word p.2) = x (markerPoint j) :=
+          eq.symm ▸ congrArg x (adjacent_ray_gaps j (blocks.atBoundary j cross).1).1
+        have atLast := (chain.owner_at_ceiling_end checked own).2 (edge.le.trans atP.symm.le)
+        exact ⟨Fin.last m,q,spans,atLast ▸ own,Or.inr ⟨ends,edge.le⟩⟩
+    obtain ⟨u,q,span,assigned,boundary⟩ := lowWitness
+    have follows {v : Fin (m+1)} (qOwn : chain.Owns v q) : chain.Owns v p.2 :=
+      (chain.owns_unique checked span.1 qOwn) ▸ assigned
+    rcases chain.spanning_ray_port_uses_exposed_end stations checked opposite span boundary
+      with ⟨atFirst,page⟩ | ⟨atLast,page⟩
+    · exact Or.inl ⟨follows atFirst.1,page,free cross port (follows atFirst.1)⟩
+    · exact Or.inr ⟨follows atLast.1,page,free cross port (follows atLast.1)⟩
+  have compatible {side p} (tag : (side,p) ∈ ports) (_pm : p.2 ∈ chain.lowerColumns)
+      (j : Fin word.length) (incident : IncidentCut chain.lowerColumns g j) (same : j.val % 2 = side) :
+      ∃ t, chain.Owns t p.2 ∧ chain.Owns t (portColumn g j) ∧
+        (children t).order.coord (false,portColumn g j) ≤ (children t).order.coord p ∧
+        (children t).order.coord p ≤ (children t).order.coord (true,portColumn g j) := by
+    obtain ⟨k,cross,port,mem,rfl⟩ := tag
+    have jAt : GapIncident g j := (incident.imp And.left And.left).imp Eq.symm Eq.symm
+    have rayK := (blocks.atBoundary k cross).1
+    have turn : (word.get j).switchWalls = false := by
+      have low {p : Gap word} (pm : p ∈ chain.lowerColumns) : height (gapRun word p) < height (gapRun word g) := by
+        obtain ⟨t,own⟩ := chain.mem_lowerColumns.mp pm
+        exact ((chain.owns_iff_span_overlap checked).mp own).1
+      by_contra! ray
+      have sameRun := congrArg height (ray_same_run j (by simpa using ray))
+      rcases incident with ⟨atG,mem⟩ | ⟨atG,mem⟩
+      · exact (low mem).ne (sameRun.symm.trans (congrArg (height ∘ gapRun word) atG))
+      · exact (low mem).ne (sameRun.trans (congrArg (height ∘ gapRun word) atG))
+    have station : IsStation word (markerPoint j) := by
+      change word[j.val].switchWalls = false at turn
+      cases read : word[j.val] <;> simp [Junction.switchWalls,read] at turn <;> simp [IsStation,markerPoint,read]
+    have distinct : x (markerPoint j) ≠ x (markerPoint k) := fun equal =>
+      markerPoint_not_station ((switchWalls_eq_isRay k).symm.trans rayK) (stations station equal ▸ station)
+    obtain ⟨_,atK⟩ | ⟨_,atK⟩ := exterior cross port mem <;>
+      rcases marker_at_end_of_incident_gap (x := x) jAt with atJ | atJ
+    · exact (distinct (atJ.trans atK)).elim
+    · exact ((Blocks.opposite_sides_of_spanning_gap order injective stations checked atK atJ.symm) same.symm).elim
+    · exact ((Blocks.opposite_sides_of_spanning_gap order injective stations checked atJ.symm atK) same).elim
+    · exact (distinct (atJ.trans atK)).elim
+  obtain ⟨combined,nested,exposed,inside⟩ := chain.exists_wall_order_with_outermost_ceiling
+    stations checked covered opposite children (fun j inc =>
+      chain.turn_ports_use_exposed_ends stations checked opposite turnSpans inc)
+    ports (fun {_ _} => active) (fun {_ _} => portEnds) (fun {_ _} => compatible)
+  let result : blocks.LocalWallOrder height i := ⟨columns.symm ▸ combined, by
+    intro p q pm qm overlap low
+    rw [cast_coord]
+    exact nested (columns ▸ pm) (columns ▸ qm) overlap low, by
+    intro j cross p inc mem a
+    apply (cast_exposed columns.symm combined _ _).mpr
+    exact exposed (j.val % 2) (a,p) ⟨j,cross,inc,columns ▸ mem,rfl⟩⟩
+  have coords : result.order.coord = combined.coord := cast_coord columns.symm combined
+  refine ⟨result,coords.symm ▸ inside,?_⟩
+  intro j k jc kc enters exits
+  exact Blocks.opposite_sides_of_spanning_gap order injective stations checked
+    (leftAligned jc enters) (rightAligned kc exits)
+
 /-- Assemble a covered ceiling with spanning lower ports in its
 maximal component. -/
 theorem Blocks.exists_local_order_of_covered_ceiling_chain
@@ -700,5 +832,198 @@ noncomputable def Blocks.SpanningCoveredCeiling.of_nonterminal_ports
       (turnPorts j inc).1 (turnPorts j inc).2)
     (blocks.lowerPortsSpan_of_no_retained_cuts chain stations checked columns nonempty noCut exterior)
     noCut
+
+/-- The nonterminal port at the first contact of a cut-free end child
+gives a spanning witness at an aligned left exterior ray. -/
+theorem Blocks.left_contact_spans_of_aligned_exterior
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (columns : blocks.columns i = insert g chain.lowerColumns) (pos : 0 < m)
+    (noCut : ∀ k : Fin word.length, ¬ (chain.Owns 0 k.castSucc ∧ chain.Owns 0 k.succ))
+    {j : Fin word.length} (cross : blocks.index j.castSucc ≠ blocks.index j.succ)
+    (aligned : x (gapLeft word g) = x (markerPoint j)) :
+    let q := leftTunnelColumn word (chain.ray ⟨0,pos⟩).val
+    q ≠ 0 → q ≠ Fin.last word.length →
+    chain.Spans 0 q ∧ x (gapLeft word q) = x (markerPoint j) := by
+  let k : Fin m := ⟨0,pos⟩
+  let q := leftTunnelColumn word (chain.ray k).val
+  dsimp only
+  intro start finish
+  have own : chain.Owns 0 q := chain.leftPort k
+  have atContact : x (gapRight word q) = x (markerPoint (chain.ray k).val) :=
+    congrArg x (adjacent_ray_gaps _ (chain.ray k).property.1).1
+  have ends : x (gapRight word q) = (chain.component 0).val.val.spanRight :=
+    atContact.trans (chain.leftEnd k).symm
+  obtain ⟨u,incident,atU⟩ := CoveredCeilingChain.exists_cut_at_gap_endpoint (p := q) start finish (s := gapLeft word q)
+    (by cases d : goingRight word q.val <;> simp [gapLeft,d])
+  have qMem := chain.mem_lowerColumns.mpr ⟨0,own⟩
+  have ray : (word.get u).switchWalls = true := by
+    by_contra! bad
+    have turn : (word.get u).switchWalls = false := by simpa using bad
+    have kept : RetainedCut (insert g chain.lowerColumns) u := by
+      have mem := columns.symm ▸ Finset.mem_insert_of_mem qMem
+      have overlap := RayStationStack.incident_gaps_overlap_of_turn order turn
+      have same := blocks.overlaps overlap
+      rw [← columns]
+      rcases incident with eq | eq
+      · rw [eq] at mem
+        exact ⟨mem,blocks.mem_columns.mpr ((blocks.mem_columns.mp mem).trans same)⟩
+      · rw [eq] at mem
+        exact ⟨blocks.mem_columns.mpr ((blocks.mem_columns.mp mem).trans same.symm),mem⟩
+    obtain ⟨attaches,equal⟩ :=
+      chain.turn_incident_to_cut_free_child checked own incident turn kept (noCut u)
+    obtain ⟨_,left,_⟩ | ⟨_,_,right⟩ := chain.incident_turn_port_at_end stations checked attaches
+    · have station : IsStation word (markerPoint u) := by
+        change word[u.val].switchWalls = false at turn
+        cases read : word[u.val] <;> simp [Junction.switchWalls,read] at turn <;> simp [IsStation,markerPoint,read]
+      exact markerPoint_not_station ((switchWalls_eq_isRay j).symm.trans (blocks.atBoundary j cross).1)
+        (stations station (left.trans aligned) ▸ station)
+    · have equalEnds := (congrArg x atU).symm.trans (equal ▸ right).symm
+      exact (order.gaps q).ne equalEnds
+  have leaves := chain.leaves_of_incident_no_cut own incident (noCut u)
+  have starts := (chain.owned_gap_end_at_leaving_ray checked own ray leaves).1 (congrArg x atU).symm
+  have sep := (blocks.atBoundary j cross).2.1
+  have bound : x (markerPoint j) ≤ x (gapLeft word q) :=
+    (sep.separated q).resolve_left (fun inequality =>
+      (chain.ray k).property.2.1.1.not_ge (atContact.symm.trans_le (inequality.trans_eq aligned.symm)))
+  obtain ⟨p,pm,left⟩ := (lower_gap_at_ceiling_interface chain checked covered sep).1 aligned
+  obtain ⟨t,pOwn⟩ := chain.mem_lowerColumns.mp pm
+  have first := (chain.owner_at_ceiling_end checked pOwn).1 (left.trans_le aligned.ge)
+  have pBound := span_bounds (first ▸ pOwn : chain.Owns 0 p)
+  rw [(spans_ofBelowHeight _).1] at pBound
+  exact ⟨⟨own,starts,ends⟩,le_antisymm (starts.trans_le (pBound.1.trans_eq left)) bound⟩
+
+/-- The nonterminal port at the last contact of a cut-free end child
+gives a spanning witness at an aligned right exterior ray. -/
+theorem Blocks.right_contact_spans_of_aligned_exterior
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (columns : blocks.columns i = insert g chain.lowerColumns) (pos : 0 < m)
+    (noCut : ∀ k : Fin word.length, ¬ (chain.Owns (Fin.last m) k.castSucc ∧ chain.Owns (Fin.last m) k.succ))
+    {j : Fin word.length} (cross : blocks.index j.castSucc ≠ blocks.index j.succ)
+    (aligned : x (gapRight word g) = x (markerPoint j)) :
+    let q := rightTunnelColumn word (chain.ray ⟨m-1,by omega⟩).val
+    q ≠ 0 → q ≠ Fin.last word.length →
+    chain.Spans (Fin.last m) q ∧ x (gapRight word q) = x (markerPoint j) := by
+  let k : Fin m := ⟨m-1,by omega⟩
+  let q := rightTunnelColumn word (chain.ray k).val
+  dsimp only
+  intro start finish
+  have last : k.succ = Fin.last m := Fin.ext (by change m-1+1 = m; omega)
+  have own : chain.Owns (Fin.last m) q := last ▸ chain.rightPort k
+  have atContact : x (gapLeft word q) = x (markerPoint (chain.ray k).val) :=
+    congrArg x (adjacent_ray_gaps _ (chain.ray k).property.1).2
+  have starts : x (gapLeft word q) = (chain.component (Fin.last m)).val.val.spanLeft :=
+    atContact.trans (last ▸ chain.rightStart k).symm
+  obtain ⟨u,incident,atU⟩ := CoveredCeilingChain.exists_cut_at_gap_endpoint (p := q) start finish (s := gapRight word q)
+    (by cases d : goingRight word q.val <;> simp [gapRight,d])
+  have qMem := chain.mem_lowerColumns.mpr ⟨Fin.last m,own⟩
+  have ray : (word.get u).switchWalls = true := by
+    by_contra! bad
+    have turn : (word.get u).switchWalls = false := by simpa using bad
+    have kept : RetainedCut (insert g chain.lowerColumns) u := by
+      have mem := columns.symm ▸ Finset.mem_insert_of_mem qMem
+      have overlap := RayStationStack.incident_gaps_overlap_of_turn order turn
+      have same := blocks.overlaps overlap
+      rw [← columns]
+      rcases incident with eq | eq
+      · rw [eq] at mem
+        exact ⟨mem,blocks.mem_columns.mpr ((blocks.mem_columns.mp mem).trans same)⟩
+      · rw [eq] at mem
+        exact ⟨blocks.mem_columns.mpr ((blocks.mem_columns.mp mem).trans same.symm),mem⟩
+    obtain ⟨attaches,equal⟩ :=
+      chain.turn_incident_to_cut_free_child checked own incident turn kept (noCut u)
+    obtain ⟨_,_,left⟩ | ⟨_,right,_⟩ := chain.incident_turn_port_at_end stations checked attaches
+    · have equalEnds := (equal ▸ left).trans (congrArg x atU)
+      exact (order.gaps q).ne equalEnds
+    · have station : IsStation word (markerPoint u) := by
+        change word[u.val].switchWalls = false at turn
+        cases read : word[u.val] <;> simp [Junction.switchWalls,read] at turn <;> simp [IsStation,markerPoint,read]
+      exact markerPoint_not_station ((switchWalls_eq_isRay j).symm.trans (blocks.atBoundary j cross).1)
+        (stations station (right.trans aligned) ▸ station)
+  have leaves := chain.leaves_of_incident_no_cut own incident (noCut u)
+  have ends := (chain.owned_gap_end_at_leaving_ray checked own ray leaves).2 (congrArg x atU).symm
+  have sep := (blocks.atBoundary j cross).2.1
+  have bound : x (gapRight word q) ≤ x (markerPoint j) :=
+    (sep.separated q).resolve_right (fun inequality =>
+      (chain.ray k).property.2.1.2.not_ge (aligned.trans_le (inequality.trans_eq atContact)))
+  obtain ⟨p,pm,right⟩ := (lower_gap_at_ceiling_interface chain checked covered sep).2 aligned
+  obtain ⟨t,pOwn⟩ := chain.mem_lowerColumns.mp pm
+  have atLast := (chain.owner_at_ceiling_end checked pOwn).2 (aligned.trans_le right.ge)
+  have pBound := span_bounds (atLast ▸ pOwn : chain.Owns (Fin.last m) p)
+  rw [(spans_ofBelowHeight _).2] at pBound
+  exact ⟨⟨own,starts,ends⟩,le_antisymm bound (right.symm.trans_le (pBound.2.trans_eq ends.symm))⟩
+
+/-- A covered ceiling whose exterior rays meet its endpoints and use
+the exposed sides of its end children. A spanning witness in the
+child can certify an exterior ray even if its own port is terminal. -/
+structure Blocks.AlignedCoveredCeiling (i : Fin (blocks.boundaries + 1))
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) where
+  ceiling : Gap word
+  contacts : Nat
+  chain : CoveredCeilingChain order injective ceiling contacts
+  covered : GapCovered x height ceiling
+  columns : blocks.columns i = insert ceiling chain.lowerColumns
+  opposite : ∀ j k : Fin contacts, j.val + 1 = k.val →
+    (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2
+  children : ∀ j, (chain.partition first stations checked opposite).ChildOrder height j
+  turns : ∀ j, IncidentCut chain.lowerColumns ceiling j → 0 < contacts →
+    (x (markerPoint j) = x (gapLeft word ceiling) →
+      x (gapRight word (portColumn ceiling j)) = (chain.component 0).val.val.spanRight) ∧
+    (x (markerPoint j) = x (gapRight word ceiling) →
+      x (gapLeft word (portColumn ceiling j)) = (chain.component (Fin.last contacts)).val.val.spanLeft)
+  leftAligned : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+    blocks.index (rightTunnelColumn word j) = i → x (gapLeft word ceiling) = x (markerPoint j)
+  rightAligned : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+    blocks.index (leftTunnelColumn word j) = i → x (gapRight word ceiling) = x (markerPoint j)
+  leftWitness : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+    blocks.index (rightTunnelColumn word j) = i → rightTunnelColumn word j ∈ chain.lowerColumns →
+    ∃ q, chain.Spans 0 q ∧ x (gapLeft word q) = x (markerPoint j)
+  rightWitness : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+    blocks.index (leftTunnelColumn word j) = i → leftTunnelColumn word j ∈ chain.lowerColumns →
+    ∃ q, chain.Spans (Fin.last contacts) q ∧ x (gapRight word q) = x (markerPoint j)
+
+/-- At a cut-free end, the nonterminal port of the first or last
+internal contact supplies the spanning witness for an aligned exterior. -/
+def Blocks.AlignedCoveredCeiling.of_cut_free_end_contacts
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (columns : blocks.columns i = insert g chain.lowerColumns) (pos : 0 < m)
+    (opposite : ∀ j k : Fin m, j.val+1 = k.val → (chain.ray j).val.val%2 ≠ (chain.ray k).val.val%2)
+    (children : ∀ j, (chain.partition first stations checked opposite).ChildOrder height j)
+    (turns : ∀ j, IncidentCut chain.lowerColumns g j → 0 < m →
+      (x (markerPoint j) = x (gapLeft word g) →
+        x (gapRight word (portColumn g j)) = (chain.component 0).val.val.spanRight) ∧
+      (x (markerPoint j) = x (gapRight word g) →
+        x (gapLeft word (portColumn g j)) = (chain.component (Fin.last m)).val.val.spanLeft))
+    (leftAligned : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+      blocks.index (rightTunnelColumn word j) = i → x (gapLeft word g) = x (markerPoint j))
+    (rightAligned : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+      blocks.index (leftTunnelColumn word j) = i → x (gapRight word g) = x (markerPoint j))
+    (leftEnd : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+      blocks.index (rightTunnelColumn word j) = i → rightTunnelColumn word j ∈ chain.lowerColumns →
+      let q := leftTunnelColumn word (chain.ray ⟨0,pos⟩).val
+      q ≠ 0 ∧ q ≠ Fin.last word.length ∧
+        ∀ k : Fin word.length, ¬ (chain.Owns 0 k.castSucc ∧ chain.Owns 0 k.succ))
+    (rightEnd : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+      blocks.index (leftTunnelColumn word j) = i → leftTunnelColumn word j ∈ chain.lowerColumns →
+      let q := rightTunnelColumn word (chain.ray ⟨m-1,by omega⟩).val
+      q ≠ 0 ∧ q ≠ Fin.last word.length ∧
+        ∀ k : Fin word.length, ¬ (chain.Owns (Fin.last m) k.castSucc ∧ chain.Owns (Fin.last m) k.succ)) :
+    blocks.AlignedCoveredCeiling i order injective stations checked := by
+  refine ⟨g,m,chain,covered,columns,opposite,children,turns,leftAligned,rightAligned,?_,?_⟩
+  · intro j cross enters lower
+    obtain ⟨start,finish,noCut⟩ := leftEnd cross enters lower
+    exact ⟨_,blocks.left_contact_spans_of_aligned_exterior chain stations checked covered columns pos noCut
+      cross (leftAligned cross enters) start finish⟩
+  · intro j cross exits lower
+    obtain ⟨start,finish,noCut⟩ := rightEnd cross exits lower
+    exact ⟨_,blocks.right_contact_spans_of_aligned_exterior chain stations checked covered columns pos noCut
+      cross (rightAligned cross exits) start finish⟩
 
 end MapFolding.ComponentAssembly

@@ -867,6 +867,11 @@ run preserves both cached acceptance and static foldability.
   interval. Coverage balances the interval. Unit intermediate gaps
   and gaps bounded by matched rays give the spanning gaps that
   determine the contact parities and allow the child orders to join.
+  With aligned exterior rays, a nonterminal contact port in a
+  cut-free end child can certify the folded side of an exterior port
+  that stops short of the contact. The two exterior rays then lie on
+  opposite sides by the span of the ceiling.
+  [CoveredCeilingBlock.lean](MapFolding/CoveredCeilingBlock.lean)
   [CoveredCeilingTwoLevels.lean](MapFolding/CoveredCeilingTwoLevels.lean)
   An uncovered ceiling with one lower ray run on either side of an
   empty cut also has a certified order. Each run reaches a different word

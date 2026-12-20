@@ -797,6 +797,7 @@ theorem checkedComponentOrders_of_remaining_after_first_run
       ∀ i, ¬ blocks.InternalTurns i →
         ¬ blocks.HasCeilingOverSingleLowerRun height i →
         ¬ Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked) →
+        ¬ Nonempty (blocks.AlignedCoveredCeiling i order injective stations checked) →
         ¬ Nonempty (blocks.CutFreeUncoveredCeiling i order injective) →
         ¬ Nonempty (blocks.UncoveredChainCeiling i order injective stations checked) →
         ¬ Nonempty (blocks.TerminalPrefixCeiling i order injective) →
@@ -809,7 +810,7 @@ theorem checkedComponentOrders_of_remaining_after_first_run
     ∀ word, CheckedComponentOrders word := by
   apply checkedComponentOrders_of_remaining
   intro word first x height order injective stations checked blocks top i
-    turns single spanning cutFree chain terminal finalRun coveredFinal nonterminal smaller
+    turns single spanning aligned cutFree chain terminal finalRun coveredFinal nonterminal smaller
   have suffixLength {head : Run} {tail : List Run} (drawn : drawWord x height = head :: tail)
       (nonempty : tail ≠ []) : (RayDiagram.word tail).length < word.length := by
     have read := (word_drawWord_of_order order).symm.trans (congrArg RayDiagram.word drawn)
@@ -825,6 +826,6 @@ theorem checkedComponentOrders_of_remaining_after_first_run
     exact blocks.hasCheckedComponentOrder_of_covered_first_run_suffix_orders stations checked top shape
       (smaller _ (suffixLength shape.drawing shape.nonempty))
   · exact remaining word first x height order injective stations checked blocks top i
-      turns single spanning cutFree chain terminal finalRun coveredFinal nonterminal initial coveredInitial
+      turns single spanning aligned cutFree chain terminal finalRun coveredFinal nonterminal initial coveredInitial
 
 end MapFolding.ComponentAssembly

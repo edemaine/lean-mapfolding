@@ -322,7 +322,8 @@ theorem interior_exit_at_contact (stations : ∀ {p q}, IsStation word p → x p
   · let k : Fin m := ⟨i.val, before⟩
     exact ⟨k, ray, ends.symm.trans (chain.leftEnd k), Or.inr ⟨rfl, own⟩⟩
 
-private theorem exists_cut_at_gap_endpoint {p : Gap word} {s : WordPoint word}
+/-- A nonterminal gap endpoint is the marker of an incident cut. -/
+theorem exists_cut_at_gap_endpoint {p : Gap word} {s : WordPoint word}
     (start : p ≠ 0) (finish : p ≠ Fin.last word.length) (endpt : s = p.castSucc ∨ s = p.succ) :
     ∃ j : Fin word.length, GapIncident p j ∧ markerPoint j = s := by
   rcases endpt with rfl | rfl
@@ -340,14 +341,16 @@ private theorem gap_left_is_endpoint (p : Gap word) : gapLeft word p = p.castSuc
 private theorem gap_right_is_endpoint (p : Gap word) : gapRight word p = p.castSucc ∨ gapRight word p = p.succ := by
   cases dir : goingRight word p.val <;> simp [gapRight, dir]
 
-private theorem leaves_of_incident_no_cut {i : Fin (m + 1)} {j : Fin word.length} {p : Gap word}
+/-- An incident cut leaves a child if its other gap is outside the child. -/
+theorem leaves_of_incident_no_cut {i : Fin (m + 1)} {j : Fin word.length} {p : Gap word}
     (own : chain.Owns i p) (inc : GapIncident p j)
     (noCut : ¬ (chain.Owns i j.castSucc ∧ chain.Owns i j.succ)) : chain.Leaves i j := by
   rcases inc with rfl | rfl
   · exact Or.inl ⟨own, fun other => noCut ⟨own, other⟩⟩
   · exact Or.inr ⟨own, fun other => noCut ⟨other, own⟩⟩
 
-private theorem owned_gap_end_at_leaving_ray (checked : check (drawWord x height) = true)
+/-- A gap incident to a leaving ray reaches the child boundary at that ray. -/
+theorem owned_gap_end_at_leaving_ray (checked : check (drawWord x height) = true)
     {i : Fin (m + 1)} {p : Gap word} {j : Fin word.length}
     (own : chain.Owns i p) (ray : (word.get j).switchWalls = true) (leaves : chain.Leaves i j) :
     (x (gapLeft word p) = x (markerPoint j) →
