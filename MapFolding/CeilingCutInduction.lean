@@ -295,7 +295,9 @@ theorem exists_indexed_prefix_of_top_terminal_run {pre : List Run} {r : Run}
         (cast (congrArg Segment drawing) (gapSegment ord inj p)).ofPrefix = Segment.ofColumn whole q :=
   exists_indexed_prefix_of_maximal_final_run whole nonempty maximal
 
-private theorem maximal_unmarked_final_run {pre : List Run} {r : Run}
+/-- An unmarked final run has one gap, so maximality of its gap
+gives maximality for every segment on that run. -/
+theorem maximal_unmarked_final_run {pre : List Run} {r : Run}
     (unmarked : r.marks = []) (root : Segment (pre ++ [r]))
     (run : root.run = r) (maximal : root.IsTop) :
     ∀ s : Segment (pre ++ [r]), s.run = r → s.IsTop := by
@@ -1369,7 +1371,7 @@ theorem RayChainPartition.exists_child_order_from_terminal_prefix
 /-- A lower component of a deleted final run inherits a child
 order from the shorter checked word. The attaching port is exposed
 when it is highest or the child retains no links on the attaching side. -/
-theorem RayChainPartition.exists_child_order_of_maximal_final_run
+theorem RayChainPartition.exists_child_order_of_maximal_final_run_with_enclosure
     {pre : List Run} {r : Run} {first : Bool}
     {x : WordPoint (RayDiagram.word (pre ++ [r])) → Nat}
     {height : RunIndex (RayDiagram.word (pre ++ [r])) → Nat}
@@ -1388,7 +1390,11 @@ theorem RayChainPartition.exists_child_order_of_maximal_final_run
       (∀ j : Fin (RayDiagram.word (pre ++ [r])).length, RetainedCut (chain.part child) j →
         j.val % 2 ≠ (RayDiagram.word pre).length % 2))
     (shorter : CheckedComponentOrders (RayDiagram.word pre)) :
-    Nonempty (chain.ChildOrder height child) := by
+    ∃ out : chain.ChildOrder height child,
+      ∀ u ∈ chain.part child,
+        (∀ q ∈ chain.part child, q ≠ u → height (gapRun _ q) < height (gapRun _ u)) →
+        ∀ q ∈ chain.part child, q ≠ u →
+          InsideTunnel (coordinateInterval out.order.coord q) (coordinateInterval out.order.coord u) := by
   let long := RayDiagram.word (pre ++ [r])
   let short := RayDiagram.word pre
   obtain ⟨xs, hs, ord, inj, valid, drawing, related, stations, sameChild⟩ :=
@@ -1469,26 +1475,68 @@ theorem RayChainPartition.exists_child_order_of_maximal_final_run
     have heights := castLarge.1.symm.trans (ht.trans castSmall.1)
     simpa only [Segment.height, gapSegment_height] using heights
   obtain ⟨result, outer, _⟩ := shorter first xs hs ord inj stations valid smallerBlocks top index
-  refine chain.exists_child_order_from_prefix interval start letters image
-    (fun p q ov => ?_) (fun q => (geometry q).1) result ?_
-  · unfold GapOverlap at ov ⊢
+  have atHighest (u : Gap short) (um : u ∈ smallerBlocks.columns index)
+      (highest : ∀ q ∈ chain.part child, q ≠ interval.gap u →
+        height (gapRun long q) < height (gapRun long (interval.gap u))) :
+      ∀ q ∈ smallerBlocks.columns index, q ≠ u →
+        InsideTunnel (coordinateInterval result.order.coord q) (coordinateInterval result.order.coord u) := by
+    intro v vm ne
+    have greatest {q : Gap short} (qm : q ∈ smallerBlocks.columns index) (different : q ≠ u) :
+        hs (gapRun short q) < hs (gapRun short u) := by
+      rw [← (geometry q).1, ← (geometry u).1]
+      exact highest (interval.gap q) ((members q).mp qm)
+        (fun eq => different (interval.gapEmbedding.injective eq))
+    have roof := smallerBlocks.highest_gap_eq_top_root valid top um greatest
+    exact outer vm um ne (roof.symm ▸ (topComponent valid (gapSegment ord inj u)).property)
+  have overlaps (p q : Gap short) (ov : GapOverlap x (interval.gap p) (interval.gap q)) :
+      GapOverlap xs p q := by
+    unfold GapOverlap at ov ⊢
     rw [← (geometry p).2.1, ← (geometry q).2.1, ← (geometry p).2.2, ← (geometry q).2.2]
     exact ov
-  · intro u um ul
-    have tail : (interval.gap u).val = short.length := by
-      change 0 + u.val = short.length
-      rw [Nat.zero_add, ul]
-    rcases attached (interval.gap u) ((members u).mp um) tail with highest | free
-    · left
-      intro v vm ne
-      have greatest {q : Gap short} (qm : q ∈ smallerBlocks.columns index) (different : q ≠ u) :
-          hs (gapRun short q) < hs (gapRun short u) := by
-        rw [← (geometry q).1, ← (geometry u).1]
-        exact highest (interval.gap q) ((members q).mp qm)
-          (fun eq => different (interval.gapEmbedding.injective eq))
-      have roof := smallerBlocks.highest_gap_eq_top_root valid top um greatest
-      exact outer vm um ne (roof.symm ▸ (topComponent valid (gapSegment ord inj u)).property)
-    · exact Or.inr free
+  obtain ⟨out,coordinates⟩ := chain.sections.exists_child_order_from_prefix_with_coordinates
+    interval start letters image overlaps (fun q => (geometry q).1) result (by
+      intro u um ul
+      have tail : (interval.gap u).val = short.length := by
+        change 0 + u.val = short.length
+        rw [Nat.zero_add, ul]
+      exact (attached (interval.gap u) ((members u).mp um) tail).imp (atHighest u um) id)
+  refine ⟨⟨out.order,out.contains,out.exposed⟩,?_⟩
+  intro u um high q qm ne
+  obtain ⟨p,pm,up⟩ := Finset.mem_map.mp (image.symm ▸ um)
+  obtain ⟨r,rm,qr⟩ := Finset.mem_map.mp (image.symm ▸ qm)
+  change interval.gap p = u at up
+  change interval.gap r = q at qr
+  subst u
+  subst q
+  change InsideTunnel (coordinateInterval out.order.coord (interval.gap r))
+    (coordinateInterval out.order.coord (interval.gap p))
+  rw [coordinates r rm,coordinates p pm]
+  exact atHighest p pm high r rm (fun h => ne (congrArg interval.gap h))
+
+/-- Transport a child order from the shorter prefix of a maximal final run. -/
+theorem RayChainPartition.exists_child_order_of_maximal_final_run
+    {pre : List Run} {r : Run} {first : Bool}
+    {x : WordPoint (RayDiagram.word (pre ++ [r])) → Nat}
+    {height : RunIndex (RayDiagram.word (pre ++ [r])) → Nat}
+    {columns : Finset (Gap (RayDiagram.word (pre ++ [r])))} {count : Nat}
+    (chain : RayChainPartition first x columns count) {child : Fin (count + 1)}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (drawn : drawWord x height = pre ++ [r])
+    (whole : check (pre ++ [r]) = true) (nonempty : pre ≠ [])
+    (root : Segment (pre ++ [r])) (run : root.run = r) (suffixTop : ∀ s : Segment (pre ++ [r]), s.run = r → s.IsTop)
+    (p : Gap (RayDiagram.word (pre ++ [r]))) (under : (Segment.ofColumn whole p).Within root)
+    (nonroot : (Segment.ofColumn whole p).height < root.height)
+    (component : ∀ q, q ∈ chain.part child ↔
+      ConnectedBelow (root.height - 1) (Segment.ofColumn whole p) (Segment.ofColumn whole q))
+    (attached : ∀ p ∈ chain.part child, p.val = (RayDiagram.word pre).length →
+      (∀ q ∈ chain.part child, q ≠ p → height (gapRun _ q) < height (gapRun _ p)) ∨
+      (∀ j : Fin (RayDiagram.word (pre ++ [r])).length, RetainedCut (chain.part child) j →
+        j.val % 2 ≠ (RayDiagram.word pre).length % 2))
+    (shorter : CheckedComponentOrders (RayDiagram.word pre)) :
+    Nonempty (chain.ChildOrder height child) := by
+  obtain ⟨out,_⟩ := chain.exists_child_order_of_maximal_final_run_with_enclosure order injective
+    drawn whole nonempty root run suffixTop p under nonroot component attached shorter
+  exact ⟨out⟩
 
 /-- A lower component of a deleted terminal ceiling inherits a child
 order from the shorter checked word. The reattachment port can be

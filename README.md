@@ -987,8 +987,11 @@ run preserves both cached acceptance and static foldability.
   covered initial gaps.
   Partial wall orders reverse with the same wall coordinates and
   exposure comparisons. This supplies wall orders for marked initial gaps.
-  Reversal also covers an uncovered initial turn when the ceiling spans
-  its component and the attaching gap is the root of its lower child.
+  An uncovered initial or final turn can be assembled when the ceiling
+  spans its component and the attaching gap is the child root or no
+  retained cut uses the attaching side. A covered final turn whose
+  only child attaches at its root inherits that child order from the
+  prefix, including the comparisons that preserve its exterior ports.
   The joint induction makes both properties available for each
   shorter word. Its remaining wall-order cases have covered ceilings
   or uncovered endpoint ceilings whose construction is still needed.
