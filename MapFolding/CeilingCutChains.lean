@@ -672,23 +672,31 @@ theorem mem_partition_part (first : Bool) (phase : Nat)
 
 /-- A cut-free child gets its nested order from the drawing. With no
 retained links, all its ports are exposed. -/
+theorem child_order_of_no_retained_cuts (first : Bool) (phase : Nat)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (alternates : ∀ k : Fin n, (chain.ray k).val.val % 2 = (phase + k.val) % 2)
+    (k : Fin (n + 1))
+    (noCut : ∀ j : Fin word.length, ¬ (chain.Owns k j.castSucc ∧ chain.Owns k j.succ)) :
+    Nonempty ((chain.partition first phase stations checked alternates).ChildOrder height k) := by
+  obtain ⟨coord, distinct, ordered, laminar, contains, step, _⟩ :=
+    RayStationStack.exists_laminar_coordinates first order injective stations checked
+  have empty (j : Fin word.length) :
+      ¬ RetainedCut ((chain.partition first phase stations checked alternates).part k) j := by
+    intro keep
+    rw [RetainedCut, chain.mem_partition_part, chain.mem_partition_part] at keep
+    exact noCut j keep
+  exact ⟨⟨⟨coord, distinct.injOn, fun p _ => ordered p, fun _ _ ne => laminar ne,
+    fun j _ => step j, fun j _ kept => (empty j kept).elim⟩, fun _ _ ov low => contains ov low,
+    fun _ _ _ _ _ _ j kept => (empty j kept).elim⟩⟩
+
 theorem child_orders_of_no_retained_cuts (first : Bool) (phase : Nat)
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
     (checked : check (drawWord x height) = true)
     (alternates : ∀ k : Fin n, (chain.ray k).val.val % 2 = (phase + k.val) % 2)
     (noCut : ∀ k (j : Fin word.length), ¬ (chain.Owns k j.castSucc ∧ chain.Owns k j.succ)) :
-    Nonempty (∀ k, (chain.partition first phase stations checked alternates).ChildOrder height k) := by
-  obtain ⟨coord, distinct, ordered, laminar, contains, step, _⟩ :=
-    RayStationStack.exists_laminar_coordinates first order injective stations checked
-  refine ⟨fun k => ?_⟩
-  have empty (j : Fin word.length) :
-      ¬ RetainedCut ((chain.partition first phase stations checked alternates).part k) j := by
-    intro keep
-    rw [RetainedCut, chain.mem_partition_part, chain.mem_partition_part] at keep
-    exact noCut k j keep
-  exact ⟨⟨coord, distinct.injOn, fun p _ => ordered p, fun _ _ ne => laminar ne,
-    fun j _ => step j, fun j _ kept => (empty j kept).elim⟩, fun _ _ ov low => contains ov low,
-    fun _ _ _ _ _ _ j kept => (empty j kept).elim⟩
+    Nonempty (∀ k, (chain.partition first phase stations checked alternates).ChildOrder height k) :=
+  ⟨fun k => Classical.choice (chain.child_order_of_no_retained_cuts first phase stations checked alternates k (noCut k))⟩
 
 /-- The turn sweep supplies a child order if the child has uniform
 right-end parity and every leaving port is at the end of its span. -/

@@ -801,6 +801,9 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   sides and expose the required ports. Aligned exterior interfaces
   then give a certificate from the checked drawing and the cut, even
   when either side has no lower columns.
+  Lower children away from the exterior can also retain turns when
+  the interior children have spanning gaps and the outer children
+  are cut-free.
   [CeilingCutPorts.lean](MapFolding/CeilingCutPorts.lean)
   Cutting the drawing inside the ceiling preserves the diagram checks
   on both sides. The two slices read the prefix and suffix at the gap
