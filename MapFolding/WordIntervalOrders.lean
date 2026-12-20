@@ -78,6 +78,59 @@ private theorem link_at (word : Fin n → Junction) (j : Fin length) (a : Bool) 
     link word (interval.junction j) a = Prod.map interval.wall interval.wall (link (interval.letters word) j a) := by
   simp [link, wall, letters, interval.gap_castSucc, interval.gap_succ]
 
+/-- Restrict a partial wall order to the consecutive columns of a
+subword and renumber those columns from zero. -/
+def restrictPartialWallOrder {first : Bool} {word : Fin n → Junction}
+    (old : PartialWallOrder first word interval.columns) :
+    PartialWallOrder (tunnelPhase first word (interval.gap 0)) (interval.letters word) Finset.univ where
+  coord p := old.coord (interval.wall p)
+  distinct := by
+    rintro ⟨a, p⟩ _ ⟨b, q⟩ _ same
+    have eq := old.distinct (interval.gap_mem p) (interval.gap_mem q) same
+    have left : a = b := congrArg (fun p : Wall n => p.1) eq
+    have right : interval.gap p = interval.gap q := congrArg (fun p : Wall n => p.2) eq
+    exact Prod.ext left (interval.gapEmbedding.injective right)
+  ordered p _ := old.ordered _ (interval.gap_mem p)
+  laminar _ _ ne := old.laminar (interval.gap_mem _) (interval.gap_mem _)
+    (fun eq => ne (interval.gapEmbedding.injective eq))
+  step j _ := by
+    have left : (interval.junction j).castSucc ∈ interval.columns := interval.gap_castSucc j ▸ interval.gap_mem _
+    have right : (interval.junction j).succ ∈ interval.columns := interval.gap_succ j ▸ interval.gap_mem _
+    have original := old.step (interval.junction j) ⟨left, right⟩
+    rw [← interval.gap_castSucc, ← interval.gap_succ] at original
+    rw [interval.phase_at]
+    exact original
+  links j k _ _ ne parity a b := by
+    have kept (p : Fin length) : RetainedCut interval.columns (interval.junction p) :=
+      ⟨interval.gap_castSucc p ▸ interval.gap_mem _, interval.gap_succ p ▸ interval.gap_mem _⟩
+    have distinct : interval.junction j ≠ interval.junction k := by
+      intro eq
+      apply ne
+      apply Fin.ext
+      exact Nat.add_left_cancel (congrArg Fin.val eq)
+    have side : (interval.junction j).val % 2 = (interval.junction k).val % 2 := by
+      change (interval.start + j.val) % 2 = (interval.start + k.val) % 2
+      omega
+    have original := old.links _ _ (kept j) (kept k) distinct side a b
+    rw [interval.link_at, interval.link_at] at original
+    exact original
+
+/-- Exposure to links retained in an interval transports to the same
+wall after renumbering, with the interval's starting parity removed. -/
+theorem restrictPartialWallOrder_exposed {first : Bool} {word : Fin n → Junction}
+    (old : PartialWallOrder first word interval.columns) {side : Nat} {p : Wall length}
+    (exposed : old.Exposed ((interval.start + side) % 2) (interval.wall p)) :
+    (interval.restrictPartialWallOrder old).Exposed side p := by
+  intro j _ parity a
+  have kept : RetainedCut interval.columns (interval.junction j) :=
+    ⟨interval.gap_castSucc j ▸ interval.gap_mem _, interval.gap_succ j ▸ interval.gap_mem _⟩
+  have atSide : (interval.junction j).val % 2 = (interval.start + side) % 2 := by
+    change (interval.start + j.val) % 2 = (interval.start + side) % 2
+    omega
+  have original := exposed (interval.junction j) kept atSide a
+  simp only [interval.link_at, Prod.map_fst, Prod.map_snd] at original
+  exact original
+
 private theorem junction_of_retained_image {retained : Finset (Column length)} {j : Fin n}
     (kept : RetainedCut (retained.map interval.gapEmbedding) j) :
     ∃ k, interval.junction k = j ∧ RetainedCut retained k := by

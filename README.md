@@ -112,6 +112,11 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   side of its starting tunnel and then returns to its band. At a
   same-side exit from a descent's enclosing tunnel, the exiting ray
   must match the adjacent outer ray in compass label.
+  An odd ray chain with exposed ends has signed balance one unit,
+  with sign fixed by its endpoint order. For a subword with a single
+  turn, exposed end walls and nesting in the direction of the turn
+  make the signed ray counts on its two sides agree.
+  [OneTurnBalance.lean](MapFolding/OneTurnBalance.lean)
 - [CoveredCeilingBlock.lean](MapFolding/CoveredCeilingBlock.lean)
   derives the assembly conditions when exterior ports span their children
   and the ceiling turns reach the inner contacts of their end children.

@@ -1,8 +1,8 @@
 import MapFolding.RayChainOrder
 
-/-! A noncrossing ray chain of even length with both endpoints exposed
-has equally many north and south rays. The proof closes the chain
-with two arcs and contracts the resulting alternating circuit. -/
+/-! The signed balance of a noncrossing ray chain with exposed ends
+is determined by its length parity and the order of its endpoints.
+Closing the chain allows contraction of the alternating circuit. -/
 
 namespace MapFolding.RayChain
 
@@ -144,18 +144,18 @@ private theorem mem_vertices_iff {p : Nat} {ps : List Arc} :
 private def width (p : Arc) : Nat :=
   max p.1 p.2 - min p.1 p.2
 
-private theorem exists_adjacent_arc {ps : List Arc} {x : Nat}
+private theorem exists_adjacent_arc {ps : List Arc} {fixed : Arc}
     (unique : (vertices ps).Nodup) (openTop : Noncrossing ps)
-    (rightmost : ∀ y ∈ vertices ps, y ≤ x)
-    (atLeastTwo : ∃ p ∈ ps, p.1 ≠ x ∧ p.2 ≠ x) :
-    ∃ p ∈ ps, p.1 ≠ x ∧ p.2 ≠ x ∧ ∀ u ∈ vertices ps, ¬ BetweenWalls p.1 p.2 u := by
+    (exterior : ∀ p ∈ ps, p ≠ fixed → ¬ BetweenWalls p.1 p.2 fixed.1)
+    (atLeastTwo : ∃ p ∈ ps, p ≠ fixed) :
+    ∃ p ∈ ps, p ≠ fixed ∧ ∀ u ∈ vertices ps, ¬ BetweenWalls p.1 p.2 u := by
   classical
-  let eligible (n : Nat) : Prop := ∃ p ∈ ps, p.1 ≠ x ∧ p.2 ≠ x ∧ width p = n
+  let eligible (n : Nat) : Prop := ∃ p ∈ ps, p ≠ fixed ∧ width p = n
   have has : ∃ n, eligible n := by
-    obtain ⟨p, mem, left, right⟩ := atLeastTwo
-    exact ⟨width p, p, mem, left, right, rfl⟩
-  obtain ⟨p, mem, px, py, least⟩ := Nat.find_spec has
-  refine ⟨p, mem, px, py, ?_⟩
+    obtain ⟨p, mem, different⟩ := atLeastTwo
+    exact ⟨width p, p, mem, different, rfl⟩
+  obtain ⟨p, mem, different, least⟩ := Nat.find_spec has
+  refine ⟨p, mem, different, ?_⟩
   intro u um between
   obtain ⟨q, qm, atLeft | atRight⟩ := mem_vertices_iff.mp um
   all_goals
@@ -169,16 +169,12 @@ private theorem exists_adjacent_arc {ps : List Arc} {x : Nat}
     have both : BetweenWalls p.1 p.2 q.1 ∧ BetweenWalls p.1 p.2 q.2 := by
       rw [same]
       first | exact ⟨same.mp (atLeft ▸ between), same.mp (atLeft ▸ between)⟩ | exact ⟨atRight ▸ between, atRight ▸ between⟩
-    have below1 := rightmost p.1 (endpoints_mem mem).1
-    have below2 := rightmost p.2 (endpoints_mem mem).2
-    have qx : q.1 ≠ x ∧ q.2 ≠ x := by
-      simp only [BetweenWalls] at both
-      omega
+    have qNotFixed : q ≠ fixed := fun eq => exterior p mem different (eq ▸ both.1)
     have bound : width q < width p := by
       simp only [BetweenWalls] at both
       by_cases pp : p.1 ≤ p.2 <;> by_cases qq : q.1 ≤ q.2 <;>
         simp only [width, Nat.max_def, Nat.min_def, pp, qq, ↓reduceIte] <;> omega
-    exact Nat.not_lt_of_ge (Nat.find_min' has ⟨q, qm, qx.1, qx.2, rfl⟩) (bound.trans_le least.le)
+    exact Nat.not_lt_of_ge (Nat.find_min' has ⟨q, qm, qNotFixed, rfl⟩) (bound.trans_le least.le)
 
 private theorem vertices_perm (ps : List Arc) :
     (vertices ps).Perm (ps.map Prod.fst ++ ps.map Prod.snd) := by
@@ -261,13 +257,12 @@ private theorem merged_bridge_noncrossing {a b u v : Nat} {inside : List Arc}
   · exact (ne ((List.mem_singleton.mp pp).trans (List.mem_singleton.mp qq).symm)).elim
 
 /-- For two noncrossing matchings forming an oriented circuit, the
-signed turn sum is twice the direction of the arc of the first
-matching at the greatest rank. Contracting an adjacent arc away
-from that rank preserves the sum and the distinguished arc. -/
-private theorem closed_turn_sum (ps : List Arc) (fixed : Arc) (x : Nat)
+signed turn sum is twice the direction of an exterior arc of the first
+matching. Contracting an adjacent arc preserves the sum and the exterior arc. -/
+private theorem closed_turn_sum (ps : List Arc) (fixed : Arc)
     (unique : (vertices ps).Nodup) (top : Noncrossing ps) (bottom : Noncrossing (bridges ps))
-    (mem : fixed ∈ ps) (fixedX : x = fixed.1 ∨ x = fixed.2)
-    (rightmost : ∀ y ∈ vertices ps, y ≤ x) :
+    (mem : fixed ∈ ps)
+    (exterior : ∀ p ∈ ps, p ≠ fixed → ¬ BetweenWalls p.1 p.2 fixed.1) :
     total ps - total (bridges ps) = 2 * directionOf fixed := by
   induction ps using (measure List.length).wf.induction with
   | h ps ih =>
@@ -294,13 +289,7 @@ private theorem closed_turn_sum (ps : List Arc) (fixed : Arc) (x : Nat)
               exact (List.nodup_cons.mp unique).1 (by simp)
             exact ⟨q, by simp, different.trans_eq same⟩
           · exact ⟨p, List.mem_cons_self, same⟩
-        have eligible : ∃ q ∈ p :: ps, q.1 ≠ x ∧ q.2 ≠ x := by
-          obtain ⟨q, qm, diff⟩ := other
-          have ⟨qf, qs, qf', qs'⟩ := endpoints_apart unique qm mem diff
-          rcases fixedX with rfl | rfl
-          · exact ⟨q, qm, qf, qf'⟩
-          · exact ⟨q, qm, qs, qs'⟩
-        obtain ⟨⟨a,b⟩, inside, ax, bx, adjacent⟩ := exists_adjacent_arc unique top rightmost eligible
+        obtain ⟨⟨a,b⟩, inside, notFixed, adjacent⟩ := exists_adjacent_arc unique top exterior other
         obtain ⟨before, after, parts⟩ := List.append_of_mem inside
         let rest := after ++ before
         let rotated : List Arc := (a,b) :: rest
@@ -315,11 +304,8 @@ private theorem closed_turn_sum (ps : List Arc) (fixed : Arc) (x : Nat)
         have rotatedUnique : (vertices rotated).Nodup := rotateVertices.nodup_iff.mp unique
         have rotatedTop : Noncrossing rotated := noncrossing_perm rotation top
         have rotatedBottom : Noncrossing (bridges rotated) := noncrossing_perm bottomRotation bottom
-        have fixedOld : fixed ∈ rest := by
-          rcases List.mem_cons.mp (rotation.mem_iff.mp mem) with equal | stays
-          · rw [equal] at fixedX
-            exact (fixedX.elim (fun h => ax h.symm) (fun h => bx h.symm)).elim
-          · exact stays
+        have fixedOld : fixed ∈ rest :=
+          (List.mem_cons.mp (rotation.mem_iff.mp mem)).resolve_left (fun same => notFixed same.symm)
         have less : rest.length < (p :: ps).length := by
           have len := rotation.length_eq
           change (p :: ps).length = rest.length + 1 at len
@@ -394,7 +380,8 @@ private theorem closed_turn_sum (ps : List Arc) (fixed : Arc) (x : Nat)
         have inheritsUnique : (vertices rest).Nodup :=
           (List.nodup_cons.mp (List.nodup_cons.mp rotatedUnique).2).2
         have reduced := ih rest less inheritsUnique inheritsTop inheritsBottom fixedOld
-          (fun z zm => rightmost z (rotateVertices.mem_iff.mpr (restSubset zm)))
+          (fun arc am different => exterior arc
+            (rotation.mem_iff.mpr (List.mem_cons_of_mem _ am)) different)
         rw [reducedBottom, total_append] at reduced
         rw [fullBottom, show rotated = [(a,b)] ++ rest by rfl, total_append,
           show (b,first.1) :: inner ++ [(endArc.2,a)] = [(b,first.1)] ++ (inner ++ [(endArc.2,a)]) by rfl,
@@ -511,25 +498,30 @@ private theorem pairRanks_shift (r : Nat → Nat) (i k shift : Nat) :
   | succ k ih =>
     simp only [pairRanks, ih, Nat.add_assoc]
 
-private theorem total_pairRanks_balance {first : Bool} (r : Nat → Nat) (rays : List Ray) (k : Nat)
-    (length : rays.length = 2*k)
+private theorem total_pairRanks_balance {first : Bool} (r : Nat → Nat) (rays : List Ray) (k extra : Nat)
+    (small : extra ≤ 1) (length : rays.length = 2*k + extra)
     (steps : ∀ j < rays.length, directionOf (r j,r (j+1)) =
       if direction first rays j then 1 else -1) :
-    total (pairRanks r 0 k) - total (pairRanks r 1 k) =
+    total (pairRanks r 0 (k+extra)) - total (pairRanks r 1 k) =
       if first then -balance rays else balance rays := by
   induction k generalizing rays r with
   | zero =>
-    have empty := List.length_eq_zero_iff.mp (by simpa using length)
-    subst rays
-    cases first <;> simp [pairRanks, total, balance]
+    rcases (show extra = 0 ∨ extra = 1 by omega) with rfl | rfl
+    · have empty := List.length_eq_zero_iff.mp (by simpa using length)
+      subst rays
+      cases first <;> simp [pairRanks, total, balance]
+    · obtain ⟨a, rfl⟩ := List.length_eq_one_iff.mp (by simpa using length)
+      have step := steps 0 (by simp)
+      cases first <;> cases a <;>
+        simp_all [total, pairRanks, balance, Ray.turn, direction]
   | succ k ih =>
     cases rays with
-    | nil => simp at length
+    | nil => simp at length; omega
     | cons a rays =>
       cases rays with
       | nil => simp at length; omega
       | cons b rays =>
-        have remaining : rays.length = 2*k := by simp at length; omega
+        have remaining : rays.length = 2*k + extra := by simp at length; omega
         have more (j : Nat) (hj : j < rays.length) :
             directionOf (r (2+j),r (2+(j+1))) = if direction first rays j then 1 else -1 := by
           have samePhase : (2+j)%2 = j%2 := by omega
@@ -538,6 +530,7 @@ private theorem total_pairRanks_balance {first : Bool} (r : Nat → Nat) (rays :
             steps (j+2) (by simp; omega)
         have reduced := ih (fun j => r (2+j)) rays remaining more
         rw [pairRanks_shift, pairRanks_shift] at reduced
+        rw [show k + 1 + extra = k + extra + 1 by omega]
         have firstStep := steps 0 (by simp)
         have secondStep := steps 1 (by simp)
         simp only [pairRanks, total, List.map_cons, List.sum_cons] at firstStep secondStep ⊢
@@ -584,12 +577,6 @@ theorem balance_eq_zero_of_order_of_even_length {first : Bool} {rays : List Ray}
       obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hx
       obtain rfl := List.mem_singleton.mp hy
       exact (below (by have := List.mem_range.mp hj; omega)).ne same
-  have rightmost (x : Nat) (hx : x ∈ vertices closed) : x ≤ high := by
-    rw [verticesClosed] at hx
-    rcases List.mem_append.mp hx with hm | hm
-    · obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hm
-      exact (below (by have := List.mem_range.mp hj; omega)).le
-    · exact (List.mem_singleton.mp hm).le
   have bridgeList : bridges closed = bottom ++ [(high, order.rank 0)] := by
     have defn : bridges closed = bridgesTo (order.rank 0) closed := by
       cases shape : k with
@@ -625,8 +612,12 @@ theorem balance_eq_zero_of_order_of_even_length {first : Bool} {rays : List Ray}
     · intro p pm
       obtain ⟨i, hi, rfl⟩ := pairRanks_mem.mp pm
       exact order.startFree (1+2*i) (by omega) (by omega)
-  have closedBalance := closed_turn_sum closed fixed high unique safeTop safeBottom
-    (List.mem_append_right _ List.mem_cons_self) (Or.inr rfl) rightmost
+  have closedBalance := closed_turn_sum closed fixed unique safeTop safeBottom
+    (List.mem_append_right _ List.mem_cons_self) (by
+      intro p pm ne
+      have inTop := (List.mem_append.mp pm).resolve_right (fun same => ne (List.mem_singleton.mp same))
+      obtain ⟨i, hi, rfl⟩ := pairRanks_mem.mp inTop
+      simpa only [fixed, Nat.zero_add] using order.finishFree (2*i) (by omega) (by omega))
   have closeTop : directionOf fixed = 1 := ite_eq_left (below le_rfl)
   have closeBottom : directionOf (high, order.rank 0) = -1 :=
     ite_eq_right (Nat.not_lt_of_ge (below (Nat.zero_le _)).le)
@@ -640,9 +631,163 @@ theorem balance_eq_zero_of_order_of_even_length {first : Bool} {rays : List Ray}
       exact ite_eq_right (Nat.not_lt_of_ge ordered.le)
     · simp only [dir, ↓reduceIte] at ordered ⊢
       exact ite_eq_left ordered
-  have counts := total_pairRanks_balance order.rank rays k size steps
+  have counts := total_pairRanks_balance order.rank rays k 0 (by decide) (by simpa using size) steps
   change total top - total bottom = _ at counts
   cases first <;> simp at counts <;> omega
+
+private theorem bridgesTo_pairRanks_end (rank : Nat → Nat) (i k : Nat) :
+    bridgesTo (rank (i+2*k)) (pairRanks rank i k) = pairRanks rank (i+1) k := by
+  induction k generalizing i with
+  | zero => rfl
+  | succ k ih =>
+    cases k with
+    | zero => simp only [pairRanks, bridgesTo]
+    | succ k =>
+      have endpoint : i + 2*(k+1+1) = i+2+2*(k+1) := by omega
+      have more : bridgesTo (rank (i + 2*(k+1+1))) (pairRanks rank (i+2) (k+1)) =
+          pairRanks rank (i+1+2) (k+1) := by
+        rw [endpoint, ih]
+      rw [show pairRanks rank i (k+1+1) =
+        (rank i, rank (i+1)) :: (rank (i+2), rank (i+2+1)) :: pairRanks rank (i+2+2) k from rfl]
+      change (rank (i+1), rank (i+2)) :: bridgesTo (rank (i+2*(k+1+1)))
+        (pairRanks rank (i+2) (k+1)) = _
+      rw [more]
+      rfl
+
+/-- For an odd ray chain exposing both ends, the signed balance is one
+unit, with its sign determined by the order of the two end tunnels. -/
+theorem balance_eq_endpoint_sign_of_order_of_odd_length {first : Bool} {rays : List Ray}
+    (odd : rays.length % 2 = 1) (order : Order rays.length (direction first rays)) :
+    balance rays = if first ^^ decide (order.rank 0 < order.rank rays.length) then 1 else -1 := by
+  let n := rays.length
+  let k := n / 2
+  let fixed := (order.rank n, order.rank 0)
+  let top := fixed :: pairRanks order.rank 1 k
+  let bottom := pairRanks order.rank 0 (k+1)
+  have size : n = 2*k+1 := by dsimp [k]; change n % 2 = 1 at odd; omega
+  have indices : vertices top = order.rank n :: (List.range n).map order.rank := by
+    change order.rank n :: order.rank 0 :: vertices (pairRanks order.rank 1 k) = _
+    rw [vertices_pairRanks, size, List.range_succ_eq_map, List.map_cons, List.map_map]
+    simp [Nat.add_comm 1, Nat.succ_eq_add_one, Function.comp_def]
+  have unique : (vertices top).Nodup := by
+    rw [indices, List.nodup_cons]
+    refine ⟨?_, List.Nodup.map_on ?_ List.nodup_range⟩
+    · intro mem
+      obtain ⟨j, hj, equal⟩ := List.mem_map.mp mem
+      have less := List.mem_range.mp hj
+      exact less.ne (order.distinct less.le le_rfl equal)
+    · intro i hi j hj same
+      exact order.distinct (List.mem_range.mp hi).le (List.mem_range.mp hj).le same
+  have bridgeList : bridges top = bottom := by
+    cases hk : k with
+    | zero =>
+      have eq : n = 1 := by omega
+      simp [bridges, bridgesTo, top, bottom, pairRanks, hk, fixed, eq]
+    | succ m =>
+      have hb : n = 1+2*(m+1) := by omega
+      simp only [top, bottom, hk, fixed]
+      change (order.rank 0, order.rank 1) ::
+        bridgesTo (order.rank n) (pairRanks order.rank 1 (m+1)) =
+        (order.rank 0, order.rank 1) :: pairRanks order.rank 2 (m+1)
+      rw [hb, bridgesTo_pairRanks_end]
+  have safe {offset count : Nat} (limit : offset + 2*count ≤ n+1) :
+      Noncrossing (pairRanks order.rank offset count) := by
+    intro p q pm qm ne
+    obtain ⟨i, hi, rfl⟩ := pairRanks_mem.mp pm
+    obtain ⟨j, hj, rfl⟩ := pairRanks_mem.mp qm
+    exact order.links (by omega) (by omega) (by intro eq; exact ne (by rw [eq])) (by omega)
+  have noBetween {p : Arc} (pm : p ∈ pairRanks order.rank 1 k) :
+      ¬ BetweenWalls p.1 p.2 fixed.1 ∧ ¬ BetweenWalls p.1 p.2 fixed.2 := by
+    obtain ⟨i, hi, rfl⟩ := pairRanks_mem.mp pm
+    exact ⟨order.finishFree (1+2*i) (by omega) (by omega),
+      order.startFree (1+2*i) (by omega) (by omega)⟩
+  have clear {p : Arc} (pm : p ∈ pairRanks order.rank 1 k) :
+      ¬ Alternates p.1 p.2 fixed.1 fixed.2 := by
+    obtain ⟨i, hi, rfl⟩ := pairRanks_mem.mp pm
+    have separate (j : Nat) (hj : 0 < j ∧ j < n) :
+        order.rank j ≠ order.rank n ∧ order.rank j ≠ order.rank 0 := by
+      exact ⟨fun eq => hj.2.ne (order.distinct hj.2.le le_rfl eq),
+        fun eq => hj.1.ne' (order.distinct hj.2.le (Nat.zero_le _) eq)⟩
+    have distinctA := separate (1+2*i) (by omega)
+    have distinctB := separate (1+2*i+1) (by omega)
+    refine (not_alternates_iff_between_walls distinctA.1 distinctA.2 distinctB.1 distinctB.2).mpr ?_
+    have neither := noBetween pm
+    exact ⟨fun inside => (neither.1 inside).elim, fun inside => (neither.2 inside).elim⟩
+  have safeTop : Noncrossing top := by
+    intro p q pm qm ne
+    rcases List.mem_cons.mp pm with rfl | pm <;> rcases List.mem_cons.mp qm with rfl | qm
+    · exact (ne rfl).elim
+    · exact fun bad => clear qm (Or.symm bad)
+    · exact clear pm
+    · exact safe (by omega) pm qm ne
+  have safeBottom : Noncrossing (bridges top) := bridgeList ▸ safe (by omega)
+  have sum := closed_turn_sum top fixed unique safeTop safeBottom List.mem_cons_self (by
+    intro p pm ne
+    exact (noBetween ((List.mem_cons.mp pm).resolve_left ne)).1)
+  have steps (j : Nat) (hj : j < rays.length) :
+      directionOf (order.rank j, order.rank (j+1)) = if direction first rays j then 1 else -1 := by
+    have step := order.step j hj
+    cases dir : direction first rays j <;>
+      simp only [dir, Bool.false_eq_true, ↓reduceIte] at step ⊢
+    · exact ite_eq_right (Nat.not_lt_of_ge step.le)
+    · exact ite_eq_left step
+  have counts := total_pairRanks_balance order.rank rays k 1 (by decide) size steps
+  rw [bridgeList] at sum
+  change total (fixed :: pairRanks order.rank 1 k) - total bottom = _ at sum
+  simp only [total, List.map_cons, List.sum_cons] at sum
+  change directionOf fixed + total (pairRanks order.rank 1 k) - total bottom =
+    2 * directionOf fixed at sum
+  have apart : order.rank 0 ≠ order.rank n := by
+    intro eq
+    have indices := order.distinct (Nat.zero_le _) le_rfl eq
+    omega
+  change total bottom - total (pairRanks order.rank 1 k) = _ at counts
+  change balance rays = if first ^^ decide (order.rank 0 < order.rank n) then 1 else -1
+  by_cases up : order.rank 0 < order.rank n
+  · have reverse : ¬ order.rank n < order.rank 0 := Nat.not_lt_of_ge up.le
+    cases first <;> simp only [directionOf, fixed, reverse, up, decide_true,
+      Bool.xor_true, Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at sum counts ⊢ <;> omega
+  · have reverse : order.rank n < order.rank 0 := lt_of_le_of_ne (Nat.le_of_not_gt up) apart.symm
+    cases first <;> simp only [directionOf, fixed, reverse, up, decide_false,
+      Bool.xor_false, Bool.false_eq_true, ↓reduceIte] at sum counts ⊢ <;> omega
+
+/-- The same odd-chain equation, expressed directly in terms of the
+directions of the links. It also applies to a wall path with turns. -/
+theorem alternating_sum_eq_endpoint_sign_of_odd_order {n : Nat} {advance : Nat → Bool}
+    (odd : n % 2 = 1) (order : Order n advance) :
+    (List.ofFn fun i : Fin n => if advance i.val ^^ decide (i.val % 2 = 1) then (1 : Int) else -1).sum =
+      if order.rank 0 < order.rank n then 1 else -1 := by
+  let labels := List.ofFn fun i : Fin n =>
+    if advance i.val ^^ decide (i.val % 2 = 1) then Ray.north else Ray.south
+  have length : labels.length = n := List.length_ofFn
+  have reads (j : Nat) (bound : j < n) : direction false labels j = advance j := by
+    unfold direction labels
+    rw [List.getElem?_ofFn, dite_eq_left bound]
+    cases adv : advance j <;> by_cases side : j % 2 = 1 <;> simp_all
+  let other : Order labels.length (direction false labels) := {
+    rank := order.rank
+    distinct := fun a b => order.distinct (length ▸ a) (length ▸ b)
+    step := fun j hj => by
+      rw [reads j (length ▸ hj)]
+      exact order.step j (length ▸ hj)
+    links := fun a b => order.links (length ▸ a) (length ▸ b)
+    startFree := fun j hj => order.startFree j (length ▸ hj)
+    finishFree := fun j hj side => by
+      rw [length]
+      exact order.finishFree j (length ▸ hj) (length ▸ side)
+  }
+  have sums (rays : List Ray) : balance rays = (rays.map Ray.turn).sum := by
+    induction rays with
+    | nil => rfl
+    | cons a tail ih => simp [balance, ih]
+  have count := balance_eq_endpoint_sign_of_order_of_odd_length (length.symm ▸ odd) other
+  change balance labels = if false ^^ decide (order.rank 0 < order.rank labels.length) then 1 else -1 at count
+  rw [length, sums] at count
+  simp only [labels, List.map_ofFn] at count
+  have color (i : Fin n) :
+      Ray.turn (if advance i.val ^^ decide (i.val % 2 = 1) then Ray.north else Ray.south) =
+        if advance i.val ^^ decide (i.val % 2 = 1) then 1 else -1 := by split <;> rfl
+  simpa only [Function.comp_def, color, Bool.false_xor, decide_eq_true_eq] using count
 
 /-- For a chain of even length, balance is equivalent to the existence
 of a noncrossing layer order with both end tunnels exposed. -/
