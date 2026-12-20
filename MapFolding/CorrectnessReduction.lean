@@ -3,7 +3,7 @@ import MapFolding.EvenDescentValley
 import MapFolding.RayTurnSubdivision
 import MapFolding.RayReflection
 import MapFolding.SixJunctions
-import MapFolding.ThreeGapComponents
+import MapFolding.CeilingCutChains
 import MapFolding.TurnContraction
 import MapFolding.AlternatingRayReduction
 
@@ -137,6 +137,7 @@ def RemainingComponentSoundnessAt (w : List Junction) : Prop :=
             ¬ blocks.InternalTurns i ∧
             ¬ blocks.HasCeilingOverSingleLowerRun height i ∧
             ¬ blocks.HasUncoveredTwoRunCeiling height i ∧
+            ¬ Nonempty (blocks.UncoveredChainCeiling i order injective stations checked) ∧
             ¬ Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked)) →
           FlatFoldable (Assignment.fromJunctions false w.get)
 
@@ -202,11 +203,15 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
             have lacksTwoRunAssembly : ¬ blocks.HasUncoveredTwoRunCeiling height i := fun shape =>
               missing (blocks.hasLocalOrderWithOppositeInterfaces_of_uncovered_two_run_ceiling
                 order injective stations checked shape)
+            have lacksUncoveredChainAssembly :
+                ¬ Nonempty (blocks.UncoveredChainCeiling i order injective stations checked) :=
+              fun ⟨cert⟩ => missing (cert.withOppositeInterfaces top)
             have lacksSpanningAssembly :
                 ¬ Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked) :=
               fun ⟨cert⟩ => missing (cert.withOppositeInterfaces blocks order injective stations checked)
             apply sound w alternating reduced ?_ ?_ x height order injective stations checked blocks top
-              ⟨i, five, pairs, missing, obstruction, multipleLowerRuns, lacksTwoRunAssembly, lacksSpanningAssembly⟩
+              ⟨i, five, pairs, missing, obstruction, multipleLowerRuns, lacksTwoRunAssembly,
+                lacksUncoveredChainAssembly, lacksSpanningAssembly⟩
             · intro bad
               exact Bool.noConfusion (accepted.symm.trans bad.solveWordCached_eq_false)
             · intro leading core trailing reads leftTurns rightTurns

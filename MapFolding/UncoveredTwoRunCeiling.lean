@@ -48,11 +48,12 @@ variable {blocks} {g : Gap word} {startL nL startR nR : Nat}
 
 /-- Disjoint sets of columns can be assembled side by side if each
 retained cut lies within one set. Exposure in each order survives. -/
-private theorem order_union_of_separate_cuts {left right : Finset (Gap word)}
+theorem order_union_of_separate_cuts {left right : Finset (Gap word)}
     (a : PartialWallOrder first word.get left) (b : PartialWallOrder first word.get right)
     (apart : Disjoint left right)
     (separate : ∀ j, RetainedCut (left ∪ right) j → RetainedCut left j ∨ RetainedCut right j) :
     ∃ walls : PartialWallOrder first word.get (left ∪ right),
+      SameComparisons left walls.coord a.coord ∧ SameComparisons right walls.coord b.coord ∧
       (∀ {p : Wall word.length} {side}, p.2 ∈ left → a.Exposed side p → walls.Exposed side p) ∧
       (∀ {p : Wall word.length} {side}, p.2 ∈ right → b.Exposed side p → walls.Exposed side p) := by
   classical
@@ -103,7 +104,7 @@ private theorem order_union_of_separate_cuts {left right : Finset (Gap word)}
       · exact fun cross => noLink km jm v u (Or.symm cross)
       · exact r.links j k jm km ne parity u v
   }
-  refine ⟨walls, ?_, ?_⟩
+  refine ⟨walls, leftComp, rightComp, ?_, ?_⟩
   · intro p side pm free k kept parity v
     rcases separate k kept with kl | kr
     · exact (SameComparisons.exposed_iff (f := l) (h := a) leftComp pm side).mpr free k kl parity v
@@ -460,7 +461,7 @@ theorem exists_local_wall_order (order : WordDrawingOrder x height)
     Nonempty (blocks.LocalWallOrder height i) := by
   obtain ⟨l, leftFree⟩ := shape.left.exists_order_of_terminal (first := first) (shape.left_terminal order)
   obtain ⟨r, rightFree⟩ := shape.right.exists_order_of_terminal (first := first) (shape.right_terminal order)
-  obtain ⟨old, leftKeep, rightKeep⟩ := order_union_of_separate_cuts l r
+  obtain ⟨old, _, _, leftKeep, rightKeep⟩ := order_union_of_separate_cuts l r
     (shape.leftRight_disjoint order) (shape.retained_lower order)
   have free {j : Fin word.length} {p : Gap word}
       (pm : p ∈ rayRunColumns word startL nL ∪ rayRunColumns word startR nR) (port : GapIncident p j)

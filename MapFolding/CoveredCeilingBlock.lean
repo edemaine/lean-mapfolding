@@ -13,16 +13,14 @@ variable {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 
 variable {order : WordDrawingOrder x height} {injective : Function.Injective height}
 variable {g : Gap word} {m : Nat}
 
-/-- The strict descendants of the highest gap are precisely the
-remaining gaps in its maximal component. -/
-theorem Blocks.columns_eq_insert_lowerColumns
-    (chain : CoveredCeilingChain order injective g m)
+/-- The highest gap of a block is its maximal overlap root. -/
+theorem Blocks.highest_gap_eq_top_root
     (checked : check (drawWord x height) = true)
     (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
       topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
     (gm : g ∈ blocks.columns i)
     (highest : ∀ {p}, p ∈ blocks.columns i → p ≠ g → height (gapRun word p) < height (gapRun word g)) :
-    blocks.columns i = insert g chain.lowerColumns := by
+    gapSegment order injective g = (topComponent checked (gapSegment order injective g)).val := by
   let seg := gapSegment order injective
   let root := topComponent checked (seg g)
   have gWithin : (seg g).Within root.val := within_topComponent checked (seg g)
@@ -39,7 +37,21 @@ theorem Blocks.columns_eq_insert_lowerColumns
       exact gWithin.height_le
     simp only [seg, Segment.height, gapSegment_height] at ge
     exact low.not_ge ge
-  have rootEq : (seg g) = root.val := same ▸ atRoot
+  have rootEq : seg g = root.val := same ▸ atRoot
+  exact rootEq
+
+/-- The strict descendants of the highest gap are precisely the
+remaining gaps in its maximal component. -/
+theorem Blocks.columns_eq_insert_lowerColumns
+    (chain : CoveredCeilingChain order injective g m)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (gm : g ∈ blocks.columns i)
+    (highest : ∀ {p}, p ∈ blocks.columns i → p ≠ g → height (gapRun word p) < height (gapRun word g)) :
+    blocks.columns i = insert g chain.lowerColumns := by
+  let seg := gapSegment order injective
+  have rootEq := blocks.highest_gap_eq_top_root checked top gm highest
   ext p
   rw [Finset.mem_insert, chain.mem_lowerColumns_iff_within checked]
   constructor
@@ -49,7 +61,7 @@ theorem Blocks.columns_eq_insert_lowerColumns
     · have same := (top p g).mp ((blocks.mem_columns.mp pm).symm.trans (blocks.mem_columns.mp gm))
       refine Or.inr ⟨?_, ?_⟩
       · simpa only [Segment.height, gapSegment_height] using highest pm eq
-      · change (seg p).Within (seg g)
+      · change (gapSegment order injective p).Within (gapSegment order injective g)
         rw [rootEq]
         change (gapSegment order injective p).Within (topComponent checked (gapSegment order injective g)).val
         rw [← same]

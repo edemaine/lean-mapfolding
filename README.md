@@ -791,6 +791,12 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   empty cut also has a certified order. Each run reaches a different word
   endpoint, and every exterior ray aligns with an endpoint of the ceiling.
   [UncoveredTwoRunCeiling.lean](MapFolding/UncoveredTwoRunCeiling.lean)
+  In general, each nonempty side of the empty cut is a chain of
+  touching lower components. The chains can be assembled with alternating
+  contact sides, child orders exposing their joining walls, and compatible
+  exterior and turn ports. When both exterior interfaces align with
+  the ends of the ceiling, this gives a certified component order.
+  [CeilingCutChains.lean](MapFolding/CeilingCutChains.lean)
   The word has no EEE or WWW. After trimming leading and trailing E/W
   turns, it still has at least seven junctions and an east turn before a
   west turn.
