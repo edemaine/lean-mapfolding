@@ -126,6 +126,9 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   the middle ray path follows the incident outer rays. Its starting
   tunnel determines the projection, and two projections preserve
   the nesting of their host tunnels.
+  [ValleyProjectionOrder.lean](MapFolding/ValleyProjectionOrder.lean)
+  places the projected hosts in index order while preserving wall
+  order within each host and noncrossing on each folded side.
   [CyclicWallParity.lean](MapFolding/CyclicWallParity.lean) rules out closing
   an odd ray run with a turn. In a valley whose same-side turns enclose
   one another, this forces a middle ray on that side to cross the
