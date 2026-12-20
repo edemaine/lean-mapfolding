@@ -107,7 +107,9 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   contacts of their end children. Children with no retained cuts get
   their wall orders directly from overlap nesting. An interior child
   with no retained cuts has a spanning gap whenever it owns at most
-  one word endpoint. These components are excluded from the remaining
+  one word endpoint. When the ceiling has internal contacts, the
+  required turn and exterior spans follow for nonterminal lower ports
+  in these children. These components are excluded from the remaining
   soundness case.
 - [RayLinkReduction.lean](MapFolding/RayLinkReduction.lean) shows that in a
   wall order respecting overlap nesting and junction steps, a crossing pair
