@@ -847,4 +847,480 @@ theorem Blocks.opposite_contacts_of_no_retained_child_cuts
       columns (fun t j left right => (noCut t j ⟨left, right⟩).elim) both.1 both.2 j k next
   · exact spanning (chain.interior_child_has_spanning_gap stations checked after before (noCut t) both)
 
+/-- Two lower components incident to one retained ray give a visible
+contact whenever they both meet the ceiling and are distinct. -/
+theorem visible_contact_of_distinct_lower_components
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    {g : Gap word} {j : Fin word.length} (ray : (word.get j).switchWalls = true)
+    (a b : CeilingContact (gapSegment order injective g)) (different : a.val ≠ b.val)
+    (lo : (gapSegment order injective (leftTunnelColumn word j)).Within a.val.val.ofBelowHeight)
+    (hi : (gapSegment order injective (rightTunnelColumn word j)).Within b.val.val.ofBelowHeight) :
+    ∃ k, x (markerPoint k) = x (markerPoint j) ∧ VisibleToGap x height k g := by
+  let v := x (markerPoint j)
+  let left := leftTunnelColumn word j
+  let right := rightTunnelColumn word j
+  have aBounds := span_bounds lo
+  have bBounds := span_bounds hi
+  rw [(spans_ofBelowHeight _).1,(spans_ofBelowHeight _).2] at aBounds bBounds
+  obtain ⟨endLeft,startRight⟩ := adjacent_ray_gaps j ray
+  have atLeft : x (gapRight word left) = v := congrArg x endLeft
+  have atRight : x (gapLeft word right) = v := congrArg x startRight
+  change a.val.val.spanLeft ≤ x (gapLeft word left) ∧ x (gapRight word left) ≤ a.val.val.spanRight at aBounds
+  change b.val.val.spanLeft ≤ x (gapLeft word right) ∧ x (gapRight word right) ≤ b.val.val.spanRight at bBounds
+  have separate := below_top_spans_separated checked different
+  have orderAB : a.val.val.spanRight ≤ b.val.val.spanLeft := by
+    rcases separate with h | h
+    · exact h
+    · have bad := ((order.gaps right).trans_le (bBounds.2.trans (h.trans aBounds.1))).trans (order.gaps left)
+      exact ((atRight.trans atLeft.symm).not_lt bad).elim
+  have atA : a.val.val.spanRight = v := le_antisymm (orderAB.trans (bBounds.1.trans_eq atRight))
+    (atLeft ▸ aBounds.2)
+  have atB : b.val.val.spanLeft = v := le_antisymm (bBounds.1.trans_eq atRight) (atA ▸ orderAB)
+  have inside : x (gapLeft word g) < v ∧ v < x (gapRight word g) :=
+    ⟨a.property.2.trans_eq atA,atB.symm.trans_lt b.property.1⟩
+  exact (visible_ray_iff_lower_components_touch order injective stations checked inside).mpr
+    ⟨a.val,b.val,atA,atB⟩
+
+/-- The rays retained by the ceiling component that join distinct
+lower components. Coverage of the ceiling is unnecessary. -/
+noncomputable def raysBetweenCeilingChildren
+    (order : WordDrawingOrder x height) (injective : Function.Injective height) (g : Gap word) :
+    Finset (Fin word.length) := by
+  classical
+  exact Finset.univ.filter (fun j => (word.get j).switchWalls = true ∧
+    ∃ a b : CeilingContact (gapSegment order injective g), a.val ≠ b.val ∧
+      (gapSegment order injective (leftTunnelColumn word j)).Within a.val.val.ofBelowHeight ∧
+      (gapSegment order injective (rightTunnelColumn word j)).Within b.val.val.ofBelowHeight)
+
+@[simp] theorem mem_raysBetweenCeilingChildren
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    {g : Gap word} {j : Fin word.length} :
+    j ∈ raysBetweenCeilingChildren order injective g ↔ (word.get j).switchWalls = true ∧
+    ∃ a b : CeilingContact (gapSegment order injective g), a.val ≠ b.val ∧
+      (gapSegment order injective (leftTunnelColumn word j)).Within a.val.val.ofBelowHeight ∧
+      (gapSegment order injective (rightTunnelColumn word j)).Within b.val.val.ofBelowHeight := by
+  classical
+  simp [raysBetweenCeilingChildren]
+
+/-- The rays joining distinct lower components split into disjoint
+groups at their visible contacts. -/
+theorem even_raysBetweenCeilingChildren_of_even_visible_rays
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    {g : Gap word}
+    (even : ∀ j, VisibleToGap x height j g → Even (raysAt x (x (markerPoint j))).card) :
+    Even (raysBetweenCeilingChildren order injective g).card := by
+  classical
+  let joins := raysBetweenCeilingChildren order injective g
+  let pos (j : Fin word.length) := x (markerPoint j)
+  let coordinates := joins.image pos
+  have visible (t : Nat) (member : t ∈ coordinates) :
+      ∃ j, pos j = t ∧ VisibleToGap x height j g := by
+    obtain ⟨j,jm,rfl⟩ := Finset.mem_image.mp member
+    obtain ⟨ray,a,b,ne,lo,hi⟩ := (Finset.mem_filter.mp jm).2
+    exact visible_contact_of_distinct_lower_components stations checked ray a b ne lo hi
+  have apart : (coordinates : Set Nat).PairwiseDisjoint (raysAt x) := by
+    intro s _ t _ ne
+    change Disjoint (raysAt x s) (raysAt x t)
+    rw [Finset.disjoint_left]
+    intro j atS atT
+    exact ne ((mem_raysAt.mp atS).2.symm.trans (mem_raysAt.mp atT).2)
+  have grouped : joins = coordinates.biUnion (raysAt x) := by
+    ext j
+    constructor
+    · intro jm
+      exact Finset.mem_biUnion.mpr ⟨pos j,Finset.mem_image_of_mem pos jm,
+        mem_raysAt.mpr ⟨(Finset.mem_filter.mp jm).2.1,rfl⟩⟩
+    · intro grouped
+      obtain ⟨t,tm,aligned⟩ := Finset.mem_biUnion.mp grouped
+      obtain ⟨k,atK,sees⟩ := visible t tm
+      obtain ⟨ray,atJ⟩ := mem_raysAt.mp aligned
+      have pass : InGap x (markerPoint j) g := by
+        unfold InGap
+        rw [atJ,← atK]
+        exact sees.2.1
+      have hi := RayStationStack.through_higher order injective (geometryValid_of_check checked).2 ray pass
+      have loLeft : (gapSegment order injective (leftTunnelColumn word j)).height <
+          (gapSegment order injective g).height := by
+        simpa only [Segment.height,gapSegment_height,(adjacent_ray_runs j ray).1] using hi
+      have loRight : (gapSegment order injective (rightTunnelColumn word j)).height <
+          (gapSegment order injective g).height := by
+        simpa only [Segment.height,gapSegment_height,(adjacent_ray_runs j ray).2] using hi
+      obtain ⟨A,B,aEnd,bStart⟩ := (visible_ray_iff_lower_components_touch order injective stations checked
+        (g := g) (t := x (markerPoint j)) pass).mp ⟨k,atK.trans atJ.symm,sees⟩
+      have aMeet : MeetsCeiling (gapSegment order injective g) A := by
+        have width := A.val.ofBelowHeight.span_nonempty checked
+        rw [(spans_ofBelowHeight _).1,(spans_ofBelowHeight _).2,aEnd] at width
+        exact ⟨width.trans pass.2,pass.1.trans_eq aEnd.symm⟩
+      have bMeet : MeetsCeiling (gapSegment order injective g) B := by
+        have width := B.val.ofBelowHeight.span_nonempty checked
+        rw [(spans_ofBelowHeight _).1,(spans_ofBelowHeight _).2,bStart] at width
+        exact ⟨bStart.trans_lt pass.2,pass.1.trans width⟩
+      have ne : A ≠ B := by
+        intro eq
+        have width := B.val.ofBelowHeight.span_nonempty checked
+        rw [(spans_ofBelowHeight _).1,(spans_ofBelowHeight _).2,bStart,← eq,aEnd] at width
+        exact (lt_irrefl _) width
+      have leftAt := congrArg x (adjacent_ray_gaps j ray).1
+      have rightAt := congrArg x (adjacent_ray_gaps j ray).2
+      have lo : (gapSegment order injective (leftTunnelColumn word j)).Within A.val.ofBelowHeight := by
+        apply (A.contains_iff_span_overlap checked loLeft).mpr
+        have width := A.val.ofBelowHeight.span_nonempty checked
+        rw [(spans_ofBelowHeight _).1,(spans_ofBelowHeight _).2,aEnd] at width
+        exact ⟨width.trans_eq leftAt.symm,
+          (order.gaps (leftTunnelColumn word j)).trans_eq (leftAt.trans aEnd.symm)⟩
+      have hi : (gapSegment order injective (rightTunnelColumn word j)).Within B.val.ofBelowHeight := by
+        apply (B.contains_iff_span_overlap checked loRight).mpr
+        have width := B.val.ofBelowHeight.span_nonempty checked
+        rw [(spans_ofBelowHeight _).1,(spans_ofBelowHeight _).2,bStart] at width
+        exact ⟨(bStart.trans rightAt.symm).trans_lt (order.gaps (rightTunnelColumn word j)),
+          rightAt.trans_lt width⟩
+      exact Finset.mem_filter.mpr ⟨Finset.mem_univ _,ray,⟨A,aMeet⟩,⟨B,bMeet⟩,ne,lo,hi⟩
+  apply ZMod.natCast_eq_zero_iff_even.mp
+  change (joins.card : ZMod 2) = 0
+  rw [grouped,Finset.card_biUnion apart,Nat.cast_sum]
+  apply Finset.sum_eq_zero
+  intro t ht
+  obtain ⟨j,atJ,sees⟩ := visible t ht
+  rw [← atJ]
+  exact (even j sees).natCast_zmod_two
+
+private theorem exists_lower_contact_of_within
+    {runs : List Run} {s roof : Segment runs} (valid : check runs = true)
+    (low : s.height < roof.height) (under : s.Within roof) :
+    ∃ a : CeilingContact roof, s.Within a.val.val.ofBelowHeight := by
+  let lower := s.toBelowHeight low
+  obtain ⟨a,member⟩ := exists_top_belowHeight valid lower
+  have inside : lower.ofBelowHeight.Within roof := by
+    simpa only [lower,ofBelowHeight_toBelowHeight] using under
+  obtain ⟨b,path,overlap⟩ := (connects_to_highest_iff_contact valid).mp inside
+  have ht : a.val.height < roof.height := (mem_belowHeight.mp a.val.runMem).2
+  have connected := (member.symm.mono (Nat.le_pred_of_lt ht)).trans path
+  have meet : MeetsCeiling roof a := (contact_iff_span_overlap valid a.val).mp
+    ⟨b,a.property.contains_connected connected,overlap⟩
+  exact ⟨⟨a,meet⟩,by simpa only [lower,ofBelowHeight_toBelowHeight] using within_ofBelowHeight_iff.mpr member⟩
+
+private theorem CeilingContact.within_ceiling {runs : List Run} {roof : Segment runs}
+    (valid : check runs = true) (a : CeilingContact roof) : a.val.val.ofBelowHeight.Within roof := by
+  obtain ⟨b,below,overlap⟩ := (contact_iff_span_overlap valid a.val.val).mpr a.property
+  have low : a.val.val.height < roof.height := (mem_belowHeight.mp a.val.val.runMem).2
+  exact (connects_to_highest_iff_contact valid).mpr ⟨b,below.symm.mono (Nat.le_pred_of_lt low),overlap⟩
+
+private theorem CeilingContact.eq_of_common_gap {runs : List Run} {s roof : Segment runs}
+    (valid : check runs = true) {a b : CeilingContact roof}
+    (left : s.Within a.val.val.ofBelowHeight) (right : s.Within b.val.val.ofBelowHeight) : a = b := by
+  by_contra ne
+  have separated := below_top_spans_separated valid (fun eq => ne (Subtype.ext eq))
+  have aBounds := span_bounds left
+  have bBounds := span_bounds right
+  rw [(spans_ofBelowHeight _).1,(spans_ofBelowHeight _).2] at aBounds bBounds
+  have w := s.nonempty valid
+  omega
+
+/-- The rays whose incident gaps lie within the given overlap
+component. -/
+noncomputable def raysWithin
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (s : Segment (drawWord x height)) : Finset (Fin word.length) := by
+  classical
+  exact Finset.univ.filter fun j => (word.get j).switchWalls = true ∧
+    (gapSegment order injective j.castSucc).Within s ∧ (gapSegment order injective j.succ).Within s
+
+@[simp] theorem mem_raysWithin {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    {s : Segment (drawWord x height)} {j : Fin word.length} :
+    j ∈ raysWithin order injective s ↔ (word.get j).switchWalls = true ∧
+      (gapSegment order injective j.castSucc).Within s ∧ (gapSegment order injective j.succ).Within s := by
+  classical
+  simp [raysWithin]
+
+/-- The retained rays split into the child components and the visible
+contacts that join them. -/
+theorem even_raysWithin_of_even_visible_rays
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    {g : Gap word}
+    (even : ∀ j, VisibleToGap x height j g → Even (raysAt x (x (markerPoint j))).card)
+    (children : ∀ a : CeilingContact (gapSegment order injective g),
+      Even (raysWithin order injective a.val.val.ofBelowHeight).card) :
+    Even (raysWithin order injective (gapSegment order injective g)).card := by
+  classical
+  let seg := gapSegment order injective
+  let ceiling := seg g
+  let contact := CeilingContact ceiling
+  let indexed := Equiv.ofBijective seg (gapSegment_bijective order injective)
+  let representative (a : contact) := indexed.symm a.val.val.ofBelowHeight
+  have oneToOne : Function.Injective representative := by
+    intro a b eq
+    exact Subtype.ext (Subtype.ext (ofBelowHeight_injective (indexed.symm.injective eq)))
+  let : Fintype contact := Fintype.ofInjective representative oneToOne
+  let forChild (a : contact) := raysWithin order injective a.val.val.ofBelowHeight
+  let internal := (Finset.univ : Finset contact).biUnion forChild
+  let joining := raysBetweenCeilingChildren order injective g
+  have lower {j : Fin word.length} (ray : (word.get j).switchWalls = true)
+      (left : (seg j.castSucc).Within ceiling) (right : (seg j.succ).Within ceiling) :
+      (seg j.castSucc).height < ceiling.height ∧ (seg j.succ).height < ceiling.height := by
+    have same : (seg j.castSucc).height = (seg j.succ).height := by
+      simp only [seg,Segment.height,gapSegment_height,ray_same_run j ray]
+    have low := lt_of_le_of_ne left.height_le (fun eq => Fin.castSucc_lt_succ.ne
+      (gapSegment_injective order injective ((left.eq_of_height_eq checked eq).trans
+        (right.eq_of_height_eq checked (same.symm.trans eq)).symm)))
+    exact ⟨low,same ▸ low⟩
+  have grouped : raysWithin order injective ceiling = internal ∪ joining := by
+    ext j
+    rw [mem_raysWithin,Finset.mem_union]
+    constructor
+    · rintro ⟨ray,left,right⟩
+      obtain ⟨lowLeft,lowRight⟩ := lower ray left right
+      obtain ⟨a,aIn⟩ := exists_lower_contact_of_within checked lowLeft left
+      obtain ⟨b,bIn⟩ := exists_lower_contact_of_within checked lowRight right
+      by_cases eq : a = b
+      · exact Or.inl (Finset.mem_biUnion.mpr ⟨a,Finset.mem_univ _,mem_raysWithin.mpr ⟨ray,aIn,eq.symm ▸ bIn⟩⟩)
+      · have diff : a.val ≠ b.val := fun eq' => eq (Subtype.ext eq')
+        have atPorts : ∃ c d : contact, c.val ≠ d.val ∧
+            (seg (leftTunnelColumn word j)).Within c.val.val.ofBelowHeight ∧
+            (seg (rightTunnelColumn word j)).Within d.val.val.ofBelowHeight := by
+          cases dir : goingRight word j.val
+          · refine ⟨b,a,diff.symm,?_⟩
+            simpa only [leftTunnelColumn,rightTunnelColumn,dir,Bool.false_eq_true,ite_false] using And.intro bIn aIn
+          · refine ⟨a,b,diff,?_⟩
+            simpa only [leftTunnelColumn,rightTunnelColumn,dir,ite_true] using And.intro aIn bIn
+        exact Or.inr (mem_raysBetweenCeilingChildren.mpr ⟨ray,atPorts⟩)
+    · rintro (jIn | jJoins)
+      · obtain ⟨a,_,jm⟩ := Finset.mem_biUnion.mp jIn
+        obtain ⟨ray,left,right⟩ := mem_raysWithin.mp jm
+        have under := CeilingContact.within_ceiling checked a
+        exact ⟨ray,left.trans under,right.trans under⟩
+      · obtain ⟨ray,a,b,_,left,right⟩ := mem_raysBetweenCeilingChildren.mp jJoins
+        have leftIn := left.trans (CeilingContact.within_ceiling checked a)
+        have rightIn := right.trans (CeilingContact.within_ceiling checked b)
+        refine ⟨ray,?_⟩
+        cases dir : goingRight word j.val
+        · simpa only [leftTunnelColumn,rightTunnelColumn,dir,Bool.false_eq_true,ite_false] using And.intro rightIn leftIn
+        · simpa only [leftTunnelColumn,rightTunnelColumn,dir,ite_true] using And.intro leftIn rightIn
+  have disjoint : Disjoint internal joining := by
+    rw [Finset.disjoint_left]
+    intro j jm kjm
+    obtain ⟨a,_,mem⟩ := Finset.mem_biUnion.mp jm
+    obtain ⟨_,zLeft,zRight⟩ := mem_raysWithin.mp mem
+    obtain ⟨_,b,c,ne,atB,atC⟩ := mem_raysBetweenCeilingChildren.mp kjm
+    have two : (seg (leftTunnelColumn word j)).Within a.val.val.ofBelowHeight ∧
+        (seg (rightTunnelColumn word j)).Within a.val.val.ofBelowHeight := by
+      cases dir : goingRight word j.val
+      · simpa only [leftTunnelColumn,rightTunnelColumn,dir,Bool.false_eq_true,ite_false] using And.intro zRight zLeft
+      · simpa only [leftTunnelColumn,rightTunnelColumn,dir,ite_true] using And.intro zLeft zRight
+    have ab := CeilingContact.eq_of_common_gap checked two.1 atB
+    have ac := CeilingContact.eq_of_common_gap checked two.2 atC
+    exact ne (congrArg Subtype.val (ab.symm.trans ac))
+  have childDisjoint : ((Finset.univ : Finset contact) : Set contact).PairwiseDisjoint forChild := by
+    intro a _ b _ ne
+    change Disjoint (forChild a) (forChild b)
+    rw [Finset.disjoint_left]
+    intro j jm jm'
+    exact ne (CeilingContact.eq_of_common_gap checked (mem_raysWithin.mp jm).2.1 (mem_raysWithin.mp jm').2.1)
+  have evenInternal : Even internal.card := by
+    apply ZMod.natCast_eq_zero_iff_even.mp
+    change (((Finset.univ : Finset contact).biUnion forChild).card : ZMod 2) = 0
+    rw [Finset.card_biUnion childDisjoint,Nat.cast_sum]
+    exact Finset.sum_eq_zero (fun a _ => (children a).natCast_zmod_two)
+  rw [grouped,Finset.card_union_of_disjoint disjoint]
+  exact evenInternal.add (even_raysBetweenCeilingChildren_of_even_visible_rays order injective
+    stations checked even)
+
+/-- The retained rays of a covered ceiling have even count when its
+children have even counts and the contact ray counts have equal parity. -/
+theorem even_raysWithin_of_covered_of_uniform_visible_parity
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    {g : Gap word} (covered : GapCovered x height g)
+    (uniform : ∀ j k, VisibleToGap x height j g → VisibleToGap x height k g →
+      ((raysAt x (x (markerPoint j))).card : ZMod 2) = ((raysAt x (x (markerPoint k))).card : ZMod 2))
+    (children : ∀ a : CeilingContact (gapSegment order injective g),
+      Even (raysWithin order injective a.val.val.ofBelowHeight).card) :
+    Even (raysWithin order injective (gapSegment order injective g)).card := by
+  obtain ⟨m,⟨chain⟩⟩ := exists_covered_ceiling_chain order injective stations checked covered
+  let owns (p : Gap word) :=
+    (gapSegment order injective p).Within (gapSegment order injective g)
+  have columns (p : Gap word) : owns p ↔ p ∈ insert g chain.lowerColumns := by
+    rw [Finset.mem_insert,chain.mem_lowerColumns_iff_within checked]
+    constructor
+    · intro under
+      by_cases same : p = g
+      · exact Or.inl same
+      · exact Or.inr ⟨lt_of_le_of_ne under.height_le
+          (fun eq => same (gapSegment_injective order injective (under.eq_of_height_eq checked eq))),under⟩
+    · rintro (rfl | ⟨_,under⟩)
+      · exact Within.refl _
+      · exact under
+  have count := retained_rays_card_eq_child_and_contact_counts chain stations checked owns columns
+  have both : raysWithin order injective (gapSegment order injective g) = raysBetween owns := by
+    ext j
+    rw [mem_raysWithin,mem_raysBetween]
+    tauto
+  have each (t : Fin (m + 1)) : Even (chain.childRays t).card := by
+    have same : chain.childRays t = raysWithin order injective (chain.component t).val.val.ofBelowHeight := by
+      ext j
+      rw [chain.mem_childRays,mem_raysWithin]
+      change (chain.Owns t j.castSucc ∧ chain.Owns t j.succ) ∧ (word.get j).switchWalls = true ↔
+        (word.get j).switchWalls = true ∧ chain.Owns t j.castSucc ∧ chain.Owns t j.succ
+      tauto
+    exact same.symm ▸ children (chain.component t)
+  rw [both,count]
+  apply Even.add
+  · apply ZMod.natCast_eq_zero_iff_even.mp
+    rw [Nat.cast_sum]
+    exact Finset.sum_eq_zero (fun t _ => (each t).natCast_zmod_two)
+  · apply ZMod.natCast_eq_zero_iff_even.mp
+    rw [Nat.cast_sum]
+    by_cases h : 0 < m
+    · let first : Fin m := ⟨0,h⟩
+      let parity : ZMod 2 := ((raysAt x (x (markerPoint (chain.ray first).val))).card : ZMod 2)
+      have length : (m : ZMod 2) = 0 := (Nat.even_iff.mpr (chain.even_contacts checked covered)).natCast_zmod_two
+      calc
+        _ = ∑ _k : Fin m, parity := Finset.sum_congr rfl
+          (fun k _ => uniform _ _ (chain.ray k).property (chain.ray first).property)
+        _ = (m : ZMod 2) * parity := by simp [Finset.sum_const,nsmul_eq_mul]
+        _ = 0 := by rw [length,zero_mul]
+    · have zero : m = 0 := Nat.eq_zero_of_not_pos h
+      cases zero
+      simp
+
+/-- Without either word endpoint, the count of retained rays is even.
+For a covered ceiling the even number of contacts cancels their uniform
+parity. At an uncovered ceiling each contact already has even parity. -/
+theorem even_raysWithin_of_no_word_ends
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) (g : Gap word)
+    (start : ¬ (gapSegment order injective (0 : Gap word)).Within (gapSegment order injective g))
+    (finish : ¬ (gapSegment order injective (Fin.last word.length)).Within (gapSegment order injective g)) :
+    Even (raysWithin order injective (gapSegment order injective g)).card := by
+  let seg := gapSegment order injective
+  induction g using (measure (fun q : Gap word => (seg q).height)).wf.induction with
+  | h g ih =>
+    have children (a : CeilingContact (seg g)) : Even (raysWithin order injective a.val.val.ofBelowHeight).card := by
+      obtain ⟨q,rep⟩ := (gapSegment_bijective order injective).2 a.val.val.ofBelowHeight
+      have root : seg q = a.val.val.ofBelowHeight := rep
+      have under : (seg q).Within (seg g) := root.symm ▸ CeilingContact.within_ceiling checked a
+      have low : (seg q).height < (seg g).height := root.symm ▸ (mem_belowHeight.mp a.val.val.runMem).2
+      exact root ▸ ih q low (fun h => start (h.trans under)) (fun h => finish (h.trans under))
+    by_cases covered : GapCovered x height g
+    · exact even_raysWithin_of_covered_of_uniform_visible_parity order injective stations checked covered
+        (fun j k vj vk => raysAt_parity_eq_of_visible_of_no_word_ends order injective
+          stations checked vj vk start finish) children
+    · exact even_raysWithin_of_even_visible_rays order injective stations checked
+        (fun j visible => raysAt_even_of_visible_of_uncovered_of_no_word_ends
+          order injective stations checked visible covered start finish) children
+
+/-- Alternating contacts give the interior children their span parities.
+Only the two end children are needed to determine the parity of the
+covering component. -/
+theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.spanSidesOpposite_of_end_children
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    {g : ComponentAssembly.Gap word} {m : Nat} (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (opposite : ∀ l r : Fin m, l.val + 1 = r.val →
+      (chain.ray l).val.val % 2 ≠ (chain.ray r).val.val % 2)
+    (endChildren : ∀ t : Fin (m + 1), (t = 0 ∨ t = Fin.last m) →
+      (chain.component t).val.val.ofBelowHeight.SpanSidesOpposite) :
+    (gapSegment order injective g).SpanSidesOpposite := by
+  apply chain.spanSidesOpposite_of_children checked covered
+  intro t
+  by_cases atEnd : t = 0 ∨ t = Fin.last m
+  · exact endChildren t atEnd
+  have after : 0 < t.val := Nat.pos_of_ne_zero (fun eq => atEnd (Or.inl (Fin.ext eq)))
+  have before : t.val < m := lt_of_le_of_ne (Nat.le_of_lt_succ t.isLt) (fun eq => atEnd (Or.inr (Fin.ext eq)))
+  let l : Fin m := ⟨t.val-1,by omega⟩
+  let r : Fin m := ⟨t.val,before⟩
+  have next : l.val + 1 = r.val := by change t.val-1+1 = t.val; omega
+  have low : l.succ = t := Fin.ext next
+  have hi : r.castSucc = t := by rfl
+  have atLeft := chain.rightStart l
+  have atRight := chain.leftEnd r
+  rw [low] at atLeft
+  rw [hi] at atRight
+  have leftEq (a : WordPoint word)
+      (edge : x a = (chain.component t).val.val.ofBelowHeight.spanLeft) :
+      x a = x (markerPoint (chain.ray l).val) := by
+    rw [edge,(spans_ofBelowHeight _).1,atLeft]
+  have rightEq (b : WordPoint word)
+      (edge : x b = (chain.component t).val.val.ofBelowHeight.spanRight) :
+      x b = x (markerPoint (chain.ray r).val) := by
+    rw [edge,(spans_ofBelowHeight _).2,atRight]
+  intro a b lo hi
+  rw [RayStationStack.coincident_point_parity order injective stations checked (leftEq a lo),
+    RayStationStack.coincident_point_parity order injective stations checked (rightEq b hi)]
+  have ne := opposite l r next
+  change ((chain.ray l).val.val + 1) % 2 ≠ ((chain.ray r).val.val + 1) % 2
+  omega
+
+
+/-- Both word endpoints in one outer child force every pair of
+consecutive contacts to have opposite folded sides. -/
+theorem Blocks.opposite_contacts_of_word_ends_in_outer_child
+    {order : WordDrawingOrder x height} {injective : Function.Injective height} {g : Gap word} {m : Nat}
+    (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (columns : blocks.columns i = insert g chain.lowerColumns)
+    {u : Fin (m + 1)} (outer : u = 0 ∨ u = Fin.last m)
+    (start : chain.Owns u 0) (finish : chain.Owns u (Fin.last word.length))
+    (l r : Fin m) (next : l.val + 1 = r.val) :
+    (chain.ray l).val.val % 2 ≠ (chain.ray r).val.val % 2 := by
+  let t := l.succ
+  have after : 0 < t.val := Nat.zero_lt_succ _
+  have last : t.val < m := by change l.val + 1 < m; rw [next]; exact r.isLt
+  have different : t ≠ u := by
+    intro eq
+    rcases outer with h | h
+    · exact after.ne' (congrArg Fin.val (eq.trans h))
+    · exact last.ne (congrArg Fin.val (eq.trans h))
+  have noStart : ¬ chain.Owns t 0 := fun own => different (chain.owns_unique checked own start)
+  have noFinish : ¬ chain.Owns t (Fin.last word.length) := fun own => different (chain.owns_unique checked own finish)
+  obtain ⟨q,root⟩ := (gapSegment_bijective order injective).2 (chain.component t).val.val.ofBelowHeight
+  have noStart' : ¬ (gapSegment order injective (0 : Gap word)).Within (gapSegment order injective q) := by
+    intro under
+    apply noStart
+    change (gapSegment order injective (0 : Gap word)).Within (chain.component t).val.val.ofBelowHeight
+    rwa [← root]
+  have noFinish' : ¬ (gapSegment order injective (Fin.last word.length)).Within (gapSegment order injective q) := by
+    intro under
+    apply noFinish
+    change (gapSegment order injective (Fin.last word.length)).Within (chain.component t).val.val.ofBelowHeight
+    rwa [← root]
+  have count := even_raysWithin_of_no_word_ends order injective stations checked q noStart' noFinish'
+  have same : chain.childRays t = raysWithin order injective (gapSegment order injective q) := by
+    ext j
+    rw [chain.mem_childRays,mem_raysWithin,root]
+    change (chain.Owns t j.castSucc ∧ chain.Owns t j.succ) ∧ (word.get j).switchWalls = true ↔
+      (word.get j).switchWalls = true ∧ chain.Owns t j.castSucc ∧ chain.Owns t j.succ
+    tauto
+  exact (blocks.opposite_contacts_iff_even_child_rays chain stations checked columns l r next
+    noStart noFinish (word_ends_same_side_of_contact chain stations checked start finish l)).mpr (same.symm ▸ count)
+
+/-- With both word ends in one outer child, span parity for a covered
+ceiling follows from the two end children alone. -/
+theorem Blocks.spanSidesOpposite_of_word_ends_in_outer_child
+    {order : WordDrawingOrder x height} {injective : Function.Injective height} {g : Gap word} {m : Nat}
+    (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (columns : blocks.columns i = insert g chain.lowerColumns)
+    {u : Fin (m + 1)} (outer : u = 0 ∨ u = Fin.last m)
+    (start : chain.Owns u 0) (finish : chain.Owns u (Fin.last word.length))
+    (endChildren : ∀ t : Fin (m + 1), (t = 0 ∨ t = Fin.last m) →
+      (chain.component t).val.val.ofBelowHeight.SpanSidesOpposite) :
+    (gapSegment order injective g).SpanSidesOpposite :=
+  chain.spanSidesOpposite_of_end_children stations checked covered
+    (blocks.opposite_contacts_of_word_ends_in_outer_child chain stations checked columns outer start finish)
+    endChildren
+
 end MapFolding.ComponentAssembly

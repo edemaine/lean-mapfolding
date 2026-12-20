@@ -195,4 +195,28 @@ noncomputable def Blocks.SpanningCoveredCeiling.of_nonterminal_ports_and_recursi
     blocks.lowerPortsSpan_of_no_retained_end_cuts chain stations checked columns contacts noEndCuts exterior,
     fun t => Classical.choice ((localChild t).2 opposite)⟩
 
+/-- When both endpoints lie in one outer child, the interior ray counts
+supply the contact parities for a covered ceiling. -/
+noncomputable def Blocks.SpanningCoveredCeiling.of_word_ends_in_outer_child
+    (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (columns : blocks.columns i = insert g chain.lowerColumns)
+    {u : Fin (m + 1)} (outer : u = 0 ∨ u = Fin.last m)
+    (start : chain.Owns u 0) (finish : chain.Owns u (Fin.last word.length))
+    (turnPorts : ∀ j, IncidentCut chain.lowerColumns g j → 0 < m →
+      (x (markerPoint j) = x (gapLeft word g) →
+        x (gapRight word (portColumn g j)) = (chain.component 0).val.val.spanRight) ∧
+      (x (markerPoint j) = x (gapRight word g) →
+        x (gapLeft word (portColumn g j)) = (chain.component (Fin.last m)).val.val.spanLeft))
+    (exterior : blocks.LowerPortsSpan chain i)
+    (orders : ∀ (opposite : ∀ j k : Fin m, j.val + 1 = k.val →
+      (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2) t,
+      (chain.partition first stations checked opposite).ChildOrder height t) :
+    blocks.SpanningCoveredCeiling i order injective stations checked := by
+  have opposite := blocks.opposite_contacts_of_word_ends_in_outer_child chain stations checked
+    columns outer start finish
+  exact ⟨g,m,chain,covered,columns,opposite,turnPorts,exterior,orders opposite⟩
+
 end MapFolding.ComponentAssembly

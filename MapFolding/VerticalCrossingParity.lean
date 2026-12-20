@@ -194,4 +194,265 @@ theorem odd_raysAt_of_single_through (ordered : ∀ p : Gap word, x (gapLeft wor
   apply ZMod.natCast_eq_one_iff_odd.mp
   rw [raysAt_parity_eq_throughAt_of_same_side ordered stations atRay sameSide, through, Nat.cast_one]
 
+
+/-- The crossings at or below a specified gap's height. -/
+def ceilingCrossings (x : WordPoint word → Nat) (height : RunIndex word → Nat)
+    (g : Gap word) (t : Nat) : Finset (Gap word) :=
+  (crossingsToLeft x t).filter (fun p => height (gapRun word p) ≤ height (gapRun word g))
+
+@[simp] theorem mem_ceilingCrossings {height : RunIndex word → Nat} {g p : Gap word} {t : Nat} :
+    p ∈ ceilingCrossings x height g t ↔ height (gapRun word p) ≤ height (gapRun word g) ∧
+      x (gapLeft word p) < t ∧ t ≤ x (gapRight word p) := by
+  simp only [ceilingCrossings,crossingsToLeft,Finset.mem_filter,Finset.mem_univ,true_and]
+  tauto
+
+open scoped BigOperators in
+private theorem ceilingCrossings_count
+    {height : RunIndex word → Nat} {g : Gap word} {t : Nat}
+    (ordered : ∀ p : Gap word, x (gapLeft word p) < x (gapRight word p)) :
+    ((ceilingCrossings x height g t).card : ZMod 2) =
+      ∑ p : Gap word, if height (gapRun word p) ≤ height (gapRun word g) then
+        leftBit x t p.succ - leftBit x t p.castSucc else 0 := by
+  have perGap (p : Gap word) :
+      (if p ∈ ceilingCrossings x height g t then (1 : ZMod 2) else 0) =
+        if height (gapRun word p) ≤ height (gapRun word g) then
+          leftBit x t p.succ - leftBit x t p.castSucc else 0 := by
+    by_cases low : height (gapRun word p) ≤ height (gapRun word g)
+    · have range := ordered p
+      simp only [mem_ceilingCrossings,low,true_and]
+      unfold leftBit
+      cases walk : goingRight word p.val <;>
+        simp only [gapLeft,gapRight,walk,Bool.false_eq_true,↓reduceIte] at range ⊢ <;>
+        by_cases a : x p.castSucc < t <;> by_cases b : x p.succ < t <;>
+        simp only [a,b,← not_lt,not_true_eq_false,not_false_eq_true,true_and,false_and,↓reduceIte] <;>
+        first | decide | omega
+    · simp [mem_ceilingCrossings,low]
+  calc
+    _ = ∑ p : Gap word, (if p ∈ ceilingCrossings x height g t then (1 : ZMod 2) else 0) := by
+      simp [-mem_ceilingCrossings]
+    _ = _ := Finset.sum_congr rfl fun p _ => perGap p
+
+open scoped BigOperators in
+/-- At two cuts inside the ceiling, the lower crossing count has the
+same parity if no endpoint of the word belongs to the ceiling's
+overlap component. A turn through the ceiling's height would violate
+connector clearance, so the height filter cannot change there. -/
+theorem ceilingCrossings_parity_eq_of_no_word_ends
+    {height : RunIndex word → Nat} {g : Gap word} {u v : Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (left : x (gapLeft word g) < u ∧ u ≤ x (gapRight word g))
+    (right : x (gapLeft word g) < v ∧ v ≤ x (gapRight word g))
+    (start : ¬ (RayFaceAccounting.gapSegment order injective (0 : Gap word)).Within
+      (RayFaceAccounting.gapSegment order injective g))
+    (finish : ¬ (RayFaceAccounting.gapSegment order injective (Fin.last word.length)).Within
+      (RayFaceAccounting.gapSegment order injective g)) :
+    ((ceilingCrossings x height g u).card : ZMod 2) = ((ceilingCrossings x height g v).card : ZMod 2) := by
+  let low (p : Gap word) := height (gapRun word p) ≤ height (gapRun word g)
+  let delta (p : WordPoint word) := leftBit x u p - leftBit x v p
+  have inside {p : WordPoint word} (nonzero : delta p ≠ 0) : InGap x p g := by
+    change x (gapLeft word g) < x p ∧ x p < x (gapRight word g)
+    unfold delta leftBit at nonzero
+    by_cases beforeU : x p < u <;> by_cases beforeV : x p < v <;>
+      simp only [beforeU,beforeV,ite_true,ite_false,sub_self,ne_eq,not_true_eq_false] at nonzero <;> omega
+  have zeroAtEnds (p : Gap word) {s : WordPoint word} (point : s = p.castSucc ∨ s = p.succ)
+      (outside : ¬ (RayFaceAccounting.gapSegment order injective p).Within
+        (RayFaceAccounting.gapSegment order injective g)) :
+      low p → delta s = 0 := by
+    intro lowP
+    by_contra nonzero
+    have overlap := gap_overlap_at_end (inside nonzero) (order.gaps p) point
+    have below : (RayFaceAccounting.gapSegment order injective p).height ≤
+        (RayFaceAccounting.gapSegment order injective g).height := by
+      simpa only [RayFaceAccounting.gapSegment_height,Segment.height] using lowP
+    exact outside (Segment.Within.of_overlap below overlap.symm)
+  have atStart : low 0 → delta (0 : WordPoint word) = 0 :=
+    zeroAtEnds 0 (Or.inl rfl) start
+  have atFinish : low (Fin.last word.length) → delta (Fin.last (word.length + 1)) = 0 :=
+    zeroAtEnds (Fin.last word.length) (Or.inr rfl) finish
+  have turnState (j : Fin word.length) (nz : delta (markerPoint j) ≠ 0) :
+      low j.castSucc ↔ low j.succ := by
+    by_cases ray : (word.get j).switchWalls = true
+    · simp only [low,ray_same_run j ray]
+    · have clear := (simpleCenterline_drawWord_iff_of_order order injective stations).mp
+        (geometryValid_of_check checked).1
+      have sides := height_outside_turn_of_through order injective stations clear
+        (Bool.eq_false_iff.mpr ray) (inside nz)
+      dsimp [low]
+      omega
+  apply sub_eq_zero.mp
+  rw [ceilingCrossings_count order.gaps,ceilingCrossings_count order.gaps,← Finset.sum_sub_distrib]
+  have step (p : Gap word) :
+      (if low p then leftBit x u p.succ - leftBit x u p.castSucc else 0) -
+        (if low p then leftBit x v p.succ - leftBit x v p.castSucc else 0) =
+      (if low p then delta p.succ else 0) - (if low p then delta p.castSucc else 0) := by
+    by_cases h : low p <;> simp only [h,ite_true,ite_false,delta]
+    abel
+  change (∑ p : Gap word,
+    ((if low p then leftBit x u p.succ - leftBit x u p.castSucc else 0) -
+      (if low p then leftBit x v p.succ - leftBit x v p.castSucc else 0))) = 0
+  simp only [step,Finset.sum_sub_distrib]
+  rw [Fin.sum_univ_castSucc (fun p : Gap word => if low p then delta p.succ else 0),
+    Fin.sum_univ_succ (fun p : Gap word => if low p then delta p.castSucc else 0)]
+  have last : (if low (Fin.last word.length) then delta (Fin.last word.length).succ else 0) = 0 := by
+    split
+    · exact atFinish ‹_›
+    · rfl
+  have first : (if low 0 then delta (0 : Gap word).castSucc else 0) = 0 := by
+    split
+    · exact atStart ‹_›
+    · rfl
+  rw [last,first,add_zero,zero_add,sub_eq_zero]
+  apply Finset.sum_congr rfl
+  intro j _
+  change (if low j.castSucc then delta (markerPoint j) else 0) =
+    (if low j.succ then delta (markerPoint j) else 0)
+  by_cases eq : delta (markerPoint j) = 0
+  · simp [eq]
+  · exact if_congr (turnState j eq) rfl rfl
+
+/-- At a visible contact the lower crossings consist of the ceiling
+and one ending gap for every ray aligned with that contact. -/
+theorem ceilingCrossings_card_of_visible
+    {height : RunIndex word → Nat} (order : WordDrawingOrder x height)
+    (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    {g : Gap word} {j : Fin word.length} (visible : RayFaceAccounting.VisibleToGap x height j g) :
+    (ceilingCrossings x height g (x (markerPoint j))).card =
+      (raysAt x (x (markerPoint j))).card + 1 := by
+  let t := x (markerPoint j)
+  let rays := raysAt x t
+  let ending := rays.image (leftTunnelColumn word)
+  have rayMem : rays.Nonempty := ⟨j,mem_raysAt.mpr ⟨visible.1,rfl⟩⟩
+  have image := leftEndingGaps_eq_image order.gaps stations rayMem
+  have endIff (p : Gap word) : p ∈ ending ↔ x (gapRight word p) = t := by
+    change p ∈ (raysAt x t).image (leftTunnelColumn word) ↔ _
+    rw [← image]
+    simp only [Finset.mem_filter,Finset.mem_univ,true_and]
+  have inj : Set.InjOn (leftTunnelColumn word) (rays : Set (Fin word.length)) := by
+    intro a am b bm eq
+    have atA := (adjacent_ray_gaps a (mem_raysAt.mp am).1).1
+    have atB := (adjacent_ray_gaps b (mem_raysAt.mp bm).1).1
+    exact markerPoint_injective (atA.symm.trans ((congrArg (gapRight word) eq).trans atB))
+  have split : ceilingCrossings x height g t = insert g ending := by
+    ext p
+    rw [mem_ceilingCrossings,Finset.mem_insert]
+    constructor
+    · rintro ⟨low,lo,hi⟩
+      by_cases atEnd : x (gapRight word p) = t
+      · exact Or.inr ((endIff p).mpr atEnd)
+      have pass : InGap x (markerPoint j) p := ⟨lo,lt_of_le_of_ne hi (Ne.symm atEnd)⟩
+      have hiRay := RayStationStack.through_higher order injective (geometryValid_of_check checked).2 visible.1 pass
+      have bounds := Horizontal.gap_in_run_span_of_gaps order.gaps p
+      have same : height (gapRun word p) = height (gapRun word g) := by
+        apply le_antisymm low
+        by_contra! below
+        exact visible.2.2.2 ⟨p,hiRay,below,bounds.1.trans pass.1.le,pass.2.le.trans bounds.2⟩
+      have overlap : GapOverlap x p g := ⟨pass.1.trans visible.2.1.2,visible.2.1.1.trans pass.2⟩
+      have eqHeight : (RayFaceAccounting.gapSegment order injective p).height =
+          (RayFaceAccounting.gapSegment order injective g).height := by
+        simpa only [Segment.height,RayFaceAccounting.gapSegment_height] using same
+      have under := Segment.Within.of_overlap eqHeight.le overlap
+      exact Or.inl (RayFaceAccounting.gapSegment_injective order injective (under.eq_of_height_eq checked eqHeight))
+    · rintro (rfl | mem)
+      · exact ⟨le_rfl,visible.2.1.1,visible.2.1.2.le⟩
+      · obtain ⟨k,km,rfl⟩ := Finset.mem_image.mp mem
+        obtain ⟨ray,atK⟩ := mem_raysAt.mp km
+        have through : InGap x (markerPoint k) g := by
+          unfold InGap
+          rw [atK]
+          exact visible.2.1
+        have low := RayStationStack.through_higher order injective (geometryValid_of_check checked).2 ray through
+        have atEnd := congrArg x (adjacent_ray_gaps k ray).1
+        exact ⟨(show height (gapRun word (leftTunnelColumn word k)) < height (gapRun word g) by
+          simpa only [(adjacent_ray_runs k ray).1] using low).le,
+          (order.gaps _).trans_eq (atEnd.trans atK), (atEnd.trans atK).symm.le⟩
+  have absent : g ∉ ending := fun h => visible.2.1.2.ne ((endIff g).mp h).symm
+  rw [split,Finset.card_insert_of_notMem absent,Finset.card_image_of_injOn inj]
+
+/-- At an uncovered unit of the ceiling, the only crossing at or
+below the ceiling's height is the ceiling itself. -/
+theorem ceilingCrossings_card_of_uncovered_unit
+    {height : RunIndex word → Nat} (order : WordDrawingOrder x height)
+    (injective : Function.Injective height) (checked : check (drawWord x height) = true)
+    {g : Gap word} {t : Nat}
+    (lo : x (gapLeft word g) ≤ t) (hi : t < x (gapRight word g))
+    (uncovered : ¬ ∃ p : Gap word, height (gapRun word p) < height (gapRun word g) ∧
+      x (runLeftPoint p).val ≤ t ∧ t < x (runRightPoint p).val) :
+    (ceilingCrossings x height g (t+1)).card = 1 := by
+  have eq : ceilingCrossings x height g (t+1) = {g} := by
+    ext p
+    rw [mem_ceilingCrossings,Finset.mem_singleton]
+    constructor
+    · rintro ⟨low,a,b⟩
+      have same : height (gapRun word p) = height (gapRun word g) := by
+        apply le_antisymm low
+        by_contra! strict
+        have bounds := Horizontal.gap_in_run_span_of_gaps order.gaps p
+        exact uncovered ⟨p,strict,bounds.1.trans (Nat.le_of_lt_succ a),
+          (Nat.lt_of_succ_le b).trans_le bounds.2⟩
+      have overlap : GapOverlap x p g :=
+        ⟨(Nat.le_of_lt_succ a).trans_lt hi,lo.trans_lt (Nat.lt_of_succ_le b)⟩
+      have level : (RayFaceAccounting.gapSegment order injective p).height =
+          (RayFaceAccounting.gapSegment order injective g).height := by
+        simpa only [Segment.height,RayFaceAccounting.gapSegment_height] using same
+      have inside := Segment.Within.of_overlap level.le overlap
+      exact RayFaceAccounting.gapSegment_injective order injective (inside.eq_of_height_eq checked level)
+    · rintro rfl
+      exact ⟨le_rfl,Nat.lt_succ_of_le lo,Nat.succ_le_of_lt hi⟩
+  rw [eq,Finset.card_singleton]
+
+/-- Visible ray counts have a common parity at any ceiling with no
+word endpoint in its overlap component. -/
+theorem raysAt_parity_eq_of_visible_of_no_word_ends
+    {height : RunIndex word → Nat} (order : WordDrawingOrder x height)
+    (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    {g : Gap word} {j k : Fin word.length}
+    (visibleJ : RayFaceAccounting.VisibleToGap x height j g)
+    (visibleK : RayFaceAccounting.VisibleToGap x height k g)
+    (start : ¬ (RayFaceAccounting.gapSegment order injective (0 : Gap word)).Within
+      (RayFaceAccounting.gapSegment order injective g))
+    (finish : ¬ (RayFaceAccounting.gapSegment order injective (Fin.last word.length)).Within
+      (RayFaceAccounting.gapSegment order injective g)) :
+    ((raysAt x (x (markerPoint j))).card : ZMod 2) = ((raysAt x (x (markerPoint k))).card : ZMod 2) := by
+  have parity := ceilingCrossings_parity_eq_of_no_word_ends order injective stations checked
+    ⟨visibleJ.2.1.1,visibleJ.2.1.2.le⟩ ⟨visibleK.2.1.1,visibleK.2.1.2.le⟩ start finish
+  rw [ceilingCrossings_card_of_visible order injective stations checked visibleJ,
+    ceilingCrossings_card_of_visible order injective stations checked visibleK,
+    Nat.cast_add,Nat.cast_add,add_left_inj] at parity
+  exact parity
+
+/-- A visible contact of an uncovered ceiling with neither word endpoint
+under it has an even number of aligned rays. -/
+theorem raysAt_even_of_visible_of_uncovered_of_no_word_ends
+    {height : RunIndex word → Nat} (order : WordDrawingOrder x height)
+    (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    {g : Gap word} {j : Fin word.length} (visible : RayFaceAccounting.VisibleToGap x height j g)
+    (uncovered : ¬ RayFaceAccounting.GapCovered x height g)
+    (start : ¬ (RayFaceAccounting.gapSegment order injective (0 : Gap word)).Within
+      (RayFaceAccounting.gapSegment order injective g))
+    (finish : ¬ (RayFaceAccounting.gapSegment order injective (Fin.last word.length)).Within
+      (RayFaceAccounting.gapSegment order injective g)) :
+    Even (raysAt x (x (markerPoint j))).card := by
+  obtain ⟨p,lo,hi,empty⟩ : ∃ p : WordPoint word, x (gapLeft word g) ≤ x p ∧
+      x p < x (gapRight word g) ∧ ¬ ∃ k : Gap word, height (gapRun word k) < height (gapRun word g) ∧
+        x (runLeftPoint k).val ≤ x p ∧ x p < x (runRightPoint k).val := by
+    unfold RayFaceAccounting.GapCovered at uncovered
+    push Not at uncovered
+    obtain ⟨p,left,right,cannot⟩ := uncovered
+    exact ⟨p,left,right,fun ⟨k,low,lo,hi⟩ => hi.not_ge (cannot k low lo)⟩
+  have parity := ceilingCrossings_parity_eq_of_no_word_ends order injective stations checked
+    ⟨visible.2.1.1,visible.2.1.2.le⟩ ⟨lo.trans_lt (Nat.lt_succ_self _),Nat.succ_le_of_lt hi⟩ start finish
+  rw [ceilingCrossings_card_of_visible order injective stations checked visible,
+    ceilingCrossings_card_of_uncovered_unit order injective checked lo hi empty,Nat.cast_add,Nat.cast_one] at parity
+  have eq : ((raysAt x (x (markerPoint j))).card : ZMod 2) + 1 = 0 + 1 := by
+    simpa only [zero_add] using parity
+  exact ZMod.natCast_eq_zero_iff_even.mp (add_right_cancel eq)
+
 end MapFolding.RayDiagram

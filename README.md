@@ -175,8 +175,13 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   the endpoints lie on the same side of its left contact. Turn-only
   interior children with opposite contacts have a uniform folded side
   at their geometric right ends.
-  The proofs count vertical crossings using
-  [VerticalCrossingParity.lean](MapFolding/VerticalCrossingParity.lean).
+  Every component containing neither word endpoint has an even number of
+  retained rays. Its crossings at or below its ceiling have constant parity between
+  cuts in the interior of the ceiling. This gives opposite facing contacts
+  when both word endpoints belong to the same outer child, with no shape
+  restriction on the interior children.
+  [VerticalCrossingParity.lean](MapFolding/VerticalCrossingParity.lean)
+  proves the crossing parity identity.
   [TurnSweepAssembly.lean](MapFolding/TurnSweepAssembly.lean) applies the
   sweep to these interior children and exposes their joining walls.
   If the end children retain no cuts, nonterminal exterior and ceiling
