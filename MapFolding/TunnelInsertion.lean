@@ -722,6 +722,51 @@ def PartialWallOrder.restrict (layout : TunnelWallOrder first word) (columns : F
     fun j _ => layout.step j,
     fun j k _ _ => layout.links j k⟩
 
+/-- For noncrossing links on the same folded side, the endpoints
+of one link agree on lying between the endpoints of the other. -/
+theorem _root_.MapFolding.TunnelWallOrder.link_endpoints_between_iff
+    (layout : TunnelWallOrder first word) {k j : Fin n}
+    (different : k ≠ j) (side : k.val % 2 = j.val % 2) (a b : Bool) :
+    BetweenWalls (layout.wallRank (a,k.castSucc)).val (layout.wallRank (a ^^ (word k).switchWalls,k.succ)).val
+        (layout.wallRank (b,j.castSucc)).val ↔
+      BetweenWalls (layout.wallRank (a,k.castSucc)).val (layout.wallRank (a ^^ (word k).switchWalls,k.succ)).val
+        (layout.wallRank (b ^^ (word j).switchWalls,j.succ)).val := by
+  obtain ⟨ll, lr, rl, rr⟩ := separated_cuts different side
+  have walls {p q : Wall n} (different : p.2 ≠ q.2) : (layout.wallRank p).val ≠ (layout.wallRank q).val :=
+    fun eq => different (congrArg Prod.snd (layout.distinct (Fin.ext eq)))
+  exact (not_alternates_iff_between_walls (walls ll) (walls lr) (walls rl) (walls rr)).mp
+    (layout.links k j different side a b)
+
+/-- The endpoints of a crease crossing the boundary of a partial
+order have equivalent exposure to the retained links on that side.
+At a ray the two corresponding walls have opposite Boolean tags. -/
+theorem PartialWallOrder.exposed_iff_across_incident_cut
+    (layout : TunnelWallOrder first word) (absent : g ∉ columns)
+    {j : Fin n} (incident : IncidentCut columns g j) (a : Bool) :
+    (PartialWallOrder.restrict layout columns).Exposed (j.val % 2) (a, portColumn g j) ↔
+      (PartialWallOrder.restrict layout columns).Exposed (j.val % 2) (a ^^ (word j).switchWalls, g) := by
+  let old := PartialWallOrder.restrict layout columns
+  have flip (k : Fin n) (kept : RetainedCut columns k) (side : k.val % 2 = j.val % 2) (b : Bool) :
+      BetweenWalls (old.coord (link word k b).1) (old.coord (link word k b).2)
+        (old.coord (a, portColumn g j)) ↔
+      BetweenWalls (old.coord (link word k b).1) (old.coord (link word k b).2)
+        (old.coord (a ^^ (word j).switchWalls, g)) := by
+    have different : k ≠ j := by
+      intro eq
+      subst k
+      exact absent (incident.elim (fun e => e.1 ▸ kept.1) (fun e => e.1 ▸ kept.2))
+    rcases incident with ⟨h, _⟩ | ⟨h, _⟩
+    · have swap : ((a ^^ (word j).switchWalls) ^^ (word j).switchWalls) = a := by
+        cases a <;> cases (word j).switchWalls <;> rfl
+      simpa only [← h, portColumn, ↓reduceIte, swap, old, PartialWallOrder.restrict, link] using
+        (layout.link_endpoints_between_iff different side b (a ^^ (word j).switchWalls)).symm
+    · simpa only [← h, portColumn, incident_left_ne_right j, ↓reduceIte, old, PartialWallOrder.restrict, link] using layout.link_endpoints_between_iff different side b a
+  constructor
+  · intro free k kept side w
+    exact fun inside => free k kept side w ((flip k kept side w).mpr inside)
+  · intro free k kept side w
+    exact fun inside => free k kept side w ((flip k kept side w).mp inside)
+
 /-- The new tunnel can enclose all retained tunnels exactly when each
 incident wall is exposed on its own folded side. -/
 theorem outermost_extension_iff_exposed (old : PartialWallOrder first word columns)

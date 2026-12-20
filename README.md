@@ -108,6 +108,10 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   [CoveredRunCeiling.lean](MapFolding/CoveredRunCeiling.lean) applies
   this to a ray run in a static layer order when the bounding turns'
   outer tunnels enclose the run.
+  The balance proof also applies to an even ray run that stays on one
+  side of its starting tunnel and then returns to its band. At a
+  same-side exit from a descent's enclosing tunnel, the exiting ray
+  must match the adjacent outer ray in compass label.
 - [CoveredCeilingBlock.lean](MapFolding/CoveredCeilingBlock.lean)
   derives the assembly conditions when exterior ports span their children
   and the ceiling turns reach the inner contacts of their end children.
