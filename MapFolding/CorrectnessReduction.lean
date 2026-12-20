@@ -3,7 +3,7 @@ import MapFolding.EvenDescentValley
 import MapFolding.RayTurnSubdivision
 import MapFolding.RayReflection
 import MapFolding.SixJunctions
-import MapFolding.CeilingCutChains
+import MapFolding.CeilingCutPorts
 import MapFolding.TurnContraction
 import MapFolding.AlternatingRayReduction
 

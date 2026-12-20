@@ -336,6 +336,7 @@ theorem Blocks.exists_ceiling_side_chain
 
 namespace CeilingSideChain
 
+variable {blocks}
 variable {cut : CeilingCut x g} {onLeft : Bool} {n : Nat}
 variable (chain : CeilingSideChain order injective cut onLeft n)
 
@@ -364,6 +365,10 @@ theorem owner_bounds {p : Gap word} {k : Fin (n + 1)} (own : chain.Owns k p) :
   rw [(spans_ofBelowHeight (chain.component k).lower.val).1,
     (spans_ofBelowHeight (chain.component k).lower.val).2] at bounds
   exact bounds
+
+theorem component_span_nonempty (checked : check (drawWord x height) = true) (k : Fin (n + 1)) :
+    (chain.component k).spanLeft < (chain.component k).spanRight :=
+  lower_span_nonempty checked (chain.component k).lower
 
 theorem owner_eq_of_overlap (checked : check (drawWord x height) = true)
     {a b : Fin (n + 1)} {p q : Gap word} (hp : chain.Owns a p) (hq : chain.Owns b q) (ov : GapOverlap x p q) :
@@ -538,6 +543,40 @@ theorem owner_at_ceiling_end (checked : check (drawWord x height) = true)
     change x (gapRight word p) ≤ (chain.component k).lower.val.spanRight at bound
     omega
 
+/-- Every strict descendant on one side of the empty cut has a
+lower component on that side meeting the ceiling. -/
+theorem _root_.MapFolding.ComponentAssembly.CeilingCut.exists_side_owner
+    (cut : CeilingCut x g) (checked : check (drawWord x height) = true)
+    {p : Gap word} {onLeft : Bool}
+    (low : (gapSegment order injective p).height < (gapSegment order injective g).height)
+    (within : (gapSegment order injective p).Within (gapSegment order injective g))
+    (side : if onLeft then x (gapRight word p) ≤ cut.left else cut.left < x (gapLeft word p)) :
+    ∃ A : CeilingSide order injective cut onLeft,
+      (gapSegment order injective p).Within A.lower.val.ofBelowHeight := by
+  let top := gapSegment order injective g
+  let s := gapSegment order injective p
+  let a := s.toBelowHeight low
+  obtain ⟨A, member⟩ := exists_top_belowHeight checked a
+  have owned : s.Within A.val.ofBelowHeight := by
+    simpa only [a, ofBelowHeight_toBelowHeight] using within_ofBelowHeight_iff.mpr member
+  have aWithin : a.ofBelowHeight.Within top := by
+    simpa only [a, ofBelowHeight_toBelowHeight] using within
+  obtain ⟨b, h, overlap⟩ := (connects_to_highest_iff_contact checked).mp aWithin
+  have upper : A.val.ofBelowHeight.height < top.height := (mem_belowHeight.mp A.val.runMem).2
+  have bound : A.val.height ≤ top.height - 1 := Nat.le_pred_of_lt upper
+  have path := (member.symm.mono bound).trans h
+  have bMember := A.property.contains_connected path
+  have meet : MeetsCeiling top A := (contact_iff_span_overlap checked A.val).mp ⟨b, bMember, overlap⟩
+  have sides := cut.lower_span_on_one_side order injective A
+  have bounds := span_bounds member
+  change A.val.spanLeft ≤ x (gapLeft word p) ∧ x (gapRight word p) ≤ A.val.spanRight at bounds
+  have width := order.gaps p
+  have correctSide : if onLeft then A.val.spanRight ≤ cut.left else cut.left < A.val.spanLeft := by
+    cases onLeft
+    · exact sides.resolve_left (fun hl => (side.trans_le (width.le.trans (bounds.2.trans hl))).false)
+    · exact sides.resolve_right (fun hr => (hr.trans_le (bounds.1.trans (width.le.trans side))).false)
+  exact ⟨⟨⟨A, meet⟩, correctSide⟩, owned⟩
+
 /-- The chain retains exactly the strict descendants of the ceiling
 on the designated side of the empty cut. -/
 theorem mem_columns_iff_within_side (checked : check (drawWord x height) = true) {p : Gap word} :
@@ -565,27 +604,8 @@ theorem mem_columns_iff_within_side (checked : check (drawWord x height) = true)
     · exact side.trans_le edges.1
     · exact edges.2.trans side
   · rintro ⟨low, within, side⟩
-    let a := s.toBelowHeight low
-    obtain ⟨A, member⟩ := exists_top_belowHeight checked a
-    have owned : s.Within A.val.ofBelowHeight := by
-      simpa only [a, ofBelowHeight_toBelowHeight] using within_ofBelowHeight_iff.mpr member
-    have aWithin : a.ofBelowHeight.Within top := by
-      simpa only [a, ofBelowHeight_toBelowHeight] using within
-    obtain ⟨b, h, overlap⟩ := (connects_to_highest_iff_contact checked).mp aWithin
-    have upper : A.val.ofBelowHeight.height < top.height := (mem_belowHeight.mp A.val.runMem).2
-    have bound : A.val.height ≤ top.height - 1 := Nat.le_pred_of_lt upper
-    have path := (member.symm.mono bound).trans h
-    have bMember := A.property.contains_connected path
-    have meet : MeetsCeiling top A := (contact_iff_span_overlap checked A.val).mp ⟨b, bMember, overlap⟩
-    have sides := cut.lower_span_on_one_side order injective A
-    have bounds := span_bounds member
-    change A.val.spanLeft ≤ x (gapLeft word p) ∧ x (gapRight word p) ≤ A.val.spanRight at bounds
-    have width := order.gaps p
-    have correctSide : if onLeft then A.val.spanRight ≤ cut.left else cut.left < A.val.spanLeft := by
-      cases onLeft
-      · exact sides.resolve_left (fun hl => (side.trans_le (width.le.trans (bounds.2.trans hl))).false)
-      · exact sides.resolve_right (fun hr => (hr.trans_le (bounds.1.trans (width.le.trans side))).false)
-    obtain ⟨k, eq⟩ := chain.component.surjective ⟨⟨A, meet⟩, correctSide⟩
+    obtain ⟨A, owned⟩ := cut.exists_side_owner checked low within side
+    obtain ⟨k, eq⟩ := chain.component.surjective A
     refine ⟨k, ?_⟩
     change s.Within (chain.component k).lower.val.ofBelowHeight
     rw [eq]
@@ -789,6 +809,27 @@ theorem _root_.MapFolding.ComponentAssembly.CeilingSideChain.columns_eq_sideColu
     · simpa only [Segment.height, gapSegment_height] using highest p pm ne
     · rw [root, ← same]
       exact within_topComponent checked _
+
+/-- A side of the empty cut has a lower component if it contains a
+column of the maximal block below the ceiling. -/
+theorem side_nonempty_of_mem_sideColumns
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (gm : g ∈ blocks.columns i)
+    (highest : ∀ p ∈ blocks.columns i, p ≠ g → height (gapRun word p) < height (gapRun word g))
+    {p : Gap word} {onLeft : Bool} (mem : p ∈ cut.sideColumns blocks i onLeft) :
+    Nonempty (CeilingSide order injective cut onLeft) := by
+  obtain ⟨pm, ne, side⟩ := cut.mem_sideColumns.mp mem
+  have low : (gapSegment order injective p).height < (gapSegment order injective g).height := by
+    simpa only [Segment.height, gapSegment_height] using highest p pm ne
+  have root := blocks.highest_gap_eq_top_root checked top gm (fun {_} => highest _)
+  have same := (top p g).mp ((blocks.mem_columns.mp pm).symm.trans (blocks.mem_columns.mp gm))
+  have within : (gapSegment order injective p).Within (gapSegment order injective g) := by
+    rw [root, ← same]
+    exact within_topComponent checked _
+  obtain ⟨A, _⟩ := cut.exists_side_owner checked low within side
+  exact ⟨A⟩
 
 private theorem separate_columns (order : WordDrawingOrder x height) :
     Disjoint (cut.sideColumns blocks i true) (cut.sideColumns blocks i false) := by
@@ -1006,48 +1047,5 @@ theorem exists_local_wall_order_of_chains
     (fun b => (Classical.choose_spec (side b)).2) compatible
 
 end CeilingCut
-
-/-- A maximal uncovered ceiling with an open chain on each side.
-The child orders and the end-port conditions certify the local order.
-Alignment with the ceiling certifies opposite exterior interface sides. -/
-structure Blocks.UncoveredChainCeiling
-    (i : Fin (blocks.boundaries + 1)) (order : WordDrawingOrder x height)
-    (injective : Function.Injective height)
-    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
-    (checked : check (drawWord x height) = true) where
-  ceiling : Gap word
-  cut : CeilingCut x ceiling
-  ceilingMem : ceiling ∈ blocks.columns i
-  highest : ∀ p ∈ blocks.columns i, p ≠ ceiling → height (gapRun word p) < height (gapRun word ceiling)
-  contacts : Bool → Nat
-  phase : Bool → Nat
-  chain : ∀ b, CeilingSideChain order injective cut b (contacts b)
-  alternates : ∀ b (k : Fin (contacts b)), ((chain b).ray k).val.val % 2 = (phase b + k.val) % 2
-  children : ∀ b k, ((chain b).partition first (phase b) stations checked (alternates b)).ChildOrder height k
-  ends : ∀ b (j : Fin word.length) {p : Gap word}, p ∈ cut.sideColumns blocks i b → GapIncident p j →
-    (GapIncident ceiling j ∨ blocks.index j.castSucc ≠ blocks.index j.succ) →
-    if b then (chain b).Owns 0 p ∧ j.val % 2 = (phase b + 1) % 2
-    else (chain b).Owns (Fin.last (contacts b)) p ∧ j.val % 2 = (phase b + contacts b) % 2
-  compatible : cut.PortsCompatible blocks i height
-  leftInterface : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
-    blocks.index (rightTunnelColumn word j) = i → x (gapLeft word ceiling) = x (markerPoint j)
-  rightInterface : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
-    blocks.index (leftTunnelColumn word j) = i → x (gapRight word ceiling) = x (markerPoint j)
-
-/-- The uncovered-chain certificate discharges the local obligation
-of the global component soundness theorem. -/
-theorem Blocks.UncoveredChainCeiling.withOppositeInterfaces
-    {stations : ∀ {s t}, IsStation word s → x s = x t → s = t}
-    {checked : check (drawWord x height) = true}
-    {blocks : Blocks first x} {i : Fin (blocks.boundaries + 1)}
-    (shape : blocks.UncoveredChainCeiling i order injective stations checked)
-    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
-      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b)) :
-    blocks.HasLocalOrderWithOppositeInterfaces height i := by
-  refine ⟨shape.cut.exists_local_wall_order_of_chains checked stations top shape.ceilingMem shape.highest
-    shape.contacts shape.phase shape.chain shape.alternates shape.children shape.ends shape.compatible, ?_⟩
-  intro j k jCross kCross enter exit
-  exact Blocks.opposite_sides_of_spanning_gap order injective stations checked
-    (shape.leftInterface jCross enter) (shape.rightInterface kCross exit)
 
 end MapFolding.ComponentAssembly

@@ -797,6 +797,10 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   exterior and turn ports. When both exterior interfaces align with
   the ends of the ceiling, this gives a certified component order.
   [CeilingCutChains.lean](MapFolding/CeilingCutChains.lean)
+  For cut-free lower children, spanning gaps determine the contact
+  sides and expose the required ports. Aligned exterior interfaces
+  then give a certificate from the checked drawing and the cut.
+  [CeilingCutPorts.lean](MapFolding/CeilingCutPorts.lean)
   Cutting the drawing inside the ceiling preserves the diagram checks
   on both sides. The two slices read the prefix and suffix at the gap
   and certify solver acceptance of each.
