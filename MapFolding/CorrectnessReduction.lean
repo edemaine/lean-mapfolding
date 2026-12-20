@@ -7,6 +7,7 @@ import MapFolding.CeilingCutPorts
 import MapFolding.TurnContraction
 import MapFolding.AlternatingRayReduction
 import MapFolding.ValleyTwoMiddle
+import MapFolding.ValleyCorrectness
 
 namespace MapFolding.GluingCandidate
 
@@ -225,6 +226,24 @@ theorem TwoTurnValley.sound {w : List Junction} (shape : TwoTurnValley w)
   obtain ⟨left, middle, right, hasLeft, hasRight, rfl⟩ := shape
   exact solveWordCached_sound_of_valley false left middle right hasLeft hasRight accepted
 
+theorem TwoTurnValley.complete {w : List Junction} (shape : TwoTurnValley w)
+    (folded : FlatFoldable (Assignment.fromJunctions false w.get)) : solveWordCached w = true := by
+  obtain ⟨left, middle, right, hasLeft, hasRight, rfl⟩ := shape
+  exact solveWordCached_complete_of_valley false left middle right hasLeft hasRight folded
+
+/-- A ray-bounded two-turn factor that fails the matching test on both sides. -/
+def UnarrangedTwoTurnValleyFactor (w : List Junction) : Prop :=
+  ∃ left middle right : List RayMatching.Ray, left ≠ [] ∧ right ≠ [] ∧
+    (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right) <:+: w ∧
+    (¬ ∃ v, RayMatching.Arrangable 0 v left.reverse middle) ∧
+    (¬ ∃ v, RayMatching.Arrangable 0 v right middle.reverse)
+
+theorem UnarrangedTwoTurnValleyFactor.not_flatFoldable {w : List Junction}
+    (shape : UnarrangedTwoTurnValleyFactor w) (first : Bool) :
+    ¬ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  obtain ⟨left, middle, right, hasLeft, hasRight, factor, noLeft, noRight⟩ := shape
+  exact not_flatFoldable_of_unarranged_valley_factor first left middle right hasLeft hasRight factor noLeft noRight
+
 /-- A valley with exactly one ray on each outer run. -/
 def SingletonOuterValley (w : List Junction) : Prop :=
   ∃ (left right : RayMatching.Ray) (middle : List RayMatching.Ray),
@@ -278,9 +297,7 @@ and sufficiently long alternating ray runs, with the explicit
 valley cases removed. -/
 def RemainingNorthCompleteness : Prop :=
     (∀ w : List Junction, 6 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
-      ¬ SingleRayValley w → ¬ SingletonOuterValley w → ¬ ArrangedValley w →
-      ¬ UnarrangedSingletonValleyFactor w →
-      ¬ TwoMiddleRayValley w → ¬ UnarrangedTwoMiddleValleyFactor w →
+      ¬ TwoTurnValley w → ¬ ArrangedValley w → ¬ UnarrangedTwoTurnValleyFactor w →
       TurnContraction.IsReduced w → ¬ HasLongAlternatingRayRun w →
       w.head? = some .north →
       w.getLast?.any Junction.switchWalls = true → [.east, .west] <+ w →
@@ -291,36 +308,31 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
     RemainingNorthCompleteness := by
   rw [solveAssignment_complete_iff_north_endpoint_with_east_before_west]
   constructor
-  · intro complete w _ _ _ _ _ _ _ _ _ _ _
+  · intro complete w _ _ _ _ _ _ _ _
     exact complete w
   · intro complete w
     induction w using (measure (fun w : List Junction => w.length)).wf.induction with
     | h w ih =>
       intro firstNorth lastRay eastBeforeWest folded
-      by_cases twoMiddle : TwoMiddleRayValley w
-      · exact twoMiddle.complete folded
+      by_cases twoTurns : TwoTurnValley w
+      · exact twoTurns.complete folded
       by_cases reduced : TurnContraction.IsReduced w
       · by_cases length : w.length ≤ 6
         · exact (solveWordCached_iff_flatFoldable_of_length_le_six w length).mpr folded
         · by_cases descent : RayBoundedTurnChains w
           · exact (descent.solver_correct false).mpr folded
-          · by_cases single : SingleRayValley w
-            · exact solveWordCached_complete_of_single_ray_valley single folded
-            · by_cases singleton : SingletonOuterValley w
-              · exact singleton.complete folded
-              · by_cases matching : ArrangedValley w
-                · exact matching.accepted
-                · by_cases alternating : HasLongAlternatingRayRun w
-                  · obtain ⟨short, smaller, head, last, contracted, lift⟩ := alternating.exists_shorter lastRay folded
-                    apply lift
-                    by_cases valley : [.east, .west] <+ short
-                    · exact ih short smaller (head.trans firstNorth) last valley contracted
-                    · exact solveWordCached_of_no_east_before_west valley
-                  · exact complete w (Nat.lt_of_not_ge length)
-                      (fun obstruction => obstruction.not_flatFoldable false folded) descent single singleton matching
-                      (fun bad => bad.not_flatFoldable false folded) twoMiddle
-                      (fun bad => bad.not_flatFoldable false folded) reduced alternating
-                      firstNorth lastRay eastBeforeWest folded
+          · by_cases matching : ArrangedValley w
+            · exact matching.accepted
+            · by_cases alternating : HasLongAlternatingRayRun w
+              · obtain ⟨short, smaller, head, last, contracted, lift⟩ := alternating.exists_shorter lastRay folded
+                apply lift
+                by_cases valley : [.east, .west] <+ short
+                · exact ih short smaller (head.trans firstNorth) last valley contracted
+                · exact solveWordCached_of_no_east_before_west valley
+              · exact complete w (Nat.lt_of_not_ge length)
+                  (fun obstruction => obstruction.not_flatFoldable false folded) descent twoTurns matching
+                  (fun bad => bad.not_flatFoldable false folded) reduced alternating
+                  firstNorth lastRay eastBeforeWest folded
       · obtain ⟨leading, trailing, turn, isTurn, rfl⟩ := not_not.mp reduced
         let short := leading ++ turn :: trailing
         have contracted : FlatFoldable (Assignment.fromJunctions false short.get) :=
@@ -350,7 +362,7 @@ theorem solveAssignment_complete_iff_remaining_north_cases :
     exact (solveAssignment_complete_iff_north_endpoint_with_east_before_west.mp complete) w
   · intro complete
     apply solveAssignment_complete_iff_no_long_alternating_runs.mpr
-    intro w length unobstructed notDescent _ _ _ _ _ _ reduced _
+    intro w length unobstructed notDescent _ _ _ reduced _
     exact complete w length unobstructed notDescent reduced
 
 /-- Soundness for a checked word whose unresolved component still

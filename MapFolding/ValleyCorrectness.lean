@@ -118,4 +118,28 @@ theorem solveWordCached_iff_flatFoldable_valley (first : Bool) (left middle righ
   ⟨solveWordCached_sound_of_valley first left middle right nonemptyLeft nonemptyRight,
     solveWordCached_complete_of_valley first left middle right nonemptyLeft nonemptyRight⟩
 
+/-- An unarranged valley cannot occur as a contiguous factor of a
+statically foldable word. -/
+theorem not_flatFoldable_of_unarranged_valley_factor {w : List Junction}
+    (first : Bool) (left middle right : List Ray)
+    (nonemptyLeft : left ≠ []) (nonemptyRight : right ≠ [])
+    (factor : (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right) <:+: w)
+    (noLeft : ¬ ∃ v, Arrangable 0 v left.reverse middle)
+    (noRight : ¬ ∃ v, Arrangable 0 v right middle.reverse) :
+    ¬ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  let valley := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right
+  change valley <:+: w at factor
+  obtain ⟨leading, trailing, rfl⟩ := factor
+  intro fold
+  have prefixFold : FlatFoldable (Assignment.fromJunctions first (leading ++ valley).get) := by
+    apply flatFoldable_of_append _ _ trailing
+    simpa only [List.append_assoc] using fold
+  have reflected := (flatFoldable_iff_reverseWord first (leading ++ valley)).mp prefixFold
+  rw [reverseWord_append] at reflected
+  have restricted := (flatFoldable_iff_reverseWord first valley).mpr
+    (flatFoldable_of_append first _ _ reflected)
+  have accepted := solveWordCached_complete_of_valley first left middle right nonemptyLeft nonemptyRight restricted
+  exact ((solveWordCached_iff_arrangable_valley left middle right nonemptyLeft nonemptyRight).mp accepted).elim
+    noLeft noRight
+
 end MapFolding.GluingCandidate
