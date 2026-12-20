@@ -854,8 +854,10 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   the surviving gaps. The lower components of a deleted ceiling
   become maximal components in the shorter drawing. For an uncovered
   ceiling, the prefix orders give the child orders when the attaching
-  gap is highest in its child. A chain certificate supplies the
-  contact parities and exterior port conditions for reassembly.
+  gap is highest in its child or the child retains no link on the
+  attaching side. Spanning interior children, a cut-free outer child,
+  and aligned interfaces give the contact parities and exterior ports
+  when the ceiling starts at the attaching turn.
   [RaySplice.lean](MapFolding/RaySplice.lean)
   [CeilingCutInduction.lean](MapFolding/CeilingCutInduction.lean)
   The checked drawing of SESESWW shows why requiring enclosure for

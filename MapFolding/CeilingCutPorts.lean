@@ -734,7 +734,9 @@ structure Blocks.UncoveredChainCeiling
   rightInterface : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
     blocks.index (leftTunnelColumn word j) = i → x (gapRight word ceiling) = x (markerPoint j)
 
-private theorem phase_and_end_ports
+/-- Spanning interior children determine the alternating sides, and a
+cut-free outer child determines the phase at its aligned end ports. -/
+theorem Blocks.phase_and_end_ports
     (order : WordDrawingOrder x height) (injective : Function.Injective height)
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
     (checked : check (drawWord x height) = true)
@@ -828,7 +830,7 @@ private theorem data_for_cut_free_side
     ∃ (phase : Nat) (alternates : ∀ k : Fin n, (chain.ray k).val.val % 2 = (phase + k.val) % 2),
       Nonempty (∀ k, (chain.partition first phase stations checked alternates).ChildOrder height k) ∧
       cut.EndPorts chain blocks i phase := by
-  obtain ⟨phase, alternates, ends⟩ := phase_and_end_ports blocks order injective stations checked top cut gm highest
+  obtain ⟨phase, alternates, ends⟩ := blocks.phase_and_end_ports order injective stations checked top cut gm highest
     chain (fun k after before => by
       obtain ⟨p, _, lo, hi⟩ := chain.interior_child_has_spanning_gap_of_no_cuts
         checked gm highest after before (noCut k)
@@ -858,7 +860,7 @@ private theorem data_for_side_with_internal_turns
     ∃ (phase : Nat) (alternates : ∀ k : Fin n, (chain.ray k).val.val % 2 = (phase + k.val) % 2),
       Nonempty (∀ k, (chain.partition first phase stations checked alternates).ChildOrder height k) ∧
       cut.EndPorts chain blocks i phase := by
-  obtain ⟨phase, alternates, ends⟩ := phase_and_end_ports blocks order injective stations checked top cut gm highest
+  obtain ⟨phase, alternates, ends⟩ := blocks.phase_and_end_ports order injective stations checked top cut gm highest
     chain spans outerCutFree leftInterface rightInterface
   have columns := CeilingSideChain.columns_eq_sideColumns cut chain checked top gm highest
   have child (k : Fin (n + 1)) :
