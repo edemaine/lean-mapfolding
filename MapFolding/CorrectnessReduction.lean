@@ -338,14 +338,14 @@ theorem UnarrangedTwoMiddleValleyFactor.not_flatFoldable {w : List Junction}
   exact not_flatFoldable_of_unarranged_two_middle_valley_factor first left right a b
     nonemptyL nonemptyR factor noLeft noRight
 
-/-- The remaining completeness case after contracting equal turn triples
+/-- The remaining completeness case after contracting equal turn pairs
 and sufficiently long alternating ray runs, with the explicit
 valley cases removed. -/
 def RemainingNorthCompleteness : Prop :=
     (∀ w : List Junction, 6 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
       2 < (w.filter (fun j => !j.switchWalls)).length →
       ¬ ArrangedValleyContinuation w → ¬ AcceptedPairExpansion w → ¬ UnarrangedTwoTurnValleyFactor w → ¬ ValleyRayCountObstruction w → ¬ ValleyAdjustedMatchObstruction w →
-      TurnContraction.NoEqualTurnPair w → ¬ HasLongAlternatingRayRun w →
+      TurnContraction.NoEqualTurnPair w → ¬ HasLongAlternatingRayRun w → ¬ [.east, .west] <:+: w →
       w.head? = some .north →
       w.getLast?.any Junction.switchWalls = true → [.east, .west] <+ w →
       FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true)
@@ -355,7 +355,7 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
     RemainingNorthCompleteness := by
   rw [solveAssignment_complete_iff_north_endpoint_with_east_before_west]
   constructor
-  · intro complete w _ _ _ _ _ _ _ _ _ _ _
+  · intro complete w _ _ _ _ _ _ _ _ _ _ _ _
     exact complete w
   · intro complete w
     induction w using (measure (fun w : List Junction => w.length)).wf.induction with
@@ -378,10 +378,13 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
                 by_cases valley : [.east, .west] <+ short
                 · exact ih short smaller (head.trans firstNorth) last valley contracted
                 · exact solveWordCached_of_no_east_before_west valley
-              · exact complete w (Nat.lt_of_not_ge length)
+              · have separated := RayBoundedAlternatingValleys.not_infix_east_west
+                  (fun bad => bad.not_flatFoldable false folded) reduced (List.infix_refl w)
+                  (by simp [firstNorth,Junction.switchWalls]) lastRay
+                exact complete w (Nat.lt_of_not_ge length)
                   (fun obstruction => obstruction.not_flatFoldable false folded) descent (Nat.lt_of_not_ge few) matching expanded
                   (fun bad => bad.not_flatFoldable false folded) (fun bad => bad.not_flatFoldable false folded)
-                  (fun bad => bad.not_flatFoldable false folded) reduced alternating
+                  (fun bad => bad.not_flatFoldable false folded) reduced alternating separated
                   firstNorth lastRay eastBeforeWest folded
       · obtain ⟨leading, trailing, east, rfl⟩ := not_not.mp reduced
         let turn : Junction := if east then .east else .west
@@ -416,7 +419,7 @@ theorem solveAssignment_complete_iff_remaining_north_cases :
     exact (solveAssignment_complete_iff_north_endpoint_with_east_before_west.mp complete) w
   · intro complete
     apply solveAssignment_complete_iff_no_long_alternating_runs.mpr
-    intro w length unobstructed notDescent _ _ _ _ _ _ reduced _
+    intro w length unobstructed notDescent _ _ _ _ _ _ reduced _ _
     exact complete w length unobstructed notDescent reduced.isReduced
 
 /-- Soundness for a checked word whose unresolved component still
@@ -428,7 +431,9 @@ def RemainingComponentSoundnessAt (w : List Junction) : Prop :=
         (∀ j ∈ leading, j = .east ∨ j = .west) → (∀ j ∈ trailing, j = .east ∨ j = .west) →
         6 < core.length ∧ [.east, .west] <+ core ∧ ¬ RayBoundedTurnChains core ∧
           ¬ AcceptedPairExpansion core ∧ ¬ ArrangedValleyContinuation core ∧
-          2 < (core.filter (fun j => !j.switchWalls)).length) →
+          2 < (core.filter (fun j => !j.switchWalls)).length ∧
+          (core.head?.any Junction.switchWalls = true → core.getLast?.any Junction.switchWalls = true →
+            ¬ [.east, .west] <:+: core)) →
       ∀ (x : WordPoint w → Nat) (height : RunIndex w → Nat)
         (order : RayDiagram.WordDrawingOrder x height) (injective : Function.Injective height),
         ∀ (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
@@ -545,7 +550,10 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
             have few := fun bound => simple
               ⟨leading, core, trailing, reads, leftTurns, rightTurns,
                 Or.inr (Or.inr (Or.inr (Or.inr (Or.inr bound))))⟩
-            exact ⟨Nat.lt_of_not_ge long, not_not.mp valley, descent, expansion, arranged, Nat.lt_of_not_ge few⟩
+            refine ⟨Nat.lt_of_not_ge long, not_not.mp valley, descent, expansion, arranged, Nat.lt_of_not_ge few,?_⟩
+            exact RayBoundedAlternatingValleys.not_infix_east_west
+              (fun bad => Bool.noConfusion (accepted.symm.trans bad.solveWordCached_eq_false))
+              (not_not.mp unreduced) (reads.symm ▸ List.infix_append' leading core trailing)
 
 /-- Full correctness reduces to two cases on reduced words. Soundness
 requires a large unresolved component with an internal ray.

@@ -934,7 +934,10 @@ run preserves both cached acceptance and static foldability.
   west turn.
 - Completeness for statically foldable words of length at least seven
   with a north opening, an N/S endpoint, an east turn before a west turn,
-  and no occurrence of EE or WW.
+  and no adjacent EE, WW, or EW. A contiguous EW between rays in a
+  reduced word would belong to a ray-bounded alternating valley, which
+  both the cached solver and the static stack model reject.
+  [AlternatingValleys.lean](MapFolding/AlternatingValleys.lean)
   [RayReflection.lean](MapFolding/RayReflection.lean) exchanges north and
   south while preserving static foldability and cached solver acceptance.
 
