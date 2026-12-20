@@ -1261,12 +1261,13 @@ private theorem check_append_turn {past : List Run} {r : Run}
   · obtain rfl := List.mem_singleton.mp oldLast
     exact Nat.lt_succ_self _
 
-/-- If no higher run crosses the final endpoint, a west turn there
-can start a new highest run. -/
-theorem check_append_west_of_clear_finish {past : List Run} {r : Run}
+private theorem check_append_highest_terminalRun {past : List Run} {r : Run}
     (valid : check (past ++ [r]) = true)
     (clear : ∀ s ∈ past, r.height < s.height → s.covers r.finish = false) :
-    ∃ before last, check (before ++ [last]) = true ∧
+    let before := past.map terminalScale ++ [terminalScale r]
+    let level := 2 * ((past ++ [r]).map Run.height).toFinset.sup id + 2
+    let last := terminalRun (terminalScale r) level
+    check (before ++ [last]) = true ∧
       word (before ++ [last]) = word (past ++ [r]) ++ [.west] ∧
       ∀ s ∈ before, s.height < last.height := by
   let maxHeight := ((past ++ [r]).map Run.height).toFinset.sup id
@@ -1286,12 +1287,102 @@ theorem check_append_west_of_clear_finish {past : List Run} {r : Run}
       (fun earlier => clear s earlier higher)
       (fun own => ((List.mem_singleton.mp own ▸ higher).false).elim)
   obtain ⟨checked, read⟩ := check_append_terminalRun valid level (fun s hs => (below s hs).ne) avoids
-  refine ⟨past.map terminalScale ++ [terminalScale r], terminalRun (terminalScale r) level, checked, ?_, ?_⟩
+  refine ⟨checked, ?_, ?_⟩
   · rwa [ite_eq_right oldBelow.not_gt] at read
   · intro s mem
     have mapped : s ∈ (past ++ [r]).map terminalScale := by simpa only [List.map_append, List.map_cons, List.map_nil]
     obtain ⟨t, ht, rfl⟩ := List.mem_map.mp mapped
     exact below t ht
+
+/-- If no higher run crosses the final endpoint, a west turn there
+can start a new highest run. -/
+theorem check_append_west_of_clear_finish {past : List Run} {r : Run}
+    (valid : check (past ++ [r]) = true)
+    (clear : ∀ s ∈ past, r.height < s.height → s.covers r.finish = false) :
+    ∃ before last, check (before ++ [last]) = true ∧
+      word (before ++ [last]) = word (past ++ [r]) ++ [.west] ∧
+      ∀ s ∈ before, s.height < last.height := by
+  exact ⟨_, _, check_append_highest_terminalRun valid clear⟩
+
+/-- A final endpoint beyond all earlier spans can start a new west
+run that spans the whole drawing, with no markers on that run. -/
+theorem check_append_spanning_west_of_extreme_finish {past : List Run} {r : Run}
+    (valid : check (past ++ [r]) = true)
+    (extreme : ∀ s ∈ past, if r.forward then s.right < r.finish else r.finish < s.left) :
+    ∃ before last, check (before ++ [last]) = true ∧
+      word (before ++ [last]) = word (past ++ [r]) ++ [.west] ∧ last.marks = [] ∧
+      ∀ s ∈ before, s.height < last.height ∧ last.left ≤ s.left ∧ s.right ≤ last.right := by
+  have clear (s : Run) (sm : s ∈ past) (_ : r.height < s.height) : s.covers r.finish = false := by
+    have bound := extreme s sm
+    cases dir : r.forward <;> simp [dir] at bound <;>
+      simp [Run.covers, bound.not_ge]
+  let before := past.map terminalScale ++ [terminalScale r]
+  let level := 2 * ((past ++ [r]).map Run.height).toFinset.sup id + 2
+  let tip := terminalRun (terminalScale r) level
+  have core : check (before ++ [tip]) = true ∧
+      word (before ++ [tip]) = word (past ++ [r]) ++ [.west] ∧
+      ∀ s ∈ before, s.height < tip.height := check_append_highest_terminalRun valid clear
+  obtain ⟨checked, reads, highest⟩ := core
+  have balanced : BalancedAwayFromFinish before tip := by
+    constructor
+    · intro s sm a b gap covered
+      exact balance_of_check checked (List.mem_append_left _ sm) gap covered
+    · intro a b gap _ _
+      exact balance_of_check checked (List.mem_append_right _ (List.mem_singleton_self tip)) gap
+  have repaired := check_repairFinish
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).1
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).2
+    (fun s sm => (highest s sm).le) balanced
+  let front := before.map shiftRight
+  let cap := shiftRight tip
+  let last := cap.withFinish (exposedFinish front cap)
+  refine ⟨front,last,repaired,(word_repairFinish before tip).trans reads,rfl,fun s sm => ?_⟩
+  obtain ⟨q, qm, rfl⟩ := List.mem_map.mp sm
+  refine ⟨highest q qm, ?_⟩
+  have qOld : q ∈ (past ++ [r]).map terminalScale := by simpa only [before, List.map_append, List.map_cons, List.map_nil] using qm
+  obtain ⟨t,tm,rfl⟩ := List.mem_map.mp qOld
+  have forward : (terminalScale r).forward = r.forward := by simp [terminalScale, Run.reindex, Run.forward]
+  cases dir : r.forward
+  · have leftBound : r.finish ≤ t.left := by
+      rcases List.mem_append.mp tm with within | self
+      · exact (by simpa [dir] using extreme t within : r.finish < t.left).le
+      · obtain rfl := List.mem_singleton.mp self
+        unfold Run.left
+        exact le_min (Nat.le_of_not_gt (of_decide_eq_false dir)) le_rfl
+    have heading : cap.forward = true := by
+      change decide (3 * r.finish + 1 < (if (terminalScale r).forward then 3 * r.finish - 1 else 3 * r.finish + 1) + 1) = true
+      rw [forward, dir]
+      simp
+    have maxLe : (shiftRight (terminalScale t)).right ≤ (cap.finish :: front.map Run.right).max! :=
+      (List.max?_eq_some_iff.mp (List.max?_eq_some_max (by simp))).2 _
+        (List.mem_cons_of_mem _ (List.mem_map_of_mem sm))
+    have finish : last.finish = (cap.finish :: front.map Run.right).max!.succ := by
+      simp [last, exposedFinish, heading, Run.withFinish]
+    have startLe : last.start ≤ (shiftRight (terminalScale t)).left := by
+      change 3 * r.finish + 1 ≤ min (3 * t.start + 1) (3 * t.finish + 1)
+      change r.finish ≤ min t.start t.finish at leftBound
+      omega
+    exact ⟨(min_le_left _ _).trans startLe, maxLe.trans ((Nat.le_succ _).trans_eq finish.symm |>.trans (le_max_right _ _))⟩
+  · have rightBound : t.right ≤ r.finish := by
+      rcases List.mem_append.mp tm with within | self
+      · exact (by simpa [dir] using extreme t within : t.right < r.finish).le
+      · obtain rfl := List.mem_singleton.mp self
+        unfold Run.right
+        exact max_le (of_decide_eq_true dir).le le_rfl
+    have positive : 0 < 3 * r.finish := by
+      have start : r.start < r.finish := of_decide_eq_true dir
+      omega
+    have heading : cap.forward = false := by
+      change decide (3 * r.finish + 1 < (if (terminalScale r).forward then 3 * r.finish - 1 else 3 * r.finish + 1) + 1) = false
+      rw [forward, dir]
+      simp only [ite_true]
+      exact decide_eq_false (by omega)
+    have finish : last.finish = 0 := by simp [last, exposedFinish, heading, Run.withFinish]
+    have startGe : (shiftRight (terminalScale t)).right ≤ last.start := by
+      change max (3 * t.start + 1) (3 * t.finish + 1) ≤ 3 * r.finish + 1
+      change max t.start t.finish ≤ r.finish at rightBound
+      omega
+    exact ⟨(min_le_right _ _).trans (by rw [finish]; omega), startGe.trans (le_max_left _ _)⟩
 
 /-- A word ending in west has a checked drawing with highest final
 run exactly when its prefix has a checked drawing with clear space

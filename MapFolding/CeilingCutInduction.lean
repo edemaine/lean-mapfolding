@@ -2388,6 +2388,116 @@ theorem checkedComponentOrders_of_remaining
     exact remaining word first x height order injective stations checked blocks top i
       turns oneRun covered aligned cutFree chain terminal finalRun coveredRun ceiling ih
 
+/-- Component orders for a checked drawing with a spanning unmarked
+last run supply a stack whose final tunnel encloses every earlier one. -/
+theorem exists_enclosing_layout_of_spanning_final_run
+    {pre : List Run} {last : Run} (first : Bool) (nonempty : pre ≠ [])
+    (valid : check (pre ++ [last]) = true) (unmarked : last.marks = [])
+    (span : ∀ s ∈ pre, s.height < last.height ∧ last.left ≤ s.left ∧ s.right ≤ last.right)
+    (orders : CheckedComponentOrders (RayDiagram.word (pre ++ [last]))) :
+    let w := RayDiagram.word (pre ++ [last])
+    ∃ layout : TunnelWallOrder first w.get, ∀ p ≠ Fin.last w.length,
+      InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank (Fin.last w.length)) := by
+  intro w
+  let g := Fin.last w.length
+  have length : g.val = (RayDiagram.word pre).length + 1 := by
+    have read := word_snoc_unmarked pre.dropLast (pre.getLast nonempty) last unmarked
+    rw [List.dropLast_append_getLast nonempty] at read
+    change (RayDiagram.word (pre ++ [last])).length = (RayDiagram.word pre).length + 1
+    rw [read, List.length_append, List.length_singleton]
+  let root := Segment.ofColumn valid g
+  have rootRun : root.run = last := (Segment.ofColumn_first_of_final_run nonempty valid g length).1
+  have rootBounds : (root.left, root.right) = (last.left, last.right) := by
+    have mem := root.segmentMem
+    rw [rootRun] at mem
+    have only : last.segments = [(last.left,last.right)] := by
+      simp only [Run.segments, Run.forward, Run.points, unmarked, List.map_nil,
+        Run.left, Run.right, Nat.min_def, Nat.max_def]
+      split <;> simp_all <;> omega
+    rw [only] at mem
+    exact List.mem_singleton.mp mem
+  have under (s : Segment (pre ++ [last])) : s.Within root := by
+    have ordered := List.all_eq_true.mp (ordered_of_check valid) s.run s.runMem
+    have width := s.run.segment_lt ordered s.segmentMem
+    obtain ⟨p,q⟩ := s.run.segment_endpoints_mem s.segmentMem
+    have lo := (s.run.point_between_edges ordered p).1
+    have hi := (s.run.point_between_edges ordered q).2
+    have limits : s.height ≤ last.height ∧ last.left ≤ s.left ∧ s.right ≤ last.right := by
+      rcases List.mem_append.mp s.runMem with older | atLast
+      · have ⟨h,l,r⟩ := span s.run older
+        exact ⟨h.le, l.trans lo, hi.trans r⟩
+      · have same := List.mem_singleton.mp atLast
+        have le : s.height ≤ last.height := by simp [Segment.height, same]
+        rw [same] at lo hi
+        exact ⟨le, lo, hi⟩
+    have lower : s.height ≤ root.height := by simpa only [Segment.height, rootRun] using limits.1
+    apply Within.of_overlap lower
+    exact ⟨width.trans_le (limits.2.2.trans_eq (congrArg Prod.snd rootBounds).symm),
+      ((congrArg Prod.fst rootBounds).trans_le limits.2.1).trans_lt width⟩
+  obtain ⟨x,height,order,injective,stations,drawing⟩ := exists_indexed_drawing_of_check valid
+  have checked : check (drawWord x height) = true := drawing.symm ▸ valid
+  let seg := gapSegment order injective
+  have mapped (p : Gap w) : cast (congrArg Segment drawing) (seg p) = Segment.ofColumn valid p := by
+    have result := CeilingCut.cast_gapSegment_eq_ofColumn order injective valid drawing p
+    simpa only [Fin.cast_eq_self] using result
+  have foldUnder (p : Gap w) : (seg p).Within (seg g) := by
+    have castWithin {left right : List Run} (eq : left = right) (a b : Segment left)
+        (within : (cast (congrArg Segment eq) a).Within (cast (congrArg Segment eq) b)) :
+        a.Within b := by subst right; exact within
+    apply castWithin drawing
+    rw [mapped p, mapped g]
+    exact under _
+  have maximal : (seg g).IsTop := by
+    intro s within
+    obtain ⟨p, rfl⟩ := (gapSegment_bijective order injective).2 s
+    exact within.antisymm checked (foldUnder p)
+  obtain ⟨blocks, top⟩ := exists_blocks first order injective stations checked
+  let i := blocks.index g
+  have rootEq : (topComponent checked (seg g)).val = seg g :=
+    (maximal _ (within_topComponent checked (seg g))).symm
+  have all (p : Gap w) : p ∈ blocks.columns i := by
+    have within : (seg p).Within (topComponent checked (seg g)).val := by
+      rw [rootEq]
+      exact foldUnder p
+    exact blocks.mem_columns.mpr (((top p g).mpr (topComponent_eq_of_within checked within)).symm)
+  obtain ⟨result, encloses, _⟩ := orders first x height order injective stations checked blocks top i
+  obtain ⟨layout, compare⟩ := result.order.complete all
+  refine ⟨layout, fun p ne => ?_⟩
+  have inside := encloses (all p) (all g) ne maximal
+  exact ⟨(compare (all g) (all p)).mpr inside.1,(compare (all p) (all g)).mpr inside.2⟩
+
+/-- Under component-order soundness for the one-letter extension,
+an extreme diagram endpoint supplies exposed terminal stack walls. -/
+theorem terminal_page_exposed_of_extreme_finish {pre : List Run} {r : Run}
+    (first : Bool) (valid : check (pre ++ [r]) = true)
+    (extreme : ∀ s ∈ pre, if r.forward then s.right < r.finish else r.finish < s.left)
+    (orders : CheckedComponentOrders (RayDiagram.word (pre ++ [r]) ++ [.west])) :
+    ∃ layout : TunnelWallOrder first (RayDiagram.word (pre ++ [r])).get, layout.TerminalPageExposed := by
+  obtain ⟨before,last,checked,read,unmarked,span⟩ := check_append_spanning_west_of_extreme_finish valid extreme
+  have nonempty : before ≠ [] := by
+    rintro rfl
+    have length := congrArg List.length read
+    simp [RayDiagram.word, unmarked] at length
+  have existsLayout := exists_enclosing_layout_of_spanning_final_run first nonempty checked unmarked span
+    (read.symm ▸ orders)
+  let w := RayDiagram.word (pre ++ [r])
+  have transport (long : List Junction) (eq : long = w ++ [.west])
+      (witness : ∃ layout : TunnelWallOrder first long.get, ∀ p ≠ Fin.last long.length,
+        InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank (Fin.last long.length))) :
+      ∃ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed := by
+    subst long
+    obtain ⟨layout, encloses⟩ := witness
+    apply layout.exists_prefix_with_terminal_page (v := []) (j := .west)
+    intro p bound
+    have lastGap : Fin.last (w ++ [Junction.west]).length =
+        (⟨w.length + 1, by simp⟩ : Fin ((w ++ [Junction.west]).length + 1)) := Fin.ext (by simp)
+    rw [← lastGap]
+    exact encloses p (fun eq => by
+      have atLast := congrArg Fin.val eq
+      simp at atLast
+      omega)
+  exact transport _ read existsLayout
+
 /-- The component-order property on a word suffices for soundness of
 the cached gluing search on that word. -/
 theorem solveWordCached_sound_of_checkedComponentOrders {word : List Junction}

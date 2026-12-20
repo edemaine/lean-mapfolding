@@ -1071,6 +1071,10 @@ for both a two-turn valley and a single east descent. A west turn followed
 by a word with every west turn before every east turn and then an east turn
 can join two such factors. Each end tunnel encloses its own factor, supplying
 terminal exposure and a checked splice for the completeness induction.
+For an arbitrary checked drawing with an endpoint beyond every earlier
+span, adding one west turn gives a highest run spanning the entire
+drawing. The component-order property for that extension implies
+terminal exposure in the original word's static stack.
 [AnchoredValleySplice.lean](MapFolding/AnchoredValleySplice.lean)
 [ValleyCorrectness.lean](MapFolding/ValleyCorrectness.lean)
 [ValleyArrangement.lean](MapFolding/ValleyArrangement.lean)
