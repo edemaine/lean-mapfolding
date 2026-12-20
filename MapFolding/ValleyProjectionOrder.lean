@@ -70,7 +70,7 @@ while preserving their relative order within that block. -/
 def flattenedCoord (p : Wall middleLength) : Nat :=
   (proj.host p.2).val * (2*(n+1)) + (layout.wallRank (middle.wall p)).val
 
-private theorem flattenedCoord_lt_of_host_lt {a b : Wall middleLength} (less : proj.host a.2 < proj.host b.2) :
+theorem flattenedCoord_lt_of_host_lt {a b : Wall middleLength} (less : proj.host a.2 < proj.host b.2) :
     proj.flattenedCoord a < proj.flattenedCoord b := by
   have step : (proj.host a.2).val + 1 ≤ (proj.host b.2).val := less
   calc
@@ -82,7 +82,7 @@ private theorem flattenedCoord_lt_of_host_lt {a b : Wall middleLength} (less : p
     _ ≤ (proj.host b.2).val * (2*(n+1)) := Nat.mul_le_mul_right _ step
     _ ≤ proj.flattenedCoord b := Nat.le_add_right _ _
 
-private theorem flattenedCoord_lt_iff_of_same_host {a b : Wall middleLength}
+theorem flattenedCoord_lt_iff_of_same_host {a b : Wall middleLength}
     (same : proj.host a.2 = proj.host b.2) :
     proj.flattenedCoord a < proj.flattenedCoord b ↔
       (layout.wallRank (middle.wall a)).val < (layout.wallRank (middle.wall b)).val := by
@@ -122,7 +122,7 @@ private theorem adjacent_of_same_band {side : Nat} (bit : side < 2) {p q : Fin (
     omega
   exact ⟨j, page, Or.inl ⟨Fin.ext rfl, Fin.ext (by change q.val = p.val+1; omega)⟩⟩
 
-private theorem wall_in_host (p : Wall middleLength) :
+theorem wall_in_host (p : Wall middleLength) :
     let host := outer.gap (proj.host p.2)
     (layout.wallRank (false,host)).val < (layout.wallRank (middle.wall p)).val ∧
       (layout.wallRank (middle.wall p)).val < (layout.wallRank (true,host)).val := by
@@ -370,7 +370,7 @@ private theorem no_last_neighbor {side : Nat} (page : (outer.start+length)%2=sid
   · have atEnd : length = k.val+1 := congrArg Fin.val eq
     omega
 
-private theorem last_host_iff {j : Fin middleLength}
+theorem last_host_iff {j : Fin middleLength}
     (page : (outer.start+length)%2 = (middle.junction j).val%2) :
     proj.host j.castSucc = Fin.last length ↔ proj.host j.succ = Fin.last length := by
   rcases proj.follows j with eq | moves

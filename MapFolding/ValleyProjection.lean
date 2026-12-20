@@ -263,7 +263,7 @@ namespace MapFolding.TunnelWallOrder
 
 open StackAssembly TunnelInsertion
 
-private theorem same_side_link_between {n : Nat} {word : Fin n → Junction} {first : Bool}
+theorem same_side_link_between {n : Nat} {word : Fin n → Junction} {first : Bool}
     (layout : TunnelWallOrder first word) {j k : Fin n} (different : j ≠ k)
     (side : j.val%2 = k.val%2) (a b : Bool) :
     let left := link word j a

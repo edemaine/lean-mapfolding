@@ -180,6 +180,8 @@ import MapFolding.ValleyStackTrace
 import MapFolding.ValleyProjection
 import MapFolding.ValleyProjectionOrder
 import MapFolding.ValleyProjectionSteps
+import MapFolding.ValleyProjectionBalance
+import MapFolding.ValleyCorrectness
 import MapFolding.ValleyTwoMiddle
 import MapFolding.CorrectnessReduction
 import MapFolding.TurnSubdivision

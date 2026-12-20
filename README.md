@@ -135,6 +135,11 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   boundary of the smaller enclosing tunnel.
   [ValleyProjectionSteps.lean](MapFolding/ValleyProjectionSteps.lean)
   proves that at least one side reaches the far end of its outer run.
+  [ValleyProjectionBalance.lean](MapFolding/ValleyProjectionBalance.lean)
+  proves that first crossings agree in compass label and prefix balance.
+  [ValleyCorrectness.lean](MapFolding/ValleyCorrectness.lean) combines this
+  with the constructive direction to prove solver correctness for two-turn
+  valleys with nonempty outer runs.
 - [CoveredCeilingBlock.lean](MapFolding/CoveredCeilingBlock.lean)
   derives the assembly conditions when exterior ports span their children
   and the ceiling turns reach the inner contacts of their end children.
@@ -907,29 +912,20 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
 Both cases exclude ray-bounded valleys consisting of one descent chain and
 one ascent chain after trimming terminal turns. They also exclude turn
 subdivisions of accepted words of length at most six after trimming.
-The word avoids the patterns in `KnownValleyObstruction`. Completeness also
-excludes E/W valleys with one middle ray and nonempty ray runs on both
-sides. If both outer runs have at least two rays, the stack and diagram
-models both reject the valley. For a valley with exactly two turns and
-nonempty outer ray runs, the diagram search accepts exactly when one
-whole outer run matches the middle run with zero balance in the gaps
-towards the connecting turn. The other outer run is arbitrary.
-Each such match constructs a static flat stack. The construction
-uses an uncovered final ceiling over the matched prefix, with the
-remaining outer rays beyond it. This proves soundness for two-turn
-valleys with nonempty outer runs. For singleton outer runs, the
-static stack also forces an anchored match, so the cached solver
-agrees with static foldability for arbitrary middle ray words. Unarranged
-valleys of this shape are forbidden as factors in a static fold.
-Completeness also holds for exactly two middle rays with arbitrary
-nonempty outer runs. A contiguous factor caps each outer run at three
-rays. Lean checks that each refuted CNF core is a sublist of its symbolic
-wall-order formula, and the cslib-frontier LRAT checker verifies each
-refutation. This also forbids unarranged two-middle-ray valley factors.
+The word avoids the patterns in `KnownValleyObstruction`. Two-turn valleys
+with nonempty outer ray runs are settled for all three run lengths.
+The cached search accepts exactly when a whole outer run matches the middle
+run with zero balance in the gaps towards the shared turn. An anchored match
+constructs a static stack, and a static stack supplies an anchored match by
+projecting the middle run onto an outer run and reading its first crossings.
+[ValleyCorrectness.lean](MapFolding/ValleyCorrectness.lean)
 [ValleyArrangement.lean](MapFolding/ValleyArrangement.lean)
-[ValleyAssembly.lean](MapFolding/ValleyAssembly.lean)
+
+For the two-middle-ray case, there is also a separate certificate proof.
+A contiguous factor caps each outer run at three rays. Lean checks
+the symbolic wall-order constraints and verifies each refutation with
+the cslib-frontier LRAT checker.
 [ValleyTwoMiddle.lean](MapFolding/ValleyTwoMiddle.lean)
-[CorrectnessReduction.lean](MapFolding/CorrectnessReduction.lean)
 
 A construction through tunnel coordinates must account for both the
 choice of stack and the balance of the drawing. In
