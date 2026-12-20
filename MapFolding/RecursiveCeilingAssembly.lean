@@ -15,8 +15,9 @@ variable {first : Bool} {g : Gap word} {m : Nat}
 mutual
 
 /-- A covered ceiling with cut-free end children. Its interior children
-retain only turns or have covered ceilings of their own. If the number
-of higher gaps is odd, each interior child supplies a spanning gap. -/
+retain only turns or have covered ceilings of their own. The index adds
+the endpoint crossing parity to the number of higher gaps. An odd index
+requires each interior child to supply a spanning gap. -/
 inductive CoveredCeilingDecomposition (order : WordDrawingOrder x height)
     (injective : Function.Injective height) :
     {g : Gap word} → {m : Nat} → CoveredCeilingChain order injective g m → Nat → Prop where
@@ -85,7 +86,7 @@ private theorem even_and_order_of_turn_child (chain : CoveredCeilingChain order 
 
 /-- A covered decomposition under an interior child gives an even ray
 count and a local wall order with exposed joining walls. -/
-theorem CoveredCeilingDecomposition.even_and_order
+theorem CoveredCeilingDecomposition.even_and_order_of_crossing_parity
     {g : Gap word} {m : Nat} (parent : CoveredCeilingChain order injective g m)
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
     (checked : check (drawWord x height) = true) {t : Fin (m + 1)}
@@ -93,8 +94,9 @@ theorem CoveredCeilingDecomposition.even_and_order
     {q : Gap word} {n : Nat} (child : CoveredCeilingChain order injective q n)
     (root : gapSegment order injective q = (parent.component t).val.val.ofBelowHeight)
     (start : ¬ parent.Owns t 0) (finish : ¬ parent.Owns t (Fin.last word.length))
-    {higher : Finset (Gap word)} (above : CeilingUpperGaps x height q higher) (ends : WordEndsToOneSide x q)
-    (shape : CoveredCeilingDecomposition order injective child higher.card) :
+    {higher : Finset (Gap word)} {offset : Nat}
+    (above : CeilingUpperGaps x height q higher) (ends : WordEndCrossingParity x q offset)
+    (shape : CoveredCeilingDecomposition order injective child (higher.card + offset)) :
     Even (parent.childRays t).card ∧
       ∀ (opposite : ∀ l r : Fin m, l.val + 1 = r.val →
         (parent.ray l).val.val % 2 ≠ (parent.ray r).val.val % 2),
@@ -121,17 +123,18 @@ theorem CoveredCeilingDecomposition.even_and_order
         have nextAbove := ceilingUpperGaps_of_interior_child child checked lowIndex highIndex nested topGap above
         have count : (insert q higher).card = higher.card + 1 :=
           Finset.card_insert_of_notMem (fun h => (lt_irrefl _) (above.1 q h))
-        rw [← count] at branch
-        exact even_and_order child stations checked lowIndex highIndex nested topGap
+        have nextCount : (insert q higher).card + offset = higher.card + offset + 1 := by omega
+        rw [← nextCount] at branch
+        exact even_and_order_of_crossing_parity child stations checked lowIndex highIndex nested topGap
           (fun h => start (inside h)) (fun h => finish (inside h))
           nextAbove (ends.of_inside ⟨strictlyInside.1.le, strictlyInside.2.le⟩) branch
-  have even := even_child_rays_of_covered_ceiling parent stations checked child root covered above ends
+  have even := even_child_rays_of_covered_ceiling_crossing_parity parent stations checked child root covered above ends
     (fun v => (localChild v).1)
   refine ⟨even, fun opposite => ?_⟩
   have childOpposite (l r : Fin n) (next : l.val + 1 = r.val) :
       (child.ray l).val.val % 2 ≠ (child.ray r).val.val % 2 := by
-    rcases Nat.even_or_odd higher.card with parity | parity
-    · have castParity := raysAt_parity_of_ceiling_upper_gaps (order := order) (injective := injective)
+    rcases Nat.even_or_odd (higher.card + offset) with parity | parity
+    · have castParity := raysAt_parity_of_crossing_parity (order := order) (injective := injective)
         stations checked (child.ray l).property above ends
       rw [Nat.cast_add, parity.natCast_zmod_two, Nat.cast_one, zero_add] at castParity
       exact (child.opposite_contacts_iff_even_child_rays stations checked l r next
@@ -146,6 +149,23 @@ theorem CoveredCeilingDecomposition.even_and_order
     contacts root start finish noEndCuts childOpposite (fun v => Classical.choice ((localChild v).2 childOpposite))
 termination_by height (gapRun word q)
 decreasing_by exact ((child.owns_iff_span_overlap checked).mp own).1
+
+theorem CoveredCeilingDecomposition.even_and_order
+    {g : Gap word} {m : Nat} (parent : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) {t : Fin (m + 1)}
+    (after : 0 < t.val) (before : t.val < m)
+    {q : Gap word} {n : Nat} (child : CoveredCeilingChain order injective q n)
+    (root : gapSegment order injective q = (parent.component t).val.val.ofBelowHeight)
+    (start : ¬ parent.Owns t 0) (finish : ¬ parent.Owns t (Fin.last word.length))
+    {higher : Finset (Gap word)} (above : CeilingUpperGaps x height q higher) (ends : WordEndsToOneSide x q)
+    (shape : CoveredCeilingDecomposition order injective child higher.card) :
+    Even (parent.childRays t).card ∧
+      ∀ (opposite : ∀ l r : Fin m, l.val + 1 = r.val →
+        (parent.ray l).val.val % 2 ≠ (parent.ray r).val.val % 2),
+        Nonempty ((parent.partition first stations checked opposite).ChildOrder height t) :=
+  even_and_order_of_crossing_parity parent stations checked after before child root start finish
+    above ends.crossingParity (by simpa only [Nat.add_zero] using shape)
 
 /-- Assemble a maximal covered component with recursively covered
 interior children. Both word ends belong to one child, and the nested
@@ -194,6 +214,112 @@ noncomputable def Blocks.SpanningCoveredCeiling.of_nonterminal_ports_and_recursi
       (turnPorts j inc).1 (turnPorts j inc).2,
     blocks.lowerPortsSpan_of_no_retained_end_cuts chain stations checked columns contacts noEndCuts exterior,
     fun t => Classical.choice ((localChild t).2 opposite)⟩
+
+/-- A maximal covered decomposition can be assembled when the word
+ends lie outside the component and give constant crossing parity. -/
+noncomputable def Blocks.SpanningCoveredCeiling.of_exterior_word_ends_and_decomposition
+    (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (columns : blocks.columns i = insert g chain.lowerColumns)
+    {offset : Nat} (ends : WordEndCrossingParity x g offset) (noStart : blocks.index (0 : Gap word) ≠ i)
+    (noFinish : blocks.index (Fin.last word.length) ≠ i)
+    (shape : CoveredCeilingDecomposition order injective chain offset) :
+    blocks.SpanningCoveredCeiling i order injective stations checked := by
+  have spans : Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked) := by
+    cases shape with
+    | node covered contacts noEndCuts spans interior =>
+      have inside {p : Gap word} (mem : p ∈ chain.lowerColumns) : blocks.index p = i :=
+        (blocks.mem_columns.mp (columns.symm ▸ Finset.mem_insert_of_mem mem)).symm
+      have nonterminal {p : Gap word} (mem : p ∈ chain.lowerColumns) :
+          p ≠ 0 ∧ p ≠ Fin.last word.length :=
+        ⟨fun eq => noStart (eq ▸ inside mem), fun eq => noFinish (eq ▸ inside mem)⟩
+      have exterior : blocks.LowerPortsNonterminal chain i := fun _ mem _ => nonterminal mem
+      have rootAbove := blocks.ceilingUpperGaps_empty chain checked columns
+      have outside {t : Fin (m + 1)} {p : Gap word} (ne : blocks.index p ≠ i) : ¬ chain.Owns t p :=
+        fun own => ne (inside (chain.mem_lowerColumns.mpr ⟨t, own⟩))
+      have opposite (l r : Fin m) (next : l.val + 1 = r.val) :
+          (chain.ray l).val.val % 2 ≠ (chain.ray r).val.val % 2 := by
+        rcases Nat.even_or_odd offset with even | odd
+        · have count := raysAt_parity_of_crossing_parity (order := order) (injective := injective)
+            stations checked (chain.ray l).property rootAbove ends
+          rw [Finset.card_empty, Nat.zero_add, Nat.cast_add, even.natCast_zmod_two,
+            Nat.cast_one, zero_add] at count
+          exact (chain.opposite_contacts_iff_even_child_rays stations checked l r next
+            (outside noStart) (outside noFinish) (ZMod.natCast_eq_one_iff_odd.mp count)).mpr
+            (chain.even_childRays_of_no_word_ends stations checked (outside noStart) (outside noFinish))
+        · have before : l.succ.val < m := by change l.val + 1 < m; rw [next]; exact r.isLt
+          obtain ⟨p, _, lo, hi⟩ := spans odd l.succ (Nat.zero_lt_succ _) before
+          rw [chain.rightStart l] at lo
+          rw [show l.succ = r.castSucc from Fin.ext next, chain.leftEnd r] at hi
+          exact Blocks.opposite_sides_of_spanning_gap order injective stations checked lo hi
+      have children (t : Fin (m + 1)) :
+          Nonempty ((chain.partition first stations checked opposite).ChildOrder height t) := by
+        by_cases atEnd : t = 0 ∨ t = Fin.last m
+        · exact chain.child_order_of_no_retained_cuts first stations checked opposite t (noEndCuts t atEnd)
+        · obtain ⟨after, before⟩ := interior_index_of_not_end atEnd
+          cases interior t after before with
+          | turns turns =>
+            exact (even_and_order_of_turn_child chain stations checked t after before turns).2 opposite
+          | ceiling child root nested =>
+            have childAbove := ceilingUpperGaps_of_interior_child chain checked after before child root rootAbove
+            have own := (chain.owns_iff_insert_lowerColumns child checked root _).mpr (Finset.mem_insert_self _ _)
+            have bounds := chain.gap_strictly_inside_ceiling checked after before own
+            exact (CoveredCeilingDecomposition.even_and_order_of_crossing_parity chain stations checked after before child root
+              (outside noStart) (outside noFinish) childAbove (ends.of_inside ⟨bounds.1.le, bounds.2.le⟩)
+              (by simpa only [Finset.insert_empty, Finset.card_singleton, Nat.add_comm 1 offset] using nested)).2 opposite
+      exact ⟨⟨g, m, chain, covered, columns, opposite,
+        fun j inc pos => chain.nonterminal_turn_port_reaches_contact_of_no_end_cuts stations checked noEndCuts inc pos
+          (nonterminal (port_mem inc)).1 (nonterminal (port_mem inc)).2,
+        blocks.lowerPortsSpan_of_no_retained_end_cuts chain stations checked columns contacts noEndCuts exterior,
+        fun t => Classical.choice (children t)⟩⟩
+  exact Classical.choice spans
+
+/-- With both word endpoints outside the component, their block
+positions determine the parity needed by the covered decomposition. -/
+noncomputable def Blocks.SpanningCoveredCeiling.of_decomposition_and_exterior_endpoints
+    (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (columns : blocks.columns i = insert g chain.lowerColumns)
+    (noStart : blocks.index (0 : Gap word) ≠ i)
+    (noFinish : blocks.index (Fin.last word.length) ≠ i)
+    (shape : CoveredCeilingDecomposition order injective chain
+      (if decide (blocks.index (0 : Gap word) < i) =
+          decide (blocks.index (Fin.last word.length) < i) then 0 else 1)) :
+    blocks.SpanningCoveredCeiling i order injective stations checked := by
+  have index : blocks.index g = i :=
+    (blocks.mem_columns.mp (columns.symm ▸ Finset.mem_insert_self _ _)).symm
+  have points (p : Gap word) :
+      (x (gapLeft word p) ≤ x p.castSucc ∧ x p.castSucc ≤ x (gapRight word p)) ∧
+      (x (gapLeft word p) ≤ x p.succ ∧ x p.succ ≤ x (gapRight word p)) := by
+    have wide := order.gaps p
+    cases direction : goingRight word p.val <;> simp [gapLeft, gapRight, direction] at wide ⊢ <;> omega
+  have left {p : Gap word} (atLeft : blocks.index p < i) :
+      x p.castSucc ≤ x (gapLeft word g) ∧ x p.succ ≤ x (gapLeft word g) := by
+    have bound := blocks.geometricOrder (index.symm ▸ atLeft)
+    exact ⟨(points p).1.2.trans bound, (points p).2.2.trans bound⟩
+  have right {p : Gap word} (atRight : i < blocks.index p) :
+      x (gapRight word g) ≤ x p.castSucc ∧ x (gapRight word g) ≤ x p.succ := by
+    have bound := blocks.geometricOrder (index.symm ▸ atRight)
+    exact ⟨bound.trans (points p).1.1, bound.trans (points p).2.1⟩
+  have same (ends : WordEndsToOneSide x g) (decomp : CoveredCeilingDecomposition order injective chain 0) :=
+    Blocks.SpanningCoveredCeiling.of_exterior_word_ends_and_decomposition blocks chain stations checked
+      columns ends.crossingParity noStart noFinish decomp
+  have across (ends :
+      (x 0 ≤ x (gapLeft word g) ∧ x (gapRight word g) ≤ x (Fin.last (word.length + 1))) ∨
+      (x (Fin.last (word.length + 1)) ≤ x (gapLeft word g) ∧ x (gapRight word g) ≤ x 0))
+      (decomp : CoveredCeilingDecomposition order injective chain 1) :=
+    Blocks.SpanningCoveredCeiling.of_exterior_word_ends_and_decomposition blocks chain stations checked
+      columns (WordEndCrossingParity.of_straddle ends) noStart noFinish decomp
+  refine Classical.choice ?_
+  rcases lt_or_gt_of_ne noStart with start | start <;> rcases lt_or_gt_of_ne noFinish with finish | finish
+  · exact ⟨same (Or.inl ⟨(left start).1,(left finish).2⟩) (by simpa [start,finish] using shape)⟩
+  · exact ⟨across (Or.inl ⟨(left start).1,(right finish).2⟩) (by simpa [start,finish.not_gt] using shape)⟩
+  · exact ⟨across (Or.inr ⟨(left finish).2,(right start).1⟩) (by simpa [start.not_gt,finish] using shape)⟩
+  · exact ⟨same (Or.inr ⟨(right start).1,(right finish).2⟩) (by simpa [start.not_gt,finish.not_gt] using shape)⟩
 
 /-- When both endpoints lie in one outer child, the interior ray counts
 supply the contact parities for a covered ceiling. -/

@@ -501,6 +501,38 @@ theorem WordEndsToOneSide.same_side (ends : WordEndsToOneSide x g)
   · exact ⟨fun h => ((inside.2.trans_le start).not_gt h).elim,
       fun h => ((inside.2.trans_le finish).not_gt h).elim⟩
 
+/-- The parity contributed by the endpoints to vertical crossing
+counts inside a gap. It is zero for two endpoints on the same side
+and one for endpoints on opposite sides. -/
+def WordEndCrossingParity (x : WordPoint word → Nat) (g : Gap word) (offset : Nat) : Prop :=
+  ∀ {p : WordPoint word}, InGap x p g →
+    leftBit x (x p) (Fin.last (word.length + 1)) - leftBit x (x p) 0 = (offset : ZMod 2)
+
+theorem WordEndCrossingParity.of_inside {offset : Nat} {q : Gap word}
+    (ends : WordEndCrossingParity x g offset)
+    (inside : x (gapLeft word g) ≤ x (gapLeft word q) ∧ x (gapRight word q) ≤ x (gapRight word g)) :
+    WordEndCrossingParity x q offset :=
+  fun atQ => ends ⟨inside.1.trans_lt atQ.1, atQ.2.trans_le inside.2⟩
+
+theorem WordEndsToOneSide.crossingParity (ends : WordEndsToOneSide x g) :
+    WordEndCrossingParity x g 0 := by
+  intro p between
+  have same := ends.same_side between
+  by_cases start : x 0 < x p
+  · simp [leftBit, start, same.mp start]
+  · simp [leftBit, start, mt same.mpr start]
+
+theorem WordEndCrossingParity.of_straddle
+    (ends : (x 0 ≤ x (gapLeft word g) ∧ x (gapRight word g) ≤ x (Fin.last (word.length + 1))) ∨
+      (x (Fin.last (word.length + 1)) ≤ x (gapLeft word g) ∧ x (gapRight word g) ≤ x 0)) :
+    WordEndCrossingParity x g 1 := by
+  intro p between
+  rcases ends with ⟨start, finish⟩ | ⟨finish, start⟩
+  · have lo := start.trans_lt between.1
+    have hi := (between.2.trans_le finish).not_gt
+    simp [leftBit, lo, hi]
+  · simp [leftBit, finish.trans_lt between.1, (between.2.trans_le start).not_gt]
+
 /-- No higher gap passes over the root of a maximal component. -/
 theorem Blocks.ceilingUpperGaps_empty
     (chain : CoveredCeilingChain order injective g m)
@@ -610,6 +642,30 @@ theorem wordEndsToOneSide_of_distinct_children
     (fun side => Or.inl ⟨fromStart.2.trans (side.trans reach.1), fromFinish.2.trans (side.trans reach.1)⟩)
 
 include order injective in
+/-- The ray parity at a contact combines the higher-gap count with
+the parity of the word endpoints. -/
+theorem raysAt_parity_of_crossing_parity
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) {j : Fin word.length}
+    (visible : VisibleToGap x height j g) {higher : Finset (Gap word)} {offset : Nat}
+    (above : CeilingUpperGaps x height g higher) (ends : WordEndCrossingParity x g offset) :
+    ((raysAt x (x (markerPoint j))).card : ZMod 2) = ((higher.card + offset + 1 : Nat) : ZMod 2) := by
+  have ray : (raysAt x (x (markerPoint j))).Nonempty :=
+    ⟨j, mem_raysAt.mpr ⟨visible.1, rfl⟩⟩
+  have count := crossingsToLeft_parity (atX := x (markerPoint j)) order.gaps
+  rw [card_crossingsToLeft_eq_card_through_add_rays order.gaps stations ray,
+    throughAt_eq_ceiling_and_upper_gaps (order := order) (injective := injective) checked visible above,
+    Finset.card_insert_of_notMem (fun h => (lt_irrefl _) (above.1 _ h)),
+    Nat.cast_add, ends visible.2.1] at count
+  simp only [Nat.cast_add, Nat.cast_one] at count ⊢
+  have subtract := congrArg (fun z : ZMod 2 => z - ((higher.card : ZMod 2) + 1)) count
+  have neg : -((higher.card : ZMod 2) + 1) = (higher.card : ZMod 2) + 1 :=
+    ZMod.neg_eq_self_mod_two _
+  rw [add_comm (↑higher.card + 1 : ZMod 2), add_sub_cancel_right] at subtract
+  rw [sub_eq_add_neg, neg] at subtract
+  simpa only [add_comm, add_left_comm, add_assoc] using subtract
+
+include order injective in
 /-- All visible contacts have the same crossing parity if the word
 ends lie to one side and the set of higher gaps is constant. -/
 theorem raysAt_parity_of_ceiling_upper_gaps
@@ -618,11 +674,9 @@ theorem raysAt_parity_of_ceiling_upper_gaps
     (visible : VisibleToGap x height j g) {higher : Finset (Gap word)}
     (above : CeilingUpperGaps x height g higher) (ends : WordEndsToOneSide x g) :
     ((raysAt x (x (markerPoint j))).card : ZMod 2) = ((higher.card + 1 : Nat) : ZMod 2) := by
-  have parity := raysAt_parity_eq_throughAt_of_same_side order.gaps stations
-    ⟨j, mem_raysAt.mpr ⟨visible.1, rfl⟩⟩ (ends.same_side visible.2.1)
-  rw [throughAt_eq_ceiling_and_upper_gaps (order := order) (injective := injective) checked visible above,
-    Finset.card_insert_of_notMem (fun h => (lt_irrefl _) (above.1 _ h))] at parity
-  exact parity
+  simpa only [Nat.add_zero] using
+    raysAt_parity_of_crossing_parity (order := order) (injective := injective)
+      stations checked visible above ends.crossingParity
 
 private theorem even_child_rays_of_contact_sum
     (parent : CoveredCeilingChain order injective g m)
@@ -640,6 +694,29 @@ private theorem even_child_rays_of_contact_sum
   rw [count, Nat.cast_add, Nat.cast_sum, Nat.cast_sum]
   simp only [(evenChildren _).natCast_zmod_two, Finset.sum_const_zero, zero_add, sum]
 
+/-- Constant endpoint parity yields an even internal ray count for
+a covered ceiling with even lower counts. -/
+theorem even_child_rays_of_covered_ceiling_crossing_parity
+    (parent : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) {t : Fin (m + 1)}
+    {q : Gap word} {n : Nat} (child : CoveredCeilingChain order injective q n)
+    (root : gapSegment order injective q = (parent.component t).val.val.ofBelowHeight)
+    (covered : GapCovered x height q) {higher : Finset (Gap word)} {offset : Nat}
+    (above : CeilingUpperGaps x height q higher) (ends : WordEndCrossingParity x q offset)
+    (evenChildren : ∀ v, Even (child.childRays v).card) :
+    Even (parent.childRays t).card := by
+  apply even_child_rays_of_contact_sum parent stations checked child root evenChildren
+  let parity : ZMod 2 := (higher.card + offset + 1 : Nat)
+  have lengthEven : (n : ZMod 2) = 0 :=
+    (Nat.even_iff.mpr (child.even_contacts checked covered)).natCast_zmod_two
+  calc
+    _ = ∑ _k : Fin n, parity := Finset.sum_congr rfl fun k _ =>
+      raysAt_parity_of_crossing_parity (order := order) (injective := injective)
+        stations checked (child.ray k).property above ends
+    _ = (n : ZMod 2) * parity := by simp [Finset.sum_const, nsmul_eq_mul]
+    _ = 0 := by rw [lengthEven, zero_mul]
+
 /-- At arbitrary depth, uniform parity and the even number of contacts
 of a covered ceiling give an even total across the contacts. -/
 theorem even_child_rays_of_covered_ceiling
@@ -651,17 +728,9 @@ theorem even_child_rays_of_covered_ceiling
     (covered : GapCovered x height q) {higher : Finset (Gap word)}
     (above : CeilingUpperGaps x height q higher) (ends : WordEndsToOneSide x q)
     (evenChildren : ∀ v, Even (child.childRays v).card) :
-    Even (parent.childRays t).card := by
-  apply even_child_rays_of_contact_sum parent stations checked child root evenChildren
-  let parity : ZMod 2 := (higher.card + 1 : Nat)
-  have lengthEven : (n : ZMod 2) = 0 :=
-    (Nat.even_iff.mpr (child.even_contacts checked covered)).natCast_zmod_two
-  calc
-    _ = ∑ _k : Fin n, parity := Finset.sum_congr rfl fun k _ =>
-      raysAt_parity_of_ceiling_upper_gaps (order := order) (injective := injective)
-        stations checked (child.ray k).property above ends
-    _ = (n : ZMod 2) * parity := by simp [Finset.sum_const, nsmul_eq_mul]
-    _ = 0 := by rw [lengthEven, zero_mul]
+    Even (parent.childRays t).card :=
+  even_child_rays_of_covered_ceiling_crossing_parity parent stations checked child root covered
+    above ends.crossingParity evenChildren
 
 /-- If both endpoints belong to another child, a ray under the
 interior child's own ceiling sees exactly two through gaps. With

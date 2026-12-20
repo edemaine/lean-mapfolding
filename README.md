@@ -1019,6 +1019,12 @@ run preserves both cached acceptance and static foldability.
   lie to one side of the ceiling, including endpoints in an end child. The lower crossing parity can change
   between interior cuts only through a word endpoint at or below the ceiling.
   [TerminalRayCeiling.lean](MapFolding/TerminalRayCeiling.lean)
+  A covered decomposition with both word endpoints outside its maximal
+  component also supplies a wall order. If those endpoints straddle
+  the component, their crossing contributes one to the parity used
+  at each depth. The decomposition then requires spanning interior
+  gaps at the opposite depths.
+  [RecursiveCeilingAssembly.lean](MapFolding/RecursiveCeilingAssembly.lean)
   Components away from the clipped ray inherit their full wall order,
   including exposure and comparisons at exterior ports.
   A new exterior port is also exposed if it lies on the enclosing gap
