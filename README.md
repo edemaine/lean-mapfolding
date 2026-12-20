@@ -858,6 +858,9 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   attaching side. Spanning interior children, a cut-free outer child,
   and aligned interfaces give the contact parities and exterior ports
   when the ceiling starts at the attaching turn.
+  Under a covered ceiling, the prefix supplies the child orders across
+  its full span. Cut-free end children and spanning interior gaps
+  give a certificate, including when an interior child retains rays.
   [RaySplice.lean](MapFolding/RaySplice.lean)
   [CeilingCutInduction.lean](MapFolding/CeilingCutInduction.lean)
   The checked drawing of SESESWW shows why requiring enclosure for
