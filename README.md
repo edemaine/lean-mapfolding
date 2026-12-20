@@ -109,8 +109,14 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   [CoveredCeilingParity.lean](MapFolding/CoveredCeilingParity.lean) proves
   that facing contacts have opposite sides in this case, including when
   an interior child contains both word endpoints and has no spanning gap.
-  It counts vertical crossings using [VerticalCrossingParity.lean](MapFolding/VerticalCrossingParity.lean).
-  These certified components are excluded from the remaining soundness case.
+  The opposite-side conclusion also holds when all children retain only
+  turns and one child owns both word endpoints. An individual turn-only
+  interior child has opposite contacts if it owns neither endpoint and
+  the endpoints lie on the same side of its left contact. Turn-only
+  interior children with opposite contacts have a uniform folded side
+  at their geometric right ends.
+  The proofs count vertical crossings using
+  [VerticalCrossingParity.lean](MapFolding/VerticalCrossingParity.lean).
 - [RayLinkReduction.lean](MapFolding/RayLinkReduction.lean) shows that in a
   wall order respecting overlap nesting and junction steps, a crossing pair
   of ray links can have horizontal overlap only between its facing gaps.

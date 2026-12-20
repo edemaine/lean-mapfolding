@@ -505,6 +505,12 @@ private theorem index_eq_of_owns (checked : check (drawWord x height) = true)
   chain.overlap_same_owner checked (chain.index_owns (chain.mem_lowerColumns.mpr ⟨i, own⟩)) own
     ⟨order.gaps p, order.gaps p⟩
 
+/-- Each lower gap belongs to at most one child. -/
+theorem owns_unique (checked : check (drawWord x height) = true)
+    {i j : Fin (m + 1)} {p : Gap word} (hp : chain.Owns i p) (hq : chain.Owns j p) :
+    i = j :=
+  chain.overlap_same_owner checked hp hq ⟨order.gaps p, order.gaps p⟩
+
 /-- Every joining cut of the lower partition is a ray aligned with the
 visible contact between its two child components. -/
 theorem exists_aligned_contact (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
@@ -576,6 +582,22 @@ theorem exists_aligned_contact (stations : ∀ {p q}, IsStation word p → x p =
       (chain.component k.succ).val.val.spanRight ≤ B.val.val.spanLeft at sep
     omega
   exact ⟨k, ray, leftEq, rightEq, atX⟩
+
+/-- If children retain only turns, every ray retained below the
+ceiling is aligned with one of its visible contacts. -/
+theorem exists_aligned_contact_of_no_retained_rays
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (onlyTurns : ∀ t (j : Fin word.length), chain.Owns t j.castSucc → chain.Owns t j.succ →
+      (word.get j).switchWalls = false)
+    {j : Fin word.length} (mem : RetainedCut chain.lowerColumns j)
+    (ray : (word.get j).switchWalls = true) :
+    ∃ k : Fin m, x (markerPoint j) = x (markerPoint (chain.ray k).val) := by
+  have different : chain.index j.castSucc ≠ chain.index j.succ := fun eq =>
+    Bool.noConfusion (ray.symm.trans
+      (onlyTurns _ j (chain.index_owns mem.1) (eq.symm ▸ chain.index_owns mem.2)))
+  obtain ⟨k, _, _, _, aligned⟩ := chain.exists_aligned_contact stations checked mem different
+  exact ⟨k, aligned⟩
 
 /-- If the children retain no cuts, every cut retained below the
 ceiling joins at one of its visible ray abscissas. -/

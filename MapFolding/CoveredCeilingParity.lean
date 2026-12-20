@@ -2,9 +2,8 @@ import MapFolding.CoveredCeilingAssembly
 import MapFolding.ComponentFoldedSide
 import MapFolding.VerticalCrossingParity
 
-/-! In a covered component with no retained cuts in the children,
-crossing parity controls the exceptional interior child that owns
-both word endpoints. -/
+/-! Crossing counts and interval ownership give the folded sides
+of neighboring contacts in a covered ceiling. -/
 
 namespace MapFolding.ComponentAssembly
 
@@ -122,17 +121,14 @@ private theorem word_ends_same_side_of_contact
     exact ⟨fun h => ((left.trans atStart.1).not_gt h).elim,
       fun h => ((left.trans atFinish.1).not_gt h).elim⟩
 
-private theorem even_retained_rays_of_word_ends_in_child
+private theorem Blocks.odd_rays_at_contact
     (chain : CoveredCeilingChain order injective g m)
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
-    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
-    (columns : blocks.columns i = insert g chain.lowerColumns)
-    (noCut : ∀ t (j : Fin word.length), ¬ (chain.Owns t j.castSucc ∧ chain.Owns t j.succ))
-    {t : Fin (m + 1)} (start : chain.Owns t 0) (finish : chain.Owns t (Fin.last word.length)) :
-    Even (blocks.retainedRays (i := i)).card := by
-  classical
-  let position (k : Fin m) := x (markerPoint (chain.ray k).val)
-  let groups (k : Fin m) := raysAt x (position k)
+    (checked : check (drawWord x height) = true)
+    (columns : blocks.columns i = insert g chain.lowerColumns) (k : Fin m)
+    (sameSide : x 0 < x (markerPoint (chain.ray k).val) ↔
+      x (Fin.last (word.length + 1)) < x (markerPoint (chain.ray k).val)) :
+    Odd (raysAt x (x (markerPoint (chain.ray k).val))).card := by
   have gm : g ∈ blocks.columns i := by simp [columns]
   have highest {p : Gap word} (ov : GapOverlap x p g) (ne : p ≠ g) :
       height (gapRun word p) < height (gapRun word g) := by
@@ -140,12 +136,27 @@ private theorem even_retained_rays_of_word_ends_in_child
     have low := (Finset.mem_insert.mp (columns ▸ pm)).resolve_left ne
     have lower := ((chain.mem_lowerColumns_iff_within checked).mp low).1
     simpa only [Segment.height, gapSegment_height] using lower
-  have atContact (k : Fin m) : Odd (groups k).card := by
-    have visible := (chain.ray k).property
-    have only := throughAt_eq_singleton_of_visible_highest order injective checked visible (fun ov ne => highest ov ne)
-    exact odd_raysAt_of_single_through order.gaps stations
-      ⟨(chain.ray k).val, mem_raysAt.mpr ⟨visible.1, rfl⟩⟩
-      (by rw [only, Finset.card_singleton])
+  have visible := (chain.ray k).property
+  have only := throughAt_eq_singleton_of_visible_highest order injective checked visible (fun ov ne => highest ov ne)
+  exact odd_raysAt_of_single_through order.gaps stations
+    ⟨(chain.ray k).val, mem_raysAt.mpr ⟨visible.1, rfl⟩⟩
+    (by rw [only, Finset.card_singleton]) sameSide
+
+private theorem even_retained_rays_of_word_ends_in_child
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (columns : blocks.columns i = insert g chain.lowerColumns)
+    (onlyTurns : ∀ t (j : Fin word.length), chain.Owns t j.castSucc → chain.Owns t j.succ →
+      (word.get j).switchWalls = false)
+    {t : Fin (m + 1)} (start : chain.Owns t 0) (finish : chain.Owns t (Fin.last word.length)) :
+    Even (blocks.retainedRays (i := i)).card := by
+  classical
+  let position (k : Fin m) := x (markerPoint (chain.ray k).val)
+  let groups (k : Fin m) := raysAt x (position k)
+  have gm : g ∈ blocks.columns i := by simp [columns]
+  have atContact (k : Fin m) : Odd (groups k).card :=
+    blocks.odd_rays_at_contact chain stations checked columns k
       (word_ends_same_side_of_contact chain stations checked start finish k)
   have grouped : blocks.retainedRays (i := i) = Finset.univ.biUnion groups := by
     ext j
@@ -165,8 +176,8 @@ private theorem even_retained_rays_of_word_ends_in_child
       have diff : j.castSucc ≠ j.succ :=
         fun eq => (Nat.ne_of_lt (Nat.lt_succ_self j.val)) (congrArg Fin.val eq)
       have eq := ray_same_run j ray
-      obtain ⟨k, _, aligned⟩ := chain.exists_aligned_contact_of_no_retained_cuts stations checked noCut
-        ⟨lower mem.1 mem.2 eq diff, lower mem.2 mem.1 eq.symm diff.symm⟩
+      obtain ⟨k, aligned⟩ := chain.exists_aligned_contact_of_no_retained_rays stations checked onlyTurns
+        ⟨lower mem.1 mem.2 eq diff, lower mem.2 mem.1 eq.symm diff.symm⟩ ray
       exact ⟨k, mem_raysAt.mpr ⟨ray, aligned⟩⟩
     · rintro ⟨k, aligned⟩
       obtain ⟨ray, atJ⟩ := mem_raysAt.mp aligned
@@ -197,6 +208,242 @@ private theorem even_retained_rays_of_word_ends_in_child
       Finset.sum_congr rfl (fun k _ => (atContact k).natCast_zmod_two)
     _ = (m : ZMod 2) := by simp
     _ = 0 := (Nat.even_iff.mpr (chain.even_contacts checked covered)).natCast_zmod_two
+
+/-- At a left contact, each aligned ray enters the same child on its
+geometric right. -/
+private theorem ports_at_left_contact
+    (chain : CoveredCeilingChain order injective g m)
+    (checked : check (drawWord x height) = true) (k : Fin m)
+    {j : Fin word.length} (ray : (word.get j).switchWalls = true)
+    (aligned : x (markerPoint j) = x (markerPoint (chain.ray k).val)) :
+    ¬ chain.Owns k.succ (leftTunnelColumn word j) ∧
+      chain.Owns k.succ (rightTunnelColumn word j) := by
+  have pass : InGap x (markerPoint j) g := by
+    unfold InGap
+    rw [aligned]
+    exact (chain.ray k).property.2.1
+  have low := RayStationStack.through_higher order injective (geometryValid_of_check checked).2 ray pass
+  obtain ⟨left, right⟩ := adjacent_ray_gaps j ray
+  obtain ⟨_, run⟩ := adjacent_ray_runs j ray
+  have start := chain.rightStart k
+  have wide := (chain.component k.succ).val.val.ofBelowHeight.span_nonempty checked
+  rw [(spans_ofBelowHeight _).1, (spans_ofBelowHeight _).2] at wide
+  have width := order.gaps (rightTunnelColumn word j)
+  rw [right] at width
+  constructor
+  · intro own
+    have over := ((chain.owns_iff_span_overlap checked).mp own).2.1
+    rw [left, start, aligned] at over
+    exact lt_irrefl _ over
+  · apply (chain.owns_iff_span_overlap checked).mpr
+    refine ⟨?_, ?_, ?_⟩
+    · rwa [run]
+    · rwa [start, ← aligned]
+    · rw [right, aligned, ← start]
+      exact wide
+
+private noncomputable def childEndState
+    (chain : CoveredCeilingChain order injective g m)
+    (t : Fin (m + 1)) (base : ZMod 2) (p : Gap word) : ZMod 2 := by
+  classical
+  exact if chain.Owns t p then (rightEndParity word p : ZMod 2) - base else 0
+
+/-- If the two contacts have the same folded side, the left crossing
+count modulo two is the change of the child's endpoint state. -/
+private theorem left_contact_parity_of_equal_sides
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (l r : Fin m) (next : l.succ = r.castSucc)
+    (onlyTurns : ∀ j : Fin word.length, chain.Owns l.succ j.castSucc → chain.Owns l.succ j.succ →
+      (word.get j).switchWalls = false)
+    (same : (chain.ray l).val.val % 2 = (chain.ray r).val.val % 2) :
+    let state := childEndState chain l.succ ((chain.ray r).val.val : ZMod 2)
+    ((raysAt x (x (markerPoint (chain.ray l).val))).card : ZMod 2) =
+      state (Fin.last word.length) - state 0 := by
+  classical
+  let t := l.succ
+  let leftX := x (markerPoint (chain.ray l).val)
+  let base : ZMod 2 := (chain.ray r).val.val
+  let group := raysAt x leftX
+  let state := childEndState chain t base
+  change (group.card : ZMod 2) = state (Fin.last word.length) - state 0
+  have after : 0 < t.val := Nat.zero_lt_succ _
+  have before : t.val < m := by change l.succ.val < m; rw [next]; exact r.isLt
+  have asBase {j : Fin word.length} (h : j.val % 2 = (chain.ray r).val.val % 2) :
+      (j.val : ZMod 2) = base := by
+    simpa only [ZMod.natCast_mod] using congrArg (fun a : Nat => (a : ZMod 2)) h
+  have step (j : Fin word.length) : (if j ∈ group then (1 : ZMod 2) else 0) =
+      state j.succ - state j.castSucc := by
+    have memIff : j ∈ group ↔ (word.get j).switchWalls = true ∧ x (markerPoint j) = leftX := mem_raysAt
+    by_cases atLeft : j ∈ group
+    · obtain ⟨ray, aligned⟩ := memIff.mp atLeft
+      obtain ⟨out, own⟩ := ports_at_left_contact chain checked l ray aligned
+      change ¬ chain.Owns t (leftTunnelColumn word j) at out
+      change chain.Owns t (rightTunnelColumn word j) at own
+      have bits := (RayStationStack.aligned_agree order injective stations checked ray
+        (chain.ray l).property.1 aligned).2
+      have inside : (rightEndParity word (rightTunnelColumn word j) : ZMod 2) - base = 1 := by
+        rw [(rightEndParity_of_ray ray).2, ZMod.natCast_mod, Nat.cast_add, Nat.cast_one, asBase (bits.trans same)]
+        abel
+      rw [ite_eq_left atLeft]
+      cases direction : goingRight word j.val <;>
+        simp only [leftTunnelColumn, rightTunnelColumn, direction, Bool.false_eq_true, ↓reduceIte] at out own inside
+      · simp [state, childEndState, out, own, inside, show -(1 : ZMod 2) = 1 by decide]
+      · simp [state, childEndState, out, own, inside]
+    · rw [ite_eq_right atLeft]
+      have exitZero (exits : chain.Leaves t j) : state j.succ - state j.castSucc = 0 := by
+        obtain ⟨k, ray, aligned, side⟩ := chain.interior_exit_at_contact stations checked after before exits
+        rcases side with ⟨eq, _⟩ | ⟨eq, own⟩
+        · have sameContact : k = l := Fin.ext (by have a := congrArg Fin.val eq; simp [t] at a; omega)
+          exact (atLeft (memIff.mpr ⟨ray, by simpa only [sameContact] using aligned⟩)).elim
+        · have sameContact : k = r := Fin.castSucc_injective _ (eq.trans next)
+          subst k
+          have rightBoundary : (chain.component t).val.val.spanRight = x (markerPoint j) :=
+            (congrArg (fun b => (chain.component b).val.val.spanRight) next).trans
+              ((chain.leftEnd r).trans aligned.symm)
+          have out : ¬ chain.Owns t (rightTunnelColumn word j) := by
+            intro h
+            have overlap := ((chain.owns_iff_span_overlap checked).mp h).2.2
+            rw [(adjacent_ray_gaps _ ray).2, rightBoundary] at overlap
+            exact lt_irrefl _ overlap
+          have bits := (RayStationStack.aligned_agree order injective stations checked ray
+            (chain.ray r).property.1 aligned).2
+          have inside : (rightEndParity word (leftTunnelColumn word j) : ZMod 2) - base = 0 := by
+            rw [(rightEndParity_of_ray ray).1, ZMod.natCast_mod, asBase bits, sub_self]
+          cases direction : goingRight word j.val <;>
+            simp only [leftTunnelColumn, rightTunnelColumn, direction, Bool.false_eq_true, ↓reduceIte] at out own inside
+          all_goals simp [state, childEndState, own, out, inside]
+      by_cases first : chain.Owns t j.castSucc <;> by_cases second : chain.Owns t j.succ
+      · simp [state, childEndState, first, second, rightEndParity_eq_of_turn (onlyTurns j first second)]
+      · exact (exitZero (Or.inl ⟨first, second⟩)).symm
+      · exact (exitZero (Or.inr ⟨second, first⟩)).symm
+      · simp [state, childEndState, first, second]
+  calc
+    (group.card : ZMod 2) = ∑ j : Fin word.length, (if j ∈ group then (1 : ZMod 2) else 0) := by simp
+    _ = ∑ j : Fin word.length, (state j.succ - state j.castSucc) :=
+      Finset.sum_congr rfl (fun j _ => step j)
+    _ = _ := sum_point_differences state
+
+/-- An interior child retaining only turns and owning neither word
+endpoint has opposite facing contacts if both endpoints lie on the
+same side of its left contact. -/
+theorem Blocks.opposite_contacts_of_turn_only_interior_child
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (columns : blocks.columns i = insert g chain.lowerColumns)
+    (l r : Fin m) (next : l.val + 1 = r.val)
+    (onlyTurns : ∀ j : Fin word.length, chain.Owns l.succ j.castSucc → chain.Owns l.succ j.succ →
+      (word.get j).switchWalls = false)
+    (start : ¬ chain.Owns l.succ 0) (finish : ¬ chain.Owns l.succ (Fin.last word.length))
+    (sameSide : x 0 < x (markerPoint (chain.ray l).val) ↔
+      x (Fin.last (word.length + 1)) < x (markerPoint (chain.ray l).val)) :
+    (chain.ray l).val.val % 2 ≠ (chain.ray r).val.val % 2 := by
+  intro same
+  have count := left_contact_parity_of_equal_sides chain stations checked l r (Fin.ext next) onlyTurns same
+  have odd := blocks.odd_rays_at_contact chain stations checked columns l sameSide
+  simp only [childEndState, ite_eq_right start, ite_eq_right finish, sub_self, odd.natCast_zmod_two] at count
+  exact one_ne_zero count
+
+/-- If all children retain only turns and a single child owns both
+word ends, every interior child has opposite facing contacts. -/
+theorem Blocks.opposite_contacts_of_turn_only_children_with_word_ends_in_child
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (columns : blocks.columns i = insert g chain.lowerColumns)
+    (onlyTurns : ∀ t (j : Fin word.length), chain.Owns t j.castSucc → chain.Owns t j.succ →
+      (word.get j).switchWalls = false)
+    {u : Fin (m + 1)} (start : chain.Owns u 0) (finish : chain.Owns u (Fin.last word.length))
+    (l r : Fin m) (next : l.val + 1 = r.val) :
+    (chain.ray l).val.val % 2 ≠ (chain.ray r).val.val % 2 := by
+  have sameSide := word_ends_same_side_of_contact chain stations checked start finish l
+  by_cases child : l.succ = u
+  · intro same
+    have count := left_contact_parity_of_equal_sides chain stations checked l r (Fin.ext next) (onlyTurns _) same
+    have odd := blocks.odd_rays_at_contact chain stations checked columns l sameSide
+    have even := even_retained_rays_of_word_ends_in_child blocks chain stations checked covered
+      columns onlyTurns start finish
+    have inside {p : Gap word} (own : chain.Owns u p) : p ∈ blocks.columns i :=
+      columns.symm ▸ Finset.mem_insert_of_mem (chain.mem_lowerColumns.mpr ⟨_, own⟩)
+    have ends := retainedRayCount_parity blocks order injective stations checked (inside start) (inside finish)
+    rw [even.natCast_zmod_two] at ends
+    have stateEq := sub_eq_zero.mp ends.symm
+    have startHere : chain.Owns l.succ 0 := child.symm ▸ start
+    have finishHere : chain.Owns l.succ (Fin.last word.length) := child.symm ▸ finish
+    simp only [childEndState, ite_eq_left startHere, ite_eq_left finishHere,
+      stateEq, sub_self, odd.natCast_zmod_two] at count
+    exact one_ne_zero count
+  · exact blocks.opposite_contacts_of_turn_only_interior_child chain stations checked columns l r next
+      (onlyTurns _) (fun own => child (chain.owns_unique checked own start))
+      (fun own => child (chain.owns_unique checked own finish)) sameSide
+
+/-- With opposite facing contacts, every gap of a turn-only interior
+child has the same folded side at its right endpoint. -/
+theorem CoveredCeilingChain.right_end_parity_of_turn_only_interior_child
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (l r : Fin m) (next : l.succ = r.castSucc)
+    (onlyTurns : ∀ j : Fin word.length, chain.Owns l.succ j.castSucc → chain.Owns l.succ j.succ →
+      (word.get j).switchWalls = false)
+    (opposite : (chain.ray l).val.val % 2 ≠ (chain.ray r).val.val % 2) :
+    ∀ p, chain.Owns l.succ p → rightEndParity word p = (chain.ray r).val.val % 2 := by
+  classical
+  let t := l.succ
+  let base := (chain.ray r).val.val % 2
+  let state (p : Gap word) := if chain.Owns t p then rightEndParity word p else base
+  have after : 0 < t.val := Nat.zero_lt_succ _
+  have before : t.val < m := by change l.succ.val < m; rw [next]; exact r.isLt
+  have crossing {j : Fin word.length} (leaves : chain.Leaves t j) :
+      state j.castSucc = state j.succ := by
+    obtain ⟨k, ray, aligned, side⟩ := chain.interior_exit_at_contact stations checked after before leaves
+    have bits := (RayStationStack.aligned_agree order injective stations checked ray
+      (chain.ray k).property.1 aligned).2
+    have exitsPort :
+        (chain.Owns t (rightTunnelColumn word j) ∧ ¬ chain.Owns t (leftTunnelColumn word j)) ∨
+        (chain.Owns t (leftTunnelColumn word j) ∧ ¬ chain.Owns t (rightTunnelColumn word j)) := by
+      cases dir : goingRight word j.val <;>
+        simpa [CoveredCeilingChain.Leaves, leftTunnelColumn, rightTunnelColumn, dir, or_comm] using leaves
+    have equal : state (leftTunnelColumn word j) = state (rightTunnelColumn word j) := by
+      rcases side with ⟨eq, own⟩ | ⟨eq, own⟩
+      · have same : k = l := Fin.succ_injective _ eq
+        subst k
+        have out := exitsPort.elim And.right (fun h => (h.2 own).elim)
+        have inside : rightEndParity word (rightTunnelColumn word j) = base := by
+          rw [(rightEndParity_of_ray ray).2]
+          unfold base
+          omega
+        simp [state, own, out, inside]
+      · have same : k = r := Fin.castSucc_injective _ (eq.trans next)
+        subst k
+        have out := exitsPort.elim (fun h => (h.2 own).elim) And.right
+        simp [state, own, out, (rightEndParity_of_ray ray).1, base, bits]
+    cases dir : goingRight word j.val
+    · simpa only [leftTunnelColumn, rightTunnelColumn, dir, Bool.false_eq_true, ↓reduceIte] using equal.symm
+    · simpa only [leftTunnelColumn, rightTunnelColumn, dir, ↓reduceIte] using equal
+  have step (j : Fin word.length) : state j.castSucc = state j.succ := by
+    by_cases a : chain.Owns t j.castSucc <;> by_cases b : chain.Owns t j.succ
+    · simp [state, a, b, rightEndParity_eq_of_turn (onlyTurns j a b)]
+    · exact crossing (Or.inl ⟨a, b⟩)
+    · exact crossing (Or.inr ⟨b, a⟩)
+    · simp [state, a, b]
+  have all (p : Gap word) : state 0 = state p := by
+    induction p using Fin.induction with
+    | zero => rfl
+    | succ j ih => exact ih.trans (step j)
+  let port := leftTunnelColumn word (chain.ray r).val
+  have anchor : chain.Owns t port := by
+    change chain.Owns l.succ port
+    rw [next]
+    exact chain.leftPort r
+  have initial : state 0 = base := (all port).trans (by
+    rw [show state port = rightEndParity word port from ite_eq_left anchor]
+    exact (rightEndParity_of_ray (chain.ray r).property.1).1)
+  intro p own
+  change chain.Owns t p at own
+  simpa only [state, ite_eq_left own] using (all p).symm.trans initial
 
 /-- With no retained cuts in any child, the facing contacts of an
 interior child of a covered ceiling have opposite folded sides. If
@@ -238,7 +485,7 @@ theorem Blocks.opposite_contacts_of_no_retained_child_cuts
         eq.symm ▸ right.trans ((congrArg (fun a => (chain.component a).val.val.spanRight) atRight).trans
           (chain.leftEnd k)).symm⟩
     have even := even_retained_rays_of_word_ends_in_child blocks chain stations checked covered
-      columns noCut both.1 both.2
+      columns (fun t j left right => (noCut t j ⟨left, right⟩).elim) both.1 both.2
     have inside {p : Gap word} (own : chain.Owns t p) : p ∈ blocks.columns i :=
       columns.symm ▸ Finset.mem_insert_of_mem (chain.mem_lowerColumns.mpr ⟨_, own⟩)
     have atEnds := retainedRayCount_parity blocks order injective stations checked (inside both.1) (inside both.2)
