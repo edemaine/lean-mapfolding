@@ -845,6 +845,8 @@ sum of visible word markers at each covered gap.
 with the same ray-diagram specification.
 [CorrectnessReduction.lean](MapFolding/CorrectnessReduction.lean) combines
 the remaining obligations in `solveAssignment_correct_iff_no_long_alternating_runs`.
+`solveAssignment_correct_of_remaining_ceiling_cases` combines the two
+ceiling obligations for soundness with the remaining completeness case.
 Its soundness and completeness obligations both exclude adjacent EE and
 WW. Deleting such a pair preserves cached acceptance and static
 foldability.
@@ -990,6 +992,8 @@ run preserves both cached acceptance and static foldability.
   The joint induction makes both properties available for each
   shorter word. Its remaining wall-order cases have covered ceilings
   or uncovered endpoint ceilings whose construction is still needed.
+  The joint induction applies the existing ceiling certificates before
+  passing unresolved components to its order and span-parity obligations.
   A maximal component between the word endpoints has opposite folded
   sides at its exterior interfaces. The parity induction handles such
   components directly.

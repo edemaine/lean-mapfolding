@@ -12,6 +12,7 @@ import MapFolding.TwoTurnCorrectness
 import MapFolding.ValleyContinuation
 import MapFolding.ValleyThirdTurnStatic
 import MapFolding.AnchoredValleySplice
+import MapFolding.TerminalRayCeiling
 import MapFolding.TerminalPruning
 
 namespace MapFolding.GluingCandidate
@@ -661,6 +662,18 @@ theorem solveAssignment_correct_iff_reduced_and_isolation :
       exact (reducedCorrect w reduced.isReduced).mp accepted
     · intro w _ _ _ reduced _ _ _ folded
       exact (reducedCorrect w reduced).mpr folded
+
+/-- The joint ceiling induction discharges soundness once its two
+component obligations hold. Only the residual north cases are needed
+for completeness. -/
+theorem solveAssignment_correct_of_remaining_ceiling_cases
+    (orders : ∀ w, RemainingOrdersWithSpanSides w)
+    (spans : ∀ w, RemainingSpanSides w)
+    (complete : RemainingNorthCompleteness)
+    {n : Nat} (mv : Assignment (n + 1)) :
+    solveAssignment mv = true ↔ FlatFoldable mv :=
+  ⟨solveAssignment_sound_of_remaining_ceiling_cases orders spans mv,
+    solveAssignment_complete_iff_no_long_alternating_runs.mpr complete mv⟩
 
 /-- Full correctness reduces to correctness on words with no equal
 triple turn. Both cached acceptance and static foldability survive

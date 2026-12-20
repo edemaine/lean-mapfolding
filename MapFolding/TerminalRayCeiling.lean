@@ -1919,6 +1919,8 @@ def RemainingSpanSides (word : List Junction) : Prop :=
     (_stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
     (_checked : check (drawWord x height) = true) (g : Gap word),
     (gapSegment order injective g).IsTop →
+    ¬ ((gapSegment order injective g).spanLeft = x (gapLeft word g) ∧
+      (gapSegment order injective g).spanRight = x (gapRight word g)) →
     (∀ (first : Bool) (blocks : Blocks first x) (i : Fin (blocks.boundaries + 1)),
       (∀ a b : Gap word, blocks.index a = blocks.index b ↔
         topComponent _checked (gapSegment order injective a) = topComponent _checked (gapSegment order injective b)) →
@@ -1944,6 +1946,8 @@ theorem checkedSpanSides_of_remaining_step
   let roof := gapSegment order injective g
   have stations : ∀ {s t}, IsStation word s → x s = x t → s = t :=
     drawWord_stations_separate_of_check order checked
+  by_cases aligned : roof.spanLeft = x (gapLeft word g) ∧ roof.spanRight = x (gapRight word g)
+  · exact Segment.spanSidesOpposite_of_endpoint_span stations checked aligned.1 aligned.2
   by_cases blockCase : ∃ (first : Bool) (blocks : Blocks first x) (i : Fin (blocks.boundaries + 1)),
       (∀ a b : Gap word, blocks.index a = blocks.index b ↔
         topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b)) ∧
@@ -2018,7 +2022,7 @@ theorem checkedSpanSides_of_remaining_step
   by_cases endGap : g = 0 ∨ g = Fin.last word.length
   swap
   · by_cases covered : GapCovered x height g
-    · exact remaining x height order injective stations checked g maximal remainingBlock station notMarked notFinalTurn notRayAnchored
+    · exact remaining x height order injective stations checked g maximal aligned remainingBlock station notMarked notFinalTurn notRayAnchored
         notInitialCoveredOrMarked
         (fun uncovered => (uncovered covered).elim) (fun uncovered => (uncovered covered).elim) shorter
     · exact spanSidesOpposite_of_uncovered_nonterminal order injective stations checked maximal
@@ -2039,14 +2043,14 @@ theorem checkedSpanSides_of_remaining_step
       simpa only [Segment.height,gapSegment_height] using low
     obtain ⟨cut⟩ := blocks.exists_ceiling_cut_of_uncovered order gm uncovered highest
     exact cut.spanSidesOpposite_of_initial_ray order injective stations checked jZero jRay
-  exact remaining x height order injective stations checked g maximal remainingBlock station notMarked notFinalTurn notRayAnchored
+  exact remaining x height order injective stations checked g maximal aligned remainingBlock station notMarked notFinalTurn notRayAnchored
     notInitialCoveredOrMarked (fun _ => endGap) (fun openGap zero j start => Bool.eq_false_iff.mpr
       (fun ray => initial ⟨j,start,ray,zero,openGap⟩)) shorter
 
 theorem checkedSpanSides_iff_remaining :
     (∀ word, CheckedSpanSides word) ↔ ∀ word, RemainingSpanSides word := by
   constructor
-  · intro all word x height order injective _ checked g maximal _ _ _ _ _ _ _ _ _
+  · intro all word x height order injective _ checked g maximal _ _ _ _ _ _ _ _ _ _
     exact all word x height order injective checked g maximal
   · intro remaining word
     induction word using (measure (fun w : List Junction => w.length)).wf.induction with
@@ -2996,6 +3000,7 @@ def RemainingOrdersWithSpanSides (word : List Junction) : Prop :=
       g ∈ blocks.columns i →
       (∀ {p}, p ∈ blocks.columns i → p ≠ g → height (gapRun word p) < height (gapRun word g)) →
       ¬ blocks.InternalTurns i →
+      blocks.NoCeilingAssemblyCertificate i order injective _stations checked →
       (∀ pre r keep m, drawWord x height = pre ++ [r] → r.marks = keep ++ [m] → g ≠ Fin.last _) →
       (∀ head tail, drawWord x height = head :: tail → head.marks ≠ [] → g ≠ 0) →
       (g = Fin.last word.length → ¬ Nonempty (UncoveredFinalTurnWithEndpointSpan order injective)) →
@@ -3019,8 +3024,8 @@ theorem checkedComponentOrders_and_spanSides_of_remaining
       fun w len => (ih w len).2
     refine ⟨?_,checkedSpanSides_of_remaining_step (spans word) smallerParity⟩
     intro first x height order injective stations checked blocks top i
-    by_cases turns : blocks.InternalTurns i
-    · exact blocks.hasCheckedComponentOrder_of_internal_turns order injective stations checked top turns
+    apply blocks.hasCheckedComponentOrder_of_ceiling_cases i order injective stations checked top smaller
+    intro turns noCertificate
     by_cases empty : ¬ (blocks.columns i).Nonempty
     · exact blocks.hasCheckedComponentOrder_of_no_retained_cuts order injective stations checked top
         (fun _ kept => empty ⟨_,kept.1⟩)
@@ -3069,7 +3074,7 @@ theorem checkedComponentOrders_and_spanSides_of_remaining
     swap
     · by_cases covered : GapCovered x height g
       · exact orders word first x height order injective stations checked blocks top i g gm (@highest)
-          turns notMarked notInitial notUnmarkedFinal notAlignedInitial (fun h => (h covered).elim) smaller smallerParity
+          turns noCertificate notMarked notInitial notUnmarkedFinal notAlignedInitial (fun h => (h covered).elim) smaller smallerParity
       · have inside : 0 < g.val ∧ g.val < word.length := by
           have lo : g.val ≠ 0 := fun eq => endGap (Or.inl (Fin.ext eq))
           have hi : g.val ≠ word.length := fun eq => endGap (Or.inr (Fin.ext eq))
@@ -3078,7 +3083,16 @@ theorem checkedComponentOrders_and_spanSides_of_remaining
         exact blocks.hasCheckedComponentOrder_of_uncovered_nonterminal_of_smaller_span_parities
           stations checked top gm (@highest) inside covered smaller smallerParity
     exact orders word first x height order injective stations checked blocks top i g gm (@highest)
-      turns notMarked notInitial notUnmarkedFinal notAlignedInitial (fun _ => endGap) smaller smallerParity
+      turns noCertificate notMarked notInitial notUnmarkedFinal notAlignedInitial (fun _ => endGap) smaller smallerParity
+
+/-- The two residual ceiling obligations suffice for soundness of the
+cached solver. -/
+theorem solveAssignment_sound_of_remaining_ceiling_cases
+    (orders : ∀ w, RemainingOrdersWithSpanSides w)
+    (spans : ∀ w, RemainingSpanSides w)
+    {n : Nat} (mv : Assignment (n + 1)) (accepted : solveAssignment mv = true) : FlatFoldable mv :=
+  solveAssignment_sound_of_checkedComponentOrders
+    (fun word => (checkedComponentOrders_and_spanSides_of_remaining orders spans word).1) mv accepted
 
 /-- The word-length induction handles terminal rays before
 passing the remaining components to its callback. -/

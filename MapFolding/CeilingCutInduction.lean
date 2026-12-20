@@ -2244,6 +2244,70 @@ theorem Blocks.hasCheckedComponentOrder_of_covered_final_run_certificate
       simp [List.length_append]
     _ = word.length := congrArg List.length read.symm
 
+/-- A component must be assembled directly only if none of the
+available ceiling constructions applies. -/
+structure Blocks.NoCeilingAssemblyCertificate
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat} {first : Bool}
+    (blocks : Blocks first x) (i : Fin (blocks.boundaries + 1))
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) : Prop where
+  singleRun : ¬ blocks.HasCeilingOverSingleLowerRun height i
+  spanning : ¬ Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked)
+  aligned : ¬ Nonempty (blocks.AlignedCoveredCeiling i order injective stations checked)
+  cutFree : ¬ Nonempty (blocks.CutFreeUncoveredCeiling i order injective)
+  chain : ¬ Nonempty (blocks.UncoveredChainCeiling i order injective stations checked)
+  terminal : ¬ Nonempty (blocks.TerminalPrefixCeiling i order injective)
+  finalRun : ¬ Nonempty (blocks.FinalRunPrefixCeiling i order injective)
+  coveredRun : ¬ Nonempty (blocks.CoveredFinalRunPrefixCeiling i order injective)
+  separatedPorts : ¬ Nonempty (blocks.NonterminalCeilingWithSeparatedPorts height i)
+
+/-- Apply the known constructors before handing a component to the
+word-length induction's remaining case. -/
+theorem Blocks.hasCheckedComponentOrder_of_ceiling_cases
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat} {first : Bool}
+    (blocks : Blocks first x) (i : Fin (blocks.boundaries + 1))
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (ih : ∀ short : List Junction, short.length < word.length → CheckedComponentOrders short)
+    (remaining : ¬ blocks.InternalTurns i →
+      blocks.NoCeilingAssemblyCertificate i order injective stations checked →
+      blocks.HasCheckedComponentOrder order injective i) :
+    blocks.HasCheckedComponentOrder order injective i := by
+  by_cases turns : blocks.InternalTurns i
+  · exact blocks.hasCheckedComponentOrder_of_internal_turns order injective stations checked top turns
+  by_cases oneRun : blocks.HasCeilingOverSingleLowerRun height i
+  · exact blocks.hasCheckedComponentOrder_of_single_lower_run order injective stations checked top oneRun
+  by_cases covered : Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked)
+  · obtain ⟨shape⟩ := covered
+    exact blocks.hasCheckedComponentOrder_of_spanning_covered_ceiling top shape
+  by_cases aligned : Nonempty (blocks.AlignedCoveredCeiling i order injective stations checked)
+  · obtain ⟨shape⟩ := aligned
+    exact blocks.hasCheckedComponentOrder_of_aligned_covered_ceiling top shape
+  by_cases cutFree : Nonempty (blocks.CutFreeUncoveredCeiling i order injective)
+  · obtain ⟨shape⟩ := cutFree
+    exact blocks.hasCheckedComponentOrder_of_cut_free_uncovered_ceiling stations checked top shape
+  by_cases chain : Nonempty (blocks.UncoveredChainCeiling i order injective stations checked)
+  · obtain ⟨shape⟩ := chain
+    exact blocks.hasCheckedComponentOrder_of_uncovered_chain_ceiling top shape
+  by_cases terminal : Nonempty (blocks.TerminalPrefixCeiling i order injective)
+  · obtain ⟨shape⟩ := terminal
+    exact blocks.hasCheckedComponentOrder_of_terminal_certificate stations checked top shape ih
+  by_cases finalRun : Nonempty (blocks.FinalRunPrefixCeiling i order injective)
+  · obtain ⟨shape⟩ := finalRun
+    exact blocks.hasCheckedComponentOrder_of_final_run_certificate stations checked top shape ih
+  by_cases coveredRun : Nonempty (blocks.CoveredFinalRunPrefixCeiling i order injective)
+  · obtain ⟨shape⟩ := coveredRun
+    exact blocks.hasCheckedComponentOrder_of_covered_final_run_certificate stations checked top shape ih
+  by_cases ceiling : Nonempty (blocks.NonterminalCeilingWithSeparatedPorts height i)
+  · obtain ⟨c⟩ := ceiling
+    exact c.cut.assemble_of_shorter_component_orders_with_ordered_ports order injective stations checked top
+      c.member c.highest c.nonterminal c.shareSide c.lowerPorts ih
+  · exact remaining turns ⟨oneRun,covered,aligned,cutFree,chain,terminal,finalRun,coveredRun,ceiling⟩
+
 /-- The induction needs only components with retained rays that
 have no single lower run, chain certificate, or suitable cut
 through an uncovered maximum. -/
@@ -2271,37 +2335,10 @@ theorem checkedComponentOrders_of_remaining
   induction word using (measure (fun word : List Junction => word.length)).wf.induction with
   | h word ih =>
     intro first x height order injective stations checked blocks top i
-    by_cases turns : blocks.InternalTurns i
-    · exact blocks.hasCheckedComponentOrder_of_internal_turns order injective stations checked top turns
-    by_cases oneRun : blocks.HasCeilingOverSingleLowerRun height i
-    · exact blocks.hasCheckedComponentOrder_of_single_lower_run order injective stations checked top oneRun
-    by_cases covered : Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked)
-    · obtain ⟨shape⟩ := covered
-      exact blocks.hasCheckedComponentOrder_of_spanning_covered_ceiling top shape
-    by_cases aligned : Nonempty (blocks.AlignedCoveredCeiling i order injective stations checked)
-    · obtain ⟨shape⟩ := aligned
-      exact blocks.hasCheckedComponentOrder_of_aligned_covered_ceiling top shape
-    by_cases cutFree : Nonempty (blocks.CutFreeUncoveredCeiling i order injective)
-    · obtain ⟨shape⟩ := cutFree
-      exact blocks.hasCheckedComponentOrder_of_cut_free_uncovered_ceiling stations checked top shape
-    by_cases chain : Nonempty (blocks.UncoveredChainCeiling i order injective stations checked)
-    · obtain ⟨shape⟩ := chain
-      exact blocks.hasCheckedComponentOrder_of_uncovered_chain_ceiling top shape
-    by_cases terminal : Nonempty (blocks.TerminalPrefixCeiling i order injective)
-    · obtain ⟨shape⟩ := terminal
-      exact blocks.hasCheckedComponentOrder_of_terminal_certificate stations checked top shape ih
-    by_cases finalRun : Nonempty (blocks.FinalRunPrefixCeiling i order injective)
-    · obtain ⟨shape⟩ := finalRun
-      exact blocks.hasCheckedComponentOrder_of_final_run_certificate stations checked top shape ih
-    by_cases coveredRun : Nonempty (blocks.CoveredFinalRunPrefixCeiling i order injective)
-    · obtain ⟨shape⟩ := coveredRun
-      exact blocks.hasCheckedComponentOrder_of_covered_final_run_certificate stations checked top shape ih
-    by_cases ceiling : Nonempty (blocks.NonterminalCeilingWithSeparatedPorts height i)
-    · obtain ⟨c⟩ := ceiling
-      exact c.cut.assemble_of_shorter_component_orders_with_ordered_ports order injective stations checked top
-        c.member c.highest c.nonterminal c.shareSide c.lowerPorts ih
-    · exact remaining word first x height order injective stations checked blocks top i
-        turns oneRun covered aligned cutFree chain terminal finalRun coveredRun ceiling ih
+    apply blocks.hasCheckedComponentOrder_of_ceiling_cases i order injective stations checked top ih
+    rintro turns ⟨oneRun,covered,aligned,cutFree,chain,terminal,finalRun,coveredRun,ceiling⟩
+    exact remaining word first x height order injective stations checked blocks top i
+      turns oneRun covered aligned cutFree chain terminal finalRun coveredRun ceiling ih
 
 /-- The component-order property on a word suffices for soundness of
 the cached gluing search on that word. -/
