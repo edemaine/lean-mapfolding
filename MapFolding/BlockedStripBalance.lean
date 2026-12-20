@@ -1,4 +1,5 @@
 import MapFolding.DiagramStrip
+import MapFolding.DiagramSlice
 import MapFolding.VerticalContact
 import MapFolding.RaySplice
 import Mathlib.Tactic
@@ -213,5 +214,201 @@ theorem gapBalance_eq_zero_of_contained_unmarked_blockers {runs : List Run} (che
     _ = ∑ u ∈ runs.toFinset, ∑ m ∈ bottom.marks.toFinset, if read u m then m.2.turn else 0 := Finset.sum_comm
     _ = 0 := Finset.sum_eq_zero fun u um =>
       (sum_balanceWhere markNodup (read u)).symm.trans (group u (List.mem_toFinset.mp um))
+
+private theorem visible_height_covers {runs : List Run} {low high : Run} {x : Nat}
+    (seen : visible runs low high x = true) : low.height < high.height ∧ high.covers x = true := by
+  simp only [visible, Bool.and_eq_true, decide_eq_true_eq] at seen
+  exact seen.1
+
+private theorem absent_between_visible {runs : List Run} {low high r : Run} {x : Nat}
+    (seen : visible runs low high x = true) (mem : r ∈ runs) (higher : low.height < r.height)
+    (under : r.height < high.height) : r.covers x = false := by
+  apply Bool.eq_false_iff.mpr
+  intro cover
+  have blocked : (runs.any fun u => low.height < u.height && u.height < high.height && u.covers x) = true :=
+    List.any_eq_true.mpr ⟨r, mem, by simp [higher, under, cover]⟩
+  simp [visible, blocked] at seen
+
+private theorem Run.marks_x_nodup_of_check {runs : List Run} {r : Run}
+    (checked : check runs = true) (mem : r ∈ runs) : (r.marks.map Prod.fst).Nodup := by
+  have ordered := r.marks_increasing (List.all_eq_true.mp (ordered_of_check checked) r mem)
+  have nd : (r.marksLeftToRight.map Prod.fst).Nodup := by
+    have sorted : (r.marksLeftToRight.map Prod.fst).Pairwise (· < ·) := List.pairwise_map.mpr ordered
+    exact sorted.nodup
+  cases side : r.forward <;> simpa [Run.marksLeftToRight, side, List.map_reverse, List.nodup_reverse] using nd
+
+/-- If the intervening segments that meet a covered gap lie entirely
+in that gap, its balance can be read on a single lower run spanning
+the gap. At each abscissa the highest matched marker contributes to
+the first ceiling above it. -/
+theorem gapBalance_eq_zero_of_contained_segments {runs : List Run} (checked : check runs = true)
+    {top bottom : Run} (topMem : top ∈ runs) (bottomMem : bottom ∈ runs)
+    (below : bottom.height < top.height) {lo hi : Nat} (seg : (lo,hi) ∈ top.segments)
+    (bottomLeft : bottom.left ≤ lo) (bottomRight : hi ≤ bottom.right)
+    (contained : ∀ u ∈ runs, bottom.height < u.height → u.height < top.height →
+      ∀ a b, (a,b) ∈ u.segments → (∃ x, lo < x ∧ x < hi ∧ a < x ∧ x < b) → lo ≤ a ∧ b ≤ hi) :
+    gapBalance lo hi bottom.marks = 0 := by
+  classical
+  let pieces := (runs.toFinset.sigma fun u => u.segments.toFinset).filter
+    fun p => bottom.height < p.1.height ∧ p.1.height ≤ top.height ∧ lo ≤ p.2.1 ∧ p.2.2 ≤ hi
+  let receives (p : Σ _u : Run, Nat × Nat) (m : Mark) (r : Run) : Prop :=
+    m ∈ r.marks ∧ p.2.1 < m.1 ∧ m.1 < p.2.2 ∧ visible runs r p.1 m.1 = true
+  have belongs {u : Run} {a b : Nat} :
+      (⟨u,(a,b)⟩ : Σ _u : Run, Nat × Nat) ∈ pieces ↔
+        u ∈ runs ∧ (a,b) ∈ u.segments ∧ bottom.height < u.height ∧ u.height ≤ top.height ∧ lo ≤ a ∧ b ≤ hi := by
+    simp only [pieces, Finset.mem_filter, Finset.mem_sigma, List.mem_toFinset, and_assoc]
+  have ordered (u : Run) (mem : u ∈ runs) := List.all_eq_true.mp (ordered_of_check checked) u mem
+  have marksNodup (u : Run) (mem : u ∈ runs) : u.marks.Nodup :=
+    (u.marks_x_nodup_of_check checked mem).of_map Prod.fst
+  have topBounds := top.segment_endpoints_mem seg
+  have cover {x : Nat} (left : lo ≤ x) (right : x ≤ hi) : top.covers x = true := by
+    simp [Run.covers, (top.point_between_edges (ordered top topMem) topBounds.1).1.trans left,
+      right.trans (top.point_between_edges (ordered top topMem) topBounds.2).2]
+  have bottomCover {x : Nat} (left : lo ≤ x) (right : x ≤ hi) : bottom.covers x = true := by
+    simp [Run.covers, bottomLeft.trans left, right.trans bottomRight]
+  have memberBottom {p : Σ _u : Run, Nat × Nat} (pm : p ∈ pieces) {m : Mark} {r : Run}
+      (rm : r ∈ runs) (seen : receives p m r) : m ∈ bottom.marks := by
+    rcases p with ⟨u,a,b⟩
+    obtain ⟨um, _, upper, _, low, high⟩ := belongs.mp pm
+    obtain ⟨marked, left, right, visible⟩ := seen
+    have inside := bottomCover (low.trans left.le) (right.le.trans high)
+    rcases lt_trichotomy r.height bottom.height with earlier | same | later
+    · exact False.elim (Bool.false_ne_true ((absent_between_visible visible bottomMem earlier upper).symm.trans inside))
+    · have eq := List.inj_on_of_nodup_map (heights_nodup_of_check checked) rm bottomMem same
+      exact eq ▸ marked
+    · exact match_of_check checked rm bottomMem marked later inside
+  let value (p : Σ _u : Run, Nat × Nat) (m : Mark) (r : Run) : Int :=
+    if receives p m r then m.2.turn else 0
+  have balanced (p : Σ _u : Run, Nat × Nat) (pm : p ∈ pieces) :
+      (∑ m ∈ bottom.marks.toFinset, ∑ r ∈ runs.toFinset, value p m r) = 0 := by
+    rcases p with ⟨u,a,b⟩
+    obtain ⟨um, segment, under, _, low, high⟩ := belongs.mp pm
+    have constrained : constrained runs u a b = true := (constrained_iff runs u a b).mpr
+      (fun x left right => ⟨bottom, bottomMem, under, bottomLeft.trans (low.trans left), right.trans_le (high.trans bottomRight)⟩)
+    have proof := balance_of_check checked um segment constrained
+    rw [Finset.sum_comm]
+    refine (Finset.sum_congr (g := fun r => balanceWhere
+      (fun m => a < m.1 && m.1 < b && visible runs r u m.1) r.marks) rfl (fun r rm => ?_)).trans ?_
+    · have share :
+          bottom.marks.toFinset.filter (fun m => receives ⟨u,(a,b)⟩ m r) =
+            r.marks.toFinset.filter (fun m => a < m.1 && m.1 < b && visible runs r u m.1) := by
+        ext m
+        simp only [Finset.mem_filter, List.mem_toFinset, receives, Bool.and_eq_true, decide_eq_true_eq]
+        constructor
+        · rintro ⟨_, marked, l, h, v⟩
+          exact ⟨marked, ⟨l,h⟩,v⟩
+        · rintro ⟨marked, ⟨l,h⟩, v⟩
+          exact ⟨memberBottom pm (List.mem_toFinset.mp rm) ⟨marked,l,h,v⟩, marked,l,h,v⟩
+      dsimp only [value]
+      rw [← Finset.sum_filter, share, Finset.sum_filter]
+      exact (sum_balanceWhere (marksNodup r (List.mem_toFinset.mp rm)) _).symm
+    · rwa [visibleBalance, ← List.sum_toFinset _ ((heights_nodup_of_check checked).of_map Run.height)] at proof
+  have allocation (m : Mark) (mm : m ∈ bottom.marks) :
+      (∑ p ∈ pieces, ∑ r ∈ runs.toFinset, value p m r) =
+        if (lo < m.1 && m.1 < hi) then m.2.turn else 0 := by
+    by_cases here : lo < m.1 ∧ m.1 < hi
+    · let sources := runs.toFinset.filter fun r => r.height < top.height ∧ m ∈ r.marks
+      have present : bottom ∈ sources :=
+        Finset.mem_filter.mpr ⟨List.mem_toFinset.mpr bottomMem, below, mm⟩
+      obtain ⟨source, sourceMem, highest⟩ := Finset.exists_max_image sources Run.height ⟨bottom,present⟩
+      obtain ⟨sm, sourceLow, marked⟩ := Finset.mem_filter.mp sourceMem
+      have inRuns := List.mem_toFinset.mp sm
+      have sourceAbove : bottom.height ≤ source.height := highest bottom present
+      obtain ⟨hit, hitMem, hitHigh, sourceSeen, uniqueHit⟩ := existsUnique_visible_above checked
+        topMem sourceLow (cover here.1.le here.2.le)
+      have hitCovers := (visible_height_covers sourceSeen).2
+      have xInside := source.mark_inside_cover_of_check checked inRuns hitMem marked hitCovers
+      have absentPoint : m.1 ∉ hit.points := by
+        intro point
+        by_cases topHit : hit = top
+        · exact (top.no_point_inside_segment (ordered top topMem) seg (topHit ▸ point)) here
+        · obtain ⟨other, om, sameX⟩ := hit.marker_of_interior_point point xInside.1 xInside.2
+          have high : hit.height < top.height := lt_of_le_of_ne hitHigh (fun eq =>
+            topHit (List.inj_on_of_nodup_map (heights_nodup_of_check checked) hitMem topMem eq))
+          have aboveB := sourceAbove.trans_lt (visible_height_covers sourceSeen).1
+          have otherBottom := match_of_check checked hitMem bottomMem om aboveB
+            (sameX.symm ▸ bottomCover here.1.le here.2.le)
+          have eq := List.inj_on_of_nodup_map (bottom.marks_x_nodup_of_check checked bottomMem)
+            otherBottom mm sameX
+          have hitSource : hit ∈ sources := Finset.mem_filter.mpr ⟨List.mem_toFinset.mpr hitMem, high, eq ▸ om⟩
+          exact (visible_height_covers sourceSeen).1.not_ge (highest hit hitSource)
+      obtain ⟨a,b,segment,left,right⟩ := hit.segment_covering_unit xInside.1.le xInside.2
+      have strict : a < m.1 := lt_of_le_of_ne left
+        (fun eq => absentPoint (eq ▸ (hit.segment_endpoints_mem segment).1))
+      have range : lo ≤ a ∧ b ≤ hi := by
+        by_cases topHit : hit = top
+        · subst hit
+          by_contra outside
+          have different : (a,b) ≠ (lo,hi) := by
+            rintro ⟨rfl,rfl⟩
+            exact outside ⟨le_rfl,le_rfl⟩
+          have apart := top.segments_separated (ordered top topMem) segment seg different
+          rcases apart with small | large <;> omega
+        · have high : hit.height < top.height := lt_of_le_of_ne hitHigh
+            (fun eq => topHit (List.inj_on_of_nodup_map (heights_nodup_of_check checked) hitMem topMem eq))
+          exact contained hit hitMem (sourceAbove.trans_lt (visible_height_covers sourceSeen).1) high a b
+            segment ⟨m.1, here.1, here.2, strict, right⟩
+      let chosen : Σ _u : Run, Nat × Nat := ⟨hit,(a,b)⟩
+      have chosenMem : chosen ∈ pieces := belongs.mpr
+        ⟨hitMem,segment,sourceAbove.trans_lt (visible_height_covers sourceSeen).1,hitHigh,range.1,range.2⟩
+      have receivesChosen : receives chosen m source := ⟨marked,strict,right,sourceSeen⟩
+      have only {p : Σ _u : Run, Nat × Nat} {r : Run} (pm : p ∈ pieces) (rm : r ∈ runs)
+          (seen : receives p m r) : p = chosen ∧ r = source := by
+        rcases p with ⟨u,l,h⟩
+        obtain ⟨um, interval, _, hu, _, _⟩ := belongs.mp pm
+        obtain ⟨ray, loM, hiM, vis⟩ := seen
+        have rBelow := (visible_height_covers vis).1.trans_le hu
+        have rs : r ∈ sources := Finset.mem_filter.mpr ⟨List.mem_toFinset.mpr rm, rBelow, ray⟩
+        have sourceCovers : source.covers m.1 = true := by
+          have inside := source.mark_inside (ordered source inRuns) marked
+          simp [Run.covers, inside.1.le, inside.2.le]
+        have cannotHaveMark : m ∉ u.marks := fun hm =>
+          u.no_point_inside_segment (ordered u um) interval
+            (List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_map_of_mem hm))) ⟨loM,hiM⟩
+        have eqSource : r = source := by
+          have le := highest r rs
+          apply List.inj_on_of_nodup_map (heights_nodup_of_check checked) rm inRuns
+          refine le.antisymm (Nat.le_of_not_gt fun lt => ?_)
+          rcases lt_trichotomy source.height u.height with lower | equal | greater
+          · exact Bool.false_ne_true ((absent_between_visible vis inRuns lt lower).symm.trans sourceCovers)
+          · exact cannotHaveMark ((List.inj_on_of_nodup_map (heights_nodup_of_check checked) inRuns um equal) ▸ marked)
+          · exact cannotHaveMark (match_of_check checked inRuns um marked greater (visible_height_covers vis).2)
+        have eqRun : u = hit := uniqueHit u um (eqSource ▸ vis)
+        subst u
+        have sameSeg : (l,h) = (a,b) := by
+          change l < m.1 at loM
+          change m.1 < h at hiM
+          by_contra different
+          have apart := hit.segments_separated (ordered hit hitMem) interval segment different
+          rcases apart with small | large <;> omega
+        exact ⟨congrArg (fun s => (⟨hit,s⟩ : Σ _u : Run, Nat × Nat)) sameSeg, eqSource⟩
+      rw [Finset.sum_eq_single_of_mem chosen chosenMem]
+      · rw [Finset.sum_eq_single_of_mem source sm]
+        · simp [value, receivesChosen, here.1, here.2]
+        · intro r rm different
+          exact ite_eq_right (fun received => different (only chosenMem (List.mem_toFinset.mp rm) received).2)
+      · intro p pm different
+        apply Finset.sum_eq_zero
+        intro r rm
+        exact ite_eq_right (fun received => different (only pm (List.mem_toFinset.mp rm) received).1)
+    · have no : (lo < m.1 && m.1 < hi) = false := by
+        apply Bool.eq_false_iff.mpr
+        intro yes
+        exact here (by simpa only [Bool.and_eq_true, decide_eq_true_eq] using yes)
+      simp only [no, Bool.false_eq_true, ↓reduceIte]
+      apply Finset.sum_eq_zero
+      rintro ⟨u,a,b⟩ pm
+      obtain ⟨_,_,_,_,left,right⟩ := belongs.mp pm
+      apply Finset.sum_eq_zero
+      intro r _
+      exact ite_eq_right (fun received => here ⟨left.trans_lt received.2.1, received.2.2.1.trans_le right⟩)
+  calc
+    gapBalance lo hi bottom.marks =
+        ∑ m ∈ bottom.marks.toFinset, if (lo < m.1 && m.1 < hi) then m.2.turn else 0 :=
+      sum_balanceWhere (marksNodup bottom bottomMem) _
+    _ = ∑ m ∈ bottom.marks.toFinset, ∑ p ∈ pieces, ∑ r ∈ runs.toFinset, value p m r :=
+      Finset.sum_congr rfl fun m mm => (allocation m (List.mem_toFinset.mp mm)).symm
+    _ = ∑ p ∈ pieces, ∑ m ∈ bottom.marks.toFinset, ∑ r ∈ runs.toFinset, value p m r := Finset.sum_comm
+    _ = 0 := Finset.sum_eq_zero balanced
 
 end MapFolding.RayDiagram

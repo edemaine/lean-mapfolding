@@ -12,7 +12,6 @@ private theorem anchored_arrangements {runs : List Run} {top bottom : Run} {anch
     (checked : check runs = true) (topMem : top ∈ runs) (bottomMem : bottom ∈ runs)
     (below : bottom.height < top.height) (left : bottom.left ≤ top.left) (right : top.right ≤ bottom.right)
     (marks : top.marksLeftToRight ≠ [])
-    (otherUnmarked : ∀ u ∈ runs, u.height < top.height → u ≠ bottom → u.marks = [])
     (freeAtAnchor : ∀ u ∈ runs, bottom.height < u.height → u.height < top.height → u.covers anchor = false) :
     let a := top.marksLeftToRight
     let b := bottom.marksLeftToRight
@@ -29,24 +28,28 @@ private theorem anchored_arrangements {runs : List Run} {top bottom : Run} {anch
   have markOfBot {m : Mark} (mem : m ∈ b) : m ∈ bottom.marks := by
     cases dir : bottom.forward <;> simpa [b, Run.marksLeftToRight, dir] using mem
   have clearAt {u : Run} (mem : u ∈ runs) (higher : bottom.height < u.height) (under : u.height < top.height)
-      {x : Nat} (point : atAnchorOrMark x) : u.covers x = false := by
+      {x l h : Nat} (segment : (l,h) ∈ u.segments) (point : atAnchorOrMark x) :
+      ¬ (l < x ∧ x < h) := by
+    intro within
+    have well := List.all_eq_true.mp (ordered_of_check checked) u mem
+    obtain ⟨leftEnd, rightEnd⟩ := u.segment_endpoints_mem segment
+    have lo := (u.point_between_edges well leftEnd).1.trans within.1.le
+    have hi := within.2.le.trans (u.point_between_edges well rightEnd).2
+    have covered : u.covers x = true := by simp [Run.covers, lo, hi]
     rcases point with rfl | ⟨m, marked, rfl⟩
-    · exact freeAtAnchor u mem higher under
-    · apply Bool.eq_false_iff.mpr
-      intro cover
-      have found := match_of_check checked topMem mem marked under cover
-      have unmarked := otherUnmarked u mem under (fun eq => higher.ne (congrArg Run.height eq).symm)
-      simp [unmarked] at found
+    · exact Bool.false_ne_true ((freeAtAnchor u mem higher under).symm.trans covered)
+    · have found := match_of_check checked topMem mem marked under covered
+      have endpoint : m.1 ∈ u.points :=
+        List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_map_of_mem found))
+      exact u.no_point_inside_segment well segment endpoint within
   have zero {lo hi : Nat} (seg : (lo,hi) ∈ top.segments) (loBound : top.left ≤ lo) (hiBound : hi ≤ top.right)
       (loSafe : atAnchorOrMark lo) (hiSafe : atAnchorOrMark hi) : gapBalance lo hi b = 0 := by
-    have v := gapBalance_eq_zero_of_contained_unmarked_blockers checked topMem bottomMem below seg
-      loBound hiBound (left.trans loBound) (hiBound.trans right) otherUnmarked
-    have value := v (fun u um higher under m _ lower upper cover => by
-      have leftClear := clearAt um higher under loSafe
-      have rightClear := clearAt um higher under hiSafe
-      simp only [Run.covers, Bool.and_eq_false_iff, Bool.and_eq_true, decide_eq_true_eq, decide_eq_false_iff_not]
-        at leftClear rightClear cover
-      omega)
+    have value := gapBalance_eq_zero_of_contained_segments checked topMem bottomMem below seg
+      (left.trans loBound) (hiBound.trans right) (fun u mem higher under l h segment overlap => by
+        obtain ⟨x, loX, hiX, lX, hX⟩ := overlap
+        have clearLo := clearAt mem higher under segment loSafe
+        have clearHi := clearAt mem higher under segment hiSafe
+        omega)
     cases sign : bottom.forward <;>
       simpa [gapBalance, balanceWhere, b, Run.marksLeftToRight, sign, List.filter_reverse, List.map_reverse,
         balance_reverse] using value
@@ -133,7 +136,6 @@ private theorem lower_outer_arm_arranged {runs : List Run} {top bottom : Run}
     (direction : top.forward ≠ bottom.forward) (atStart : Bool)
     (turn : (if atStart then top.start else top.finish) = (if atStart then bottom.finish else bottom.start))
     (far : top.covers (if atStart then bottom.start else bottom.finish) = false)
-    (otherUnmarked : ∀ u ∈ runs, u.height < top.height → u ≠ bottom → u.marks = [])
     (freeAtTurn : ∀ u ∈ runs, bottom.height < u.height → u.height < top.height →
       u.covers (if atStart then top.start else top.finish) = false) :
     ∃ v, Arrangable 0 v (if atStart then top.marks.map Prod.snd else (top.marks.map Prod.snd).reverse)
@@ -180,7 +182,7 @@ private theorem lower_outer_arm_arranged {runs : List Run} {top bottom : Run}
   have nonemptySorted : top.marksLeftToRight ≠ [] := by
     cases dir : top.forward <;> simpa [Run.marksLeftToRight, dir] using nonempty
   obtain ⟨arranged, starts, ends⟩ := anchored_arrangements checked topMem bottomMem below
-    bounds.1 bounds.2 nonemptySorted otherUnmarked freeAtTurn
+    bounds.1 bounds.2 nonemptySorted freeAtTurn
   rcases axes with ⟨dirA, dirB, atLeft, shared, _⟩ | ⟨dirA, dirB, atRight, shared, _⟩
   · rw [starts atLeft shared] at arranged
     cases atStart <;>
@@ -196,9 +198,8 @@ namespace MapFolding.GluingCandidate
 
 open RayDiagram RayMatching
 
-private theorem arranged_valley_between_unmarked_runs {pre post : List Run} {a b c : Run}
+theorem arranged_consecutive_valley_runs {pre post : List Run} {a b c : Run}
     (checked : check (pre ++ a :: b :: c :: post) = true)
-    (unmarked : ∀ r ∈ pre ++ post, r.marks = [])
     (east : b.height < a.height) (west : b.height < c.height)
     (aMarks : a.marks ≠ []) (cMarks : c.marks ≠ []) :
     (∃ v, Arrangable 0 v (a.marks.map Prod.snd).reverse (b.marks.map Prod.snd)) ∨
@@ -218,38 +219,20 @@ private theorem arranged_valley_between_unmarked_runs {pre post : List Run} {a b
   rcases lt_or_gt_of_ne arms with aLower | cLower
   · have far : a.covers b.finish = false := by
       simpa [Nat.min_eq_left west.le, Nat.max_eq_right west.le, east, aLower] using bc.2 a aMem
-    have lowUnmarked (u : Run) (mem : u ∈ runs) (low : u.height < a.height) (different : u ≠ b) :
-        u.marks = [] := by
-      simp only [runs, List.mem_append, List.mem_cons] at mem
-      rcases mem with front | rfl | rfl | rfl | rear
-      · exact unmarked _ (List.mem_append_left _ front)
-      · exact (low.false).elim
-      · exact (different rfl).elim
-      · exact (aLower.not_gt low).elim
-      · exact unmarked _ (List.mem_append_right _ rear)
     have clear (u : Run) (mem : u ∈ runs) (high : b.height < u.height) (low : u.height < a.height) :
         u.covers a.finish = false := by
       simpa [Nat.min_eq_right east.le, Nat.max_eq_left east.le, high, low] using ab.2 u mem
     exact Or.inl (lower_outer_arm_arranged checked aMem bMem east aMarks ab.1.2 false ab.1.1
-      far lowUnmarked clear)
+      far clear)
   · have far : c.covers b.start = false := by
       rw [← ab.1.1]
       simpa [Nat.min_eq_right east.le, Nat.max_eq_left east.le, west, cLower] using ab.2 c cMem
-    have lowUnmarked (u : Run) (mem : u ∈ runs) (low : u.height < c.height) (different : u ≠ b) :
-        u.marks = [] := by
-      simp only [runs, List.mem_append, List.mem_cons] at mem
-      rcases mem with front | rfl | rfl | rfl | rear
-      · exact unmarked _ (List.mem_append_left _ front)
-      · exact (cLower.not_gt low).elim
-      · exact (different rfl).elim
-      · exact (low.false).elim
-      · exact unmarked _ (List.mem_append_right _ rear)
     have clear (u : Run) (mem : u ∈ runs) (high : b.height < u.height) (low : u.height < c.height) :
         u.covers c.start = false := by
       rw [← bc.1.1]
       simpa [Nat.min_eq_left west.le, Nat.max_eq_right west.le, high, low] using bc.2 u mem
     exact Or.inr (lower_outer_arm_arranged checked cMem bMem west cMarks bc.1.2.symm true bc.1.1.symm
-      far lowUnmarked clear)
+      far clear)
 
 /-- Correctness for a ray-bounded two-turn core survives any number
 of terminal turns at either end. -/
@@ -276,11 +259,11 @@ theorem solveWordCached_iff_flatFoldable_of_valley_core (first : Bool) (leading 
         ∀ j ∈ js, j.switchWalls = false := by
       intro j mem
       rcases all j mem with rfl | rfl <;> rfl
-    obtain ⟨pre,a,b,c,post,rfl,unmarked,east,west,ar,br,cr⟩ :=
+    obtain ⟨pre,a,b,c,post,rfl,_,east,west,ar,br,cr⟩ :=
       read_valley_between_terminal_turns checked (turns _ leadingTurns) (turns _ trailingTurns) coreRead
     have leftHas : a.marks ≠ [] := fun empty => nonemptyLeft (ar.symm.trans (empty ▸ rfl))
     have rightHas : c.marks ≠ [] := fun empty => nonemptyRight (cr.symm.trans (empty ▸ rfl))
-    have matching := arranged_valley_between_unmarked_runs checked unmarked east west leftHas rightHas
+    have matching := arranged_consecutive_valley_runs checked east west leftHas rightHas
     have coreAccepted : solveWordCached core = true := (solveWordCached_iff_arrangable_valley
       left middle right nonemptyLeft nonemptyRight).mpr (by simpa only [ar,br,cr] using matching)
     exact solveWordCached_sound_of_valley first left middle right nonemptyLeft nonemptyRight coreAccepted
