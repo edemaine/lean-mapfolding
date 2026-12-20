@@ -829,15 +829,11 @@ theorem word_snoc_unmarked (past : List Run) (last added : Run) (unmarked : adde
     cases past <;> simp only [List.cons_append, List.nil_append, word, List.append_assoc] at ih ⊢ <;>
       simp [unmarked, ← ih]
 
-/-- A terminal east or west turn can be added to any checked ray diagram.
-Spacing its coordinates leaves room for the new unmarked run beside
-the old endpoint without changing any of the old checks. -/
-theorem exists_check_append_turn {runs : List Run} (valid : check runs = true) (east : Bool) :
-    ∃ result : List Run, word result = word runs ++ [if east then .east else .west] ∧
-      check result = true := by
-  have nonempty : runs ≠ [] := fun eq => by rw [eq] at valid; cases valid
-  obtain ⟨past, r, rfl⟩ : ∃ past r, runs = past ++ [r] :=
-    ⟨runs.dropLast, runs.getLast nonempty, (List.dropLast_append_getLast nonempty).symm⟩
+private theorem check_append_turn {past : List Run} {r : Run}
+    (valid : check (past ++ [r]) = true) (east : Bool) :
+    ∃ before last, word (before ++ [last]) = word (past ++ [r]) ++ [if east then .east else .west] ∧
+      check (before ++ [last]) = true ∧
+      (east = false → (∀ s ∈ past, s.height < r.height) → ∀ s ∈ before, s.height < last.height) := by
   let scale := Run.reindex (fun q => 3 * q) (fun h => 2 * h + 1)
   let old := past.map scale
   let last := scale r
@@ -867,19 +863,39 @@ theorem exists_check_append_turn {runs : List Run} (valid : check runs = true) (
     obtain ⟨t, _, rfl⟩ := List.mem_map.mp mem
     change (2 * t.height + 1) % 2 = 1
     omega
-  refine ⟨(old ++ [last]) ++ [terminalTurn last east], ?_,
-    check_snoc_terminalTurn east checked grid odd⟩
-  have lastHeight : last.height = 2 * r.height + 1 := rfl
-  have turnHeight : (terminalTurn last east).height = (if east then last.height - 1 else last.height + 1) := rfl
-  have turnLabel : (if (terminalTurn last east).height < last.height then Junction.east else .west) =
-      (if east then .east else .west) := by
-    rw [turnHeight, lastHeight]
-    cases east
-    · change (if 2 * r.height + 1 + 1 < 2 * r.height + 1 then Junction.east else .west) = .west
-      exact ite_eq_right (by omega)
-    · change (if 2 * r.height + 1 - 1 < 2 * r.height + 1 then Junction.east else .west) = .east
-      exact ite_eq_left (by omega)
-  rw [word_snoc_unmarked old last _ rfl, ← mapped, order.word_reindex, turnLabel]
+  refine ⟨old ++ [last], terminalTurn last east, ?_, check_snoc_terminalTurn east checked grid odd, ?_⟩
+  · have lastHeight : last.height = 2 * r.height + 1 := rfl
+    have turnHeight : (terminalTurn last east).height = (if east then last.height - 1 else last.height + 1) := rfl
+    have turnLabel : (if (terminalTurn last east).height < last.height then Junction.east else .west) =
+        (if east then .east else .west) := by
+      rw [turnHeight, lastHeight]
+      cases east
+      · change (if 2 * r.height + 1 + 1 < 2 * r.height + 1 then Junction.east else .west) = .west
+        exact ite_eq_right (by omega)
+      · change (if 2 * r.height + 1 - 1 < 2 * r.height + 1 then Junction.east else .west) = .east
+        exact ite_eq_left (by omega)
+    rw [word_snoc_unmarked old last _ rfl, ← mapped, order.word_reindex, turnLabel]
+
+  · rintro rfl highest s mem
+    rcases List.mem_append.mp mem with earlier | oldLast
+    · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp earlier
+      have lt := highest u hu
+      change 2 * u.height + 1 < 2 * r.height + 1 + 1
+      omega
+    · obtain rfl := List.mem_singleton.mp oldLast
+      exact Nat.lt_succ_self _
+
+/-- A terminal east or west turn can be added to any checked ray diagram.
+Spacing its coordinates leaves room for the new unmarked run beside
+the old endpoint without changing any of the old checks. -/
+theorem exists_check_append_turn {runs : List Run} (valid : check runs = true) (east : Bool) :
+    ∃ result : List Run, word result = word runs ++ [if east then .east else .west] ∧
+      check result = true := by
+  have nonempty : runs ≠ [] := fun eq => by rw [eq] at valid; cases valid
+  obtain ⟨past, r, rfl⟩ : ∃ past r, runs = past ++ [r] :=
+    ⟨runs.dropLast, runs.getLast nonempty, (List.dropLast_append_getLast nonempty).symm⟩
+  obtain ⟨before, last, reads, checked, _⟩ := check_append_turn valid east
+  exact ⟨before ++ [last], reads, checked⟩
 
 /-- A highest final run can continue with an arbitrary ray. Stretch
 its last gap into exposed space before joining the single-ray run. -/
@@ -1044,5 +1060,37 @@ theorem check_append_rays_of_highest_finish {past : List Run} {r : Run}
     obtain ⟨before, last, valid, read, high⟩ := check_append_ray_of_highest_finish checked highest label
     obtain ⟨result, final, valid', read', high'⟩ := ih valid high
     exact ⟨result, final, valid', by simp [read', read, List.append_assoc], high'⟩
+
+/-- A suffix of ray markers and ascending turns extends a checked
+diagram with a highest final run and again leaves its final run highest. -/
+theorem check_append_no_east_of_highest_finish {past : List Run} {r : Run}
+    (checked : check (past ++ [r]) = true) (highest : ∀ s ∈ past, s.height < r.height)
+    (suffix : List Junction) (noEast : .east ∉ suffix) :
+    ∃ before last, check (before ++ [last]) = true ∧
+      word (before ++ [last]) = word (past ++ [r]) ++ suffix ∧
+      ∀ s ∈ before, s.height < last.height := by
+  induction suffix generalizing past r with
+  | nil => exact ⟨past, r, checked, by simp, highest⟩
+  | cons j js ih =>
+    have next (before : List Run) (last : Run) (valid : check (before ++ [last]) = true)
+        (read : word (before ++ [last]) = word (past ++ [r]) ++ [j])
+        (high : ∀ s ∈ before, s.height < last.height) :
+        ∃ result final, check (result ++ [final]) = true ∧
+          word (result ++ [final]) = word (past ++ [r]) ++ (j :: js) ∧
+          ∀ s ∈ result, s.height < final.height := by
+      obtain ⟨result, final, valid', reads, high'⟩ :=
+        ih valid high (fun bad => noEast (List.mem_cons_of_mem _ bad))
+      exact ⟨result, final, valid', by simp [reads, read, List.append_assoc], high'⟩
+    cases j with
+    | east => exact (noEast List.mem_cons_self).elim
+    | west =>
+      obtain ⟨before, last, read, valid, high⟩ := check_append_turn checked false
+      exact next before last valid read (high rfl highest)
+    | north =>
+      obtain ⟨before, last, valid, read, high⟩ := check_append_ray_of_highest_finish checked highest .north
+      exact next before last valid read high
+    | south =>
+      obtain ⟨before, last, valid, read, high⟩ := check_append_ray_of_highest_finish checked highest .south
+      exact next before last valid read high
 
 end MapFolding.RayDiagram

@@ -153,19 +153,28 @@ theorem exists_check_splice_at_highest_finish {as bs : List Run} {a b : Run}
     sideA sideB preHigh tailHigh distinct,
     (word_splice pre after firstHeight.symm).trans (by rw [readA, reads, readB])⟩
 
-/-- Every word with all west turns before all east turns admits a
-checked diagram. The two cones are joined at their highest runs. -/
-theorem exists_check_west_then_east (u v : List Junction) (noEast : .east ∉ u) (noWest : .west ∉ v) :
-    ∃ runs, word runs = u ++ v ∧ check runs = true := by
+/-- Attach any suffix without a west turn to a diagram whose final run
+is highest, by splicing to the highest run of a reversed ascending cone. -/
+theorem exists_check_append_no_west_of_highest_finish {pre : List Run} {last : Run}
+    (validA : check (pre ++ [last]) = true) (highA : ∀ r ∈ pre, r.height < last.height)
+    (v : List Junction) (noWest : .west ∉ v) :
+    ∃ runs, check runs = true ∧ word runs = word (pre ++ [last]) ++ v := by
   have reversed : .east ∉ reverseWord v := by
     intro mem
     obtain ⟨letter, hr, eq⟩ := List.mem_map.mp mem
     have hw : letter = .west := by cases letter <;> simp_all [Junction.reverseTurn]
     exact noWest (hw ▸ List.mem_reverse.mp hr)
-  obtain ⟨as, a, readA, validA, highA⟩ := exists_of_no_east_with_highest_finish u noEast
   obtain ⟨bs, b, readB, validB, highB⟩ := exists_of_no_east_with_highest_finish (reverseWord v) reversed
   obtain ⟨runs, checked, reads⟩ := exists_check_splice_at_highest_finish validA validB highA highB
-  exact ⟨runs, by simpa [readA, readB] using reads, checked⟩
+  exact ⟨runs, checked, by simpa [readB] using reads⟩
+
+/-- Every word with all west turns before all east turns admits a
+checked diagram. The two cones are joined at their highest runs. -/
+theorem exists_check_west_then_east (u v : List Junction) (noEast : .east ∉ u) (noWest : .west ∉ v) :
+    ∃ runs, word runs = u ++ v ∧ check runs = true := by
+  obtain ⟨as, a, readA, validA, highA⟩ := exists_of_no_east_with_highest_finish u noEast
+  obtain ⟨runs, checked, reads⟩ := exists_check_append_no_west_of_highest_finish validA highA v noWest
+  exact ⟨runs, by simpa [readA] using reads, checked⟩
 
 end MapFolding.RayDiagram
 

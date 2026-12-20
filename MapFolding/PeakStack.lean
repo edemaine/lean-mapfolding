@@ -220,65 +220,19 @@ private theorem preserved_interval {x y : Nat} {coord : Bool × Fin (x + 1) → 
       InsideTunnel (wallInterval rank i) (wallInterval rank j)) := by
   simp only [BelowTunnel, InsideTunnel, coordinateInterval, wallInterval, ← Fin.lt_def, cmp, and_self]
 
-/-- Two stacks can be joined along a column whose walls are individually
-extreme in both stacks. -/
-private theorem exists_joined_at_peak
-    (leftExposed : ExposedColumn left (Fin.last m))
-    (rightExposed : ExposedColumn right 0) : Nonempty (TunnelWallOrder first word) := by
-  obtain ⟨lb, leftPlacement⟩ := choose_band leftExposed
-  obtain ⟨rb, rightPlacement⟩ := choose_band rightExposed
-  let coord := joinCoord left right lb rb
-  have roomL : 0 + leftWidth m < joinGap m n := by unfold joinGap; omega
-  have roomR : leftWidth m + rightWidth n < joinGap m n := by unfold joinGap; omega
-  have cmpL (a b : Bool) (i j : Fin (m + 1)) :
-      coord (a, leftCol n i) < coord (b, leftCol n j) ↔ left.wallRank (a, i) < left.wallRank (b, j) := by
-    simpa only [coord, join_left, leftCoord] using arm_compare roomL leftPlacement (a, i) (b, j)
-  have cmpR (a b : Bool) (i j : Fin (n + 1)) :
-      coord (a, rightCol m i) < coord (b, rightCol m j) ↔ right.wallRank (a, i) < right.wallRank (b, j) := by
-    simpa only [coord, join_right, rightCoord] using arm_compare roomR rightPlacement (a, i) (b, j)
-  let loL := bandStart (joinGap m n) lb
-  let loR := bandStart (joinGap m n) rb + leftWidth m
-  let hiL := loL + leftWidth m
-  let hiR := loR + rightWidth n
-  have leftBounds (a : Bool) (i : Fin (m + 1)) (ne : i ≠ Fin.last m) :
-      coord (a, leftCol n i) ∈ Set.Ico loL hiL := by
-    simpa only [coord, join_left, leftCoord, loL, hiL, Nat.add_zero] using
-      (arm_bounds (layout := left) (gap := joinGap m n) (base := 0) (band := lb) a ne)
-  have rightBounds (a : Bool) (i : Fin (n + 1)) (ne : i ≠ 0) :
-      coord (a, rightCol m i) ∈ Set.Ico loR hiR := by
-    simpa only [coord, join_right, rightCoord, loR, hiR] using
-      (arm_bounds (layout := right) (gap := joinGap m n) (base := leftWidth m) (band := rb) a ne)
-  have separated : hiL ≤ loR ∨ hiR ≤ loL := bands_disjoint roomR lb rb
+private theorem exists_joined_order (coord : Wall (m + n) → Nat)
+    (cmpL : ∀ a b i j, coord (a, leftCol n i) < coord (b, leftCol n j) ↔
+      left.wallRank (a, i) < left.wallRank (b, j))
+    (cmpR : ∀ a b i j, coord (a, rightCol m i) < coord (b, rightCol m j) ↔
+      right.wallRank (a, i) < right.wallRank (b, j))
+    (mixed : ∀ {i : Fin (m + 1)} {j : Fin (n + 1)}, i ≠ Fin.last m → j ≠ 0 →
+      LaminarTunnels (coordinateInterval coord (leftCol n i)) (coordinateInterval coord (rightCol m j)))
+    (mixedWalls : ∀ {i : Fin (m + 1)} {j : Fin (n + 1)}, i ≠ Fin.last m → j ≠ 0 → ∀ a b,
+      coord (a, leftCol n i) ≠ coord (b, rightCol m j))
+    (mixedLinks : ∀ (j : Fin m) (k : Fin n), (leftCut n j).val % 2 = (rightCut m k).val % 2 →
+      ∀ a b, ¬ linkCrosses coord (link word (leftCut n j) a) (link word (rightCut m k) b)) :
+    ∃ layout : TunnelWallOrder first word, ∀ a b, layout.wallRank a < layout.wallRank b ↔ coord a < coord b := by
   have pivot : leftCol n (Fin.last m) = rightCol m (0 : Fin (n + 1)) := Fin.ext (by simp [leftCol, rightCol])
-  have leftOutside (a : Bool) (i : Fin (m + 1)) :
-      coord (a, leftCol n i) < loR ∨ hiR ≤ coord (a, leftCol n i) := by
-    by_cases same : i = Fin.last m
-    · subst i
-      simpa [coord, join_left, leftCoord, armCoord, loR, hiR] using pivot_outside (band := rb) roomR a
-    · have h := leftBounds a i same
-      simp only [Set.mem_Ico] at h
-      omega
-  have rightOutside (a : Bool) (i : Fin (n + 1)) :
-      coord (a, rightCol m i) < loL ∨ hiL ≤ coord (a, rightCol m i) := by
-    by_cases same : i = 0
-    · subst i
-      simpa [coord, join_right, rightCoord, armCoord, loL, hiL] using pivot_outside (band := lb) roomL a
-    · have h := rightBounds a i same
-      simp only [Set.mem_Ico] at h
-      omega
-  have crossOrder {i : Fin (m + 1)} {j : Fin (n + 1)} (hi : i ≠ Fin.last m) (hj : j ≠ 0) :
-      (∀ a b, coord (a, leftCol n i) < coord (b, rightCol m j)) ∨
-      (∀ a b, coord (b, rightCol m j) < coord (a, leftCol n i)) := by
-    rcases separated with h | h
-    · left
-      intro a b
-      exact ((leftBounds a i hi).2.trans_le h).trans_le (rightBounds b j hj).1
-    · right
-      intro a b
-      exact ((rightBounds b j hj).2.trans_le h).trans_le (leftBounds a i hi).1
-  have mixed {i : Fin (m + 1)} {j : Fin (n + 1)} (hi : i ≠ Fin.last m) (hj : j ≠ 0) :
-      LaminarTunnels (coordinateInterval coord (leftCol n i)) (coordinateInterval coord (rightCol m j)) :=
-    (crossOrder hi hj).elim (fun h => Or.inl (h true false)) (fun h => Or.inr (Or.inl (h false true)))
   have distinct_of_comp {x : Nat} {embed : Fin (x + 1) → Fin (m + n + 1)}
       {rank : Bool × Fin (x + 1) → Fin (2 * (x + 1))}
       (injective : Function.Injective rank)
@@ -296,7 +250,7 @@ private theorem exists_joined_at_peak
     by_cases hj : j = 0
     · rw [hj, ← pivot] at eq ⊢
       exact distinct_of_comp left.distinct cmpL eq
-    exact (crossOrder hi hj).elim (fun h => ((h a b).ne eq).elim) (fun h => ((h a b).ne eq.symm).elim)
+    exact (mixedWalls hi hj a b eq).elim
   have injective : Function.Injective coord := by
     rintro ⟨a, i⟩ ⟨b, j⟩ eq
     rcases col_cases i with ⟨i, rfl⟩ | ⟨i, rfl⟩ <;> rcases col_cases j with ⟨j, rfl⟩ | ⟨j, rfl⟩
@@ -354,25 +308,6 @@ private theorem exists_joined_at_peak
       cases kind : rightWord word j <;>
         cases phase : tunnelPhase (rightPhase first word) (rightWord word) j.castSucc <;>
         simpa only [kind, phase, TunnelStep, ↓reduceIte, ij.1, ij.2, ji.1, ji.2] using checked
-  have mixedLinks (j : Fin m) (k : Fin n)
-      (parity : (leftCut n j).val % 2 = (rightCut m k).val % 2) (a b : Bool) :
-      ¬ linkCrosses coord (link word (leftCut n j) a) (link word (rightCut m k) b) := by
-    simp only [linkCrosses, link, ← left_castSucc, ← left_succ, ← right_castSucc, ← right_succ]
-    by_cases internal : k.castSucc ≠ (0 : Fin (n + 1))
-    · exact not_alternates_of_outside
-        (leftOutside _ _) (leftOutside _ _) (rightBounds _ _ internal) (rightBounds _ _ (Fin.succ_ne_zero k))
-    · rw [show ∀ a b c d, Alternates a b c d ↔ Alternates c d a b from fun _ _ _ _ => or_comm]
-      have endNe : j.succ ≠ Fin.last m := by
-        intro atPivot
-        have hj := congrArg Fin.val atPivot
-        have hk := congrArg Fin.val (not_not.mp internal)
-        change j.val + 1 = m at hj
-        change k.val = 0 at hk
-        change j.val % 2 = (m + k.val) % 2 at parity
-        omega
-      exact not_alternates_of_outside (rightOutside _ _) (rightOutside _ _)
-        (leftBounds _ _ (fun eq => by have := congrArg Fin.val eq; simp at this; omega))
-        (leftBounds _ _ endNe)
   have links (j k : Fin (m + n)) (ne : j ≠ k) (parity : j.val % 2 = k.val % 2) (a b : Bool) :
       ¬ linkCrosses coord (link word j a) (link word k b) := by
     rcases cut_cases j with ⟨j, rfl⟩ | ⟨j, rfl⟩ <;> rcases cut_cases k with ⟨k, rfl⟩ | ⟨k, rfl⟩
@@ -394,18 +329,260 @@ private theorem exists_joined_at_peak
         change (m + j.val) % 2 = (m + k.val) % 2 at parity
         omega
       exact right.links j k (fun e => ne (congrArg (rightCut m) e)) localParity a b
-  obtain ⟨layout, _⟩ := exists_wall_order_of_coordinates coord injective ordered laminar step links
+  exact exists_wall_order_of_coordinates coord injective ordered laminar step links
+
+/-- Two stacks can be joined along a column whose walls are individually
+extreme in both stacks. -/
+private theorem exists_joined_at_peak
+    (leftExposed : ExposedColumn left (Fin.last m))
+    (rightExposed : ExposedColumn right 0) : Nonempty (TunnelWallOrder first word) := by
+  obtain ⟨lb, leftPlacement⟩ := choose_band leftExposed
+  obtain ⟨rb, rightPlacement⟩ := choose_band rightExposed
+  let coord := joinCoord left right lb rb
+  have roomL : 0 + leftWidth m < joinGap m n := by unfold joinGap; omega
+  have roomR : leftWidth m + rightWidth n < joinGap m n := by unfold joinGap; omega
+  have cmpL (a b : Bool) (i j : Fin (m + 1)) :
+      coord (a, leftCol n i) < coord (b, leftCol n j) ↔ left.wallRank (a, i) < left.wallRank (b, j) := by
+    simpa only [coord, join_left, leftCoord] using arm_compare roomL leftPlacement (a, i) (b, j)
+  have cmpR (a b : Bool) (i j : Fin (n + 1)) :
+      coord (a, rightCol m i) < coord (b, rightCol m j) ↔ right.wallRank (a, i) < right.wallRank (b, j) := by
+    simpa only [coord, join_right, rightCoord] using arm_compare roomR rightPlacement (a, i) (b, j)
+  let loL := bandStart (joinGap m n) lb
+  let loR := bandStart (joinGap m n) rb + leftWidth m
+  let hiL := loL + leftWidth m
+  let hiR := loR + rightWidth n
+  have leftBounds (a : Bool) (i : Fin (m + 1)) (ne : i ≠ Fin.last m) :
+      coord (a, leftCol n i) ∈ Set.Ico loL hiL := by
+    simpa only [coord, join_left, leftCoord, loL, hiL, Nat.add_zero] using
+      (arm_bounds (layout := left) (gap := joinGap m n) (base := 0) (band := lb) a ne)
+  have rightBounds (a : Bool) (i : Fin (n + 1)) (ne : i ≠ 0) :
+      coord (a, rightCol m i) ∈ Set.Ico loR hiR := by
+    simpa only [coord, join_right, rightCoord, loR, hiR] using
+      (arm_bounds (layout := right) (gap := joinGap m n) (base := leftWidth m) (band := rb) a ne)
+  have separated : hiL ≤ loR ∨ hiR ≤ loL := bands_disjoint roomR lb rb
+  have leftOutside (a : Bool) (i : Fin (m + 1)) :
+      coord (a, leftCol n i) < loR ∨ hiR ≤ coord (a, leftCol n i) := by
+    by_cases same : i = Fin.last m
+    · subst i
+      simpa [coord, join_left, leftCoord, armCoord, loR, hiR] using pivot_outside (band := rb) roomR a
+    · have h := leftBounds a i same
+      simp only [Set.mem_Ico] at h
+      omega
+  have rightOutside (a : Bool) (i : Fin (n + 1)) :
+      coord (a, rightCol m i) < loL ∨ hiL ≤ coord (a, rightCol m i) := by
+    by_cases same : i = 0
+    · subst i
+      simpa [coord, join_right, rightCoord, armCoord, loL, hiL] using pivot_outside (band := lb) roomL a
+    · have h := rightBounds a i same
+      simp only [Set.mem_Ico] at h
+      omega
+  have crossOrder {i : Fin (m + 1)} {j : Fin (n + 1)} (hi : i ≠ Fin.last m) (hj : j ≠ 0) :
+      (∀ a b, coord (a, leftCol n i) < coord (b, rightCol m j)) ∨
+      (∀ a b, coord (b, rightCol m j) < coord (a, leftCol n i)) := by
+    rcases separated with h | h
+    · left
+      intro a b
+      exact ((leftBounds a i hi).2.trans_le h).trans_le (rightBounds b j hj).1
+    · right
+      intro a b
+      exact ((rightBounds b j hj).2.trans_le h).trans_le (leftBounds a i hi).1
+  have mixed {i : Fin (m + 1)} {j : Fin (n + 1)} (hi : i ≠ Fin.last m) (hj : j ≠ 0) :
+      LaminarTunnels (coordinateInterval coord (leftCol n i)) (coordinateInterval coord (rightCol m j)) :=
+    (crossOrder hi hj).elim (fun h => Or.inl (h true false)) (fun h => Or.inr (Or.inl (h false true)))
+  have mixedLinks (j : Fin m) (k : Fin n)
+      (parity : (leftCut n j).val % 2 = (rightCut m k).val % 2) (a b : Bool) :
+      ¬ linkCrosses coord (link word (leftCut n j) a) (link word (rightCut m k) b) := by
+    simp only [linkCrosses, link, ← left_castSucc, ← left_succ, ← right_castSucc, ← right_succ]
+    by_cases internal : k.castSucc ≠ (0 : Fin (n + 1))
+    · exact not_alternates_of_outside
+        (leftOutside _ _) (leftOutside _ _) (rightBounds _ _ internal) (rightBounds _ _ (Fin.succ_ne_zero k))
+    · rw [show ∀ a b c d, Alternates a b c d ↔ Alternates c d a b from fun _ _ _ _ => or_comm]
+      have endNe : j.succ ≠ Fin.last m := by
+        intro atPivot
+        have hj := congrArg Fin.val atPivot
+        have hk := congrArg Fin.val (not_not.mp internal)
+        change j.val + 1 = m at hj
+        change k.val = 0 at hk
+        change j.val % 2 = (m + k.val) % 2 at parity
+        omega
+      exact not_alternates_of_outside (rightOutside _ _) (rightOutside _ _)
+        (leftBounds _ _ (fun eq => by have := congrArg Fin.val eq; simp at this; omega))
+        (leftBounds _ _ endNe)
+  obtain ⟨layout, _⟩ := exists_joined_order left right coord cmpL cmpR mixed
+    (fun hi hj a b => (crossOrder hi hj).elim (fun h => (h a b).ne) (fun h => (h a b).ne.symm))
+    mixedLinks
   exact ⟨layout⟩
+
+
+/-- Fill the first tunnel of the right stack with the left stack. The
+shared tunnel encloses every left column and contains no right wall. -/
+private theorem exists_joined_at_enclosing_terminal
+    (encloses : ∀ i ≠ Fin.last m, InsideTunnel (wallInterval left.wallRank i)
+      (wallInterval left.wallRank (Fin.last m)))
+    (clear : ∀ i ≠ (0 : Fin (n+1)), ∀ a, right.wallRank (a,i) < right.wallRank (false,0) ∨
+      right.wallRank (true,0) < right.wallRank (a,i)) :
+    ∃ layout : TunnelWallOrder first word, 0 < n → ExposedColumn right (Fin.last n) →
+      ExposedColumn layout (Fin.last (m+n)) := by
+  let gap := joinGap m n
+  let lcoord := leftCoord left (1 : Fin 3)
+  let rcoord (p : Wall n) :=
+    if p.2 = 0 then pivotCoord gap p.1
+    else if right.wallRank p < right.wallRank (false,0) then (right.wallRank p).val
+    else 2 * gap + 1 + (right.wallRank p).val
+  let coord (p : Wall (m+n)) :=
+    if h : p.2.val < m then lcoord (p.1, ⟨p.2.val, by omega⟩)
+    else rcoord (p.1, ⟨p.2.val-m, by omega⟩)
+  have leftAt (a : Bool) (i : Fin (m+1)) : coord (a, leftCol n i) = lcoord (a,i) := by
+    by_cases before : i.val < m
+    · exact dite_eq_left before
+    · have eq : i = Fin.last m := Fin.ext (by simp only [Fin.val_last]; have := i.isLt; omega)
+      subst i
+      simp [coord, lcoord, leftCol, rcoord, leftCoord, armCoord, gap]
+  have rightAt (a : Bool) (i : Fin (n+1)) : coord (a, rightCol m i) = rcoord (a,i) := by
+    simp [coord, rightCol, Nat.not_lt.mpr (Nat.le_add_right m i.val)]
+  have leftBound (a : Bool) (i : Fin (m+1)) (ne : i ≠ Fin.last m) :
+      gap < lcoord (a,i) ∧ lcoord (a,i) < 2 * gap := by
+    have bound := (left.wallRank (a,i)).isLt
+    have calcCoord : lcoord (a,i) = gap + 1 + (left.wallRank (a,i)).val := by
+      simp [lcoord,leftCoord,armCoord,ne,bandStart,pivotCoord,gap]
+    rw [calcCoord]
+    have room : 2 * (m+1) < gap := by dsimp [gap,joinGap,leftWidth,rightWidth]; omega
+    omega
+  have leftClosed (a : Bool) (i : Fin (m+1)) :
+      gap ≤ lcoord (a,i) ∧ lcoord (a,i) ≤ 2 * gap := by
+    by_cases same : i = Fin.last m
+    · subst i
+      cases a <;> simp [lcoord,leftCoord,armCoord,pivotCoord,gap]
+    · exact ⟨(leftBound a i same).1.le, (leftBound a i same).2.le⟩
+  have cmpL (a b : Bool) (i j : Fin (m+1)) :
+      coord (a,leftCol n i) < coord (b,leftCol n j) ↔ left.wallRank (a,i) < left.wallRank (b,j) := by
+    rw [leftAt,leftAt]
+    apply arm_compare (by change 0 + 2 * (m+1) < 2*(m+1) + 2*(n+1) + 1; omega)
+    intro k ne c
+    have ⟨hleft, hright⟩ := encloses k ne
+    have inside : left.wallRank (false,Fin.last m) < left.wallRank (c,k) ∧
+        left.wallRank (c,k) < left.wallRank (true,Fin.last m) := by
+      cases c
+      · exact ⟨hleft, (left.ordered k).trans hright⟩
+      · exact ⟨hleft.trans (left.ordered k), hright⟩
+    simp [inside.1.not_gt, inside.2]
+  have rcmp (a b : Bool) (i j : Fin (n+1)) :
+      rcoord (a,i) < rcoord (b,j) ↔ right.wallRank (a,i) < right.wallRank (b,j) := by
+    have ib := (right.wallRank (a,i)).isLt
+    have jb := (right.wallRank (b,j)).isLt
+    have ordered := right.ordered 0
+    by_cases hi : i = 0 <;> by_cases hj : j = 0
+    · subst i j
+      have pos : 0 < gap := by dsimp [gap,joinGap,leftWidth,rightWidth]; omega
+      cases a <;> cases b <;> simp only [rcoord, pivotCoord, ite_true, Bool.false_eq_true,
+        ite_false, Fin.lt_def] at ordered ⊢ <;> omega
+    · subst i
+      have outside := clear j hj b
+      cases a <;> simp only [rcoord, hj, ite_false, ite_true, pivotCoord, Fin.lt_def] at outside ordered ⊢ <;>
+        split_ifs <;> dsimp [gap,joinGap,leftWidth,rightWidth] <;> omega
+    · subst j
+      have outside := clear i hi a
+      cases b <;> simp only [rcoord, hi, ite_false, ite_true, pivotCoord, Fin.lt_def] at outside ordered ⊢ <;>
+        split_ifs <;> dsimp [gap,joinGap,leftWidth,rightWidth] <;> omega
+    · simp only [rcoord, hi, hj, ite_false, Fin.lt_def]
+      split_ifs <;> (try dsimp [gap,joinGap,leftWidth,rightWidth]) <;> omega
+  have cmpR (a b : Bool) (i j : Fin (n+1)) :
+      coord (a,rightCol m i) < coord (b,rightCol m j) ↔ right.wallRank (a,i) < right.wallRank (b,j) := by
+    rw [rightAt,rightAt]
+    exact rcmp _ _ _ _
+  have rightBound (a : Bool) (i : Fin (n+1)) (ne : i ≠ 0) :
+      rcoord (a,i) < gap ∨ 2 * gap < rcoord (a,i) := by
+    have bound := (right.wallRank (a,i)).isLt
+    simp only [rcoord, ne, ite_false]
+    split <;> dsimp [gap,joinGap,leftWidth,rightWidth] <;> omega
+  have rightOutside (a : Bool) (i : Fin (n+1)) :
+      rcoord (a,i) ≤ gap ∨ 2 * gap ≤ rcoord (a,i) := by
+    by_cases same : i = 0
+    · subst i
+      cases a <;> simp [rcoord,pivotCoord]
+    · exact (rightBound a i same).imp Nat.le_of_lt Nat.le_of_lt
+  have joined : ∃ layout : TunnelWallOrder first word, ∀ a b,
+      layout.wallRank a < layout.wallRank b ↔ coord a < coord b := by
+    apply exists_joined_order left right coord cmpL cmpR
+    · intro i j hi hj
+      have loL := leftBound false i hi
+      have hiL := leftBound true i hi
+      have loR := rightBound false j hj
+      have hiR := rightBound true j hj
+      have rorder := (rcmp false true j j).mpr (right.ordered j)
+      simp only [LaminarTunnels, BelowTunnel, InsideTunnel, coordinateInterval, leftAt, rightAt]
+      omega
+    · intro i j hi hj a b
+      have aBound := leftBound a i hi
+      have bBound := rightBound b j hj
+      rw [leftAt,rightAt]
+      omega
+    · intro j k parity a b
+      simp only [linkCrosses, link, ← left_castSucc, ← left_succ, ← right_castSucc, ← right_succ, leftAt, rightAt]
+      have starts : j.castSucc ≠ Fin.last m := by
+        intro eq
+        have value := congrArg Fin.val eq
+        change j.val = m at value
+        have := j.isLt
+        omega
+      have firstWall := leftBound a j.castSucc starts
+      have rightWall := rightBound (b ^^ (word (rightCut m k)).switchWalls) k.succ (Fin.succ_ne_zero k)
+      by_cases atPivot : k.castSucc = (0 : Fin (n+1))
+      · have ends : j.succ ≠ Fin.last m := by
+          intro eq
+          have hj := congrArg Fin.val eq
+          have hk := congrArg Fin.val atPivot
+          change j.val + 1 = m at hj
+          change k.val = 0 at hk
+          change j.val % 2 = (m + k.val) % 2 at parity
+          omega
+        have secondWall := leftBound (a ^^ (word (leftCut n j)).switchWalls) j.succ ends
+        have out := rightOutside b k.castSucc
+        unfold Alternates
+        omega
+      · have secondWall := leftClosed (a ^^ (word (leftCut n j)).switchWalls) j.succ
+        have out := rightBound b k.castSucc atPivot
+        unfold Alternates
+        omega
+  obtain ⟨layout, compares⟩ := joined
+  refine ⟨layout, fun positive exposed a => ?_⟩
+  have lastAt : rightCol m (Fin.last n) = Fin.last (m+n) := Fin.ext rfl
+  have notFirst : (0 : Fin (n+1)) ≠ Fin.last n := by
+    intro eq
+    have value := congrArg Fin.val eq
+    change 0 = n at value
+    omega
+  rcases exposed a with above | below
+  · left
+    intro i ne b
+    have root := (rcmp true a 0 (Fin.last n)).mpr (above 0 notFirst true)
+    have room : 2 * gap < rcoord (a, Fin.last n) := by simpa [rcoord,pivotCoord] using root
+    apply (compares _ _).mpr
+    rw [← lastAt]
+    rcases col_cases i with ⟨j, rfl⟩ | ⟨j, rfl⟩
+    · rw [leftAt,rightAt]
+      exact (leftClosed b j).2.trans_lt room
+    · exact (cmpR _ _ _ _).mpr (above j (fun eq => ne (eq ▸ lastAt)) b)
+  · right
+    intro i ne b
+    have root := (rcmp a false (Fin.last n) 0).mpr (below 0 notFirst false)
+    have room : rcoord (a, Fin.last n) < gap := by simpa [rcoord,pivotCoord] using root
+    apply (compares _ _).mpr
+    rw [← lastAt]
+    rcases col_cases i with ⟨j, rfl⟩ | ⟨j, rfl⟩
+    · rw [rightAt,leftAt]
+      exact room.trans_le (leftClosed b j).1
+    · exact (cmpR _ _ _ _).mpr (below j (fun eq => ne (eq ▸ lastAt)) b)
+
 
 end Join
 
 
-private theorem exists_exposed_last {n : Nat} (first : Bool) (word : Fin n → Junction)
-    (noEast : ∀ j, word j ≠ .east) :
-    ∃ layout : TunnelWallOrder first word, ExposedColumn layout (Fin.last n) := by
-  obtain ⟨rank, valid, extremal⟩ := exists_extremalStack_of_no_east first word noEast
+private theorem exposed_last_of_extremal {n : Nat} {first : Bool} {word : Fin n → Junction}
+    {rank : Ranking (n+1)} (valid : ValidStack (Assignment.fromJunctions first word) rank)
+    (extremal : ExtremalColumns rank) : ExposedColumn (TunnelWallOrder.ofStack valid) (Fin.last n) := by
   let layout := TunnelWallOrder.ofStack valid
-  refine ⟨layout, fun b => ?_⟩
+  intro b
   obtain ⟨row, eq⟩ := TunnelWallOrder.ofStack_wallRank_eq valid b (Fin.last n)
   change layout.wallRank (b, Fin.last n) = rank (row, Fin.last n) at eq
   have earlier (i : Fin (n + 1)) (ne : i ≠ Fin.last n) : i < Fin.last n :=
@@ -423,6 +600,12 @@ private theorem exists_exposed_last {n : Nat} (first : Bool) (word : Fin n → J
     change layout.wallRank (a, i) = rank (other, i) at e
     rw [e, eq]
     exact lower (other, i) (earlier i ne)
+
+private theorem exists_exposed_last {n : Nat} (first : Bool) (word : Fin n → Junction)
+    (noEast : ∀ j, word j ≠ .east) :
+    ∃ layout : TunnelWallOrder first word, ExposedColumn layout (Fin.last n) := by
+  obtain ⟨rank, valid, extremal⟩ := exists_extremalStack_of_no_east first word noEast
+  exact ⟨TunnelWallOrder.ofStack valid, exposed_last_of_extremal valid extremal⟩
 
 private theorem exists_exposed_first {n : Nat} (first : Bool) (word : Fin n → Junction)
     (noWest : ∀ j, word j ≠ .west) :
@@ -486,6 +669,110 @@ theorem flatFoldable_of_no_east_before_west (first : Bool) {w : List Junction}
     subst l
     rfl
   exact (castFoldable _ _).mp folded
+
+private def appendLetters (u v : List Junction) (j : Fin (u.length + v.length)) : Junction :=
+  (u ++ v).get (Fin.cast List.length_append.symm j)
+
+private theorem leftWord_appendLetters (u v : List Junction) : leftWord (appendLetters u v) = u.get := by
+  funext j
+  simp only [leftWord, appendLetters, List.get_eq_getElem, Fin.val_cast, leftCut, Fin.val_castAdd,
+    List.getElem_append_left j.isLt]
+
+private theorem rightWord_appendLetters (u v : List Junction) (j : Fin v.length) :
+    rightWord (appendLetters u v) j = v.get j := by
+  simp only [rightWord, appendLetters, List.get_eq_getElem, Fin.val_cast, rightCut, Fin.val_natAdd,
+    List.getElem_append_right (Nat.le_add_right u.length j.val), Nat.add_sub_cancel_left]
+
+private theorem exists_layout_append_no_east_of_enclosing_terminal {u v : List Junction} {first : Bool}
+    (layout : TunnelWallOrder first u.get)
+    (encloses : ∀ i ≠ Fin.last u.length, InsideTunnel (wallInterval layout.wallRank i)
+      (wallInterval layout.wallRank (Fin.last u.length)))
+    (noEast : .east ∉ v) :
+    ∃ result : TunnelWallOrder first (u ++ v).get, v ≠ [] → ExposedColumn result (Fin.last (u ++ v).length) := by
+  let word := appendLetters u v
+  have leftRead : leftWord word = u.get := leftWord_appendLetters u v
+  have rightRead (j : Fin v.length) : rightWord word j = v.get j := rightWord_appendLetters u v j
+  have prepared : ∃ left : TunnelWallOrder first (leftWord word), ∀ i ≠ Fin.last u.length,
+      InsideTunnel (wallInterval left.wallRank i) (wallInterval left.wallRank (Fin.last u.length)) := by
+    rw [leftRead]
+    exact ⟨layout, encloses⟩
+  obtain ⟨left, leftEncloses⟩ := prepared
+  obtain ⟨rank, valid, extremal⟩ :=
+    exists_extremalStack_of_no_east (rightPhase first word) (rightWord word)
+      (fun j eq => noEast ((rightRead j).symm.trans eq ▸ List.get_mem v j))
+  let right := TunnelWallOrder.ofStack valid
+  have free (i : Fin (v.length+1)) (ne : i ≠ 0) (a : Bool) :
+      right.wallRank (a,i) < right.wallRank (false,0) ∨ right.wallRank (true,0) < right.wallRank (a,i) := by
+    obtain ⟨r, ri⟩ := TunnelWallOrder.ofStack_wallRank_eq valid a i
+    obtain ⟨lower, lo⟩ := TunnelWallOrder.ofStack_wallRank_eq valid false 0
+    obtain ⟨upper, hi⟩ := TunnelWallOrder.ofStack_wallRank_eq valid true 0
+    change right.wallRank (a,i) = rank (r,i) at ri
+    change right.wallRank (false,0) = rank (lower,0) at lo
+    change right.wallRank (true,0) = rank (upper,0) at hi
+    have earlier : (0 : Fin (v.length+1)) < i := Fin.pos_iff_ne_zero.mpr ne
+    rw [ri,lo,hi]
+    rcases extremal (r,i) with before | after
+    · exact Or.inr (before (upper,0) earlier)
+    · exact Or.inl (after (lower,0) earlier)
+  obtain ⟨joined, exposed⟩ := exists_joined_at_enclosing_terminal left right leftEncloses free
+  have ready : ∃ layout : TunnelWallOrder first word, v ≠ [] → ExposedColumn layout (Fin.last (u.length+v.length)) :=
+    ⟨joined, fun nonempty => exposed (List.length_pos_iff.mpr nonempty) (exposed_last_of_extremal valid extremal)⟩
+  have castLayout {k l : Nat} (eq : k = l) (labels : Fin l → Junction) :
+      (∃ layout : TunnelWallOrder first (fun i => labels (Fin.cast eq i)),
+        v ≠ [] → ExposedColumn layout (Fin.last k)) ↔
+      (∃ layout : TunnelWallOrder first labels, v ≠ [] → ExposedColumn layout (Fin.last l)) := by
+    subst l
+    rfl
+  exact (castLayout _ _).mp ready
+
+private theorem flatFoldable_append_no_west_of_exposed_terminal {u v : List Junction} {first : Bool}
+    (layout : TunnelWallOrder first u.get) (exposed : ExposedColumn layout (Fin.last u.length))
+    (noWest : .west ∉ v) : FlatFoldable (Assignment.fromJunctions first (u ++ v).get) := by
+  let word := appendLetters u v
+  have prepared : ∃ left : TunnelWallOrder first (leftWord word), ExposedColumn left (Fin.last u.length) := by
+    rw [leftWord_appendLetters]
+    exact ⟨layout, exposed⟩
+  obtain ⟨left, leftExposed⟩ := prepared
+  obtain ⟨right, rightExposed⟩ := exists_exposed_first (rightPhase first word) (rightWord word)
+    (fun j eq => noWest ((rightWord_appendLetters u v j).symm.trans eq ▸ List.get_mem v j))
+  have folded := (flatFoldable_iff_tunnelWallOrder first word).mpr
+    (exists_joined_at_peak left right leftExposed rightExposed)
+  have castFoldable {k l : Nat} (eq : k = l) (labels : Fin l → Junction) :
+      FlatFoldable (Assignment.fromJunctions first (fun i => labels (Fin.cast eq i))) ↔
+        FlatFoldable (Assignment.fromJunctions first labels) := by
+    subst l
+    rfl
+  exact (castFoldable _ _).mp folded
+
+/-- An enclosing last tunnel admits any suffix with all west turns
+before all east turns. -/
+theorem flatFoldable_append_peak_of_enclosing_terminal {u v : List Junction} {first : Bool}
+    (layout : TunnelWallOrder first u.get)
+    (encloses : ∀ i ≠ Fin.last u.length, InsideTunnel (wallInterval layout.wallRank i)
+      (wallInterval layout.wallRank (Fin.last u.length)))
+    (noValley : ¬ [.east, .west] <+ v) : FlatFoldable (Assignment.fromJunctions first (u ++ v).get) := by
+  obtain ⟨ascends, descends, rfl, noEast, noWest⟩ := split_west_then_east noValley
+  by_cases empty : ascends = []
+  · subst ascends
+    simp only [List.nil_append]
+    apply flatFoldable_append_no_west_of_exposed_terminal layout ?_ noWest
+    intro a
+    cases a
+    · exact Or.inr fun i ne b => by
+        have ⟨lo, _⟩ := encloses i ne
+        cases b
+        · exact lo
+        · exact lo.trans (layout.ordered i)
+    · exact Or.inl fun i ne b => by
+        have ⟨_, hi⟩ := encloses i ne
+        cases b
+        · exact (layout.ordered i).trans hi
+        · exact hi
+  · obtain ⟨result, exposed⟩ := exists_layout_append_no_east_of_enclosing_terminal layout encloses noEast
+    have folded := flatFoldable_append_no_west_of_exposed_terminal result (exposed empty) noWest
+    let foldable (w : List Junction) := FlatFoldable (Assignment.fromJunctions first w.get)
+    change foldable _ at folded ⊢
+    exact List.append_assoc u ascends descends ▸ folded
 
 /-- The solver is correct for every word with no east turn before a west turn. -/
 theorem solveWordCached_iff_flatFoldable_of_no_east_before_west (first : Bool) {w : List Junction}

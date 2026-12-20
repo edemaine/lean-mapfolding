@@ -75,7 +75,7 @@ open GluingCandidate RayDiagram RayDiagram.Segment RayFaceAccounting
 /-- Assemble a drawing whose final run starts with an uncovered
 ceiling over its entire prefix. A visible contact before the other
 prefix junctions identifies a cut-free attaching child. -/
-theorem flatFoldable_of_left_chain_final_run
+private theorem exists_layout_of_left_chain_final_run
     {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
     (first : Bool) (order : WordDrawingOrder x height) (injective : Function.Injective height)
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
@@ -98,7 +98,8 @@ theorem flatFoldable_of_left_chain_final_run
     (junctions : ∀ j : Fin word.length, j.val + 1 < g.val →
       x (markerPoint j₀) < x (markerPoint j) ∨
         (x (markerPoint j₀) = x (markerPoint j) ∧ (word.get j).switchWalls = true)) :
-    FlatFoldable (Assignment.fromJunctions first word.get) := by
+    ∃ layout : TunnelWallOrder first word.get, ∀ p : Gap word, p.val < g.val →
+      InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank g) := by
   obtain ⟨blocks, top⟩ := exists_blocks first order injective stations checked
   let seg := gapSegment order injective
   have within (p : Gap word) (before : p.val < g.val) (touch : GapOverlap x p g) :
@@ -255,9 +256,38 @@ theorem flatFoldable_of_left_chain_final_run
         exact main ((blocks.mem_columns.mp jm).trans (blocks.mem_columns.mp ((member _).mpr early)).symm)
       exact Fin.castSucc_lt_succ.ne (unique _ late _ ((blocks.mem_columns.mp jm).symm.trans (blocks.mem_columns.mp km)))
   choose localOrder properties using components
-  obtain ⟨layout, _⟩ := blocks.exists_layout_of_local_wall_orders injective localOrder (by
+  obtain ⟨layout, nesting, _⟩ := blocks.exists_layout_of_local_wall_orders injective localOrder (by
     intro j k parity jCross kCross same
     exact (properties (blocks.index (rightTunnelColumn word j))).2 parity jCross kCross rfl same.symm)
+  exact ⟨layout, fun p before => nesting p g (prior p before).1 (touches p before)⟩
+
+/-- A highest final run with the stated component orders gives a stack. -/
+theorem flatFoldable_of_left_chain_final_run
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    (first : Bool) (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    {pre : List Run} {r : Run} (drawing : drawWord x height = pre ++ [r])
+    (nonempty : pre ≠ []) (prefixOrders : CheckedComponentOrders (RayDiagram.word pre))
+    (maximalLast : ∀ s : Segment (pre ++ [r]), s.run = r → s.IsTop)
+    {g : Gap word} (atRun : (gapSegment order injective g).run = r)
+    (start : g.val = (RayDiagram.word pre).length + 1)
+    (rightward : goingRight word g.val = true)
+    {bound : Nat} (left : x (gapLeft word g) = 0) (right : bound < x (gapRight word g))
+    (prior : ∀ p : Gap word, p.val < g.val →
+      height (gapRun word p) < height (gapRun word g) ∧ x (gapRight word p) ≤ bound)
+    (later : ∀ p : Gap word, g.val < p.val →
+      gapRun word p = gapRun word g ∧ x (gapRight word g) ≤ x (gapLeft word p))
+    (nested : ∀ p q : Gap word, p.val < g.val → q.val < g.val → GapOverlap x p q →
+      (x (gapLeft word p) ≤ x (gapLeft word q) ∧ x (gapRight word q) ≤ x (gapRight word p)) ∨
+        (x (gapLeft word q) ≤ x (gapLeft word p) ∧ x (gapRight word p) ≤ x (gapRight word q)))
+    {j₀ : Fin word.length} (visible : VisibleToGap x height j₀ g)
+    (junctions : ∀ j : Fin word.length, j.val + 1 < g.val →
+      x (markerPoint j₀) < x (markerPoint j) ∨
+        (x (markerPoint j₀) = x (markerPoint j) ∧ (word.get j).switchWalls = true)) :
+    FlatFoldable (Assignment.fromJunctions first word.get) := by
+  obtain ⟨layout, _⟩ := exists_layout_of_left_chain_final_run first order injective stations checked drawing
+    nonempty prefixOrders maximalLast atRun start rightward left right prior later nested visible junctions
   exact (flatFoldable_iff_tunnelWallOrder first word.get).mpr ⟨layout⟩
 
 end MapFolding.ComponentAssembly
@@ -356,22 +386,24 @@ open RayDiagram RayDiagram.Segment RayMatching ComponentAssembly RayFaceAccounti
 
 /-- The positioned valley gives a flat fold when the lower two runs
 share the upper run's marks and the last run extends beyond both. -/
-theorem flatFoldable_of_positioned_valley (first : Bool)
+theorem exists_layout_of_positioned_valley (first : Bool)
     (p : Mark) (rest bottom extra : List Mark) (y finish : Nat)
     (sub : (p :: rest).Sublist bottom)
     (bounds : ∀ m ∈ bottom, 3 ≤ m.1 ∧ m.1 < y ∧ m.1 % 3 = 0)
     (bottomFirst : ∃ m ∈ bottom, m.1 = 3)
     (far : ∀ m ∈ extra, y < m.1) (endFar : y < finish)
     (valid : check [⟨p.1-1,y,1,p :: rest⟩, ⟨y,0,0,bottom.reverse⟩, ⟨0,finish,2,extra⟩] = true) :
-    FlatFoldable (Assignment.fromJunctions first
-      (word [⟨p.1-1,y,1,p :: rest⟩, ⟨y,0,0,bottom.reverse⟩, ⟨0,finish,2,extra⟩]).get) := by
+    let w := word [⟨p.1-1,y,1,p :: rest⟩, ⟨y,0,0,bottom.reverse⟩, ⟨0,finish,2,extra⟩]
+    ∃ layout : TunnelWallOrder first w.get, extra = [] → ∀ q : Gap w, q ≠ Fin.last w.length →
+      InsideTunnel (wallInterval layout.wallRank q) (wallInterval layout.wallRank (Fin.last w.length)) := by
   let a : Run := ⟨p.1-1,y,1,p :: rest⟩
   let b : Run := ⟨y,0,0,bottom.reverse⟩
   let c : Run := ⟨0,finish,2,extra⟩
   let pre := [a,b]
   let full := pre ++ [c]
   let w := word full
-  change FlatFoldable (Assignment.fromJunctions first w.get)
+  change ∃ layout : TunnelWallOrder first w.get, extra = [] → ∀ q : Gap w, q ≠ Fin.last w.length →
+    InsideTunnel (wallInterval layout.wallRank q) (wallInterval layout.wallRank (Fin.last w.length))
   change check full = true at valid
   obtain ⟨x, h, order, injective, stations, drawn⟩ := exists_indexed_drawing_of_check valid
   change drawWord x h = full at drawn
@@ -622,8 +654,30 @@ theorem flatFoldable_of_positioned_valley (first : Bool)
       simp [pre, labels, word, a,b, List.append_assoc]
     rw [runNumber, List.take_length, wordPre, List.countP_append, List.countP_append, zero, zero]
     decide
-  exact flatFoldable_of_left_chain_final_run first order injective stations checked drawn
-    (by simp [pre]) prefixOrders maxLast ((read g).2.2.2.1.symm.trans gRun)
-    rfl direction gLeft gRight prior later nested seen junctions
+  obtain ⟨layout, encloses⟩ := ComponentAssembly.exists_layout_of_left_chain_final_run first
+    order injective stations checked drawn (by simp [pre]) prefixOrders maxLast
+    ((read g).2.2.2.1.symm.trans gRun) rfl direction gLeft gRight prior later nested seen junctions
+  refine ⟨layout, fun empty q ne => ?_⟩
+  have endAt : g = Fin.last w.length := by
+    apply Fin.ext
+    change (word pre).length + 1 = w.length
+    simp [wordRead, empty]
+  rw [← endAt]
+  have earlier : q < Fin.last w.length := lt_of_le_of_ne (Fin.le_last q) ne
+  exact encloses q (endAt.symm ▸ earlier)
+
+/-- The positioned valley folds with any ray suffix on its highest run. -/
+theorem flatFoldable_of_positioned_valley (first : Bool)
+    (p : Mark) (rest bottom extra : List Mark) (y finish : Nat)
+    (sub : (p :: rest).Sublist bottom)
+    (bounds : ∀ m ∈ bottom, 3 ≤ m.1 ∧ m.1 < y ∧ m.1 % 3 = 0)
+    (bottomFirst : ∃ m ∈ bottom, m.1 = 3)
+    (far : ∀ m ∈ extra, y < m.1) (endFar : y < finish)
+    (valid : check [⟨p.1-1,y,1,p :: rest⟩, ⟨y,0,0,bottom.reverse⟩, ⟨0,finish,2,extra⟩] = true) :
+    FlatFoldable (Assignment.fromJunctions first
+      (word [⟨p.1-1,y,1,p :: rest⟩, ⟨y,0,0,bottom.reverse⟩, ⟨0,finish,2,extra⟩]).get) := by
+  obtain ⟨layout, _⟩ := exists_layout_of_positioned_valley first p rest bottom extra y finish
+    sub bounds bottomFirst far endFar valid
+  exact (flatFoldable_iff_tunnelWallOrder _ _).mpr ⟨layout⟩
 
 end MapFolding.GluingCandidate

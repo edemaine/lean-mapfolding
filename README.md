@@ -147,6 +147,11 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   for rays hidden by unmarked runs inside a covered gap.
   [TerminalValleyCorrectness.lean](MapFolding/TerminalValleyCorrectness.lean)
   uses this balance to extend valley correctness to arbitrary terminal turns.
+  [ValleyContinuation.lean](MapFolding/ValleyContinuation.lean) extends an
+  anchored valley by any suffix whose west turns precede its east turns.
+  The drawing extends and splices highest runs. The stack inserts the valley
+  prefix inside the first tunnel of the ascending continuation, then joins
+  the descending continuation at an exposed tunnel.
 - [CoveredCeilingBlock.lean](MapFolding/CoveredCeilingBlock.lean)
   derives the assembly conditions when exterior ports span their children
   and the ceiling turns reach the inner contacts of their end children.
@@ -926,7 +931,9 @@ run with zero balance in the gaps towards the shared turn. An anchored match
 constructs a static stack, and a static stack supplies an anchored match by
 projecting the middle run onto an outer run and reading its first crossings.
 Both a static fold and an accepted drawing rule out an unarranged two-turn
-valley as a contiguous factor.
+valley as a contiguous factor. The remaining cases also exclude an anchored
+valley followed by a suffix with every west turn before every east turn, in
+either reading direction.
 [ValleyCorrectness.lean](MapFolding/ValleyCorrectness.lean)
 [ValleyArrangement.lean](MapFolding/ValleyArrangement.lean)
 

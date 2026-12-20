@@ -8,6 +8,7 @@ import MapFolding.TurnContraction
 import MapFolding.AlternatingRayReduction
 import MapFolding.ValleyTwoMiddle
 import MapFolding.TwoTurnCorrectness
+import MapFolding.ValleyContinuation
 
 namespace MapFolding.GluingCandidate
 
@@ -305,7 +306,7 @@ valley cases removed. -/
 def RemainingNorthCompleteness : Prop :=
     (∀ w : List Junction, 6 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
       2 < (w.filter (fun j => !j.switchWalls)).length →
-      ¬ ArrangedValley w → ¬ UnarrangedTwoTurnValleyFactor w →
+      ¬ ArrangedValleyContinuation w → ¬ UnarrangedTwoTurnValleyFactor w →
       TurnContraction.IsReduced w → ¬ HasLongAlternatingRayRun w →
       w.head? = some .north →
       w.getLast?.any Junction.switchWalls = true → [.east, .west] <+ w →
@@ -329,8 +330,8 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
         · exact (solveWordCached_iff_flatFoldable_of_length_le_six w length).mpr folded
         · by_cases descent : RayBoundedTurnChains w
           · exact (descent.solver_correct false).mpr folded
-          · by_cases matching : ArrangedValley w
-            · exact matching.accepted
+          · by_cases matching : ArrangedValleyContinuation w
+            · exact (matching.accepted_and_folded false).1
             · by_cases alternating : HasLongAlternatingRayRun w
               · obtain ⟨short, smaller, head, last, contracted, lift⟩ := alternating.exists_shorter lastRay folded
                 apply lift
@@ -381,7 +382,7 @@ def RemainingComponentSoundnessAt (w : List Junction) : Prop :=
       (∀ leading core trailing : List Junction, w = leading ++ (core ++ trailing) →
         (∀ j ∈ leading, j = .east ∨ j = .west) → (∀ j ∈ trailing, j = .east ∨ j = .west) →
         6 < core.length ∧ [.east, .west] <+ core ∧ ¬ RayBoundedTurnChains core ∧
-          ¬ AcceptedShortTurnExpansion core ∧ ¬ ArrangedValley core ∧
+          ¬ AcceptedShortTurnExpansion core ∧ ¬ ArrangedValleyContinuation core ∧
           2 < (core.filter (fun j => !j.switchWalls)).length) →
       ∀ (x : WordPoint w → Nat) (height : RunIndex w → Nat)
         (order : RayDiagram.WordDrawingOrder x height) (injective : Function.Injective height),
@@ -436,7 +437,7 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
           by_cases simple : ∃ leading core trailing : List Junction, w = leading ++ (core ++ trailing) ∧
               (∀ j ∈ leading, j = .east ∨ j = .west) ∧ (∀ j ∈ trailing, j = .east ∨ j = .west) ∧
               (core.length ≤ 6 ∨ (¬ [.east, .west] <+ core) ∨ RayBoundedTurnChains core ∨
-                AcceptedShortTurnExpansion core ∨ ArrangedValley core ∨
+                AcceptedShortTurnExpansion core ∨ ArrangedValleyContinuation core ∨
                 (core.filter (fun j => !j.switchWalls)).length ≤ 2)
           · obtain ⟨leading, core, trailing, rfl, leftTurns, rightTurns, length | peak | descent | expanded | arranged | few⟩ := simple
             · exact (solveWordCached_iff_flatFoldable_of_core_length_le_six
@@ -450,7 +451,7 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
               exact expanded.accepted_and_folded.2
             · rw [flatFoldable_iff_prepend_terminal_turns false leading (core ++ trailing) leftTurns,
                 flatFoldable_iff_append_terminal_turns false core trailing rightTurns]
-              exact arranged.folded false
+              exact (arranged.accepted_and_folded false).2
             · exact (solveWordCached_iff_flatFoldable_of_at_most_two_core_turns false leading core trailing
                 few leftTurns rightTurns).mp accepted
           · have reduced : TurnContraction.IsReduced w := not_not.mp fun unreduced =>

@@ -298,11 +298,17 @@ def valleyLabels (rays : List Ray) : List Junction :=
   rays.map (fun ray => if ray = .north then .north else .south)
 
 open RayDiagram RayMatching in
-private theorem valley_arrangement_has_diagram_and_stack {left middle : List Ray} (suffix : List Ray)
+/-- An anchored east-side match leaves the opposite outer run highest.
+With no rays on that last run, its only tunnel contains the whole prefix. -/
+theorem valley_arrangement_has_diagram_and_stack {left middle : List Ray} (suffix : List Ray)
     {tailBalance : Int} (nonempty : left ≠ [])
     (alignment : Arrangable 0 tailBalance left.reverse middle) :
     let w := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels suffix
-    solveWordCached w = true ∧ ∀ first, FlatFoldable (Assignment.fromJunctions first w.get) := by
+    (∃ pre last, word (pre ++ [last]) = w ∧ check (pre ++ [last]) = true ∧
+      ∀ s ∈ pre, s.height < last.height) ∧
+    ∀ first, ∃ layout : TunnelWallOrder first w.get,
+      suffix = [] → ∀ i ≠ Fin.last w.length, InsideTunnel (wallInterval layout.wallRank i)
+        (wallInterval layout.wallRank (Fin.last w.length)) := by
   let bottom := (descendingValleyMarks middle).reverse
   let y := 3*(middle.length+1)
   have ordered : bottom.Pairwise (fun a b => a.1 < b.1) := by
@@ -352,8 +358,6 @@ private theorem valley_arrangement_has_diagram_and_stack {left middle : List Ray
       simp [word, a,b,c, labelsOfMarks (p :: rest), labelsOfMarks bottom.reverse,
         labelsOfMarks (ascendingValleyMarks (y+2) suffix), (ascendingValleyMarks_data (y+2) suffix).1,
         projection, readBottom, List.append_assoc]
-    change solveWordCached _ = true ∧ ∀ first, FlatFoldable (Assignment.fromJunctions first
-      (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels suffix).get)
     change word ([a,b] ++ [c]) =
       valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels suffix at readWord
     rw [← readWord]
@@ -375,11 +379,18 @@ private theorem valley_arrangement_has_diagram_and_stack {left middle : List Ray
         simp [bottom, eq, descendingValleyMarks] at mem
       obtain ⟨m, hm, eq⟩ := has middle middleNonempty
       exact ⟨m, List.mem_reverse.mpr hm, eq⟩
-    exact ⟨(AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨_, rfl, checked⟩, fun first =>
-      flatFoldable_of_positioned_valley first p rest bottom c.marks y c.finish positions bounds bottomFirst
+    refine ⟨⟨[a,b], c, rfl, checked, ?_⟩, fun first => ?_⟩
+    · intro s mem
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+      rcases mem with rfl | rfl
+      · exact (by decide : 1 < 2)
+      · exact (by decide : 0 < 2)
+    · obtain ⟨layout, encloses⟩ := exists_layout_of_positioned_valley first p rest bottom c.marks y c.finish
+        positions bounds bottomFirst
         (fun m mm => (Nat.lt_add_of_pos_right (by decide : 0 < 2)).trans_le
           ((ascendingValleyMarks_data (y+2) suffix).2.2 m mm).1)
-        (by dsimp [c]; omega) checked⟩
+        (by dsimp [c]; omega) checked
+      exact ⟨layout, fun empty => encloses (by simp [c, empty, ascendingValleyMarks])⟩
 
 open RayMatching in
 /-- A full outer-run match with balanced gaps supplies a checked drawing
@@ -391,7 +402,9 @@ theorem solveWordCached_of_valley_arrangable {left middle : List Ray} (suffix : 
       (left.map (fun ray => if ray = .north then Junction.north else .south) ++ [.east] ++
         middle.map (fun ray => if ray = .north then Junction.north else .south) ++ [.west] ++
         suffix.map (fun ray => if ray = .north then Junction.north else .south)) = true :=
-  (valley_arrangement_has_diagram_and_stack suffix nonempty alignment).1
+  by
+    obtain ⟨pre, last, read, valid, _⟩ := (valley_arrangement_has_diagram_and_stack suffix nonempty alignment).1
+    exact (AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨pre ++ [last], read, valid⟩
 
 open RayMatching in
 /-- A complete match at the east turn constructs a flat stack with any
@@ -401,7 +414,9 @@ theorem flatFoldable_of_valley_arrangable {left middle : List Ray} (suffix : Lis
     (alignment : Arrangable 0 tailBalance left.reverse middle) (first : Bool) :
     FlatFoldable (Assignment.fromJunctions first
       (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels suffix).get) :=
-  (valley_arrangement_has_diagram_and_stack suffix nonempty alignment).2 first
+  by
+    obtain ⟨layout, _⟩ := (valley_arrangement_has_diagram_and_stack suffix nonempty alignment).2 first
+    exact (flatFoldable_iff_tunnelWallOrder _ _).mpr ⟨layout⟩
 
 open RayMatching in
 /-- A singleton outer ray can be matched after a balanced prefix
