@@ -742,8 +742,10 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   gaps are handled by the small-component and four-gap constructions.
   [FourGapRayChains.lean](MapFolding/FourGapRayChains.lean)
   [FourGapSingleRayOrders.lean](MapFolding/FourGapSingleRayOrders.lean)
-  If the highest gap is covered, the residual component has at least
-  two distinct runs below it. The single-lower-run case has no size bound.
+  The residual component has at least two distinct lower runs. The
+  single-lower-run construction has no size bound. An uncovered ceiling
+  overhangs a terminal end of the lower run, so only the other end of
+  the lower run needs to be exposed.
   [CoveredRunCeiling.lean](MapFolding/CoveredRunCeiling.lean)
   The word has no EEE or WWW. After trimming leading and trailing E/W
   turns, it still has at least seven junctions and an east turn before a

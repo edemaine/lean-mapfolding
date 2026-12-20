@@ -256,6 +256,26 @@ theorem Blocks.hasLocalOrderWithOppositeInterfaces_of_covered_single_lower_run
   exact ⟨chain.exists_local_wall_order order injective checked,
     chain.opposite_interface_sides order injective stations checked⟩
 
+/-- A ceiling and a single lower run supply a component certificate, including
+when the ceiling extends past a terminal end of the lower run. -/
+theorem Blocks.hasLocalOrderWithOppositeInterfaces_of_single_lower_run
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      Segment.topComponent checked (RayFaceAccounting.gapSegment order injective a) =
+        Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b))
+    {i : Fin (blocks.boundaries + 1)} (shape : blocks.HasCeilingOverSingleLowerRun height i) :
+    blocks.HasLocalOrderWithOppositeInterfaces height i := by
+  obtain ⟨g, gm, lower, low, sameRun⟩ := shape
+  obtain ⟨start, n, ⟨chain⟩⟩ := blocks.exists_run_ceiling order injective checked top gm lower low sameRun
+  by_cases covered : RayFaceAccounting.GapCovered x height g
+  · let full : CoveredRunCeiling blocks (i := i) height g start n := ⟨chain, covered⟩
+    exact ⟨full.exists_local_wall_order order injective checked,
+      full.opposite_interface_sides order injective stations checked⟩
+  · exact ⟨chain.exists_local_wall_order_of_terminal order (chain.terminal_of_uncovered order covered),
+      chain.opposite_interface_sides_of_uncovered order injective stations checked covered⟩
+
 /-- Assemble small components and components with a local order and
 opposite folded sides at facing interfaces. -/
 private theorem Blocks.exists_layout_of_small_or_opposite_interface_orders

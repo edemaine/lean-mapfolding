@@ -135,7 +135,7 @@ def RemainingComponentSoundnessAt (w : List Junction) : Prop :=
           (∃ i, 4 < (blocks.columns i).card ∧ blocks.HasTwoDisjointPairs i ∧
             ¬ blocks.HasLocalOrderWithOppositeInterfaces height i ∧
             ¬ blocks.InternalTurns i ∧
-            ¬ blocks.HasCoveredCeilingOverSingleLowerRun height i) →
+            ¬ blocks.HasCeilingOverSingleLowerRun height i) →
           FlatFoldable (Assignment.fromJunctions false w.get)
 
 def RemainingComponentSoundness : Prop := ∀ w, RemainingComponentSoundnessAt w
@@ -194,11 +194,11 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
               by_contra! small
               exact missing (blocks.hasLocalOrderWithOppositeInterfaces_of_four_gaps
                 order injective stations checked top (by omega) pairs obstruction)
-            have multiRunOrUncovered : ¬ blocks.HasCoveredCeilingOverSingleLowerRun height i := fun shape =>
-              missing (blocks.hasLocalOrderWithOppositeInterfaces_of_covered_single_lower_run
+            have multipleLowerRuns : ¬ blocks.HasCeilingOverSingleLowerRun height i := fun shape =>
+              missing (blocks.hasLocalOrderWithOppositeInterfaces_of_single_lower_run
                 order injective stations checked top shape)
             apply sound w alternating reduced ?_ ?_ x height order injective stations checked blocks top
-              ⟨i, five, pairs, missing, obstruction, multiRunOrUncovered⟩
+              ⟨i, five, pairs, missing, obstruction, multipleLowerRuns⟩
             · intro bad
               exact Bool.noConfusion (accepted.symm.trans bad.solveWordCached_eq_false)
             · intro leading core trailing reads leftTurns rightTurns
