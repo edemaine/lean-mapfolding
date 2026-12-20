@@ -1081,10 +1081,10 @@ theorem Blocks.hasCheckedComponentOrder_of_cut_free_uncovered_ceiling
 /-- Order a ceiling's child by transporting its order in
 a shorter contiguous word. The attaching walls are exposed when the port
 encloses the child or the child retains no links on its folded side. -/
-theorem RayChainPartition.exists_child_order_from_interval
+theorem RayChainSections.exists_child_order_from_interval_with_coordinates
     {word short : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
     {xs : WordPoint short → Nat} {hs : RunIndex short → Nat} {first subFirst : Bool}
-    {columns : Finset (Gap word)} {count : Nat} (chain : RayChainPartition first x columns count)
+    {columns : Finset (Gap word)} {count : Nat} (chain : RayChainSections first x columns count)
     {blocks : Blocks subFirst xs} {child : Fin (count + 1)} {idx : Fin (blocks.boundaries + 1)}
     (interval : JunctionInterval word.length short.length)
     (startPhase : tunnelPhase first word.get (interval.gap 0) = subFirst)
@@ -1100,7 +1100,9 @@ theorem RayChainPartition.exists_child_order_from_interval
         InsideTunnel (coordinateInterval localOrder.order.coord q)
           (coordinateInterval localOrder.order.coord p)) ∨
       (∀ k : Fin word.length, RetainedCut (chain.part child) k → k.val % 2 ≠ j.val % 2)) :
-    Nonempty (chain.ChildOrder height child) := by
+    ∃ out : chain.ChildOrder height child, ∀ p ∈ blocks.columns idx,
+      coordinateInterval out.order.coord (interval.gap p) =
+        coordinateInterval localOrder.order.coord p := by
   let shifted : PartialWallOrder (tunnelPhase first word.get (interval.gap 0))
       (interval.letters word.get) (blocks.columns idx) := startPhase.symm ▸ letters.symm ▸ localOrder.order
   have shiftCoord : shifted.coord = localOrder.order.coord := by
@@ -1123,7 +1125,7 @@ theorem RayChainPartition.exists_child_order_from_interval
       coordinateInterval walls.coord (interval.gap p) = coordinateInterval localOrder.order.coord p := by
     rw [wallCoord, ← shiftCoord]
     exact Prod.ext (coord (false, p) pm) (coord (true, p) pm)
-  refine ⟨⟨walls, ?_, ?_⟩⟩
+  refine ⟨⟨walls, ?_, ?_⟩, sameCoord⟩
   · intro p q pm qm ov low
     obtain ⟨s, sm, rfl⟩ := Finset.mem_map.mp (image.symm ▸ pm)
     obtain ⟨t, tm, rfl⟩ := Finset.mem_map.mp (image.symm ▸ qm)
@@ -1180,9 +1182,71 @@ theorem RayChainPartition.exists_child_order_from_interval
       · intro k kept parity _
         exact (free k (image ▸ kept) parity).elim
 
+theorem RayChainPartition.exists_child_order_from_interval
+    {word short : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {xs : WordPoint short → Nat} {hs : RunIndex short → Nat} {first subFirst : Bool}
+    {columns : Finset (Gap word)} {count : Nat} (chain : RayChainPartition first x columns count)
+    {blocks : Blocks subFirst xs} {child : Fin (count + 1)} {idx : Fin (blocks.boundaries + 1)}
+    (interval : JunctionInterval word.length short.length)
+    (startPhase : tunnelPhase first word.get (interval.gap 0) = subFirst)
+    (letters : interval.letters word.get = short.get)
+    (image : (blocks.columns idx).map interval.gapEmbedding = chain.part child)
+    (overlaps : ∀ p q : Gap short, GapOverlap x (interval.gap p) (interval.gap q) → GapOverlap xs p q)
+    (levels : ∀ p : Gap short, height (gapRun word (interval.gap p)) = hs (gapRun short p))
+    (localOrder : blocks.LocalWallOrder hs idx)
+    (attached : ∀ p ∈ blocks.columns idx, ∀ j : Fin word.length,
+      GapIncident (interval.gap p) j →
+      (j.val < interval.start ∨ interval.start + short.length ≤ j.val) →
+      (∀ q ∈ blocks.columns idx, q ≠ p →
+        InsideTunnel (coordinateInterval localOrder.order.coord q)
+          (coordinateInterval localOrder.order.coord p)) ∨
+      (∀ k : Fin word.length, RetainedCut (chain.part child) k → k.val % 2 ≠ j.val % 2)) :
+    Nonempty (chain.ChildOrder height child) := by
+  obtain ⟨out, _⟩ := chain.sections.exists_child_order_from_interval_with_coordinates interval startPhase letters
+    image overlaps levels localOrder attached
+  exact ⟨⟨out.order,out.contains,out.exposed⟩⟩
+
 /-- Order a ceiling's child by transporting its order in
 the shorter prefix. The attaching walls are exposed when the port
 encloses the child or the child retains no links on its folded side. -/
+theorem RayChainSections.exists_child_order_from_prefix_with_coordinates
+    {word short : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {xs : WordPoint short → Nat} {hs : RunIndex short → Nat} {first : Bool}
+    {columns : Finset (Gap word)} {count : Nat} (chain : RayChainSections first x columns count)
+    {blocks : Blocks first xs} {child : Fin (count + 1)} {idx : Fin (blocks.boundaries + 1)}
+    (interval : JunctionInterval word.length short.length) (start : interval.start = 0)
+    (letters : interval.letters word.get = short.get)
+    (image : (blocks.columns idx).map interval.gapEmbedding = chain.part child)
+    (overlaps : ∀ p q : Gap short, GapOverlap x (interval.gap p) (interval.gap q) → GapOverlap xs p q)
+    (levels : ∀ p : Gap short, height (gapRun word (interval.gap p)) = hs (gapRun short p))
+    (localOrder : blocks.LocalWallOrder hs idx)
+    (attached : ∀ p ∈ blocks.columns idx, p.val = short.length →
+      (∀ q ∈ blocks.columns idx, q ≠ p →
+        InsideTunnel (coordinateInterval localOrder.order.coord q)
+          (coordinateInterval localOrder.order.coord p)) ∨
+      (∀ j : Fin word.length, RetainedCut (chain.part child) j → j.val % 2 ≠ short.length % 2)) :
+    ∃ out : chain.ChildOrder height child, ∀ p ∈ blocks.columns idx,
+      coordinateInterval out.order.coord (interval.gap p) =
+        coordinateInterval localOrder.order.coord p := by
+  have startPhase : tunnelPhase first word.get (interval.gap 0) = first := by
+    have zero : interval.gap 0 = 0 := Fin.ext (by simp [JunctionInterval.gap, start])
+    rw [zero]
+    rfl
+  apply chain.exists_child_order_from_interval_with_coordinates interval startPhase letters image overlaps levels localOrder
+  intro q qm j incident outside
+  have ends : q.val = short.length ∧ j.val = short.length := by
+    have idx := j.isLt
+    have qBound := q.isLt
+    rcases incident with left | right
+    · have eq := congrArg Fin.val left
+      change interval.start + q.val = j.val at eq
+      omega
+    · have eq := congrArg Fin.val right
+      change interval.start + q.val = j.val + 1 at eq
+      omega
+  exact (attached q qm ends.1).imp id
+    (fun free k kept same => free k kept (same.trans (congrArg (· % 2) ends.2)))
+
 theorem RayChainPartition.exists_child_order_from_prefix
     {word short : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
     {xs : WordPoint short → Nat} {hs : RunIndex short → Nat} {first : Bool}
@@ -1200,24 +1264,9 @@ theorem RayChainPartition.exists_child_order_from_prefix
           (coordinateInterval localOrder.order.coord p)) ∨
       (∀ j : Fin word.length, RetainedCut (chain.part child) j → j.val % 2 ≠ short.length % 2)) :
     Nonempty (chain.ChildOrder height child) := by
-  have startPhase : tunnelPhase first word.get (interval.gap 0) = first := by
-    have zero : interval.gap 0 = 0 := Fin.ext (by simp [JunctionInterval.gap, start])
-    rw [zero]
-    rfl
-  apply chain.exists_child_order_from_interval interval startPhase letters image overlaps levels localOrder
-  intro q qm j incident outside
-  have ends : q.val = short.length ∧ j.val = short.length := by
-    have idx := j.isLt
-    have qBound := q.isLt
-    rcases incident with left | right
-    · have eq := congrArg Fin.val left
-      change interval.start + q.val = j.val at eq
-      omega
-    · have eq := congrArg Fin.val right
-      change interval.start + q.val = j.val + 1 at eq
-      omega
-  exact (attached q qm ends.1).imp id
-    (fun free k kept same => free k kept (same.trans (congrArg (· % 2) ends.2)))
+  obtain ⟨out, _⟩ := chain.sections.exists_child_order_from_prefix_with_coordinates interval start letters
+    image overlaps levels localOrder attached
+  exact ⟨⟨out.order,out.contains,out.exposed⟩⟩
 
 /-- Order a terminal ceiling's child by transporting its order in
 the shorter prefix. A terminal port that encloses the child already
@@ -1399,14 +1448,14 @@ theorem RayChainPartition.exists_child_order_of_top_terminal_run
 
 /-- Identify a child below a ceiling by a column representative and
 overlap connectivity at the ceiling's lower height cut. -/
-theorem RayChainPartition.lower_component_columns
+theorem RayChainSections.lower_component_columns
     {runs : List Run} {first : Bool}
     {x : WordPoint (RayDiagram.word runs) → Nat}
     {height : RunIndex (RayDiagram.word runs) → Nat}
     {g : Gap (RayDiagram.word runs)}
     {columns : Finset (Gap (RayDiagram.word runs))} {n : Nat}
     {order : WordDrawingOrder x height} {injective : Function.Injective height}
-    (chain : RayChainPartition first x columns n) (k : Fin (n + 1))
+    (chain : RayChainSections first x columns n) (k : Fin (n + 1))
     (drawn : drawWord x height = runs) (whole : check runs = true)
     (lower : LowerComponent (gapSegment order injective g))
     (under : lower.val.ofBelowHeight.Within (gapSegment order injective g))
@@ -1459,6 +1508,25 @@ theorem RayChainPartition.lower_component_columns
       simpa only [within_ofBelowHeight_iff, ofBelowHeight_toBelowHeight, toBelowHeight_ofBelowHeight] using
         (within_ofBelowHeight_iff.mpr (lower.property.contains_connected lowered))
   exact ⟨p, underRoof, (heights p) ▸ (heights g ▸ low), component⟩
+
+theorem RayChainPartition.lower_component_columns
+    {runs : List Run} {first : Bool}
+    {x : WordPoint (RayDiagram.word runs) → Nat}
+    {height : RunIndex (RayDiagram.word runs) → Nat}
+    {g : Gap (RayDiagram.word runs)}
+    {columns : Finset (Gap (RayDiagram.word runs))} {n : Nat}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (chain : RayChainPartition first x columns n) (k : Fin (n + 1))
+    (drawn : drawWord x height = runs) (whole : check runs = true)
+    (lower : LowerComponent (gapSegment order injective g))
+    (under : lower.val.ofBelowHeight.Within (gapSegment order injective g))
+    (owns : ∀ q, q ∈ chain.part k ↔ (gapSegment order injective q).Within lower.val.ofBelowHeight) :
+    ∃ p : Gap (RayDiagram.word runs),
+      (Segment.ofColumn whole p).Within (Segment.ofColumn whole g) ∧
+      (Segment.ofColumn whole p).height < (Segment.ofColumn whole g).height ∧
+      ∀ q, q ∈ chain.part k ↔ ConnectedBelow ((Segment.ofColumn whole g).height - 1)
+        (Segment.ofColumn whole p) (Segment.ofColumn whole q) :=
+  chain.sections.lower_component_columns k drawn whole lower under owns
 
 /-- A lower component inherits its wall order from the shorter
 prefix after deleting a maximal final run. -/

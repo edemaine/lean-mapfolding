@@ -501,6 +501,7 @@ theorem checkedComponentOrders_of_remaining_after_terminal_clipping
         ¬ Nonempty (blocks.FinalRunPrefixCeiling i order injective) →
         ¬ Nonempty (blocks.CoveredFinalRunPrefixCeiling i order injective) →
         ¬ Nonempty (blocks.NonterminalCeilingWithSeparatedPorts height i) →
+        ¬ Nonempty (blocks.CoveredFinalRayWithCeilingPorts (height := height) i) →
         ¬ Nonempty (blocks.CoveredTerminalRayCeiling i order injective) →
         ¬ Nonempty (blocks.UncoveredTerminalRayCeiling i order injective) →
         ¬ Nonempty (blocks.RetainedByTerminalClip i order injective) →
@@ -509,13 +510,13 @@ theorem checkedComponentOrders_of_remaining_after_terminal_clipping
     ∀ word, CheckedComponentOrders word := by
   apply checkedComponentOrders_of_remaining_after_terminal_ray
   intro word first x height order injective stations checked blocks top i
-    turns single spanning aligned cutFree chain terminal finalRun coveredFinal nonterminal covered uncovered smaller
+    turns single spanning aligned cutFree chain terminal finalRun coveredFinal nonterminal ceilingOnly covered uncovered smaller
   by_cases clip : Nonempty (blocks.RetainedByTerminalClip i order injective)
   · obtain ⟨shape⟩ := clip
     exact blocks.hasCheckedComponentOrder_of_clipped_final_ray_with_outer_ports stations checked top
       shape.drawing shape.marks shape.maximal shape.retains shape.outermost shape.sameSideBefore
       (fun s read => smaller s (by rw [read]; simp))
   · exact remaining word first x height order injective stations checked blocks top i
-      turns single spanning aligned cutFree chain terminal finalRun coveredFinal nonterminal covered uncovered clip smaller
+      turns single spanning aligned cutFree chain terminal finalRun coveredFinal nonterminal ceilingOnly covered uncovered clip smaller
 
 end MapFolding.ComponentAssembly

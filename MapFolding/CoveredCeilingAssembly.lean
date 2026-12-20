@@ -653,6 +653,34 @@ theorem exists_aligned_contact_of_no_retained_cuts
   obtain ⟨k, ray, _, _, aligned⟩ := chain.exists_aligned_contact stations checked mem different
   exact ⟨k, ray, aligned⟩
 
+/-- The components under a covered ceiling form a geometric chain.
+The label and actual folded side at each contact determine its direction. -/
+noncomputable def sections (first : Bool)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) :
+    RayChainSections first x chain.lowerColumns m where
+  index := chain.index
+  abscissa k := x (markerPoint (chain.ray k).val)
+  advance k :=
+    if h : k < m then RayStationStack.leftBelow first word (chain.ray ⟨k,h⟩).val else false
+  overlap pm qm ov := chain.overlap_same_owner checked (chain.index_owns pm) (chain.index_owns qm) ov
+  contacts j mem cross := by
+    obtain ⟨k, ray, left, right, atX⟩ := chain.exists_aligned_contact stations checked mem cross
+    have aligned := RayStationStack.aligned_agree order injective stations checked ray (chain.ray k).property.1 atX
+    refine ⟨k,ray,left,right,atX,?_⟩
+    rw [dite_eq_left k.isLt, RayStationStack.leftBelow, RayStationStack.leftBelow,
+      aligned.1, aligned.2]
+
+@[simp] theorem mem_sections_part {first : Bool}
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    {i : Fin (m + 1)} {p : Gap word} :
+    p ∈ (chain.sections first stations checked).part i ↔ chain.Owns i p := by
+  rw [RayChainSections.mem_part]
+  change p ∈ chain.lowerColumns ∧ chain.index p = i ↔ chain.Owns i p
+  exact ⟨fun h => h.2 ▸ chain.index_owns h.1,
+    fun own => ⟨chain.mem_lowerColumns.mpr ⟨i, own⟩, chain.index_eq_of_owns checked own⟩⟩
+
 /-- The lower components, with contact directions and side indices
 inherited from the checked drawing. -/
 noncomputable def partition (first : Bool)
@@ -1231,6 +1259,34 @@ theorem exists_wall_order_with_outermost_ceiling {first : Bool}
     · exact encloses p pm
     · have nest := contains pm qm ov low
       exact ⟨(keep qm pm).mpr nest.1, (keep pm qm).mpr nest.2⟩
+
+/-- A ceiling that meets no retained lower cut can enclose the assembled
+lower components, allowing same-side contacts between consecutive children. -/
+theorem exists_outermost_order_of_sections {first : Bool}
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (children : ∀ i, (chain.sections first stations checked).ChildOrder height i)
+    (adjacent : (chain.sections first stations checked).AdjacentPortOrder children)
+    (noCut : ∀ j, ¬ IncidentCut chain.lowerColumns g j) :
+    ∃ combined : PartialWallOrder first word.get (insert g chain.lowerColumns),
+      (∀ {p q}, p ∈ insert g chain.lowerColumns → q ∈ insert g chain.lowerColumns →
+        GapOverlap x p q → height (gapRun word p) < height (gapRun word q) →
+        InsideTunnel (coordinateInterval combined.coord p) (coordinateInterval combined.coord q)) ∧
+      ∀ p ∈ chain.lowerColumns,
+        InsideTunnel (coordinateInterval combined.coord p) (coordinateInterval combined.coord g) := by
+  obtain ⟨lower, contains, _⟩ := (chain.sections first stations checked).assemble_left_peeling
+    order injective children adjacent
+  have absent : g ∉ chain.lowerColumns := fun mem => (lt_irrefl _) (chain.mem_lowerColumns_height_lt mem)
+  obtain ⟨combined, keep, encloses⟩ := (outermost_extension_iff_exposed lower absent chain.enclosing).mpr
+    (fun j _ incident => (noCut j incident).elim)
+  refine ⟨combined, ?_, encloses⟩
+  intro p q pm qm ov low
+  rcases Finset.mem_insert.mp pm with rfl | pm <;> rcases Finset.mem_insert.mp qm with rfl | qm
+  · exact (lt_irrefl _ low).elim
+  · exact ((chain.mem_lowerColumns_height_lt qm).not_gt low).elim
+  · exact encloses p pm
+  · have nest := contains pm qm ov low
+    exact ⟨(keep qm pm).mpr nest.1, (keep pm qm).mpr nest.2⟩
 
 /-- Inserting the ceiling preserves overlap nesting and the specified
 exterior port exposure. -/

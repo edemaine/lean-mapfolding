@@ -810,7 +810,7 @@ theorem checkedComponentOrders_of_remaining_after_first_run
     ∀ word, CheckedComponentOrders word := by
   apply checkedComponentOrders_of_remaining_after_terminal_clipping
   intro word first x height order injective stations checked blocks top i
-    turns single spanning aligned cutFree chain terminal finalRun coveredFinal nonterminal _coveredTerminal _uncoveredTerminal _retained smaller
+    turns single spanning aligned cutFree chain terminal finalRun coveredFinal nonterminal _ceilingOnly _coveredTerminal _uncoveredTerminal _retained smaller
   have suffixLength {head : Run} {tail : List Run} (drawn : drawWord x height = head :: tail)
       (nonempty : tail ≠ []) : (RayDiagram.word tail).length < word.length := by
     have read := (word_drawWord_of_order order).symm.trans (congrArg RayDiagram.word drawn)
