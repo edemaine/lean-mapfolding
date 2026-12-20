@@ -807,6 +807,10 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   overlap components of retained columns and keeps the shortened
   ceiling as the root of its component.
   [CeilingCutRestriction.lean](MapFolding/CeilingCutRestriction.lean)
+  Orders for the shorter words transfer to the original wall indices.
+  The two halves assemble when their shortened ceilings enclose the
+  lower columns and the aligned exterior ports remain exposed.
+  [CeilingHalfOrders.lean](MapFolding/CeilingHalfOrders.lean)
   The word has no EEE or WWW. After trimming leading and trailing E/W
   turns, it still has at least seven junctions and an east turn before a
   west turn.

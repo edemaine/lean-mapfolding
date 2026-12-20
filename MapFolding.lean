@@ -157,6 +157,7 @@ import MapFolding.UncoveredTwoRunCeiling
 import MapFolding.CeilingCutChains
 import MapFolding.CeilingCutPorts
 import MapFolding.CeilingCutRestriction
+import MapFolding.CeilingHalfOrders
 import MapFolding.FourGapComponents
 import MapFolding.FourGapRayChains
 import MapFolding.FourGapSingleRay
