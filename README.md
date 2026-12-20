@@ -818,6 +818,8 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   lower columns and the aligned exterior ports remain exposed.
   Containment in the actual clipped components gives the nesting
   needed for that assembly.
+  Reassembly preserves strict containment throughout the component,
+  since every connection below the ceiling stays on one side of the cut.
   [CeilingHalfOrders.lean](MapFolding/CeilingHalfOrders.lean)
   The word has no EEE or WWW. After trimming leading and trailing E/W
   turns, it still has at least seven junctions and an east turn before a

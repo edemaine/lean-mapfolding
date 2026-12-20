@@ -887,7 +887,7 @@ def PortsCompatible (cut : CeilingCut x g) (blocks : Blocks first x)
 The side orders supply exposure at incident turns and exterior rays.
 An exterior port on the same folded side as an incident turn must be
 the turn's lower port or lie inside it by overlap and height. -/
-theorem exists_local_wall_order_of_sides
+theorem exists_local_wall_order_preserving_sides
     (order : WordDrawingOrder x height) (gm : g ∈ blocks.columns i)
     (highest : ∀ p ∈ blocks.columns i, p ≠ g → height (gapRun word p) < height (gapRun word g))
     (sides : ∀ b : Bool, PartialWallOrder first word.get (cut.sideColumns blocks i b))
@@ -898,7 +898,10 @@ theorem exists_local_wall_order_of_sides
       (GapIncident g j ∨ blocks.index j.castSucc ≠ blocks.index j.succ) →
       ∀ a, (sides b).Exposed (j.val % 2) (a, p))
     (compatible : cut.PortsCompatible blocks i height) :
-    Nonempty (blocks.LocalWallOrder height i) := by
+    ∃ result : blocks.LocalWallOrder height i,
+      (∀ b, SameComparisons (cut.sideColumns blocks i b) result.order.coord (sides b).coord) ∧
+      ∀ p ∈ blocks.columns i, p ≠ g →
+        InsideTunnel (coordinateInterval result.order.coord p) (coordinateInterval result.order.coord g) := by
   let left := cut.sideColumns blocks i true
   let right := cut.sideColumns blocks i false
   let lower := left ∪ right
@@ -971,18 +974,48 @@ theorem exists_local_wall_order_of_sides
     · have pl := (Finset.mem_insert.mp pm).resolve_left (fun eq => below.not_gt (eq.symm ▸ low qm))
       have h := nestOld pl qm ov below
       exact ⟨(compare qm pl).mpr h.1, (compare pl qm).mpr h.2⟩
-  refine ⟨⟨columns ▸ extended, ?_, ?_⟩⟩
-  · intro p q pm qm ov below
-    simp only [← columns] at pm qm
-    have coordEq : (columns ▸ extended : PartialWallOrder first word.get (blocks.columns i)).coord =
-        extended.coord := by generalize blocks.columns i = target at columns; subst target; rfl
+  have coordEq : (columns ▸ extended : PartialWallOrder first word.get (blocks.columns i)).coord =
+      extended.coord := by generalize blocks.columns i = target at columns; subst target; rfl
+  let result : blocks.LocalWallOrder height i := ⟨columns ▸ extended, by
+    intro p q pm qm ov below
     rw [coordEq]
-    exact nested' pm qm ov below
-  · intro j cross p port pm a
+    exact nested' (columns.symm ▸ pm) (columns.symm ▸ qm) ov below, by
+    intro j cross p port pm a
     have h := expose (j.val % 2) (a, p) ⟨j, cross, port, pm, rfl⟩
     generalize blocks.columns i = target at columns
     subst target
-    exact h
+    exact h⟩
+  refine ⟨result, ?_, ?_⟩
+  · intro b p q pm qm
+    change ((columns ▸ extended : PartialWallOrder first word.get (blocks.columns i)).coord p <
+      (columns ▸ extended : PartialWallOrder first word.get (blocks.columns i)).coord q ↔ _)
+    rw [coordEq]
+    cases b
+    · exact (compare (Finset.mem_union_right _ pm) (Finset.mem_union_right _ qm)).trans (rightCmp pm qm)
+    · exact (compare (Finset.mem_union_left _ pm) (Finset.mem_union_left _ qm)).trans (leftCmp pm qm)
+  · intro p pm ne
+    change InsideTunnel
+      (coordinateInterval (columns ▸ extended : PartialWallOrder first word.get (blocks.columns i)).coord p)
+      (coordinateInterval (columns ▸ extended : PartialWallOrder first word.get (blocks.columns i)).coord g)
+    rw [coordEq]
+    exact inside p ((Finset.mem_insert.mp (columns.symm ▸ pm)).resolve_left ne)
+
+/-- Both sides with the required port exposure give a local order
+for the full component. -/
+theorem exists_local_wall_order_of_sides
+    (order : WordDrawingOrder x height) (gm : g ∈ blocks.columns i)
+    (highest : ∀ p ∈ blocks.columns i, p ≠ g → height (gapRun word p) < height (gapRun word g))
+    (sides : ∀ b : Bool, PartialWallOrder first word.get (cut.sideColumns blocks i b))
+    (nested : ∀ b {p q : Gap word}, p ∈ cut.sideColumns blocks i b → q ∈ cut.sideColumns blocks i b →
+      GapOverlap x p q → height (gapRun word p) < height (gapRun word q) →
+      InsideTunnel (coordinateInterval (sides b).coord p) (coordinateInterval (sides b).coord q))
+    (free : ∀ b (j : Fin word.length) {p : Gap word}, p ∈ cut.sideColumns blocks i b → GapIncident p j →
+      (GapIncident g j ∨ blocks.index j.castSucc ≠ blocks.index j.succ) →
+      ∀ a, (sides b).Exposed (j.val % 2) (a, p))
+    (compatible : cut.PortsCompatible blocks i height) :
+    Nonempty (blocks.LocalWallOrder height i) := by
+  obtain ⟨result, _, _⟩ := cut.exists_local_wall_order_preserving_sides order gm highest sides nested free compatible
+  exact ⟨result⟩
 
 /-- An order for columns on one side of a ceiling, including exposure
 at turns incident to the ceiling and at exterior rays. -/
