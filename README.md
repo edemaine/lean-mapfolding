@@ -211,6 +211,10 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   after contraction has crossing creases.
   [RayTurnSubdivision.lean](MapFolding/RayTurnSubdivision.lean) proves the same
   insertion rule for ray diagrams and acceptance by the cached solver.
+  [RayTurnPairInsertion.lean](MapFolding/RayTurnPairInsertion.lean) allows
+  inserting EE or WW at any gap of a checked diagram. It preserves ray
+  matching and transfers covered-gap balances through the redraw.
+  Inserting such a pair also preserves static foldability.
   Repeated subdivisions of accepted words of length at most six give
   certified positive instances of arbitrary length.
 - [TurnContraction.lean](MapFolding/TurnContraction.lean) contracts EEE to E
