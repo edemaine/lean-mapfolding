@@ -308,7 +308,7 @@ private theorem distinct_facing_ports {j k : Fin word.length} (different : j ≠
 
 /-- The internal orders, exposure checks, and comparisons of facing
 tunnels suffice to assemble the components into a static stack. -/
-theorem exists_layout_of_port_conditions {height : RunIndex word → Nat}
+theorem exists_layout_of_port_conditions_with_coordinate_comparisons {height : RunIndex word → Nat}
     (rank : WallRanks word.length) (injectiveHeight : Function.Injective height)
     (distinct : ∀ {p q : Wall word.length}, blocks.index p.2 = blocks.index q.2 → rank p = rank q → p = q)
     (ordered : ∀ g, rank (false, g) < rank (true, g))
@@ -321,9 +321,8 @@ theorem exists_layout_of_port_conditions {height : RunIndex word → Nat}
         (wallInterval rank j.castSucc) (wallInterval rank j.succ))
     (ports : blocks.PortConditions rank) :
     ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height ∧
-      (∀ p q : Wall word.length, blocks.index p.2 = blocks.index q.2 →
-        (layout.wallRank p < layout.wallRank q ↔ rank p < rank q)) := by
-  apply blocks.exists_layout rank injectiveHeight distinct ordered laminar contains internalStep
+      ∀ p q, layout.wallRank p < layout.wallRank q ↔ blocks.coordinate rank p < blocks.coordinate rank q := by
+  apply blocks.exists_layout_with_coordinate_comparisons rank injectiveHeight distinct ordered laminar contains internalStep
   intro j k different side share notSame a b
   by_cases jInternal : blocks.index j.castSucc = blocks.index j.succ
   · by_cases kInternal : blocks.index k.castSucc = blocks.index k.succ
@@ -350,6 +349,26 @@ theorem exists_layout_of_port_conditions {height : RunIndex word → Nat}
         have noCross := (blocks.links_noncrossing_of_adjacent_interfaces_iff rank kInternal jInternal kj nePair ordered).mpr
           (ports.adjacent k j side.symm kInternal jInternal kj) b a
         exact fun cross => noCross (Or.symm cross)
+
+/-- Port conditions give a layout preserving the given order within blocks. -/
+theorem exists_layout_of_port_conditions {height : RunIndex word → Nat}
+    (rank : WallRanks word.length) (injectiveHeight : Function.Injective height)
+    (distinct : ∀ {p q : Wall word.length}, blocks.index p.2 = blocks.index q.2 → rank p = rank q → p = q)
+    (ordered : ∀ g, rank (false, g) < rank (true, g))
+    (laminar : ∀ {g k}, g ≠ k → blocks.index g = blocks.index k →
+      LaminarTunnels (wallInterval rank g) (wallInterval rank k))
+    (contains : ∀ {g k}, height (gapRun word g) < height (gapRun word k) → GapOverlap x g k →
+      InsideTunnel (wallInterval rank g) (wallInterval rank k))
+    (internalStep : ∀ j, blocks.index j.castSucc = blocks.index j.succ →
+      TunnelStep (word.get j) (tunnelPhase first word.get j.castSucc)
+        (wallInterval rank j.castSucc) (wallInterval rank j.succ))
+    (ports : blocks.PortConditions rank) :
+    ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height ∧
+      (∀ p q : Wall word.length, blocks.index p.2 = blocks.index q.2 →
+        (layout.wallRank p < layout.wallRank q ↔ rank p < rank q)) := by
+  obtain ⟨layout, nesting, compare⟩ := blocks.exists_layout_of_port_conditions_with_coordinate_comparisons
+    rank injectiveHeight distinct ordered laminar contains internalStep ports
+  exact ⟨layout, nesting, fun p q same => (compare p q).trans (blocks.coordinate_lt_within rank same)⟩
 
 
 /-- Every noncrossing concatenation of the component layers satisfies

@@ -31,7 +31,7 @@ structure Blocks.LocalWallOrder (height : RunIndex word → Nat) (component : Fi
 
 /-- Local wall orders assemble into a stack once facing same-side
 ports at adjacent interfaces are in the required order. -/
-theorem Blocks.exists_layout_of_local_wall_orders (injectiveHeight : Function.Injective height)
+theorem Blocks.exists_layout_of_local_wall_orders_with_block_comparisons (injectiveHeight : Function.Injective height)
     (localOrder : ∀ i, blocks.LocalWallOrder height i)
     (adjacent : ∀ j k : Fin word.length, j.val % 2 = k.val % 2 →
       blocks.index j.castSucc ≠ blocks.index j.succ →
@@ -44,9 +44,12 @@ theorem Blocks.exists_layout_of_local_wall_orders (injectiveHeight : Function.In
       else BelowTunnel (coordinateInterval coord (leftTunnelColumn word k))
           (coordinateInterval coord (rightTunnelColumn word j))) :
     ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height ∧
-      ∀ (p q : Wall word.length) (i : Fin (blocks.boundaries + 1)), p.2 ∈ blocks.columns i →
+      (∀ (p q : Wall word.length) (i : Fin (blocks.boundaries + 1)), p.2 ∈ blocks.columns i →
         q.2 ∈ blocks.columns i → (layout.wallRank p < layout.wallRank q ↔
-          (localOrder i).order.coord p < (localOrder i).order.coord q) := by
+          (localOrder i).order.coord p < (localOrder i).order.coord q)) ∧
+      ∀ p q : Wall word.length, blocks.index p.2 ≠ blocks.index q.2 →
+        (layout.wallRank p < layout.wallRank q ↔
+          stripRank blocks.direction (blocks.index p.2) < stripRank blocks.direction (blocks.index q.2)) := by
   let key (p : Wall word.length) :=
     toLex (blocks.index p.2, (localOrder (blocks.index p.2)).order.coord p)
   have keyInjective : Function.Injective key := by
@@ -133,10 +136,32 @@ theorem Blocks.exists_layout_of_local_wall_orders (injectiveHeight : Function.In
       have jIn : rightTunnelColumn word j ∈ blocks.columns i := blocks.mem_columns.mpr rfl
       have kIn : leftTunnelColumn word k ∈ blocks.columns i := blocks.mem_columns.mpr shared
       simpa only [below jIn kIn, below kIn jIn] using adjacent j k side jCross kCross shared
-  obtain ⟨layout, respects, preserved⟩ := blocks.exists_layout_of_port_conditions rank injectiveHeight
+  obtain ⟨layout, respects, preserved⟩ := blocks.exists_layout_of_port_conditions_with_coordinate_comparisons rank injectiveHeight
     (fun _ eq => distinct eq) ordered laminar contains internalStep ports
-  refine ⟨layout, respects, fun p q i hp hq => ?_⟩
+  refine ⟨layout, respects, (fun p q i hp hq => ?_),
+    fun p q different => (preserved p q).trans (blocks.coordinate_lt_across rank different)⟩
   have same := (blocks.mem_columns.mp hp).symm.trans (blocks.mem_columns.mp hq)
-  exact (preserved p q same).trans (within hp hq)
+  exact (preserved p q).trans ((blocks.coordinate_lt_within rank same).trans (within hp hq))
+
+/-- Assemble the local orders while retaining their within-block comparisons. -/
+theorem Blocks.exists_layout_of_local_wall_orders (injectiveHeight : Function.Injective height)
+    (localOrder : ∀ i, blocks.LocalWallOrder height i)
+    (adjacent : ∀ j k : Fin word.length, j.val % 2 = k.val % 2 →
+      blocks.index j.castSucc ≠ blocks.index j.succ →
+      blocks.index k.castSucc ≠ blocks.index k.succ →
+      blocks.index (rightTunnelColumn word j) = blocks.index (leftTunnelColumn word k) →
+      let coord := (localOrder (blocks.index (rightTunnelColumn word j))).order.coord
+      if RayStationStack.leftBelow first word k then
+        BelowTunnel (coordinateInterval coord (rightTunnelColumn word j))
+          (coordinateInterval coord (leftTunnelColumn word k))
+      else BelowTunnel (coordinateInterval coord (leftTunnelColumn word k))
+          (coordinateInterval coord (rightTunnelColumn word j))) :
+    ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height ∧
+      ∀ (p q : Wall word.length) (i : Fin (blocks.boundaries + 1)), p.2 ∈ blocks.columns i →
+        q.2 ∈ blocks.columns i → (layout.wallRank p < layout.wallRank q ↔
+          (localOrder i).order.coord p < (localOrder i).order.coord q) := by
+  obtain ⟨layout, nesting, compare, _⟩ :=
+    blocks.exists_layout_of_local_wall_orders_with_block_comparisons injectiveHeight localOrder adjacent
+  exact ⟨layout, nesting, compare⟩
 
 end MapFolding.ComponentAssembly

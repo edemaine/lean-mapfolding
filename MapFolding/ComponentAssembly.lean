@@ -386,7 +386,7 @@ theorem links_noncrossing_of_disjoint_components (rank : WallRanks word.length) 
 components. Links across the same interface and links sharing no
 component are noncrossing. The remaining comparisons are between
 same-side links that share a component. -/
-theorem exists_layout (rank : WallRanks word.length) (injectiveHeight : Function.Injective height)
+theorem exists_layout_with_coordinate_comparisons (rank : WallRanks word.length) (injectiveHeight : Function.Injective height)
     (distinct : ∀ {p q : Wall word.length}, blocks.index p.2 = blocks.index q.2 → rank p = rank q → p = q)
     (ordered : ∀ g, rank (false, g) < rank (true, g))
     (laminar : ∀ {g k}, g ≠ k → blocks.index g = blocks.index k →
@@ -404,8 +404,7 @@ theorem exists_layout (rank : WallRanks word.length) (injectiveHeight : Function
         blocks.index (rightTunnelColumn word j) = blocks.index (rightTunnelColumn word k)) →
       ∀ a b, ¬ linkCrosses (blocks.coordinate rank) (link word.get j a) (link word.get k b)) :
     ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height ∧
-      (∀ p q : Wall word.length, blocks.index p.2 = blocks.index q.2 →
-        (layout.wallRank p < layout.wallRank q ↔ rank p < rank q)) := by
+      ∀ p q, layout.wallRank p < layout.wallRank q ↔ blocks.coordinate rank p < blocks.coordinate rank q := by
   let coord := blocks.coordinate rank
   let interval := coordinateInterval coord
   have cmp {p q : Wall word.length} (same : blocks.index p.2 = blocks.index q.2) :
@@ -465,11 +464,37 @@ theorem exists_layout (rank : WallRanks word.length) (injectiveHeight : Function
   have preserved (p q : Wall word.length) (same : blocks.index p.2 = blocks.index q.2) :
       layout.wallRank p < layout.wallRank q ↔ rank p < rank q :=
     (compare p q).trans (blocks.coordinate_lt_within rank same)
-  refine ⟨layout, ?_, preserved⟩
+  refine ⟨layout, ?_, compare⟩
   intro g k lower overlap
   obtain ⟨lo, hi⟩ := contains lower overlap
   have same := blocks.overlaps overlap
   exact ⟨(preserved (false, k) (false, g) same.symm).mpr lo, (preserved (true, g) (true, k) same).mpr hi⟩
+
+/-- The coordinate construction preserves comparisons within each block. -/
+theorem exists_layout (rank : WallRanks word.length) (injectiveHeight : Function.Injective height)
+    (distinct : ∀ {p q : Wall word.length}, blocks.index p.2 = blocks.index q.2 → rank p = rank q → p = q)
+    (ordered : ∀ g, rank (false, g) < rank (true, g))
+    (laminar : ∀ {g k}, g ≠ k → blocks.index g = blocks.index k →
+      LaminarTunnels (wallInterval rank g) (wallInterval rank k))
+    (contains : ∀ {g k}, height (gapRun word g) < height (gapRun word k) → GapOverlap x g k →
+      InsideTunnel (wallInterval rank g) (wallInterval rank k))
+    (internalStep : ∀ j, blocks.index j.castSucc = blocks.index j.succ →
+      TunnelStep (word.get j) (tunnelPhase first word.get j.castSucc)
+        (wallInterval rank j.castSucc) (wallInterval rank j.succ))
+    (sharedLinks : ∀ j k : Fin word.length, j ≠ k → j.val % 2 = k.val % 2 →
+      (∃ g ∈ [j.castSucc, j.succ], ∃ h ∈ [k.castSucc, k.succ], blocks.index g = blocks.index h) →
+      ¬ (blocks.index j.castSucc ≠ blocks.index j.succ ∧
+        blocks.index k.castSucc ≠ blocks.index k.succ ∧
+        blocks.index (leftTunnelColumn word j) = blocks.index (leftTunnelColumn word k) ∧
+        blocks.index (rightTunnelColumn word j) = blocks.index (rightTunnelColumn word k)) →
+      ∀ a b, ¬ linkCrosses (blocks.coordinate rank) (link word.get j a) (link word.get k b)) :
+    ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height ∧
+      (∀ p q : Wall word.length, blocks.index p.2 = blocks.index q.2 →
+        (layout.wallRank p < layout.wallRank q ↔ rank p < rank q)) := by
+  obtain ⟨layout, nesting, compare⟩ := blocks.exists_layout_with_coordinate_comparisons
+    rank injectiveHeight distinct ordered laminar contains internalStep sharedLinks
+  exact ⟨layout, nesting, fun p q same => (compare p q).trans (blocks.coordinate_lt_within rank same)⟩
+
 
 end Blocks
 
