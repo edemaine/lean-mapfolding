@@ -215,7 +215,8 @@ theorem normalizedSliceInterval_retains (order : WordDrawingOrder x height)
       simp [dir, travel, read, List.length_take, List.length_drop, Nat.min_eq_left gBound, gapLeft, gapRight]
         at value bound start finish ⊢ <;> omega
 
-private theorem cast_gapSegment_eq_ofColumn {short : List Junction} {runs : List Run}
+/-- Casting the drawing preserves the gap segment at its traversal index. -/
+theorem cast_gapSegment_eq_ofColumn {short : List Junction} {runs : List Run}
     {x : WordPoint short → Nat} {height : RunIndex short → Nat}
     (order : WordDrawingOrder x height) (injective : Function.Injective height)
     (checked : check runs = true) (drawing : drawWord x height = runs) (q : Gap short) :
@@ -1054,29 +1055,28 @@ theorem Blocks.hasCheckedComponentOrder_of_cut_free_uncovered_ceiling
     (shape.leftInterface jCross enters) (shape.rightInterface kCross exits)
 
 /-- Order a ceiling's child by transporting its order in
-the shorter prefix. The attaching walls are exposed when the port
+a shorter contiguous word. The attaching walls are exposed when the port
 encloses the child or the child retains no links on its folded side. -/
-theorem RayChainPartition.exists_child_order_from_prefix
+theorem RayChainPartition.exists_child_order_from_interval
     {word short : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
-    {xs : WordPoint short → Nat} {hs : RunIndex short → Nat} {first : Bool}
+    {xs : WordPoint short → Nat} {hs : RunIndex short → Nat} {first subFirst : Bool}
     {columns : Finset (Gap word)} {count : Nat} (chain : RayChainPartition first x columns count)
-    {blocks : Blocks first xs} {child : Fin (count + 1)} {idx : Fin (blocks.boundaries + 1)}
-    (interval : JunctionInterval word.length short.length) (start : interval.start = 0)
+    {blocks : Blocks subFirst xs} {child : Fin (count + 1)} {idx : Fin (blocks.boundaries + 1)}
+    (interval : JunctionInterval word.length short.length)
+    (startPhase : tunnelPhase first word.get (interval.gap 0) = subFirst)
     (letters : interval.letters word.get = short.get)
     (image : (blocks.columns idx).map interval.gapEmbedding = chain.part child)
     (overlaps : ∀ p q : Gap short, GapOverlap x (interval.gap p) (interval.gap q) → GapOverlap xs p q)
     (levels : ∀ p : Gap short, height (gapRun word (interval.gap p)) = hs (gapRun short p))
     (localOrder : blocks.LocalWallOrder hs idx)
-    (attached : ∀ p ∈ blocks.columns idx, p.val = short.length →
+    (attached : ∀ p ∈ blocks.columns idx, ∀ j : Fin word.length,
+      GapIncident (interval.gap p) j →
+      (j.val < interval.start ∨ interval.start + short.length ≤ j.val) →
       (∀ q ∈ blocks.columns idx, q ≠ p →
         InsideTunnel (coordinateInterval localOrder.order.coord q)
           (coordinateInterval localOrder.order.coord p)) ∨
-      (∀ j : Fin word.length, RetainedCut (chain.part child) j → j.val % 2 ≠ short.length % 2)) :
+      (∀ k : Fin word.length, RetainedCut (chain.part child) k → k.val % 2 ≠ j.val % 2)) :
     Nonempty (chain.ChildOrder height child) := by
-  have startPhase : tunnelPhase first word.get (interval.gap 0) = first := by
-    have zero : interval.gap 0 = 0 := Fin.ext (by simp [JunctionInterval.gap, start])
-    rw [zero]
-    rfl
   let shifted : PartialWallOrder (tunnelPhase first word.get (interval.gap 0))
       (interval.letters word.get) (blocks.columns idx) := startPhase.symm ▸ letters.symm ▸ localOrder.order
   have shiftCoord : shifted.coord = localOrder.order.coord := by
@@ -1114,9 +1114,9 @@ theorem RayChainPartition.exists_child_order_from_prefix
     change interval.gap q = p at eq
     subst p
     apply (exposeWalls _ _).mpr
-    by_cases before : j.val < short.length
-    · let k : Fin short.length := ⟨j.val, before⟩
-      have atJ : interval.junction k = j := Fin.ext (by simp [JunctionInterval.junction, k, start])
+    by_cases inside : interval.start ≤ j.val ∧ j.val < interval.start + short.length
+    · let k : Fin short.length := ⟨j.val - interval.start, by omega⟩
+      have atJ : interval.junction k = j := Fin.ext (Nat.add_sub_of_le inside.1)
       have atQ : GapIncident q k := by
         rcases incident with left | right
         · exact Or.inl (interval.gapEmbedding.injective (left.trans (atJ ▸ interval.gap_castSucc k).symm))
@@ -1139,17 +1139,7 @@ theorem RayChainPartition.exists_child_order_from_prefix
         exact free
       rw [← atJ]
       exact expose k (a, q) qm source
-    · have ends : q.val = short.length ∧ j.val = short.length := by
-        have idx := j.isLt
-        have qBound := q.isLt
-        rcases incident with left | right
-        · have eq := congrArg Fin.val left
-          change interval.start + q.val = j.val at eq
-          omega
-        · have eq := congrArg Fin.val right
-          change interval.start + q.val = j.val + 1 at eq
-          omega
-      rcases attached q qm ends.1 with enclosed | free
+    · rcases attached q qm j incident (by omega) with enclosed | free
       · have extreme : ∀ p ∈ (blocks.columns idx).map interval.gapEmbedding, p ≠ interval.gap q →
             InsideTunnel (coordinateInterval tilted.coord p) (coordinateInterval tilted.coord (interval.gap q)) := by
           intro p pm ne
@@ -1164,7 +1154,46 @@ theorem RayChainPartition.exists_child_order_from_prefix
           exact enclosed v vm (fun eq => ne (congrArg interval.gap eq))
         exact tilted.exposed_of_enclosing (Finset.mem_map.mpr ⟨q, qm, rfl⟩) extreme _ a
       · intro k kept parity _
-        exact (free k (image ▸ kept) (parity.trans (congrArg (· % 2) ends.2))).elim
+        exact (free k (image ▸ kept) parity).elim
+
+/-- Order a ceiling's child by transporting its order in
+the shorter prefix. The attaching walls are exposed when the port
+encloses the child or the child retains no links on its folded side. -/
+theorem RayChainPartition.exists_child_order_from_prefix
+    {word short : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {xs : WordPoint short → Nat} {hs : RunIndex short → Nat} {first : Bool}
+    {columns : Finset (Gap word)} {count : Nat} (chain : RayChainPartition first x columns count)
+    {blocks : Blocks first xs} {child : Fin (count + 1)} {idx : Fin (blocks.boundaries + 1)}
+    (interval : JunctionInterval word.length short.length) (start : interval.start = 0)
+    (letters : interval.letters word.get = short.get)
+    (image : (blocks.columns idx).map interval.gapEmbedding = chain.part child)
+    (overlaps : ∀ p q : Gap short, GapOverlap x (interval.gap p) (interval.gap q) → GapOverlap xs p q)
+    (levels : ∀ p : Gap short, height (gapRun word (interval.gap p)) = hs (gapRun short p))
+    (localOrder : blocks.LocalWallOrder hs idx)
+    (attached : ∀ p ∈ blocks.columns idx, p.val = short.length →
+      (∀ q ∈ blocks.columns idx, q ≠ p →
+        InsideTunnel (coordinateInterval localOrder.order.coord q)
+          (coordinateInterval localOrder.order.coord p)) ∨
+      (∀ j : Fin word.length, RetainedCut (chain.part child) j → j.val % 2 ≠ short.length % 2)) :
+    Nonempty (chain.ChildOrder height child) := by
+  have startPhase : tunnelPhase first word.get (interval.gap 0) = first := by
+    have zero : interval.gap 0 = 0 := Fin.ext (by simp [JunctionInterval.gap, start])
+    rw [zero]
+    rfl
+  apply chain.exists_child_order_from_interval interval startPhase letters image overlaps levels localOrder
+  intro q qm j incident outside
+  have ends : q.val = short.length ∧ j.val = short.length := by
+    have idx := j.isLt
+    have qBound := q.isLt
+    rcases incident with left | right
+    · have eq := congrArg Fin.val left
+      change interval.start + q.val = j.val at eq
+      omega
+    · have eq := congrArg Fin.val right
+      change interval.start + q.val = j.val + 1 at eq
+      omega
+  exact (attached q qm ends.1).imp id
+    (fun free k kept same => free k kept (same.trans (congrArg (· % 2) ends.2)))
 
 /-- Order a terminal ceiling's child by transporting its order in
 the shorter prefix. A terminal port that encloses the child already
@@ -1344,6 +1373,69 @@ theorem RayChainPartition.exists_child_order_of_top_terminal_run
     (CeilingCut.maximal_unmarked_final_run unmarked root run maximal) p under nonroot component
     (fun q qm last => Or.inl (attached q qm ((congrArg (· + 1) last).trans length))) shorter
 
+/-- Identify a child below a ceiling by a column representative and
+overlap connectivity at the ceiling's lower height cut. -/
+theorem RayChainPartition.lower_component_columns
+    {runs : List Run} {first : Bool}
+    {x : WordPoint (RayDiagram.word runs) → Nat}
+    {height : RunIndex (RayDiagram.word runs) → Nat}
+    {g : Gap (RayDiagram.word runs)}
+    {columns : Finset (Gap (RayDiagram.word runs))} {n : Nat}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (chain : RayChainPartition first x columns n) (k : Fin (n + 1))
+    (drawn : drawWord x height = runs) (whole : check runs = true)
+    (lower : LowerComponent (gapSegment order injective g))
+    (under : lower.val.ofBelowHeight.Within (gapSegment order injective g))
+    (owns : ∀ q, q ∈ chain.part k ↔ (gapSegment order injective q).Within lower.val.ofBelowHeight) :
+    ∃ p : Gap (RayDiagram.word runs),
+      (Segment.ofColumn whole p).Within (Segment.ofColumn whole g) ∧
+      (Segment.ofColumn whole p).height < (Segment.ofColumn whole g).height ∧
+      ∀ q, q ∈ chain.part k ↔ ConnectedBelow ((Segment.ofColumn whole g).height - 1)
+        (Segment.ofColumn whole p) (Segment.ofColumn whole q) := by
+  let seg := gapSegment order injective
+  let roof := Segment.ofColumn whole g
+  have castGap (q : Gap (RayDiagram.word runs)) :
+      cast (congrArg Segment drawn) (seg q) = Segment.ofColumn whole q := by
+    rw [CeilingCut.cast_gapSegment_eq_ofColumn order injective whole drawn q]
+    congr 1
+  have carry {rs ts : List Run} (eq : rs = ts) (u v : Segment rs) :
+      u.Within v ↔ (cast (congrArg Segment eq) u).Within (cast (congrArg Segment eq) v) := by
+    cases eq
+    rfl
+  have carryBelow {rs ts : List Run} (eq : rs = ts) (h : Nat) (u v : Segment rs) :
+      u.ConnectedBelow h v ↔
+        (cast (congrArg Segment eq) u).ConnectedBelow h (cast (congrArg Segment eq) v) := by
+    cases eq
+    rfl
+  have heights (q : Gap (RayDiagram.word runs)) :
+      (seg q).height = (Segment.ofColumn whole q).height := by
+    have unchanged {rs ts : List Run} (eq : rs = ts) (s : Segment rs) :
+        (cast (congrArg Segment eq) s).height = s.height := by cases eq; rfl
+    exact (unchanged drawn (seg q)).symm.trans (congrArg Segment.height (castGap q))
+  obtain ⟨p, atP⟩ := (gapSegment_bijective order injective).2 lower.val.ofBelowHeight
+  change seg p = lower.val.ofBelowHeight at atP
+  have low : (seg p).height < (seg g).height := by
+    rw [atP]
+    exact (mem_belowHeight.mp lower.val.runMem).2
+  have underRoof : (Segment.ofColumn whole p).Within roof := by
+    rw [← castGap p, show roof = _ from (castGap g).symm, ← carry drawn]
+    exact atP ▸ under
+  have component (q : Gap (RayDiagram.word runs)) :
+      q ∈ chain.part k ↔
+        ConnectedBelow (roof.height - 1) (Segment.ofColumn whole p) (Segment.ofColumn whole q) := by
+    rw [owns, ← castGap p, ← castGap q, ← carryBelow drawn, ← heights g]
+    change (seg q).Within lower.val.ofBelowHeight ↔
+      (seg p).ConnectedBelow ((seg g).height - 1) (seg q)
+    rw [atP]
+    constructor
+    · exact fun h => h.symm.mono (Nat.le_pred_of_lt ((mem_belowHeight.mp lower.val.runMem).2))
+    · intro path
+      have strict : (seg g).height - 1 < (seg g).height := by omega
+      have lowered := path.toBelowHeight strict
+      simpa only [within_ofBelowHeight_iff, ofBelowHeight_toBelowHeight, toBelowHeight_ofBelowHeight] using
+        (within_ofBelowHeight_iff.mpr (lower.property.contains_connected lowered))
+  exact ⟨p, underRoof, (heights p) ▸ (heights g ▸ low), component⟩
+
 /-- A lower component inherits its wall order from the shorter
 prefix after deleting a maximal final run. -/
 theorem RayChainPartition.exists_child_order_from_lower_component
@@ -1366,50 +1458,9 @@ theorem RayChainPartition.exists_child_order_from_lower_component
         j.val % 2 ≠ (RayDiagram.word pre).length % 2))
     (shorter : CheckedComponentOrders (RayDiagram.word pre)) :
     Nonempty (chain.ChildOrder height k) := by
-  let seg := gapSegment order injective
-  let roof := Segment.ofColumn whole g
-  have castGap (q : Gap (RayDiagram.word (pre ++ [r]))) :
-      cast (congrArg Segment drawn) (seg q) = Segment.ofColumn whole q := by
-    rw [CeilingCut.cast_gapSegment_eq_ofColumn order injective whole drawn q]
-    congr 1
-  have carry {rs ts : List Run} (eq : rs = ts) (u v : Segment rs) :
-      u.Within v ↔ (cast (congrArg Segment eq) u).Within (cast (congrArg Segment eq) v) := by
-    cases eq
-    rfl
-  have carryBelow {rs ts : List Run} (eq : rs = ts) (h : Nat) (u v : Segment rs) :
-      u.ConnectedBelow h v ↔
-        (cast (congrArg Segment eq) u).ConnectedBelow h (cast (congrArg Segment eq) v) := by
-    cases eq
-    rfl
-  have heights (q : Gap (RayDiagram.word (pre ++ [r]))) :
-      (seg q).height = (Segment.ofColumn whole q).height := by
-    have unchanged {rs ts : List Run} (eq : rs = ts) (s : Segment rs) :
-        (cast (congrArg Segment eq) s).height = s.height := by cases eq; rfl
-    exact (unchanged drawn (seg q)).symm.trans (congrArg Segment.height (castGap q))
-  obtain ⟨p, atP⟩ := (gapSegment_bijective order injective).2 lower.val.ofBelowHeight
-  change seg p = lower.val.ofBelowHeight at atP
-  have low : (seg p).height < (seg g).height := by
-    rw [atP]
-    exact (mem_belowHeight.mp lower.val.runMem).2
-  have underRoof : (Segment.ofColumn whole p).Within roof := by
-    rw [← castGap p, show roof = _ from (castGap g).symm, ← carry drawn]
-    exact atP ▸ under
-  have component (q : Gap (RayDiagram.word (pre ++ [r]))) :
-      q ∈ chain.part k ↔
-        ConnectedBelow (roof.height - 1) (Segment.ofColumn whole p) (Segment.ofColumn whole q) := by
-    rw [owns, ← castGap p, ← castGap q, ← carryBelow drawn, ← heights g]
-    change (seg q).Within lower.val.ofBelowHeight ↔
-      (seg p).ConnectedBelow ((seg g).height - 1) (seg q)
-    rw [atP]
-    constructor
-    · exact fun h => h.symm.mono (Nat.le_pred_of_lt ((mem_belowHeight.mp lower.val.runMem).2))
-    · intro path
-      have strict : (seg g).height - 1 < (seg g).height := by omega
-      have lowered := path.toBelowHeight strict
-      simpa only [within_ofBelowHeight_iff, ofBelowHeight_toBelowHeight, toBelowHeight_ofBelowHeight] using
-        (within_ofBelowHeight_iff.mpr (lower.property.contains_connected lowered))
-  exact chain.exists_child_order_of_maximal_final_run order injective drawn whole nonempty roof run suffixTop
-    p underRoof ((heights p) ▸ (heights g ▸ low)) component attached shorter
+  obtain ⟨p, underRoof, low, component⟩ := chain.lower_component_columns k drawn whole lower under owns
+  exact chain.exists_child_order_of_maximal_final_run order injective drawn whole nonempty
+    (Segment.ofColumn whole g) run suffixTop p underRoof low component attached shorter
 
 /-- The children of a maximal final run inherit their
 orders from its shorter prefix when the attaching port is highest
@@ -1963,7 +2014,7 @@ theorem Blocks.exists_covered_final_run_certificate_of_cut_free_ends
         have eq := congrArg Fin.val same
         change p.val = g.val at eq
         omega
-      rw [portColumn, if_neg distinct, left]
+      rw [portColumn, ite_eq_right distinct, left]
     have endChild := chain.incident_turn_port_at_end stations checked incident
     have atEnd : k = 0 ∨ k = Fin.last n := endChild.imp
       (fun h => chain.owns_unique checked own (atPort ▸ h.1))
@@ -2044,6 +2095,7 @@ theorem checkedComponentOrders_of_remaining
         ¬ Nonempty (blocks.FinalRunPrefixCeiling i order injective) →
         ¬ Nonempty (blocks.CoveredFinalRunPrefixCeiling i order injective) →
         ¬ Nonempty (blocks.NonterminalCeilingWithSeparatedPorts height i) →
+        (∀ short : List Junction, short.length < word.length → CheckedComponentOrders short) →
         blocks.HasCheckedComponentOrder order injective i) :
     ∀ word, CheckedComponentOrders word := by
   intro word
@@ -2077,7 +2129,7 @@ theorem checkedComponentOrders_of_remaining
       exact c.cut.assemble_of_shorter_component_orders_with_ordered_ports order injective stations checked top
         c.member c.highest c.nonterminal c.shareSide c.lowerPorts ih
     · exact remaining word first x height order injective stations checked blocks top i
-        turns oneRun covered cutFree chain terminal finalRun coveredRun ceiling
+        turns oneRun covered cutFree chain terminal finalRun coveredRun ceiling ih
 
 /-- The component-order property on a word suffices for soundness of
 the cached gluing search on that word. -/
