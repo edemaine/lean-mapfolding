@@ -141,7 +141,8 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   with the constructive direction to prove solver correctness for two-turn
   valleys with nonempty outer runs.
   [TwoTurnCorrectness.lean](MapFolding/TwoTurnCorrectness.lean) extends this
-  to every word with at most two turns, including terminal turns.
+  to every word whose core has at most two turns, with arbitrary terminal
+  turns on either side.
   [BlockedStripBalance.lean](MapFolding/BlockedStripBalance.lean) accounts
   for rays hidden by unmarked runs inside a covered gap.
   [TerminalValleyCorrectness.lean](MapFolding/TerminalValleyCorrectness.lean)

@@ -1,4 +1,4 @@
-import MapFolding.ValleyCorrectness
+import MapFolding.TerminalValleyCorrectness
 import MapFolding.EndpointReduction
 import MapFolding.PeakStack
 
@@ -45,8 +45,12 @@ private theorem no_turn_in_ray_labels {rays : List Ray} {j : Junction} (turn : j
   obtain ⟨r, _, eq⟩ := List.mem_map.mp mem
   cases r <;> subst j <;> cases turn
 
-private theorem solveWordCached_iff_foldable_of_valley_or_terminal (first : Bool) (left middle right : List Ray) :
-    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right
+private theorem solveWordCached_iff_foldable_of_valley_or_terminal (first : Bool)
+    (leading trailing : List Junction) (left middle right : List Ray)
+    (leadingTurns : ∀ j ∈ leading, j = .east ∨ j = .west)
+    (trailingTurns : ∀ j ∈ trailing, j = .east ∨ j = .west) :
+    let core := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right
+    let w := leading ++ (core ++ trailing)
     solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) := by
   let correct (w : List Junction) :=
     solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get)
@@ -60,10 +64,12 @@ private theorem solveWordCached_iff_foldable_of_valley_or_terminal (first : Bool
       · exact no_turn_in_ray_labels rfl inMiddle
       · cases wrong
       · exact no_turn_in_ray_labels rfl inRight
-    have shape : valleyLabels [] ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right =
-        [.east] ++ (core ++ []) := by simp [core, valleyLabels, List.append_assoc]
+    have shape : leading ++ ((valleyLabels [] ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right) ++ trailing) =
+        (leading ++ [.east]) ++ (core ++ trailing) := by simp [core, valleyLabels, List.append_assoc]
+    have turns (j : Junction) (mem : j ∈ leading ++ [.east]) : j = .east ∨ j = .west :=
+      (List.mem_append.mp mem).elim (leadingTurns j) (fun h => Or.inl (List.mem_singleton.mp h))
     rw [shape]
-    exact solveWordCached_iff_flatFoldable_of_cone_core first [.east] core [] (by simp) (by simp) (Or.inl noEast)
+    exact solveWordCached_iff_flatFoldable_of_cone_core first _ core trailing turns trailingTurns (Or.inl noEast)
   by_cases hasRight : right = []
   · subst right
     let core := valleyLabels left ++ [.east] ++ valleyLabels middle
@@ -73,17 +79,23 @@ private theorem solveWordCached_iff_foldable_of_valley_or_terminal (first : Bool
       · exact no_turn_in_ray_labels rfl inLeft
       · cases wrong
       · exact no_turn_in_ray_labels rfl inMiddle
-    have shape : valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels [] =
-        [] ++ (core ++ [.west]) := by simp [core, valleyLabels, List.append_assoc]
+    have shape : leading ++ ((valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels []) ++ trailing) =
+        leading ++ (core ++ ([.west] ++ trailing)) := by simp [core, valleyLabels, List.append_assoc]
+    have turns (j : Junction) (mem : j ∈ [.west] ++ trailing) : j = .east ∨ j = .west :=
+      (List.mem_append.mp mem).elim (fun h => Or.inr (List.mem_singleton.mp h)) (trailingTurns j)
     rw [shape]
-    exact solveWordCached_iff_flatFoldable_of_cone_core first [] core [.west] (by simp) (by simp) (Or.inr noWest)
-  exact solveWordCached_iff_flatFoldable_valley first left middle right hasLeft hasRight
+    exact solveWordCached_iff_flatFoldable_of_cone_core first leading core _ leadingTurns turns (Or.inr noWest)
+  exact solveWordCached_iff_flatFoldable_of_valley_core first leading trailing left middle right
+    hasLeft hasRight leadingTurns trailingTurns
 
-/-- The solver is correct on every word with at most two turns, including
-when either of the turns lies at a word endpoint. -/
-theorem solveWordCached_iff_flatFoldable_of_at_most_two_turns (first : Bool) (w : List Junction)
-    (few : (w.filter (fun j => !j.switchWalls)).length ≤ 2) :
-    solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) := by
+/-- The solver is correct when the core has at most two turns, with
+any number of additional turns at either word endpoint. -/
+theorem solveWordCached_iff_flatFoldable_of_at_most_two_core_turns (first : Bool)
+    (leading w trailing : List Junction) (few : (w.filter (fun j => !j.switchWalls)).length ≤ 2)
+    (leadingTurns : ∀ j ∈ leading, j = .east ∨ j = .west)
+    (trailingTurns : ∀ j ∈ trailing, j = .east ∨ j = .west) :
+    solveWordCached (leading ++ (w ++ trailing)) = true ↔
+      FlatFoldable (Assignment.fromJunctions first (leading ++ (w ++ trailing)).get) := by
   by_cases valley : [.east,.west] <+ w
   · have filtered : [.east,.west] <+ w.filter (fun j => !j.switchWalls) := by
       simpa [Junction.switchWalls] using valley.filter (fun j => !j.switchWalls)
@@ -106,8 +118,19 @@ theorem solveWordCached_iff_flatFoldable_of_at_most_two_turns (first : Bool) (w 
       valleyLabels leftLabels ++ [.east] ++ valleyLabels middleLabels ++ [.west] ++ valleyLabels rightLabels := by
       simp [List.append_assoc]
     rw [shape]
-    exact solveWordCached_iff_foldable_of_valley_or_terminal first leftLabels middleLabels rightLabels
-  · exact solveWordCached_iff_flatFoldable_of_no_east_before_west first valley
+    exact solveWordCached_iff_foldable_of_valley_or_terminal first leading trailing leftLabels middleLabels rightLabels
+      leadingTurns trailingTurns
+  · exact solveWordCached_iff_flatFoldable_of_peak_core first leading w trailing leadingTurns trailingTurns valley
+
+/-- The solver is correct on every word with at most two turns. -/
+theorem solveWordCached_iff_flatFoldable_of_at_most_two_turns (first : Bool) (w : List Junction)
+    (few : (w.filter (fun j => !j.switchWalls)).length ≤ 2) :
+    solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  let correct (u : List Junction) := solveWordCached u = true ↔ FlatFoldable (Assignment.fromJunctions first u.get)
+  have result : correct ([] ++ (w ++ [])) :=
+    solveWordCached_iff_flatFoldable_of_at_most_two_core_turns first [] w [] few (by simp) (by simp)
+  rw [show ([] : List Junction) ++ (w ++ []) = w by simp] at result
+  exact result
 
 
 /-- The public assignment solver decides every map encoded by a word

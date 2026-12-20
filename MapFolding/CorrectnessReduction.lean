@@ -7,7 +7,7 @@ import MapFolding.CeilingCutPorts
 import MapFolding.TurnContraction
 import MapFolding.AlternatingRayReduction
 import MapFolding.ValleyTwoMiddle
-import MapFolding.ValleyCorrectness
+import MapFolding.TwoTurnCorrectness
 
 namespace MapFolding.GluingCandidate
 
@@ -297,7 +297,8 @@ and sufficiently long alternating ray runs, with the explicit
 valley cases removed. -/
 def RemainingNorthCompleteness : Prop :=
     (∀ w : List Junction, 6 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
-      ¬ TwoTurnValley w → ¬ ArrangedValley w → ¬ UnarrangedTwoTurnValleyFactor w →
+      2 < (w.filter (fun j => !j.switchWalls)).length →
+      ¬ ArrangedValley w → ¬ UnarrangedTwoTurnValleyFactor w →
       TurnContraction.IsReduced w → ¬ HasLongAlternatingRayRun w →
       w.head? = some .north →
       w.getLast?.any Junction.switchWalls = true → [.east, .west] <+ w →
@@ -314,8 +315,8 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
     induction w using (measure (fun w : List Junction => w.length)).wf.induction with
     | h w ih =>
       intro firstNorth lastRay eastBeforeWest folded
-      by_cases twoTurns : TwoTurnValley w
-      · exact twoTurns.complete folded
+      by_cases few : (w.filter (fun j => !j.switchWalls)).length ≤ 2
+      · exact (solveWordCached_iff_flatFoldable_of_at_most_two_turns false w few).mpr folded
       by_cases reduced : TurnContraction.IsReduced w
       · by_cases length : w.length ≤ 6
         · exact (solveWordCached_iff_flatFoldable_of_length_le_six w length).mpr folded
@@ -330,7 +331,7 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
                 · exact ih short smaller (head.trans firstNorth) last valley contracted
                 · exact solveWordCached_of_no_east_before_west valley
               · exact complete w (Nat.lt_of_not_ge length)
-                  (fun obstruction => obstruction.not_flatFoldable false folded) descent twoTurns matching
+                  (fun obstruction => obstruction.not_flatFoldable false folded) descent (Nat.lt_of_not_ge few) matching
                   (fun bad => bad.not_flatFoldable false folded) reduced alternating
                   firstNorth lastRay eastBeforeWest folded
       · obtain ⟨leading, trailing, turn, isTurn, rfl⟩ := not_not.mp reduced
@@ -372,7 +373,8 @@ def RemainingComponentSoundnessAt (w : List Junction) : Prop :=
       (∀ leading core trailing : List Junction, w = leading ++ (core ++ trailing) →
         (∀ j ∈ leading, j = .east ∨ j = .west) → (∀ j ∈ trailing, j = .east ∨ j = .west) →
         6 < core.length ∧ [.east, .west] <+ core ∧ ¬ RayBoundedTurnChains core ∧
-          ¬ AcceptedShortTurnExpansion core ∧ ¬ ArrangedValley core) →
+          ¬ AcceptedShortTurnExpansion core ∧ ¬ ArrangedValley core ∧
+          2 < (core.filter (fun j => !j.switchWalls)).length) →
       ∀ (x : WordPoint w → Nat) (height : RunIndex w → Nat)
         (order : RayDiagram.WordDrawingOrder x height) (injective : Function.Injective height),
         ∀ (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
@@ -426,8 +428,9 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
           by_cases simple : ∃ leading core trailing : List Junction, w = leading ++ (core ++ trailing) ∧
               (∀ j ∈ leading, j = .east ∨ j = .west) ∧ (∀ j ∈ trailing, j = .east ∨ j = .west) ∧
               (core.length ≤ 6 ∨ (¬ [.east, .west] <+ core) ∨ RayBoundedTurnChains core ∨
-                AcceptedShortTurnExpansion core ∨ ArrangedValley core)
-          · obtain ⟨leading, core, trailing, rfl, leftTurns, rightTurns, length | peak | descent | expanded | twoTurns⟩ := simple
+                AcceptedShortTurnExpansion core ∨ ArrangedValley core ∨
+                (core.filter (fun j => !j.switchWalls)).length ≤ 2)
+          · obtain ⟨leading, core, trailing, rfl, leftTurns, rightTurns, length | peak | descent | expanded | arranged | few⟩ := simple
             · exact (solveWordCached_iff_flatFoldable_of_core_length_le_six
                 leading core trailing length leftTurns rightTurns).mp accepted
             · exact (solveWordCached_iff_flatFoldable_of_peak_core
@@ -439,7 +442,9 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
               exact expanded.accepted_and_folded.2
             · rw [flatFoldable_iff_prepend_terminal_turns false leading (core ++ trailing) leftTurns,
                 flatFoldable_iff_append_terminal_turns false core trailing rightTurns]
-              exact twoTurns.folded false
+              exact arranged.folded false
+            · exact (solveWordCached_iff_flatFoldable_of_at_most_two_core_turns false leading core trailing
+                few leftTurns rightTurns).mp accepted
           · have reduced : TurnContraction.IsReduced w := not_not.mp fun unreduced =>
               isolated (hasIsolatedTurnChain_of_accepted_of_not_reduced accepted unreduced)
             obtain ⟨i, large, pairs, missing⟩ := unresolved
@@ -478,9 +483,13 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
                 ⟨leading, core, trailing, reads, leftTurns, rightTurns, Or.inr (Or.inr (Or.inl occurs))⟩
               have expansion := fun expanded => simple
                 ⟨leading, core, trailing, reads, leftTurns, rightTurns, Or.inr (Or.inr (Or.inr (Or.inl expanded)))⟩
-              have twoTurns := fun shape => simple
-                ⟨leading, core, trailing, reads, leftTurns, rightTurns, Or.inr (Or.inr (Or.inr (Or.inr shape)))⟩
-              exact ⟨Nat.lt_of_not_ge long, not_not.mp valley, descent, expansion, twoTurns⟩
+              have arranged := fun shape => simple
+                ⟨leading, core, trailing, reads, leftTurns, rightTurns,
+                  Or.inr (Or.inr (Or.inr (Or.inr (Or.inl shape))))⟩
+              have few := fun bound => simple
+                ⟨leading, core, trailing, reads, leftTurns, rightTurns,
+                  Or.inr (Or.inr (Or.inr (Or.inr (Or.inr bound))))⟩
+              exact ⟨Nat.lt_of_not_ge long, not_not.mp valley, descent, expansion, arranged, Nat.lt_of_not_ge few⟩
 
 /-- Full correctness reduces to two cases on reduced words. Soundness
 requires a large unresolved component with an internal ray.
