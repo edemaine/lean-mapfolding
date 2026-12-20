@@ -978,6 +978,8 @@ run preserves both cached acceptance and static foldability.
   The same span-parity transfer applies to covered unmarked final turns.
   Traversal reversal transfers these parity proofs to marked or
   covered initial gaps.
+  Partial wall orders reverse with the same wall coordinates and
+  exposure comparisons. This supplies wall orders for marked initial gaps.
   The joint induction makes both properties available for each
   shorter word. Its remaining wall-order cases have covered ceilings
   or uncovered endpoint ceilings whose construction is still needed.
