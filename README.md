@@ -142,6 +142,10 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   valleys with nonempty outer runs.
   [TwoTurnCorrectness.lean](MapFolding/TwoTurnCorrectness.lean) extends this
   to every word with at most two turns, including terminal turns.
+  [BlockedStripBalance.lean](MapFolding/BlockedStripBalance.lean) accounts
+  for rays hidden by unmarked runs inside a covered gap.
+  [TerminalValleyCorrectness.lean](MapFolding/TerminalValleyCorrectness.lean)
+  uses this balance to extend valley correctness to arbitrary terminal turns.
 - [CoveredCeilingBlock.lean](MapFolding/CoveredCeilingBlock.lean)
   derives the assembly conditions when exterior ports span their children
   and the ceiling turns reach the inner contacts of their end children.

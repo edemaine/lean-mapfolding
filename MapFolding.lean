@@ -183,6 +183,7 @@ import MapFolding.ValleyProjectionOrder
 import MapFolding.ValleyProjectionSteps
 import MapFolding.ValleyProjectionBalance
 import MapFolding.ValleyCorrectness
+import MapFolding.TerminalValleyCorrectness
 import MapFolding.TwoTurnCorrectness
 import MapFolding.ValleyTwoMiddle
 import MapFolding.CorrectnessReduction

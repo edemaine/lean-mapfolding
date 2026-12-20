@@ -789,4 +789,104 @@ theorem solveWordCached_eq_greedy_valley (left middle right : List Ray)
     Bool.or_eq_true, ← balance_reverse left, check_anchored_iff]
   rw [← balance_reverse middle, check_anchored_iff]
 
+open RayDiagram RayMatching in
+private theorem word_starts_with_run {runs : List Run} {rays : List Ray} {turn : Junction} {tail : List Junction}
+    (isTurn : turn.switchWalls = false) (read : word runs = valleyLabels rays ++ turn :: tail) :
+    ∃ a b rest, runs = a :: b :: rest ∧ a.marks.map Prod.snd = rays ∧
+      (if b.height<a.height then Junction.east else .west) = turn ∧ word (b::rest) = tail := by
+  rcases runs with _ | ⟨a, _ | ⟨b,rest⟩⟩
+  · have impossible := congrArg List.length read
+    simp [word] at impossible
+  · have h : turn ∈ word [a] := by rw [read]; exact List.mem_append_right _ List.mem_cons_self
+    have ray : turn ∈ valleyLabels (a.marks.map Prod.snd) := by simpa only [word_eq_markLabels, word, List.append_nil, valleyLabels, List.map_map, Function.comp_def] using h
+    exact Bool.noConfusion (isTurn.symm.trans (valleyLabels_isRay ray))
+  · simp only [word_eq_markLabels a (b::rest), List.append_assoc, List.singleton_append] at read
+    have h := ray_prefix_eq (a := if b.height<a.height then .east else .west) (b := turn)
+      (by split <;> rfl) isTurn (fun _ => valleyLabels_isRay) (fun _ => valleyLabels_isRay) read
+    exact ⟨a, b, rest, rfl, valleyLabels_injective h.1, h.2⟩
+
+open RayDiagram RayMatching in
+private theorem word_strip_initial_turns {runs : List Run} {leading tail : List Junction}
+    (turns : ∀ j ∈ leading, j.switchWalls = false) (read : word runs = leading ++ tail) :
+    ∃ pre rest, runs = pre ++ rest ∧ (∀ r ∈ pre, r.marks = []) ∧ word rest = tail := by
+  induction leading generalizing runs with
+  | nil => exact ⟨[],runs,rfl,by simp,read⟩
+  | cons turn more ih =>
+    have kind := turns turn List.mem_cons_self
+    change word runs = valleyLabels [] ++ turn :: (more ++ tail) at read
+    obtain ⟨a,b,rs,rfl,empty,_,later⟩ := word_starts_with_run kind read
+    obtain ⟨pre, rest, eq, unmarked, body⟩ := ih
+      (fun j mem => turns j (List.mem_cons_of_mem _ mem)) later
+    exact ⟨a::pre, rest, congrArg (List.cons a) eq, fun r rm =>
+      (List.mem_cons.mp rm).elim (fun same => same.symm ▸ List.map_eq_nil_iff.mp empty) (unmarked r), body⟩
+
+open RayDiagram RayMatching in
+private theorem unmarked_of_word_only_turns {runs : List Run}
+    (turns : ∀ j ∈ word runs, j.switchWalls = false) : ∀ r ∈ runs, r.marks = [] := by
+  induction runs with
+  | nil => simp
+  | cons a rs ih =>
+    intro r rm
+    rcases List.mem_cons.mp rm with rfl | mem
+    · by_contra nonempty
+      obtain ⟨p, ps, haveMarks⟩ := List.exists_cons_of_ne_nil nonempty
+      let label := if p.2 = .north then Junction.north else .south
+      have marker : label ∈ valleyLabels (r.marks.map Prod.snd) := by
+        rw [haveMarks]
+        exact List.mem_cons_self
+      have inWord : label ∈ word (r::rs) := by
+        rw [word_eq_markLabels]
+        exact List.mem_append_left _ (List.mem_append_left _ marker)
+      exact Bool.noConfusion ((turns _ inWord).symm.trans (valleyLabels_isRay marker))
+    · exact ih (fun j inWord => turns j (by rw [word_eq_markLabels]; exact List.mem_append_right _ inWord)) r mem
+
+open RayDiagram RayMatching in
+/-- A valley with only terminal turns outside it is read from three
+consecutive runs, with all other runs unmarked. -/
+theorem read_valley_between_terminal_turns {runs : List Run} {leading trailing : List Junction}
+    {left middle right : List Ray} (checked : check runs = true)
+    (leadingTurns : ∀ j ∈ leading, j.switchWalls = false)
+    (trailingTurns : ∀ j ∈ trailing, j.switchWalls = false)
+    (read : word runs = leading ++ (valleyLabels left ++ .east :: (valleyLabels middle ++ .west ::
+      (valleyLabels right ++ trailing)))) :
+    ∃ (pre : List Run) (a b c : Run) (post : List Run), runs = pre ++ a :: b :: c :: post ∧
+      (∀ r ∈ pre ++ post, r.marks = []) ∧ b.height < a.height ∧ b.height < c.height ∧
+      a.marks.map Prod.snd = left ∧ b.marks.map Prod.snd = middle ∧ c.marks.map Prod.snd = right := by
+  obtain ⟨pre, body, shape, noFront, readBody⟩ := word_strip_initial_turns leadingTurns read
+  obtain ⟨a, b, tail, rfl, labelsA, descends, readTail⟩ := word_starts_with_run (turn := .east) rfl readBody
+  obtain ⟨b', c, post, same, labelsB, ascends, readPost⟩ := word_starts_with_run (turn := .west) rfl readTail
+  obtain ⟨eq, rfl⟩ := List.cons.inj same
+  subst b'
+  have heights := heights_nodup_of_check checked
+  have bh : b.height < a.height := by split at descends <;> simp_all
+  have cb : b.height < c.height := by
+    have diff : b.height ≠ c.height := by
+      rw [shape, List.map_append, List.nodup_append] at heights
+      have distinct := (List.nodup_cons.mp (List.nodup_cons.mp heights.2.1).2).1
+      exact fun eq => distinct (by simp [eq])
+    split at ascends
+    · cases ascends
+    · omega
+  have markedTail : c.marks.map Prod.snd = right ∧ (∀ r ∈ post, r.marks = []) := by
+    cases trailing with
+    | nil =>
+      simp only [List.append_nil] at readPost
+      have count : (word (c::post)).countP (fun j => !j.switchWalls) = 0 := by
+        rw [readPost]
+        exact List.countP_eq_zero.mpr (fun j mem => by simp [valleyLabels_isRay mem])
+      rw [word_turn_count, List.length_cons, Nat.add_sub_cancel] at count
+      have empty := List.length_eq_zero_iff.mp count
+      subst post
+      exact ⟨valleyLabels_injective (by simpa only [word_eq_markLabels, List.append_nil, word, valleyLabels, List.map_map, Function.comp_def] using readPost), by simp⟩
+    | cons next remaining =>
+      obtain ⟨c', d, rest, same, labels, _, later⟩ :=
+        word_starts_with_run (trailingTurns next List.mem_cons_self) readPost
+      obtain ⟨eq, rfl⟩ := List.cons.inj same
+      subst c'
+      have noRear := unmarked_of_word_only_turns (runs := d::rest) (fun j mem =>
+        trailingTurns j (List.mem_cons_of_mem _ (later ▸ mem)))
+      exact ⟨labels, noRear⟩
+  exact ⟨pre, a, b, c, post, shape, fun r mem => (List.mem_append.mp mem).elim
+    (noFront r) (markedTail.2 r), bh, cb, labelsA, labelsB, markedTail.1⟩
+
 end MapFolding.GluingCandidate
