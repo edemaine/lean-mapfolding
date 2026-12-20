@@ -1270,6 +1270,54 @@ theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.spanSidesOpposit
   omega
 
 
+/-- With alternating contacts, spanning gaps in the two end children
+are enough to determine the parity of a covered component. -/
+theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.spanSidesOpposite_of_spanning_end_children
+    {order : WordDrawingOrder x height} {injective : Function.Injective height} {g : Gap word} {m : Nat}
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (opposite : ∀ l r : Fin m, l.val + 1 = r.val →
+      (chain.ray l).val.val % 2 ≠ (chain.ray r).val.val % 2)
+    (endSpans : ∀ t : Fin (m + 1), (t = 0 ∨ t = Fin.last m) → ∃ p, chain.Spans t p) :
+    (gapSegment order injective g).SpanSidesOpposite := by
+  apply chain.spanSidesOpposite_of_end_children stations checked covered opposite
+  intro t atEnd a b lo hi
+  obtain ⟨p,_,left,right⟩ := endSpans t atEnd
+  rw [(spans_ofBelowHeight _).1,← left] at lo
+  rw [(spans_ofBelowHeight _).2,← right] at hi
+  rw [RayStationStack.coincident_point_parity order injective stations checked lo,
+    RayStationStack.coincident_point_parity order injective stations checked hi]
+  cases dir : goingRight word p.val <;> simp [gapLeft,gapRight,dir] <;> omega
+
+/-- A child containing neither word endpoint retains an even number of rays. -/
+theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.even_childRays_of_no_word_ends
+    {order : WordDrawingOrder x height} {injective : Function.Injective height} {g : Gap word} {m : Nat}
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) {t : Fin (m + 1)}
+    (noStart : ¬ chain.Owns t 0) (noFinish : ¬ chain.Owns t (Fin.last word.length)) :
+    Even (chain.childRays t).card := by
+  obtain ⟨q,root⟩ := (gapSegment_bijective order injective).2 (chain.component t).val.val.ofBelowHeight
+  have noStart' : ¬ (gapSegment order injective (0 : Gap word)).Within (gapSegment order injective q) := by
+    intro under
+    apply noStart
+    change (gapSegment order injective (0 : Gap word)).Within (chain.component t).val.val.ofBelowHeight
+    rwa [← root]
+  have noFinish' : ¬ (gapSegment order injective (Fin.last word.length)).Within (gapSegment order injective q) := by
+    intro under
+    apply noFinish
+    change (gapSegment order injective (Fin.last word.length)).Within (chain.component t).val.val.ofBelowHeight
+    rwa [← root]
+  have count := even_raysWithin_of_no_word_ends order injective stations checked q noStart' noFinish'
+  have same : chain.childRays t = raysWithin order injective (gapSegment order injective q) := by
+    ext j
+    rw [chain.mem_childRays,mem_raysWithin,root]
+    change (chain.Owns t j.castSucc ∧ chain.Owns t j.succ) ∧ (word.get j).switchWalls = true ↔
+      (word.get j).switchWalls = true ∧ chain.Owns t j.castSucc ∧ chain.Owns t j.succ
+    tauto
+  exact same.symm ▸ count
+
 /-- Both word endpoints in one outer child force every pair of
 consecutive contacts to have opposite folded sides. -/
 theorem Blocks.opposite_contacts_of_word_ends_in_outer_child
@@ -1293,26 +1341,9 @@ theorem Blocks.opposite_contacts_of_word_ends_in_outer_child
     · exact last.ne (congrArg Fin.val (eq.trans h))
   have noStart : ¬ chain.Owns t 0 := fun own => different (chain.owns_unique checked own start)
   have noFinish : ¬ chain.Owns t (Fin.last word.length) := fun own => different (chain.owns_unique checked own finish)
-  obtain ⟨q,root⟩ := (gapSegment_bijective order injective).2 (chain.component t).val.val.ofBelowHeight
-  have noStart' : ¬ (gapSegment order injective (0 : Gap word)).Within (gapSegment order injective q) := by
-    intro under
-    apply noStart
-    change (gapSegment order injective (0 : Gap word)).Within (chain.component t).val.val.ofBelowHeight
-    rwa [← root]
-  have noFinish' : ¬ (gapSegment order injective (Fin.last word.length)).Within (gapSegment order injective q) := by
-    intro under
-    apply noFinish
-    change (gapSegment order injective (Fin.last word.length)).Within (chain.component t).val.val.ofBelowHeight
-    rwa [← root]
-  have count := even_raysWithin_of_no_word_ends order injective stations checked q noStart' noFinish'
-  have same : chain.childRays t = raysWithin order injective (gapSegment order injective q) := by
-    ext j
-    rw [chain.mem_childRays,mem_raysWithin,root]
-    change (chain.Owns t j.castSucc ∧ chain.Owns t j.succ) ∧ (word.get j).switchWalls = true ↔
-      (word.get j).switchWalls = true ∧ chain.Owns t j.castSucc ∧ chain.Owns t j.succ
-    tauto
   exact (blocks.opposite_contacts_iff_even_child_rays chain stations checked columns l r next
-    noStart noFinish (word_ends_same_side_of_contact chain stations checked start finish l)).mpr (same.symm ▸ count)
+    noStart noFinish (word_ends_same_side_of_contact chain stations checked start finish l)).mpr
+    (chain.even_childRays_of_no_word_ends stations checked noStart noFinish)
 
 /-- With both word ends in one outer child, span parity for a covered
 ceiling follows from the two end children alone. -/
@@ -1331,6 +1362,45 @@ theorem Blocks.spanSidesOpposite_of_word_ends_in_outer_child
   chain.spanSidesOpposite_of_end_children stations checked covered
     (blocks.opposite_contacts_of_word_ends_in_outer_child chain stations checked columns outer start finish)
     endChildren
+
+/-- For a maximal covered component with both endpoints in blocks to
+one side, every interior child has opposite contact sides. -/
+theorem Blocks.opposite_contacts_of_word_ends_in_exterior_blocks
+    {order : WordDrawingOrder x height} {injective : Function.Injective height} {g : Gap word} {m : Nat}
+    (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (columns : blocks.columns i = insert g chain.lowerColumns)
+    (ends : (blocks.index (0 : Gap word) < i ∧ blocks.index (Fin.last word.length) < i) ∨
+      (i < blocks.index (0 : Gap word) ∧ i < blocks.index (Fin.last word.length)))
+    (l r : Fin m) (next : l.val + 1 = r.val) :
+    (chain.ray l).val.val % 2 ≠ (chain.ray r).val.val % 2 := by
+  have rootIndex : blocks.index g = i := (blocks.mem_columns.mp (by simp [columns])).symm
+  have owned {t : Fin (m + 1)} {p : Gap word} (own : chain.Owns t p) : blocks.index p = i := by
+    have mem : p ∈ blocks.columns i := by
+      rw [columns]
+      exact Finset.mem_insert_of_mem (chain.mem_lowerColumns.mpr ⟨t,own⟩)
+    exact (blocks.mem_columns.mp mem).symm
+  have noStart : ¬ chain.Owns l.succ 0 := fun own =>
+    ends.elim (fun h => h.1.ne (owned own)) (fun h => h.1.ne (owned own).symm)
+  have noFinish : ¬ chain.Owns l.succ (Fin.last word.length) := fun own =>
+    ends.elim (fun h => h.2.ne (owned own)) (fun h => h.2.ne (owned own).symm)
+  have bounds (p : Gap word) :
+      (x (gapLeft word p) ≤ x p.castSucc ∧ x p.castSucc ≤ x (gapRight word p)) ∧
+      (x (gapLeft word p) ≤ x p.succ ∧ x p.succ ≤ x (gapRight word p)) := by
+    have lr := (order.gaps p).le
+    cases dir : goingRight word p.val <;> simpa [gapLeft,gapRight,dir] using lr
+  have toOneSide : WordEndsToOneSide x g := by
+    rw [← rootIndex] at ends
+    rcases ends with ⟨a,b⟩ | ⟨a,b⟩
+    · exact Or.inl ⟨(bounds 0).1.2.trans (blocks.geometricOrder a),
+        (bounds (Fin.last word.length)).2.2.trans (blocks.geometricOrder b)⟩
+    · exact Or.inr ⟨(blocks.geometricOrder a).trans (bounds 0).1.1,
+        (blocks.geometricOrder b).trans (bounds (Fin.last word.length)).2.1⟩
+  exact (blocks.opposite_contacts_iff_even_child_rays chain stations checked columns l r next
+    noStart noFinish (toOneSide.same_side (chain.ray l).property.2.1)).mpr
+    (chain.even_childRays_of_no_word_ends stations checked noStart noFinish)
 
 /-- The word endpoints lie in blocks strictly to either side of this block. -/
 def Blocks.WordEndsStraddle (i : Fin (blocks.boundaries + 1)) : Prop :=

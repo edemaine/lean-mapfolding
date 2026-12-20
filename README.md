@@ -997,6 +997,8 @@ run preserves both cached acceptance and static foldability.
   A maximal component between the word endpoints has opposite folded
   sides at its exterior interfaces. The parity induction handles such
   components directly.
+  A covered component containing neither word endpoint also has
+  opposite span sides when its two end children have spanning gaps.
   [TerminalRayCeiling.lean](MapFolding/TerminalRayCeiling.lean)
   Components away from the clipped ray inherit their full wall order,
   including exposure and comparisons at exterior ports.

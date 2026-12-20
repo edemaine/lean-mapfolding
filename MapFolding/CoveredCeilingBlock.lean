@@ -536,6 +536,40 @@ theorem Blocks.spanSidesOpposite_of_straddling_word_ends
   change (j.val + 1) % 2 ≠ (k.val + 1) % 2
   omega
 
+/-- The lower components at the ends of a covered ceiling have gaps
+reaching both of their respective extremes. -/
+def Blocks.HasCoveredCeilingWithSpanningEnds (i : Fin (blocks.boundaries + 1))
+    (order : WordDrawingOrder x height) (injective : Function.Injective height) (g : Gap word) : Prop :=
+  GapCovered x height g ∧ ∃ (m : Nat) (chain : CoveredCeilingChain order injective g m),
+    blocks.columns i = insert g chain.lowerColumns ∧
+    ∀ t : Fin (m + 1), (t = 0 ∨ t = Fin.last m) → ∃ p, chain.Spans t p
+
+/-- A covered component containing neither word endpoint has opposite
+span sides if its two end children have spanning gaps. -/
+theorem Blocks.spanSidesOpposite_of_spanning_ends_and_exterior_word_ends
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (gm : g ∈ blocks.columns i) (maximal : (gapSegment order injective g).IsTop)
+    (shape : blocks.HasCoveredCeilingWithSpanningEnds i order injective g)
+    (start : blocks.index (0 : Gap word) ≠ i) (finish : blocks.index (Fin.last word.length) ≠ i) :
+    (gapSegment order injective g).SpanSidesOpposite := by
+  have sameSide :
+      (blocks.index (0 : Gap word) < i ∧ blocks.index (Fin.last word.length) < i) ∨
+      (i < blocks.index (0 : Gap word) ∧ i < blocks.index (Fin.last word.length)) →
+      (gapSegment order injective g).SpanSidesOpposite := by
+    intro endpoints
+    obtain ⟨covered,m,chain,columns,endSpans⟩ := shape
+    exact chain.spanSidesOpposite_of_spanning_end_children stations checked covered
+      (blocks.opposite_contacts_of_word_ends_in_exterior_blocks chain stations checked columns endpoints)
+      endSpans
+  rcases lt_or_gt_of_ne start with h | h <;> rcases lt_or_gt_of_ne finish with k | k
+  · exact sameSide (Or.inl ⟨h,k⟩)
+  · exact blocks.spanSidesOpposite_of_straddling_word_ends stations checked top gm maximal (Or.inl ⟨h,k⟩)
+  · exact blocks.spanSidesOpposite_of_straddling_word_ends stations checked top gm maximal (Or.inr ⟨k,h⟩)
+  · exact sameSide (Or.inr ⟨h,k⟩)
+
 /-- Assemble a covered ceiling with no lower incident cuts using the
 parities of the child spans instead of spanning gaps. -/
 theorem Blocks.exists_local_order_of_covered_ceiling_with_span_parity
