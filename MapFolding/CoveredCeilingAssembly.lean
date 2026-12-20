@@ -1153,7 +1153,7 @@ theorem even_contacts (checked : check (drawWord x height) = true) (covered : Ga
 /-- Insert the covered ceiling around the lower components. An exterior
 port stays exposed when each same-side turn uses a tunnel enclosing that
 port within its child order. -/
-theorem exists_wall_order_with_ceiling {first : Bool}
+theorem exists_wall_order_with_outermost_ceiling {first : Bool}
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
     (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
     (opposite : ∀ j k : Fin m, j.val + 1 = k.val → (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2)
@@ -1176,7 +1176,9 @@ theorem exists_wall_order_with_ceiling {first : Bool}
       (∀ {p q}, p ∈ insert g chain.lowerColumns → q ∈ insert g chain.lowerColumns →
         GapOverlap x p q → height (gapRun word p) < height (gapRun word q) →
         InsideTunnel (coordinateInterval combined.coord p) (coordinateInterval combined.coord q)) ∧
-      (∀ parity p, (parity, p) ∈ ports → combined.Exposed parity p) := by
+      (∀ parity p, (parity, p) ∈ ports → combined.Exposed parity p) ∧
+      ∀ p ∈ chain.lowerColumns,
+        InsideTunnel (coordinateInterval combined.coord p) (coordinateInterval combined.coord g) := by
   obtain ⟨lower, contains, compare, atStart, atFinish⟩ :=
     chain.exists_lower_wall_order stations checked covered opposite children
   have absent : g ∉ chain.lowerColumns := fun mem => (lt_irrefl _) (chain.mem_lowerColumns_height_lt mem)
@@ -1218,13 +1220,43 @@ theorem exists_wall_order_with_ceiling {first : Bool}
         Nat.le_of_not_gt (fun lt => hi.not_gt ((compare i tMem pMem).mp lt))⟩
   obtain ⟨combined, keep, encloses, free⟩ :=
     (outermost_extension_with_exposure_iff lower absent chain.enclosing ports (fun {_ _} hp => active hp)).mpr ready
-  refine ⟨combined, ?_, free⟩
-  intro p q pm qm ov low
-  rcases Finset.mem_insert.mp pm with rfl | pm <;> rcases Finset.mem_insert.mp qm with rfl | qm
-  · exact (lt_irrefl _ low).elim
-  · exact ((chain.mem_lowerColumns_height_lt qm).not_gt low).elim
-  · exact encloses p pm
-  · have nest := contains pm qm ov low
-    exact ⟨(keep qm pm).mpr nest.1, (keep pm qm).mpr nest.2⟩
+  refine ⟨combined, ?_, free, encloses⟩
+  · intro p q pm qm ov low
+    rcases Finset.mem_insert.mp pm with rfl | pm <;> rcases Finset.mem_insert.mp qm with rfl | qm
+    · exact (lt_irrefl _ low).elim
+    · exact ((chain.mem_lowerColumns_height_lt qm).not_gt low).elim
+    · exact encloses p pm
+    · have nest := contains pm qm ov low
+      exact ⟨(keep qm pm).mpr nest.1, (keep pm qm).mpr nest.2⟩
+
+/-- Inserting the ceiling preserves overlap nesting and the specified
+exterior port exposure. -/
+theorem exists_wall_order_with_ceiling {first : Bool}
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (opposite : ∀ j k : Fin m, j.val + 1 = k.val → (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2)
+    (children : ∀ i, (chain.partition first stations checked opposite).ChildOrder height i)
+    (atEnd : ∀ j, IncidentCut chain.lowerColumns g j →
+      (chain.Owns 0 (portColumn g j) ∧ j.val % 2 = (chain.phase + 1) % 2) ∨
+      (chain.Owns (Fin.last m) (portColumn g j) ∧ j.val % 2 = (chain.phase + m) % 2))
+    (ports : Set (Nat × Wall word.length))
+    (active : ∀ {parity p}, (parity, p) ∈ ports → p.2 ∈ insert g chain.lowerColumns)
+    (portEnds : ∀ {parity p}, (parity, p) ∈ ports → p.2 ∈ chain.lowerColumns →
+      (chain.Owns 0 p.2 ∧ parity = (chain.phase + 1) % 2 ∧ (children 0).order.Exposed parity p) ∨
+      (chain.Owns (Fin.last m) p.2 ∧ parity = (chain.phase + m) % 2 ∧
+        (children (Fin.last m)).order.Exposed parity p))
+    (compatible : ∀ {parity p}, (parity, p) ∈ ports → p.2 ∈ chain.lowerColumns →
+      ∀ j, IncidentCut chain.lowerColumns g j → j.val % 2 = parity →
+        ∃ i, chain.Owns i p.2 ∧ chain.Owns i (portColumn g j) ∧
+          (children i).order.coord (false, portColumn g j) ≤ (children i).order.coord p ∧
+          (children i).order.coord p ≤ (children i).order.coord (true, portColumn g j)) :
+    ∃ combined : PartialWallOrder first word.get (insert g chain.lowerColumns),
+      (∀ {p q}, p ∈ insert g chain.lowerColumns → q ∈ insert g chain.lowerColumns →
+        GapOverlap x p q → height (gapRun word p) < height (gapRun word q) →
+        InsideTunnel (coordinateInterval combined.coord p) (coordinateInterval combined.coord q)) ∧
+      (∀ parity p, (parity, p) ∈ ports → combined.Exposed parity p) := by
+  obtain ⟨combined, nested, free, _⟩ := chain.exists_wall_order_with_outermost_ceiling
+    stations checked covered opposite children atEnd ports active portEnds compatible
+  exact ⟨combined, nested, free⟩
 
 end MapFolding.RayFaceAccounting.CoveredCeilingChain

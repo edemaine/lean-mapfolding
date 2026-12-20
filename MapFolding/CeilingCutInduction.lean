@@ -24,15 +24,15 @@ def Blocks.ExteriorPortOrder {word : List Junction} {x : WordPoint word → Nat}
     else BelowTunnel (coordinateInterval result.order.coord (leftTunnelColumn word k))
       (coordinateInterval result.order.coord (rightTunnelColumn word j))
 
-/-- A component order realizes strict geometric containment and its
-exterior interfaces, as well as ordinary overlap nesting. -/
+/-- The maximum gap encloses its component, and its exterior
+interfaces can be joined while preserving overlap nesting. -/
 def Blocks.HasCheckedComponentOrder {word : List Junction} {x : WordPoint word → Nat}
     {height : RunIndex word → Nat} {first : Bool} (blocks : Blocks first x)
     (order : WordDrawingOrder x height) (injective : Function.Injective height)
     (i : Fin (blocks.boundaries + 1)) : Prop :=
   ∃ result : blocks.LocalWallOrder height i,
     (∀ {p q}, p ∈ blocks.columns i → q ∈ blocks.columns i → p ≠ q →
-      (gapSegment order injective p).Within (gapSegment order injective q) →
+      (gapSegment order injective q).IsTop →
       InsideTunnel (coordinateInterval result.order.coord p) (coordinateInterval result.order.coord q)) ∧
     blocks.ExteriorPortOrder result
 
@@ -153,14 +153,16 @@ theorem exists_normalizedSlice_geometry (order : WordDrawingOrder x height)
       (ord : WordDrawingOrder xs hs) (inj : Function.Injective hs),
       (∀ {s t}, IsStation short s → xs s = xs t → s = t) ∧
       check (drawWord xs hs) = true ∧
-      ∀ p q : Gap short, (gapSegment ord inj p).Within (gapSegment ord inj q) ↔
-        (gapSegment order injective (interval.gap p)).Within (gapSegment order injective (interval.gap q)) := by
+      (∀ p q : Gap short, (gapSegment ord inj p).Within (gapSegment ord inj q) ↔
+        (gapSegment order injective (interval.gap p)).Within (gapSegment order injective (interval.gap q))) ∧
+      (∀ p q : Gap short, GapOverlap xs p q ↔ GapOverlap x (interval.gap p) (interval.gap q)) ∧
+      ∀ p : Gap short, hs (gapRun short p) = height (gapRun word (interval.gap p)) := by
   let normalized := cut.normalizedSlice height bound b
   let short := RayDiagram.word normalized
   let interval := cut.normalizedSliceInterval order injective checked within b
   have valid : check normalized = true := cut.doubled_slice_orientRight_checked order injective checked within b
   obtain ⟨xs, hs, ord, inj, stations, drawing⟩ := exists_indexed_drawing_of_check valid
-  obtain ⟨e, relates, columns⟩ := cut.doubled_slice_orientRight_equiv order injective checked within b
+  obtain ⟨e, levels, overlaps, relates, columns⟩ := cut.doubled_slice_orientRight_equiv order injective checked within b
   let old := fun p => gapSegment order injective (interval.gap p)
   let validOld := RunConditions.of_check (doubled_drawing_checked checked)
   have keeps (p : Gap short) : interval.gap p = g ∨
@@ -179,20 +181,50 @@ theorem exists_normalizedSlice_geometry (order : WordDrawingOrder x height)
       split <;> simp
     subst j
     exact oldCol.trans atJ.symm
-  refine ⟨xs, hs, ord, inj, stations, drawing.symm ▸ valid, ?_⟩
-  intro p q
-  have castWithin {rs ts : List Run} (eq : rs = ts) (s t : Segment rs) :
-      (cast (congrArg Segment eq) s).Within (cast (congrArg Segment eq) t) ↔ s.Within t := by
-    cases eq
-    rfl
-  rw [← castWithin drawing, atColumn p, atColumn q]
-  refine (relates (piece p) (piece q)).trans ?_
-  change (piece p).Within (piece q) ↔ (old p).Within (old q)
-  have equivalent := cut.doubled_retained_gap_connectedBelow_iff order injective checked within b
-    (old q).height (keeps p) (keeps q)
-  unfold Segment.Within piece
-  rw [Segment.clip_height]
-  simpa only [doubled_retained_gap, Segment.height, gapSegment_height, old] using equivalent
+  refine ⟨xs, hs, ord, inj, stations, drawing.symm ▸ valid, ?_, ?_, ?_⟩
+  · intro p q
+    have castWithin {rs ts : List Run} (eq : rs = ts) (s t : Segment rs) :
+        (cast (congrArg Segment eq) s).Within (cast (congrArg Segment eq) t) ↔ s.Within t := by
+      cases eq
+      rfl
+    rw [← castWithin drawing, atColumn p, atColumn q]
+    refine (relates (piece p) (piece q)).trans ?_
+    change (piece p).Within (piece q) ↔ (old p).Within (old q)
+    have equivalent := cut.doubled_retained_gap_connectedBelow_iff order injective checked within b
+      (old q).height (keeps p) (keeps q)
+    unfold Segment.Within piece
+    rw [Segment.clip_height]
+    simpa only [doubled_retained_gap, Segment.height, gapSegment_height, old] using equivalent
+
+  · intro p q
+    have castOverlaps {rs ts : List Run} (eq : rs = ts) (s t : Segment rs) :
+        (cast (congrArg Segment eq) s).Overlaps (cast (congrArg Segment eq) t) ↔ s.Overlaps t := by
+      cases eq
+      rfl
+    change (gapSegment ord inj p).Overlaps (gapSegment ord inj q) ↔ _
+    rw [← castOverlaps drawing, atColumn p, atColumn q]
+    exact (overlaps (piece p) (piece q)).trans (by
+      unfold piece
+      rw [Segment.overlaps_clip_iff]
+      change 2 * x (gapLeft word (interval.gap p)) < 2 * x (gapRight word (interval.gap q)) ∧
+        2 * x (gapLeft word (interval.gap q)) < 2 * x (gapRight word (interval.gap p)) ↔
+          x (gapLeft word (interval.gap p)) < x (gapRight word (interval.gap q)) ∧
+            x (gapLeft word (interval.gap q)) < x (gapRight word (interval.gap p))
+      omega)
+  · intro p
+    have castHeight {rs ts : List Run} (eq : rs = ts) (s : Segment rs) :
+        (cast (congrArg Segment eq) s : Segment ts).height = s.height := by
+      cases eq
+      rfl
+    have hp := (castHeight drawing (gapSegment ord inj p)).symm.trans
+      ((congrArg Segment.height (atColumn p)).trans (levels (piece p)))
+    unfold piece at hp
+    rw [Segment.clip_height] at hp
+    have values : (gapSegment ord inj p).height = hs (gapRun short p) := gapSegment_height ord inj p
+    have original : (cut.doubled_retained_gap order injective within b (interval.gap p) (keeps p)).val.height =
+        height (gapRun word (interval.gap p)) := by
+      simp only [doubled_retained_gap, Segment.height, gapSegment_height]
+    exact values.symm.trans (hp.trans original)
 
 theorem normalizedSliceInterval_mem (order : WordDrawingOrder x height)
     (injective : Function.Injective height) (checked : check (drawWord x height) = true)
@@ -225,15 +257,17 @@ theorem exists_half_order_of_shorter_components
     {bound : Nat} (within : ∀ p, x p ≤ bound) (b : Bool)
     (smaller : CheckedComponentOrders (RayDiagram.word (cut.normalizedSlice height bound b))) :
     ∃ result : PartialWallOrder first word.get (insert g (cut.sideColumns blocks i b)),
-      (∀ {p q}, p ∈ insert g (cut.sideColumns blocks i b) → q ∈ insert g (cut.sideColumns blocks i b) →
-        p ≠ q → (gapSegment order injective p).Within (gapSegment order injective q) →
+      (∀ p ∈ cut.sideColumns blocks i b,
+        InsideTunnel (coordinateInterval result.coord p) (coordinateInterval result.coord g)) ∧
+      (∀ {p q}, p ∈ cut.sideColumns blocks i b → q ∈ cut.sideColumns blocks i b → GapOverlap x p q →
+        height (gapRun word p) < height (gapRun word q) →
         InsideTunnel (coordinateInterval result.coord p) (coordinateInterval result.coord q)) ∧
       ∀ (j : Fin word.length) {p : Gap word}, p ∈ cut.sideColumns blocks i b → GapIncident p j →
         blocks.index j.castSucc ≠ blocks.index j.succ → ∀ a, result.Exposed (j.val % 2) (a, p) := by
   let short := RayDiagram.word (cut.normalizedSlice height bound b)
   let interval := cut.normalizedSliceInterval order injective checked within b
   let initial := tunnelPhase first word.get (interval.gap 0)
-  obtain ⟨xs, hs, ord, inj, stations, valid, related⟩ :=
+  obtain ⟨xs, hs, ord, inj, stations, valid, related, overlaps, levels⟩ :=
     cut.exists_normalizedSlice_geometry order injective checked within b
   let seg := gapSegment order injective
   let subSeg := gapSegment ord inj
@@ -327,19 +361,32 @@ theorem exists_half_order_of_shorter_components
     generalize interval.letters word.get = letters at sameLetters
     subst letters
     rfl
-  refine ⟨result, ?_, ?_⟩
-  · intro p q pm qm ne contains
-    obtain ⟨u, um, rfl⟩ := Finset.mem_map.mp (image.symm ▸ pm)
-    obtain ⟨v, vm, rfl⟩ := Finset.mem_map.mp (image.symm ▸ qm)
-    have nested := subContains um vm (fun eq => ne (congrArg interval.gap eq)) ((related u v).mpr contains)
-    have transfer (p : Gap short) (pm : p ∈ partition.columns smallBlock) :
-        coordinateInterval result.coord (interval.gap p) = coordinateInterval subOrder.order.coord p := by
-      rw [coords]
-      exact Prod.ext ((rank (false, p) pm).trans (congrFun adjustedCoords _))
-        ((rank (true, p) pm).trans (congrFun adjustedCoords _))
-    rw [show interval.gapEmbedding u = interval.gap u from rfl, show interval.gapEmbedding v = interval.gap v from rfl,
-      transfer u um, transfer v vm]
-    exact nested
+  have tunnel (p : Gap short) (pm : p ∈ partition.columns smallBlock) :
+      coordinateInterval result.coord (interval.gap p) = coordinateInterval subOrder.order.coord p := by
+    rw [coords]
+    exact Prod.ext ((rank (false, p) pm).trans (congrFun adjustedCoords _))
+      ((rank (true, p) pm).trans (congrFun adjustedCoords _))
+  refine ⟨result, ?_, ?_, ?_⟩
+  · intro p pm
+    obtain ⟨u, um, rfl⟩ := Finset.mem_map.mp (image.symm ▸ Finset.mem_insert_of_mem pm)
+    have ne := (cut.mem_sideColumns.mp pm).2.1
+    have inside := subContains um (partition.mem_columns.mpr rfl) (fun same => ne ((congrArg interval.gap same).trans atRoot))
+      topShort
+    change InsideTunnel (coordinateInterval result.coord (interval.gap u)) (coordinateInterval result.coord g)
+    have atCeiling := congrArg (coordinateInterval result.coord) atRoot
+    rw [← atCeiling, tunnel u um, tunnel root (partition.mem_columns.mpr rfl)]
+    exact inside
+  · intro p q pm qm overlap low
+    obtain ⟨u, um, rfl⟩ := Finset.mem_map.mp (image.symm ▸ Finset.mem_insert_of_mem pm)
+    obtain ⟨v, vm, rfl⟩ := Finset.mem_map.mp (image.symm ▸ Finset.mem_insert_of_mem qm)
+    have lower : hs (gapRun short u) < hs (gapRun short v) := by
+      have lu : hs (gapRun short u) = height (gapRun word (interval.gap u)) := levels u
+      have lv : hs (gapRun short v) = height (gapRun word (interval.gap v)) := levels v
+      rw [lu, lv]
+      exact low
+    change InsideTunnel (coordinateInterval result.coord (interval.gap u)) (coordinateInterval result.coord (interval.gap v))
+    rw [tunnel u um, tunnel v vm]
+    exact subOrder.contains um vm ((overlaps u v).mpr overlap) lower
   · intro j p pm port cross a
     have includesJ : RetainedCut interval.columns j := by
       have side := cut.side_columns_before_after order pm
@@ -403,11 +450,7 @@ theorem assemble_of_shorter_component_orders (cut : CeilingCut x g)
     (rightInterface : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
       blocks.index (leftTunnelColumn word j) = i → x (gapRight word g) = x (markerPoint j))
     (smaller : ∀ short : List Junction, short.length < word.length → CheckedComponentOrders short) :
-    ∃ result : blocks.LocalWallOrder height i,
-      (∀ {p q}, p ∈ blocks.columns i → q ∈ blocks.columns i → p ≠ q →
-        (gapSegment order injective p).Within (gapSegment order injective q) →
-        InsideTunnel (coordinateInterval result.order.coord p) (coordinateInterval result.order.coord q)) ∧
-      blocks.HasLocalOrderWithOppositeInterfaces height i := by
+    blocks.HasCheckedComponentOrder order injective i := by
   let bound := Finset.univ.sup x
   have within (p : WordPoint word) : x p ≤ bound := Finset.le_sup (Finset.mem_univ p)
   have shorter (b : Bool) : (RayDiagram.word (cut.normalizedSlice height bound b)).length < word.length := by
@@ -420,10 +463,21 @@ theorem assemble_of_shorter_component_orders (cut : CeilingCut x g)
     cut.exists_half_order_of_shorter_components order injective checked top gm highest within b
       (smaller _ (shorter b))
   choose orderHalf specifications using halves
-  refine cut.assemble_halves_preserving_slice_containment order injective stations checked top gm highest within
-    orderHalf ?_ (fun b => (specifications b).2) leftInterface rightInterface
-  intro b p q pm qm ne connected
-  exact (specifications b).1 pm qm ne ((cut.halfSegment_within_iff order injective checked within b pm qm).mp connected)
+  obtain ⟨result, _, enclosed, opposite⟩ := cut.assemble_halves_preserving_sides
+    order injective stations checked gm highest orderHalf (fun b => (specifications b).1)
+    (fun b => (specifications b).2.1) (fun b => (specifications b).2.2) leftInterface rightInterface
+  have roof := blocks.highest_gap_eq_top_root checked top gm (fun {_} => highest _)
+  refine ⟨result, ?_, ?_⟩
+  · intro p q pm qm ne maximal
+    have same := (top q g).mp ((blocks.mem_columns.mp qm).symm.trans (blocks.mem_columns.mp gm))
+    have withinRoof : (gapSegment order injective q).Within (gapSegment order injective g) := by
+      rw [roof, ← same]
+      exact within_topComponent checked _
+    have eq := (gapSegment_injective order injective) (maximal _ withinRoof)
+    subst q
+    exact enclosed p pm ne
+  · intro j k same jCross kCross enters exits
+    exact (opposite.2 jCross kCross enters exits same).elim
 
 end CeilingCut
 /-- The geometric hypotheses for the shorter-word induction at an
@@ -441,7 +495,111 @@ structure Blocks.AlignedNonterminalCeiling {word : List Junction} {x : WordPoint
   rightInterface : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
     blocks.index (leftTunnelColumn word j) = i → x (gapRight word ceiling) = x (markerPoint j)
 
-/-- The component-order induction only needs cases without an aligned
+/-- A set with no retained cuts admits a wall order realizing strict
+containment in the drawing. -/
+theorem exists_wall_order_of_no_retained_cuts
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    (first : Bool) (columns : Finset (Gap word))
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true)
+    (cutFree : ∀ j : Fin word.length, ¬ RetainedCut columns j) :
+    ∃ walls : PartialWallOrder first word.get columns,
+      ∀ {p q}, p ≠ q → (gapSegment order injective p).Within (gapSegment order injective q) →
+        InsideTunnel (coordinateInterval walls.coord p) (coordinateInterval walls.coord q) := by
+  obtain ⟨wall, distinct, ordered, nesting, separated, _⟩ :=
+    Segment.exists_ordered_component_walls checked (RayStationStack.rayDirection first x)
+  let seg := gapSegment order injective
+  let coord (p : Wall word.length) := wall (p.1, seg p.2)
+  have nested {p q : Gap word} (ne : p ≠ q) (inside : (seg p).Within (seg q)) :
+      InsideTunnel (coordinateInterval coord p) (coordinateInterval coord q) :=
+    nesting inside (fun eq => ne ((gapSegment_injective order injective) eq))
+  let walls : PartialWallOrder first word.get columns := ⟨coord, by
+    rintro ⟨a, p⟩ _ ⟨b, q⟩ _ equal
+    obtain ⟨side, columns⟩ := Prod.mk.inj (distinct equal)
+    exact Prod.ext side (gapSegment_injective order injective columns), fun p _ => ordered (seg p), by
+    intro p q _ _ ne
+    by_cases forward : (seg p).Within (seg q)
+    · exact Or.inr (Or.inr (Or.inl (nested ne forward)))
+    · by_cases backward : (seg q).Within (seg p)
+      · exact Or.inr (Or.inr (Or.inr (nested ne.symm backward)))
+      · exact (separated forward backward).imp id (fun h => Or.inl h),
+    fun j kept => (cutFree j kept).elim, fun j _ kept => (cutFree j kept).elim⟩
+  exact ⟨walls, nested⟩
+
+/-- If a component retains no junctions, the geometric containment
+forest already supplies all required comparisons and exposed walls. -/
+theorem Blocks.hasCheckedComponentOrder_of_no_retained_cuts
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (cutFree : ∀ j : Fin word.length, ¬ RetainedCut (blocks.columns i) j) :
+    blocks.HasCheckedComponentOrder order injective i := by
+  obtain ⟨walls, nested⟩ := exists_wall_order_of_no_retained_cuts first (blocks.columns i)
+    order injective checked cutFree
+  let seg := gapSegment order injective
+  let result : blocks.LocalWallOrder height i := ⟨walls, by
+    intro p q _ _ overlap low
+    have ne : p ≠ q := fun eq => low.ne (congrArg (height ∘ gapRun word) eq)
+    have levels : (seg p).height ≤ (seg q).height := by
+      simpa only [seg, Segment.height, gapSegment_height] using low.le
+    exact nested ne (Within.of_overlap levels overlap), by
+    intro _ _ _ _ _ _ j kept
+    exact (cutFree j kept).elim⟩
+  refine ⟨result, ?_, ?_⟩
+  · intro p q pm qm ne maximal
+    have same := (top p q).mp ((blocks.mem_columns.mp pm).symm.trans (blocks.mem_columns.mp qm))
+    have root := maximal _ (within_topComponent checked (seg q))
+    have inside := within_topComponent checked (seg p)
+    change (seg p).Within (topComponent checked (seg p)).val at inside
+    rw [same, ← root] at inside
+    exact nested ne inside
+  intro j k same jCross kCross enters exits
+  obtain ⟨t, _, left, right, _, _⟩ := blocks.nonterminal_ray_of_adjacent_interfaces_same_side order injective
+    stations checked jCross kCross (enters.trans exits.symm) same
+  exact (cutFree t
+    ⟨blocks.mem_columns.mpr (enters.symm.trans left.symm),
+      blocks.mem_columns.mpr (enters.symm.trans right.symm)⟩).elim
+
+/-- A spanning covered-ceiling certificate supplies the local
+order and puts the highest gap outside all its lower tunnels. -/
+theorem Blocks.hasCheckedComponentOrder_of_spanning_covered_ceiling
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    {stations : ∀ {s t}, IsStation word s → x s = x t → s = t}
+    {checked : check (drawWord x height) = true}
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (shape : blocks.SpanningCoveredCeiling i order injective stations checked) :
+    blocks.HasCheckedComponentOrder order injective i := by
+  obtain ⟨result, ceiling⟩ := blocks.exists_local_order_with_covered_ceiling_outermost shape.chain
+    stations checked shape.covered shape.columns shape.opposite shape.children shape.turns shape.exterior_spans_of_incident
+  have gm : shape.ceiling ∈ blocks.columns i := shape.columns.symm ▸ Finset.mem_insert_self _ _
+  have highest {p} (pm : p ∈ blocks.columns i) (ne : p ≠ shape.ceiling) :
+      height (gapRun word p) < height (gapRun word shape.ceiling) := by
+    have lower := (Finset.mem_insert.mp (shape.columns ▸ pm)).resolve_left ne
+    have h := ((shape.chain.mem_lowerColumns_iff_within checked).mp lower).1
+    simpa only [Segment.height, gapSegment_height] using h
+  have roof := blocks.highest_gap_eq_top_root checked top gm highest
+  refine ⟨result, ?_, ?_⟩
+  · intro p q pm qm ne maximal
+    have same := (top q shape.ceiling).mp ((blocks.mem_columns.mp qm).symm.trans (blocks.mem_columns.mp gm))
+    have withinRoof : (gapSegment order injective q).Within (gapSegment order injective shape.ceiling) := by
+      rw [roof, ← same]
+      exact within_topComponent checked _
+    have eq := gapSegment_injective order injective (maximal _ withinRoof)
+    subst q
+    exact ceiling p ((Finset.mem_insert.mp (shape.columns ▸ pm)).resolve_left ne)
+  · intro j k same jCross kCross enters exits
+    exact (blocks.opposite_interfaces_of_covered_ceiling_chain shape.chain stations checked shape.covered
+      shape.columns shape.opposite shape.exterior jCross kCross enters exits same).elim
+
+/-- The induction needs only components with retained cuts that
+have neither a spanning covered-ceiling certificate nor an aligned
 empty cut through a nonterminal maximal gap. -/
 theorem checkedComponentOrders_of_remaining
     (remaining : ∀ (word : List Junction) first (x : WordPoint word → Nat) (height : RunIndex word → Nat)
@@ -450,21 +608,26 @@ theorem checkedComponentOrders_of_remaining
       (checked : check (drawWord x height) = true) (blocks : Blocks first x),
       (∀ a b : Gap word, blocks.index a = blocks.index b ↔
         topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b)) →
-      ∀ i, ¬ Nonempty (blocks.AlignedNonterminalCeiling height i) →
+      ∀ i, (∃ j, RetainedCut (blocks.columns i) j) →
+        ¬ Nonempty (blocks.SpanningCoveredCeiling i order injective _stations checked) →
+        ¬ Nonempty (blocks.AlignedNonterminalCeiling height i) →
         blocks.HasCheckedComponentOrder order injective i) :
     ∀ word, CheckedComponentOrders word := by
   intro word
   induction word using (measure (fun word : List Junction => word.length)).wf.induction with
   | h word ih =>
     intro first x height order injective stations checked blocks top i
+    by_cases cutFree : ∀ j, ¬ RetainedCut (blocks.columns i) j
+    · exact blocks.hasCheckedComponentOrder_of_no_retained_cuts order injective stations checked top cutFree
+    by_cases covered : Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked)
+    · obtain ⟨shape⟩ := covered
+      exact blocks.hasCheckedComponentOrder_of_spanning_covered_ceiling top shape
     by_cases ceiling : Nonempty (blocks.AlignedNonterminalCeiling height i)
     · obtain ⟨c⟩ := ceiling
-      obtain ⟨result, contains, opposite⟩ := c.cut.assemble_of_shorter_component_orders order injective stations
-        checked top c.member c.highest c.nonterminal c.leftInterface c.rightInterface ih
-      refine ⟨result, contains, ?_⟩
-      intro j k same jCross kCross enter exit
-      exact (opposite.2 jCross kCross enter exit same).elim
-    · exact remaining word first x height order injective stations checked blocks top i ceiling
+      exact c.cut.assemble_of_shorter_component_orders order injective stations checked top c.member
+        c.highest c.nonterminal c.leftInterface c.rightInterface ih
+    · exact remaining word first x height order injective stations checked blocks top i
+        (not_forall_not.mp cutFree) covered ceiling
 
 /-- The component-order property on a word suffices for soundness of
 the cached gluing search on that word. -/

@@ -124,7 +124,7 @@ private theorem cast_exposed {n : Nat} {b : Bool} {w : Fin n → Junction}
 /-- Given child orders and spanning exterior ports, a covered ceiling
 assembles with full overlap nesting and exposure at the specified
 leaving rays. The retained set may be a lower-height component. -/
-theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.exists_order_with_spanning_ports
+theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.exists_order_with_outermost_spanning_ceiling
     (chain : CoveredCeilingChain order injective g m)
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
     (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
@@ -147,7 +147,9 @@ theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.exists_order_wit
         GapOverlap x p q → height (gapRun word p) < height (gapRun word q) →
         InsideTunnel (coordinateInterval combined.coord p) (coordinateInterval combined.coord q)) ∧
       (∀ {j p}, leaves j → GapIncident p j → p ∈ insert g chain.lowerColumns →
-        ∀ a, combined.Exposed (j.val % 2) (a, p)) := by
+        ∀ a, combined.Exposed (j.val % 2) (a, p)) ∧
+      ∀ p ∈ chain.lowerColumns,
+        InsideTunnel (coordinateInterval combined.coord p) (coordinateInterval combined.coord g) := by
   let partition := chain.partition first stations checked opposite
   have exposedEnd {j : Fin word.length} {p : Gap word} (cross : leaves j)
       (port : GapIncident p j) (pm : p ∈ chain.lowerColumns) :
@@ -207,14 +209,87 @@ theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.exists_order_wit
     · omega
     · omega
     · exact ⟨Fin.last m, spans.1, own, nest (Fin.last m) spans own⟩
-  obtain ⟨combined, nested, exposed⟩ := chain.exists_wall_order_with_ceiling stations checked covered opposite children
-    turns ports (fun {_ _} => active) (fun {_ _} => portEnds) (fun {_ _} => compatible)
-  exact ⟨combined, nested, fun {j p} cross inc mem a =>
-    exposed (j.val % 2) (a, p) ⟨j, cross, inc, mem, rfl⟩⟩
+  obtain ⟨combined, nested, exposed, inside⟩ := chain.exists_wall_order_with_outermost_ceiling
+    stations checked covered opposite children turns ports (fun {_ _} => active)
+      (fun {_ _} => portEnds) (fun {_ _} => compatible)
+  exact ⟨combined, nested, (fun {j p} cross inc mem a =>
+    exposed (j.val % 2) (a, p) ⟨j, cross, inc, mem, rfl⟩), inside⟩
+
+/-- Spanning ports suffice for inserting the covered ceiling. -/
+theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.exists_order_with_spanning_ports
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (opposite : ∀ j k : Fin m, j.val + 1 = k.val → (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2)
+    (children : ∀ j, (chain.partition first stations checked opposite).ChildOrder height j)
+    (turnSpans : ∀ j, IncidentCut chain.lowerColumns g j → 0 < m →
+      (x (markerPoint j) = x (gapLeft word g) →
+        x (gapRight word (portColumn g j)) = (chain.component 0).val.val.spanRight) ∧
+      (x (markerPoint j) = x (gapRight word g) →
+        x (gapLeft word (portColumn g j)) = (chain.component (Fin.last m)).val.val.spanLeft))
+    (leaves : Fin word.length → Prop)
+    (notRetained : ∀ j, leaves j → ¬ RetainedCut (insert g chain.lowerColumns) j)
+    (leavingRay : ∀ j, leaves j → (word.get j).switchWalls = true)
+    (exteriorSpans : ∀ {j p}, leaves j → GapIncident p j → p ∈ chain.lowerColumns →
+      ∃ t, chain.Spans t p ∧
+        ((x (gapLeft word p) = x (markerPoint j) ∧ x (markerPoint j) ≤ x (gapLeft word g)) ∨
+          (x (gapRight word p) = x (markerPoint j) ∧ x (gapRight word g) ≤ x (markerPoint j)))) :
+    ∃ combined : PartialWallOrder first word.get (insert g chain.lowerColumns),
+      (∀ {p q}, p ∈ insert g chain.lowerColumns → q ∈ insert g chain.lowerColumns →
+        GapOverlap x p q → height (gapRun word p) < height (gapRun word q) →
+        InsideTunnel (coordinateInterval combined.coord p) (coordinateInterval combined.coord q)) ∧
+      (∀ {j p}, leaves j → GapIncident p j → p ∈ insert g chain.lowerColumns →
+        ∀ a, combined.Exposed (j.val % 2) (a, p)) := by
+  obtain ⟨combined, nested, free, _⟩ := chain.exists_order_with_outermost_spanning_ceiling
+    stations checked covered opposite children turnSpans leaves notRetained leavingRay exteriorSpans
+  exact ⟨combined, nested, free⟩
 
 /-- Spanning exterior ports and turn ports that reach their inner
 contacts allow a covered ceiling to preserve its maximal component's
 exterior wall exposure. -/
+theorem Blocks.exists_local_order_with_covered_ceiling_outermost
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (columns : blocks.columns i = insert g chain.lowerColumns)
+    (opposite : ∀ j k : Fin m, j.val + 1 = k.val → (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2)
+    (children : ∀ j, (chain.partition first stations checked opposite).ChildOrder height j)
+    (turnSpans : ∀ j, IncidentCut chain.lowerColumns g j → 0 < m →
+      (x (markerPoint j) = x (gapLeft word g) →
+        x (gapRight word (portColumn g j)) = (chain.component 0).val.val.spanRight) ∧
+      (x (markerPoint j) = x (gapRight word g) →
+        x (gapLeft word (portColumn g j)) = (chain.component (Fin.last m)).val.val.spanLeft))
+    (exteriorSpans : ∀ {j p}, blocks.index j.castSucc ≠ blocks.index j.succ →
+      GapIncident p j → p ∈ chain.lowerColumns → ∃ t, chain.Spans t p) :
+    ∃ result : blocks.LocalWallOrder height i,
+      ∀ p ∈ chain.lowerColumns,
+        InsideTunnel (coordinateInterval result.order.coord p) (coordinateInterval result.order.coord g) := by
+  have gm : g ∈ blocks.columns i := by simp [columns]
+  have lowerSubset : chain.lowerColumns ⊆ blocks.columns i := by
+    intro p hp
+    rw [columns]
+    exact Finset.mem_insert_of_mem hp
+  obtain ⟨combined, nested, exposed, inside⟩ := chain.exists_order_with_outermost_spanning_ceiling
+    stations checked covered
+    opposite children turnSpans (fun j => blocks.index j.castSucc ≠ blocks.index j.succ)
+    (fun j cross kept => cross ((blocks.mem_columns.mp (columns.symm ▸ kept.1)).symm.trans
+      (blocks.mem_columns.mp (columns.symm ▸ kept.2))))
+    (fun j cross => (blocks.atBoundary j cross).1)
+    (fun cross port pm => by
+      obtain ⟨t, span⟩ := exteriorSpans cross port pm
+      exact ⟨t, span, exterior_port_position blocks cross port (lowerSubset pm) gm⟩)
+  let result : blocks.LocalWallOrder height i := ⟨columns.symm ▸ combined, by
+    intro p q pm qm ov low
+    rw [cast_coord]
+    exact nested (columns ▸ pm) (columns ▸ qm) ov low, by
+    intro j cross p inc mem a
+    exact (cast_exposed columns.symm combined _ _).mpr
+      (exposed cross inc (columns ▸ mem) a)⟩
+  have coords : result.order.coord = combined.coord := cast_coord columns.symm combined
+  exact ⟨result, coords.symm ▸ inside⟩
+
+/-- Assemble a covered ceiling with spanning lower ports in its
+maximal component. -/
 theorem Blocks.exists_local_order_of_covered_ceiling_chain
     (chain : CoveredCeilingChain order injective g m)
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
@@ -230,26 +305,9 @@ theorem Blocks.exists_local_order_of_covered_ceiling_chain
     (exteriorSpans : ∀ {j p}, blocks.index j.castSucc ≠ blocks.index j.succ →
       GapIncident p j → p ∈ chain.lowerColumns → ∃ t, chain.Spans t p) :
     Nonempty (blocks.LocalWallOrder height i) := by
-  have gm : g ∈ blocks.columns i := by simp [columns]
-  have lowerSubset : chain.lowerColumns ⊆ blocks.columns i := by
-    intro p hp
-    rw [columns]
-    exact Finset.mem_insert_of_mem hp
-  obtain ⟨combined, nested, exposed⟩ := chain.exists_order_with_spanning_ports stations checked covered
-    opposite children turnSpans (fun j => blocks.index j.castSucc ≠ blocks.index j.succ)
-    (fun j cross kept => cross ((blocks.mem_columns.mp (columns.symm ▸ kept.1)).symm.trans
-      (blocks.mem_columns.mp (columns.symm ▸ kept.2))))
-    (fun j cross => (blocks.atBoundary j cross).1)
-    (fun cross port pm => by
-      obtain ⟨t, span⟩ := exteriorSpans cross port pm
-      exact ⟨t, span, exterior_port_position blocks cross port (lowerSubset pm) gm⟩)
-  refine ⟨⟨columns.symm ▸ combined, ?_, ?_⟩⟩
-  · intro p q pm qm ov low
-    rw [cast_coord]
-    exact nested (columns ▸ pm) (columns ▸ qm) ov low
-  · intro j cross p inc mem a
-    exact (cast_exposed columns.symm combined _ _).mpr
-      (exposed cross inc (columns ▸ mem) a)
+  obtain ⟨result, _⟩ := blocks.exists_local_order_with_covered_ceiling_outermost
+    chain stations checked covered columns opposite children turnSpans exteriorSpans
+  exact ⟨result⟩
 
 /-- A lower gap meets a covered ceiling's exterior interface whenever
 the ceiling itself meets that interface. -/
@@ -586,6 +644,25 @@ structure Blocks.SpanningCoveredCeiling (i : Fin (blocks.boundaries + 1))
         x (gapLeft word (portColumn ceiling j)) = (chain.component (Fin.last contacts)).val.val.spanLeft)
   exterior : blocks.LowerPortsSpan chain i
   children : ∀ j, (chain.partition first stations checked opposite).ChildOrder height j
+
+/-- Every lower gap incident to an exterior ray of a certified
+covered ceiling spans its child. -/
+theorem Blocks.SpanningCoveredCeiling.exterior_spans_of_incident
+    {stations : ∀ {p q}, IsStation word p → x p = x q → p = q}
+    {checked : check (drawWord x height) = true}
+    (cert : blocks.SpanningCoveredCeiling i order injective stations checked)
+    {j : Fin word.length} {p : Gap word} (cross : blocks.index j.castSucc ≠ blocks.index j.succ)
+    (incident : GapIncident p j) (mem : p ∈ cert.chain.lowerColumns) : ∃ t, cert.chain.Spans t p := by
+  have physical : p = leftTunnelColumn word j ∨ p = rightTunnelColumn word j := by
+    cases travel : goingRight word j.val <;>
+      simpa [GapIncident, leftTunnelColumn, rightTunnelColumn, travel, or_comm] using incident
+  have assigned : blocks.index p = i := (blocks.mem_columns.mp
+    (cert.columns.symm ▸ Finset.mem_insert_of_mem mem)).symm
+  have ray := (blocks.atBoundary j cross).1
+  obtain ⟨left, right⟩ := adjacent_ray_gaps j ray
+  rcases physical with rfl | rfl
+  · exact cert.exterior cross mem (Or.inr ⟨assigned, congrArg x left⟩)
+  · exact cert.exterior cross mem (Or.inl ⟨assigned, congrArg x right⟩)
 
 /-- With no retained child cuts, both the opposite-side condition and
 the child wall orders follow from the drawing. -/

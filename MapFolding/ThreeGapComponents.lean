@@ -299,20 +299,8 @@ theorem Blocks.SpanningCoveredCeiling.withOppositeInterfaces
     {i : Fin (blocks.boundaries + 1)}
     (cert : blocks.SpanningCoveredCeiling i order injective stations checked) :
     blocks.HasLocalOrderWithOppositeInterfaces height i := by
-  have ports {j : Fin word.length} {p : Gap word} (cross : blocks.index j.castSucc ≠ blocks.index j.succ)
-      (incident : GapIncident p j) (mem : p ∈ cert.chain.lowerColumns) : ∃ t, cert.chain.Spans t p := by
-    have physical : p = leftTunnelColumn word j ∨ p = rightTunnelColumn word j := by
-      cases travel : goingRight word j.val <;>
-        simpa [GapIncident, leftTunnelColumn, rightTunnelColumn, travel, or_comm] using incident
-    have assigned : blocks.index p = i := (blocks.mem_columns.mp
-      (cert.columns.symm ▸ Finset.mem_insert_of_mem mem)).symm
-    have ray := (blocks.atBoundary j cross).1
-    obtain ⟨left, right⟩ := adjacent_ray_gaps j ray
-    rcases physical with rfl | rfl
-    · exact cert.exterior cross mem (Or.inr ⟨assigned, congrArg x left⟩)
-    · exact cert.exterior cross mem (Or.inl ⟨assigned, congrArg x right⟩)
   exact ⟨blocks.exists_local_order_of_covered_ceiling_chain cert.chain stations checked cert.covered
-      cert.columns cert.opposite cert.children cert.turns ports,
+      cert.columns cert.opposite cert.children cert.turns cert.exterior_spans_of_incident,
     blocks.opposite_interfaces_of_covered_ceiling_chain cert.chain stations checked cert.covered
       cert.columns cert.opposite cert.exterior⟩
 

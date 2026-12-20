@@ -818,16 +818,21 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   Orders for the shorter words transfer to the original wall indices.
   The two halves assemble when their shortened ceilings enclose the
   lower columns and the aligned exterior ports remain exposed.
-  Containment in the actual clipped components gives the nesting
-  needed for that assembly.
-  Reassembly preserves strict containment throughout the component,
-  since every connection below the ceiling stays on one side of the cut.
+  Connections below the ceiling stay on one side of the cut.
   [CeilingHalfOrders.lean](MapFolding/CeilingHalfOrders.lean)
   For an uncovered nonterminal ceiling with aligned exterior ports,
-  the component order follows from the stronger component-order
-  property on strictly shorter words. This property also suffices
-  for soundness of the public solver.
+  the component order follows from the component-order property on
+  strictly shorter words. The property requires overlap nesting,
+  enclosure by the highest gap, and compatibility at exterior ports.
+  It holds for cut-free components and for covered ceilings with
+  spanning-port certificates. Proving it in the remaining cases
+  would give soundness of the public solver.
   [CeilingCutInduction.lean](MapFolding/CeilingCutInduction.lean)
+  The checked drawing of SESESWW shows why requiring enclosure for
+  every pair in the overlap forest is too strong. Two such pairs
+  force a link crossing, even though the word admits a fold that
+  respects direct overlaps and enclosure by the highest gap.
+  [CeilingContainmentExamples.lean](MapFolding/CeilingContainmentExamples.lean)
   The word has no EEE or WWW. After trimming leading and trailing E/W
   turns, it still has at least seven junctions and an east turn before a
   west turn.

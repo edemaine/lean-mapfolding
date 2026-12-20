@@ -59,6 +59,7 @@ theorem exists_orientRight_equiv
     (path : RunConnections runs) (conditions : RunConditions runs) (nonempty : runs ≠ []) :
     ∃ e : Segment runs ≃ Segment (orientRight runs bound),
       (∀ s, (e s).height = s.height) ∧
+      (∀ s t, (e s).Overlaps (e t) ↔ s.Overlaps t) ∧
       (∀ s t, (e s).Within (e t) ↔ s.Within t) ∧
       ∀ (i : Nat) (old : i < (all runs).length) (new : i < (all (orientRight runs bound)).length),
         e ((all runs)[i]'old) = (all (orientRight runs bound))[i]'new := by
@@ -115,7 +116,7 @@ theorem exists_orientRight_equiv
     · simp [orientCoordinate, forward] at alo ahi blo bhi
       unfold Overlaps
       omega
-  refine ⟨e, heights, ?_, ?_⟩
+  refine ⟨e, heights, overlaps, ?_, ?_⟩
   · intro a b
     have edge (h : Nat) (s t : Segment runs) :
         (e s).OverlapsBelow h (e t) ↔ s.OverlapsBelow h t := by

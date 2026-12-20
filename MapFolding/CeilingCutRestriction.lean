@@ -714,6 +714,8 @@ theorem CeilingCut.doubled_slice_orientRight_equiv (cut : CeilingCut x g)
     let normalized := orientRight clipped (2 * bound)
     let valid := cut.doubled_slice_orientRight_checked order injective checked within onLeft
     ∃ e : Segment clipped ≃ Segment normalized,
+      (∀ a, (e a).height = a.height) ∧
+      (∀ a b, (e a).Overlaps (e b) ↔ a.Overlaps b) ∧
       (∀ a b, (e a).Within (e b) ↔ a.Within b) ∧
       ∀ (p : Gap word)
         (kept : p = g ∨ if onLeft then x (gapRight word p) ≤ cut.left else cut.left < x (gapLeft word p)),
@@ -726,8 +728,8 @@ theorem CeilingCut.doubled_slice_orientRight_equiv (cut : CeilingCut x g)
   let clipped := slice runs window.1 window.2
   let normalized := orientRight clipped (2 * bound)
   obtain ⟨points, path, conditions, nonempty⟩ := doubled_slice_inputs cut order injective checked within onLeft
-  obtain ⟨e, _, relates, atIndex⟩ := Segment.exists_orientRight_equiv points path conditions nonempty
-  refine ⟨e, relates, ?_⟩
+  obtain ⟨e, heights, overlaps, relates, atIndex⟩ := Segment.exists_orientRight_equiv points path conditions nonempty
+  refine ⟨e, heights, overlaps, relates, ?_⟩
   intro p kept
   let k := if onLeft == goingRight word g.val then p.val else p.val - g.val
   let valid := cut.doubled_slice_orientRight_checked order injective checked within onLeft
