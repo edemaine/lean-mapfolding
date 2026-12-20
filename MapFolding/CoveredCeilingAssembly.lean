@@ -1242,6 +1242,101 @@ theorem owns_iff_insert_lowerColumns
     · exact Within.refl _
     · exact own
 
+private theorem incident_ceiling_of_leaving_turn
+    (checked : check (drawWord x height) = true) (maximal : (gapSegment order injective g).IsTop)
+    {i : Fin (m + 1)} {j : Fin word.length} (turn : (word.get j).switchWalls = false)
+    (exits : chain.Leaves i j) : IncidentCut chain.lowerColumns g j := by
+  let seg := gapSegment order injective
+  have eq (p q : Gap word) (own : chain.Owns i p) (outside : ¬ chain.Owns i q)
+      (overlap : GapOverlap x p q) : q = g := by
+    have above : height (gapRun word g) ≤ height (gapRun word q) :=
+      Nat.le_of_not_gt (fun low => outside (chain.owns_of_overlap checked own low overlap))
+    have contained : (seg p).Within (seg g) :=
+      ((chain.mem_lowerColumns_iff_within checked).mp (chain.mem_lowerColumns.mpr ⟨i, own⟩)).2
+    have height : (seg g).height ≤ (seg q).height := by
+      simpa only [seg, Segment.height, gapSegment_height] using above
+    have joined : (seg g).Within (seg q) :=
+      (contained.symm.mono height).trans (Within.of_overlap (contained.height_le.trans height) overlap)
+    exact (gapSegment_bijective order injective).1 (maximal _ joined).symm
+  have across := RayStationStack.incident_gaps_overlap_of_turn order turn
+  rcases exits with ⟨own, outside⟩ | ⟨own, outside⟩
+  · exact Or.inr ⟨eq _ _ own outside across, chain.mem_lowerColumns.mpr ⟨i, own⟩⟩
+  · exact Or.inl ⟨eq _ _ own outside across.symm, chain.mem_lowerColumns.mpr ⟨i, own⟩⟩
+
+/-- A cut-free child of a maximal ceiling has opposite span sides
+when it contains neither word endpoint. -/
+theorem child_spanSidesOpposite_of_no_retained_cuts
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) (maximal : (gapSegment order injective g).IsTop)
+    (i : Fin (m + 1))
+    (noCut : ∀ j : Fin word.length, ¬ (chain.Owns i j.castSucc ∧ chain.Owns i j.succ))
+    (noStart : ¬ chain.Owns i 0) (noFinish : ¬ chain.Owns i (Fin.last word.length)) :
+    (chain.component i).val.val.ofBelowHeight.SpanSidesOpposite := by
+  let child := (chain.component i).val.val.ofBelowHeight
+  have port (p : Gap word) (own : chain.Owns i p) {s : WordPoint word}
+      (atEnd : s = p.castSucc ∨ s = p.succ) :
+      ∃ j, GapIncident p j ∧ markerPoint j = s ∧ chain.Leaves i j := by
+    obtain ⟨j, incident, atJ⟩ := exists_cut_at_gap_endpoint
+      (fun h => noStart (h ▸ own)) (fun h => noFinish (h ▸ own)) atEnd
+    exact ⟨j, incident, atJ, chain.leaves_of_incident_no_cut own incident (noCut j)⟩
+  have turnPort {p : Gap word} {j : Fin word.length} (own : chain.Owns i p) (incident : GapIncident p j)
+      (turn : (word.get j).switchWalls = false) (leaves : chain.Leaves i j) :
+      (x (markerPoint j) = x (gapLeft word g) ∧ x (gapLeft word p) = x (markerPoint j)) ∨
+      (x (markerPoint j) = x (gapRight word g) ∧ x (gapRight word p) = x (markerPoint j)) := by
+    have attaches := chain.incident_ceiling_of_leaving_turn checked maximal turn leaves
+    have different : p ≠ g := fun eq => (lt_irrefl _) (eq ▸ chain.owner_low own)
+    have same : portColumn g j = p := by
+      rcases attaches with ⟨before, _⟩ | ⟨after, _⟩ <;>
+        rcases incident with atLeft | atRight
+      · exact (different (atLeft.trans before)).elim
+      · simp [portColumn, before, atRight]
+      · have notLeft : j.castSucc ≠ g := fun eg => different (atLeft.trans eg)
+        simp [portColumn, notLeft, atLeft]
+      · exact (different (atRight.trans after)).elim
+    have ports := chain.incident_turn_port_at_end stations checked attaches
+    rw [same] at ports
+    exact ports.imp And.right And.right
+  obtain ⟨s, underLeft, leftEnd⟩ := child.spanLeft_attained
+  obtain ⟨p, rfl⟩ := (gapSegment_bijective order injective).2 s
+  obtain ⟨t, underRight, rightEnd⟩ := child.spanRight_attained
+  obtain ⟨q, rfl⟩ := (gapSegment_bijective order injective).2 t
+  have pOwn : chain.Owns i p := underLeft
+  have qOwn : chain.Owns i q := underRight
+  have leftRight : x (gapRight word p) = child.spanRight ∨ x (gapRight word p) = x (gapRight word g) := by
+    obtain ⟨j, incident, marker, leaves⟩ := port p pOwn (gap_right_is_endpoint p)
+    have atJ := congrArg x marker
+    by_cases ray : (word.get j).switchWalls = true
+    · exact Or.inl (((chain.owned_gap_end_at_leaving_ray checked pOwn ray leaves).2 atJ.symm).trans
+        (spans_ofBelowHeight _).2.symm)
+    · rcases turnPort pOwn incident (Bool.eq_false_iff.mpr ray) leaves with ⟨_, left⟩ | ⟨right,_⟩
+      · exact ((order.gaps p).ne (left.trans atJ)).elim
+      · exact Or.inr (atJ.symm.trans right)
+  have rightLeft : x (gapLeft word q) = child.spanLeft ∨ x (gapLeft word q) = x (gapLeft word g) := by
+    obtain ⟨j, incident, marker, leaves⟩ := port q qOwn (gap_left_is_endpoint q)
+    have atJ := congrArg x marker
+    by_cases ray : (word.get j).switchWalls = true
+    · exact Or.inl (((chain.owned_gap_end_at_leaving_ray checked qOwn ray leaves).1 atJ.symm).trans
+        (spans_ofBelowHeight _).1.symm)
+    · rcases turnPort qOwn incident (Bool.eq_false_iff.mpr ray) leaves with ⟨left,_⟩ | ⟨_,right⟩
+      · exact Or.inr (atJ.symm.trans left)
+      · exact ((order.gaps q).ne (atJ.symm.trans right.symm)).elim
+  have gapParity (r : Gap word) : (gapLeft word r).val % 2 ≠ (gapRight word r).val % 2 := by
+    cases dir : goingRight word r.val <;> simp [gapLeft, gapRight, dir] <;> omega
+  have parity := @RayStationStack.coincident_point_parity _ _ _ order injective stations checked
+  intro a b atA atB
+  have left := parity (atA.trans leftEnd.symm)
+  have right := parity (atB.trans rightEnd.symm)
+  rcases leftRight with toEdge | toCeiling
+  · exact left.symm ▸ (parity (atB.trans toEdge.symm)).symm ▸ gapParity p
+  rcases rightLeft with toEdge | toCeiling'
+  · exact (parity (atA.trans toEdge.symm)).symm ▸ right.symm ▸ gapParity q
+  have capLeft := parity toCeiling'
+  have capRight := parity toCeiling
+  have pSides := gapParity p
+  have qSides := gapParity q
+  have capSides := gapParity g
+  omega
+
 /-- Both ends of a gap in an interior child lie strictly inside the
 ceiling. -/
 theorem gap_strictly_inside_ceiling (checked : check (drawWord x height) = true)

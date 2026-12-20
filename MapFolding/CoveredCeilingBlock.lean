@@ -582,6 +582,74 @@ theorem Blocks.spanSidesOpposite_of_spanning_ends_and_word_ends_to_one_side
   exact chain.spanSidesOpposite_of_spanning_end_children stations checked covered
     (blocks.opposite_contacts_of_word_ends_to_one_side chain stations checked columns ends) endSpans
 
+/-- Only the folded sides at the span extremes of the two end
+children are needed for the covered-ceiling parity argument. -/
+def Blocks.HasCoveredCeilingWithEndParities (i : Fin (blocks.boundaries + 1))
+    (order : WordDrawingOrder x height) (injective : Function.Injective height) (g : Gap word) : Prop :=
+  GapCovered x height g ∧ ∃ (m : Nat) (chain : CoveredCeilingChain order injective g m),
+    blocks.columns i = insert g chain.lowerColumns ∧
+    ∀ t : Fin (m + 1), (t = 0 ∨ t = Fin.last m) → (chain.component t).val.val.ofBelowHeight.SpanSidesOpposite
+
+theorem Blocks.HasCoveredCeilingWithSpanningEnds.endParities
+    (shape : blocks.HasCoveredCeilingWithSpanningEnds i order injective g)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) :
+    blocks.HasCoveredCeilingWithEndParities i order injective g := by
+  obtain ⟨covered, m, chain, columns, spans⟩ := shape
+  refine ⟨covered, m, chain, columns, fun t endChild a b left right => ?_⟩
+  obtain ⟨p, _, atLeft, atRight⟩ := spans t endChild
+  rw [(spans_ofBelowHeight _).1, ← atLeft] at left
+  rw [(spans_ofBelowHeight _).2, ← atRight] at right
+  rw [RayStationStack.coincident_point_parity order injective stations checked left,
+    RayStationStack.coincident_point_parity order injective stations checked right]
+  cases dir : goingRight word p.val <;> simp [gapLeft, gapRight, dir] <;> omega
+
+theorem Blocks.HasCoveredCeilingWithEndParities.of_cut_free_end_children
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) (maximal : (gapSegment order injective g).IsTop)
+    (covered : GapCovered x height g) (columns : blocks.columns i = insert g chain.lowerColumns)
+    (noStart : blocks.index (0 : Gap word) ≠ i) (noFinish : blocks.index (Fin.last word.length) ≠ i)
+    (noCut : ∀ t : Fin (m + 1), (t = 0 ∨ t = Fin.last m) →
+      ∀ j : Fin word.length, ¬ (chain.Owns t j.castSucc ∧ chain.Owns t j.succ)) :
+    blocks.HasCoveredCeilingWithEndParities i order injective g := by
+  refine ⟨covered, m, chain, columns, fun t endChild => ?_⟩
+  have outside {p : Gap word} (ne : blocks.index p ≠ i) : ¬ chain.Owns t p := by
+    intro inside
+    have mem : p ∈ blocks.columns i :=
+      columns.symm ▸ Finset.mem_insert_of_mem (chain.mem_lowerColumns.mpr ⟨t, inside⟩)
+    exact ne (blocks.mem_columns.mp mem).symm
+  exact chain.child_spanSidesOpposite_of_no_retained_cuts stations checked maximal t
+    (noCut t endChild) (outside noStart) (outside noFinish)
+
+theorem Blocks.spanSidesOpposite_of_covered_ceiling_end_parities
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (gm : g ∈ blocks.columns i) (maximal : (gapSegment order injective g).IsTop)
+    (shape : blocks.HasCoveredCeilingWithEndParities i order injective g)
+    (ends : WordEndsToOneSide x g ∨
+      (blocks.index (0 : Gap word) ≠ i ∧ blocks.index (Fin.last word.length) ≠ i)) :
+    (gapSegment order injective g).SpanSidesOpposite := by
+  obtain ⟨covered, m, chain, columns, parity⟩ := shape
+  have sameSide (ends : WordEndsToOneSide x g) : (gapSegment order injective g).SpanSidesOpposite :=
+    chain.spanSidesOpposite_of_end_children stations checked covered
+      (blocks.opposite_contacts_of_word_ends_to_one_side chain stations checked columns ends) parity
+  have exteriorSide (ends :
+      (blocks.index (0 : Gap word) < i ∧ blocks.index (Fin.last word.length) < i) ∨
+      (i < blocks.index (0 : Gap word) ∧ i < blocks.index (Fin.last word.length))) :
+      (gapSegment order injective g).SpanSidesOpposite :=
+    chain.spanSidesOpposite_of_end_children stations checked covered
+      (blocks.opposite_contacts_of_word_ends_in_exterior_blocks chain stations checked columns ends) parity
+  rcases ends with ends | ⟨start, finish⟩
+  · exact sameSide ends
+  rcases lt_or_gt_of_ne start with left | left <;> rcases lt_or_gt_of_ne finish with right | right
+  · exact exteriorSide (Or.inl ⟨left, right⟩)
+  · exact blocks.spanSidesOpposite_of_straddling_word_ends stations checked top gm maximal (Or.inl ⟨left, right⟩)
+  · exact blocks.spanSidesOpposite_of_straddling_word_ends stations checked top gm maximal (Or.inr ⟨right, left⟩)
+  · exact exteriorSide (Or.inr ⟨left, right⟩)
+
 /-- The span parities identify which end child and folded side an
 exterior port uses. -/
 theorem Blocks.covered_exterior_port_uses_end_child

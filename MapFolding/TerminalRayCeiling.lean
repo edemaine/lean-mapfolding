@@ -2226,7 +2226,7 @@ def RemainingSpanSides (word : List Junction) : Prop :=
       (∀ a b : Gap word, blocks.index a = blocks.index b ↔
         topComponent _checked (gapSegment order injective a) = topComponent _checked (gapSegment order injective b)) →
       g ∈ blocks.columns i → ¬ (blocks.InternalTurns i ∨ blocks.WordEndsStraddle i ∨
-        (blocks.HasCoveredCeilingWithSpanningEnds i order injective g ∧
+        (blocks.HasCoveredCeilingWithEndParities i order injective g ∧
           (WordEndsToOneSide x g ∨ (blocks.index (0 : Gap word) ≠ i ∧ blocks.index (Fin.last word.length) ≠ i))))) →
     (IsStation word (gapLeft word g) ∨ IsStation word (gapRight word g)) →
     (∀ pre r keep m, drawWord x height = pre ++ [r] → r.marks = keep ++ [m] → g ≠ Fin.last _) →
@@ -2258,21 +2258,19 @@ theorem checkedSpanSides_of_remaining_step
       (∀ a b : Gap word, blocks.index a = blocks.index b ↔
         topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b)) ∧
       g ∈ blocks.columns i ∧ (blocks.InternalTurns i ∨ blocks.WordEndsStraddle i ∨
-        (blocks.HasCoveredCeilingWithSpanningEnds i order injective g ∧
+        (blocks.HasCoveredCeilingWithEndParities i order injective g ∧
           (WordEndsToOneSide x g ∨ (blocks.index (0 : Gap word) ≠ i ∧ blocks.index (Fin.last word.length) ≠ i))))
   · obtain ⟨first,blocks,i,top,gm,reason⟩ := blockCase
-    rcases reason with turns | straddles | ⟨shape,sameSide | ⟨start,finish⟩⟩
+    rcases reason with turns | straddles | ⟨shape,ends⟩
     · exact blocks.spanSidesOpposite_of_internal_turns stations checked top gm maximal turns
     · exact blocks.spanSidesOpposite_of_straddling_word_ends stations checked top gm maximal straddles
-    · exact blocks.spanSidesOpposite_of_spanning_ends_and_word_ends_to_one_side stations checked shape sameSide
-    · exact blocks.spanSidesOpposite_of_spanning_ends_and_exterior_word_ends
-        stations checked top gm maximal shape start finish
+    · exact blocks.spanSidesOpposite_of_covered_ceiling_end_parities stations checked top gm maximal shape ends
   have remainingBlock first (blocks : Blocks first x) i
       (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
         topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
       (gm : g ∈ blocks.columns i) :
       ¬ (blocks.InternalTurns i ∨ blocks.WordEndsStraddle i ∨
-        (blocks.HasCoveredCeilingWithSpanningEnds i order injective g ∧
+        (blocks.HasCoveredCeilingWithEndParities i order injective g ∧
           (WordEndsToOneSide x g ∨ (blocks.index (0 : Gap word) ≠ i ∧ blocks.index (Fin.last word.length) ≠ i)))) :=
     fun reason => blockCase ⟨first,blocks,i,top,gm,reason⟩
   by_cases station : IsStation word (gapLeft word g) ∨ IsStation word (gapRight word g)
