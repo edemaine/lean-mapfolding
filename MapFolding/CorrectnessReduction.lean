@@ -856,6 +856,43 @@ theorem solveAssignment_correct_iff_reduced_and_isolation :
     · intro w _ _ _ reduced _ _ _ folded
       exact (reducedCorrect w reduced).mpr folded
 
+/-- The two sides of a split have static layouts with exposed
+terminal walls when read towards the split. -/
+def HasTerminalExposureSplit (w : List Junction) : Prop :=
+  ∃ (u v : List Junction) (leftPhase rightPhase : Bool),
+    w = u ++ reverseWord v ∧
+    (∃ left : TunnelWallOrder leftPhase u.get, left.TerminalPageExposed) ∧
+    (∃ right : TunnelWallOrder rightPhase v.get, right.TerminalPageExposed)
+
+theorem HasTerminalExposureSplit.accepted {w : List Junction} (split : HasTerminalExposureSplit w)
+    (finish : ∀ (u : List Junction) (phase : Bool),
+      (∃ layout : TunnelWallOrder phase u.get, layout.TerminalPageExposed) →
+      ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
+        RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = u ∧
+          ∀ s ∈ pre, if last.forward then s.right ≤ last.finish else last.finish ≤ s.left) :
+    solveWordCached w = true := by
+  obtain ⟨u,v,leftPhase,rightPhase,rfl,left,right⟩ := split
+  obtain ⟨pre,a,validA,readA,extremeA⟩ := finish u leftPhase left
+  obtain ⟨post,b,validB,readB,extremeB⟩ := finish v rightPhase right
+  obtain ⟨runs,checked,read⟩ := RayDiagram.exists_check_splice_at_extreme_finish validA validB extremeA extremeB
+  exact (AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨runs, by rwa [readA, readB] at read, checked⟩
+
+/-- A static split with exposed ports and the construction of an
+extreme checked endpoint for each exposed factor suffice for
+completeness of the gluing search. -/
+theorem solveAssignment_complete_of_terminal_exposure_splits
+    (splits : ∀ w : List Junction, FlatFoldable (Assignment.fromJunctions false w.get) →
+      HasTerminalExposureSplit w)
+    (finish : ∀ (u : List Junction) (phase : Bool),
+      (∃ layout : TunnelWallOrder phase u.get, layout.TerminalPageExposed) →
+      ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
+        RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = u ∧
+          ∀ s ∈ pre, if last.forward then s.right ≤ last.finish else last.finish ≤ s.left) :
+    ∀ {n : Nat} (mv : Assignment (n + 1)), FlatFoldable mv → solveAssignment mv = true := by
+  apply solveAssignment_complete_iff_ray_endpoints.mpr
+  intro w _ _ _ _ folded
+  exact (splits w folded).accepted finish
+
 /-- The joint ceiling induction discharges soundness once its two
 component obligations hold. Only the residual north cases are needed
 for completeness. -/

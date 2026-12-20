@@ -1075,6 +1075,11 @@ For an arbitrary checked drawing with an endpoint beyond every earlier
 span, adding one west turn gives a highest run spanning the entire
 drawing. The component-order property for that extension implies
 terminal exposure in the original word's static stack.
+Two checked drawings ending at horizontal extremes can also be joined
+after reversing one of them. This splice allows either final run to lie
+below earlier runs. It reduces completeness to finding a split of each
+static fold into two factors with terminal exposure and constructing a
+checked drawing ending at a horizontal extreme for each exposed factor.
 [AnchoredValleySplice.lean](MapFolding/AnchoredValleySplice.lean)
 [ValleyCorrectness.lean](MapFolding/ValleyCorrectness.lean)
 [ValleyArrangement.lean](MapFolding/ValleyArrangement.lean)
