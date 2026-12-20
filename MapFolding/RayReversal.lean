@@ -446,6 +446,128 @@ private theorem reverse_unoriented_conditions (path : RunConnections runs) (cond
 
 end
 
+/-- Reflecting the horizontal coordinates preserves all unoriented
+diagram checks and keeps the centerline traversal direction in the word. -/
+theorem reflect_horizontal_conditions {runs : List Run} {bound : Nat}
+    (within : ∀ r ∈ runs, ∀ x ∈ r.points, x ≤ bound)
+    (path : RunConnections runs) (conditions : RunConditions runs) :
+    let reflected := runs.map (Run.reindex (fun p => bound - p) id)
+    RunConnections reflected ∧ RunConditions reflected := by
+  obtain ⟨path', conditions'⟩ := reverse_unoriented_conditions (mirror := true) within path conditions
+  have within' (r : Run) (rm : r ∈ reverseRuns runs bound true) (p : Nat) (pm : p ∈ r.points) :
+      p ≤ bound := by
+    obtain ⟨s, _, rfl⟩ := List.mem_map.mp rm
+    rw [reverse_points] at pm
+    obtain ⟨q, _, rfl⟩ := List.mem_map.mp (List.mem_reverse.mp pm)
+    exact Nat.sub_le bound q
+  have normalized := reverse_unoriented_conditions (mirror := false) within' path' conditions'
+  have eq : reverseRuns (reverseRuns runs bound true) bound false =
+      runs.map (Run.reindex (fun p => bound - p) id) := by
+    simp only [reverseRuns, List.map_reverse, List.reverse_reverse, List.map_map]
+    apply List.map_congr_left
+    intro r _
+    simp [Function.comp_def, reverseRun, reverseMark, reverseX, Run.reindex, List.map_reverse, List.map_map]
+    intros
+    rfl
+  exact eq ▸ normalized
+
+/-- Horizontal reflection changes neither the ray labels nor the
+directions of the vertical turns. -/
+theorem word_reflect_horizontal (runs : List Run) (bound : Nat) :
+    word (runs.map (Run.reindex (fun p => bound - p) id)) = word runs := by
+  induction runs with
+  | nil => rfl
+  | cons r rest ih =>
+    cases rest with
+    | nil =>
+      simp [word, Run.reindex, List.map_map, Function.comp_def]
+      intros
+      rfl
+    | cons s rest =>
+      have read :
+          word ((r :: s :: rest).map (Run.reindex (fun p => bound - p) id)) =
+            word [r.reindex (fun p => bound - p) id] ++
+              [if s.height < r.height then .east else .west] ++
+                word ((s :: rest).map (Run.reindex (fun p => bound - p) id)) := by
+        simp [word, Run.reindex, List.append_assoc]
+      rw [read, ih]
+      simp [word, Run.reindex, List.map_map, Function.comp_def]
+      intros
+      rfl
+
+/-- A diagram with a left-going first run becomes checked when
+reflected horizontally, preserving its word and traversal order. -/
+theorem check_reflect_horizontal_of_left_heading {runs : List Run} {bound : Nat}
+    (within : ∀ r ∈ runs, ∀ x ∈ r.points, x ≤ bound)
+    (path : RunConnections runs) (conditions : RunConditions runs)
+    (nonempty : runs ≠ []) (heading : (runs.head?.map Run.forward).getD false = false) :
+    check (runs.map (Run.reindex (fun p => bound - p) id)) = true := by
+  obtain ⟨rotated, valid⟩ := reflect_horizontal_conditions within path conditions
+  apply rotated.check valid
+  cases runs with
+  | nil => contradiction
+  | cons r rest =>
+    have mem : r ∈ r :: rest := List.mem_cons_self
+    have start := within r mem r.start (by simp [Run.points])
+    have finish := within r mem r.finish (by simp [Run.points])
+    have ordered := List.all_eq_true.mp conditions.ordered r mem
+    have ne := r.start_ne_finish ordered
+    have left : r.finish ≤ r.start := by simpa [Run.forward] using heading
+    have right : bound - r.start < bound - r.finish := by omega
+    simp [Run.reindex, Run.forward, right]
+
+/-- Normalize to a right-going first run by reflecting the abscissas
+when the first run points left. -/
+def orientRight (runs : List Run) (bound : Nat) : List Run :=
+  if (runs.head?.map Run.forward).getD false then runs
+  else runs.map (Run.reindex (fun p => bound - p) id)
+
+theorem word_orientRight (runs : List Run) (bound : Nat) :
+    word (orientRight runs bound) = word runs := by
+  unfold orientRight
+  split
+  · rfl
+  · exact word_reflect_horizontal runs bound
+
+theorem check_orientRight {runs : List Run} {bound : Nat}
+    (within : ∀ r ∈ runs, ∀ x ∈ r.points, x ≤ bound)
+    (path : RunConnections runs) (conditions : RunConditions runs) (nonempty : runs ≠ []) :
+    check (orientRight runs bound) = true := by
+  unfold orientRight
+  split
+  · exact path.check conditions ‹_›
+  · exact check_reflect_horizontal_of_left_heading within path conditions nonempty (Bool.eq_false_iff.mpr ‹_›)
+
+/-- Orientation normalization retains the gap indices and applies the
+same horizontal coordinate map to the two ends of each gap. -/
+theorem orientRight_traversalData (runs : List Run) (bound : Nat) :
+    let coordinate := if (runs.head?.map Run.forward).getD false then id else (fun p => bound - p)
+    (Segment.all (orientRight runs bound)).map (fun s => (s.run.height, s.traversalEndpoints)) =
+      ((Segment.all runs).map (fun s => (s.run.height, s.traversalEndpoints))).map
+        (fun (h, p, q) => (h, coordinate p, coordinate q)) := by
+  dsimp only
+  let data (rs : List Run) := (Segment.all rs).map (fun s => (s.run.height, s.traversalEndpoints))
+  change data (orientRight runs bound) = _
+  by_cases forward : (runs.head?.map Run.forward).getD false = true
+  · have eq : orientRight runs bound = runs := by simp [orientRight, forward]
+    rw [eq]
+    simp only [forward, ite_true, id, List.map_map]
+    rfl
+  · have eq : orientRight runs bound = runs.map (Run.reindex (fun p => bound - p) id) := by
+      simp [orientRight, forward]
+    rw [eq]
+    unfold data
+    simp only [forward, Bool.false_eq_true, ite_false, Segment.all_traversalData, List.flatMap_map, List.map_flatMap]
+    apply congrArg (fun f : Run → List (Nat × Nat × Nat) => runs.flatMap f)
+    funext r
+    change (((r.reindex (fun p => bound - p) id).points.zip (r.reindex (fun p => bound - p) id).points.tail).map
+      (fun v => (r.height, v))) = _
+    have points : (r.reindex (fun p => bound - p) id).points = r.points.map (fun p => bound - p) := by
+      simp only [Run.points, Run.reindex, List.map_cons, List.map_append, List.map_map, List.map_nil]
+      rfl
+    simp only [points, ← List.map_tail, List.zip_map, List.map_map]
+    rfl
+
 private theorem reverse_single_word (bound : Nat) (mirror : Bool) (r : Run) :
     word [reverseRun bound mirror r] = reverseWord (word [r]) := by
   simp only [word, reverseRun, List.append_nil, reverseWord, List.map_reverse, List.map_map]

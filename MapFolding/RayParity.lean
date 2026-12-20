@@ -183,6 +183,47 @@ theorem exists_ray_of_not_station {p : WordPoint word} (notStation : ¬ IsStatio
       exact congrArg some h
     exact (notStation (Or.inr (Or.inr (Or.inr read)))).elim
 
+/-- In a checked indexed drawing, a station shares its abscissa only
+with itself. The centerline check separates station coordinates and
+forbids ray marks at stations. -/
+theorem _root_.MapFolding.RayDiagram.drawWord_stations_separate_of_check
+    {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    (order : RayDiagram.WordDrawingOrder x height)
+    (checked : RayDiagram.check (RayDiagram.drawWord x height) = true) :
+    ∀ {s t}, IsStation word s → x s = x t → s = t := by
+  let runs := RayDiagram.drawWord x height
+  have center := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).1
+  simp only [RayDiagram.simpleCenterline, Bool.and_eq_true, decide_eq_true_eq] at center
+  intro s t ss same
+  have sm := RayDiagram.mem_stationIndices_iff.mpr ss
+  by_cases ts : IsStation word t
+  · have distinct : (RayDiagram.stationAbscissas runs).Nodup := center.1.1.2
+    rw [RayDiagram.drawWord_stations] at distinct
+    exact List.inj_on_of_nodup_map distinct sm (RayDiagram.mem_stationIndices_iff.mpr ts) same
+  · obtain ⟨j, rfl, ray⟩ := exists_ray_of_not_station ts
+    have read : (toRay word[j.val]).isSome = true := (switchWalls_eq_isRay j).symm.trans ray
+    obtain ⟨m, mark⟩ := Option.isSome_iff_exists.mp read
+    obtain ⟨r, rm, _, mm⟩ := RayDiagram.drawWord_mark_of_order order mark
+    have clear := List.all_eq_true.mp (List.all_eq_true.mp center.2 r rm) _ mm
+    have present : x (markerPoint j) ∈ RayDiagram.stationAbscissas runs := by
+      rw [RayDiagram.drawWord_stations]
+      exact same ▸ List.mem_map_of_mem sm
+    simp only [Bool.not_eq_true'] at clear
+    exact Bool.noConfusion ((List.contains_iff_mem.mpr present).symm.trans clear)
+
+/-- A checked diagram has indexed coordinates, with the same run
+geometry and the distinctness assumptions used by component assembly. -/
+theorem _root_.MapFolding.RayDiagram.exists_indexed_drawing_of_check
+    {runs : List RayDiagram.Run} (checked : RayDiagram.check runs = true) :
+    let w := RayDiagram.word runs
+    ∃ (x : WordPoint w → Nat) (height : RunIndex w → Nat),
+      RayDiagram.WordDrawingOrder x height ∧ Function.Injective height ∧
+      (∀ {s t}, IsStation w s → x s = x t → s = t) ∧ RayDiagram.drawWord x height = runs := by
+  obtain ⟨x, h, order, eq⟩ := RayDiagram.exists_drawWord_of_check checked
+  have valid : RayDiagram.check (RayDiagram.drawWord x h) = true := eq.symm ▸ checked
+  exact ⟨x, h, order, RayDiagram.drawWord_height_injective_of_check valid,
+    RayDiagram.drawWord_stations_separate_of_check order valid, eq⟩
+
 /-- Declared vertices occupy distinct points when station abscissas are
 separate and each run has its own height. -/
 theorem vertexPoint_injective (ordered : ∀ g, x (gapLeft word g) < x (gapRight word g))

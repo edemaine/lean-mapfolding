@@ -480,6 +480,323 @@ theorem word_drawWord {w : List Junction} {exterior : WordPoint w}
 private def DrawingPoint.isTurn (p : DrawingPoint) : Bool :=
   !(toRay p.junction).isSome
 
+private theorem WordDrawingOrder.of_drawingPoints {w : List Junction}
+    {x : WordPoint w → Nat} {height : RunIndex w → Nat}
+    (horizontalOrder : DrawingPoint.ordered true (x 0) (x (Fin.last (w.length + 1))) (drawingPoints x height))
+    (heightOrder : DrawingPoint.heightsAgree (height (gapRun w 0)) (drawingPoints x height)) :
+    WordDrawingOrder x height := by
+  let points := drawingPoints x height
+  let finish := x (Fin.last (w.length + 1))
+  have gapAt (g : Fin (w.length + 1)) :
+      DrawingPoint.ordered (goingRight w g.val) (x g.castSucc) finish (points.drop g.val) ∧
+      DrawingPoint.heightsAgree (height (gapRun w g)) (points.drop g.val) := by
+    induction g using Fin.induction with
+    | zero => exact ⟨horizontalOrder, heightOrder⟩
+    | succ j ih =>
+      have length : points.length = w.length := by simp [points, drawingPoints]
+      have atPoint : points[j.val]'(length.symm ▸ j.isLt) = locatedAt x height j := by
+        simp [points, drawingPoints]
+      have split : points.drop j.val = locatedAt x height j :: points.drop (j.val + 1) := by
+        rw [List.drop_eq_getElem_cons (length.symm ▸ j.isLt), atPoint]
+      change DrawingPoint.ordered _ _ _ (points.drop j.val) ∧ DrawingPoint.heightsAgree _ (points.drop j.val) at ih
+      rw [split] at ih
+      have next : DrawingPoint.ordered (goingRight w j.succ.val) (x (markerPoint j))
+          finish (points.drop (j.val + 1)) := by
+        rw [directions_step j]
+        exact ih.1.2
+      refine ⟨next, ?_⟩
+      have levels := ih.2
+      simp only [locatedAt, DrawingPoint.heightsAgree] at levels
+      cases kind : w[j.val] <;> simp only [kind] at levels
+      case north | south => rw [levels.1]; exact levels.2
+      case east | west => exact levels.2
+  refine ⟨?_, ?_, ?_⟩
+  · intro g
+    have atGap := (gapAt g).1
+    have lengths : points.length = w.length := by simp [points, drawingPoints]
+    have segment : horizontal (goingRight w g.val) (x g.castSucc) (x g.succ) := by
+      by_cases terminal : g.val = w.length
+      · have empty : points.drop g.val = [] := List.drop_eq_nil_of_le (by rw [lengths, terminal])
+        have last : g.succ = Fin.last (w.length + 1) := Fin.ext (by simp [terminal])
+        simpa only [empty, DrawingPoint.ordered, finish, last] using atGap
+      · have inside : g.val < w.length := lt_of_le_of_ne (Nat.le_of_lt_succ g.isLt) terminal
+        let j : Fin w.length := ⟨g.val, inside⟩
+        have atPoint : points[g.val]'(lengths.symm ▸ inside) = locatedAt x height j := by
+          simp [points, drawingPoints, j]
+        rw [List.drop_eq_getElem_cons (lengths.symm ▸ inside), atPoint] at atGap
+        exact atGap.1
+    cases dir : goingRight w g.val <;> simpa [dir, horizontal, gapLeft, gapRight] using segment
+  · intro j kind
+    have atGap := (gapAt j.castSucc).2
+    have length : points.length = w.length := by simp [points, drawingPoints]
+    have atPoint : points[j.val]'(length.symm ▸ j.isLt) = locatedAt x height j := by
+      simp [points, drawingPoints]
+    change DrawingPoint.heightsAgree _ (points.drop j.val) at atGap
+    rw [List.drop_eq_getElem_cons (length.symm ▸ j.isLt), atPoint] at atGap
+    exact (by simpa only [DrawingPoint.heightsAgree, locatedAt, kind] using atGap :
+      height (gapRun w j.succ) < height (gapRun w j.castSucc) ∧ _).1
+  · intro j kind
+    have atGap := (gapAt j.castSucc).2
+    have length : points.length = w.length := by simp [points, drawingPoints]
+    have atPoint : points[j.val]'(length.symm ▸ j.isLt) = locatedAt x height j := by
+      simp [points, drawingPoints]
+    change DrawingPoint.heightsAgree _ (points.drop j.val) at atGap
+    rw [List.drop_eq_getElem_cons (length.symm ▸ j.isLt), atPoint] at atGap
+    exact (by simpa only [DrawingPoint.heightsAgree, locatedAt, kind] using atGap :
+      height (gapRun w j.castSucc) < height (gapRun w j.succ) ∧ _).1
+
+private theorem drawingPoint_height_at_gap {points : List DrawingPoint} {height : Nat}
+    (agrees : DrawingPoint.heightsAgree height points) (i : Nat) (hi : i ≤ points.length) :
+    (height :: (points.filter DrawingPoint.isTurn).map DrawingPoint.nextHeight)[runNumber (points.map DrawingPoint.junction) i]? =
+      (height :: points.map DrawingPoint.nextHeight)[i]? := by
+  induction points generalizing height i with
+  | nil =>
+    have : i = 0 := Nat.eq_zero_of_le_zero hi
+    subst i
+    rfl
+  | cons p rest ih =>
+    cases i with
+    | zero => rfl
+    | succ i =>
+      have h := Nat.le_of_succ_le_succ hi
+      cases letter : p.junction
+      case north | south =>
+        simp only [DrawingPoint.heightsAgree, letter] at agrees
+        simpa [DrawingPoint.isTurn, letter, toRay, runNumber, agrees.1] using ih agrees.2 i h
+      case east | west =>
+        simp only [DrawingPoint.heightsAgree, letter] at agrees
+        simpa [DrawingPoint.isTurn, letter, toRay, runNumber, List.getElem?_cons_succ] using ih agrees.2 i h
+
+/-- A drawing built from explicit junction points can also be built
+with the indexed word coordinates. -/
+theorem exists_drawWord_of_drawingPoints {points : List DrawingPoint} {start finish level : Nat}
+    (ordered : DrawingPoint.ordered true start finish points)
+    (heights : DrawingPoint.heightsAgree level points) :
+    let w := points.map DrawingPoint.junction
+    ∃ (x : WordPoint w → Nat) (height : RunIndex w → Nat),
+      WordDrawingOrder x height ∧ drawWord x height = draw start finish level points := by
+  let w := points.map DrawingPoint.junction
+  let x (p : WordPoint w) := (start :: points.map DrawingPoint.x ++ [finish])[p.val]?.getD 0
+  let height (r : RunIndex w) := (level :: (points.filter DrawingPoint.isTurn).map DrawingPoint.nextHeight)[r.val]?.getD 0
+  have first : x 0 = start := rfl
+  have last : x (Fin.last (w.length + 1)) = finish := by
+    simp [x, w]
+  have atZero : height (gapRun w 0) = level := rfl
+  have indexed : drawingPoints x height = points := by
+    apply List.ext_getElem
+    · simp [drawingPoints, w]
+    · intro i idx source
+      have h : i < w.length := by simpa [w] using source
+      let j : Fin w.length := ⟨i, h⟩
+      have jEq : (List.finRange w.length)[i]'(by simpa using h) = j := Fin.ext (by simp [j])
+      have atX : x (markerPoint j) = points[i].x := by
+        change ((start :: points.map DrawingPoint.x ++ [finish])[i + 1]?.getD 0) = _
+        rw [List.cons_append, List.getElem?_cons_succ, List.getElem?_append_left (by simpa using source),
+          List.getElem?_map, List.getElem?_eq_getElem source]
+        rfl
+      have atHeight : height (gapRun w j.succ) = points[i].nextHeight := by
+        change ((level :: (points.filter DrawingPoint.isTurn).map DrawingPoint.nextHeight)[runNumber w (i + 1)]?).getD 0 = _
+        rw [drawingPoint_height_at_gap heights (i + 1) (Nat.succ_le_of_lt source),
+          List.getElem?_cons_succ, List.getElem?_map, List.getElem?_eq_getElem source]
+        rfl
+      have atLetter : w[j.val] = points[i].junction := List.getElem_map DrawingPoint.junction
+      have atData : (drawingPoints x height)[i] = locatedAt x height j :=
+        (List.getElem_map (locatedAt x height)).trans (congrArg (locatedAt x height) jEq)
+      rw [atData]
+      cases pts : points[i] with
+      | mk a b c => simp [locatedAt, atLetter, atX, atHeight, pts]
+  refine ⟨x, height, ?_, by rw [drawWord, first, last, atZero, indexed]⟩
+  apply WordDrawingOrder.of_drawingPoints
+  · rwa [first, last, indexed]
+  · rwa [atZero, indexed]
+
+private def DrawingPoint.ofMark (height : Nat) (m : Mark) : DrawingPoint :=
+  ⟨if m.2 = .north then .north else .south, m.1, height⟩
+
+private def pointsOfRuns : List Run → List DrawingPoint
+  | [] => []
+  | r :: rs => r.marks.map (DrawingPoint.ofMark r.height) ++
+      (match rs with
+      | [] => []
+      | s :: _ =>
+        [⟨if s.height < r.height then .east else .west, r.finish, s.height⟩]) ++ pointsOfRuns rs
+
+private theorem drawFrom_change_start (a b finish height : Nat) (points : List DrawingPoint) :
+    drawFrom a finish height points =
+      ({(drawFrom b finish height points).1 with start := a}, (drawFrom b finish height points).2) := by
+  cases points with
+  | nil => rfl
+  | cons p rest => cases h : p.junction <;> simp [drawFrom, h, addMark]
+
+private theorem drawFrom_prepend_marks (start finish height : Nat) (marks : List Mark) (points : List DrawingPoint) :
+    drawFrom start finish height (marks.map (DrawingPoint.ofMark height) ++ points) =
+      ({(drawFrom start finish height points).1 with
+          marks := marks ++ (drawFrom start finish height points).1.marks},
+        (drawFrom start finish height points).2) := by
+  induction marks generalizing start with
+  | nil => rfl
+  | cons m rest ih =>
+    rcases m with ⟨x, ray⟩
+    have moveStart := drawFrom_change_start x start finish height points
+    cases ray <;>
+      simp [List.map_cons, List.cons_append, drawFrom, DrawingPoint.ofMark, ih, addMark, moveStart, drawFrom_start]
+
+private theorem draw_read_points (r : Run) (rs : List Run)
+    (joins : (r :: rs).IsChain fun a b => a.finish = b.start)
+    (distinct : ((r :: rs).map Run.height).Nodup) :
+    let finish := ((r :: rs).getLast (by simp)).finish
+    draw r.start finish r.height (pointsOfRuns (r :: rs)) = r :: rs := by
+  induction rs generalizing r with
+  | nil =>
+    have read := drawFrom_prepend_marks r.start r.finish r.height r.marks []
+    simp only [List.append_nil, drawFrom] at read
+    simp only [pointsOfRuns, List.append_nil, List.getLast_singleton, draw, read]
+  | cons s rs ih =>
+    obtain ⟨connected, tail⟩ := List.isChain_cons_cons.mp joins
+    have next := ih s tail (List.nodup_cons.mp distinct).2
+    let finish := ((s :: rs).getLast (by simp)).finish
+    have old : ((r :: s :: rs).getLast (by simp)).finish = finish := by simp [finish]
+    rw [old]
+    have head : {r with finish := s.start} = r := by
+      rw [← connected]
+    have pointsEq : pointsOfRuns (r :: s :: rs) = r.marks.map (DrawingPoint.ofMark r.height) ++
+        ⟨if s.height < r.height then .east else .west, r.finish, s.height⟩ :: pointsOfRuns (s :: rs) := by
+      rw (occs := .pos [1]) [pointsOfRuns]
+      simp only [List.append_assoc, List.singleton_append]
+    rw [pointsEq]
+    dsimp only [draw]
+    rw [drawFrom_prepend_marks]
+    change draw s.start finish s.height (pointsOfRuns (s :: rs)) = s :: rs at next
+    unfold draw at next
+    by_cases down : s.height < r.height <;>
+      simp only [down, ite_true, ite_false, drawFrom, List.append_nil, connected] <;>
+      rw [next, head]
+
+private theorem pointsOfRuns_heights (runs : List Run) (noDuplicates : (runs.map Run.height).Nodup) :
+    DrawingPoint.heightsAgree ((runs.head?.map Run.height).getD 0) (pointsOfRuns runs) := by
+  have prepend (height : Nat) (marks : List Mark) (points : List DrawingPoint) :
+      DrawingPoint.heightsAgree height (marks.map (DrawingPoint.ofMark height) ++ points) ↔
+        DrawingPoint.heightsAgree height points := by
+    induction marks with
+    | nil => rfl
+    | cons m rest ih =>
+      rcases m with ⟨_, ray⟩
+      cases ray <;> simpa [DrawingPoint.ofMark, DrawingPoint.heightsAgree] using ih
+  induction runs with
+  | nil => trivial
+  | cons r rs ih =>
+    have other := List.nodup_cons.mp noDuplicates
+    have rest := ih other.2
+    cases rs with
+    | nil =>
+      simp only [List.head?_cons, Option.map_some, Option.getD_some, pointsOfRuns, List.append_nil]
+      simpa only [List.append_nil] using (prepend r.height r.marks []).mpr trivial
+    | cons s rs =>
+      have ne : r.height ≠ s.height := fun eq => other.1 (eq.symm ▸ List.mem_cons_self)
+      rw [pointsOfRuns, List.append_assoc]
+      change DrawingPoint.heightsAgree r.height (r.marks.map (DrawingPoint.ofMark r.height) ++ _)
+      apply (prepend _ _ _).mpr
+      by_cases down : s.height < r.height
+      · simp only [down, ite_true, List.singleton_append, DrawingPoint.heightsAgree]
+        exact ⟨trivial, rest⟩
+      · simp only [down, ite_false, List.singleton_append, DrawingPoint.heightsAgree]
+        exact ⟨lt_of_le_of_ne (Nat.le_of_not_gt down) ne, rest⟩
+
+private theorem isChain_of_forall_zip {α : Type*} {R : α → α → Prop}
+    (xs : List α) (allows : ∀ a b, (a, b) ∈ xs.zip xs.tail → R a b) : xs.IsChain R := by
+  induction xs with
+  | nil => exact List.isChain_nil
+  | cons a xs ih =>
+    cases xs with
+    | nil => exact List.isChain_singleton a
+    | cons b rest =>
+      exact List.IsChain.cons_cons (allows a b List.mem_cons_self)
+        (ih fun _ _ later => allows _ _ (List.mem_cons_of_mem _ later))
+
+private theorem ordered_prepend_marks (dir : Bool) {start stop finish height : Nat}
+    {marks : List Mark} {points : List DrawingPoint}
+    (chain : (start :: marks.map Prod.fst ++ [stop]).IsChain (horizontal dir))
+    (after : ∀ before, horizontal dir before stop → DrawingPoint.ordered dir before finish points) :
+    DrawingPoint.ordered dir start finish (marks.map (DrawingPoint.ofMark height) ++ points) := by
+  induction marks generalizing start with
+  | nil => exact after start (List.isChain_cons_cons.mp chain).1
+  | cons m rest ih =>
+    have step : (start :: m.1 :: rest.map Prod.fst ++ [stop]).IsChain (horizontal dir) := chain
+    obtain ⟨first, tail⟩ := List.isChain_cons_cons.mp step
+    rcases m with ⟨p, ray⟩
+    cases ray <;>
+      simpa [DrawingPoint.ofMark, DrawingPoint.ordered, toRay] using
+        And.intro first (ih tail)
+
+private theorem pointsOfRuns_ordered (r : Run) (rest : List Run)
+    (joins : (r :: rest).IsChain fun a b => a.finish = b.start ∧ a.forward ≠ b.forward)
+    (ordered : ∀ s ∈ r :: rest, s.wellOrdered = true) :
+    DrawingPoint.ordered r.forward r.start ((r :: rest).getLast (by simp)).finish (pointsOfRuns (r :: rest)) := by
+  induction rest generalizing r with
+  | nil =>
+    have h := List.all_eq_true.mp (ordered r List.mem_cons_self)
+    have chain : r.points.IsChain (horizontal r.forward) :=
+      isChain_of_forall_zip _ (fun a b member => by simpa [horizontal, Bool.cond_eq_ite] using h (a, b) member)
+    simp only [List.getLast_singleton, pointsOfRuns, List.append_nil]
+    simpa only [List.append_nil] using
+      (ordered_prepend_marks (height := r.height) (points := []) r.forward chain (fun _ ab => ab))
+  | cons s rest ih =>
+    obtain ⟨⟨connected, different⟩, tail⟩ := List.isChain_cons_cons.mp joins
+    let finish := ((s :: rest).getLast (by simp)).finish
+    have old : ((r :: s :: rest).getLast (by simp)).finish = finish := by simp [finish]
+    rw [old]
+    have h := List.all_eq_true.mp (ordered r List.mem_cons_self)
+    have chain : r.points.IsChain (horizontal r.forward) :=
+      isChain_of_forall_zip _ (fun a b member => by simpa [horizontal, Bool.cond_eq_ite] using h (a, b) member)
+    have next := ih s tail (fun t tm => ordered t (List.mem_cons_of_mem _ tm))
+    have direction : (!r.forward) = s.forward := by
+      cases hr : r.forward <;> cases hs : s.forward <;> simp_all
+    have reads : pointsOfRuns (r :: s :: rest) = r.marks.map (DrawingPoint.ofMark r.height) ++
+        ⟨if s.height < r.height then .east else .west, r.finish, s.height⟩ :: pointsOfRuns (s :: rest) := by
+      rw (occs := .pos [1]) [pointsOfRuns]
+      simp only [List.append_assoc, List.singleton_append]
+    rw [reads]
+    refine ordered_prepend_marks r.forward chain (fun before ab => ?_)
+    have later : DrawingPoint.ordered (!r.forward) r.finish finish (pointsOfRuns (s :: rest)) := by
+      rw [direction, connected]
+      exact next
+    by_cases down : s.height < r.height <;>
+      simp only [down, ite_true, ite_false, DrawingPoint.ordered, toRay, Option.isSome_none,
+        Bool.false_eq_true] <;> exact ⟨ab, later⟩
+
+/-- A checked run diagram is recovered by assigning coordinates and
+heights to the indices of the word it reads. -/
+theorem exists_drawWord_of_check {runs : List Run} (checked : check runs = true) :
+    ∃ (x : WordPoint (word runs) → Nat) (height : RunIndex (word runs) → Nat),
+      WordDrawingOrder x height ∧ drawWord x height = runs := by
+  cases runs with
+  | nil => cases checked
+  | cons r rs =>
+    have connected : (r :: rs).IsChain (fun a b => a.finish = b.start ∧ a.forward ≠ b.forward) :=
+      isChain_of_forall_zip _ (fun a b member => by
+        have h := joins_of_check checked member
+        simp only [joins, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at h
+        exact h.1)
+    have distinct := heights_nodup_of_check checked
+    let points := pointsOfRuns (r :: rs)
+    have heights : DrawingPoint.heightsAgree r.height points := pointsOfRuns_heights (r :: rs) distinct
+    let finish := ((r :: rs).getLast (by simp)).finish
+    have forward : r.forward = true := by
+      have center := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).1
+      simp only [simpleCenterline, Bool.and_eq_true] at center
+      exact center.1.1.1.1.1.2
+    have ordered : DrawingPoint.ordered true r.start finish points := by
+      rw [← forward]
+      exact pointsOfRuns_ordered r rs connected (List.all_eq_true.mp (ordered_of_check checked))
+    have reconstruct := draw_read_points r rs (connected.imp (fun {_ _} h => h.1)) distinct
+    change draw r.start finish r.height points = r :: rs at reconstruct
+    have reads := word_draw (start := r.start) (finish := finish) heights
+    rw [reconstruct] at reads
+    have indexed := exists_drawWord_of_drawingPoints ordered heights
+    dsimp only at indexed
+    rw [reconstruct] at indexed
+    exact reads.symm ▸ indexed
+
 /-- The run heights are the initial height followed by the heights at
 the turns, in traversal order. -/
 theorem draw_heights (start finish height : Nat) (points : List DrawingPoint) :
@@ -819,6 +1136,38 @@ theorem drawWord_run_span {w : List Junction} {exterior : WordPoint w}
       r.left = x (runLeftPoint g).val ∧ r.right = x (runRightPoint g).val :=
   drawWord_run_span_of_gaps (fun g => order _ _ (.gap g)) mem
 
+private theorem firstRunGap_mem_startGaps {w : List Junction} (g : Fin (w.length + 1)) :
+    firstRunGap g ∈ startGaps w := by
+  have startMem : (firstRunGap g).castSucc ∈ stationIndices w :=
+    mem_stationIndices_iff.mpr (firstRunGap_isStation g)
+  have starts : stationIndices w = (startGaps w).map Fin.castSucc ++ [Fin.last (w.length + 1)] := by
+    simp [stationIndices, startGaps, markerPoint, List.map_map, Function.comp_def]
+  rw [starts] at startMem
+  rcases List.mem_append.mp startMem with before | last
+  · obtain ⟨a, mem, eq⟩ := List.mem_map.mp before
+    have values := congrArg Fin.val eq
+    have same : a = firstRunGap g := Fin.ext values
+    exact same ▸ mem
+  · have value := congrArg Fin.val (List.mem_singleton.mp last)
+    have := (firstRunGap g).isLt
+    simp only [Fin.val_castSucc, Fin.val_last] at value
+    omega
+
+/-- A checked indexed drawing assigns different heights to different runs. -/
+theorem drawWord_height_injective_of_check {w : List Junction} {x : WordPoint w → Nat}
+    {height : RunIndex w → Nat} (checked : check (drawWord x height) = true) :
+    Function.Injective height := by
+  intro a b same
+  obtain ⟨p, hp⟩ := gapRun_surjective w a
+  obtain ⟨q, hq⟩ := gapRun_surjective w b
+  have unique := heights_nodup_of_check checked
+  rw [drawWord_heights_of_gaps] at unique
+  have equal : height (gapRun w (firstRunGap p)) = height (gapRun w (firstRunGap q)) := by
+    rw [firstRunGap_same, firstRunGap_same, hp, hq]
+    exact same
+  have starts := List.inj_on_of_nodup_map unique (firstRunGap_mem_startGaps p) (firstRunGap_mem_startGaps q) equal
+  rw [← hp, ← hq, ← firstRunGap_same p, ← firstRunGap_same q, starts]
+
 /-- Every word run appears in the drawing with the assigned height and
 the coordinates of its endpoints. -/
 theorem drawWord_run_of_gap_of_order {w : List Junction}
@@ -827,21 +1176,7 @@ theorem drawWord_run_of_gap_of_order {w : List Junction}
     (injective : Function.Injective height) (g : Fin (w.length + 1)) :
     ∃ r ∈ drawWord x height, r.height = height (gapRun w g) ∧
       r.left = x (runLeftPoint g).val ∧ r.right = x (runRightPoint g).val := by
-  have startMem : (firstRunGap g).castSucc ∈ stationIndices w :=
-    mem_stationIndices_iff.mpr (firstRunGap_isStation g)
-  have starts : stationIndices w = (startGaps w).map Fin.castSucc ++ [Fin.last (w.length + 1)] := by
-    simp [stationIndices, startGaps, markerPoint, List.map_map, Function.comp_def]
-  rw [starts] at startMem
-  have sinceFirst : firstRunGap g ∈ startGaps w := by
-    rcases List.mem_append.mp startMem with before | last
-    · obtain ⟨a, mem, eq⟩ := List.mem_map.mp before
-      have values := congrArg Fin.val eq
-      have same : a = firstRunGap g := Fin.ext values
-      exact same ▸ mem
-    · have value := congrArg Fin.val (List.mem_singleton.mp last)
-      have := (firstRunGap g).isLt
-      simp only [Fin.val_castSucc, Fin.val_last] at value
-      omega
+  have sinceFirst := firstRunGap_mem_startGaps g
   have drawn : height (gapRun w g) ∈ (drawWord x height).map Run.height := by
     rw [drawWord_heights_of_gaps]
     exact List.mem_map.mpr ⟨_, sinceFirst, congrArg height (firstRunGap_same g)⟩

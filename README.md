@@ -812,6 +812,8 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   ceiling as the root of its component.
   The traversal list identifies each retained gap by its original
   position, with only the ceiling's endpoint changed on each side.
+  After normalizing the first heading, each slice again has indexed
+  coordinates with the same word, segment indices, and overlap components.
   [CeilingCutRestriction.lean](MapFolding/CeilingCutRestriction.lean)
   Orders for the shorter words transfer to the original wall indices.
   The two halves assemble when their shortened ceilings enclose the
