@@ -198,6 +198,30 @@ theorem split_west_then_east {w : List Junction} (noValley : ¬ [.east, .west] <
     · obtain ⟨u, v, wordEq, noEast, noWest⟩ := ih (fun bad => noValley (bad.cons k))
       exact ⟨k :: u, v, by simp [wordEq], by simp [Ne.symm east, noEast], noWest⟩
 
+open RayDiagram in
+/-- Connect two checked diagrams ending at highest runs by any middle
+word whose west turns all precede its east turns. The right diagram is
+read in reverse. -/
+theorem _root_.MapFolding.RayDiagram.exists_check_splice_over_peak {as bs : List Run} {a b : Run}
+    (validA : check (as ++ [a]) = true) (validB : check (bs ++ [b]) = true)
+    (highA : ∀ r ∈ as, r.height < a.height) (highB : ∀ r ∈ bs, r.height < b.height)
+    {middle : List Junction} (noValley : ¬ [.east, .west] <+ middle) :
+    ∃ runs, check runs = true ∧
+      word runs = word (as ++ [a]) ++ middle ++ reverseWord (word (bs ++ [b])) := by
+  obtain ⟨up,down,split,noEast,noWest⟩ := GluingCandidate.split_west_then_east noValley
+  have back : .east ∉ reverseWord down := by
+    intro mem
+    obtain ⟨j,hj,atEast⟩ := List.mem_map.mp mem
+    have west : j = .west := by cases j <;> simp_all [Junction.reverseTurn]
+    exact noWest (west ▸ List.mem_reverse.mp hj)
+  obtain ⟨beforeA,peakA,checkA,readA,topA⟩ :=
+    check_append_no_east_of_highest_finish validA highA up noEast
+  obtain ⟨beforeB,peakB,checkB,readB,topB⟩ :=
+    check_append_no_east_of_highest_finish validB highB (reverseWord down) back
+  obtain ⟨runs,valid,reads⟩ := exists_check_splice_at_highest_finish checkA checkB topA topB
+  refine ⟨runs,valid,?_⟩
+  simp only [reads,readA,readB,reverseWord_append,reverseWord_reverseWord,split,List.append_assoc]
+
 /-- A word with no east turn before a west turn is accepted. -/
 theorem solveWordCached_of_no_east_before_west {w : List Junction}
     (noValley : ¬ [.east, .west] <+ w) : solveWordCached w = true := by

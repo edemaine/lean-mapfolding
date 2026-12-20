@@ -27,20 +27,9 @@ theorem accepted_and_folded_of_opposite_anchored_valleys (first : Bool)
     valley_arrangement_has_diagram_and_stack [] hasRight rightFit
   have readA' : word (pre ++ [a]) = u := by simpa [u,valleyLabels] using readA
   have readC' : word (past ++ [c]) = v := by simpa [v,valleyLabels] using readC
-  obtain ⟨up,down,shape,noEast,noWest⟩ := split_west_then_east noValley
-  have backward : .east ∉ reverseWord down := by
-    intro mem
-    obtain ⟨j,placed,tag⟩ := List.mem_map.mp mem
-    have eq : j = .west := by simpa only [Junction.reverseTurn_reverseTurn,show Junction.east.reverseTurn = .west from rfl] using congrArg Junction.reverseTurn tag
-    exact noWest (eq ▸ List.mem_reverse.mp placed)
-  obtain ⟨before,last,checkLeft,readLeft,highLeft⟩ :=
-    check_append_no_east_of_highest_finish checkA highA up noEast
-  obtain ⟨after,ending,checkRight,readRight,highRight⟩ :=
-    check_append_no_east_of_highest_finish checkC highC (reverseWord down) backward
-  obtain ⟨runs,checked,read⟩ := exists_check_splice_at_highest_finish checkLeft checkRight highLeft highRight
+  obtain ⟨runs,checked,read⟩ := exists_check_splice_over_peak checkA checkC highA highC noValley
   refine ⟨(AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨runs,?_,checked⟩,?_⟩
-  · simp only [read,readLeft,readA',readRight,readC',shape,reverseWord_append,
-      reverseWord_reverseWord,List.append_assoc]
+  · rw [read,readA',readC']
   · have ownLeft (seam : Bool) : ∃ layout : TunnelWallOrder seam u.get, ∀ i ≠ Fin.last u.length,
         InsideTunnel (wallInterval layout.wallRank i) (wallInterval layout.wallRank (Fin.last u.length)) := by
       rw [← List.append_nil u]

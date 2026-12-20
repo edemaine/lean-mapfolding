@@ -158,7 +158,8 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   covered terminal run whose hidden rays all reach one gap after deletion.
   [ValleyContinuation.lean](MapFolding/ValleyContinuation.lean) extends an
   anchored valley by any suffix whose west turns precede its east turns.
-  The drawing extends and splices highest runs. The stack inserts the valley
+  Checked factors can also be joined at their highest runs, with west
+  turns before east turns between the two factors. The stack inserts the valley
   prefix inside the first tunnel of the ascending continuation, then joins
   the descending continuation at an exposed tunnel.
 - [CoveredCeilingBlock.lean](MapFolding/CoveredCeilingBlock.lean)

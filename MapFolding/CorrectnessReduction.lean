@@ -350,20 +350,38 @@ def HighestFinishContinuation (w : List Junction) : Prop :=
     let reads := RayDiagram.word (pre ++ [last]) ++ suffix
     w = reads ∨ reverseWord w = reads
 
-theorem HighestFinishContinuation.accepted {w : List Junction} (shape : HighestFinishContinuation w) :
+/-- Two checked factors with highest final runs can enclose a middle
+word whose west turns precede its east turns. The right factor is
+read in reverse. -/
+def HighestFinishSplice (w : List Junction) : Prop :=
+  ∃ (pre post : List RayDiagram.Run) (left right : RayDiagram.Run) (middle : List Junction),
+    RayDiagram.check (pre ++ [left]) = true ∧ RayDiagram.check (post ++ [right]) = true ∧
+    (∀ s ∈ pre, s.height < left.height) ∧ (∀ s ∈ post, s.height < right.height) ∧
+    (¬ [.east, .west] <+ middle) ∧
+    let reads := RayDiagram.word (pre ++ [left]) ++ middle ++ reverseWord (RayDiagram.word (post ++ [right]))
+    w = reads ∨ reverseWord w = reads
+
+theorem HighestFinishSplice.accepted {w : List Junction} (shape : HighestFinishSplice w) :
     solveWordCached w = true := by
-  obtain ⟨pre,last,suffix,valid,highest,noValley,read⟩ := shape
-  obtain ⟨up,down,split,noEast,noWest⟩ := split_west_then_east noValley
-  obtain ⟨before,peak,validPeak,readPeak,highPeak⟩ :=
-    RayDiagram.check_append_no_east_of_highest_finish valid highest up noEast
-  obtain ⟨runs,validRuns,readRuns⟩ :=
-    RayDiagram.exists_check_append_no_west_of_highest_finish validPeak highPeak down noWest
-  have letters : RayDiagram.word runs = RayDiagram.word (pre ++ [last]) ++ suffix := by
-    rw [readRuns,readPeak,split,List.append_assoc]
-  have accepted := (AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨runs,letters,validRuns⟩
+  obtain ⟨pre,post,left,right,middle,checkLeft,checkRight,highLeft,highRight,noValley,read⟩ := shape
+  obtain ⟨runs,valid,reads⟩ :=
+    RayDiagram.exists_check_splice_over_peak checkLeft checkRight highLeft highRight noValley
+  have accepted := (AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨runs,reads,valid⟩
   rcases read with eq | eq
   · exact eq.symm ▸ accepted
   · exact (solveWordCached_reverseWord w).symm ▸ (eq.symm ▸ accepted)
+
+theorem HighestFinishContinuation.splice {w : List Junction} (shape : HighestFinishContinuation w) :
+    HighestFinishSplice w := by
+  obtain ⟨pre,left,middle,valid,highest,noValley,read⟩ := shape
+  obtain ⟨post,right,empty,checkRight,highRight⟩ :=
+    RayDiagram.exists_of_no_east_with_highest_finish [] (by simp)
+  exact ⟨pre,post,left,right,middle,valid,checkRight,highest,highRight,noValley,by
+    simpa only [empty,reverseWord,List.reverse_nil,List.map_nil,List.append_nil] using read⟩
+
+theorem HighestFinishContinuation.accepted {w : List Junction} (shape : HighestFinishContinuation w) :
+    solveWordCached w = true :=
+  shape.splice.accepted
 
 /-- The remaining completeness case after contracting equal turn pairs
 and sufficiently long alternating ray runs, with the explicit
@@ -375,7 +393,7 @@ def RemainingNorthCompleteness : Prop :=
       ¬ AcceptedPairExpansion w → ¬ UnarrangedTwoTurnValleyFactor w → ¬ RejectedAlternatingThreeTurnFactor w →
       ¬ ValleyRayCountObstruction w → ¬ ValleyAdjustedMatchObstruction w →
       TurnContraction.NoEqualTurnPair w → ¬ HasLongAlternatingRayRun w → ¬ [.east, .west] <:+: w →
-      ¬ HighestFinishContinuation w →
+      ¬ HighestFinishSplice w →
       (∀ u : List Junction, u <:+: w → u.length < w.length → solveWordCached u = true) →
       w.head? = some .north →
       w.getLast?.any Junction.switchWalls = true → [.east, .west] <+ w →
@@ -392,7 +410,7 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
     induction w using (measure (fun w : List Junction => w.length)).wf.induction with
     | h w ih =>
       intro firstNorth lastRay eastBeforeWest folded
-      by_cases continuation : HighestFinishContinuation w
+      by_cases continuation : HighestFinishSplice w
       · exact continuation.accepted
       by_cases few : (w.filter (fun j => !j.switchWalls)).length ≤ 2
       · exact (solveWordCached_iff_flatFoldable_of_at_most_two_turns false w few).mpr folded
