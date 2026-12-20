@@ -1,4 +1,4 @@
-import MapFolding.ValleyThirdTurn
+import MapFolding.ValleyThirdTurnStack
 import MapFolding.ValleyProjectionBalance
 import MapFolding.CoveredRunCeiling
 
@@ -528,6 +528,21 @@ theorem solveWordCached_complete_of_three_turn_valley (first : Bool)
   (solveWordCached_iff_three_turn_valley_matches left middle right firstMarked lastMarked).mpr
     (three_turn_valley_matches_of_flatFoldable first left middle right lastMarked folded)
 
+/-- Morgan's solver is correct for three alternating turns with a
+ray-free third run and marked outer runs. -/
+theorem solveWordCached_iff_flatFoldable_of_three_turn_valley (first : Bool)
+    (left middle right : List Ray) (firstMarked : left ≠ []) (lastMarked : right ≠ []) :
+    let w : List Junction := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west,.east] ++ valleyLabels right
+    solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  constructor
+  · intro accepted
+    rcases (solveWordCached_iff_three_turn_valley_matches left middle right firstMarked lastMarked).mp accepted
+      with ⟨v,fit⟩ | ⟨suffix,terminal,zero,v,fit⟩
+    · exact (accepted_and_folded_of_three_turn_valley_left_match first left middle right firstMarked fit).2
+    · obtain ⟨pre,rfl⟩ := terminal
+      exact flatFoldable_of_three_turn_valley_right_match first left pre suffix right lastMarked zero fit
+  · exact solveWordCached_complete_of_three_turn_valley first left middle right firstMarked lastMarked
+
 /-- Both decision models agree on an unmarked third run when the
 floor has no nonempty balanced suffix. -/
 theorem solveWordCached_iff_flatFoldable_of_unbalanced_three_turn_valley (first : Bool)
@@ -549,6 +564,15 @@ def MarkedThreeTurnValley (w : List Junction) : Prop :=
   ∃ (left middle right : List Ray), left ≠ [] ∧ right ≠ [] ∧
     let shape := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west,.east] ++ valleyLabels right
     w = shape ∨ reverseWord w = shape
+
+theorem MarkedThreeTurnValley.solver_correct {w : List Junction}
+    (shape : MarkedThreeTurnValley w) (first : Bool) :
+    solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  obtain ⟨left,middle,right,firstMarked,lastMarked,reads | reads⟩ := shape
+  · rw [reads]
+    exact solveWordCached_iff_flatFoldable_of_three_turn_valley first left middle right firstMarked lastMarked
+  · rw [← solveWordCached_reverseWord w,flatFoldable_iff_reverseWord first w,reads]
+    exact solveWordCached_iff_flatFoldable_of_three_turn_valley first left middle right firstMarked lastMarked
 
 theorem MarkedThreeTurnValley.solver_complete {w : List Junction}
     (shape : MarkedThreeTurnValley w) (first : Bool)

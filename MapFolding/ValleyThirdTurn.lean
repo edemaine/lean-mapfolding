@@ -537,7 +537,8 @@ theorem exists_positioned_three_turn_valley_of_balanced_suffix (left pre suffix 
       word runs = GluingCandidate.valleyLabels left ++ [.east] ++ GluingCandidate.valleyLabels (pre ++ suffix) ++
         [.west,.east] ++ GluingCandidate.valleyLabels right ∧
       0 < floor ∧ floor < foot ∧ foot < entry ∧ entry < far ∧
-      ∃ m, last.head? = some m ∧ m.1 + 1 = entry ∧ m ∈ bottom := by
+      (∃ m, last.head? = some m ∧ m.1 + 1 = entry ∧ m ∈ bottom) ∧
+      (∃ m, last.getLast? = some m ∧ foot + 1 = m.1 ∧ m ∈ bottom) := by
   let floor := left.length + 2
   let entry := floor + 3 * suffix.length + 1
   let far := floor + 3 * (pre ++ suffix).length + 2
@@ -764,7 +765,8 @@ theorem exists_positioned_three_turn_valley_of_balanced_suffix (left pre suffix 
     have lastHead : top.reverse.head? = some last := by
       rw [List.head?_reverse,List.getLast?_eq_some_getLast topNonempty]
     refine ⟨floor,foot,near,far,top.reverse,checked,?_,by dsimp [floor]; omega,footFloor,footNear,nearFar,
-      last,lastHead,rfl,inB _ (List.mem_reverse.mpr (List.getLast_mem _))⟩
+      ⟨last,lastHead,rfl,inB _ (List.mem_reverse.mpr (List.getLast_mem _))⟩,
+      ⟨p,by simp [top],by dsimp [foot]; omega,inB _ (List.mem_reverse.mpr (by simp [top]))⟩⟩
     simp [word,labels,List.append_assoc,readsA,readsB,rightRead]
     rfl
 

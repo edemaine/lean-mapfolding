@@ -434,7 +434,7 @@ theorem solveAssignment_complete_iff_remaining_north_cases :
 contains an internal ray. -/
 def RemainingComponentSoundnessAt (w : List Junction) : Prop :=
     7 < w.length → TurnContraction.NoEqualTurnPair w → ¬ KnownValleyObstruction w →
-      ¬ TwoTurnValley w → ¬ UnbalancedThreeTurnValley w →
+      ¬ TwoTurnValley w → ¬ MarkedThreeTurnValley w →
       ¬ UnarrangedTwoTurnValleyFactor w → ¬ PrunableTerminalTurn w →
       (∀ leading core trailing : List Junction, w = leading ++ (core ++ trailing) →
         (∀ j ∈ leading, j = .east ∨ j = .west) → (∀ j ∈ trailing, j = .east ∨ j = .west) →
@@ -480,7 +480,7 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
       intro accepted
       by_cases small : w.length ≤ 7
       · exact (solveWordCached_iff_flatFoldable_of_length_le_seven w small).mp accepted
-      by_cases threeTurn : UnbalancedThreeTurnValley w
+      by_cases threeTurn : MarkedThreeTurnValley w
       · exact (threeTurn.solver_correct false).mp accepted
       by_cases unreduced : ¬ TurnContraction.NoEqualTurnPair w
       · obtain ⟨leading,trailing,east,rfl⟩ := not_not.mp unreduced

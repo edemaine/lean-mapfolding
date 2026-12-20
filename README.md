@@ -985,8 +985,12 @@ Every static stack gives one of those same matches. The forward
 projection onto the last arm recovers the matched rays and the
 zero-balance gaps between them. This proves completeness for the whole
 three-turn family and rules out any contiguous occurrence with neither
-match. An anchored left match constructs a static stack. Static
-soundness for the balanced right-match branch remains open.
+match. An anchored match on either side constructs a static stack.
+For the right match, the central run encloses its ordered lower
+children while leaving a floor wall exposed. The remaining rays and
+east turn can then be prepended at that wall. Both correctness
+reductions exclude this three-turn family.
+[ValleyThirdTurnStack.lean](MapFolding/ValleyThirdTurnStack.lean)
 [ValleyThirdTurnStatic.lean](MapFolding/ValleyThirdTurnStatic.lean)
 
 For the two-middle-ray case, there is also a separate certificate proof.
