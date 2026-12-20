@@ -126,6 +126,10 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   the middle ray path follows the incident outer rays. Its starting
   tunnel determines the projection, and two projections preserve
   the nesting of their host tunnels.
+  [CyclicWallParity.lean](MapFolding/CyclicWallParity.lean) rules out closing
+  an odd ray run with a turn. In a valley whose same-side turns enclose
+  one another, this forces a middle ray on that side to cross the
+  boundary of the smaller enclosing tunnel.
 - [CoveredCeilingBlock.lean](MapFolding/CoveredCeilingBlock.lean)
   derives the assembly conditions when exterior ports span their children
   and the ceiling turns reach the inner contacts of their end children.
