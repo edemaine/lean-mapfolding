@@ -418,6 +418,77 @@ noncomputable def Blocks.SpanningCoveredCeiling.of_nonterminal_ports_and_turn_on
     (blocks.lowerPortsSpan_of_no_retained_end_cuts chain stations checked columns nonempty noEndCuts exterior)
     onlyTurns noEndCuts start finish
 
+/-- A child topped by a covered ceiling whose lower children retain no
+cuts. The root identifies the whole child in the parent partition. -/
+structure _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.NestedCoveredCeiling
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    {g : Gap word} {m : Nat} (parent : CoveredCeilingChain order injective g m) (t : Fin (m + 1)) where
+  ceiling : Gap word
+  contacts : Nat
+  chain : CoveredCeilingChain order injective ceiling contacts
+  covered : GapCovered x height ceiling
+  nonempty : 0 < contacts
+  root : gapSegment order injective ceiling = (parent.component t).val.val.ofBelowHeight
+  noCut : ∀ v (j : Fin word.length), ¬ (chain.Owns v j.castSucc ∧ chain.Owns v j.succ)
+
+/-- A covered ceiling may have both turn-only children and children
+that are themselves covered ceilings with cut-free lower children.
+The two word endpoints lie in one child, and a nested ceiling is in a
+different interior child. -/
+noncomputable def Blocks.SpanningCoveredCeiling.of_nonterminal_ports_and_nested_children
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    {g : Gap word} {m : Nat} (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (columns : blocks.columns i = insert g chain.lowerColumns) (nonempty : 0 < m)
+    (turnPorts : ∀ j, IncidentCut chain.lowerColumns g j →
+      portColumn g j ≠ 0 ∧ portColumn g j ≠ Fin.last word.length)
+    (exterior : blocks.LowerPortsNonterminal chain i)
+    (noEndCuts : ∀ t : Fin (m + 1), (t = 0 ∨ t = Fin.last m) →
+      ∀ j : Fin word.length, ¬ (chain.Owns t j.castSucc ∧ chain.Owns t j.succ))
+    {u : Fin (m + 1)} (start : chain.Owns u 0) (finish : chain.Owns u (Fin.last word.length))
+    (interior : ∀ t : Fin (m + 1), 0 < t.val → t.val < m →
+      (∀ j : Fin word.length, chain.Owns t j.castSucc → chain.Owns t j.succ →
+        (word.get j).switchWalls = false) ∨
+      (t ≠ u ∧ Nonempty (chain.NestedCoveredCeiling t))) :
+    blocks.SpanningCoveredCeiling i order injective stations checked := by
+  have bounds (t : Fin (m + 1)) (inside : ¬ (t = 0 ∨ t = Fin.last m)) : 0 < t.val ∧ t.val < m :=
+    ⟨Nat.pos_of_ne_zero (fun eq => inside (Or.inl (Fin.ext eq))),
+      lt_of_le_of_ne (Nat.le_of_lt_succ t.isLt) (fun eq => inside (Or.inr (Fin.ext eq)))⟩
+  have turnEven (t : Fin (m + 1)) (turns : ∀ j : Fin word.length, chain.Owns t j.castSucc →
+      chain.Owns t j.succ → (word.get j).switchWalls = false) : Even (chain.childRays t).card := by
+    rw [chain.childRays_eq_empty_of_internal_turns t turns, Finset.card_empty]
+    exact Even.zero
+  have even (t : Fin (m + 1)) : Even (chain.childRays t).card := by
+    by_cases endChild : t = 0 ∨ t = Fin.last m
+    · exact turnEven t (fun j a b => (noEndCuts t endChild j ⟨a, b⟩).elim)
+    · obtain ⟨after, before⟩ := bounds t endChild
+      rcases interior t after before with turns | ⟨different, ⟨nested⟩⟩
+      · exact turnEven t turns
+      · exact blocks.even_child_rays_of_nested_covered_ceiling chain stations checked columns after before
+          different start finish nested.chain nested.root nested.noCut
+  have opposite := blocks.opposite_contacts_of_even_child_rays_with_word_ends_in_child
+    chain stations checked covered columns even start finish
+  refine ⟨g, m, chain, covered, columns, opposite,
+    fun j inc pos => chain.nonterminal_turn_port_reaches_contact_of_no_end_cuts stations checked noEndCuts inc pos
+      (turnPorts j inc).1 (turnPorts j inc).2,
+    blocks.lowerPortsSpan_of_no_retained_end_cuts chain stations checked columns nonempty noEndCuts exterior,
+    fun t => Classical.choice ?_⟩
+  by_cases endChild : t = 0 ∨ t = Fin.last m
+  · exact chain.child_order_of_no_retained_cuts first stations checked opposite t (noEndCuts t endChild)
+  · obtain ⟨after, before⟩ := bounds t endChild
+    rcases interior t after before with turns | ⟨different, ⟨nested⟩⟩
+    · let l : Fin m := ⟨t.val - 1, by omega⟩
+      let r : Fin m := ⟨t.val, before⟩
+      have index : l.succ = t := Fin.ext (by change t.val - 1 + 1 = t.val; omega)
+      have next : l.val + 1 = r.val := congrArg Fin.val index
+      rw [← index] at turns ⊢
+      exact chain.exists_interior_child_order_of_internal_turns stations checked opposite l r next turns
+    · exact chain.exists_interior_child_order_of_covered_ceiling stations checked opposite t after before
+        nested.chain nested.covered nested.nonempty nested.root
+        (fun own => different (chain.owns_unique checked own start))
+        (fun own => different (chain.owns_unique checked own finish)) nested.noCut
+
 /-- A turn-only overlap component has a local wall order of arbitrary size. -/
 theorem Blocks.exists_local_wall_order_of_internal_turns
     (order : WordDrawingOrder x height) (injective : Function.Injective height)

@@ -122,6 +122,13 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   If the end children retain no cuts, nonterminal exterior and ceiling
   turn ports supply the required spans. The covered-ceiling certificate
   then assembles these child orders and gives opposite exterior interfaces.
+  The child parity equation also counts retained rays. When both word
+  endpoints lie outside an interior child on the same side of its left
+  contact, its contacts are opposite exactly when its retained ray count
+  is even. If an interior child is topped by a covered ceiling with
+  cut-free lower children, each of its visible ray abscissas crosses both
+  ceilings. When both word endpoints belong to another child, this gives
+  even ray counts and allows the two covered ceilings to assemble.
 - [RayLinkReduction.lean](MapFolding/RayLinkReduction.lean) shows that in a
   wall order respecting overlap nesting and junction steps, a crossing pair
   of ray links can have horizontal overlap only between its facing gaps.

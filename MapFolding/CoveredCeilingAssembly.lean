@@ -610,6 +610,19 @@ theorem exists_aligned_contact (stations : ∀ {p q}, IsStation word p → x p =
     omega
   exact ⟨k, ray, leftEq, rightEq, atX⟩
 
+/-- A cut retained below the ceiling stays in one child or is aligned
+with a visible ray contact between children. -/
+theorem retained_cut_in_child_or_at_contact
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    {j : Fin word.length} (mem : RetainedCut chain.lowerColumns j) :
+    (∃ t, chain.Owns t j.castSucc ∧ chain.Owns t j.succ) ∨
+      (∃ k : Fin m, x (markerPoint j) = x (markerPoint (chain.ray k).val)) := by
+  by_cases same : chain.index j.castSucc = chain.index j.succ
+  · exact Or.inl ⟨_, chain.index_owns mem.1, same.symm ▸ chain.index_owns mem.2⟩
+  · obtain ⟨k, _, _, _, aligned⟩ := chain.exists_aligned_contact stations checked mem same
+    exact Or.inr ⟨k, aligned⟩
+
 /-- If children retain only turns, every ray retained below the
 ceiling is aligned with one of its visible contacts. -/
 theorem exists_aligned_contact_of_no_retained_rays
@@ -620,11 +633,9 @@ theorem exists_aligned_contact_of_no_retained_rays
     {j : Fin word.length} (mem : RetainedCut chain.lowerColumns j)
     (ray : (word.get j).switchWalls = true) :
     ∃ k : Fin m, x (markerPoint j) = x (markerPoint (chain.ray k).val) := by
-  have different : chain.index j.castSucc ≠ chain.index j.succ := fun eq =>
-    Bool.noConfusion (ray.symm.trans
-      (onlyTurns _ j (chain.index_owns mem.1) (eq.symm ▸ chain.index_owns mem.2)))
-  obtain ⟨k, _, _, _, aligned⟩ := chain.exists_aligned_contact stations checked mem different
-  exact ⟨k, aligned⟩
+  rcases chain.retained_cut_in_child_or_at_contact stations checked mem with ⟨t, a, b⟩ | atContact
+  · exact Bool.noConfusion (ray.symm.trans (onlyTurns t j a b))
+  · exact atContact
 
 /-- If the children retain no cuts, every cut retained below the
 ceiling joins at one of its visible ray abscissas. -/
@@ -1091,6 +1102,29 @@ theorem spanning_ray_port_uses_exposed_end (stations : ∀ {p q}, IsStation word
     have side := chain.contact_parity opposite k
     change (chain.ray k).val.val % 2 = (chain.phase + (m - 1)) % 2 at side
     exact Or.inr ⟨atLast ▸ spans, by omega⟩
+
+/-- The child topped by a covered ceiling consists of that ceiling and
+all the gaps in its lower components. -/
+theorem owns_iff_insert_lowerColumns
+    (parent : CoveredCeilingChain order injective g m) {t : Fin (m + 1)}
+    {q : Gap word} {n : Nat} (child : CoveredCeilingChain order injective q n)
+    (checked : check (drawWord x height) = true)
+    (root : gapSegment order injective q = (parent.component t).val.val.ofBelowHeight)
+    (p : Gap word) :
+    parent.Owns t p ↔ p ∈ insert q child.lowerColumns := by
+  change (gapSegment order injective p).Within (parent.component t).val.val.ofBelowHeight ↔ _
+  rw [← root, Finset.mem_insert, child.mem_lowerColumns_iff_within checked]
+  constructor
+  · intro own
+    by_cases eq : p = q
+    · exact Or.inl eq
+    · have strict : (gapSegment order injective p).height < (gapSegment order injective q).height :=
+        lt_of_le_of_ne own.height_le (fun same =>
+          eq ((gapSegment_bijective order injective).1 (own.eq_of_height_eq checked same)))
+      exact Or.inr ⟨strict, own⟩
+  · rintro (rfl | ⟨_, own⟩)
+    · exact Within.refl _
+    · exact own
 
 include chain in
 /-- A covered ceiling has an even number of internal contacts. -/

@@ -164,6 +164,26 @@ theorem throughAt_eq_singleton_of_visible_highest
   · rintro rfl
     exact visible.2.1
 
+/-- When both word endpoints lie on the same side, the ray count and
+the number of gaps passing through the ray abscissa have equal parity. -/
+theorem raysAt_parity_eq_throughAt_of_same_side
+    (ordered : ∀ p : Gap word, x (gapLeft word p) < x (gapRight word p))
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (atRay : (raysAt x atX).Nonempty)
+    (sameSide : x 0 < atX ↔ x (Fin.last (word.length + 1)) < atX) :
+    ((raysAt x atX).card : ZMod 2) = ((throughAt x atX).card : ZMod 2) := by
+  have parity := crossingsToLeft_parity (atX := atX) ordered
+  rw [card_crossingsToLeft_eq_card_through_add_rays ordered stations atRay, Nat.cast_add] at parity
+  have same : leftBit x atX (Fin.last (word.length + 1)) = leftBit x atX 0 := by
+    by_cases start : x 0 < atX
+    · simp [leftBit, start, sameSide.mp start]
+    · have finish := mt sameSide.mpr start
+      simp only [leftBit, start, finish, ↓reduceIte]
+  rw [same, sub_self] at parity
+  calc
+    _ = ((throughAt x atX).card : ZMod 2) + (raysAt x atX).card - (throughAt x atX).card := by abel
+    _ = _ := by rw [parity, zero_sub, ZMod.neg_eq_self_mod_two]
+
 /-- A ray abscissa with one through gap has an odd number of rays
 when the two word endpoints lie on the same side. -/
 theorem odd_raysAt_of_single_through (ordered : ∀ p : Gap word, x (gapLeft word p) < x (gapRight word p))
@@ -171,17 +191,7 @@ theorem odd_raysAt_of_single_through (ordered : ∀ p : Gap word, x (gapLeft wor
     (atRay : (raysAt x atX).Nonempty) (through : (throughAt x atX).card = 1)
     (sameSide : x 0 < atX ↔ x (Fin.last (word.length + 1)) < atX) :
     Odd (raysAt x atX).card := by
-  have parity := crossingsToLeft_parity (atX := atX) ordered
-  rw [card_crossingsToLeft_eq_card_through_add_rays ordered stations atRay, through, Nat.cast_add, Nat.cast_one] at parity
-  have same : leftBit x atX (Fin.last (word.length + 1)) = leftBit x atX 0 := by
-    by_cases start : x 0 < atX
-    · simp [leftBit, start, sameSide.mp start]
-    · have finish := mt sameSide.mpr start
-      simp only [leftBit, start, finish, ↓reduceIte]
-  rw [same, sub_self] at parity
   apply ZMod.natCast_eq_one_iff_odd.mp
-  have one : -(1 : ZMod 2) = 1 := by decide
-  rw [← one, eq_neg_iff_add_eq_zero, add_comm]
-  exact parity
+  rw [raysAt_parity_eq_throughAt_of_same_side ordered stations atRay sameSide, through, Nat.cast_one]
 
 end MapFolding.RayDiagram
