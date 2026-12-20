@@ -796,4 +796,126 @@ theorem solveWordCached_iff_flatFoldable_of_peak_core (first : Bool)
     fun _ => solveWordCached_prepend_turns
       (solveWordCached_append_turns (solveWordCached_of_no_east_before_west noValley) rightTurns) leftTurns⟩
 
+private theorem exists_exposed_first_of_reverseWord {w : List Junction}
+    (exposed : ∀ seam, ∃ layout : TunnelWallOrder seam (reverseWord w).get,
+      ExposedColumn layout (Fin.last (reverseWord w).length))
+    (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, ExposedColumn layout 0 := by
+  let r : Fin w.length → Junction := fun j => (w.get j.rev).reverseTurn
+  let seam := tunnelPhase first w.get (Fin.last w.length)
+  have read : (fun j : Fin w.length => (reverseWord w).get (j.cast (reverseWord_length w).symm)) = r := by
+    funext j
+    simp only [r,reverseWord,List.get_eq_getElem,List.getElem_map,List.getElem_reverse,Fin.val_rev]
+    congr 2
+    change w.length - 1 - j.val = w.length - (j.val + 1)
+    omega
+  have transported : ∃ layout : TunnelWallOrder seam r,
+      ExposedColumn layout (Fin.last w.length) := by
+    have castLayout {n m : Nat} (eq : n = m) (v : Fin n → Junction) :
+        (∃ layout : TunnelWallOrder seam v, ExposedColumn layout (Fin.last n)) →
+        ∃ layout : TunnelWallOrder seam (fun i : Fin m => v (i.cast eq.symm)), ExposedColumn layout (Fin.last m) := by
+      subst m
+      exact id
+    rw [← read]
+    exact castLayout (reverseWord_length w) _ (exposed seam)
+  obtain ⟨layout, free⟩ := transported
+  have phase : tunnelPhase seam r (Fin.last w.length) = first := by
+    simpa [seam,r] using phase_reverse first w.get (Fin.last w.length)
+  have letters : (fun j => (r (Fin.rev j)).reverseTurn) = w.get := by
+    funext j
+    simp only [r,Fin.rev_rev,Junction.reverseTurn_reverseTurn]
+  have result : ∃ layout : TunnelWallOrder (tunnelPhase seam r (Fin.last w.length))
+      (fun j => (r j.rev).reverseTurn), ExposedColumn layout 0 := by
+    refine ⟨layout.reverse,?_⟩
+    intro a
+    have notLast (i : Fin (w.length+1)) (ne : i ≠ 0) : i.rev ≠ Fin.last w.length :=
+      fun eq => ne (Fin.rev_injective (by simpa using eq))
+    rcases free a with low | high
+    · exact Or.inl (fun i ne b => by simpa [TunnelWallOrder.reverse] using low i.rev (notLast i ne) b)
+    · exact Or.inr (fun i ne b => by simpa [TunnelWallOrder.reverse] using high i.rev (notLast i ne) b)
+  rwa [phase,letters] at result
+
+private theorem flatFoldable_join_of_exposed_last {u v : List Junction} {first : Bool}
+    (layout : TunnelWallOrder first u.get)
+    (leftExposed : ExposedColumn layout (Fin.last u.length))
+    (rightExposed : ∀ seam, ∃ layout : TunnelWallOrder seam v.get, ExposedColumn layout 0) :
+    FlatFoldable (Assignment.fromJunctions first (u ++ v).get) := by
+  let word := appendLetters u v
+  have left : ∃ l : TunnelWallOrder first (leftWord word), ExposedColumn l (Fin.last u.length) := by
+    rw [leftWord_appendLetters]
+    exact ⟨layout,leftExposed⟩
+  have rightRead : rightWord word = v.get := funext (rightWord_appendLetters u v)
+  have right : ∃ r : TunnelWallOrder (rightPhase first word) (rightWord word), ExposedColumn r 0 := by
+    rw [rightRead]
+    exact rightExposed (rightPhase first word)
+  obtain ⟨l,lFree⟩ := left
+  obtain ⟨r,rFree⟩ := right
+  have folded := (flatFoldable_iff_tunnelWallOrder first word).mpr
+    (exists_joined_at_peak l r lFree rFree)
+  have castFoldable {k l : Nat} (eq : k = l) (labels : Fin l → Junction) :
+      FlatFoldable (Assignment.fromJunctions first (fun i => labels (Fin.cast eq i))) ↔
+        FlatFoldable (Assignment.fromJunctions first labels) := by
+    subst l
+    rfl
+  exact (castFoldable _ _).mp folded
+
+private theorem exists_exposed_last_append_no_east {u suffix : List Junction} {seam : Bool}
+    (stack : TunnelWallOrder seam u.get)
+    (inside : ∀ i ≠ Fin.last u.length, InsideTunnel (wallInterval stack.wallRank i)
+      (wallInterval stack.wallRank (Fin.last u.length))) (noEast : .east ∉ suffix) :
+    ∃ layout : TunnelWallOrder seam (u ++ suffix).get, ExposedColumn layout (Fin.last (u ++ suffix).length) := by
+  cases suffix with
+  | nil =>
+    rw [List.append_nil]
+    refine ⟨stack,?_⟩
+    intro b
+    cases b
+    · right
+      intro i ne a
+      have fit := inside i ne
+      cases a
+      · exact fit.1
+      · exact fit.1.trans (stack.ordered i)
+    · left
+      intro i ne a
+      have fit := inside i ne
+      cases a
+      · exact (stack.ordered i).trans fit.2
+      · exact fit.2
+  | cons a more =>
+    obtain ⟨layout,free⟩ := exists_layout_append_no_east_of_enclosing_terminal stack inside noEast
+    exact ⟨layout,free (List.cons_ne_nil _ _)⟩
+
+/-- Join two stacks with enclosing final tunnels after reversing the
+second stack. A connecting word can have rays and any sequence of west
+turns followed by east turns. -/
+theorem flatFoldable_join_of_enclosing_tunnels {u v : List Junction} {first : Bool}
+    (layout : TunnelWallOrder first u.get)
+    (leftEncloses : ∀ i ≠ Fin.last u.length, InsideTunnel (wallInterval layout.wallRank i)
+      (wallInterval layout.wallRank (Fin.last u.length)))
+    (middle : List Junction) (noValley : ¬ [.east,.west] <+ middle)
+    (rightEncloses : ∀ seam, ∃ layout : TunnelWallOrder seam v.get, ∀ i ≠ Fin.last v.length,
+      InsideTunnel (wallInterval layout.wallRank i) (wallInterval layout.wallRank (Fin.last v.length))) :
+    FlatFoldable (Assignment.fromJunctions first ((u ++ middle) ++ reverseWord v).get) := by
+  obtain ⟨up,down,rfl,noEast,noWest⟩ := GluingCandidate.split_west_then_east noValley
+  let downRev := reverseWord down
+  have backward : .east ∉ downRev := by
+    intro mem
+    obtain ⟨j,member,tag⟩ := List.mem_map.mp mem
+    have eq : j = .west := by simpa only [Junction.reverseTurn_reverseTurn,show Junction.east.reverseTurn = .west from rfl] using congrArg Junction.reverseTurn tag
+    exact noWest (eq ▸ List.mem_reverse.mp member)
+  obtain ⟨l,free⟩ := exists_exposed_last_append_no_east layout leftEncloses noEast
+  have extendRight (seam : Bool) :
+      ∃ r : TunnelWallOrder seam (v ++ downRev).get, ExposedColumn r (Fin.last (v ++ downRev).length) := by
+    obtain ⟨r,inside⟩ := rightEncloses seam
+    exact exists_exposed_last_append_no_east r inside backward
+  have reversed := flatFoldable_join_of_exposed_last l free
+    (exists_exposed_first_of_reverseWord (w := reverseWord (v ++ downRev))
+      (by rw [reverseWord_reverseWord]; exact extendRight))
+  have read : (u ++ up) ++ reverseWord (v ++ downRev) = (u ++ (up ++ down)) ++ reverseWord v := by
+    rw [reverseWord_append,show reverseWord downRev = down from reverseWord_reverseWord down]
+    simp only [List.append_assoc]
+  rw [read] at reversed
+  exact reversed
+
 end MapFolding

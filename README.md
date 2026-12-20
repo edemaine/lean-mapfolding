@@ -954,7 +954,11 @@ projecting the middle run onto an outer run and reading its first crossings.
 Both a static fold and an accepted drawing rule out an unarranged two-turn
 valley as a contiguous factor. The remaining cases also exclude an anchored
 valley followed by a suffix with every west turn before every east turn, in
-either reading direction.
+either reading direction. Two oppositely oriented anchored valleys can
+be joined through a word whose west turns precede its east turns. If the
+shared run contains more rays than either valley floor, both outside
+matches are necessary and sufficient.
+[AnchoredValleySplice.lean](MapFolding/AnchoredValleySplice.lean)
 [ValleyCorrectness.lean](MapFolding/ValleyCorrectness.lean)
 [ValleyArrangement.lean](MapFolding/ValleyArrangement.lean)
 
