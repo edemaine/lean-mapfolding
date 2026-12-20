@@ -1,6 +1,8 @@
 import MapFolding.TerminalValleyCorrectness
 import MapFolding.ValleyArrangement
 import MapFolding.PeakStack
+import MapFolding.SuffixWallOrder
+import MapFolding.WordIntervalOrders
 
 /-! Join opposite anchored valleys along their highest run. -/
 
@@ -121,6 +123,98 @@ private theorem match_length_le {left right : Int} {top bottom : List Ray} (fit 
   | matchRay _ _ ih =>
     simp only [List.length_cons,List.length_append]
     omega
+
+private theorem left_valley_match_of_long_ray_suffix
+    {left middle right : List Ray} (hasLeft : left ≠ [])
+    (accepts : ∀ tail, middle.length < tail.length → solveWordCached
+      ((valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right) ++
+        valleyLabels tail) = true) :
+    ∃ v, Arrangable 0 v left.reverse middle := by
+  let extra := List.replicate (middle.length + 1) Ray.north
+  let longer := right ++ extra
+  have long : middle.length < longer.length := by
+    simp only [longer,extra,List.length_append,List.length_replicate]
+    omega
+  have hasRight : longer ≠ [] := fun empty => by rw [empty] at long; simp at long
+  have accepted : solveWordCached
+      (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels longer) = true := by
+    simpa only [longer,valleyLabels,List.map_append,List.append_assoc] using accepts extra (by simp [extra])
+  refine ((solveWordCached_iff_arrangable_valley left middle longer hasLeft hasRight).mp accepted).resolve_right ?_
+  rintro ⟨_,fit⟩
+  exact long.not_ge (by simpa only [List.length_reverse] using match_length_le fit)
+
+/-- For a two-turn valley, exposure of the two terminal walls in a
+static stack and existence of a highest final run in a checked
+diagram are both equivalent to an anchored match on the left arm.
+An arbitrarily long added ray suffix rules out a right-arm match. -/
+theorem valley_terminal_exposure_iff_highest_finish (first : Bool)
+    (left middle right : List Ray) (hasLeft : left ≠ []) :
+    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right
+    (∃ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed) ↔
+      ∃ (pre : List Run) (last : Run),
+        check (pre ++ [last]) = true ∧ word (pre ++ [last]) = w ∧ ∀ s ∈ pre, s.height < last.height := by
+  intro w
+  have noEast (tail : List Ray) : .east ∉ valleyLabels tail := by
+    intro mem
+    obtain ⟨ray,_,label⟩ := List.mem_map.mp mem
+    cases ray <;> contradiction
+  have staticOfMatch (fit : ∃ v, Arrangable 0 v left.reverse middle) :
+      ∃ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed := by
+    obtain ⟨v,matchLeft⟩ := fit
+    obtain ⟨_,stack⟩ := valley_arrangement_has_diagram_and_stack [] hasLeft matchLeft
+    obtain ⟨layout,encloses⟩ := stack first
+    let seed := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels []
+    have together (u : List Junction) (eq : u = w)
+        (out : ∃ order : TunnelWallOrder first u.get, order.TerminalPageExposed) :
+        ∃ order : TunnelWallOrder first w.get, order.TerminalPageExposed :=
+      eq ▸ out
+    exact together (seed ++ valleyLabels right)
+      (by simp only [seed,w,valleyLabels,List.map_nil,List.append_nil])
+      (exists_layout_append_no_east_with_terminal_page layout (encloses rfl) (noEast right))
+  constructor
+  · rintro ⟨layout,free⟩
+    have fit := left_valley_match_of_long_ray_suffix (middle := middle) (right := right) hasLeft (fun tail length => by
+      let longer := right ++ tail
+      have nonempty : longer ≠ [] := by
+        intro empty
+        have size : right.length + tail.length = 0 := by
+          simpa only [longer,List.length_append,List.length_nil] using congrArg List.length empty
+        omega
+      have folded := layout.flatFoldable_append_no_east_of_terminal_page free (noEast tail)
+      have read : w ++ valleyLabels tail = valleyLabels left ++ [.east] ++ valleyLabels middle ++
+          [.west] ++ valleyLabels longer := by simp only [w,longer,valleyLabels,List.map_append,List.append_assoc]
+      rw [read] at folded ⊢
+      exact solveWordCached_complete_of_valley first left middle longer hasLeft nonempty folded)
+    obtain ⟨_,fit⟩ := fit
+    obtain ⟨⟨pre,last,read,checked,highest⟩,_⟩ :=
+      valley_arrangement_has_diagram_and_stack right hasLeft fit
+    exact ⟨pre,last,checked,read,highest⟩
+  · rintro ⟨pre,last,checked,read,highest⟩
+    apply staticOfMatch
+    exact left_valley_match_of_long_ray_suffix hasLeft (fun tail _ => by
+      have accepted := solveWordCached_append_rays_of_highest_finish checked highest tail
+      rwa [read] at accepted)
+
+/-- Two ray-bounded valleys on either side of an enclosing peak
+supply checked factors with highest final runs. -/
+theorem highest_finishes_of_enclosing_valleys (first : Bool)
+    (outerLeft floorLeft innerLeft outerRight floorRight innerRight : List Ray)
+    (hasLeft : outerLeft ≠ []) (hasRight : outerRight ≠ []) :
+    let u := valleyLabels outerLeft ++ [.east] ++ valleyLabels floorLeft ++ [.west] ++ valleyLabels innerLeft
+    let v := valleyLabels outerRight ++ [.east] ++ valleyLabels floorRight ++ [.west] ++ valleyLabels innerRight
+    let w := u ++ .west :: .east :: reverseWord v
+    ∀ layout : TunnelWallOrder first w.get,
+      (∀ q ≠ (⟨u.length + 1, by simp [w]⟩ : Fin (w.length + 1)),
+        InsideTunnel (wallInterval layout.wallRank q)
+          (wallInterval layout.wallRank ⟨u.length + 1, by simp [w]⟩)) →
+      (∃ pre last, check (pre ++ [last]) = true ∧ word (pre ++ [last]) = u ∧
+        ∀ s ∈ pre, s.height < last.height) ∧
+      (∃ pre last, check (pre ++ [last]) = true ∧ word (pre ++ [last]) = v ∧
+        ∀ s ∈ pre, s.height < last.height) := by
+  intro u v w layout encloses
+  obtain ⟨left, phase, right⟩ := layout.exists_exposed_prefixes_of_enclosing_peak encloses
+  exact ⟨(valley_terminal_exposure_iff_highest_finish first outerLeft floorLeft innerLeft hasLeft).mp left,
+    (valley_terminal_exposure_iff_highest_finish phase outerRight floorRight innerRight hasRight).mp right⟩
 
 /-- In particular, a shared run longer than both valley floors forces
 both outside anchors, with no restriction on the compass ray labels. -/

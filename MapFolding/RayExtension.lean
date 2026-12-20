@@ -1027,24 +1027,22 @@ private theorem balancedSegments_snoc_unmarked {runs : List Run} {added : Run}
       simp
   · simp [show constrained (runs ++ [added]) r a b = false by simpa using constrainedNew]
 
-private def terminalTurn (last : Run) (east : Bool) : Run :=
-  ⟨last.finish, if last.forward then last.finish - 1 else last.finish + 1,
-    if east then last.height - 1 else last.height + 1, []⟩
+private def terminalRun (last : Run) (level : Nat) : Run :=
+  ⟨last.finish, if last.forward then last.finish - 1 else last.finish + 1, level, []⟩
 
-private theorem check_snoc_terminalTurn {past : List Run} {last : Run} (east : Bool)
+private theorem check_snoc_terminalRun {past : List Run} {last : Run} (level : Nat)
     (valid : check (past ++ [last]) = true)
     (grid : ∀ s ∈ past ++ [last], ∀ q ∈ s.points, q % 3 = 0)
-    (heightsOdd : ∀ s ∈ past ++ [last], s.height % 2 = 1) :
-    check ((past ++ [last]) ++ [terminalTurn last east]) = true := by
+    (fresh : ∀ s ∈ past ++ [last], s.height ≠ level)
+    (clear : ∀ s ∈ past ++ [last],
+      min last.height level < s.height → s.height < max last.height level →
+      s.covers last.finish = false) :
+    check ((past ++ [last]) ++ [terminalRun last level]) = true := by
   let runs := past ++ [last]
-  let added := terminalTurn last east
+  let added := terminalRun last level
   have lastMem : last ∈ runs := by simp [runs]
   have finishGrid := grid last lastMem last.finish (by simp [Run.points])
-  have lastOdd := heightsOdd last lastMem
-  have shape : added.finish = (if last.forward then last.finish - 1 else last.finish + 1) :=
-    rfl
-  have height : added.height = (if east then last.height - 1 else last.height + 1) :=
-    rfl
+  have shape : added.finish = (if last.forward then last.finish - 1 else last.finish + 1) := rfl
   have span : (added.left, added.right) =
       if last.forward then (last.finish - 1, last.finish) else (last.finish, last.finish + 1) := by
     change (min last.finish added.finish, max last.finish added.finish) = _
@@ -1124,16 +1122,23 @@ private theorem check_snoc_terminalTurn {past : List Run} {last : Run} (east : B
   have newHeight : added.height ∉ runs.map Run.height := by
     intro mem
     obtain ⟨s, hs, eq⟩ := List.mem_map.mp mem
-    have odd := heightsOdd s hs
-    cases east <;> simp only [height, Bool.false_eq_true, ↓reduceIte] at eq <;> omega
+    exact fresh s hs eq
   have joinedLast : joins (runs ++ [added]) last added = true := by
-    have turns : (last.forward != added.forward) = true := by rw [nextHeading]; cases last.forward <;> rfl
+    have turns : (last.forward != added.forward) = true := by
+      rw [nextHeading]
+      cases last.forward <;> rfl
     simp only [joins, show added.start = last.finish from rfl, beq_self_eq_true, turns, Bool.true_and]
     apply List.all_eq_true.mpr
-    intro s _
-    have consecutive : ¬ (min last.height added.height < s.height ∧ s.height < max last.height added.height) :=
-      by cases east <;> simp only [height, Bool.false_eq_true, ↓reduceIte] <;> omega
-    simp only [consecutive, decide_false, Bool.false_and, Bool.not_false]
+    intro s mem
+    change !(decide (min last.height level < s.height ∧ s.height < max last.height level)
+      && s.covers last.finish) = true
+    by_cases between : min last.height level < s.height ∧ s.height < max last.height level
+    · rcases List.mem_append.mp mem with old | new
+      · simp [clear s old between.1 between.2]
+      · obtain rfl := List.mem_singleton.mp new
+        change min last.height level < level ∧ level < max last.height level at between
+        omega
+    · simp only [between, decide_false, Bool.false_and, Bool.false_eq_true, Bool.not_false]
   have center := simpleCenterline_snoc_unmarked simple rfl ordered newHeight
     (fun mem => offGrid (stationGrid mem)) marksMiss oldClear joinedLast
   exact Bool.and_eq_true_iff.mpr
@@ -1161,12 +1166,22 @@ theorem word_snoc_unmarked (past : List Run) (last added : Run) (unmarked : adde
     cases past <;> simp only [List.cons_append, List.nil_append, word, List.append_assoc] at ih ⊢ <;>
       simp [unmarked, ← ih]
 
-private theorem check_append_turn {past : List Run} {r : Run}
-    (valid : check (past ++ [r]) = true) (east : Bool) :
-    ∃ before last, word (before ++ [last]) = word (past ++ [r]) ++ [if east then .east else .west] ∧
-      check (before ++ [last]) = true ∧
-      (east = false → (∀ s ∈ past, s.height < r.height) → ∀ s ∈ before, s.height < last.height) := by
-  let scale := Run.reindex (fun q => 3 * q) (fun h => 2 * h + 1)
+private def terminalScale : Run → Run :=
+  Run.reindex (fun q => 3 * q) (fun h => 2 * h + 1)
+
+private theorem check_append_terminalRun {past : List Run} {r : Run}
+    (valid : check (past ++ [r]) = true) (level : Nat)
+    (fresh : ∀ s ∈ past ++ [r], 2 * s.height + 1 ≠ level)
+    (clear : ∀ s ∈ past ++ [r],
+      min (2 * r.height + 1) level < 2 * s.height + 1 →
+      2 * s.height + 1 < max (2 * r.height + 1) level →
+      s.covers r.finish = false) :
+    let old := past.map terminalScale ++ [terminalScale r]
+    let added := terminalRun (terminalScale r) level
+    check (old ++ [added]) = true ∧
+      word (old ++ [added]) = word (past ++ [r]) ++
+        [if level < 2 * r.height + 1 then .east else .west] := by
+  let scale := terminalScale
   let old := past.map scale
   let last := scale r
   have order : CoordinateOrder (past ++ [r]) (fun q => 3 * q) (fun h => 2 * h + 1) :=
@@ -1190,32 +1205,150 @@ private theorem check_append_turn {past : List Run} {r : Run}
       · obtain rfl := List.mem_singleton.mp atEnd
         change (3 * t.finish) % 3 = 0
         omega
-  have odd (s : Run) (mem : s ∈ old ++ [last]) : s.height % 2 = 1 := by
+  have avoids (s : Run) (mem : s ∈ old ++ [last])
+      (lo : min last.height level < s.height) (hi : s.height < max last.height level) :
+      s.covers last.finish = false := by
     rw [← mapped] at mem
-    obtain ⟨t, _, rfl⟩ := List.mem_map.mp mem
-    change (2 * t.height + 1) % 2 = 1
-    omega
-  refine ⟨old ++ [last], terminalTurn last east, ?_, check_snoc_terminalTurn east checked grid odd, ?_⟩
-  · have lastHeight : last.height = 2 * r.height + 1 := rfl
-    have turnHeight : (terminalTurn last east).height = (if east then last.height - 1 else last.height + 1) := rfl
-    have turnLabel : (if (terminalTurn last east).height < last.height then Junction.east else .west) =
-        (if east then .east else .west) := by
-      rw [turnHeight, lastHeight]
-      cases east
-      · change (if 2 * r.height + 1 + 1 < 2 * r.height + 1 then Junction.east else .west) = .west
-        exact ite_eq_right (by omega)
-      · change (if 2 * r.height + 1 - 1 < 2 * r.height + 1 then Junction.east else .west) = .east
-        exact ite_eq_left (by omega)
-    rw [word_snoc_unmarked old last _ rfl, ← mapped, order.word_reindex, turnLabel]
-
-  · rintro rfl highest s mem
-    rcases List.mem_append.mp mem with earlier | oldLast
-    · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp earlier
-      have lt := highest u hu
-      change 2 * u.height + 1 < 2 * r.height + 1 + 1
+    obtain ⟨t, ht, rfl⟩ := List.mem_map.mp mem
+    have safe := clear t ht lo hi
+    apply Bool.eq_false_iff.mpr
+    intro cover
+    have box : min (3 * t.start) (3 * t.finish) ≤ 3 * r.finish ∧
+        3 * r.finish ≤ max (3 * t.start) (3 * t.finish) := by
+      simpa only [scale, last, terminalScale, Run.reindex, Run.covers, Run.left, Run.right,
+        Bool.and_eq_true, decide_eq_true_eq] using cover
+    have oldBox : t.left ≤ r.finish ∧ r.finish ≤ t.right := by
+      change min t.start t.finish ≤ r.finish ∧ r.finish ≤ max t.start t.finish
       omega
-    · obtain rfl := List.mem_singleton.mp oldLast
-      exact Nat.lt_succ_self _
+    exact Bool.false_ne_true (safe.symm.trans (by
+      simpa only [Run.covers, Bool.and_eq_true, decide_eq_true_eq] using oldBox))
+  refine ⟨check_snoc_terminalRun level checked grid ?_ avoids, ?_⟩
+  · intro s mem
+    rw [← mapped] at mem
+    obtain ⟨t, ht, rfl⟩ := List.mem_map.mp mem
+    exact fresh t ht
+  · change word ((old ++ [last]) ++ [terminalRun last level]) = _
+    have reads : word ((past ++ [r]).map scale) = word (past ++ [r]) := order.word_reindex
+    rw [word_snoc_unmarked old last _ rfl, ← mapped, reads]
+    rfl
+
+private theorem check_append_turn {past : List Run} {r : Run}
+    (valid : check (past ++ [r]) = true) (east : Bool) :
+    ∃ before last, word (before ++ [last]) = word (past ++ [r]) ++ [if east then .east else .west] ∧
+      check (before ++ [last]) = true ∧
+      (east = false → (∀ s ∈ past, s.height < r.height) → ∀ s ∈ before, s.height < last.height) := by
+  let before := past.map terminalScale ++ [terminalScale r]
+  let level := if east then 2 * r.height else 2 * r.height + 2
+  have fresh (s : Run) (_ : s ∈ past ++ [r]) : 2 * s.height + 1 ≠ level := by
+    dsimp [level]
+    split <;> omega
+  have clear (s : Run) (_ : s ∈ past ++ [r])
+      (lo : min (2 * r.height + 1) level < 2 * s.height + 1)
+      (hi : 2 * s.height + 1 < max (2 * r.height + 1) level) : s.covers r.finish = false := by
+    cases east <;> simp only [level, Bool.false_eq_true, ite_false, ite_true] at lo hi <;> omega
+  obtain ⟨checked, read⟩ := check_append_terminalRun valid level fresh clear
+  have label : (if level < 2 * r.height + 1 then Junction.east else .west) =
+      (if east then .east else .west) := by
+    cases east <;> simp only [level, Bool.false_eq_true, ite_false, ite_true] <;> split <;> first | rfl | omega
+  refine ⟨before, terminalRun (terminalScale r) level, read.trans (congrArg _ (congrArg List.singleton label)),
+    checked, ?_⟩
+  rintro rfl highest s mem
+  rcases List.mem_append.mp mem with earlier | oldLast
+  · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp earlier
+    have lt := highest u hu
+    change 2 * u.height + 1 < 2 * r.height + 2
+    omega
+  · obtain rfl := List.mem_singleton.mp oldLast
+    exact Nat.lt_succ_self _
+
+/-- If no higher run crosses the final endpoint, a west turn there
+can start a new highest run. -/
+theorem check_append_west_of_clear_finish {past : List Run} {r : Run}
+    (valid : check (past ++ [r]) = true)
+    (clear : ∀ s ∈ past, r.height < s.height → s.covers r.finish = false) :
+    ∃ before last, check (before ++ [last]) = true ∧
+      word (before ++ [last]) = word (past ++ [r]) ++ [.west] ∧
+      ∀ s ∈ before, s.height < last.height := by
+  let maxHeight := ((past ++ [r]).map Run.height).toFinset.sup id
+  let level := 2 * maxHeight + 2
+  have below (s : Run) (mem : s ∈ past ++ [r]) : 2 * s.height + 1 < level := by
+    have bound : s.height ≤ maxHeight :=
+      Finset.le_sup (f := id) (List.mem_toFinset.mpr (List.mem_map_of_mem mem))
+    dsimp [level]
+    omega
+  have oldBelow := below r (by simp)
+  have avoids (s : Run) (mem : s ∈ past ++ [r])
+      (lo : min (2 * r.height + 1) level < 2 * s.height + 1)
+      (_ : 2 * s.height + 1 < max (2 * r.height + 1) level) : s.covers r.finish = false := by
+    rw [min_eq_left oldBelow.le] at lo
+    have higher : r.height < s.height := by omega
+    exact (List.mem_append.mp mem).elim
+      (fun earlier => clear s earlier higher)
+      (fun own => ((List.mem_singleton.mp own ▸ higher).false).elim)
+  obtain ⟨checked, read⟩ := check_append_terminalRun valid level (fun s hs => (below s hs).ne) avoids
+  refine ⟨past.map terminalScale ++ [terminalScale r], terminalRun (terminalScale r) level, checked, ?_, ?_⟩
+  · rwa [ite_eq_right oldBelow.not_gt] at read
+  · intro s mem
+    have mapped : s ∈ (past ++ [r]).map terminalScale := by simpa only [List.map_append, List.map_cons, List.map_nil]
+    obtain ⟨t, ht, rfl⟩ := List.mem_map.mp mapped
+    exact below t ht
+
+/-- A word ending in west has a checked drawing with highest final
+run exactly when its prefix has a checked drawing with clear space
+above the final endpoint. -/
+theorem exists_check_highest_finish_west_iff (w : List Junction) :
+    (∃ (pre : List Run) (last : Run), check (pre ++ [last]) = true ∧
+      word (pre ++ [last]) = w ++ [.west] ∧ (∀ s ∈ pre, s.height < last.height)) ↔
+    (∃ (pre : List Run) (last : Run), check (pre ++ [last]) = true ∧
+      word (pre ++ [last]) = w ∧
+      (∀ s ∈ pre, last.height < s.height → s.covers last.finish = false)) := by
+  constructor
+  · rintro ⟨pre,last,checked,read,highest⟩
+    have nonempty : pre ≠ [] := by
+      intro nil
+      subst pre
+      have impossible : Junction.west ∈ word [last] := read.symm ▸ (by simp)
+      obtain ⟨m,_,label⟩ := List.mem_map.mp (by simpa only [word, List.append_nil] using impossible)
+      split at label <;> contradiction
+    obtain ⟨before,r,rfl⟩ : ∃ before r, pre = before ++ [r] :=
+      ⟨pre.dropLast,pre.getLast nonempty,(List.dropLast_append_getLast nonempty).symm⟩
+    have lastMark : last.marks = [] := by
+      by_contra someMark
+      have endpoint := congrArg List.getLast? read
+      rw [word_snoc_run, List.getLast?_append_of_ne_nil _ (by simpa using someMark),
+        List.getLast?_map, List.getLast?_eq_some_getLast someMark] at endpoint
+      simp only [List.getLast?_append, List.getLast?_cons, List.getLast?_nil,
+        Option.some_or, Option.map_some, Option.some.injEq] at endpoint
+      split at endpoint <;> contradiction
+    have above := highest r (by simp)
+    have prefixChecked : check (before ++ [r]) = true := by
+      apply check_prefix_of_no_lower_overlap checked (by simp)
+      intro s hs t ht below
+      obtain rfl := List.mem_singleton.mp ht
+      exact ((highest s hs).not_gt below).elim
+    have prefixRead : word (before ++ [r]) = w := by
+      rw [word_snoc_unmarked before r last lastMark,ite_eq_right above.not_gt] at read
+      exact List.append_cancel_right read
+    have bound : (r,last) ∈ ((before ++ [r]) ++ [last]).zip ((before ++ [r]) ++ [last]).tail := by
+      rw [zip_tail_snoc]
+      apply List.mem_append_right
+      apply List.mem_map.mpr
+      refine ⟨r,?_,rfl⟩
+      simp
+    have joinsPair := (RunConnections.of_check checked).connectors r last bound
+    refine ⟨before,r,prefixChecked,prefixRead,?_⟩
+    intro s hs higher
+    have pair := (Bool.and_eq_true_iff.mp joinsPair).2
+    have actual := List.all_eq_true.mp pair s (by simp [hs])
+    have between : min r.height last.height < s.height ∧ s.height < max r.height last.height := by
+      simpa only [min_eq_left above.le,max_eq_right above.le] using
+        And.intro higher (highest s (List.mem_append_left _ hs))
+    rw [show decide (min r.height last.height < s.height ∧ s.height < max r.height last.height) =
+      true from decide_eq_true between] at actual
+    simpa only [Bool.true_and, Bool.not_eq_true'] using actual
+  · rintro ⟨pre,last,valid,read,clear⟩
+    obtain ⟨before,ending,checked,reads,high⟩ := check_append_west_of_clear_finish valid clear
+    exact ⟨before,ending,checked,reads.trans (congrArg (· ++ [.west]) read),high⟩
 
 /-- A terminal east or west turn can be added to any checked ray diagram.
 Spacing its coordinates leaves room for the new unmarked run beside

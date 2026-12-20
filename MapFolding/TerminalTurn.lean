@@ -1,4 +1,4 @@
-import MapFolding.StackAssembly
+import MapFolding.TunnelInsertion
 import MapFolding.RayExtension
 import MapFolding.RayReversal
 import MapFolding.BoundaryFiniteCaps
@@ -8,7 +8,7 @@ foldability. Its new walls can hug the old terminal walls. -/
 
 namespace MapFolding
 
-open StackAssembly TunnelWallOrder
+open StackAssembly TunnelWallOrder TunnelInsertion
 
 variable {n : Nat} {first : Bool} {word : Fin (n + 1) → Junction}
 
@@ -29,8 +29,9 @@ private theorem prefix_link (j : Fin n) (a : Bool) :
     link word j.castSucc a = Prod.map prefixWall prefixWall (link (word ∘ Fin.castSucc) j a) :=
   rfl
 
-private theorem exists_layout_before_terminal (layout : TunnelWallOrder first word) :
-    Nonempty (TunnelWallOrder first (word ∘ Fin.castSucc)) := by
+private theorem exists_layout_before_terminal_with_comparisons (layout : TunnelWallOrder first word) :
+    ∃ earlier : TunnelWallOrder first (word ∘ Fin.castSucc), ∀ p q,
+      earlier.wallRank p < earlier.wallRank q ↔ layout.wallRank (prefixWall p) < layout.wallRank (prefixWall q) := by
   let coord (p : Wall n) := (layout.wallRank (prefixWall p)).val
   have distinct : Function.Injective coord := by
     intro p q eq
@@ -50,8 +51,12 @@ private theorem exists_layout_before_terminal (layout : TunnelWallOrder first wo
     have different : j.castSucc ≠ k.castSucc :=
       fun eq => ne (Fin.ext (congrArg (fun t : Fin (n + 1) => t.val) eq))
     exact layout.links j.castSucc k.castSucc different side a b
-  obtain ⟨result, _⟩ := exists_wall_order_of_coordinates (first := first)
+  exact exists_wall_order_of_coordinates (first := first)
     (word := word ∘ Fin.castSucc) coord distinct (fun i => layout.ordered i.castSucc) laminar step links
+
+private theorem exists_layout_before_terminal (layout : TunnelWallOrder first word) :
+    Nonempty (TunnelWallOrder first (word ∘ Fin.castSucc)) := by
+  obtain ⟨result,_⟩ := exists_layout_before_terminal_with_comparisons layout
   exact ⟨result⟩
 
 private theorem exists_layout_after_terminal (layout : TunnelWallOrder first (word ∘ Fin.castSucc))
@@ -202,6 +207,128 @@ private theorem exists_layout_after_terminal (layout : TunnelWallOrder first (wo
         ((alternates_of_comparisons oldLt _ _ _ _).mp crossing)
   obtain ⟨result, _⟩ := exists_wall_order_of_coordinates coord distinct ordered laminar step links
   exact ⟨result⟩
+
+/-- The new tunnel at a final west turn can enclose the entire stack
+exactly when the prefix admits a layout with both terminal walls
+exposed on the new turn's folded side. -/
+theorem exists_enclosing_terminal_west_iff (west : word (Fin.last n) = .west) :
+    (∃ layout : TunnelWallOrder first word, ∀ i : Fin (n + 2), i ≠ Fin.last (n + 1) →
+      InsideTunnel (wallInterval layout.wallRank i) (wallInterval layout.wallRank (Fin.last (n + 1)))) ↔
+    (∃ layout : TunnelWallOrder first (word ∘ Fin.castSucc), layout.TerminalPageExposed) := by
+  classical
+  let new := Fin.last (n + 1)
+  let port := Fin.last n
+  let columns := (Finset.univ : Finset (Fin (n + 2))).erase new
+  have absent : new ∉ columns := by simp [columns]
+  have inside (i : Fin (n + 1)) : i.castSucc ∈ columns := by
+    simp [columns, new, Fin.castSucc_ne_last]
+  have oldColumn {i : Fin (n + 2)} (mem : i ∈ columns) : ∃ p : Fin (n + 1), i = p.castSucc := by
+    induction i using Fin.lastCases with
+    | last => exact (absent mem).elim
+    | cast i => exact ⟨i,rfl⟩
+  have both (k : Fin n) : RetainedCut columns k.castSucc := ⟨inside k.castSucc,inside k.succ⟩
+  have oldCut {k : Fin (n + 1)} (kept : RetainedCut columns k) : ∃ j : Fin n, k = j.castSucc := by
+    induction k using Fin.lastCases with
+    | last => exact (absent kept.2).elim
+    | cast j => exact ⟨j,rfl⟩
+  have endCut : IncidentCut columns new (Fin.last n) := Or.inr ⟨rfl,inside port⟩
+  have onlyEnd {j : Fin (n + 1)} (inc : IncidentCut columns new j) : j = Fin.last n := by
+    rcases inc with ⟨wrong,_⟩ | ⟨last,_⟩
+    · exact (Fin.castSucc_ne_last j wrong).elim
+    · exact Fin.succ_injective _ last
+  have turns : EnclosingTurns columns new word := by
+    intro j incident
+    rw [onlyEnd incident,ite_eq_right (Fin.castSucc_ne_last _)]
+    exact west
+  have atNew : portColumn new (Fin.last n) = port.castSucc :=
+    ite_eq_right (Fin.castSucc_ne_last _)
+  let condition (p : PartialWallOrder first word columns) :=
+    ∀ j k : Fin (n + 1), IncidentCut columns new j → RetainedCut columns k → j.val % 2 = k.val % 2 →
+      ∀ a b, let e := link word k b
+        ¬ BetweenWalls (p.coord e.1) (p.coord e.2) (p.coord (a, portColumn new j))
+  constructor
+  · rintro ⟨layout, encloses⟩
+    let p := PartialWallOrder.restrict layout columns
+    have extend : ∃ q : PartialWallOrder first word (insert new columns),
+        SameComparisons columns q.coord p.coord ∧
+        ∀ i ∈ columns, InsideTunnel (coordinateInterval q.coord i) (coordinateInterval q.coord new) := by
+      refine ⟨PartialWallOrder.restrict layout (insert new columns),fun _ _ => Iff.rfl,?_⟩
+      intro i mem
+      exact encloses i (Finset.mem_erase.mp mem).1
+    have expose : condition p := (outermost_extension_iff_exposed p absent turns).mp extend
+    obtain ⟨earlier,compare⟩ := exists_layout_before_terminal_with_comparisons layout
+    refine ⟨earlier,fun k side a b => ?_⟩
+    have free := expose (Fin.last n) k.castSucc endCut (both k) side.symm a b
+    rw [atNew,prefix_link] at free
+    let e := link (word ∘ Fin.castSucc) k b
+    change ¬ BetweenWalls (earlier.wallRank e.1).val (earlier.wallRank e.2).val
+      (earlier.wallRank (a, port)).val
+    simpa only [BetweenWalls, ← Fin.lt_def, compare, prefixWall, Prod.map_fst, Prod.map_snd, PartialWallOrder.restrict, p, e] using free
+  · rintro ⟨layout, expose⟩
+    let coord (p : Wall (n + 1)) : Nat :=
+      Fin.lastCases 0 (fun i => (layout.wallRank (p.1, i)).val) p.2
+    have oldCoord (p : Wall n) : coord (prefixWall p) = (layout.wallRank p).val := by
+      simp [coord,prefixWall]
+    have oldInterval (i : Fin (n + 1)) :
+        coordinateInterval coord i.castSucc = wallInterval layout.wallRank i :=
+      Prod.ext (oldCoord (false,i)) (oldCoord (true,i))
+    have distinct : Set.InjOn coord {p | p.2 ∈ columns} := by
+      intro p pm q qm eq
+      obtain ⟨a,i⟩ := p
+      obtain ⟨b,j⟩ := q
+      change i ∈ columns at pm
+      change j ∈ columns at qm
+      obtain ⟨u,iu⟩ := @oldColumn i pm
+      obtain ⟨v,jv⟩ := @oldColumn j qm
+      rw [iu,jv] at eq ⊢
+      change coord (prefixWall (a,u)) = coord (prefixWall (b,v)) at eq
+      rw [oldCoord,oldCoord] at eq
+      exact congrArg prefixWall (layout.distinct (Fin.ext eq))
+    let p : PartialWallOrder first word columns := {
+      coord := coord
+      distinct := distinct
+      ordered := fun i mem => by
+        obtain ⟨q,rfl⟩ := oldColumn mem
+        change coord (prefixWall (false,q)) < coord (prefixWall (true,q))
+        rw [oldCoord,oldCoord]
+        exact layout.ordered q
+      laminar := by
+        intro i j im jm ne
+        obtain ⟨p,rfl⟩ := oldColumn im
+        obtain ⟨q,rfl⟩ := oldColumn jm
+        rw [oldInterval,oldInterval]
+        exact layout.laminar (fun same => ne (congrArg Fin.castSucc same))
+      step := by
+        intro k kept
+        obtain ⟨j,rfl⟩ := oldCut kept
+        rw [prefix_phase]
+        change TunnelStep ((word ∘ Fin.castSucc) j) (tunnelPhase first (word ∘ Fin.castSucc) j.castSucc)
+          (coordinateInterval coord j.castSucc.castSucc) (coordinateInterval coord j.succ.castSucc)
+        rw [oldInterval,oldInterval]
+        exact layout.step j
+      links := by
+        intro k l km lm ne side a b
+        obtain ⟨j,rfl⟩ := oldCut km
+        obtain ⟨t,rfl⟩ := oldCut lm
+        rw [prefix_link,prefix_link]
+        simpa only [linkCrosses, Prod.map_fst, Prod.map_snd, oldCoord, link] using
+          layout.links j t (fun same => ne (congrArg Fin.castSucc same)) side a b
+    }
+    have free : condition p := by
+      intro j k incident kept side a b
+      rw [onlyEnd incident] at side ⊢
+      obtain ⟨t,rfl⟩ := oldCut kept
+      rw [atNew, prefix_link]
+      let e := link (word ∘ Fin.castSucc) t b
+      change ¬ BetweenWalls (coord (prefixWall e.1)) (coord (prefixWall e.2)) (coord (prefixWall (a,port)))
+      simpa only [oldCoord, e, port] using expose t side.symm a b
+    obtain ⟨q,_,encloses⟩ := (outermost_extension_iff_exposed p absent turns).mpr free
+    have all (i : Fin (n + 2)) : i ∈ insert new columns := by
+      by_cases eq : i = new <;> simp [columns, eq]
+    obtain ⟨full,compare⟩ := q.complete all
+    refine ⟨full,fun i ne => ?_⟩
+    have box := encloses i (Finset.mem_erase.mpr ⟨ne,Finset.mem_univ i⟩)
+    exact ⟨(compare (all _) (all _)).mpr box.1,(compare (all _) (all _)).mpr box.2⟩
 
 /-- Appending an east or west crease preserves and reflects static flat
 foldability. Restricting a stack to the prefix needs no condition on

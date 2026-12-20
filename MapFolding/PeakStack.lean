@@ -886,6 +886,30 @@ private theorem exists_exposed_last_append_no_east {u suffix : List Junction} {s
     obtain ⟨layout,free⟩ := exists_layout_append_no_east_of_enclosing_terminal stack inside noEast
     exact ⟨layout,free (List.cons_ne_nil _ _)⟩
 
+/-- A stack with an enclosing terminal tunnel can be continued by rays
+and west turns with the resulting terminal walls exposed to the next page. -/
+theorem exists_layout_append_no_east_with_terminal_page {u suffix : List Junction} {first : Bool}
+    (stack : TunnelWallOrder first u.get)
+    (inside : ∀ i ≠ Fin.last u.length, InsideTunnel (wallInterval stack.wallRank i)
+      (wallInterval stack.wallRank (Fin.last u.length))) (noEast : .east ∉ suffix) :
+    ∃ layout : TunnelWallOrder first (u ++ suffix).get, layout.TerminalPageExposed := by
+  obtain ⟨layout,free⟩ := exists_exposed_last_append_no_east stack inside noEast
+  refine ⟨layout,fun k side a b => ?_⟩
+  let e := link (u ++ suffix).get k b
+  have left : e.1.2 ≠ Fin.last (u ++ suffix).length := Fin.castSucc_ne_last _
+  have right : e.2.2 ≠ Fin.last (u ++ suffix).length := by
+    intro eq
+    have index : k.val + 1 = (u ++ suffix).length := congrArg Fin.val eq
+    omega
+  change ¬ TunnelWallOrder.BetweenWalls (layout.wallRank e.1).val (layout.wallRank e.2).val
+    (layout.wallRank (a,Fin.last (u ++ suffix).length)).val
+  intro between
+  rcases free a with lower | higher
+  · exact between.elim (fun h => (lower _ right e.2.1).not_gt h.2)
+      (fun h => (lower _ left e.1.1).not_gt h.2)
+  · exact between.elim (fun h => (higher _ left e.1.1).not_gt h.1)
+      (fun h => (higher _ right e.2.1).not_gt h.1)
+
 /-- Join two stacks with enclosing final tunnels after reversing the
 second stack. A connecting word can have rays and any sequence of west
 turns followed by east turns. -/

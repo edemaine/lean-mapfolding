@@ -271,11 +271,10 @@ theorem ExposedSuffixOrder.complete (suffix : ExposedSuffixOrder first word)
   suffix.order.complete_of_no_west_before suffix.bound suffix.exposed noWest
 
 open JunctionInterval in
-/-- Prepending a word shifts the suffix and its folded side. The
-constraint on the preceding letters applies to both parts of the word. -/
-theorem ExposedSuffixOrder.foldable_of_prepend_no_west (first : Bool)
+private theorem ExposedSuffixOrder.foldable_of_prepend_no_west_at_phase (first : Bool)
     (leading core : List Junction) (noWest : .west ∉ leading)
-    (ready : ∀ phase, ∃ suffix : ExposedSuffixOrder phase core.get,
+    (ready : ∃ suffix : ExposedSuffixOrder
+        (tunnelPhase first (leading ++ core).get ⟨leading.length, by simp⟩) core.get,
       ∀ j : Fin core.length, j.val < suffix.start → core.get j ≠ .west) :
     FlatFoldable (Assignment.fromJunctions first (leading ++ core).get) := by
   let long := leading ++ core
@@ -288,7 +287,7 @@ theorem ExposedSuffixOrder.foldable_of_prepend_no_west (first : Bool)
     change core[leading.length+j.val-leading.length] = core[j.val]
     simp
   have read : interval.letters long.get = core.get := funext reads
-  obtain ⟨suffix,shortBefore⟩ := ready phase
+  obtain ⟨suffix,shortBefore⟩ := ready
   let old : PartialWallOrder phase (interval.letters long.get) (suffixColumns core.length suffix.start) :=
     read.symm ▸ suffix.order
   have oldFree (a : Bool) : old.Exposed ((suffix.start+1)%2) (a,⟨suffix.start,Nat.lt_succ_of_le suffix.bound⟩) := by
@@ -299,8 +298,7 @@ theorem ExposedSuffixOrder.foldable_of_prepend_no_west (first : Bool)
   let start := leading.length+suffix.start
   have fits : start ≤ long.length := by
     change leading.length+suffix.start ≤ (leading++core).length
-    rw [List.length_append]
-    exact Nat.add_le_add_left suffix.bound _
+    exact (Nat.add_le_add_left suffix.bound _).trans_eq List.length_append.symm
   have image : (suffixColumns core.length suffix.start).map interval.gapEmbedding =
       suffixColumns long.length start := by
     ext q
@@ -328,7 +326,7 @@ theorem ExposedSuffixOrder.foldable_of_prepend_no_west (first : Bool)
     have same : (interval.wall (a,p)) = (a,⟨start,Nat.lt_succ_of_le fits⟩) := rfl
     have side : (interval.start+(suffix.start+1))%2 = (start+1)%2 := by
       change (leading.length+(suffix.start+1))%2 = (leading.length+suffix.start+1)%2
-      rw [Nat.add_assoc]
+      exact congrArg (· % 2) (Nat.add_assoc _ _ _).symm
     rw [same,side] at free
     generalize suffixColumns long.length start = columns at image walls ⊢
     subst columns
@@ -348,5 +346,89 @@ theorem ExposedSuffixOrder.foldable_of_prepend_no_west (first : Bool)
       exact shortBefore k short
   exact (flatFoldable_iff_tunnelWallOrder _ _).mpr
     (walls.complete_of_no_west_before fits movedFree before)
+
+/-- Prepending a word shifts the suffix and its folded side. The
+constraint on the preceding letters applies to both parts of the word. -/
+theorem ExposedSuffixOrder.foldable_of_prepend_no_west (first : Bool)
+    (leading core : List Junction) (noWest : .west ∉ leading)
+    (ready : ∀ phase, ∃ suffix : ExposedSuffixOrder phase core.get,
+      ∀ j : Fin core.length, j.val < suffix.start → core.get j ≠ .west) :
+    FlatFoldable (Assignment.fromJunctions first (leading ++ core).get) :=
+  foldable_of_prepend_no_west_at_phase first leading core noWest (ready _)
+
+private theorem exposed_initial_order_of_terminal_page
+    (layout : TunnelWallOrder first word) (free : layout.TerminalPageExposed) :
+    ∃ suffix : ExposedSuffixOrder (tunnelPhase first word (Fin.last n))
+        (fun j => (word j.rev).reverseTurn), suffix.start = 0 := by
+  let walls := PartialWallOrder.restrict layout.reverse (suffixColumns n 0)
+  refine ⟨⟨0, Nat.zero_le _, walls, ?_⟩,rfl⟩
+  intro a k _ side b
+  have parity : k.rev.val % 2 = n % 2 := by
+    simp only [Fin.val_rev]
+    have valid := k.isLt
+    change k.val % 2 = 1 at side
+    omega
+  have old := free k.rev parity a (b ^^ (word k.rev).switchWalls)
+  have zero : (⟨0,Nat.lt_succ_of_le (Nat.zero_le n)⟩ : Fin (n+1)).rev = Fin.last n := Fin.rev_zero n
+  simpa only [Junction.switchWalls_reverseTurn, Fin.rev_castSucc, Fin.rev_succ,
+    zero, PartialWallOrder.restrict, TunnelWallOrder.reverse, link, Bool.xor_assoc, Bool.xor_self,
+    Bool.xor_false, BetweenWalls, or_comm, walls] using old
+
+private theorem phase_not_start {n : Nat} (labels : Fin n → Junction) (i : Fin (n+1)) :
+    tunnelPhase true labels i = !tunnelPhase false labels i := by
+  induction i using Fin.induction with
+  | zero => rfl
+  | succ k ih =>
+    rw [tunnelPhase_succ,tunnelPhase_succ,ih]
+    cases tunnelPhase false labels k.castSucc <;> cases (labels k).switchWalls <;> rfl
+
+/-- Exposing the terminal walls on the next page makes every continuation
+using only rays and west turns statically foldable. -/
+theorem _root_.MapFolding.TunnelWallOrder.flatFoldable_append_no_east_of_terminal_page
+    {w suffix : List Junction} {first : Bool} (layout : TunnelWallOrder first w.get)
+    (free : layout.TerminalPageExposed) (noEast : .east ∉ suffix) :
+    FlatFoldable (Assignment.fromJunctions first (w ++ suffix).get) := by
+  let startPhase := tunnelPhase first w.get (Fin.last w.length)
+  let core := reverseWord w
+  let leading := reverseWord suffix
+  let long := leading ++ core
+  have len : core.length = w.length := reverseWord_length w
+  have read : (fun j : Fin w.length => core.get (j.cast len.symm)) =
+      fun j => (w.get j.rev).reverseTurn := by
+    funext j
+    simp only [core,reverseWord,List.get_eq_getElem,List.getElem_map,List.getElem_reverse,Fin.val_rev]
+    congr 2
+    change w.length - 1 - j.val = w.length - (j.val + 1)
+    omega
+  have castOrder {m : Nat} (labels : Fin m → Junction) {k : Nat} (length : m = k)
+      (source : ∃ order : ExposedSuffixOrder startPhase (fun j : Fin k => labels (j.cast length.symm)),
+        order.start = 0) : ∃ order : ExposedSuffixOrder startPhase labels, order.start = 0 := by
+    subst k
+    exact source
+  obtain ⟨start,zero⟩ := castOrder core.get len (read.symm ▸ exposed_initial_order_of_terminal_page layout free)
+  have noWest : .west ∉ leading := by
+    intro mem
+    obtain ⟨j,hj,eq⟩ := List.mem_map.mp mem
+    have east : j = .east := by cases j <;> simp_all [Junction.reverseTurn]
+    exact noEast (east ▸ List.mem_reverse.mp hj)
+  let cut : Fin (long.length + 1) := ⟨leading.length,by simp [long]⟩
+  have choose : ∃ seam, tunnelPhase seam long.get cut = startPhase := by
+    by_cases low : tunnelPhase false long.get cut = startPhase
+    · exact ⟨false,low⟩
+    · refine ⟨true,?_⟩
+      rw [phase_not_start]
+      have complement (a b : Bool) (ne : a ≠ b) : (!a) = b := by cases a <;> cases b <;> simp_all
+      exact complement _ _ low
+  obtain ⟨seam,matching⟩ := choose
+  have ready : ∃ start : ExposedSuffixOrder (tunnelPhase seam long.get cut) core.get,
+      ∀ j : Fin core.length, j.val < start.start → core.get j ≠ .west := by
+    rw [matching]
+    exact ⟨start,fun j early => by rw [zero] at early; omega⟩
+  have folded := ExposedSuffixOrder.foldable_of_prepend_no_west_at_phase seam leading core noWest ready
+  have normalized : FlatFoldable (Assignment.fromJunctions first long.get) :=
+    (flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode first long.get)).mpr
+      ((flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode seam long.get)).mp folded)
+  apply (flatFoldable_iff_reverseWord first (w ++ suffix)).mpr
+  rwa [reverseWord_append]
 
 end MapFolding.TunnelInsertion

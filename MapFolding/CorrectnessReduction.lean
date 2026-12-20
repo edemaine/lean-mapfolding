@@ -371,6 +371,27 @@ theorem HighestFinishSplice.accepted {w : List Junction} (shape : HighestFinishS
   · exact eq.symm ▸ accepted
   · exact (solveWordCached_reverseWord w).symm ▸ (eq.symm ▸ accepted)
 
+/-- A static stack with an enclosing west-to-east peak between two
+ray-bounded valleys supplies a splice certificate for completeness. -/
+theorem HighestFinishSplice.of_enclosing_valleys (first : Bool)
+    (outerLeft floorLeft innerLeft outerRight floorRight innerRight : List RayMatching.Ray)
+    (hasLeft : outerLeft ≠ []) (hasRight : outerRight ≠ []) :
+    let u := valleyLabels outerLeft ++ [.east] ++ valleyLabels floorLeft ++ [.west] ++ valleyLabels innerLeft
+    let v := valleyLabels outerRight ++ [.east] ++ valleyLabels floorRight ++ [.west] ++ valleyLabels innerRight
+    let w := u ++ .west :: .east :: reverseWord v
+    ∀ layout : TunnelWallOrder first w.get,
+      (∀ q ≠ (⟨u.length + 1, by simp [w]⟩ : Fin (w.length + 1)),
+        InsideTunnel (wallInterval layout.wallRank q)
+          (wallInterval layout.wallRank ⟨u.length + 1, by simp [w]⟩)) →
+      HighestFinishSplice w := by
+  intro u v w layout encloses
+  obtain ⟨⟨pre,left,checkLeft,readLeft,highLeft⟩,⟨post,right,checkRight,readRight,highRight⟩⟩ :=
+    highest_finishes_of_enclosing_valleys first outerLeft floorLeft innerLeft outerRight floorRight innerRight
+      hasLeft hasRight layout encloses
+  refine ⟨pre,post,left,right,[.west,.east],checkLeft,checkRight,highLeft,highRight,by decide,Or.inl ?_⟩
+  rw [readLeft, readRight]
+  simp only [w,u,v,List.append_assoc,List.cons_append,List.nil_append]
+
 theorem HighestFinishContinuation.splice {w : List Junction} (shape : HighestFinishContinuation w) :
     HighestFinishSplice w := by
   obtain ⟨pre,left,middle,valid,highest,noValley,read⟩ := shape

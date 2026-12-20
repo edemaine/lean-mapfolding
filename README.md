@@ -1055,6 +1055,12 @@ either reading direction. Two oppositely oriented anchored valleys can
 be joined through a word whose west turns precede its east turns. If the
 shared run contains more rays than either valley floor, both outside
 matches are necessary and sufficient.
+For a two-turn valley, exposing both terminal walls on the next folded
+side is equivalent to admitting a checked diagram whose final run is
+highest. Extending an exposed stack by a sufficiently long ray suffix
+forces a match of the opposite arm. A tunnel enclosing the two valleys
+at a west-to-east peak provides the exposures and a splice certificate
+for the completeness induction.
 [AnchoredValleySplice.lean](MapFolding/AnchoredValleySplice.lean)
 [ValleyCorrectness.lean](MapFolding/ValleyCorrectness.lean)
 [ValleyArrangement.lean](MapFolding/ValleyArrangement.lean)

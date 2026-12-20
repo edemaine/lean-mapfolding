@@ -30,6 +30,14 @@ structure PartialWallOrder (first : Bool) (word : Fin n → Junction)
     j ≠ k → j.val % 2 = k.val % 2 → ∀ a b,
       ¬ linkCrosses coord (link word j a) (link word k b)
 
+/-- Both terminal walls are exposed on the page of the next crease. -/
+def _root_.MapFolding.TunnelWallOrder.TerminalPageExposed {n : Nat} {first : Bool} {word : Fin n → Junction}
+    (layout : TunnelWallOrder first word) : Prop :=
+  ∀ k : Fin n, k.val % 2 = n % 2 → ∀ a b,
+    let e := link word k b
+    ¬ BetweenWalls (layout.wallRank e.1).val (layout.wallRank e.2).val
+      (layout.wallRank (a, Fin.last n)).val
+
 /-- No retained link on the specified folded side covers the wall. -/
 def PartialWallOrder.Exposed {columns : Finset (Column n)}
     (order : PartialWallOrder first word columns) (parity : Nat) (p : Wall n) : Prop :=
