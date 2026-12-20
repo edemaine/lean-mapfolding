@@ -1,5 +1,6 @@
 import MapFolding.TunnelInsertion
 import MapFolding.CeilingCutInduction
+import MapFolding.WordIntervalOrders
 
 /-! Extend a suffix wall order through an exposed port. Rays place the
 new column outside the old order, and east turns enclose it. -/
@@ -254,5 +255,98 @@ theorem PartialWallOrder.complete_of_no_west_before {start : Nat}
       · exact (noWest j (Nat.lt_succ_self _) kind).elim
     obtain ⟨walls,newFree⟩ := ready
     exact ih (Nat.le_of_succ_le bound) walls newFree (fun cut early => noWest cut (early.trans (Nat.lt_succ_self _)))
+
+/-- A suffix wall order exposing both walls at the first
+column on the side of the junction immediately before the suffix. -/
+structure ExposedSuffixOrder (first : Bool) (word : Fin n → Junction) where
+  start : Nat
+  bound : start ≤ n
+  order : PartialWallOrder first word (suffixColumns n start)
+  exposed : ∀ a, order.Exposed ((start+1)%2) (a,⟨start,Nat.lt_succ_of_le bound⟩)
+
+/-- Extend an exposed suffix if its preceding junctions are rays or east turns. -/
+theorem ExposedSuffixOrder.complete (suffix : ExposedSuffixOrder first word)
+    (noWest : ∀ j : Fin n, j.val < suffix.start → word j ≠ .west) :
+    Nonempty (TunnelWallOrder first word) :=
+  suffix.order.complete_of_no_west_before suffix.bound suffix.exposed noWest
+
+open JunctionInterval in
+/-- Prepending a word shifts the suffix and its folded side. The
+constraint on the preceding letters applies to both parts of the word. -/
+theorem ExposedSuffixOrder.foldable_of_prepend_no_west (first : Bool)
+    (leading core : List Junction) (noWest : .west ∉ leading)
+    (ready : ∀ phase, ∃ suffix : ExposedSuffixOrder phase core.get,
+      ∀ j : Fin core.length, j.val < suffix.start → core.get j ≠ .west) :
+    FlatFoldable (Assignment.fromJunctions first (leading ++ core).get) := by
+  let long := leading ++ core
+  let interval : JunctionInterval long.length core.length := ⟨leading.length,List.length_append.ge⟩
+  let phase := tunnelPhase first long.get (interval.gap 0)
+  have reads (j : Fin core.length) : interval.letters long.get j = core.get j := by
+    change long.get (interval.junction j) = core.get j
+    simp only [List.get_eq_getElem,long,List.getElem_append_right
+      (show leading.length ≤ (interval.junction j).val from Nat.le_add_right ..)]
+    change core[leading.length+j.val-leading.length] = core[j.val]
+    simp
+  have read : interval.letters long.get = core.get := funext reads
+  obtain ⟨suffix,shortBefore⟩ := ready phase
+  let old : PartialWallOrder phase (interval.letters long.get) (suffixColumns core.length suffix.start) :=
+    read.symm ▸ suffix.order
+  have oldFree (a : Bool) : old.Exposed ((suffix.start+1)%2) (a,⟨suffix.start,Nat.lt_succ_of_le suffix.bound⟩) := by
+    generalize interval.letters long.get = labels at read old
+    subst labels
+    exact suffix.exposed a
+  obtain ⟨moved,_,exposure⟩ := interval.exists_transferred_partial_wall_order_for_side old
+  let start := leading.length+suffix.start
+  have fits : start ≤ long.length := by
+    change leading.length+suffix.start ≤ (leading++core).length
+    rw [List.length_append]
+    exact Nat.add_le_add_left suffix.bound _
+  have image : (suffixColumns core.length suffix.start).map interval.gapEmbedding =
+      suffixColumns long.length start := by
+    ext q
+    rw [mem_suffixColumns]
+    constructor
+    · intro mem
+      obtain ⟨p,pm,rfl⟩ := Finset.mem_map.mp mem
+      change leading.length+suffix.start ≤ leading.length+p.val
+      exact Nat.add_le_add_left (mem_suffixColumns.mp pm) _
+    · intro after
+      have past : leading.length ≤ q.val := (Nat.le_add_right ..).trans after
+      have size : q.val < leading.length+core.length+1 := by
+        simpa only [long,List.length_append] using q.isLt
+      let p : Column core.length := ⟨q.val-leading.length,by omega⟩
+      have pm : p ∈ suffixColumns core.length suffix.start := mem_suffixColumns.mpr (by
+        change suffix.start ≤ q.val-leading.length
+        dsimp [start] at after
+        omega)
+      exact Finset.mem_map.mpr ⟨p,pm,Fin.ext (Nat.add_sub_of_le past)⟩
+  let walls : PartialWallOrder first long.get (suffixColumns long.length start) := image ▸ moved
+  have movedFree (a : Bool) : walls.Exposed ((start+1)%2) (a,⟨start,Nat.lt_succ_of_le fits⟩) := by
+    let p : Column core.length := ⟨suffix.start,Nat.lt_succ_of_le suffix.bound⟩
+    have pm : p ∈ suffixColumns core.length suffix.start := mem_suffixColumns.mpr le_rfl
+    have free := exposure (suffix.start+1) (a,p) pm (oldFree a)
+    have same : (interval.wall (a,p)) = (a,⟨start,Nat.lt_succ_of_le fits⟩) := rfl
+    have side : (interval.start+(suffix.start+1))%2 = (start+1)%2 := by
+      change (leading.length+(suffix.start+1))%2 = (leading.length+suffix.start+1)%2
+      rw [Nat.add_assoc]
+    rw [same,side] at free
+    generalize suffixColumns long.length start = columns at image walls ⊢
+    subst columns
+    exact free
+  have before (j : Fin long.length) (early : j.val < start) : long.get j ≠ .west := by
+    by_cases inLeading : j.val < leading.length
+    · intro eq
+      have part : long.get j = leading[j.val] := by simp [long,List.get_eq_getElem,List.getElem_append_left inLeading]
+      exact noWest ((part.symm.trans eq) ▸ List.getElem_mem inLeading)
+    · have size : j.val < leading.length+core.length := by simpa only [long,List.length_append] using j.isLt
+      let k : Fin core.length := ⟨j.val-leading.length,by omega⟩
+      have atJ : interval.junction k = j := Fin.ext (Nat.add_sub_of_le (Nat.le_of_not_gt inLeading))
+      have short : k.val < suffix.start := by dsimp [k,start] at *; omega
+      rw [← atJ]
+      change interval.letters long.get k ≠ .west
+      rw [reads]
+      exact shortBefore k short
+  exact (flatFoldable_iff_tunnelWallOrder _ _).mpr
+    (walls.complete_of_no_west_before fits movedFree before)
 
 end MapFolding.TunnelInsertion

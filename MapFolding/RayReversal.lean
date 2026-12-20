@@ -671,4 +671,42 @@ theorem exists_check_reverseWord {runs : List Run} (checked : check runs = true)
   have nonempty : runs ≠ [] := fun eq => by rw [eq] at checked; cases checked
   exact exists_check_reverseWord_of_conditions nonempty (RunConnections.of_check checked) (RunConditions.of_check checked)
 
+/-- Reversing a checked drawing with a highest first run gives a checked
+drawing whose last run has the same height. -/
+theorem exists_check_reverseWord_of_highest_start {head : Run} {tail : List Run}
+    (checked : check (head :: tail) = true) (highest : ∀ r ∈ tail, r.height < head.height) :
+    ∃ pre last, check (pre ++ [last]) = true ∧ word (pre ++ [last]) = reverseWord (word (head :: tail)) ∧
+      ∀ r ∈ pre, r.height < last.height := by
+  let full := head :: tail
+  have nonempty : full ≠ [] := List.cons_ne_nil _ _
+  let finish := full.getLast nonempty
+  let bound := (abscissas full).toFinset.sup id
+  let mirror := finish.forward
+  let pre := tail.reverse.map (reverseRun bound mirror)
+  let last := reverseRun bound mirror head
+  have reads : reverseRuns full bound mirror = pre ++ [last] := by
+    simp [full,reverseRuns,pre,last]
+  have within (r : Run) (mem : r ∈ full) (x : Nat) (point : x ∈ r.points) : x ≤ bound :=
+    Finset.le_sup (f := id) (List.mem_toFinset.mpr (List.mem_flatMap.mpr ⟨r,mem,point⟩))
+  have ends : full = full.dropLast ++ [finish] := (List.dropLast_append_getLast nonempty).symm
+  have finishMem : finish ∈ full := List.getLast_mem _
+  have runCheck : check (reverseRuns full bound mirror) = true := by
+    obtain ⟨schedule,data⟩ := reverse_unoriented_conditions (mirror := mirror) within
+      (RunConnections.of_check checked) (RunConditions.of_check checked)
+    have ordered := List.all_eq_true.mp (ordered_of_check checked) finish finishMem
+    have startDir := reverse_forward (mirror := mirror)
+      (within finish finishMem _ (by simp [Run.points]))
+      (within finish finishMem _ (by simp [Run.points])) (finish.start_ne_finish ordered)
+    have start : ((reverseRuns full bound mirror).head?.map Run.forward).getD false = true := by
+      rw [ends]
+      simp only [reverseRuns,List.reverse_append,List.reverse_cons,List.reverse_nil,List.nil_append,
+        List.cons_append,List.map_cons,List.head?_cons,Option.map_some,Option.getD_some,startDir]
+      dsimp [mirror]
+      by_cases direction : finish.forward = true <;> simp [direction]
+    exact schedule.check data start
+  refine ⟨pre,last,reads ▸ runCheck,reads ▸ reverse_runs_word bound mirror (heights_nodup_of_check checked),?_⟩
+  intro r mem
+  obtain ⟨p,pm,rfl⟩ := List.mem_map.mp mem
+  exact highest p (List.mem_reverse.mp pm)
+
 end MapFolding.RayDiagram

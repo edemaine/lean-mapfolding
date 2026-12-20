@@ -1,5 +1,6 @@
 import MapFolding.CoveredCeilingAssembly
 import MapFolding.CoveredRunCeiling
+import MapFolding.CoveredCeilingBlock
 
 /-! A covered ceiling two levels above a floor run has children
 consisting of single floor gaps or a balanced floor interval under an
@@ -423,5 +424,42 @@ theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.two_level_orders
     exact ⟨p,left,right⟩)
   exact ⟨opposite,chain.child_orders_of_two_levels first stations checked levels different floor floorGaps
     upperCovered (fun q h => (touches q h).imp (fun p hp => ⟨(floorGaps p).mp hp.1,hp.2⟩)) opposite⟩
+
+/-- A two-level covered component with cut-free ends and nonterminal
+ports gives a spanning ceiling certificate for the soundness reduction. -/
+theorem Blocks.exists_spanning_covered_ceiling_of_two_levels
+    {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (columns : blocks.columns i = insert g chain.lowerColumns)
+    (contacts : 0 < m)
+    {lo hi : Nat} (levels : ∀ p : Gap word, height (gapRun word p) < height (gapRun word g) →
+      height (gapRun word p) = lo ∨ height (gapRun word p) = hi)
+    (different : lo < hi)
+    (floor : RayRun word start n)
+    (floorGaps : ∀ p : Gap word, height (gapRun word p) = lo ↔ p ∈ rayRunColumns word start n)
+    (upperCovered : ∀ p : Gap word, height (gapRun word p) = hi → GapCovered x height p)
+    (touches : ∀ q : Gap word, height (gapRun word q) = hi →
+      ∃ p, height (gapRun word p) = lo ∧ GapOverlap x p q)
+    (shape : ∀ q : Gap word, height (gapRun word q) = hi →
+      x (gapRight word q) = x (gapLeft word q)+1 ∨
+        ∃ j k : Fin word.length, (word.get j).switchWalls = true ∧ (word.get k).switchWalls = true ∧
+          height (gapRun word j.castSucc) = hi ∧ height (gapRun word k.castSucc) = hi ∧
+          x (gapLeft word q) = x (markerPoint j) ∧ x (gapRight word q) = x (markerPoint k))
+    (noEndCuts : ∀ t : Fin (m + 1), (t = 0 ∨ t = Fin.last m) →
+      ∀ j : Fin word.length, ¬ (chain.Owns t j.castSucc ∧ chain.Owns t j.succ))
+    (turnPorts : ∀ j, IncidentCut chain.lowerColumns g j →
+      portColumn g j ≠ 0 ∧ portColumn g j ≠ Fin.last word.length)
+    (exterior : blocks.LowerPortsNonterminal chain i) :
+    Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked) := by
+  obtain ⟨opposite,⟨children⟩⟩ := chain.two_level_orders first stations checked levels different
+    floor floorGaps upperCovered touches shape
+  refine ⟨⟨g,m,chain,covered,columns,opposite,?_,
+    blocks.lowerPortsSpan_of_no_retained_end_cuts chain stations checked columns contacts noEndCuts exterior,
+    children⟩⟩
+  intro j incident contacts
+  obtain ⟨start,finish⟩ := turnPorts j incident
+  exact chain.nonterminal_turn_port_reaches_contact_of_no_end_cuts stations checked noEndCuts incident contacts start finish
 
 end MapFolding.ComponentAssembly

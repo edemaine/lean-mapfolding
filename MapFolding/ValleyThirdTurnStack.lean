@@ -347,7 +347,7 @@ private theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.exists_o
     (fun {_ _} request _ => compatible request)
   exact ⟨walls,nested,fun a => exposed _ _ ⟨rfl,rfl⟩,enclosed⟩
 
-private theorem wall_order_of_positioned_valley (order : WordDrawingOrder x height)
+private theorem exposed_suffix_of_positioned_valley (order : WordDrawingOrder x height)
     (injective : Function.Injective height) (first : Bool)
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
     (checked : check (drawWord x height) = true)
@@ -357,7 +357,8 @@ private theorem wall_order_of_positioned_valley (order : WordDrawingOrder x heig
     (floorFoot : floor < foot) (footEntry : foot < entry) (entryFar : entry < far)
     {head tail : Mark} (firstMark : dMarks.head? = some head) (lastMark : dMarks.getLast? = some tail)
     (nearHead : head.1+1 = entry) (nearTail : foot+1 = tail.1) :
-    Nonempty (TunnelWallOrder first word.get) := by
+    ∃ openSuffix : ExposedSuffixOrder first word.get,
+      ∀ j : Fin word.length, j.val < openSuffix.start → word.get j ≠ .west := by
   let a : Run := ⟨0,far,3,aMarks⟩
   let b : Run := ⟨far,floor,0,bMarks⟩
   let c : Run := ⟨floor,entry,2,[]⟩
@@ -858,8 +859,7 @@ private theorem wall_order_of_positioned_valley (order : WordDrawingOrder x heig
       (eq ▸ walls : PartialWallOrder first word.get D).Exposed side (a,q) ↔ walls.Exposed side (a,q) := by
     cases eq
     rfl
-  apply PartialWallOrder.complete_of_no_west_before (Nat.le_of_lt_succ p.isLt)
-    (allSuffix ▸ walls) ?_ noWest
+  refine ⟨⟨p.val,Nat.le_of_lt_succ p.isLt,allSuffix ▸ walls,?_⟩,noWest⟩
   intro a
   have side : (p.val+1)%2 = out.val%2 := by change (p.val+1)%2 = (p.val-1)%2; omega
   have eq : (⟨p.val,Nat.lt_succ_of_le (Nat.le_of_lt_succ p.isLt)⟩ : Gap word) = p := Fin.ext rfl
@@ -872,6 +872,22 @@ namespace MapFolding.GluingCandidate
 
 open RayDiagram RayMatching
 
+private theorem exposed_suffix_of_three_turn_valley_right_match (first : Bool)
+    (left pre suffix right : List Ray) (marked : right ≠ [])
+    (zero : balance suffix = 0) {v : Int} (fits : Arrangable 0 v right suffix) :
+    let w : List Junction :=
+      valleyLabels left ++ [.east] ++ valleyLabels (pre ++ suffix) ++ [.west,.east] ++ valleyLabels right
+    ∃ ordered : TunnelInsertion.ExposedSuffixOrder first w.get,
+      ∀ j : Fin w.length, j.val < ordered.start → w.get j ≠ .west := by
+  obtain ⟨floor,foot,entry,far,last,checked,reads,_,floorFoot,footEntry,entryFar,
+    ⟨head,firstMark,nearHead,_⟩,tail,lastMark,nearTail,_⟩ :=
+    exists_positioned_three_turn_valley_of_balanced_suffix left pre suffix right marked zero fits
+  dsimp only
+  rw [← reads]
+  obtain ⟨x,height,order,injective,stations,drawn⟩ := exists_indexed_drawing_of_check checked
+  exact ComponentAssembly.exposed_suffix_of_positioned_valley order injective first stations
+    (drawn.symm ▸ checked) drawn floorFoot footEntry entryFar firstMark lastMark nearHead nearTail
+
 /-- A balanced floor suffix with an anchored right-arm match yields a
 static stack for the whole three-turn valley. -/
 theorem flatFoldable_of_three_turn_valley_right_match (first : Bool)
@@ -879,13 +895,66 @@ theorem flatFoldable_of_three_turn_valley_right_match (first : Bool)
     (zero : balance suffix = 0) {v : Int} (fits : Arrangable 0 v right suffix) :
     FlatFoldable (Assignment.fromJunctions first
       (valleyLabels left ++ [Junction.east] ++ valleyLabels (pre ++ suffix) ++ [Junction.west,Junction.east] ++ valleyLabels right).get) := by
-  obtain ⟨floor,foot,entry,far,last,checked,reads,_,floorFoot,footEntry,entryFar,
-    ⟨head,firstMark,nearHead,_⟩,tail,lastMark,nearTail,_⟩ :=
-    exists_positioned_three_turn_valley_of_balanced_suffix left pre suffix right marked zero fits
-  rw [← reads]
-  obtain ⟨x,height,order,injective,stations,drawn⟩ := exists_indexed_drawing_of_check checked
-  exact (flatFoldable_iff_tunnelWallOrder _ _).mpr
-    (ComponentAssembly.wall_order_of_positioned_valley order injective first stations
-      (drawn.symm ▸ checked) drawn floorFoot footEntry entryFar firstMark lastMark nearHead nearTail)
+  obtain ⟨ordered,before⟩ := exposed_suffix_of_three_turn_valley_right_match first left pre suffix right marked zero fits
+  exact (flatFoldable_iff_tunnelWallOrder _ _).mpr (ordered.complete before)
+
+/-- The balanced right match tolerates any preceding sequence of
+east turns and rays. -/
+theorem accepted_and_folded_of_three_turn_valley_right_prefix (first : Bool)
+    (leading : List Junction) (noWest : .west ∉ leading)
+    (pre suffix right : List Ray) (marked : right ≠ [])
+    (zero : balance suffix = 0) {v : Int} (fits : Arrangable 0 v right suffix) :
+    let w := leading ++ [Junction.east] ++ valleyLabels (pre ++ suffix) ++
+      [Junction.west,Junction.east] ++ valleyLabels right
+    solveWordCached w = true ∧ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  let core : List Junction := [.east] ++ valleyLabels (pre ++ suffix) ++ [.west,.east] ++ valleyLabels right
+  have clear : .east ∉ reverseWord leading := by
+    intro mem
+    obtain ⟨j,hj,tag⟩ := List.mem_map.mp mem
+    have eq : j = .west := by
+      simpa only [Junction.reverseTurn_reverseTurn,show Junction.east.reverseTurn = .west from rfl]
+        using congrArg Junction.reverseTurn tag
+    exact noWest (eq ▸ List.mem_reverse.mp hj)
+  have static : FlatFoldable (Assignment.fromJunctions first (leading ++ core).get) :=
+    TunnelInsertion.ExposedSuffixOrder.foldable_of_prepend_no_west first leading core noWest
+      (fun phase => exposed_suffix_of_three_turn_valley_right_match phase [] pre suffix right marked zero fits)
+  obtain ⟨floor,foot,entry,far,last,checked,reads,_⟩ :=
+    exists_positioned_three_turn_valley_of_balanced_suffix [] pre suffix right marked zero fits
+  have readCore : _ = core := reads
+  obtain ⟨past,cap,valid,backwards,highest⟩ := exists_check_reverseWord_of_highest_start checked
+    (by intro r mem; simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+        rcases mem with rfl | rfl | rfl
+        · exact (by decide : 0 < 3)
+        · exact (by decide : 2 < 3)
+        · exact (by decide : 1 < 3))
+  obtain ⟨runs,last,good,wordRead,_⟩ := check_append_no_east_of_highest_finish valid highest (reverseWord leading) clear
+  have reverseAccepted : solveWordCached (reverseWord (leading ++ core)) = true :=
+    (AcceptedGap.solveWordCached_iff_diagram _).mpr
+      ⟨_,wordRead.trans ((congrArg (· ++ reverseWord leading)
+        (backwards.trans (congrArg reverseWord readCore))).trans (reverseWord_append leading core).symm),good⟩
+  have accepted : solveWordCached (leading ++ core) = true :=
+    (solveWordCached_reverseWord (leading ++ core)).symm.trans reverseAccepted
+  have associates : leading ++ core =
+      leading ++ [.east] ++ valleyLabels (pre ++ suffix) ++ [.west,.east] ++ valleyLabels right := by
+    simp only [core,List.append_assoc]
+  exact associates ▸ ⟨accepted,static⟩
+
+/-- A balanced right-arm match preceded by east turns and rays, in
+either traversal direction. -/
+def ArrangedRightValleyPrefix (w : List Junction) : Prop :=
+  ∃ (leading : List Junction) (pre suffix right : List Ray) (v : Int),
+    .west ∉ leading ∧ right ≠ [] ∧ balance suffix = 0 ∧ Arrangable 0 v right suffix ∧
+    let shape := leading ++ [Junction.east] ++ valleyLabels (pre ++ suffix) ++
+      [Junction.west,Junction.east] ++ valleyLabels right
+    w = shape ∨ reverseWord w = shape
+
+theorem ArrangedRightValleyPrefix.accepted_and_folded {w : List Junction}
+    (shape : ArrangedRightValleyPrefix w) (first : Bool) :
+    solveWordCached w = true ∧ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  obtain ⟨leading,pre,suffix,right,v,clear,marked,zero,fit,reads | reads⟩ := shape
+  · rw [reads]
+    exact accepted_and_folded_of_three_turn_valley_right_prefix first leading clear pre suffix right marked zero fit
+  · rw [← solveWordCached_reverseWord w,flatFoldable_iff_reverseWord first w,reads]
+    exact accepted_and_folded_of_three_turn_valley_right_prefix first leading clear pre suffix right marked zero fit
 
 end MapFolding.GluingCandidate

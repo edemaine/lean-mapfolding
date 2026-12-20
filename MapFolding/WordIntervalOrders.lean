@@ -147,13 +147,13 @@ private theorem junction_of_retained_image {retained : Finset (Column length)} {
 /-- Transport a partial order of a subword component to its original
 indices. This preserves coordinates and exposure, with the folded-side
 parity translated by the starting index of the subword. -/
-theorem exists_transferred_partial_wall_order {first : Bool} {word : Fin n → Junction}
+theorem exists_transferred_partial_wall_order_for_side {first : Bool} {word : Fin n → Junction}
     {retained : Finset (Column length)}
     (layout : PartialWallOrder (tunnelPhase first word (interval.gap 0)) (interval.letters word) retained) :
     ∃ result : PartialWallOrder first word (retained.map interval.gapEmbedding),
       (∀ p : Wall length, p.2 ∈ retained → result.coord (interval.wall p) = layout.coord p) ∧
-      ∀ (j : Fin length) (p : Wall length), p.2 ∈ retained → layout.Exposed (j.val % 2) p →
-        result.Exposed ((interval.junction j).val % 2) (interval.wall p) := by
+      ∀ (side : Nat) (p : Wall length), p.2 ∈ retained → layout.Exposed (side % 2) p →
+        result.Exposed ((interval.start + side) % 2) (interval.wall p) := by
   classical
   let cols := retained.map interval.gapEmbedding
   let coord (p : Wall n) : Nat :=
@@ -199,14 +199,29 @@ theorem exists_transferred_partial_wall_order {first : Bool} {word : Fin n → J
     simpa only [linkCrosses, Prod.map_fst, Prod.map_snd, onGap _ (linkMem u keptU a).1, onGap _ (linkMem u keptU a).2,
       onGap _ (linkMem v keptV b).1, onGap _ (linkMem v keptV b).2] using h⟩
   refine ⟨result, onGap, ?_⟩
-  intro j p pm exposed k kept parity b
+  intro side p pm exposed k kept parity b
   obtain ⟨v, rfl, keptV⟩ := interval.junction_of_retained_image kept
-  have h := exposed v keptV (same v j parity) b
+  have parityV : v.val % 2 = side % 2 := by
+    change (interval.start + v.val) % 2 = (interval.start + side) % 2 at parity
+    omega
+  have h := exposed v keptV parityV b
   change ¬ BetweenWalls (coord (link word (interval.junction v) b).1)
     (coord (link word (interval.junction v) b).2) (coord (interval.wall p))
   rw [interval.link_at]
   simpa only [Prod.map_fst, Prod.map_snd, onGap _ (linkMem v keptV b).1, onGap _ (linkMem v keptV b).2,
     onGap p pm] using h
+
+/-- An exposed wall on a subword's cut remains exposed after shifting
+the subword to its interval. -/
+theorem exists_transferred_partial_wall_order {first : Bool} {word : Fin n → Junction}
+    {retained : Finset (Column length)}
+    (layout : PartialWallOrder (tunnelPhase first word (interval.gap 0)) (interval.letters word) retained) :
+    ∃ result : PartialWallOrder first word (retained.map interval.gapEmbedding),
+      (∀ p : Wall length, p.2 ∈ retained → result.coord (interval.wall p) = layout.coord p) ∧
+      ∀ (j : Fin length) (p : Wall length), p.2 ∈ retained → layout.Exposed (j.val % 2) p →
+        result.Exposed ((interval.junction j).val % 2) (interval.wall p) := by
+  obtain ⟨result, coords, exposed⟩ := interval.exists_transferred_partial_wall_order_for_side layout
+  exact ⟨result,coords,fun j => exposed j.val⟩
 
 /-- A wall order on the subword gives a partial order with the same
 ranks for all walls of the subword. -/
