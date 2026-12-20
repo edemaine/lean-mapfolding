@@ -68,6 +68,43 @@ def DrawingPoint.ordered (right : Bool) (start finish : Nat) : List DrawingPoint
   | nil => rfl
   | cons p rest ih => cases h : p.junction <;> simp [drawFrom, h, addMark, ih]
 
+/-- Run height and directed endpoints of each gap of a constructed
+drawing, in the order in which the centerline visits them. -/
+theorem draw_traversalData {start finish height : Nat} {points : List DrawingPoint}
+    (agrees : DrawingPoint.heightsAgree height points) :
+    (draw start finish height points).flatMap (fun r =>
+      (r.points.zip r.points.tail).map (r.height, ·)) =
+      (height :: points.map DrawingPoint.nextHeight).zip
+        ((start :: points.map DrawingPoint.x ++ [finish]).zip (points.map DrawingPoint.x ++ [finish])) := by
+  induction points generalizing start height with
+  | nil => rfl
+  | cons point rest ih =>
+    have mark (ray : Ray) :
+        let old := drawFrom point.x finish height rest
+        let marked := addMark start (point.x, ray) old
+        ((marked.1 :: marked.2).flatMap (fun r =>
+          (r.points.zip r.points.tail).map (r.height, ·))) =
+          (height, start, point.x) :: (draw point.x finish height rest).flatMap (fun r =>
+            (r.points.zip r.points.tail).map (r.height, ·)) := by
+      simp only [addMark, draw, Run.points, List.flatMap_cons, List.map_cons, List.cons_append,
+        List.tail_cons, List.zip_cons_cons, drawFrom_start, drawFrom_height]
+    cases letter : point.junction
+    case north | south =>
+      simp only [DrawingPoint.heightsAgree, letter] at agrees
+      simp only [draw, drawFrom, letter]
+      first | rw [mark .north] | rw [mark .south]
+      rw [ih agrees.2]
+      simp [agrees.1]
+    case east | west =>
+      simp only [DrawingPoint.heightsAgree, letter] at agrees
+      have single :
+          (draw start finish height (point :: rest)).flatMap (fun r =>
+            (r.points.zip r.points.tail).map (r.height, ·)) =
+            (height, start, point.x) :: (draw point.x finish point.nextHeight rest).flatMap (fun r =>
+              (r.points.zip r.points.tail).map (r.height, ·)) := by simp [draw, drawFrom, letter, Run.points]
+      rw [single, ih agrees.2]
+      rfl
+
 private theorem word_addMark (start : Nat) (mark : Mark) (drawing : Run × List Run) :
     let result := addMark start mark drawing
     word (result.1 :: result.2) =
@@ -383,6 +420,52 @@ coordinate inequalities. -/
 theorem word_drawWord_of_order {w : List Junction} {x : WordPoint w → Nat} {height : RunIndex w → Nat}
     (order : WordDrawingOrder x height) : word (drawWord x height) = w := by
   rw [drawWord, word_draw (drawingPoints_ordered order).2, drawingPoints_junctions]
+
+/-- The indexed gap data in a drawing has the same traversal order as
+the word gaps. -/
+theorem drawWord_traversalData {w : List Junction} {x : WordPoint w → Nat} {height : RunIndex w → Nat}
+    (order : WordDrawingOrder x height) :
+    (drawWord x height).flatMap (fun r => (r.points.zip r.points.tail).map (r.height, ·)) =
+      (List.finRange (w.length + 1)).map (fun g => (height (gapRun w g), x g.castSucc, x g.succ)) := by
+  rw [drawWord, draw_traversalData (drawingPoints_ordered order).2]
+  simp only [drawingPoints, List.map_map]
+  let gaps := List.finRange (w.length + 1)
+  have heights : height (gapRun w 0) :: (List.finRange w.length).map (DrawingPoint.nextHeight ∘ locatedAt x height) =
+      gaps.map (height ∘ gapRun w) := by
+    simp only [gaps, List.finRange_succ, List.map_cons, List.map_map]
+    rfl
+  have start : x 0 :: (List.finRange w.length).map (DrawingPoint.x ∘ locatedAt x height) =
+      gaps.map (x ∘ Fin.castSucc) := by
+    simp only [gaps, List.finRange_succ, List.map_cons, List.map_map]
+    rfl
+  have finish : (List.finRange w.length).map (DrawingPoint.x ∘ locatedAt x height) ++
+      [x (Fin.last (w.length + 1))] = gaps.map (x ∘ Fin.succ) := by
+    simp only [gaps, List.finRange_succ_last, List.map_append, List.map_map, List.map_cons, List.map_nil]
+    rfl
+  have zipAppend (l : List (Nat × Nat)) (a : Nat) :
+      ((l.map Prod.fst) ++ [a]).zip (l.map Prod.snd) = l := by
+    induction l with
+    | nil => rfl
+    | cons pair l ih => rcases pair with ⟨_, _⟩; simp [ih]
+  have zipMap (l : List (Fin (w.length + 1))) (f : Fin (w.length + 1) → Nat)
+      (g : Fin (w.length + 1) → Nat × Nat) :
+      (l.map f).zip (l.map g) = l.map (fun a => (f a, g a)) := by
+    induction l with
+    | nil => rfl
+    | cons a l ih => simp [ih]
+  rw [heights, finish]
+  have before : x 0 :: (List.finRange w.length).map (DrawingPoint.x ∘ locatedAt x height) ++
+      [x (Fin.last (w.length + 1))] =
+      (gaps.map (x ∘ Fin.castSucc)) ++ [x (Fin.last (w.length + 1))] := by
+    rw [← start, List.cons_append]
+  rw [before]
+  have pairList : ((gaps.map (x ∘ Fin.castSucc)) ++ [x (Fin.last (w.length + 1))]).zip
+      (gaps.map (x ∘ Fin.succ)) = gaps.map (fun g => (x g.castSucc, x g.succ)) := by
+    have zipped := zipAppend (gaps.map (fun g => (x g.castSucc, x g.succ))) (x (Fin.last (w.length + 1)))
+    rw [List.map_map, List.map_map] at zipped
+    exact zipped
+  rw [pairList]
+  exact zipMap gaps (height ∘ gapRun w) (fun g => (x g.castSucc, x g.succ))
 
 /-- The horizontal and vertical inequalities of the tree suffice to
 recover the compass word from the assembled runs. -/

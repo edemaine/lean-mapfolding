@@ -810,6 +810,8 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   and certify solver acceptance of each. Clipping preserves the
   overlap components of retained columns and keeps the shortened
   ceiling as the root of its component.
+  The traversal list identifies each retained gap by its original
+  position, with only the ceiling's endpoint changed on each side.
   [CeilingCutRestriction.lean](MapFolding/CeilingCutRestriction.lean)
   Orders for the shorter words transfer to the original wall indices.
   The two halves assemble when their shortened ceilings enclose the

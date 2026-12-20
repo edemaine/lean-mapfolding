@@ -206,6 +206,28 @@ private theorem length_finRange_before {k n : Nat} (within : k ≤ n) :
       subst k
       rw [List.filter_eq_self.mpr (fun j _ => decide_eq_true j.isLt), List.length_finRange]
 
+private theorem doubled_run_start_side (cut : CeilingCut x g)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height) {r : Run}
+    (rm : r ∈ drawWord (fun p => 2 * x p) height) (hr : r.height = height (gapRun word g))
+    (lo : r.left < 2 * cut.left + 1) (hi : 2 * cut.left + 1 < r.right) :
+    (r.start < 2 * cut.left + 1) ↔ goingRight word g.val = true := by
+  let line := 2 * cut.left + 1
+  have drawing := doubled_drawing_order order
+  obtain ⟨p, ph, start, finish⟩ := drawWord_run_endpoints rm
+  have same := injective (ph.symm.trans hr)
+  have dirEq : goingRight word p.val = goingRight word g.val :=
+    congrArg (fun t : RunIndex word => t.val % 2 == 0) same
+  have ends := runEndpoints_ordered_of_gaps (x := fun p => 2 * x p) drawing.gaps p
+  change r.left < line at lo
+  change line < r.right at hi
+  simp only [Run.left, Run.right] at lo hi
+  cases dir : goingRight word p.val
+  · simp only [dir] at dirEq
+    have direction : r.finish < r.start := by rw [start, finish]; simpa [runLeftPoint, runRightPoint, dir] using ends
+    exact ⟨fun h => (by omega : False).elim, fun h => Bool.noConfusion (dirEq.trans h)⟩
+  · have direction : r.start < r.finish := by rw [start, finish]; simpa [runLeftPoint, runRightPoint, dir] using ends
+    exact ⟨fun _ => dirEq.symm.trans dir, fun _ => by omega⟩
+
 /-- The slices at an empty ceiling cut read the prefix and suffix of
 the original word at the ceiling's gap index. -/
 theorem CeilingCut.doubled_words (cut : CeilingCut x g)
@@ -224,21 +246,8 @@ theorem CeilingCut.doubled_words (cut : CeilingCut x g)
   obtain ⟨pre, post, r, split, hr, lo, hi, apart⟩ := cut.doubled_run_split order injective checked
   change runs = pre ++ r :: post at split
   have rm : r ∈ runs := split.symm ▸ List.mem_append_right _ List.mem_cons_self
-  have startSide : (r.start < line) ↔ goingRight word g.val = true := by
-    obtain ⟨p, ph, start, finish⟩ := drawWord_run_endpoints rm
-    have same := injective (ph.symm.trans hr)
-    have dirEq : goingRight word p.val = goingRight word g.val :=
-      congrArg (fun t : RunIndex word => t.val % 2 == 0) same
-    have ends := runEndpoints_ordered_of_gaps drawing.gaps p
-    change r.left < line at lo
-    change line < r.right at hi
-    simp only [Run.left, Run.right] at lo hi
-    cases dir : goingRight word p.val
-    · simp only [dir] at dirEq
-      have direction : r.finish < r.start := by rw [start, finish]; simpa [runLeftPoint, runRightPoint, dir] using ends
-      exact ⟨fun h => (by omega : False).elim, fun h => Bool.noConfusion (dirEq.trans h)⟩
-    · have direction : r.start < r.finish := by rw [start, finish]; simpa [runLeftPoint, runRightPoint, dir] using ends
-      exact ⟨fun _ => dirEq.symm.trans dir, fun _ => by omega⟩
+  have startSide : (r.start < line) ↔ goingRight word g.val = true :=
+    doubled_run_start_side cut order injective rm hr lo hi
   have valid : check runs = true := doubled_drawing_checked checked
   let preRuns := if r.start < line then slice runs 0 line else slice runs line (2 * bound)
   let postRuns := if r.start < line then slice runs line (2 * bound) else slice runs 0 line
@@ -343,6 +352,85 @@ theorem CeilingCut.solveWordCached_take_drop (cut : CeilingCut x g)
 drawing's coordinates. -/
 def CeilingCut.doubledWindow (cut : CeilingCut x g) (bound : Nat) (onLeft : Bool) : Nat × Nat :=
   if onLeft then (0, 2 * cut.left + 1) else (2 * cut.left + 1, 2 * bound)
+
+/-- The clipped segment lists use the original prefix and suffix gap
+indices. Their common ceiling gap is split at the doubled cut. -/
+theorem CeilingCut.doubled_slice_traversalData (cut : CeilingCut x g)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true)
+    {bound : Nat} (within : ∀ p, x p ≤ bound) :
+    let y := fun p => 2 * x p
+    let runs := drawWord y height
+    let front := cut.doubledWindow bound (goingRight word g.val)
+    let rear := cut.doubledWindow bound (!goingRight word g.val)
+    let data := fun (runs : List Run) => (Segment.all runs).map (fun s => (s.run.height, s.traversalEndpoints))
+    let line := 2 * cut.left + 1
+    data (slice runs front.1 front.2) =
+      (data runs).take g.val ++ [(height (gapRun word g), y g.castSucc, line)] ∧
+    data (slice runs rear.1 rear.2) =
+      (height (gapRun word g), line, y g.succ) :: (data runs).drop (g.val + 1) := by
+  let y (p : WordPoint word) := 2 * x p
+  let runs := drawWord y height
+  let line := 2 * cut.left + 1
+  let data (rs : List Run) := (Segment.all rs).map (fun s => (s.run.height, s.traversalEndpoints))
+  let front := cut.doubledWindow bound (goingRight word g.val)
+  let rear := cut.doubledWindow bound (!goingRight word g.val)
+  let frontRuns := slice runs front.1 front.2
+  let rearRuns := slice runs rear.1 rear.2
+  obtain ⟨pre, post, r, split, hr, lo, hi, apart⟩ := cut.doubled_run_split order injective checked
+  change runs = pre ++ r :: post at split
+  have rm : r ∈ runs := split.symm ▸ List.mem_append_right _ List.mem_cons_self
+  have startSide := doubled_run_start_side cut order injective rm hr lo hi
+  have valid : check runs = true := doubled_drawing_checked checked
+  have runBounds : ∀ s ∈ runs, 0 ≤ s.left ∧ s.right ≤ 2 * bound := doubled_run_bounds order within
+  have clear : ClearCut runs line := doubled_cut_clear cut order
+  obtain ⟨prefixData, suffixData, start, finish, old, first, second⟩ :=
+    traversal_data_of_single_crossing (split ▸ valid) ⟨lo, hi⟩ (split ▸ runBounds) apart (split ▸ clear)
+  rw [← split] at old first second
+  have firstWindow : front = (if r.start < line then (0, line) else (line, 2 * bound)) := by
+    simp only [front, CeilingCut.doubledWindow, line, startSide]
+  have secondWindow : rear = (if r.start < line then (line, 2 * bound) else (0, line)) := by
+    simp only [rear, CeilingCut.doubledWindow, line, startSide]
+    cases goingRight word g.val <;> rfl
+  have leftData : data frontRuns = prefixData ++ [(r.height, start, line)] :=
+    (congrArg (fun win : Nat × Nat => data (slice runs win.1 win.2)) firstWindow).trans first
+  have rightData : data rearRuns = (r.height, line, finish) :: suffixData :=
+    (congrArg (fun win : Nat × Nat => data (slice runs win.1 win.2)) secondWindow).trans second
+  have read : RayDiagram.word frontRuns = word.take g.val := by
+    cases dir : goingRight word g.val <;>
+      simpa [frontRuns, front, CeilingCut.doubledWindow, dir, runs, y, line] using
+        (cut.doubled_words order injective checked within).1
+  have nonempty : frontRuns ≠ [] := by
+    intro empty
+    rw [empty] at leftData
+    simp [data, Segment.all] at leftData
+  have length : prefixData.length = g.val := by
+    have count := congrArg List.length leftData
+    simp only [data, List.length_map, Segment.all_length nonempty, read, List.length_take,
+      Nat.min_eq_left (Nat.le_of_lt_succ g.isLt), List.length_append, List.length_cons, List.length_nil] at count
+    omega
+  change data runs = prefixData ++ (r.height, start, finish) :: suffixData at old
+  have list := (Segment.all_traversalData runs).trans (drawWord_traversalData (doubled_drawing_order order))
+  change data runs = _ at list
+  have bridge : start = y g.castSucc ∧ finish = y g.succ := by
+    have same := congrArg (fun zs : List (Nat × Nat × Nat) => zs[g.val]?) (old.symm.trans list)
+    have index : g.val < (List.finRange (word.length + 1)).length := by simpa using g.isLt
+    have input : (List.finRange (word.length + 1))[g.val] = g := Fin.ext (by simp)
+    have value : (prefixData ++ (r.height, start, finish) :: suffixData)[g.val]? =
+        some (r.height, start, finish) := by simp [← length]
+    change (prefixData ++ (r.height, start, finish) :: suffixData)[g.val]? =
+      ((List.finRange (word.length + 1)).map (fun k => (height (gapRun word k), y k.castSucc, y k.succ)))[g.val]? at same
+    rw [value, List.getElem?_map, List.getElem?_eq_getElem index, input] at same
+    exact Prod.mk.inj (Prod.mk.inj (Option.some.inj same)).2
+  have take : (data runs).take g.val = prefixData := by
+    rw [old, ← length, List.take_append_of_le_length (Nat.le_refl _), List.take_length]
+  have drop : (data runs).drop (g.val + 1) = suffixData := by
+    rw [old, ← length, List.drop_append]
+    simp
+  change data frontRuns = (data runs).take g.val ++ [(height (gapRun word g), y g.castSucc, line)] ∧
+    data rearRuns = (height (gapRun word g), line, y g.succ) :: (data runs).drop (g.val + 1)
+  rw [take, drop, ← hr, ← bridge.1, ← bridge.2]
+  exact ⟨leftData, rightData⟩
 
 /-- On either side of an empty cut, clipping the doubled drawing
 preserves every height-restricted overlap connection between retained

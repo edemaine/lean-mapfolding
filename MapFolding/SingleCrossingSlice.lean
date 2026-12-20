@@ -455,6 +455,106 @@ theorem word_slice_append_of_single_crossing {pre post : List Run} {r : Run} {lo
   rw [slices.1, slices.2]
   by_cases start : r.start < line <;> simpa [a, b, start] using read
 
+/-- At a single crossing, the traversal data is cut at just one gap.
+The last gap of the prefix ends at the cut, and the first gap of the
+suffix starts there. All other gaps retain their heights and endpoints. -/
+theorem traversal_data_of_single_crossing {pre post : List Run} {r : Run} {lo line hi : Nat}
+    (checked : check (pre ++ r :: post) = true)
+    (cross : r.left < line ∧ line < r.right)
+    (within : ∀ s ∈ pre ++ r :: post, lo ≤ s.left ∧ s.right ≤ hi)
+    (apart : ∀ s ∈ pre ++ post, s.right < line ∨ line < s.left)
+    (clear : ClearCut (pre ++ r :: post) line) :
+    let first := if r.start < line then (lo, line) else (line, hi)
+    let second := if r.start < line then (line, hi) else (lo, line)
+    let data := fun (runs : List Run) => (Segment.all runs).map (fun s => (s.run.height, s.traversalEndpoints))
+    ∃ (prefixData suffixData : List (Nat × Nat × Nat)) (start finish : Nat),
+      data (pre ++ r :: post) = prefixData ++ (r.height, start, finish) :: suffixData ∧
+      data (slice (pre ++ r :: post) first.1 first.2) = prefixData ++ [(r.height, start, line)] ∧
+      data (slice (pre ++ r :: post) second.1 second.2) = (r.height, line, finish) :: suffixData := by
+  let first := if r.start < line then (lo, line) else (line, hi)
+  let second := if r.start < line then (line, hi) else (lo, line)
+  let a := r.clipped first.1 first.2
+  let b := r.clipped second.1 second.2
+  have rm : r ∈ pre ++ r :: post := List.mem_append_right _ List.mem_cons_self
+  have limits := within r rm
+  have joined : a.splice b = r := by
+    have splice := Run.splice_clipped_in_traversal_order
+      (List.all_eq_true.mp (ordered_of_check checked) r rm) cross limits (fun m mm => clear r rm m mm)
+    by_cases before : r.start < line <;> simpa [a, b, first, second, before] using splice
+  have heightA : a.height = r.height := Run.clipped_height ..
+  have heightB : b.height = r.height := Run.clipped_height ..
+  have meet : a.finish = line ∧ b.start = line := by
+    have h := cross
+    unfold Run.left Run.right at h
+    by_cases before : r.start < line
+    · have forward : r.forward = true := by simp [Run.forward]; omega
+      simp [a, b, first, second, before, Run.clipped, forward,
+        Nat.min_eq_left cross.2.le, Nat.max_eq_left cross.1.le]
+    · have forward : r.forward = false := by simp [Run.forward]; omega
+      simp [a, b, first, second, before, Run.clipped, forward,
+        Nat.min_eq_left cross.2.le, Nat.max_eq_left cross.1.le]
+  let beginPoints := a.start :: a.marks.map Prod.fst
+  let endPoints := b.marks.map Prod.fst ++ [b.finish]
+  have beginNonempty : beginPoints ≠ [] := by simp [beginPoints]
+  have endNonempty : endPoints ≠ [] := by simp [endPoints]
+  let start := beginPoints.getLast beginNonempty
+  let finish := endPoints.head endNonempty
+  have beginEq : beginPoints = beginPoints.dropLast ++ [start] := (List.dropLast_append_getLast beginNonempty).symm
+  have headTail (xs : List Nat) (ne : xs ≠ []) : xs = xs.head ne :: xs.tail := by
+    cases xs with
+    | nil => contradiction
+    | cons => rfl
+  have endEq : endPoints = finish :: endPoints.tail := headTail endPoints endNonempty
+  have oldPoints : r.points = beginPoints.dropLast ++ start :: finish :: endPoints.tail := by
+    have old : r.points = beginPoints ++ endPoints := by
+      rw [← joined]
+      simp [Run.splice, Run.points, beginPoints, endPoints, List.append_assoc]
+    calc
+      r.points = beginPoints ++ endPoints := old
+      _ = _ := by rw (occs := .pos [1]) [beginEq, endEq]; simp
+  have firstPoints : a.points = beginPoints.dropLast ++ start :: [line] := by
+    have eq : a.points = beginPoints ++ [line] := by simp [Run.points, beginPoints, meet.1]
+    calc
+      a.points = beginPoints ++ [line] := eq
+      _ = _ := by rw (occs := .pos [1]) [beginEq]; simp
+  have lastPoints : b.points = line :: finish :: endPoints.tail := by
+    have eq : b.points = line :: endPoints := by simp [Run.points, endPoints, meet.2]
+    exact eq.trans (congrArg (List.cons line) endEq)
+  let data (s : Run) := (s.points.zip s.points.tail).map (s.height, ·)
+  let prefixData := pre.flatMap data ++
+    ((beginPoints.dropLast ++ [start]).zip (beginPoints.dropLast ++ [start]).tail).map (r.height, ·)
+  let suffixData := ((finish :: endPoints.tail).zip endPoints.tail).map (r.height, ·) ++
+    post.flatMap data
+  have shape := slice_eq_of_single_crossing checked cross within apart
+  change slice (pre ++ r :: post) first.1 first.2 = pre ++ [a] ∧
+    slice (pre ++ r :: post) second.1 second.2 = b :: post at shape
+  refine ⟨prefixData, suffixData, start, finish, ?_, ?_, ?_⟩
+  · dsimp only
+    rw [Segment.all_traversalData]
+    change (pre ++ r :: post).flatMap data = _
+    have gaps : data r =
+        ((beginPoints.dropLast ++ [start]).zip (beginPoints.dropLast ++ [start]).tail).map (r.height, ·) ++
+          (r.height, start, finish) :: ((finish :: endPoints.tail).zip endPoints.tail).map (r.height, ·) := by
+      dsimp only [data]
+      rw [oldPoints, zip_tail_at_crossing beginPoints.dropLast (finish :: endPoints.tail) start]
+      simp
+    simp [prefixData, suffixData, gaps, List.append_assoc]
+  · dsimp only
+    rw [shape.1, Segment.all_traversalData]
+    change (pre ++ [a]).flatMap data = _
+    have gaps : data a =
+        ((beginPoints.dropLast ++ [start]).zip (beginPoints.dropLast ++ [start]).tail).map (r.height, ·) ++
+          [(r.height, start, line)] := by
+      dsimp only [data]
+      rw [heightA, firstPoints, zip_tail_at_crossing beginPoints.dropLast [line] start]
+      simp
+    simp [prefixData, gaps, List.append_assoc]
+  · dsimp only
+    rw [shape.2, Segment.all_traversalData]
+    change (b :: post).flatMap data = _
+    simp only [suffixData, List.flatMap_cons, data, lastPoints, List.tail_cons, List.zip_cons_cons, List.map_cons,
+      List.cons_append, heightB]
+
 private theorem junctionAbscissas_mem_points {runs : List Run} {x : Nat}
     (member : x ∈ junctionAbscissas runs) : ∃ r ∈ runs, x ∈ r.points := by
   induction runs with

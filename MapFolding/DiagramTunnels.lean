@@ -323,6 +323,73 @@ theorem mem_all (s : Segment runs) : s ∈ all runs := by
   refine ⟨⟨s.run, s.runMem⟩, List.mem_attach _ _, List.mem_map.mpr ?_⟩
   exact ⟨⟨(s.left, s.right), mem_runSegments.mpr s.segmentMem⟩, List.mem_attach _ _, by cases s; rfl⟩
 
+private theorem zip_tail_join {α : Type*} (pre : List α) (mid : α) (post : List α) :
+    (pre ++ mid :: post).zip (pre ++ mid :: post).tail =
+      (pre ++ [mid]).zip (pre ++ [mid]).tail ++ (mid :: post).zip post := by
+  induction pre with
+  | nil => simp
+  | cons a rest ih =>
+    cases rest with
+    | nil => simp
+    | cons b rest =>
+      simp only [List.cons_append, List.tail_cons, List.zip_cons_cons] at ih ⊢
+      exact congrArg (List.cons (a, b)) ih
+
+private theorem zip_tail_reverse {α : Type*} (xs : List α) :
+    xs.reverse.zip xs.reverse.tail = ((xs.zip xs.tail).map Prod.swap).reverse := by
+  induction xs with
+  | nil => rfl
+  | cons a rest ih =>
+    cases rest with
+    | nil => rfl
+    | cons b ys =>
+      have shape : (a :: b :: ys).reverse = ys.reverse ++ b :: [a] := by
+        simp [List.reverse_cons, List.append_assoc]
+      rw [shape, zip_tail_join]
+      have first : (ys.reverse ++ [b]).zip (ys.reverse ++ [b]).tail =
+          (((b :: ys).zip ys).map Prod.swap).reverse := by
+        simpa only [List.reverse_cons, List.tail_cons] using ih
+      rw [first]
+      simp [List.reverse_cons]
+
+private theorem oriented_runSegments (r : Run) :
+    (runSegments r).map (fun p => if r.forward then p else p.swap) =
+      r.points.zip r.points.tail := by
+  cases dir : r.forward
+  · simp only [runSegments, Run.segments, dir, Bool.false_eq_true, ite_false, zip_tail_reverse,
+      List.reverse_reverse, List.map_map]
+    simp [Function.comp_def]
+  · simp [runSegments, Run.segments, dir]
+
+/-- Endpoints of this segment in centerline traversal order. -/
+def traversalEndpoints (s : Segment runs) : Nat × Nat :=
+  if s.run.forward then (s.left, s.right) else (s.right, s.left)
+
+theorem all_traversalData (runs : List Run) :
+    (all runs).map (fun s => (s.run.height, s.traversalEndpoints)) =
+      runs.flatMap (fun r => (r.points.zip r.points.tail).map (r.height, ·)) := by
+  have flatten :
+      runs.attach.flatMap (fun r => (r.val.points.zip r.val.points.tail).map (r.val.height, ·)) =
+        runs.flatMap (fun r => (r.points.zip r.points.tail).map (r.height, ·)) := by
+    rw [← List.flatMap_map Subtype.val (fun r : Run => (r.points.zip r.points.tail).map (r.height, ·))]
+    have valMap : runs.attach.map Subtype.val = runs := by
+      exact (List.attach_map_val (l := runs) (f := id)).trans (List.map_id runs)
+    rw [valMap]
+  rw [← flatten]
+  unfold all
+  rw [List.map_flatMap]
+  congr 1
+  funext r
+  rw [List.map_map]
+  change ((runSegments r.val).attach.map (fun p =>
+    (fun bounds : Nat × Nat => (r.val.height, if r.val.forward then bounds else bounds.swap)) p.val)) = _
+  refine (List.attach_map_val (l := runSegments r.val)
+    (f := fun p => (r.val.height, if r.val.forward then p else p.swap))).trans ?_
+  calc
+    _ = ((runSegments r.val).map (fun p => if r.val.forward then p else p.swap)).map (r.val.height, ·) :=
+      List.map_map.symm
+    _ = _ := congrArg (List.map (r.val.height, ·)) (oriented_runSegments r.val)
+
 private theorem runSegments_length (r : Run) : (runSegments r).length = r.marks.length + 1 := by
   cases heading : r.forward <;>
     simp [runSegments, Run.segments, heading, Run.points, List.length_zip]
