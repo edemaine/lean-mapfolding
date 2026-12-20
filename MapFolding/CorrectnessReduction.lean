@@ -6,6 +6,7 @@ import MapFolding.SixJunctions
 import MapFolding.CeilingCutPorts
 import MapFolding.TurnContraction
 import MapFolding.AlternatingRayReduction
+import MapFolding.ValleyTwoMiddle
 
 namespace MapFolding.GluingCandidate
 
@@ -248,6 +249,30 @@ theorem UnarrangedSingletonValleyFactor.not_flatFoldable {w : List Junction}
   obtain ⟨left, right, middle, factor, noLeft, noRight⟩ := shape
   exact not_flatFoldable_of_unarranged_singleton_valley_factor first left middle right factor noLeft noRight
 
+/-- A two-turn valley with exactly two rays between its turns. -/
+def TwoMiddleRayValley (w : List Junction) : Prop :=
+  ∃ (left right : List RayMatching.Ray) (a b : RayMatching.Ray), left ≠ [] ∧ right ≠ [] ∧
+    w = valleyLabels left ++ [.east] ++ valleyLabels [a,b] ++ [.west] ++ valleyLabels right
+
+theorem TwoMiddleRayValley.complete {w : List Junction} (shape : TwoMiddleRayValley w)
+    (folded : FlatFoldable (Assignment.fromJunctions false w.get)) : solveWordCached w = true := by
+  obtain ⟨left, right, a, b, nonemptyL, nonemptyR, rfl⟩ := shape
+  exact solveWordCached_complete_of_two_middle_rays false left right a b nonemptyL nonemptyR folded
+
+/-- A valley factor with two middle rays that fails both anchored matches. -/
+def UnarrangedTwoMiddleValleyFactor (w : List Junction) : Prop :=
+  ∃ (left right : List RayMatching.Ray) (a b : RayMatching.Ray), left ≠ [] ∧ right ≠ [] ∧
+    (valleyLabels left ++ [.east] ++ valleyLabels [a,b] ++ [.west] ++ valleyLabels right) <:+: w ∧
+    (¬ ∃ v, RayMatching.Arrangable 0 v left.reverse [a,b]) ∧
+    (¬ ∃ v, RayMatching.Arrangable 0 v right [b,a])
+
+theorem UnarrangedTwoMiddleValleyFactor.not_flatFoldable {w : List Junction}
+    (shape : UnarrangedTwoMiddleValleyFactor w) (first : Bool) :
+    ¬ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  obtain ⟨left, right, a, b, nonemptyL, nonemptyR, factor, noLeft, noRight⟩ := shape
+  exact not_flatFoldable_of_unarranged_two_middle_valley_factor first left right a b
+    nonemptyL nonemptyR factor noLeft noRight
+
 /-- The remaining completeness case after contracting equal turn triples
 and sufficiently long alternating ray runs, with the explicit
 valley cases removed. -/
@@ -255,6 +280,7 @@ def RemainingNorthCompleteness : Prop :=
     (∀ w : List Junction, 6 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
       ¬ SingleRayValley w → ¬ SingletonOuterValley w → ¬ ArrangedValley w →
       ¬ UnarrangedSingletonValleyFactor w →
+      ¬ TwoMiddleRayValley w → ¬ UnarrangedTwoMiddleValleyFactor w →
       TurnContraction.IsReduced w → ¬ HasLongAlternatingRayRun w →
       w.head? = some .north →
       w.getLast?.any Junction.switchWalls = true → [.east, .west] <+ w →
@@ -265,12 +291,14 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
     RemainingNorthCompleteness := by
   rw [solveAssignment_complete_iff_north_endpoint_with_east_before_west]
   constructor
-  · intro complete w _ _ _ _ _ _ _ _ _
+  · intro complete w _ _ _ _ _ _ _ _ _ _ _
     exact complete w
   · intro complete w
     induction w using (measure (fun w : List Junction => w.length)).wf.induction with
     | h w ih =>
       intro firstNorth lastRay eastBeforeWest folded
+      by_cases twoMiddle : TwoMiddleRayValley w
+      · exact twoMiddle.complete folded
       by_cases reduced : TurnContraction.IsReduced w
       · by_cases length : w.length ≤ 6
         · exact (solveWordCached_iff_flatFoldable_of_length_le_six w length).mpr folded
@@ -290,6 +318,7 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
                     · exact solveWordCached_of_no_east_before_west valley
                   · exact complete w (Nat.lt_of_not_ge length)
                       (fun obstruction => obstruction.not_flatFoldable false folded) descent single singleton matching
+                      (fun bad => bad.not_flatFoldable false folded) twoMiddle
                       (fun bad => bad.not_flatFoldable false folded) reduced alternating
                       firstNorth lastRay eastBeforeWest folded
       · obtain ⟨leading, trailing, turn, isTurn, rfl⟩ := not_not.mp reduced
@@ -321,7 +350,7 @@ theorem solveAssignment_complete_iff_remaining_north_cases :
     exact (solveAssignment_complete_iff_north_endpoint_with_east_before_west.mp complete) w
   · intro complete
     apply solveAssignment_complete_iff_no_long_alternating_runs.mpr
-    intro w length unobstructed notDescent _ _ _ _ reduced _
+    intro w length unobstructed notDescent _ _ _ _ _ _ reduced _
     exact complete w length unobstructed notDescent reduced
 
 /-- Soundness for a checked word whose unresolved component still

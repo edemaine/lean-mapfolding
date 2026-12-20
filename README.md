@@ -889,10 +889,16 @@ uses an uncovered final ceiling over the matched prefix, with the
 remaining outer rays beyond it. This proves soundness for two-turn
 valleys with nonempty outer runs. For singleton outer runs, the
 static stack also forces an anchored match, so the cached solver
-agrees with static foldability for arbitrary middle ray words. An unarranged valley of this shape is also
-forbidden as a factor in a static fold.
+agrees with static foldability for arbitrary middle ray words. Unarranged
+valleys of this shape are forbidden as factors in a static fold.
+Completeness also holds for exactly two middle rays with arbitrary
+nonempty outer runs. A contiguous factor caps each outer run at three
+rays. Lean checks that each refuted CNF core is a sublist of its symbolic
+wall-order formula, and the cslib-frontier LRAT checker verifies each
+refutation. This also forbids unarranged two-middle-ray valley factors.
 [ValleyArrangement.lean](MapFolding/ValleyArrangement.lean)
 [ValleyAssembly.lean](MapFolding/ValleyAssembly.lean)
+[ValleyTwoMiddle.lean](MapFolding/ValleyTwoMiddle.lean)
 [CorrectnessReduction.lean](MapFolding/CorrectnessReduction.lean)
 
 A construction through tunnel coordinates must account for both the
