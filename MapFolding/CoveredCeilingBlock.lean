@@ -570,6 +570,75 @@ theorem Blocks.spanSidesOpposite_of_spanning_ends_and_exterior_word_ends
   · exact blocks.spanSidesOpposite_of_straddling_word_ends stations checked top gm maximal (Or.inr ⟨k,h⟩)
   · exact sameSide (Or.inr ⟨h,k⟩)
 
+/-- The span parities identify which end child and folded side an
+exterior port uses. -/
+theorem Blocks.covered_exterior_port_uses_end_child
+    (chain : CoveredCeilingChain order injective g m)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (columns : blocks.columns i = insert g chain.lowerColumns)
+    (parity : ∀ t, (chain.component t).val.val.ofBelowHeight.SpanSidesOpposite)
+    {j : Fin word.length} {p : Gap word} (cross : blocks.index j.castSucc ≠ blocks.index j.succ)
+    (inc : GapIncident p j) (pm : p ∈ chain.lowerColumns) :
+    (chain.Owns 0 p ∧ j.val % 2 = (chain.phase + 1) % 2) ∨
+      (chain.Owns (Fin.last m) p ∧ j.val % 2 = (chain.phase + m) % 2) := by
+  let opposite := chain.opposite_contacts_of_child_span_parity parity
+  have gm : g ∈ blocks.columns i := columns.symm ▸ Finset.mem_insert_self _ _
+  have highest {q : Gap word} (qm : q ∈ blocks.columns i) (ne : q ≠ g) :
+      height (gapRun word q) < height (gapRun word g) := by
+    have low := (chain.mem_lowerColumns_iff_within checked).mp
+      ((Finset.mem_insert.mp (columns ▸ qm)).resolve_left ne)
+    simpa only [Segment.height,gapSegment_height] using low.1
+  obtain ⟨spanLeft,spanRight⟩ := chain.span_eq_child_ends checked covered
+  obtain ⟨s,own⟩ := chain.mem_lowerColumns.mp pm
+  by_cases empty : m = 0
+  · have root (t : Fin (m + 1)) : s = t := Fin.ext (by have := s.isLt; have := t.isLt; omega)
+    by_cases side : j.val % 2 = (chain.phase + 1) % 2
+    · exact Or.inl ⟨root 0 ▸ own,side⟩
+    · exact Or.inr ⟨root (Fin.last m) ▸ own,by simp only [empty,Nat.add_zero]; omega⟩
+  have nonempty := Nat.pos_of_ne_zero empty
+  have member : p ∈ blocks.columns i := columns.symm ▸ Finset.mem_insert_of_mem pm
+  have atPort : p = rightTunnelColumn word j ∨ p = leftTunnelColumn word j := by
+    cases travel : goingRight word j.val <;>
+      simpa [GapIncident, leftTunnelColumn, rightTunnelColumn, travel, or_comm] using inc
+  rcases atPort with rfl | rfl
+  · have enter := (blocks.mem_columns.mp member).symm
+    have ext := (blocks.span_edges_at_interfaces checked top gm highest cross).1 enter
+    have atLeft := congrArg x (adjacent_ray_gaps j (blocks.atBoundary j cross).1).2
+    have near := (exterior_bounds blocks cross gm).1 enter
+    have atFirst := (chain.owner_at_ceiling_end checked own).1 (atLeft.trans_le near)
+    have owns : chain.Owns 0 (rightTunnelColumn word j) := atFirst ▸ own
+    let k : Fin m := ⟨0,nonempty⟩
+    have head : (chain.component 0).val.val.spanRight = x (markerPoint (chain.ray k).val) :=
+      chain.leftEnd k
+    have side := parity 0 (markerPoint j) (markerPoint (chain.ray k).val)
+      (by simpa only [spans_ofBelowHeight, ← spanLeft] using ext.symm)
+      (by simpa only [spans_ofBelowHeight] using head.symm)
+    change (j.val + 1) % 2 ≠ ((chain.ray k).val.val + 1) % 2 at side
+    have atHead := chain.contact_parity opposite k
+    change (chain.ray k).val.val % 2 = (chain.phase + 0) % 2 at atHead
+    have page : j.val % 2 = (chain.phase + 1) % 2 := by omega
+    exact Or.inl ⟨owns,page⟩
+  · have exit := (blocks.mem_columns.mp member).symm
+    have ext := (blocks.span_edges_at_interfaces checked top gm highest cross).2 exit
+    have atRight := congrArg x (adjacent_ray_gaps j (blocks.atBoundary j cross).1).1
+    have near := (exterior_bounds blocks cross gm).2 exit
+    have atLast := (chain.owner_at_ceiling_end checked own).2 (near.trans_eq atRight.symm)
+    have owns : chain.Owns (Fin.last m) (leftTunnelColumn word j) := atLast ▸ own
+    let k : Fin m := ⟨m - 1,by omega⟩
+    have fin : k.succ = Fin.last m := Fin.ext (by change m - 1 + 1 = m; omega)
+    have tail := chain.rightStart k
+    rw [fin] at tail
+    have side := parity (Fin.last m) (markerPoint (chain.ray k).val) (markerPoint j)
+      (by simpa only [spans_ofBelowHeight] using tail.symm)
+      (by simpa only [spans_ofBelowHeight, ← spanRight] using ext.symm)
+    change ((chain.ray k).val.val + 1) % 2 ≠ (j.val + 1) % 2 at side
+    have atTail := chain.contact_parity opposite k
+    change (chain.ray k).val.val % 2 = (chain.phase + (m - 1)) % 2 at atTail
+    have page : j.val % 2 = (chain.phase + m) % 2 := by omega
+    exact Or.inr ⟨owns,page⟩
+
 /-- Assemble a covered ceiling with no lower incident cuts using the
 parities of the child spans instead of spanning gaps. -/
 theorem Blocks.exists_local_order_of_covered_ceiling_with_span_parity
@@ -597,7 +666,6 @@ theorem Blocks.exists_local_order_of_covered_ceiling_with_span_parity
     have low := (chain.mem_lowerColumns_iff_within checked).mp
       ((Finset.mem_insert.mp (columns ▸ pm)).resolve_left ne)
     simpa only [Segment.height, gapSegment_height] using low.1
-  obtain ⟨spanLeft,spanRight⟩ := chain.span_eq_child_ends checked covered
   have oppositeOuter {j k : Fin word.length} (jc : blocks.index j.castSucc ≠ blocks.index j.succ)
       (kc : blocks.index k.castSucc ≠ blocks.index k.succ) (enter : blocks.index (rightTunnelColumn word j) = i)
       (exit : blocks.index (leftTunnelColumn word k) = i) : j.val % 2 ≠ k.val % 2 := by
@@ -621,61 +689,10 @@ theorem Blocks.exists_local_order_of_covered_ceiling_with_span_parity
   have free {j : Fin word.length} {p : Wall word.length} (cross : blocks.index j.castSucc ≠ blocks.index j.succ)
       (inc : GapIncident p.2 j) (pm : p.2 ∈ chain.lowerColumns) :
       lower.Exposed (j.val % 2) p := by
-    obtain ⟨s,own⟩ := chain.mem_lowerColumns.mp pm
-    by_cases empty : m = 0
-    · have one (t : Fin (m + 1)) : t = s := Fin.ext (by have := t.isLt; have := s.isLt; omega)
-      intro k kept side a
-      have toPart {q : Gap word} (qm : q ∈ chain.lowerColumns) : q ∈ partition.part s :=
-        partition.mem_part.mpr ⟨qm, one _⟩
-      have childFree := freeChild cross inc own k ⟨toPart kept.1,toPart kept.2⟩ side a
-      have comparisons : SameComparisons (partition.part s) lower.coord (children s).order.coord := compare s
-      exact fun (h : BetweenWalls _ _ _) => childFree (h.imp
-        (fun hl => ⟨(comparisons (toPart kept.1) (toPart pm)).mp hl.1,
-          (comparisons (toPart pm) (toPart kept.2)).mp hl.2⟩)
-        (fun hr => ⟨(comparisons (toPart kept.2) (toPart pm)).mp hr.1,
-          (comparisons (toPart pm) (toPart kept.1)).mp hr.2⟩))
-    have nonempty := Nat.pos_of_ne_zero empty
-    have member : p.2 ∈ blocks.columns i := columns.symm ▸ Finset.mem_insert_of_mem pm
-    have atPort : p.2 = rightTunnelColumn word j ∨ p.2 = leftTunnelColumn word j := by
-      cases travel : goingRight word j.val <;>
-        simpa [GapIncident, leftTunnelColumn, rightTunnelColumn, travel, or_comm] using inc
-    obtain ⟨a,p, rfl⟩ := show ∃ (a : Bool) (q : Gap word), (a,q) = p from ⟨p.1,p.2,rfl⟩
-    rcases atPort with rfl | rfl
-    · have enter := (blocks.mem_columns.mp member).symm
-      have ext := (blocks.span_edges_at_interfaces checked top gm highest cross).1 enter
-      have atLeft := congrArg x (adjacent_ray_gaps j (blocks.atBoundary j cross).1).2
-      have near := (exterior_bounds blocks cross gm).1 enter
-      have atFirst := (chain.owner_at_ceiling_end checked own).1 (atLeft.trans_le near)
-      have owns : chain.Owns 0 (rightTunnelColumn word j) := atFirst ▸ own
-      let k : Fin m := ⟨0,nonempty⟩
-      have head : (chain.component 0).val.val.spanRight = x (markerPoint (chain.ray k).val) :=
-        chain.leftEnd k
-      have side := parity 0 (markerPoint j) (markerPoint (chain.ray k).val)
-        (by simpa only [spans_ofBelowHeight, ← spanLeft] using ext.symm)
-        (by simpa only [spans_ofBelowHeight] using head.symm)
-      change (j.val + 1) % 2 ≠ ((chain.ray k).val.val + 1) % 2 at side
-      have atHead := chain.contact_parity opposite k
-      change (chain.ray k).val.val % 2 = (chain.phase + 0) % 2 at atHead
-      have page : j.val % 2 = (chain.phase + 1) % 2 := by omega
-      exact page.symm ▸ start owns (page ▸ freeChild cross inc owns)
-    · have exit := (blocks.mem_columns.mp member).symm
-      have ext := (blocks.span_edges_at_interfaces checked top gm highest cross).2 exit
-      have atRight := congrArg x (adjacent_ray_gaps j (blocks.atBoundary j cross).1).1
-      have near := (exterior_bounds blocks cross gm).2 exit
-      have atLast := (chain.owner_at_ceiling_end checked own).2 (near.trans_eq atRight.symm)
-      have owns : chain.Owns (Fin.last m) (leftTunnelColumn word j) := atLast ▸ own
-      let k : Fin m := ⟨m - 1,by omega⟩
-      have fin : k.succ = Fin.last m := Fin.ext (by change m - 1 + 1 = m; omega)
-      have tail := chain.rightStart k
-      rw [fin] at tail
-      have side := parity (Fin.last m) (markerPoint (chain.ray k).val) (markerPoint j)
-        (by simpa only [spans_ofBelowHeight] using tail.symm)
-        (by simpa only [spans_ofBelowHeight, ← spanRight] using ext.symm)
-      change ((chain.ray k).val.val + 1) % 2 ≠ (j.val + 1) % 2 at side
-      have atTail := chain.contact_parity opposite k
-      change (chain.ray k).val.val % 2 = (chain.phase + (m - 1)) % 2 at atTail
-      have page : j.val % 2 = (chain.phase + m) % 2 := by omega
-      exact page.symm ▸ finish owns (page ▸ freeChild cross inc owns)
+    rcases blocks.covered_exterior_port_uses_end_child chain checked covered top columns parity cross inc pm
+      with ⟨own,page⟩ | ⟨own,page⟩
+    · exact page.symm ▸ start own (page ▸ freeChild cross inc own)
+    · exact page.symm ▸ finish own (page ▸ freeChild cross inc own)
   let ports : Set (Nat × Wall word.length) := {tag | ∃ j : Fin word.length,
     blocks.index j.castSucc ≠ blocks.index j.succ ∧ GapIncident tag.2.2 j ∧
     tag.2.2 ∈ insert g chain.lowerColumns ∧ tag.1 = j.val % 2}

@@ -21,6 +21,94 @@ private theorem lower_component_of_gap {top s : Segment runs} (checked : check r
     (low : s.height < top.height) : ∃ A : LowerComponent top, (s.toBelowHeight low).Within A.val :=
   exists_top_belowHeight checked (s.toBelowHeight low)
 
+/-- A run covering a ray abscissa in its interior has a gap overlapping
+each of the ray's incident gaps. -/
+private theorem overlaps_incident_ray_gap_of_run_cover
+    (order : WordDrawingOrder x height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    {j : Fin word.length} (ray : (word.get j).switchWalls = true)
+    {p : Gap word} (incident : p = j.castSucc ∨ p = j.succ) (k : Gap word)
+    (cover : x (runLeftPoint k).val ≤ x (markerPoint j) ∧ x (markerPoint j) ≤ x (runRightPoint k).val) :
+    ∃ q : Gap word, gapRun word q = gapRun word k ∧ GapOverlap x p q := by
+  obtain ⟨q,qRun,lo,hi⟩ := covered_run_has_ordered_gap order.gaps k cover
+  by_cases strict : InGap x (markerPoint j) q
+  · have endpoint : markerPoint j = p.castSucc ∨ markerPoint j = p.succ := by
+      rcases incident with rfl | rfl
+      · exact Or.inr (Fin.ext rfl)
+      · exact Or.inl (Fin.ext rfl)
+    exact ⟨q,qRun,(gap_overlap_at_end strict (order.gaps p) endpoint).symm⟩
+  have atEnd : x (gapLeft word q) = x (markerPoint j) ∨ x (gapRight word q) = x (markerPoint j) := by
+    change ¬ (x (gapLeft word q) < x (markerPoint j) ∧ x (markerPoint j) < x (gapRight word q)) at strict
+    omega
+  obtain ⟨s,endpoint,atX⟩ : ∃ s : WordPoint word, (s = q.castSucc ∨ s = q.succ) ∧
+      x s = x (markerPoint j) := by
+    rcases atEnd with left | right
+    · exact ⟨gapLeft word q, by cases dir : goingRight word q.val <;> simp [gapLeft,dir], left⟩
+    · exact ⟨gapRight word q, by cases dir : goingRight word q.val <;> simp [gapRight,dir], right⟩
+  have notStation : ¬ IsStation word s := by
+    intro h
+    exact markerPoint_not_station ((switchWalls_eq_isRay j).symm.trans ray) (stations h atX ▸ h)
+  obtain ⟨l,atL,lRay⟩ := RayParity.exists_ray_of_not_station notStation
+  have lCoord : x (markerPoint l) = x (markerPoint j) := (congrArg x atL).trans atX
+  have qIncident : q = l.castSucc ∨ q = l.succ := by
+    rcases endpoint with left | right
+    · have idx : q.val = l.val + 1 := congrArg (fun a : WordPoint word => a.val) (atL.trans left).symm
+      exact Or.inr (Fin.ext idx)
+    · exact Or.inl (Fin.ext (Nat.succ.inj (congrArg Fin.val (atL.trans right).symm)))
+  have qLevel : gapRun word q = gapRun word l.castSucc := by
+    rcases qIncident with eq | eq
+    · rw [eq]
+    · exact eq.symm ▸ (ray_same_run l lRay).symm
+  obtain ⟨lLeft,lRight⟩ := adjacent_ray_gaps l lRay
+  obtain ⟨jLeft,jRight⟩ := adjacent_ray_gaps j ray
+  obtain ⟨levelLeft,levelRight⟩ := adjacent_ray_runs l lRay
+  have isSide : p = leftTunnelColumn word j ∨ p = rightTunnelColumn word j := by
+    cases dir : goingRight word j.val <;>
+      simpa only [leftTunnelColumn,rightTunnelColumn,dir,Bool.false_eq_true,ite_false,ite_true,or_comm]
+        using incident
+  rcases isSide with rfl | rfl
+  · refine ⟨leftTunnelColumn word l,levelLeft.trans (qLevel.symm.trans qRun),?_⟩
+    have eq := (congrArg x lLeft).trans (lCoord.trans (congrArg x jLeft).symm)
+    exact ⟨(order.gaps _).trans_eq eq.symm,(order.gaps _).trans_eq eq⟩
+  · refine ⟨rightTunnelColumn word l,levelRight.trans (qLevel.symm.trans qRun),?_⟩
+    have eq := (congrArg x lRight).trans (lCoord.trans (congrArg x jRight).symm)
+    exact ⟨eq.symm.trans_lt (order.gaps _),eq.trans_lt (order.gaps _)⟩
+
+/-- A ray at the root of a lower component is visible to its ceiling
+if its abscissa lies inside that ceiling. An intermediate run would
+overlap the root below the ceiling at a greater height. -/
+theorem visible_to_ceiling_of_ray_at_lower_root
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    {p g : Gap word} {j : Fin word.length} (ray : (word.get j).switchWalls = true)
+    (incident : p = j.castSucc ∨ p = j.succ) (inside : InGap x (markerPoint j) g)
+    (lower : LowerComponent (gapSegment order injective g))
+    (root : gapSegment order injective p = lower.val.ofBelowHeight) :
+    VisibleToGap x height j g := by
+  let seg := gapSegment order injective
+  have rayLevel : gapRun word p = gapRun word j.castSucc := by
+    rcases incident with eq | eq
+    · rw [eq]
+    · exact eq.symm ▸ (ray_same_run j ray).symm
+  have pLow : (seg p).height < (seg g).height := by
+    rw [show seg p = lower.val.ofBelowHeight from root]
+    exact (mem_belowHeight.mp lower.val.runMem).2
+  refine ⟨ray,inside,?_,?_⟩
+  · simpa only [seg,Segment.height,gapSegment_height,rayLevel] using pLow
+  · rintro ⟨k,above,below,cover⟩
+    obtain ⟨q,qRun,overlap⟩ := overlaps_incident_ray_gap_of_run_cover order stations ray incident k cover
+    rw [← qRun,← rayLevel] at above
+    rw [← qRun] at below
+    have lo : (seg p).height < (seg q).height := by simpa only [seg,Segment.height,gapSegment_height] using above
+    have hi : (seg q).height < (seg g).height := by simpa only [seg,Segment.height,gapSegment_height] using below
+    have over : (seg p).Within (seg q) := Within.of_overlap lo.le overlap
+    have path := within_ofBelowHeight_iff.mp (show lower.val.ofBelowHeight.Within ((seg q).toBelowHeight hi).ofBelowHeight from
+      by rw [ofBelowHeight_toBelowHeight,← root]; exact over)
+    have same := lower.property _ path
+    have level : lower.val.height = (seg q).height := congrArg Segment.height same
+    exact lo.ne ((congrArg (fun s : Segment (drawWord x height) => s.height) root).trans level)
+
+
 private theorem components_at_visible_ray (order : WordDrawingOrder x height)
     (injective : Function.Injective height) (checked : check (drawWord x height) = true)
     {j : Fin word.length} {g : Gap word} (visible : VisibleToGap x height j g) :
