@@ -343,7 +343,7 @@ theorem UnarrangedTwoMiddleValleyFactor.not_flatFoldable {w : List Junction}
 
 /-- The remaining completeness case after contracting equal turn pairs
 and sufficiently long alternating ray runs, with the explicit
-valley cases removed. -/
+valley cases removed. Every proper contiguous factor is accepted. -/
 def RemainingNorthCompleteness : Prop :=
     (∀ w : List Junction, 7 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
       2 < (w.filter (fun j => !j.switchWalls)).length →
@@ -351,6 +351,7 @@ def RemainingNorthCompleteness : Prop :=
       ¬ AcceptedPairExpansion w → ¬ UnarrangedTwoTurnValleyFactor w → ¬ RejectedAlternatingThreeTurnFactor w →
       ¬ ValleyRayCountObstruction w → ¬ ValleyAdjustedMatchObstruction w →
       TurnContraction.NoEqualTurnPair w → ¬ HasLongAlternatingRayRun w → ¬ [.east, .west] <:+: w →
+      (∀ u : List Junction, u <:+: w → u.length < w.length → solveWordCached u = true) →
       w.head? = some .north →
       w.getLast?.any Junction.switchWalls = true → [.east, .west] <+ w →
       FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true)
@@ -360,7 +361,7 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
     RemainingNorthCompleteness := by
   rw [solveAssignment_complete_iff_north_endpoint_with_east_before_west]
   constructor
-  · intro complete w _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+  · intro complete w _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
     exact complete w
   · intro complete w
     induction w using (measure (fun w : List Junction => w.length)).wf.induction with
@@ -394,11 +395,16 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
               · have separated := RayBoundedAlternatingValleys.not_infix_east_west
                   (fun bad => bad.not_flatFoldable false folded) reduced (List.infix_refl w)
                   (by simp [firstNorth,Junction.switchWalls]) lastRay
+                have properFactors (u : List Junction) (factor : u <:+: w) (len : u.length < w.length) :
+                    solveWordCached u = true := by
+                  apply solveWordCached_complete_of_north_cases_at_most u (fun v bound => ih v (bound.trans_lt len))
+                  obtain ⟨leading,trailing,rfl⟩ := factor
+                  exact flatFoldable_of_factor false leading u trailing (by rw [← List.append_assoc]; exact folded)
                 exact complete w (Nat.lt_of_not_ge length)
                   (fun obstruction => obstruction.not_flatFoldable false folded) descent (Nat.lt_of_not_ge few) matching splice threeTurn rightPrefix nestedPrefix expanded
                   (fun bad => bad.not_flatFoldable false folded) (fun bad => bad.not_flatFoldable false folded)
                   (fun bad => bad.not_flatFoldable false folded) (fun bad => bad.not_flatFoldable false folded)
-                  reduced alternating separated
+                  reduced alternating separated properFactors
                   firstNorth lastRay eastBeforeWest folded
       · obtain ⟨leading, trailing, east, rfl⟩ := not_not.mp reduced
         let turn : Junction := if east then .east else .west
@@ -433,7 +439,7 @@ theorem solveAssignment_complete_iff_remaining_north_cases :
     exact (solveAssignment_complete_iff_north_endpoint_with_east_before_west.mp complete) w
   · intro complete
     apply solveAssignment_complete_iff_no_long_alternating_runs.mpr
-    intro w length unobstructed notDescent _ _ _ _ _ _ _ _ _ _ _ reduced _ _
+    intro w length unobstructed notDescent _ _ _ _ _ _ _ _ _ _ _ reduced _ _ _
     exact complete w length unobstructed notDescent reduced.isReduced
 
 /-- Soundness for a checked word whose unresolved component still

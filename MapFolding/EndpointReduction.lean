@@ -85,24 +85,22 @@ private theorem turn_of_not_ray {j : Junction} (notRay : j.switchWalls ≠ true)
     j = .east ∨ j = .west := by
   cases j <;> simp [Junction.switchWalls] at notRay ⊢
 
-/-- To show every statically foldable word is accepted, it suffices to
-prove acceptance for statically foldable words that start and end with
-an N or S marker and contain both an E and a W. -/
-theorem solveWordCached_complete_iff_ray_endpoints (first : Bool) :
-    (∀ w : List Junction,
-      FlatFoldable (Assignment.fromJunctions first w.get) → solveWordCached w = true) ↔
-    (∀ w : List Junction, w.head?.any Junction.switchWalls = true →
-      w.getLast?.any Junction.switchWalls = true → .east ∈ w → .west ∈ w →
-      FlatFoldable (Assignment.fromJunctions first w.get) → solveWordCached w = true) := by
-  refine ⟨fun all w _ _ _ _ => all w, fun core w => ?_⟩
+/-- Restricting completeness to ray endpoints uses only words no longer
+than the input word. -/
+theorem solveWordCached_complete_of_ray_endpoint_cases_at_most (first : Bool) (w : List Junction)
+    (core : ∀ u : List Junction, u.length ≤ w.length → u.head?.any Junction.switchWalls = true →
+      u.getLast?.any Junction.switchWalls = true → .east ∈ u → .west ∈ u →
+      FlatFoldable (Assignment.fromJunctions first u.get) → solveWordCached u = true)
+    (folded : FlatFoldable (Assignment.fromJunctions first w.get)) : solveWordCached w = true := by
+  revert core folded
   induction w using (measure (fun w : List Junction => w.length)).wf.induction with
   | h w ih =>
-    intro folded
+    intro core folded
     by_cases east : .east ∈ w
     · by_cases west : .west ∈ w
       · by_cases firstRay : w.head?.any Junction.switchWalls = true
         · by_cases lastRay : w.getLast?.any Junction.switchWalls = true
-          · exact core w firstRay lastRay east west folded
+          · exact core w le_rfl firstRay lastRay east west folded
           · have nonempty : w ≠ [] := by rintro rfl; simp at east
             let last := w.getLast nonempty
             have read : w.getLast? = some last := List.getLast?_eq_some_getLast nonempty
@@ -115,7 +113,8 @@ theorem solveWordCached_complete_iff_ray_endpoints (first : Bool) :
               turn_of_not_ray (fun ray => lastRay (by simp [read, ray]))
             rw [← eq] at folded ⊢
             exact solveWordCached_append_turns
-              (ih w.dropLast shorter ((flatFoldable_iff_append_terminal_turns first _ _ (by simpa)).mp folded))
+              (ih w.dropLast shorter (fun u len => core u (len.trans shorter.le))
+                ((flatFoldable_iff_append_terminal_turns first _ _ (by simpa)).mp folded))
               (by simpa)
         · cases w with
           | nil => simp at east
@@ -126,10 +125,23 @@ theorem solveWordCached_complete_iff_ray_endpoints (first : Bool) :
               simpa [List.mem_singleton.mp mem] using turn
             change solveWordCached ([head] ++ tail) = true
             exact solveWordCached_prepend_turns
-              (ih tail (Nat.lt_succ_self _) ((flatFoldable_iff_prepend_terminal_turns first _ _ allTurns).mp folded))
+              (ih tail (Nat.lt_succ_self _) (fun u len => core u (len.trans (Nat.le_succ _)))
+                ((flatFoldable_iff_prepend_terminal_turns first _ _ allTurns).mp folded))
               allTurns
       · exact (solveWordCached_iff_flatFoldable_of_no_west w first west).mpr folded
     · exact solveWordCached_of_no_east w east
+
+/-- To show every statically foldable word is accepted, it suffices to
+prove acceptance for statically foldable words that start and end with
+an N or S marker and contain both an E and a W. -/
+theorem solveWordCached_complete_iff_ray_endpoints (first : Bool) :
+    (∀ w : List Junction,
+      FlatFoldable (Assignment.fromJunctions first w.get) → solveWordCached w = true) ↔
+    (∀ w : List Junction, w.head?.any Junction.switchWalls = true →
+      w.getLast?.any Junction.switchWalls = true → .east ∈ w → .west ∈ w →
+      FlatFoldable (Assignment.fromJunctions first w.get) → solveWordCached w = true) := by
+  exact ⟨fun all w _ _ _ _ => all w, fun core w =>
+    solveWordCached_complete_of_ray_endpoint_cases_at_most first w (fun u _ => core u)⟩
 
 private theorem flatFoldable_iff_junctions {n : Nat} {mv : Assignment (n + 1)} {w : List Junction}
     (decoded : mv.junctions = some w) : FlatFoldable mv ↔ FlatFoldable (Assignment.fromJunctions false w.get) := by

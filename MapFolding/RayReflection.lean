@@ -286,6 +286,40 @@ theorem solveWordCached_reflectWord (w : List Junction) :
   apply Bool.eq_iff_iff.mpr
   exact ⟨fun h => by simpa only [reflectWord_reflectWord] using forward (reflectWord w) h, forward w⟩
 
+/-- Reflection and removal of terminal turns reduce completeness to
+north-opening words of length at most the original word's length. -/
+theorem solveWordCached_complete_of_north_cases_at_most (w : List Junction)
+    (complete : ∀ u : List Junction, u.length ≤ w.length → u.head? = some .north →
+      u.getLast?.any Junction.switchWalls = true → [.east, .west] <+ u →
+      FlatFoldable (Assignment.fromJunctions false u.get) → solveWordCached u = true)
+    (folded : FlatFoldable (Assignment.fromJunctions false w.get)) : solveWordCached w = true := by
+  apply solveWordCached_complete_of_ray_endpoint_cases_at_most false w _ folded
+  intro u bound first last _ _ folded
+  by_cases valley : [.east, .west] <+ u
+  · revert bound first last folded valley
+    cases u with
+    | nil => simp
+    | cons j tail =>
+      intro bound first last folded valley
+      cases j with
+      | north => exact complete (.north :: tail) bound rfl last valley folded
+      | south =>
+        let reflected := reflectWord (.south :: tail)
+        have north : reflected.head? = some .north := rfl
+        have atEnd : reflected.getLast?.any Junction.switchWalls = true := by
+          simpa only [reflected, reflectWord, List.getLast?_map, Option.any_map, Function.comp_def,
+            Junction.switchWalls_reflectRows] using last
+        have eastBeforeWest : [.east, .west] <+ reflected := by
+          simpa only [reflected, reflectWord, List.map_cons, List.map_nil, Junction.reflectRows]
+            using valley.map Junction.reflectRows
+        have len : reflected.length ≤ w.length := by simpa [reflected,reflectWord] using bound
+        have accepted := complete reflected len north atEnd eastBeforeWest
+          ((flatFoldable_iff_reflectWord false (.south :: tail)).mp folded)
+        exact solveWordCached_reflectWord (.south :: tail) ▸ accepted
+      | east => simp [Junction.switchWalls] at first
+      | west => simp [Junction.switchWalls] at first
+  · exact solveWordCached_of_no_east_before_west valley
+
 /-- For general completeness, one can orient the rows so that the
 first ray is north. The ending ray can have either label. -/
 theorem solveAssignment_complete_iff_north_endpoint_with_east_before_west :
@@ -297,26 +331,8 @@ theorem solveAssignment_complete_iff_north_endpoint_with_east_before_west :
   constructor
   · intro complete w north last valley folded
     exact complete w (by simp [north, Junction.switchWalls]) last valley folded
-  · intro complete w first last valley folded
-    cases w with
-    | nil => simp at first
-    | cons j tail =>
-      cases j with
-      | north => exact complete (.north :: tail) rfl last valley folded
-      | south =>
-        let reflected := reflectWord (.south :: tail)
-        have north : reflected.head? = some .north := rfl
-        have atEnd : reflected.getLast?.any Junction.switchWalls = true := by
-          simpa only [reflected, reflectWord, List.getLast?_map, Option.any_map, Function.comp_def,
-            Junction.switchWalls_reflectRows] using last
-        have eastBeforeWest : [.east, .west] <+ reflected := by
-          simpa only [reflected, reflectWord, List.map_cons, List.map_nil, Junction.reflectRows]
-            using valley.map Junction.reflectRows
-        have accepted := complete reflected north atEnd eastBeforeWest
-          ((flatFoldable_iff_reflectWord false (.south :: tail)).mp folded)
-        exact solveWordCached_reflectWord (.south :: tail) ▸ accepted
-      | east => simp [Junction.switchWalls] at first
-      | west => simp [Junction.switchWalls] at first
+  · intro complete w _ _ _ folded
+    exact solveWordCached_complete_of_north_cases_at_most w (fun u _ => complete u) folded
 
 end GluingCandidate
 end MapFolding
