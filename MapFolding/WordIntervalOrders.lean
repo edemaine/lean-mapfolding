@@ -452,18 +452,23 @@ private theorem exists_reverseWord_with_ranks {w v : List Junction} {first : Boo
   rw [letters]
   exact ⟨layout.reverse, fun a i => by simp [TunnelWallOrder.reverse]⟩
 
-/-- The split column has both walls exposed to the prefix links on
-the prefix's next folded side and to the suffix links on the suffix's
-next folded side when traversed in reverse. -/
+/-- The two walls at a split are exposed to prefix links on their
+next folded side and to suffix links on the opposite folded side. -/
+def TunnelWallOrder.SplitPageExposedAt {n : Nat} {word : Fin n → Junction} {first : Bool}
+    (layout : TunnelWallOrder first word) (p : Fin (n + 1)) : Prop :=
+  ∀ (k : Fin n),
+    (k.val < p.val ∧ k.val % 2 = p.val % 2) ∨
+      (p.val ≤ k.val ∧ k.val % 2 = (p.val + 1) % 2) →
+    ∀ a b : Bool,
+      let e := link word k b
+      ¬ BetweenWalls (layout.wallRank e.1).val (layout.wallRank e.2).val
+        (layout.wallRank (a, p)).val
+
+/-- The factor boundary is exposed when traversed towards it from
+either end. -/
 def TunnelWallOrder.SplitPageExposed {u v : List Junction} {first : Bool}
     (layout : TunnelWallOrder first (u ++ v).get) : Prop :=
-  ∀ (k : Fin (u ++ v).length),
-    (k.val < u.length ∧ k.val % 2 = u.length % 2) ∨
-      (u.length ≤ k.val ∧ k.val % 2 = (u.length + 1) % 2) →
-    ∀ a b : Bool,
-      let e := link (u ++ v).get k b
-      ¬ BetweenWalls (layout.wallRank e.1).val (layout.wallRank e.2).val
-        (layout.wallRank (a, ⟨u.length, by simp⟩)).val
+  layout.SplitPageExposedAt ⟨u.length, by simp⟩
 
 /-- A split exposed on the two folded sides gives terminally
 exposed wall orders for both factors traversed towards the split. -/
@@ -526,6 +531,36 @@ theorem TunnelWallOrder.exists_exposed_factors
   rw [Bool.xor_assoc, Bool.xor_self, Bool.xor_false] at old
   intro crossed
   exact old (Or.symm crossed)
+
+private def splitWord : List Junction := [.north,.north,.north,.north,.east,.north,.west]
+
+private def splitRank : Ranking 8 := fun (row,col) =>
+  if row = 0 then ([11,12,10,13,9,4,6,5] : List (Fin 16)).get col
+  else ([0,15,1,14,2,3,7,8] : List (Fin 16)).get col
+
+private def splitLayout : TunnelWallOrder false splitWord.get :=
+  TunnelWallOrder.ofStack
+    ((checkStack_iff (Assignment.fromJunctions false splitWord.get) splitRank).mp (by decide))
+
+private def alternateRank : Ranking 8 := fun (row,col) =>
+  if row = 0 then ([11,12,9,14,7,2,4,3] : List (Fin 16)).get col
+  else ([10,13,8,15,0,1,5,6] : List (Fin 16)).get col
+
+private def alternateLayout : TunnelWallOrder false splitWord.get :=
+  TunnelWallOrder.ofStack
+    ((checkStack_iff (Assignment.fromJunctions false splitWord.get) alternateRank).mp (by decide))
+
+/-- NNNNENW has a valid wall order with every split blocked
+and another valid wall order exposing both sides of gap 4. -/
+theorem nnnnenw_exposed_split_depends_on_wall_order :
+    let w : List Junction := [.north,.north,.north,.north,.east,.north,.west]
+    (∃ layout : TunnelWallOrder false w.get, ∀ p, ¬ layout.SplitPageExposedAt p) ∧
+    (∃ layout : TunnelWallOrder false w.get, layout.SplitPageExposedAt 4) := by
+  refine ⟨⟨splitLayout,?_⟩,⟨alternateLayout,?_⟩⟩
+  · unfold TunnelWallOrder.SplitPageExposedAt BetweenWalls
+    decide
+  · unfold TunnelWallOrder.SplitPageExposedAt BetweenWalls
+    decide
 
 /-- The tunnels after a west turn and before an east turn expose
 both flanking words when each of those tunnels encloses its flank. -/

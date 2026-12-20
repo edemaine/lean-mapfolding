@@ -1080,6 +1080,16 @@ after reversing one of them. This splice allows either final run to lie
 below earlier runs. It reduces completeness to finding a split of each
 static fold into two factors with terminal exposure and constructing a
 checked drawing ending at a horizontal extreme for each exposed factor.
+The factor construction is verified for ascending cones, a single east
+turn with a nonempty opening ray run, and ray-bounded two-turn valleys.
+An extreme endpoint can be extended through any sequence of rays and
+west turns and still end beyond the earlier spans.
+A split exposed on the two folded sides of a static wall order induces
+the required terminal exposure in each factor by restriction and reversal.
+The word **NNNNENW** has one valid wall order with every split blocked
+and another with an exposed split at gap 4.
+[WordIntervalOrders.lean](MapFolding/WordIntervalOrders.lean)
+[RayExtension.lean](MapFolding/RayExtension.lean)
 [AnchoredValleySplice.lean](MapFolding/AnchoredValleySplice.lean)
 [ValleyCorrectness.lean](MapFolding/ValleyCorrectness.lean)
 [ValleyArrangement.lean](MapFolding/ValleyArrangement.lean)

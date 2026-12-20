@@ -226,6 +226,28 @@ theorem exists_check_splice_at_extreme_finish {as bs : List Run} {a b : Run}
     ∃ runs, check runs = true ∧ word runs = word (as ++ [a]) ++ reverseWord (word (bs ++ [b])) :=
   exists_check_splice_at_final_runs validA validB (Or.inr ⟨extremeA, extremeB⟩)
 
+/-- Two extreme finishes can be extended towards one another through
+rays and west turns on each side, then joined along their final runs. -/
+theorem exists_check_splice_extreme_finishes_with_suffixes {as bs : List Run} {a b : Run}
+    (validA : check (as ++ [a]) = true) (validB : check (bs ++ [b]) = true)
+    (extremeA : ∀ r ∈ as, if a.forward then r.right ≤ a.finish else a.finish ≤ r.left)
+    (extremeB : ∀ r ∈ bs, if b.forward then r.right ≤ b.finish else b.finish ≤ r.left)
+    (u v : List Junction) (left : .east ∉ u) (right : .east ∉ v) :
+    ∃ runs, check runs = true ∧ word runs =
+      word (as ++ [a]) ++ u ++ reverseWord v ++ reverseWord (word (bs ++ [b])) := by
+  obtain ⟨pre,x,checkedA,readA,outA⟩ := check_append_no_east_of_extreme_finish validA
+    (extreme_finish_strict_of_check validA extremeA) u left
+  obtain ⟨post,y,checkedB,readB,outB⟩ := check_append_no_east_of_extreme_finish validB
+    (extreme_finish_strict_of_check validB extremeB) v right
+  have weak {runs : List Run} {last : Run}
+      (bound : ∀ s ∈ runs, if last.forward then s.right < last.finish else last.finish < s.left)
+      (s : Run) (mem : s ∈ runs) :
+      if last.forward then s.right ≤ last.finish else last.finish ≤ s.left := by
+    have h := bound s mem
+    cases dir : last.forward <;> simp [dir] at h ⊢ <;> exact h.le
+  obtain ⟨runs,checked,read⟩ := exists_check_splice_at_extreme_finish checkedA checkedB (weak outA) (weak outB)
+  exact ⟨runs,checked,by simpa only [readA,readB,reverseWord_append,List.append_assoc] using read⟩
+
 /-- Attach any suffix without a west turn to a diagram whose final run
 is highest, by splicing to the highest run of a reversed ascending cone. -/
 theorem exists_check_append_no_west_of_highest_finish {pre : List Run} {last : Run}
