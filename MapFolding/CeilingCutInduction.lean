@@ -215,6 +215,38 @@ theorem normalizedSliceInterval_retains (order : WordDrawingOrder x height)
       simp [dir, travel, read, List.length_take, List.length_drop, Nat.min_eq_left gBound, gapLeft, gapRight]
         at value bound start finish ⊢ <;> omega
 
+/-- The first column of an appended run starts at its attaching station
+and ends at its first mark or, for an unmarked run, its finish. -/
+theorem _root_.MapFolding.RayDiagram.Segment.ofColumn_first_of_final_run {pre : List Run} {r : Run}
+    (nonempty : pre ≠ []) (valid : check (pre ++ [r]) = true)
+    (g : Fin ((RayDiagram.word (pre ++ [r])).length + 1)) (atStart : g.val = (RayDiagram.word pre).length + 1) :
+    (ofColumn valid g).run = r ∧
+      (ofColumn valid g).traversalEndpoints = (r.start, (r.marks.head?.map Prod.fst).getD r.finish) := by
+  let data {runs : List Run} (s : Segment runs) := (s.run.height, s.traversalEndpoints)
+  let flatData (runs : List Run) := runs.flatMap (fun r => (r.points.zip r.points.tail).map (r.height, ·))
+  have read : (all (pre ++ [r])).map data = (all pre).map data ++ flatData [r] := by
+    rw [all_traversalData]
+    change flatData (pre ++ [r]) = _
+    rw [show flatData (pre ++ [r]) = flatData pre ++ flatData [r] from List.flatMap_append]
+    exact congrArg (· ++ flatData [r]) (all_traversalData pre).symm
+  have split : ((all pre).map data).length = g.val := by
+    rw [List.length_map, all_length nonempty, atStart]
+  have atG := congrArg (fun xs : List (Nat × Nat × Nat) => xs[g.val]?) read
+  have start : (flatData [r])[0]? = some (r.height, r.start, (r.marks.head?.map Prod.fst).getD r.finish) := by
+    cases r with
+    | mk start finish height marks =>
+      cases marks <;> rfl
+  have inWhole : g.val < (all (pre ++ [r])).length := by
+    rw [all_length (by simp)]
+    exact g.isLt
+  rw [List.getElem?_map, List.getElem?_eq_getElem inWhole,
+    List.getElem?_append_right split.le, split, Nat.sub_self, start] at atG
+  have selected : data (ofColumn valid g) = (r.height, r.start, (r.marks.head?.map Prod.fst).getD r.finish) :=
+    Option.some.inj atG
+  have same := List.inj_on_of_nodup_map (heights_nodup_of_check valid) (ofColumn valid g).runMem
+    (List.mem_append_right _ (List.mem_singleton_self r)) (congrArg Prod.fst selected)
+  exact ⟨same, congrArg Prod.snd selected⟩
+
 /-- Casting the drawing preserves the gap segment at its traversal index. -/
 theorem cast_gapSegment_eq_ofColumn {short : List Junction} {runs : List Run}
     {x : WordPoint short → Nat} {height : RunIndex short → Nat}
