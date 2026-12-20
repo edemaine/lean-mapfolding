@@ -277,7 +277,7 @@ theorem Blocks.hasLocalOrderWithOppositeInterfaces_of_single_lower_run
   · exact ⟨chain.exists_local_wall_order_of_terminal order (chain.terminal_of_uncovered order covered),
       chain.opposite_interface_sides_of_uncovered order injective stations checked covered⟩
 
-/-- Spanning children and ports certify assembly of a covered
+/-- The child orders and spanning ports certify assembly of a covered
 ceiling component and give opposite sides at its exterior interfaces. -/
 theorem Blocks.SpanningCoveredCeiling.withOppositeInterfaces
     (order : WordDrawingOrder x height) (injective : Function.Injective height)
@@ -286,8 +286,6 @@ theorem Blocks.SpanningCoveredCeiling.withOppositeInterfaces
     {i : Fin (blocks.boundaries + 1)}
     (cert : blocks.SpanningCoveredCeiling i order injective stations checked) :
     blocks.HasLocalOrderWithOppositeInterfaces height i := by
-  have opposite := cert.chain.opposite_contacts_of_spanning_children stations checked
-    (fun j k adjacent => (cert.middle j k adjacent).imp (fun _ span => span.2))
   have ports {j : Fin word.length} {p : Gap word} (cross : blocks.index j.castSucc ≠ blocks.index j.succ)
       (incident : GapIncident p j) (mem : p ∈ cert.chain.lowerColumns) : ∃ t, cert.chain.Spans t p := by
     have physical : p = leftTunnelColumn word j ∨ p = rightTunnelColumn word j := by
@@ -301,9 +299,9 @@ theorem Blocks.SpanningCoveredCeiling.withOppositeInterfaces
     · exact cert.exterior cross mem (Or.inr ⟨assigned, congrArg x left⟩)
     · exact cert.exterior cross mem (Or.inl ⟨assigned, congrArg x right⟩)
   exact ⟨blocks.exists_local_order_of_covered_ceiling_chain cert.chain stations checked cert.covered
-      cert.columns opposite (cert.children opposite) cert.turns ports,
+      cert.columns cert.opposite cert.children cert.turns ports,
     blocks.opposite_interfaces_of_covered_ceiling_chain cert.chain stations checked cert.covered
-      cert.columns opposite cert.exterior⟩
+      cert.columns cert.opposite cert.exterior⟩
 
 /-- Assemble small components and components with a local order and
 opposite folded sides at facing interfaces. -/

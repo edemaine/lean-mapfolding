@@ -1,4 +1,4 @@
-import MapFolding.CoveredCeilingAssembly
+import MapFolding.CoveredCeilingParity
 
 /-! Apply covered-ceiling assembly to a maximal overlap component.
 The port conditions follow when the relevant gaps span their children. -/
@@ -371,9 +371,9 @@ theorem Blocks.opposite_interfaces_of_covered_ceiling_chain
   have even := chain.even_contacts checked covered
   omega
 
-/-- A covered component whose interior children and exterior ports
-have spanning gaps. Child orders preserve nesting and expose their
-junctions to the ceiling or neighboring components. -/
+/-- A covered component with opposite facing child interfaces and
+spanning exterior ports. Child orders expose junctions to the ceiling
+or neighboring components. -/
 structure Blocks.SpanningCoveredCeiling (i : Fin (blocks.boundaries + 1))
     (order : WordDrawingOrder x height) (injective : Function.Injective height)
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
@@ -383,19 +383,18 @@ structure Blocks.SpanningCoveredCeiling (i : Fin (blocks.boundaries + 1))
   chain : CoveredCeilingChain order injective ceiling contacts
   covered : GapCovered x height ceiling
   columns : blocks.columns i = insert ceiling chain.lowerColumns
-  middle : ∀ j k : Fin contacts, j.val + 1 = k.val → ∃ p : Gap word, chain.Spans j.succ p
+  opposite : ∀ j k : Fin contacts, j.val + 1 = k.val →
+    (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2
   turns : ∀ j, IncidentCut chain.lowerColumns ceiling j → 0 < contacts →
       (x (markerPoint j) = x (gapLeft word ceiling) →
         x (gapRight word (portColumn ceiling j)) = (chain.component 0).val.val.spanRight) ∧
       (x (markerPoint j) = x (gapRight word ceiling) →
         x (gapLeft word (portColumn ceiling j)) = (chain.component (Fin.last contacts)).val.val.spanLeft)
   exterior : blocks.LowerPortsSpan chain i
-  children : ∀ (opposite : ∀ j k : Fin contacts, j.val + 1 = k.val →
-      (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2) j,
-    (chain.partition first stations checked opposite).ChildOrder height j
+  children : ∀ j, (chain.partition first stations checked opposite).ChildOrder height j
 
-/-- With no retained child cuts, the interior spanning and child
-order conditions follow if no interior child owns both word endpoints. -/
+/-- With no retained child cuts, both the opposite-side condition and
+the child wall orders follow from the drawing. -/
 noncomputable def Blocks.SpanningCoveredCeiling.of_no_retained_cuts
     (chain : CoveredCeilingChain order injective g m)
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
@@ -407,22 +406,14 @@ noncomputable def Blocks.SpanningCoveredCeiling.of_no_retained_cuts
       (x (markerPoint j) = x (gapRight word g) →
         x (gapLeft word (portColumn g j)) = (chain.component (Fin.last m)).val.val.spanLeft))
     (exterior : blocks.LowerPortsSpan chain i)
-    (noCut : ∀ t (j : Fin word.length), ¬ (chain.Owns t j.castSucc ∧ chain.Owns t j.succ))
-    (terminals : ∀ t : Fin (m + 1), 0 < t.val → t.val < m →
-      ¬ (chain.Owns t 0 ∧ chain.Owns t (Fin.last word.length))) :
+    (noCut : ∀ t (j : Fin word.length), ¬ (chain.Owns t j.castSucc ∧ chain.Owns t j.succ)) :
     blocks.SpanningCoveredCeiling i order injective stations checked := by
-  refine ⟨g, m, chain, covered, columns, ?_, turns, exterior,
-    fun opposite => Classical.choice (chain.child_orders_of_no_retained_cuts first stations checked opposite noCut)⟩
-  intro j k next
-  have after : 0 < j.succ.val := Nat.zero_lt_succ _
-  have before : j.succ.val < m := by
-    change j.val + 1 < m
-    rw [next]
-    exact k.isLt
-  exact chain.interior_child_has_spanning_gap stations checked after before (noCut _) (terminals _ after before)
+  have opposite := blocks.opposite_contacts_of_no_retained_child_cuts chain stations checked covered columns noCut
+  exact ⟨g, m, chain, covered, columns, opposite, turns, exterior,
+    Classical.choice (chain.child_orders_of_no_retained_cuts first stations checked opposite noCut)⟩
 
 /-- For a covered ceiling with an internal contact, the no-cut case
-can be certified from nonterminal ports and separation of word ends. -/
+can be certified from the nonterminal port positions. -/
 noncomputable def Blocks.SpanningCoveredCeiling.of_nonterminal_ports
     (chain : CoveredCeilingChain order injective g m)
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
@@ -431,14 +422,12 @@ noncomputable def Blocks.SpanningCoveredCeiling.of_nonterminal_ports
     (turnPorts : ∀ j, IncidentCut chain.lowerColumns g j →
       portColumn g j ≠ 0 ∧ portColumn g j ≠ Fin.last word.length)
     (exterior : blocks.LowerPortsNonterminal chain i)
-    (noCut : ∀ t (j : Fin word.length), ¬ (chain.Owns t j.castSucc ∧ chain.Owns t j.succ))
-    (terminals : ∀ t : Fin (m + 1), 0 < t.val → t.val < m →
-      ¬ (chain.Owns t 0 ∧ chain.Owns t (Fin.last word.length))) :
+    (noCut : ∀ t (j : Fin word.length), ¬ (chain.Owns t j.castSucc ∧ chain.Owns t j.succ)) :
     blocks.SpanningCoveredCeiling i order injective stations checked :=
   Blocks.SpanningCoveredCeiling.of_no_retained_cuts blocks chain stations checked covered columns
     (fun j inc pos => chain.nonterminal_turn_port_reaches_contact stations checked noCut inc pos
       (turnPorts j inc).1 (turnPorts j inc).2)
     (blocks.lowerPortsSpan_of_no_retained_cuts chain stations checked columns nonempty noCut exterior)
-    noCut terminals
+    noCut
 
 end MapFolding.ComponentAssembly

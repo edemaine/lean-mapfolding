@@ -64,16 +64,15 @@ private theorem exists_common_value {α : Type*} {p : α → Prop} (f : α → N
     exact ⟨f a, fun b hb => same b a hb ha⟩
   · exact ⟨0, fun a ha => (hit ⟨a, ha⟩).elim⟩
 
-/-- On a consecutive portion of the word, a component whose retained
-cuts are turns has a constant right-end parity. Rays crossing the same
-interface agree across separate visits to the component. -/
-theorem exists_right_end_parity_on_interval (lo hi : Gap word)
-    (turns : ∀ j, lo ≤ j.castSucc → j.succ ≤ hi →
-      RetainedCut (blocks.columns i) j → (word.get j).switchWalls = false)
+/-- Extend the right-end parity of a component over the whole word.
+Only cuts retained by that component can change the extended state. -/
+theorem exists_right_end_state
     (order : WordDrawingOrder x height) (injective : Function.Injective height)
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
     (checked : check (drawWord x height) = true) :
-    ∃ v, ∀ g, lo ≤ g → g ≤ hi → g ∈ blocks.columns i → rightEndParity word g = v := by
+    ∃ state : Gap word → Nat,
+      (∀ g ∈ blocks.columns i, state g = rightEndParity word g) ∧
+      (∀ j, ¬ RetainedCut (blocks.columns i) j → state j.castSucc = state j.succ) := by
   have aligned {j k : Fin word.length} (hj : blocks.index j.castSucc ≠ blocks.index j.succ)
       (hk : blocks.index k.castSucc ≠ blocks.index k.succ)
       (same : blocks.index (leftTunnelColumn word j) = blocks.index (leftTunnelColumn word k) ∨
@@ -101,13 +100,12 @@ theorem exists_right_end_parity_on_interval (lo hi : Gap word)
     (fun _ _ hj hk => aligned hj.1 hk.1 (Or.inl (hj.2.trans hk.2.symm)))
   let parity (g : Gap word) :=
     if blocks.index g < i then left else if i < blocks.index g then right else rightEndParity word g
-  have step (j : Fin word.length) (lower : lo ≤ j.castSucc) (upper : j.succ ≤ hi) :
-      parity j.castSucc = parity j.succ := by
-    by_cases same : blocks.index j.castSucc = blocks.index j.succ
+  refine ⟨parity, fun g hg => ?_, fun j leaves => ?_⟩
+  · simp [parity, ← blocks.mem_columns.mp hg]
+  · by_cases same : blocks.index j.castSucc = blocks.index j.succ
     · by_cases here : blocks.index j.castSucc = i
       · have there := same.symm.trans here
-        simpa only [parity, here, there, lt_irrefl, ↓reduceIte] using
-          rightEndParity_eq_of_turn (turns j lower upper ⟨blocks.mem_columns.mpr here.symm, blocks.mem_columns.mpr there.symm⟩)
+        exact (leaves ⟨blocks.mem_columns.mpr here.symm, blocks.mem_columns.mpr there.symm⟩).elim
       · rcases lt_or_gt_of_ne here with lt | gt
         · simp [parity, lt, ← same]
         · simp [parity, gt, gt.not_gt, ← same]
@@ -134,6 +132,24 @@ theorem exists_right_end_parity_on_interval (lo hi : Gap word)
       cases h : goingRight word j.val
       · simpa [leftTunnelColumn, rightTunnelColumn, h] using eqEnds.symm
       · simpa [leftTunnelColumn, rightTunnelColumn, h] using eqEnds
+
+/-- On a consecutive portion of the word, a component whose retained
+cuts are turns has a constant right-end parity. Rays crossing the same
+interface agree across separate visits to the component. -/
+theorem exists_right_end_parity_on_interval (lo hi : Gap word)
+    (turns : ∀ j, lo ≤ j.castSucc → j.succ ≤ hi →
+      RetainedCut (blocks.columns i) j → (word.get j).switchWalls = false)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) :
+    ∃ v, ∀ g, lo ≤ g → g ≤ hi → g ∈ blocks.columns i → rightEndParity word g = v := by
+  obtain ⟨parity, inside, outside⟩ := blocks.exists_right_end_state (i := i) order injective stations checked
+  have step (j : Fin word.length) (lower : lo ≤ j.castSucc) (upper : j.succ ≤ hi) :
+      parity j.castSucc = parity j.succ := by
+    by_cases kept : RetainedCut (blocks.columns i) j
+    · rw [inside _ kept.1, inside _ kept.2]
+      exact rightEndParity_eq_of_turn (turns j lower upper kept)
+    · exact outside j kept
   have constant (g : Gap word) : lo ≤ g → g ≤ hi → parity lo = parity g := by
     induction g using Fin.induction with
     | zero =>
@@ -150,7 +166,7 @@ theorem exists_right_end_parity_on_interval (lo hi : Gap word)
           exact show lo.val ≤ j.val by omega
         exact (ih prev ((Fin.castSucc_le_succ j).trans upper)).trans (step j prev upper)
   refine ⟨parity lo, fun g lower upper hg => ?_⟩
-  simpa [parity, ← blocks.mem_columns.mp hg] using (constant g lower upper).symm
+  exact (inside g hg).symm.trans (constant g lower upper).symm
 
 /-- The right endpoints of all gaps in a turn-only component have the
 same folded side. -/

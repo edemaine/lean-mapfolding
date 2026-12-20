@@ -360,7 +360,8 @@ private theorem owned_gap_end_at_leaving_ray (checked : check (drawWord x height
   · exact ⟨fun eq => eq.trans start.symm, fun eq => by omega⟩
   · exact ⟨fun eq => by omega, fun eq => eq.trans finish.symm⟩
 
-private theorem nonterminal_gap_spans_interior_child
+/-- A nonterminal gap in an interior child with no retained cuts spans the child. -/
+theorem nonterminal_gap_spans_interior_child
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
     (checked : check (drawWord x height) = true) {i : Fin (m + 1)}
     (after : 0 < i.val) (before : i.val < m)
@@ -575,6 +576,19 @@ theorem exists_aligned_contact (stations : ∀ {p q}, IsStation word p → x p =
       (chain.component k.succ).val.val.spanRight ≤ B.val.val.spanLeft at sep
     omega
   exact ⟨k, ray, leftEq, rightEq, atX⟩
+
+/-- If the children retain no cuts, every cut retained below the
+ceiling joins at one of its visible ray abscissas. -/
+theorem exists_aligned_contact_of_no_retained_cuts
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (noCut : ∀ i (j : Fin word.length), ¬ (chain.Owns i j.castSucc ∧ chain.Owns i j.succ))
+    {j : Fin word.length} (mem : RetainedCut chain.lowerColumns j) :
+    ∃ k : Fin m, (word.get j).switchWalls = true ∧ x (markerPoint j) = x (markerPoint (chain.ray k).val) := by
+  have different : chain.index j.castSucc ≠ chain.index j.succ := fun eq =>
+    noCut _ j ⟨chain.index_owns mem.1, eq.symm ▸ chain.index_owns mem.2⟩
+  obtain ⟨k, ray, _, _, aligned⟩ := chain.exists_aligned_contact stations checked mem different
+  exact ⟨k, ray, aligned⟩
 
 /-- The lower components, with contact directions and side indices
 inherited from the checked drawing. -/

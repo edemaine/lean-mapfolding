@@ -149,6 +149,8 @@ import MapFolding.RayChainOrder
 import MapFolding.RayChainAssembly
 import MapFolding.CoveredCeilingAssembly
 import MapFolding.CoveredCeilingBlock
+import MapFolding.VerticalCrossingParity
+import MapFolding.CoveredCeilingParity
 import MapFolding.CoveredRunCeiling
 import MapFolding.FourGapComponents
 import MapFolding.FourGapRayChains
