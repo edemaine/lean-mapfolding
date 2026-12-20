@@ -993,7 +993,10 @@ run preserves both cached acceptance and static foldability.
   retained cut uses the attaching side. An uncovered final turn can
   also overhang its attaching child when the turn attaches at the
   child root and the previous junction is a ray. Reversal handles the
-  corresponding uncovered initial turn before a ray. A covered final turn whose
+  corresponding uncovered initial turn before a ray. Span parity also follows
+  when the ray is below the child root, provided no gap below the ceiling
+  passes through its abscissa. Aligned markers along the ray are allowed.
+  A covered final turn whose
   only child attaches at its root inherits that child order from the
   prefix, including the comparisons that preserve its exterior ports.
   Reversal transfers this construction to a covered initial turn.

@@ -549,4 +549,30 @@ theorem reversed_lower_component_at_root
   exact ⟨lower,root,root ▸ roof⟩
 
 
+/-- The interior of every gap is carried to its reversed interior. -/
+theorem inGap_iff_of_reversal_geometry
+    {word short : List Junction} {x : WordPoint word → Nat} {xs : WordPoint short → Nat}
+    {height : RunIndex word → Nat} {hs : RunIndex short → Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (ord : WordDrawingOrder xs hs) (inj : Function.Injective hs)
+    (e : Gap word ≃ Gap short) (bound : Nat) (mirror : Bool)
+    (gapData : ∀ p : Gap word,
+      (gapSegment ord inj (e p)).height = (gapSegment order injective p).height ∧
+      let a := gapSegment order injective p
+      let b := gapSegment ord inj (e p)
+      a.left ≤ bound ∧ a.right ≤ bound ∧
+      (b.left,b.right) = if mirror then (bound-a.right,bound-a.left) else (a.left,a.right))
+    {t : WordPoint word} {u : WordPoint short}
+    (coord : xs u = if mirror then bound - x t else x t)
+    (tBound : x t ≤ bound) (g : Gap word) :
+    InGap xs u (e g) ↔ InGap x t g := by
+  let a := gapSegment order injective g
+  let b := gapSegment ord inj (e g)
+  obtain ⟨_,left,right,edges⟩ := gapData g
+  change a.left ≤ bound at left
+  change a.right ≤ bound at right
+  change (b.left,b.right) = (if mirror then (bound-a.right,bound-a.left) else (a.left,a.right)) at edges
+  change (b.left < xs u ∧ xs u < b.right) ↔ (a.left < x t ∧ x t < a.right)
+  cases mirror <;> simp only [Bool.false_eq_true,ite_false,ite_true,Prod.mk.injEq] at edges coord <;> omega
+
 end MapFolding.ComponentAssembly

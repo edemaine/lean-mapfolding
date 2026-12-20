@@ -156,6 +156,59 @@ private theorem components_at_visible_ray (order : WordDrawingOrder x height)
   exact ⟨A, B, (spans_ofBelowHeight A.val).2.symm.trans ends.1,
     (spans_ofBelowHeight B.val).1.symm.trans ends.2, laOld, rbOld⟩
 
+/-- If no lower gap passes through a ray abscissa, the incident gaps lie
+in the two lower components meeting there. Aligned markers on
+intermediate runs do not obstruct the meeting. -/
+theorem lower_components_at_unblocked_ray (order : WordDrawingOrder x height)
+    (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    {j : Fin word.length} {g : Gap word}
+    (ray : (word.get j).switchWalls = true) (pass : InGap x (markerPoint j) g)
+    (noThrough : ∀ p, InGap x (markerPoint j) p → height (gapRun word g) ≤ height (gapRun word p)) :
+    ∃ A B : LowerComponent (gapSegment order injective g),
+      A.val.spanRight = x (markerPoint j) ∧ B.val.spanLeft = x (markerPoint j) ∧
+      (gapSegment order injective (leftTunnelColumn word j)).Within A.val.ofBelowHeight ∧
+      (gapSegment order injective (rightTunnelColumn word j)).Within B.val.ofBelowHeight ∧
+      A.val.ofBelowHeight.Within (gapSegment order injective g) ∧
+      B.val.ofBelowHeight.Within (gapSegment order injective g) := by
+  let seg := gapSegment order injective
+  obtain ⟨k,p,atK,visible,highest,lowest⟩ :=
+    RayStationStack.exists_visible_at_ray_of_through order injective stations
+      (geometryValid_of_check checked).2 ray ⟨g,pass⟩
+  have atP : InGap x (markerPoint j) p := by simpa only [InGap,atK] using visible.2.1
+  have equal : height (gapRun word p) = height (gapRun word g) :=
+    le_antisymm (lowest g pass) (noThrough p atP)
+  have pg : p = g := by
+    by_contra ne
+    exact DiagramCut.gap_run_ne_of_overlap order.gaps ne
+      ⟨atP.1.trans pass.2,pass.1.trans atP.2⟩ (injective equal)
+  subst p
+  obtain ⟨A,B,edgeA,edgeB,oldA,oldB⟩ := components_at_visible_ray order injective checked visible
+  obtain ⟨underA,underB,_⟩ := visible_ceiling_joins_lower_components order injective checked visible
+  have sideInside (C : LowerComponent (seg g)) {q : Gap word}
+      (owned : (seg q).Within C.val.ofBelowHeight) (under : (seg q).Within (seg g)) :
+      C.val.ofBelowHeight.Within (seg g) := by
+    rcases owned.containers_chain under with h | h
+    · exact h
+    · exact ((mem_belowHeight.mp C.val.runMem).2.not_ge h.height_le).elim
+  obtain ⟨jLeft,jRight⟩ := adjacent_ray_gaps j ray
+  obtain ⟨kLeft,kRight⟩ := adjacent_ray_gaps k visible.1
+  obtain ⟨jLowA,jLowB⟩ := adjacent_ray_runs j ray
+  obtain ⟨kLowA,kLowB⟩ := adjacent_ray_runs k visible.1
+  have sameLeft := congrArg x jLeft |>.trans (atK.symm.trans (congrArg x kLeft).symm)
+  have sameRight := congrArg x jRight |>.trans (atK.symm.trans (congrArg x kRight).symm)
+  have leLeft : (seg (leftTunnelColumn word j)).height ≤ (seg (leftTunnelColumn word k)).height := by
+    simpa only [seg,Segment.height,gapSegment_height,jLowA,kLowA] using highest j ray rfl
+  have leRight : (seg (rightTunnelColumn word j)).height ≤ (seg (rightTunnelColumn word k)).height := by
+    simpa only [seg,Segment.height,gapSegment_height,jLowB,kLowB] using highest j ray rfl
+  have left : (seg (leftTunnelColumn word j)).Within (seg (leftTunnelColumn word k)) :=
+    Within.of_overlap leLeft ⟨(order.gaps _).trans_eq sameLeft,(order.gaps _).trans_eq sameLeft.symm⟩
+  have right : (seg (rightTunnelColumn word j)).Within (seg (rightTunnelColumn word k)) :=
+    Within.of_overlap leRight ⟨sameRight.trans_lt (order.gaps _),sameRight.symm.trans_lt (order.gaps _)⟩
+  exact ⟨A,B,edgeA.trans atK,edgeB.trans atK,left.trans oldA,right.trans oldB,
+    sideInside A oldA underA,sideInside B oldB underB⟩
+
 private theorem no_lower_gap_through_boundary (checked : check runs = true)
     {top : Segment runs} (A : LowerComponent top) {s : Segment runs} (low : s.height < top.height) :
     ¬ (s.left < A.val.spanRight ∧ A.val.spanRight < s.right) := by

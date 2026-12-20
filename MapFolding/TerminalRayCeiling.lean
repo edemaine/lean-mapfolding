@@ -1713,6 +1713,72 @@ theorem CeilingCut.spanSidesOpposite_of_final_turn
     have idx : j.val + 1 = word.length := congrArg Fin.val last
     omega
 
+private theorem CeilingCut.spanSidesOpposite_of_final_turn_at_anchor
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    (cut : CeilingCut x (Fin.last word.length))
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    {j k : Fin word.length} (last : j.succ = Fin.last word.length)
+    (turn : (word.get j).switchWalls = false) (before : k.succ = j.castSucc)
+    (lower : LowerComponent (gapSegment order injective (Fin.last word.length)))
+    (inside : lower.val.ofBelowHeight.Within (gapSegment order injective (Fin.last word.length)))
+    (attaches : (gapSegment order injective j.castSucc).Within lower.val.ofBelowHeight)
+    (anchor : (if goingRight word word.length then lower.val.spanRight else lower.val.spanLeft) =
+      x (markerPoint k))
+    (parity : lower.val.ofBelowHeight.SpanSidesOpposite) :
+    (gapSegment order injective (Fin.last word.length)).SpanSidesOpposite := by
+  apply cut.spanSidesOpposite_of_final_turn order injective stations checked last turn lower inside attaches
+  intro p atP
+  have rayStep : k.val + 1 = j.val := congrArg Fin.val before
+  cases dir : goingRight word word.length
+  · simp only [dir, Bool.false_eq_true, ite_false] at anchor atP
+    have h := parity (markerPoint k) p (anchor.symm.trans (spans_ofBelowHeight lower.val).1.symm)
+      (atP.trans (spans_ofBelowHeight lower.val).2.symm)
+    change (k.val + 1) % 2 ≠ p.val % 2 at h
+    change p.val % 2 = (j.val + 1) % 2
+    omega
+  · simp only [dir, ite_true] at anchor atP
+    have h := parity p (markerPoint k) (atP.trans (spans_ofBelowHeight lower.val).1.symm)
+      (anchor.symm.trans (spans_ofBelowHeight lower.val).2.symm)
+    change p.val % 2 ≠ (k.val + 1) % 2 at h
+    change p.val % 2 = (j.val + 1) % 2
+    omega
+
+/-- When the preceding ray is at the attaching child root, the
+ray fixes the child's span edge nearest the roof's final endpoint. -/
+private theorem final_turn_anchor_at_child_root
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (checked : check (drawWord x height) = true)
+    {j k : Fin word.length} (last : j.succ = Fin.last word.length)
+    (turn : (word.get j).switchWalls = false) (before : k.succ = j.castSucc)
+    (ray : (word.get k).switchWalls = true)
+    (lower : LowerComponent (gapSegment order injective (Fin.last word.length)))
+    (attaches : (gapSegment order injective j.castSucc) = lower.val.ofBelowHeight) :
+    (if goingRight word word.length then lower.val.spanRight else lower.val.spanLeft) =
+      x (markerPoint k) := by
+  have flip := travel_reverses_at_turn turn
+  change goingRight word j.succ.val = !goingRight word j.castSucc.val at flip
+  rw [last] at flip
+  change goingRight word word.length = !goingRight word j.castSucc.val at flip
+  have rayAt : j.castSucc.castSucc = markerPoint k := Fin.ext (congrArg Fin.val before).symm
+  have level : height (gapRun word j.castSucc) ≤ height (gapRun word k.castSucc) := by
+    rw [← before,← ray_same_run k ray]
+  have bounds := Segment.span_edges_of_endpoint_ray (g := j.castSucc) (order := order)
+    (injective := injective) checked ray level
+  cases dir : goingRight word word.length
+  · have prior : goingRight word j.castSucc.val = true := by cases p : goingRight word j.castSucc.val <;> simp_all
+    have atEdge : x (gapLeft word j.castSucc) = x (markerPoint k) := by
+      simpa only [gapLeft,prior,ite_true] using congrArg x rayAt
+    have edge := (bounds.1 atEdge).trans atEdge
+    rwa [attaches,(spans_ofBelowHeight lower.val).1] at edge
+  · have prior : goingRight word j.castSucc.val = false := by cases p : goingRight word j.castSucc.val <;> simp_all
+    have atEdge : x (gapRight word j.castSucc) = x (markerPoint k) := by
+      simpa only [gapRight,prior,Bool.false_eq_true,ite_false] using congrArg x rayAt
+    have edge := (bounds.2 atEdge).trans atEdge
+    rwa [attaches,(spans_ofBelowHeight lower.val).2] at edge
+
 /-- A ray on the far side of the attaching gap anchors the span
 parity if the attaching gap is the lower component's maximum. -/
 theorem CeilingCut.spanSidesOpposite_of_final_turn_after_ray
@@ -1729,44 +1795,10 @@ theorem CeilingCut.spanSidesOpposite_of_final_turn_after_ray
     (attaches : (gapSegment order injective j.castSucc) = lower.val.ofBelowHeight)
     (parity : lower.val.ofBelowHeight.SpanSidesOpposite) :
     (gapSegment order injective (Fin.last word.length)).SpanSidesOpposite := by
-  have flip := travel_reverses_at_turn turn
-  change goingRight word j.succ.val = !goingRight word j.castSucc.val at flip
-  rw [last] at flip
-  change goingRight word word.length = !goingRight word j.castSucc.val at flip
-  have rayAt : j.castSucc.castSucc = markerPoint k := Fin.ext (congrArg Fin.val before).symm
-  have level : height (gapRun word j.castSucc) ≤ height (gapRun word k.castSucc) := by
-    rw [← before,← ray_same_run k ray]
-  have bounds := Segment.span_edges_of_endpoint_ray (g := j.castSucc) (order := order)
-    (injective := injective) checked ray level
-  apply cut.spanSidesOpposite_of_final_turn order injective stations checked last turn lower inside
-    (attaches.symm ▸ Within.refl _)
-  intro p atP
-  have rayStep : k.val + 1 = j.val := congrArg Fin.val before
-  cases dir : goingRight word word.length
-  · have prior : goingRight word j.castSucc.val = true := by cases p : goingRight word j.castSucc.val <;> simp_all
-    have atEdge : x (gapLeft word j.castSucc) = x (markerPoint k) := by
-      simpa only [gapLeft,prior,ite_true] using congrArg x rayAt
-    have other := (bounds.1 atEdge).trans atEdge
-    rw [attaches,(spans_ofBelowHeight lower.val).1] at other
-    have h := parity (markerPoint k) p (other.symm.trans (spans_ofBelowHeight lower.val).1.symm)
-      (by simpa only [spans_ofBelowHeight,dir,Bool.false_eq_true,ite_false] using atP)
-    change (k.val + 1) % 2 ≠ p.val % 2 at h
-    change p.val % 2 = (j.val + 1) % 2
-    omega
-  · have prior : goingRight word j.castSucc.val = false := by cases p : goingRight word j.castSucc.val <;> simp_all
-    have atEdge : x (gapRight word j.castSucc) = x (markerPoint k) := by
-      simpa only [gapRight,prior,Bool.false_eq_true,ite_false] using congrArg x rayAt
-    have other := (bounds.2 atEdge).trans atEdge
-    rw [attaches,(spans_ofBelowHeight lower.val).2] at other
-    have h := parity p (markerPoint k) (by simpa only [spans_ofBelowHeight,dir,ite_true] using atP)
-      (other.symm.trans (spans_ofBelowHeight lower.val).2.symm)
-    change p.val % 2 ≠ (k.val + 1) % 2 at h
-    change p.val % 2 = (j.val + 1) % 2
-    omega
+  exact cut.spanSidesOpposite_of_final_turn_at_anchor order injective stations checked last turn before lower inside
+    (attaches.symm ▸ Within.refl _) (final_turn_anchor_at_child_root checked last turn before ray lower attaches) parity
 
-/-- An empty cut and a ray on the lower attachment reduce the parity
-of an uncovered final turn to the span parity before the turn. -/
-theorem spanSidesOpposite_of_uncovered_final_run_after_ray
+private theorem spanSidesOpposite_of_uncovered_final_run_at_anchor
     {pre : List Run} {r : Run}
     {x : WordPoint (RayDiagram.word (pre ++ [r])) → Nat}
     {height : RunIndex (RayDiagram.word (pre ++ [r])) → Nat}
@@ -1777,10 +1809,13 @@ theorem spanSidesOpposite_of_uncovered_final_run_after_ray
     (maximal : (gapSegment order injective (Fin.last _)).IsTop)
     (cut : CeilingCut x (Fin.last _))
     {j k : Fin (RayDiagram.word (pre ++ [r])).length} (last : j.succ = Fin.last _)
-    (before : k.succ = j.castSucc) (ray : ((RayDiagram.word (pre ++ [r])).get k).switchWalls = true)
+    (before : k.succ = j.castSucc)
     (lower : LowerComponent (gapSegment order injective (Fin.last _)))
     (inside : lower.val.ofBelowHeight.Within (gapSegment order injective (Fin.last _)))
-    (attaches : gapSegment order injective j.castSucc = lower.val.ofBelowHeight)
+    (attaches : (gapSegment order injective j.castSucc).Within lower.val.ofBelowHeight)
+    (anchor : ((RayDiagram.word (pre ++ [r])).get j).switchWalls = false →
+      (if goingRight (RayDiagram.word (pre ++ [r])) (RayDiagram.word (pre ++ [r])).length
+        then lower.val.spanRight else lower.val.spanLeft) = x (markerPoint k))
     (smaller : ∀ w : List Junction, w.length < (RayDiagram.word (pre ++ [r])).length → CheckedSpanSides w) :
     (gapSegment order injective (Fin.last _)).SpanSidesOpposite := by
   let long := RayDiagram.word (pre ++ [r])
@@ -1817,8 +1852,88 @@ theorem spanSidesOpposite_of_uncovered_final_run_after_ray
     split <;> rfl
   have child := spanParity_of_lower_component_of_top_final_turn lower inside stations checked drawn whole
     nonempty unmarked isTop run (smaller short (by omega))
-  exact cut.spanSidesOpposite_of_final_turn_after_ray order injective stations checked last turn before ray
-    lower inside attaches child
+  exact cut.spanSidesOpposite_of_final_turn_at_anchor order injective stations checked last turn before
+    lower inside attaches (anchor turn) child
+
+/-- An empty cut and a ray on the lower attachment reduce the parity
+of an uncovered final turn to the span parity before the turn. -/
+theorem spanSidesOpposite_of_uncovered_final_run_after_ray
+    {pre : List Run} {r : Run}
+    {x : WordPoint (RayDiagram.word (pre ++ [r])) → Nat}
+    {height : RunIndex (RayDiagram.word (pre ++ [r])) → Nat}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (stations : ∀ {s t}, IsStation (RayDiagram.word (pre ++ [r])) s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (drawn : drawWord x height = pre ++ [r]) (nonempty : pre ≠ []) (unmarked : r.marks = [])
+    (maximal : (gapSegment order injective (Fin.last _)).IsTop)
+    (cut : CeilingCut x (Fin.last _))
+    {j k : Fin (RayDiagram.word (pre ++ [r])).length} (last : j.succ = Fin.last _)
+    (before : k.succ = j.castSucc) (ray : ((RayDiagram.word (pre ++ [r])).get k).switchWalls = true)
+    (lower : LowerComponent (gapSegment order injective (Fin.last _)))
+    (inside : lower.val.ofBelowHeight.Within (gapSegment order injective (Fin.last _)))
+    (attaches : gapSegment order injective j.castSucc = lower.val.ofBelowHeight)
+    (smaller : ∀ w : List Junction, w.length < (RayDiagram.word (pre ++ [r])).length → CheckedSpanSides w) :
+    (gapSegment order injective (Fin.last _)).SpanSidesOpposite := by
+  exact spanSidesOpposite_of_uncovered_final_run_at_anchor stations checked drawn nonempty unmarked
+    maximal cut last before lower inside (attaches.symm ▸ Within.refl _)
+    (fun turn => final_turn_anchor_at_child_root checked last turn before ray lower attaches) smaller
+
+/-- A ray before an uncovered final turn can be used as an anchor if
+no gap below the ceiling passes through the ray abscissa. -/
+structure FinalTurnAfterUnblockedRay {word : List Junction} (x : WordPoint word → Nat)
+    (height : RunIndex word → Nat) where
+  prefixRuns : List Run
+  finalRun : Run
+  drawn : drawWord x height = prefixRuns ++ [finalRun]
+  nonempty : prefixRuns ≠ []
+  unmarked : finalRun.marks = []
+  cut : CeilingCut x (Fin.last word.length)
+  turn : Fin word.length
+  prior : Fin word.length
+  atEnd : turn.succ = Fin.last word.length
+  adjacent : prior.succ = turn.castSucc
+  ray : (word.get prior).switchWalls = true
+  pass : InGap x (markerPoint prior) (Fin.last word.length)
+  noThrough : ∀ p, InGap x (markerPoint prior) p →
+    height (gapRun word (Fin.last word.length)) ≤ height (gapRun word p)
+
+theorem FinalTurnAfterUnblockedRay.spanSidesOpposite
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (shape : FinalTurnAfterUnblockedRay x height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (maximal : (gapSegment order injective (Fin.last word.length)).IsTop)
+    (smaller : ∀ w : List Junction, w.length < word.length → CheckedSpanSides w) :
+    (gapSegment order injective (Fin.last word.length)).SpanSidesOpposite := by
+  obtain ⟨pre,r,drawn,nonempty,unmarked,cut,j,k,last,before,ray,pass,noThrough⟩ := shape
+  have read := (word_drawWord_of_order order).symm.trans (congrArg RayDiagram.word drawn)
+  subst word
+  let word := RayDiagram.word (pre ++ [r])
+  obtain ⟨left,right,rightEdge,leftEdge,atLeft,atRight,leftWithin,rightWithin⟩ :=
+    lower_components_at_unblocked_ray order injective stations checked ray pass noThrough
+  have heading : goingRight word k.val = goingRight word j.castSucc.val := by
+    change goingRight word k.castSucc.val = goingRight word j.castSucc.val
+    rw [← before]
+    exact congrArg (fun r : RunIndex word => r.val % 2 == 0) (ray_same_run k ray)
+  have flip (turn : (word.get j).switchWalls = false) :
+      goingRight word word.length = !goingRight word k.val := by
+    have eq := travel_reverses_at_turn turn
+    change goingRight word j.succ.val = !goingRight word j.castSucc.val at eq
+    rwa [last, ← heading] at eq
+  cases dir : goingRight word k.val
+  · have port : leftTunnelColumn word k = j.castSucc := by simp [leftTunnelColumn,dir,before]
+    rw [port] at atLeft
+    exact spanSidesOpposite_of_uncovered_final_run_at_anchor stations checked drawn nonempty unmarked
+      maximal cut last before left leftWithin atLeft (fun turn => by
+        rw [flip turn,dir]
+        exact rightEdge) smaller
+  · have port : rightTunnelColumn word k = j.castSucc := by simp [rightTunnelColumn,dir,before]
+    rw [port] at atRight
+    exact spanSidesOpposite_of_uncovered_final_run_at_anchor stations checked drawn nonempty unmarked
+      maximal cut last before right rightWithin atRight (fun turn => by
+        rw [flip turn,dir]
+        exact leftEdge) smaller
 
 /-- Data for an uncovered final turn whose attaching gap is bounded
 by a ray on the side away from the turn. -/
@@ -1878,30 +1993,55 @@ structure InitialTurnBeforeRay {word : List Junction} {x : WordPoint word → Na
     (gapSegment order injective q).height < (gapSegment order injective (0 : Gap word)).height →
     gapSegment order injective turn.succ = gapSegment order injective q
 
+/-- An uncovered initial turn followed by a ray with no lower through gap. -/
+structure InitialTurnBeforeUnblockedRay {word : List Junction} (x : WordPoint word → Nat)
+    (height : RunIndex word → Nat) where
+  head : Run
+  tail : List Run
+  drawing : drawWord x height = head :: tail
+  unmarked : head.marks = []
+  uncovered : ¬ GapCovered x height (0 : Gap word)
+  turn : Fin word.length
+  next : Fin word.length
+  atStart : turn.castSucc = 0
+  adjacent : next.castSucc = turn.succ
+  ray : (word.get next).switchWalls = true
+  pass : InGap x (markerPoint next) (0 : Gap word)
+  noThrough : ∀ p, InGap x (markerPoint next) p →
+    height (gapRun word (0 : Gap word)) ≤ height (gapRun word p)
+
 set_option maxHeartbeats 1000000 in
-/-- Reversal transfers the span parity of a ray-anchored final turn
-to the corresponding initial turn. -/
-theorem InitialTurnBeforeRay.spanSidesOpposite
+private theorem spanSidesOpposite_of_uncovered_initial_turn
     {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
     {order : WordDrawingOrder x height} {injective : Function.Injective height}
-    (shape : InitialTurnBeforeRay order injective)
+    {head : Run} {tail : List Run} (drawn : drawWord x height = head :: tail)
+    (marksEmpty : head.marks = []) (uncoveredInitial : ¬ GapCovered x height (0 : Gap word))
+    {turn next : Fin word.length} (first : turn.castSucc = 0) (adjacent : next.castSucc = turn.succ)
+    (following : (word.get next).switchWalls = true)
+    (anchor : (InGap x (markerPoint next) (0 : Gap word) ∧
+      ∀ p, InGap x (markerPoint next) p → height (gapRun word (0 : Gap word)) ≤ height (gapRun word p)) ∨
+      ((gapSegment order injective turn.succ).height < (gapSegment order injective (0 : Gap word)).height ∧
+      (gapSegment order injective turn.succ).Within (gapSegment order injective (0 : Gap word)) ∧
+      ∀ q : Gap word, (gapSegment order injective turn.succ).Within (gapSegment order injective q) →
+        (gapSegment order injective q).height < (gapSegment order injective (0 : Gap word)).height →
+        gapSegment order injective turn.succ = gapSegment order injective q))
     (checked : check (drawWord x height) = true)
     (maximal : (gapSegment order injective (0 : Gap word)).IsTop)
     (smaller : ∀ w : List Junction, w.length < word.length → CheckedSpanSides w) :
     (gapSegment order injective (0 : Gap word)).SpanSidesOpposite := by
   obtain ⟨pre,last,bound,mirror,xs,hs,ord,inj,e,points,valid,drawing,read,marks,idx,pointData,gapData⟩ :=
-    exists_indexed_reversal_geometry order injective checked shape.drawing
+    exists_indexed_reversal_geometry order injective checked drawn
   let short := RayDiagram.word (pre ++ [last])
   let rev := gapSegment ord inj
   let g := Fin.last short.length
   have length : short.length = word.length := by rw [show short = reverseWord word from read,reverseWord_length]
   have atEnd : e 0 = g := Fin.ext ((idx 0).trans ((Nat.sub_zero _).trans length.symm))
-  have unmarked := marks.mpr shape.unmarked
+  have unmarked := marks.mpr marksEmpty
   have nonempty : pre ≠ [] := by
     intro empty
     subst pre
     have zero : short.length = 0 := by simp [short,RayDiagram.word,unmarked]
-    have positive := shape.turn.isLt
+    have positive := turn.isLt
     omega
   obtain ⟨top,sideTransport,_,_,geometry⟩ :=
     reversed_gap_span_parity (order := order) (ord := ord) (injective := injective) (inj := inj)
@@ -1909,12 +2049,10 @@ theorem InitialTurnBeforeRay.spanSidesOpposite
   have revTop := atEnd ▸ top maximal
   have uncovered : ¬ GapCovered xs hs g := by
     rw [← atEnd]
-    exact fun cover => shape.uncovered ((gapCovered_iff_of_reversal_geometry order injective ord inj
+    exact fun cover => uncoveredInitial ((gapCovered_iff_of_reversal_geometry order injective ord inj
       0 e bound mirror gapData).mp cover)
-  obtain ⟨lower,root,inside⟩ := reversed_lower_component_at_root valid e atEnd
-    (fun q => (gapData q).1) (fun a b => (geometry a b).2) shape.below shape.inside shape.attaches
-  let j := reverseIndex length shape.turn
-  let k := reverseIndex length shape.next
+  let j := reverseIndex length turn
+  let k := reverseIndex length next
   have ind (q : Gap word) : e q = reverseIndex (congrArg (·+1) length) q := by
     apply Fin.ext
     rw [idx,reverseIndex_val]
@@ -1924,27 +2062,26 @@ theorem InitialTurnBeforeRay.spanSidesOpposite
   have right (c : Fin word.length) : e c.succ = (reverseIndex length c).castSucc :=
     (ind _).trans (reverseIndex_succ length c)
   have lastJ : j.succ = g := by
-    change (reverseIndex length shape.turn).succ = g
-    rw [← left,shape.atStart,atEnd]
+    change (reverseIndex length turn).succ = g
+    rw [← left,first,atEnd]
   have before : k.succ = j.castSucc := by
-    change (reverseIndex length shape.next).succ = (reverseIndex length shape.turn).castSucc
-    rw [← left,← right,shape.adjacent]
+    change (reverseIndex length next).succ = (reverseIndex length turn).castSucc
+    rw [← left,← right,adjacent]
   have ray : (short.get k).switchWalls = true := by
     let index := k.val
-    have kidx : index = word.length - (shape.next.val + 1) := reverseIndex_val length shape.next
+    have kidx : index = word.length - (next.val + 1) := reverseIndex_val length next
     have insideWord : index < word.length := k.isLt.trans_eq length
-    have readK : short[index]? = some (word.get shape.next).reverseTurn := by
+    have readK : short[index]? = some (word.get next).reverseTurn := by
       rw [show short = reverseWord word from read,reverseWord,List.getElem?_map,List.getElem?_reverse insideWord,kidx]
-      have original : word.length - 1 - (word.length - (shape.next.val + 1)) = shape.next.val := by
-        have := shape.next.isLt
+      have original : word.length - 1 - (word.length - (next.val + 1)) = next.val := by
+        have := next.isLt
         omega
-      rw [original,List.getElem?_eq_getElem shape.next.isLt]
+      rw [original,List.getElem?_eq_getElem next.isLt]
       rfl
-    have value : short.get k = (word.get shape.next).reverseTurn :=
+    have value : short.get k = (word.get next).reverseTurn :=
       Option.some.inj ((List.getElem?_eq_getElem k.isLt).symm.trans readK)
     rw [value,Junction.switchWalls_reverseTurn]
-    exact shape.ray
-  have attPos : e shape.turn.succ = j.castSucc := right _
+    exact following
   have stations : ∀ {s t}, IsStation short s → xs s = xs t → s = t :=
     drawWord_stations_separate_of_check ord valid
   obtain ⟨blocks,sameTop⟩ := exists_blocks false ord inj stations valid
@@ -1959,10 +2096,66 @@ theorem InitialTurnBeforeRay.spanSidesOpposite
       (fun eq => ne (gapSegment_injective ord inj (within.eq_of_height_eq valid eq)))
     simpa only [rev,Segment.height,gapSegment_height] using low
   obtain ⟨cut⟩ := blocks.exists_ceiling_cut_of_uncovered ord gm uncovered (fun _ => highest)
-  have revShape : FinalTurnAfterRay ord inj :=
-    ⟨pre,last,drawing,nonempty,unmarked,cut,j,k,lastJ,before,ray,lower,inside,attPos ▸ root⟩
-  exact sideTransport (atEnd.symm ▸ revShape.spanSidesOpposite stations valid revTop
-    (fun w len => smaller w (len.trans_eq length)))
+  have shortSmaller (w : List Junction) (len : w.length < short.length) :=
+    smaller w (len.trans_eq length)
+  apply sideTransport
+  rw [atEnd]
+  rcases anchor with ⟨pass,noThrough⟩ | ⟨below,inside,attaches⟩
+  · have atMarker : points (markerPoint next) = markerPoint k := by
+      apply Fin.ext
+      rw [(pointData (markerPoint next)).1]
+      change word.length + 1 - (next.val + 1) = k.val + 1
+      have kidx : k.val = word.length - (next.val + 1) := reverseIndex_val length next
+      have := next.isLt
+      omega
+    have pos := (pointData (markerPoint next)).2
+    rw [atMarker] at pos
+    have coordBound : x (markerPoint next) ≤ bound := by
+      exact pass.2.le.trans (gapData 0).2.2.1
+    have paths (q : Gap word) := inGap_iff_of_reversal_geometry order injective ord inj e bound mirror
+      gapData pos coordBound q
+    have through : InGap xs (markerPoint k) g := atEnd ▸ (paths 0).mpr pass
+    have floor (p : Gap short) (passes : InGap xs (markerPoint k) p) :
+        hs (gapRun short g) ≤ hs (gapRun short p) := by
+      obtain ⟨q,rfl⟩ := e.surjective p
+      have level (q : Gap word) : hs (gapRun short (e q)) = height (gapRun word q) := by
+        simpa only [Segment.height,gapSegment_height] using (gapData q).1
+      rw [← atEnd,level,level]
+      exact noThrough q ((paths q).mp passes)
+    let reversed : FinalTurnAfterUnblockedRay xs hs :=
+      ⟨pre,last,drawing,nonempty,unmarked,cut,j,k,lastJ,before,ray,through,floor⟩
+    exact reversed.spanSidesOpposite stations valid revTop shortSmaller
+  · obtain ⟨lower,root,under⟩ := reversed_lower_component_at_root valid e atEnd
+      (fun q => (gapData q).1) (fun a b => (geometry a b).2) below inside attaches
+    have attPos : e turn.succ = j.castSucc := right _
+    let reversed : FinalTurnAfterRay ord inj :=
+      ⟨pre,last,drawing,nonempty,unmarked,cut,j,k,lastJ,before,ray,lower,under,attPos ▸ root⟩
+    exact reversed.spanSidesOpposite stations valid revTop shortSmaller
+
+/-- Reversal transfers the span parity of a ray-anchored final turn
+to the corresponding initial turn. -/
+theorem InitialTurnBeforeRay.spanSidesOpposite
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (shape : InitialTurnBeforeRay order injective)
+    (checked : check (drawWord x height) = true)
+    (maximal : (gapSegment order injective (0 : Gap word)).IsTop)
+    (smaller : ∀ w : List Junction, w.length < word.length → CheckedSpanSides w) :
+    (gapSegment order injective (0 : Gap word)).SpanSidesOpposite := by
+  exact spanSidesOpposite_of_uncovered_initial_turn shape.drawing shape.unmarked shape.uncovered
+    shape.atStart shape.adjacent shape.ray (Or.inr ⟨shape.below,shape.inside,shape.attaches⟩)
+    checked maximal smaller
+
+theorem InitialTurnBeforeUnblockedRay.spanSidesOpposite
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (shape : InitialTurnBeforeUnblockedRay x height)
+    (checked : check (drawWord x height) = true)
+    (maximal : (gapSegment order injective (0 : Gap word)).IsTop)
+    (smaller : ∀ w : List Junction, w.length < word.length → CheckedSpanSides w) :
+    (gapSegment order injective (0 : Gap word)).SpanSidesOpposite :=
+  spanSidesOpposite_of_uncovered_initial_turn shape.drawing shape.unmarked shape.uncovered
+    shape.atStart shape.adjacent shape.ray (Or.inl ⟨shape.pass,shape.noThrough⟩) checked maximal smaller
 
 /-- Reading backwards reduces a marked or covered initial gap to the
 corresponding final-gap parity proof on shorter words. -/
@@ -2040,7 +2233,9 @@ def RemainingSpanSides (word : List Junction) : Prop :=
     (∀ pre r, drawWord x height = pre ++ [r] → pre ≠ [] → r.marks = [] →
       GapCovered x height g → g ≠ Fin.last word.length) →
     (g = Fin.last word.length → ¬ Nonempty (FinalTurnAfterRay order injective)) →
+    (g = Fin.last word.length → ¬ Nonempty (FinalTurnAfterUnblockedRay x height)) →
     (g = 0 → ¬ Nonempty (InitialTurnBeforeRay order injective)) →
+    (g = 0 → ¬ Nonempty (InitialTurnBeforeUnblockedRay x height)) →
     (∀ head tail, drawWord x height = head :: tail →
       (GapCovered x height (0 : Gap word) ∨ head.marks ≠ []) → g ≠ 0) →
     (¬ GapCovered x height g → (g = 0 ∨ g = Fin.last word.length)) →
@@ -2131,12 +2326,22 @@ theorem checkedSpanSides_of_remaining_step
     exact shape.spanSidesOpposite stations checked maximal shorter
   have notRayAnchored (atEnd : g = Fin.last word.length) (shape : Nonempty (FinalTurnAfterRay order injective)) :
       False := rayAnchored ⟨atEnd,shape⟩
+  by_cases unblockedAnchor : g = Fin.last word.length ∧ Nonempty (FinalTurnAfterUnblockedRay x height)
+  · obtain ⟨rfl,⟨shape⟩⟩ := unblockedAnchor
+    exact shape.spanSidesOpposite stations checked maximal shorter
+  have notUnblockedAnchor (atEnd : g = Fin.last word.length)
+      (shape : Nonempty (FinalTurnAfterUnblockedRay x height)) : False := unblockedAnchor ⟨atEnd,shape⟩
   by_cases initialRayAnchored : g = 0 ∧ Nonempty (InitialTurnBeforeRay order injective)
   · obtain ⟨rfl,⟨shape⟩⟩ := initialRayAnchored
     exact shape.spanSidesOpposite checked maximal shorter
   have notInitialRayAnchored (atStart : g = 0)
       (shape : Nonempty (InitialTurnBeforeRay order injective)) : False :=
     initialRayAnchored ⟨atStart,shape⟩
+  by_cases initialUnblockedAnchor : g = 0 ∧ Nonempty (InitialTurnBeforeUnblockedRay x height)
+  · obtain ⟨rfl,⟨shape⟩⟩ := initialUnblockedAnchor
+    exact shape.spanSidesOpposite checked maximal shorter
+  have notInitialUnblockedAnchor (atStart : g = 0)
+      (shape : Nonempty (InitialTurnBeforeUnblockedRay x height)) : False := initialUnblockedAnchor ⟨atStart,shape⟩
   by_cases initialCoveredOrMarked : ∃ head tail, drawWord x height = head :: tail ∧
       (GapCovered x height (0 : Gap word) ∨ head.marks ≠ []) ∧ g = 0
   · obtain ⟨head,tail,drawn,initial,rfl⟩ := initialCoveredOrMarked
@@ -2147,7 +2352,7 @@ theorem checkedSpanSides_of_remaining_step
   by_cases endGap : g = 0 ∨ g = Fin.last word.length
   swap
   · by_cases covered : GapCovered x height g
-    · exact remaining x height order injective stations checked g maximal aligned remainingBlock station notMarked notFinalTurn notRayAnchored notInitialRayAnchored
+    · exact remaining x height order injective stations checked g maximal aligned remainingBlock station notMarked notFinalTurn notRayAnchored notUnblockedAnchor notInitialRayAnchored notInitialUnblockedAnchor
         notInitialCoveredOrMarked
         (fun uncovered => (uncovered covered).elim) (fun uncovered => (uncovered covered).elim) shorter
     · exact spanSidesOpposite_of_uncovered_nonterminal order injective stations checked maximal
@@ -2168,14 +2373,14 @@ theorem checkedSpanSides_of_remaining_step
       simpa only [Segment.height,gapSegment_height] using low
     obtain ⟨cut⟩ := blocks.exists_ceiling_cut_of_uncovered order gm uncovered highest
     exact cut.spanSidesOpposite_of_initial_ray order injective stations checked jZero jRay
-  exact remaining x height order injective stations checked g maximal aligned remainingBlock station notMarked notFinalTurn notRayAnchored notInitialRayAnchored
+  exact remaining x height order injective stations checked g maximal aligned remainingBlock station notMarked notFinalTurn notRayAnchored notUnblockedAnchor notInitialRayAnchored notInitialUnblockedAnchor
     notInitialCoveredOrMarked (fun _ => endGap) (fun openGap zero j start => Bool.eq_false_iff.mpr
       (fun ray => initial ⟨j,start,ray,zero,openGap⟩)) shorter
 
 theorem checkedSpanSides_iff_remaining :
     (∀ word, CheckedSpanSides word) ↔ ∀ word, RemainingSpanSides word := by
   constructor
-  · intro all word x height order injective _ checked g maximal _ _ _ _ _ _ _ _ _ _ _
+  · intro all word x height order injective _ checked g maximal _ _ _ _ _ _ _ _ _ _ _ _ _
     exact all word x height order injective checked g maximal
   · intro remaining word
     induction word using (measure (fun w : List Junction => w.length)).wf.induction with
