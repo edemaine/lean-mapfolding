@@ -863,7 +863,7 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   give a certificate, including when an interior child retains rays.
   [RaySplice.lean](MapFolding/RaySplice.lean)
   [CeilingCutInduction.lean](MapFolding/CeilingCutInduction.lean)
-  A covered ceiling on a maximal first run similarly uses the suffix.
+  A ceiling on a maximal first run similarly uses the suffix.
   Orienting the suffix preserves its lower components, and the transfer
   accounts for the change to the initial phase and folded-side indices.
   [InitialRunCeiling.lean](MapFolding/InitialRunCeiling.lean)
