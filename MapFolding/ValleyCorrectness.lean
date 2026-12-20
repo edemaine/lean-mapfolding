@@ -142,6 +142,79 @@ theorem not_flatFoldable_of_unarranged_valley_factor {w : List Junction}
   exact ((solveWordCached_iff_arrangable_valley left middle right nonemptyLeft nonemptyRight).mp accepted).elim
     noLeft noRight
 
+/-- A static valley with paired middle turns and the projection parity
+conditions matches all rays of at least one outer run against the
+middle rays. The match retains the compass labels and prefix levels. -/
+theorem valley_arrangable_of_turn_pairs {n b : Nat} {word : Fin n → Junction} {first : Bool}
+    {leftRays middleRays rightRays : List Ray}
+    (left : JunctionInterval n leftRays.length) (middle : JunctionInterval n b)
+    (right : JunctionInterval n rightRays.length) (layout : TunnelWallOrder first word)
+    (leftReads : ∀ j, word (left.junction j) = (leftRays.get j).junction)
+    (rightReads : ∀ j, word (right.junction j) = (rightRays.get j).junction)
+    (cuts : Fin middleRays.length ↪o Fin b)
+    (reads : ∀ i, word (middle.junction (cuts i)) = (middleRays.get i).junction)
+    (onto : ∀ j, (word (middle.junction j)).switchWalls = true → ∃ i, cuts i = j)
+    {east west : Fin n} (eastKind : word east = .east) (westKind : word west = .west)
+    (leftEnd : left.start+leftRays.length = east.val) (middleStart : middle.start = east.val+1)
+    (middleEnd : middle.start+b = west.val) (rightStart : right.start = west.val+1)
+    (evenForward : middle.EvenPrefixesOnSide word (east.val%2))
+    (evenBackward : middle.reversed.EvenPrefixesOnSide (fun j => (word j.rev).reverseTurn) (west.rev.val%2))
+    (evenTurns : Even (Finset.univ.filter fun j : Fin b => !(word (middle.junction j)).switchWalls).card)
+    (forwardPairs : TurnsInPairs middle word)
+    (backwardPairs : TurnsInPairs middle.reversed (fun j => (word j.rev).reverseTurn)) :
+    Arrangable 0 (balance middleRays-balance leftRays.reverse) leftRays.reverse middleRays ∨
+      Arrangable 0 (balance middleRays.reverse-balance rightRays) rightRays middleRays.reverse := by
+  have rayOn (r : Ray) : r.junction.switchWalls = true := by cases r <;> rfl
+  rcases valley_reaches_far_end_of_even_prefixes left middle right layout
+    (fun j => (congrArg Junction.switchWalls (leftReads j)).trans (rayOn _))
+    (fun j => (congrArg Junction.switchWalls (rightReads j)).trans (rayOn _))
+    eastKind westKind leftEnd middleStart middleEnd rightStart evenForward evenBackward evenTurns with climb | climb
+  · exact Or.inl (arrangable_of_reaches_far_end_of_turn_pairs left middle layout leftReads cuts reads onto
+      forwardPairs leftEnd middleStart eastKind climb)
+  · let reverseWord := fun j : Fin n => (word j.rev).reverseTurn
+    have reverseEast : reverseWord west.rev = .east := by simp [reverseWord, westKind, Junction.reverseTurn]
+    have endAt : right.reversed.start+rightRays.length = west.rev.val := by
+      have bound := right.fits
+      simp only [JunctionInterval.reversed, Fin.val_rev]
+      omega
+    have startAt : middle.reversed.start = west.rev.val+1 := by
+      have bound := middle.fits
+      simp only [JunctionInterval.reversed, Fin.val_rev]
+      omega
+    let backCut (i : Fin middleRays.reverse.length) : Fin b :=
+      (cuts (i.cast List.length_reverse).rev).rev
+    have backMono : StrictMono backCut := by
+      intro i j lt
+      exact Fin.rev_lt_rev.mpr (cuts.strictMono (Fin.rev_lt_rev.mpr lt))
+    let backCuts := OrderEmbedding.ofStrictMono backCut backMono
+    have backRead (i : Fin middleRays.reverse.length) :
+        reverseWord (middle.reversed.junction (backCuts i)) = (middleRays.reverse.get i).junction := by
+      change (word (middle.reversed.junction (cuts (i.cast List.length_reverse).rev).rev).rev).reverseTurn = _
+      rw [reversed_junction, Fin.rev_rev, Fin.rev_rev, reads]
+      have fixed (r : Ray) : r.junction.reverseTurn = r.junction := by cases r <;> rfl
+      simp only [fixed, List.get_eq_getElem, List.getElem_reverse, Fin.val_rev, Fin.val_cast, Nat.sub_sub,
+        Nat.add_comm 1]
+    have backOnto (j : Fin b) (ray : (reverseWord (middle.reversed.junction j)).switchWalls = true) :
+        ∃ i, backCuts i = j := by
+      have readsRay : (word (middle.junction j.rev)).switchWalls = true := by
+        simpa only [reverseWord, reversed_junction, Fin.rev_rev, Junction.switchWalls_reverseTurn] using ray
+      obtain ⟨i, eq⟩ := onto _ readsRay
+      refine ⟨i.rev.cast List.length_reverse.symm, ?_⟩
+      change (cuts ((i.rev.cast List.length_reverse.symm).cast List.length_reverse).rev).rev = j
+      simpa only [Fin.cast_cast, Fin.cast_eq_self, Fin.rev_rev] using congrArg Fin.rev eq
+    have cast {a : Nat} {rays : List Ray} (length : rays.length = a)
+        (run : JunctionInterval n a)
+        (runRead : ∀ j, reverseWord (run.junction j) = (rays.get (j.cast length.symm)).junction)
+        (runEnd : run.start+a = west.rev.val)
+        (climb : run.ReachesFarEnd middle.reversed layout.reverse) :
+        Arrangable 0 (balance middleRays.reverse-balance rays.reverse) rays.reverse middleRays.reverse := by
+      subst a
+      exact arrangable_of_reaches_far_end_of_turn_pairs run middle.reversed layout.reverse runRead
+        backCuts backRead backOnto backwardPairs runEnd startAt reverseEast climb
+    apply Or.inr
+    simpa only [List.reverse_reverse] using
+      cast List.length_reverse right.reversed (reflectedRay_reads right rightReads) endAt climb
+
 /-- A valley path satisfying the projection parity conditions cannot
 have fewer rays than both outer runs of a static fold. The valley
 can lie anywhere in the original word. -/
