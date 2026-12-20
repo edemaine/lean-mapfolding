@@ -1,5 +1,5 @@
 import MapFolding.ValleyThirdTurnStack
-import MapFolding.ValleyProjectionBalance
+import MapFolding.ValleyThreeProjection
 import MapFolding.CoveredRunCeiling
 
 /-! Static counterparts to the floor-balance constraints at three turns. -/
@@ -157,48 +157,8 @@ private theorem start_exposed_of_external_entry {w : List Junction} {first : Boo
         (wallInterval layout.wallRank ceiling).2 < (layout.wallRank ((w.get entry).switchWalls,entry.castSucc)).val) :
     RayProjection.StartWallExposed middle layout := by
   intro j odd a
-  let cut := middle.junction j
-  have different : cut ≠ entry := by
-    intro eq
-    have val := congrArg Fin.val eq
-    change middle.start+j.val = entry.val at val
-    omega
-  have page : cut.val%2 = entry.val%2 := by
-    change (middle.start+j.val)%2 = _
-    omega
-  let b := (w.get entry).switchWalls
-  have keep := layout.same_side_link_between different page a b
-  have firstAt : middle.gap 0 = entry.succ := Fin.ext (by simp [JunctionInterval.gap,starts])
-  change ¬ BetweenWalls (layout.wallRank (middle.wall (link (middle.letters w.get) j a).1)).val
-    (layout.wallRank (middle.wall (link (middle.letters w.get) j a).2)).val
-      (layout.wallRank (middle.wall (false,0))).val
-  rw [show middle.wall (false,0) = (false,entry.succ) from congrArg (Prod.mk false) firstAt]
-  have old1 : middle.wall (link (middle.letters w.get) j a).1 = (a,cut.castSucc) := by
-    simp [JunctionInterval.wall,link,cut,middle.gap_castSucc]
-  have old2 : middle.wall (link (middle.letters w.get) j a).2 = (a ^^ (w.get cut).switchWalls,cut.succ) := by
-    simp [JunctionInterval.wall,link,cut,middle.gap_succ,JunctionInterval.letters]
-  rw [old1,old2]
-  simp only [link,show (w.get entry).switchWalls = b from rfl,Bool.xor_self] at keep
-  apply mt keep.mpr
-  have covers (p : Fin (len+1)) (a : Bool) :
-      (wallInterval layout.wallRank ceiling).1 < (layout.wallRank (a,middle.gap p)).val ∧
-      (layout.wallRank (a,middle.gap p)).val < (wallInterval layout.wallRank ceiling).2 := by
-    have n := inside p
-    have ordered := layout.ordered (middle.gap p)
-    cases a
-    · exact ⟨n.1,ordered.trans n.2⟩
-    · exact ⟨n.1.trans ordered,n.2⟩
-  have left := covers j.castSucc a
-  have right := covers j.succ (a ^^ (w.get cut).switchWalls)
-  rw [middle.gap_castSucc] at left
-  rw [middle.gap_succ] at right
-  rcases outside with low | high
-  · rintro (⟨cross,_⟩ | ⟨cross,_⟩)
-    · exact (low.trans left.1).not_gt cross
-    · exact (low.trans right.1).not_gt cross
-  · rintro (⟨_,cross⟩ | ⟨_,cross⟩)
-    · exact (right.2.trans high).not_gt cross
-    · exact (left.2.trans high).not_gt cross
+  exact start_wall_clear_of_external_entry middle layout starts ceiling j odd
+    (inside j.castSucc) (inside j.succ) outside a
 
 private theorem anchored_right_match_in_floor_suffix
     {w : List Junction} {first : Bool} {suffix right : List Ray}
@@ -239,45 +199,6 @@ private theorem anchored_right_match_in_floor_suffix
     (fun p => inside (p.castLE (Nat.succ_le_succ within))) outside
   exact ⟨_,RayProjection.arrangable_of_forward_projection outer middle layout readA readM side phase
     route begins reaches exposed⟩
-
-private theorem external_wall_of_ray_entry {w : List Junction} {first : Bool}
-    (layout : TunnelWallOrder first w.get) (j : Fin w.length) (ray : (w.get j).switchWalls = true)
-    {ceiling : Gap w}
-    (entry : InsideTunnel (wallInterval layout.wallRank j.succ) (wallInterval layout.wallRank ceiling))
-    (outside : ¬ InsideTunnel (wallInterval layout.wallRank j.castSucc) (wallInterval layout.wallRank ceiling))
-    (a : Bool) :
-    (layout.wallRank (a,j.castSucc)).val < (wallInterval layout.wallRank ceiling).1 ∨
-      (wallInterval layout.wallRank ceiling).2 < (layout.wallRank (a,j.castSucc)).val := by
-  let t := wallInterval layout.wallRank
-  have disjoint : BelowTunnel (t j.castSucc) (t j.succ) ∨ BelowTunnel (t j.succ) (t j.castSucc) := by
-    have apart := layout.disjoint_ray_columns j ray
-    cases face : goingRight w j.val
-    · simpa [leftTunnelColumn,rightTunnelColumn,face,or_comm,t] using apart
-    · simpa [leftTunnelColumn,rightTunnelColumn,face,t] using apart
-  have good := layout.ordered j.castSucc
-  change (t j.castSucc).1 < (t j.castSucc).2 at good
-  have diff : j.castSucc ≠ ceiling := by
-    intro eq
-    rw [← eq] at entry
-    have valid := layout.ordered j.succ
-    change (t j.succ).1 < (t j.succ).2 at valid
-    change InsideTunnel (t j.succ) (t j.castSucc) at entry
-    simp only [InsideTunnel,BelowTunnel] at entry disjoint
-    rcases disjoint with low | high <;> omega
-  rcases layout.laminar diff with low | high | within | wraps
-  · cases a
-    · exact Or.inl (good.trans low)
-    · exact Or.inl low
-  · cases a
-    · exact Or.inr high
-    · exact Or.inr (high.trans good)
-  · exact (outside within).elim
-  · change InsideTunnel (t ceiling) (t j.castSucc) at wraps
-    change InsideTunnel (t j.succ) (t ceiling) at entry
-    have side := layout.ordered j.succ
-    change (t j.succ).1 < (t j.succ).2 at side
-    simp only [InsideTunnel,BelowTunnel] at wraps entry disjoint
-    rcases disjoint with low | high <;> omega
 
 private theorem ray_intervals (left middle right : List Ray)
     (nonempty : right ≠ []) :

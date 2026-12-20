@@ -888,7 +888,7 @@ structure ForwardCrossing (outerCut : Fin length) where
   target : proj.host cut.succ = outerCut.succ
   side : (outer.junction outerCut).val % 2 = (middle.junction cut).val % 2
 
-private noncomputable def forwardCrossing (start : proj.host 0 = 0)
+noncomputable def forwardCrossing (start : proj.host 0 = 0)
     (endAt : proj.host (Fin.last middleLength) = Fin.last length) (i : Fin length) :
     proj.ForwardCrossing i := by
   classical
@@ -936,7 +936,7 @@ private noncomputable def forwardCrossing (start : proj.host 0 = 0)
       omega
   exact ⟨j,before,source,target,sameSide⟩
 
-private theorem ForwardCrossing.order {i j : Fin length} (a : proj.ForwardCrossing i) (b : proj.ForwardCrossing j)
+theorem ForwardCrossing.order {i j : Fin length} (a : proj.ForwardCrossing i) (b : proj.ForwardCrossing j)
     (before : i < j) : a.cut < b.cut := by
   have ordered : i.val < j.val := before
   rcases lt_trichotomy a.cut b.cut with early | same | late
@@ -958,9 +958,19 @@ def StartWallExposed (middle : JunctionInterval n middleLength)
     ¬ BetweenWalls (layout.wallRank (middle.wall e.1)).val (layout.wallRank (middle.wall e.2)).val
       (layout.wallRank (middle.wall (false,0))).val
 
+/-- Expose the starting wall against links that stay inside the chosen
+endpoint host on the start page. Links outside that host are ordered
+away from the starting wall by the projection. -/
+def StartWallExposedAt (p : Fin (length+1)) : Prop :=
+  ∀ (j : Fin middleLength), j.val % 2 = 1 →
+    proj.host j.castSucc = p → proj.host j.succ = p → ∀ b,
+    let e := link (middle.letters word) j b
+    ¬ BetweenWalls (layout.wallRank (middle.wall e.1)).val (layout.wallRank (middle.wall e.2)).val
+      (layout.wallRank (middle.wall (false,0))).val
+
 private theorem flattened_forward_start_free
     (sameStart : outer.start % 2 = middle.start % 2) (start : proj.host 0 = 0)
-    (exposed : StartWallExposed middle layout) (j : Fin middleLength) (page : j.val%2 = 1)
+    (exposed : proj.StartWallExposedAt 0) (j : Fin middleLength) (page : j.val%2 = 1)
     (b : Bool) :
     let e := link (middle.letters word) j b
     ¬ BetweenWalls (proj.flattenedCoord e.1) (proj.flattenedCoord e.2)
@@ -988,7 +998,7 @@ private theorem flattened_forward_start_free
       proj.flattenedCoord_lt_iff_of_same_host (a := e.2) (b := (false,0)) right,
       proj.flattenedCoord_lt_iff_of_same_host (a := (false,0)) (b := e.1) left.symm,
       proj.flattenedCoord_lt_iff_of_same_host (a := (false,0)) (b := e.2) right.symm]
-    exact exposed j page b
+    exact exposed j page atZero next b
   · have left : proj.host (0 : Fin (middleLength+1)) < proj.host e.1.2 := by
       rw [start]
       exact Fin.pos_iff_ne_zero.mpr atZero
@@ -1040,7 +1050,7 @@ private theorem ForwardCrossing.flattened_finish_free {i : Fin length} (c : proj
 private theorem ForwardCrossing.packed_prefix_balance {i : Fin length} (c : proj.ForwardCrossing i)
     (aRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
     (sameStart : outer.start % 2 = middle.start % 2) (start : proj.host 0 = 0)
-    (exposed : StartWallExposed middle layout) (face : Bool) :
+    (exposed : proj.StartWallExposedAt 0) (face : Bool) :
     proj.pathPrefixWeight face c.cut.val = ascendingPrefixWeight face i.val := by
   let t := c.cut.val
   let labels := List.ofFn fun j : Fin t => proj.pathRay face ⟨j.val,j.isLt.trans c.cut.isLt⟩
@@ -1539,7 +1549,7 @@ theorem arrangable_of_reaches_far_end {leftLetters middleLetters : List Ray}
 
 /-- A projection through a ray run in the same traversal direction
 reads the anchored labels and prefix balances of its first crossings. -/
-theorem arrangable_of_forward_projection {outerRays middleRays : List Ray}
+theorem forward_projection_match {outerRays middleRays : List Ray}
     (outer : JunctionInterval n outerRays.length) (middle : JunctionInterval n middleRays.length)
     (layout : TunnelWallOrder first word)
     (readOuter : ∀ j, word (outer.junction j) = (outerRays.get j).junction)
@@ -1548,8 +1558,11 @@ theorem arrangable_of_forward_projection {outerRays middleRays : List Ray}
     (phase : tunnelPhase first word (outer.gap 0) = tunnelPhase first word (middle.gap 0))
     {k : Nat} {within : k ≤ middleRays.length} (proj : outer.RayProjection (middle.takePrefix k within) layout)
     (start : proj.host 0 = 0) (finish : proj.host (Fin.last k) = Fin.last outerRays.length)
-    (exposed : StartWallExposed (middle.takePrefix k within) layout) :
-    Arrangable 0 (balance middleRays - balance outerRays) outerRays middleRays := by
+    (exposed : proj.StartWallExposedAt 0) :
+    ∃ matching : Fin outerRays.length ↪o Fin middleRays.length,
+      (∀ i, matching i = (proj.forwardCrossing start finish i).cut.castLE within) ∧
+      (∀ i, outerRays.get i = middleRays.get (matching i)) ∧
+      (∀ i, balance (outerRays.take i.val) = balance (middleRays.take (matching i).val)) := by
   let run := middle.takePrefix k within
   have aRays (j : Fin outerRays.length) : (word (outer.junction j)).switchWalls = true :=
     (readOuter j).symm ▸ ray_junction_switch (outerRays.get j)
@@ -1559,7 +1572,7 @@ theorem arrangable_of_forward_projection {outerRays middleRays : List Ray}
   let matching : Fin outerRays.length ↪o Fin middleRays.length :=
     OrderEmbedding.ofStrictMono (fun i => (hit i).cut.castLE within)
       (fun _ _ before => ForwardCrossing.order proj _ _ before)
-  apply arrangable_of_equal_prefix_balances matching
+  refine ⟨matching,fun _ => rfl,?_,?_⟩
   · intro i
     let c := hit i
     have same := forward_phase_at_crossing (first := first) (middle := run) aRays phase sameStart c.side
@@ -1608,5 +1621,22 @@ theorem arrangable_of_forward_projection {outerRays middleRays : List Ray}
         reads (fun i _ => ⟨i,rfl⟩) j
     rw [balance_at outer readOuter, balance_at middle readMiddle] at weight
     exact weight.symm
+
+/-- A projection through a ray run in the same traversal direction
+reads the anchored labels and prefix balances of its first crossings. -/
+theorem arrangable_of_forward_projection {outerRays middleRays : List Ray}
+    (outer : JunctionInterval n outerRays.length) (middle : JunctionInterval n middleRays.length)
+    (layout : TunnelWallOrder first word)
+    (readOuter : ∀ j, word (outer.junction j) = (outerRays.get j).junction)
+    (readMiddle : ∀ j, word (middle.junction j) = (middleRays.get j).junction)
+    (sameStart : outer.start % 2 = middle.start % 2)
+    (phase : tunnelPhase first word (outer.gap 0) = tunnelPhase first word (middle.gap 0))
+    {k : Nat} {within : k ≤ middleRays.length} (proj : outer.RayProjection (middle.takePrefix k within) layout)
+    (start : proj.host 0 = 0) (finish : proj.host (Fin.last k) = Fin.last outerRays.length)
+    (exposed : StartWallExposed (middle.takePrefix k within) layout) :
+    Arrangable 0 (balance middleRays - balance outerRays) outerRays middleRays := by
+  obtain ⟨matching,_,labels,levels⟩ := forward_projection_match outer middle layout readOuter readMiddle
+    sameStart phase proj start finish (fun j side _ _ b => exposed j side b)
+  exact arrangable_of_equal_prefix_balances matching labels levels
 
 end MapFolding.JunctionInterval.RayProjection

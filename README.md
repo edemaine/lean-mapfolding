@@ -999,8 +999,9 @@ completeness reduction excludes the case with an unmarked ascent.
 A nested match continues to certify both models when any sequence of
 east turns and rays precedes the valley. For the converse, the floor
 projects into the ascent when the left match fails. The projection
-identifies where the floor enters the final descent. If the descent
-stays inside the ascent, the floor also reaches its last ray.
+identifies where the floor enters the final descent. The descent stays
+inside the ascent, and the floor reaches its last ray. The first
+crossings recover the descent's ray labels at equal prefix balances.
 [ValleyThreeProjection.lean](MapFolding/ValleyThreeProjection.lean)
 [ValleyThirdTurnStack.lean](MapFolding/ValleyThirdTurnStack.lean)
 [ValleyThirdTurnStatic.lean](MapFolding/ValleyThirdTurnStatic.lean)
