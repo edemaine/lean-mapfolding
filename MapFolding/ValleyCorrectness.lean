@@ -215,6 +215,70 @@ theorem valley_arrangable_of_turn_pairs {n b : Nat} {word : Fin n → Junction} 
     simpa only [List.reverse_reverse] using
       cast List.length_reverse right.reversed (reflectedRay_reads right rightReads) endAt climb
 
+/-- If both projections satisfy the parity conditions, an arbitrary
+middle path matches one outer run at phase-adjusted labels and levels. -/
+theorem valley_adjusted_match_of_even_prefixes {n a b c : Nat}
+    {word : Fin n → Junction} {first : Bool}
+    (left : JunctionInterval n a) (middle : JunctionInterval n b)
+    (right : JunctionInterval n c) (layout : TunnelWallOrder first word)
+    (leftRays : ∀ j, (word (left.junction j)).switchWalls = true)
+    (rightRays : ∀ j, (word (right.junction j)).switchWalls = true)
+    {east west : Fin n} (eastKind : word east = .east) (westKind : word west = .west)
+    (leftEnd : left.start+a = east.val) (middleStart : middle.start = east.val+1)
+    (middleEnd : middle.start+b = west.val) (rightStart : right.start = west.val+1)
+    (forward : middle.EvenPrefixesOnSide word (east.val%2))
+    (backward : middle.reversed.EvenPrefixesOnSide (fun j => (word j.rev).reverseTurn) (west.rev.val%2))
+    (evenTurns : Even (Finset.univ.filter fun j : Fin b => !(word (middle.junction j)).switchWalls).card) :
+    AdjustedRayMatch left middle first word ∨
+      AdjustedRayMatch right.reversed middle.reversed (tunnelPhase first word (Fin.last n))
+        (fun j => (word j.rev).reverseTurn) := by
+  rcases valley_reaches_far_end_of_even_prefixes left middle right layout leftRays rightRays
+    eastKind westKind leftEnd middleStart middleEnd rightStart forward backward evenTurns with climb | climb
+  · exact Or.inl (adjusted_match_of_reaches_far_end left middle layout leftRays leftEnd middleStart eastKind climb)
+  · let rev := fun j : Fin n => (word j.rev).reverseTurn
+    have revEast : rev west.rev = .east := by simp [rev,westKind,Junction.reverseTurn]
+    have endAt : right.reversed.start+c = west.rev.val := by
+      have bound := right.fits
+      simp only [JunctionInterval.reversed, Fin.val_rev]
+      omega
+    have startAt : middle.reversed.start = west.rev.val+1 := by
+      have bound := middle.fits
+      simp only [JunctionInterval.reversed, Fin.val_rev]
+      omega
+    have rays (j : Fin c) : (rev (right.reversed.junction j)).switchWalls = true := by
+      simpa only [rev, reversed_junction, Fin.rev_rev, Junction.switchWalls_reverseTurn] using rightRays j.rev
+    exact Or.inr (adjusted_match_of_reaches_far_end right.reversed middle.reversed layout.reverse rays
+      endAt startAt revEast climb)
+
+/-- Failure of both phase-adjusted ray matches obstructs a static
+fold. The valley can sit inside an arbitrary enclosing word. -/
+def ValleyAdjustedMatchObstruction (w : List Junction) : Prop :=
+  ∃ (first : Bool) (a b c : Nat) (left : JunctionInterval w.length a) (middle : JunctionInterval w.length b)
+    (right : JunctionInterval w.length c) (east west : Fin w.length),
+    (∀ j, (w.get (left.junction j)).switchWalls = true) ∧
+    (∀ j, (w.get (right.junction j)).switchWalls = true) ∧
+    w.get east = .east ∧ w.get west = .west ∧ left.start+a = east.val ∧ middle.start = east.val+1 ∧
+    middle.start+b = west.val ∧ right.start = west.val+1 ∧
+    middle.EvenPrefixesOnSide w.get (east.val%2) ∧
+    middle.reversed.EvenPrefixesOnSide (fun j => (w.get j.rev).reverseTurn) (west.rev.val%2) ∧
+    Even (Finset.univ.filter fun j : Fin b => !(w.get (middle.junction j)).switchWalls).card ∧
+    ¬ AdjustedRayMatch left middle first w.get ∧
+      ¬ AdjustedRayMatch right.reversed middle.reversed (tunnelPhase first w.get (Fin.last w.length))
+        (fun j => (w.get j.rev).reverseTurn)
+
+theorem ValleyAdjustedMatchObstruction.not_flatFoldable {w : List Junction}
+    (obstruction : ValleyAdjustedMatchObstruction w) (first : Bool) :
+    ¬ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  intro folded
+  obtain ⟨phase, _, _, _, left, middle, right, east, west, leftRays, rightRays, eastKind, westKind,
+    leftEnd, middleStart, middleEnd, rightStart, forward, backward, evenTurns, noLeft, noRight⟩ := obstruction
+  have changed : FlatFoldable (Assignment.fromJunctions phase w.get) :=
+    (flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode phase w.get)).mpr
+      ((flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode first w.get)).mp folded)
+  obtain ⟨layout⟩ := (flatFoldable_iff_tunnelWallOrder phase w.get).mp changed
+  exact (valley_adjusted_match_of_even_prefixes left middle right layout leftRays rightRays
+    eastKind westKind leftEnd middleStart middleEnd rightStart forward backward evenTurns).elim noLeft noRight
+
 /-- A valley path satisfying the projection parity conditions cannot
 have fewer rays than both outer runs of a static fold. The valley
 can lie anywhere in the original word. -/

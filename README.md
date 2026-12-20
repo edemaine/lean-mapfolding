@@ -139,8 +139,9 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   conditions. At least one outer run then has no more rays than the middle
   path, giving another obstruction to a static fold.
   [ValleyProjectionBalance.lean](MapFolding/ValleyProjectionBalance.lean)
-  proves that first crossings agree in compass label and prefix balance,
-  including paths with adjacent identical turn pairs.
+  reads the first crossings of a mixed path using phase-adjusted compass
+  labels and prefix balances. Equal turn pairs cancel, leaving the signed
+  balance of the original rays.
   [ValleyCorrectness.lean](MapFolding/ValleyCorrectness.lean) extracts a
   whole-run match for these paths under the projection parity conditions
   and proves solver correctness for two-turn valleys with nonempty outer
