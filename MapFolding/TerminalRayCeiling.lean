@@ -526,15 +526,17 @@ theorem checkedSpanSides_of_no_turn {word : List Junction}
 
 /-- On the endpoint side of an uncovered final gap, the ceiling cut
 leaves no other gap. The final ray bounds the other side of the span. -/
-theorem CeilingCut.spanSidesOpposite_of_final_ray
+theorem CeilingCut.span_edges_of_final_ray
     {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
     (cut : CeilingCut x (Fin.last word.length))
     (order : WordDrawingOrder x height) (injective : Function.Injective height)
-    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
     (checked : check (drawWord x height) = true)
     {j : Fin word.length} (last : j.succ = Fin.last word.length)
     (ray : (word.get j).switchWalls = true) :
-    (gapSegment order injective (Fin.last word.length)).SpanSidesOpposite := by
+    (gapSegment order injective (Fin.last word.length)).spanLeft =
+        x (gapLeft word (Fin.last word.length)) ∧
+      (gapSegment order injective (Fin.last word.length)).spanRight =
+        x (gapRight word (Fin.last word.length)) := by
   let g := Fin.last word.length
   let roof := gapSegment order injective g
   have atRay : g.castSucc = markerPoint j := Fin.ext (congrArg Fin.val last).symm
@@ -546,7 +548,7 @@ theorem CeilingCut.spanSidesOpposite_of_final_ray
     change p.val ≠ word.length at diff
     have bound := p.isLt
     omega
-  apply Segment.spanSidesOpposite_of_endpoint_span stations checked
+  constructor
   · cases travel : goingRight word g.val
     · apply le_antisymm (span_bounds (Within.refl roof)).1
       obtain ⟨s,under,edge⟩ := roof.spanLeft_attained
@@ -579,6 +581,19 @@ theorem CeilingCut.spanSidesOpposite_of_final_ray
         have b := before p pg
         cases h : goingRight word p.val <;> simp [gapRight,h] <;> omega
       exact ((finish.mpr pval).trans_lt cut.inside.2).le
+
+/-- The terminal ray and an empty ceiling cut fix the parity of the final span. -/
+theorem CeilingCut.spanSidesOpposite_of_final_ray
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    (cut : CeilingCut x (Fin.last word.length))
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    {j : Fin word.length} (last : j.succ = Fin.last word.length)
+    (ray : (word.get j).switchWalls = true) :
+    (gapSegment order injective (Fin.last word.length)).SpanSidesOpposite := by
+  obtain ⟨left,right⟩ := cut.span_edges_of_final_ray order injective checked last ray
+  exact Segment.spanSidesOpposite_of_endpoint_span stations checked left right
 
 /-- An uncovered initial gap with an outgoing ray has the parity
 of its own two endpoints. Its ceiling cut leaves no gap on the left. -/
@@ -875,35 +890,24 @@ theorem CeilingCut.spanSidesOpposite_of_shorter_halves
 /-- Clipping the final ray of a maximal gap preserves the indices and
 extreme abscissas of every lower child. The child appears as a maximal
 component in the shorter word. -/
-theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.child_span_parity_of_top_final_ray
+theorem spanParity_of_lower_component_of_top_final_ray
     {pre : List Run} {r : Run} {keep : List RayMatching.Mark} {m : RayMatching.Mark}
     {x : WordPoint (RayDiagram.word (pre ++ [r])) → Nat}
     {height : RunIndex (RayDiagram.word (pre ++ [r])) → Nat}
-    {n : Nat} {order : WordDrawingOrder x height} {injective : Function.Injective height}
-    (chain : CoveredCeilingChain order injective (Fin.last _) n)
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (lower : LowerComponent (gapSegment order injective (Fin.last _)))
+    (underRoof : lower.val.ofBelowHeight.Within (gapSegment order injective (Fin.last _)))
     (stations : ∀ {s t}, IsStation (RayDiagram.word (pre ++ [r])) s → x s = x t → s = t)
     (checked : check (drawWord x height) = true)
     (drawn : drawWord x height = pre ++ [r]) (whole : check (pre ++ [r]) = true)
     (marks : r.marks = keep ++ [m])
     (maximal : (Segment.ofColumn whole (Fin.last (RayDiagram.word (pre ++ [r])).length)).IsTop)
     (smaller : ∀ w : List Junction, w.length < (RayDiagram.word (pre ++ [r])).length →
-      CheckedSpanSides w) (k : Fin (n + 1)) :
-    (chain.component k).val.val.ofBelowHeight.SpanSidesOpposite := by
+      CheckedSpanSides w) :
+    lower.val.ofBelowHeight.SpanSidesOpposite := by
   let long := RayDiagram.word (pre ++ [r])
   let ceiling := Fin.last long.length
-  let sections := chain.sections false stations checked
-  let lower := (chain.component k).val
-  have own (q : Gap long) : q ∈ sections.part k ↔ chain.Owns k q :=
-    chain.mem_sections_part stations checked
-  obtain ⟨rep, representative⟩ := (gapSegment_bijective order injective).2 lower.val.ofBelowHeight
-  have repOwned : chain.Owns k rep := by
-    change (gapSegment order injective rep).Within lower.val.ofBelowHeight
-    rw [representative]
-    exact Within.refl _
-  have under : lower.val.ofBelowHeight.Within (gapSegment order injective ceiling) :=
-    representative ▸ ((chain.mem_lowerColumns_iff_within checked).mp
-      (chain.mem_lowerColumns.mpr ⟨k,repOwned⟩)).2
-  obtain ⟨p, pWithin, pLow, component⟩ := sections.lower_component_columns k drawn whole lower under own
+  obtain ⟨p, representative⟩ := (gapSegment_bijective order injective).2 lower.val.ofBelowHeight
   obtain ⟨runs,valid,embed,deleted,read,_,_,_,columns,removed,_,_,children,ends⟩ :=
     exists_scaled_top_final_ray_clip_preserving_components_with_endpoints whole marks maximal
   let short := RayDiagram.word runs
@@ -915,28 +919,62 @@ theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.child_span_parit
   let interval : JunctionInterval long.length short.length := ⟨0, by omega⟩
   let seg := gapSegment order injective
   let segShort := gapSegment ord inj
+  have rep : seg p = lower.val.ofBelowHeight := representative
   have castGap (q : Gap long) : cast (congrArg Segment drawn) (seg q) = Segment.ofColumn whole q := by
     rw [CeilingCut.cast_gapSegment_eq_ofColumn order injective whole drawn q]
     congr 1
+  have transport {ds es : List Run} (eq : ds = es) (h : Nat) (u v : Segment ds) :
+      u.ConnectedBelow h v ↔
+        (cast (congrArg Segment eq) u).ConnectedBelow h (cast (congrArg Segment eq) v) := by
+    cases eq
+    rfl
+  have level {ds es : List Run} (eq : ds = es) (s : Segment ds) :
+      (cast (congrArg Segment eq) s).height = s.height := by cases eq; rfl
+  have heightAt (q : Gap long) : (Segment.ofColumn whole q).height = (seg q).height :=
+    (congrArg Segment.height (castGap q)).symm.trans (level drawn (seg q))
+  have withinTransport {ds es : List Run} (eq : ds = es) (s t : Segment ds) :
+      (cast (congrArg Segment eq) s).Within (cast (congrArg Segment eq) t) ↔ s.Within t := by
+    cases eq
+    rfl
+  have pWithin : (Segment.ofColumn whole p).Within (Segment.ofColumn whole ceiling) := by
+    rw [← castGap p, ← castGap ceiling, withinTransport drawn, rep]
+    exact underRoof
+  have pLow : (Segment.ofColumn whole p).height < (Segment.ofColumn whole ceiling).height := by
+    rw [heightAt,heightAt,rep]
+    exact (mem_belowHeight.mp lower.val.runMem).2
+  have component (q : Gap long) : (seg q).Within lower.val.ofBelowHeight ↔
+      ConnectedBelow ((Segment.ofColumn whole ceiling).height - 1)
+        (Segment.ofColumn whole p) (Segment.ofColumn whole q) := by
+    rw [← castGap p, ← castGap q, ← transport drawn, heightAt ceiling, rep]
+    constructor
+    · exact fun h => h.symm.mono (Nat.le_pred_of_lt ((mem_belowHeight.mp lower.val.runMem).2))
+    · intro path
+      have lt : (seg ceiling).height - 1 < (seg ceiling).height := by
+        have heightLt : lower.val.run.height < (seg ceiling).height :=
+          (mem_belowHeight.mp lower.val.runMem).2
+        omega
+      have lowered := path.toBelowHeight lt
+      simpa only [within_ofBelowHeight_iff, ofBelowHeight_toBelowHeight, toBelowHeight_ofBelowHeight] using
+        (within_ofBelowHeight_iff.mpr (lower.property.contains_connected lowered))
   have castShort (q : Gap short) : cast (congrArg Segment drawing) (segShort q) = Segment.ofColumn valid q := by
     rw [CeilingCut.cast_gapSegment_eq_ofColumn ord inj valid drawing q]
     congr 1
   have unchanged {rs ts : List Run} (eq : rs = ts) (s : Segment rs) :
       ((cast (congrArg Segment eq) s).left = s.left) ∧
       ((cast (congrArg Segment eq) s).right = s.right) := by cases eq; exact ⟨rfl,rfl⟩
-  have memberBelow (q : Gap long) (qm : q ∈ sections.part k) :
+  have memberBelow (q : Gap long) (qm : (seg q).Within lower.val.ofBelowHeight) :
       (Segment.ofColumn whole q).height < (Segment.ofColumn whole ceiling).height := by
     have lower := ((component q).mp qm).2.1
     change (Segment.ofColumn whole q).height ≤ (Segment.ofColumn whole ceiling).height - 1 at lower
     change (Segment.ofColumn whole p).height < (Segment.ofColumn whole ceiling).height at pLow
     omega
-  have lifts (q : Gap long) (qm : q ∈ sections.part k) :
+  have lifts (q : Gap long) (qm : (seg q).Within lower.val.ofBelowHeight) :
       ∃ v : Gap short, interval.gap v = q := by
     have ne : q.val ≠ long.length := fun eq => (memberBelow q qm).ne
       (congrArg (fun s => (Segment.ofColumn whole s).height) (Fin.ext eq))
     let v : Gap short := ⟨q.val, by have := q.isLt; omega⟩
     exact ⟨v, Fin.ext (Nat.zero_add _)⟩
-  have pMem : p ∈ sections.part k := (component p).mpr (ConnectedBelow.refl (Nat.le_pred_of_lt pLow))
+  have pMem : (seg p).Within lower.val.ofBelowHeight := representative.symm ▸ Within.refl _
   obtain ⟨start, atStart⟩ := lifts p pMem
   let root := topComponent shortChecked (segShort start)
   have castTop {ds es : List Run} (eq : ds = es) (ok : check es = true) (a b : Segment ds) :
@@ -947,7 +985,7 @@ theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.child_span_parit
     rw [castShort]
     exact columns _ _ (Nat.zero_add _).symm
   have membership (q : Gap short) :
-      topComponent shortChecked (segShort q) = root ↔ interval.gap q ∈ sections.part k := by
+      topComponent shortChecked (segShort q) = root ↔ (seg (interval.gap q)).Within lower.val.ofBelowHeight := by
     have localUnder : (embed (cast (congrArg Segment drawing) (segShort start))).Within deleted := by
       rw [project,atStart,removed]
       exact pWithin
@@ -957,7 +995,7 @@ theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.child_span_parit
     change topComponent shortChecked (segShort q) = topComponent shortChecked (segShort start) ↔ _
     rw [eq_comm (b := topComponent shortChecked (segShort start)), castTop drawing valid]
     exact eq.trans (component (interval.gap q)).symm
-  have coordinates (q : Gap short) (mem : interval.gap q ∈ sections.part k) :
+  have coordinates (q : Gap short) (mem : (seg (interval.gap q)).Within lower.val.ofBelowHeight) :
       (segShort q).left = 2 * (seg (interval.gap q)).left + 2 ∧
       (segShort q).right = 2 * (seg (interval.gap q)).right + 2 := by
     have loc := ends (cast (congrArg Segment drawing) (segShort q)) (by
@@ -974,17 +1012,17 @@ theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.child_span_parit
     obtain ⟨q,rfl⟩ := (gapSegment_bijective ord inj).2 s
     have carried := (membership q).mp (topComponent_eq_of_within shortChecked under)
     have bounds : old.spanLeft ≤ (seg (interval.gap q)).left ∧ (seg (interval.gap q)).right ≤ old.spanRight :=
-      span_bounds ((own _).mp carried)
+      span_bounds carried
     obtain ⟨left,right⟩ := coordinates q carried
     exact ⟨by rw [left]; omega, by rw [right]; omega⟩
   obtain ⟨leftGap,leftInside,leftAt⟩ := old.spanLeft_attained
   obtain ⟨rightGap,rightInside,rightAt⟩ := old.spanRight_attained
   obtain ⟨l, rfl⟩ := (gapSegment_bijective order injective).2 leftGap
   obtain ⟨r, rfl⟩ := (gapSegment_bijective order injective).2 rightGap
-  obtain ⟨a,atA⟩ := lifts l ((own _).mpr leftInside)
-  obtain ⟨b,atB⟩ := lifts r ((own _).mpr rightInside)
-  have aMem := atA.symm ▸ (own _).mpr leftInside
-  have bMem := atB.symm ▸ (own _).mpr rightInside
+  obtain ⟨a,atA⟩ := lifts l leftInside
+  obtain ⟨b,atB⟩ := lifts r rightInside
+  have aMem := atA.symm ▸ leftInside
+  have bMem := atB.symm ▸ rightInside
   have aEnd : (segShort a).left = 2 * old.spanLeft + 2 := by
     rw [(coordinates a aMem).1,atA,leftAt]
   have bEnd : (segShort b).right = 2 * old.spanRight + 2 := by
@@ -1027,6 +1065,31 @@ theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.child_span_parit
   rw [RayStationStack.coincident_point_parity order injective stations checked equalLeft,
     RayStationStack.coincident_point_parity order injective stations checked equalRight, leftParity, rightParity]
   exact shortParity
+
+/-- Every lower child of a covered final gap keeps its span parity. -/
+theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.child_span_parity_of_top_final_ray
+    {pre : List Run} {r : Run} {keep : List RayMatching.Mark} {m : RayMatching.Mark}
+    {x : WordPoint (RayDiagram.word (pre ++ [r])) → Nat}
+    {height : RunIndex (RayDiagram.word (pre ++ [r])) → Nat}
+    {n : Nat} {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (chain : CoveredCeilingChain order injective (Fin.last _) n)
+    (stations : ∀ {s t}, IsStation (RayDiagram.word (pre ++ [r])) s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (drawn : drawWord x height = pre ++ [r]) (whole : check (pre ++ [r]) = true)
+    (marks : r.marks = keep ++ [m])
+    (maximal : (Segment.ofColumn whole (Fin.last (RayDiagram.word (pre ++ [r])).length)).IsTop)
+    (smaller : ∀ w : List Junction, w.length < (RayDiagram.word (pre ++ [r])).length →
+      CheckedSpanSides w) (k : Fin (n + 1)) :
+    (chain.component k).val.val.ofBelowHeight.SpanSidesOpposite := by
+  let lower := (chain.component k).val
+  obtain ⟨p, same⟩ := (gapSegment_bijective order injective).2 lower.val.ofBelowHeight
+  have own : chain.Owns k p := by
+    change (gapSegment order injective p).Within lower.val.ofBelowHeight
+    rw [same]
+    exact Within.refl _
+  have inside := (chain.mem_lowerColumns_iff_within checked).mp (chain.mem_lowerColumns.mpr ⟨k,own⟩)
+  exact spanParity_of_lower_component_of_top_final_ray lower (same ▸ inside.2) stations checked
+    drawn whole marks maximal smaller
 
 /-- A covered terminal gap with lower component span parities inherits
 a complete local order regardless of which ends have exterior ports. -/
@@ -1148,6 +1211,124 @@ theorem spanSidesOpposite_of_uncovered_nonterminal
   · simp only [List.length_drop]
     omega
 
+/-- For an empty cut, the shorter half determines the folded side of
+the original span endpoint, even when it extends past the ceiling. -/
+theorem CeilingCut.span_half_parity_eq_of_shorter
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat} {g : Gap word}
+    (cut : CeilingCut x g)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (maximal : (gapSegment order injective g).IsTop)
+    {bound : Nat} (within : ∀ p, x p ≤ bound) (b : Bool)
+    (smaller : CheckedSpanSides (RayDiagram.word (cut.normalizedSlice height bound b)))
+    (p : WordPoint word)
+    (extreme : x p = if b then (gapSegment order injective g).spanLeft
+      else (gapSegment order injective g).spanRight) :
+    p.val % 2 = (if b then gapLeft word g else gapRight word g).val % 2 := by
+  have half := cut.span_half_parity_of_shorter order injective stations checked maximal within b smaller p extreme
+  have endpoints : (gapLeft word g).val % 2 ≠ (gapRight word g).val % 2 := by
+    cases dir : goingRight word g.val <;> simp [gapLeft,gapRight,dir] <;> omega
+  cases b <;> simp only [Bool.false_eq_true, ↓reduceIte] at half ⊢ <;> omega
+
+set_option maxHeartbeats 1000000 in
+/-- The two normalized halves of an uncovered nonterminal ceiling
+supply all port comparisons required to reassemble its component. -/
+theorem Blocks.hasCheckedComponentOrder_of_uncovered_nonterminal_of_smaller_span_parities
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    {g : Gap word} (gm : g ∈ blocks.columns i)
+    (highest : ∀ {p}, p ∈ blocks.columns i → p ≠ g →
+      height (gapRun word p) < height (gapRun word g))
+    (nonterminal : 0 < g.val ∧ g.val < word.length)
+    (uncovered : ¬ GapCovered x height g)
+    (smaller : ∀ w : List Junction, w.length < word.length → CheckedComponentOrders w)
+    (smallerParity : ∀ w : List Junction, w.length < word.length → CheckedSpanSides w) :
+    blocks.HasCheckedComponentOrder order injective i := by
+  obtain ⟨cut⟩ := blocks.exists_ceiling_cut_of_uncovered order gm uncovered (fun _ => highest)
+  have root := blocks.highest_gap_eq_top_root checked top gm (@highest)
+  have maximal := root.symm ▸ (topComponent checked (gapSegment order injective g)).property
+  let bound := Finset.univ.sup x
+  have within (p : WordPoint word) : x p ≤ bound := Finset.le_sup (Finset.mem_univ p)
+  have shorter (b : Bool) : (RayDiagram.word (cut.normalizedSlice height bound b)).length < word.length := by
+    rw [cut.word_normalizedSlice order injective checked within b]
+    split
+    · exact (show (word.take g.val).length ≤ g.val by simp).trans_lt nonterminal.2
+    · simp only [List.length_drop]
+      omega
+  have edge (b : Bool) := cut.span_half_parity_eq_of_shorter order injective stations checked maximal
+    within b (smallerParity _ (shorter b))
+  have ends {j : Fin word.length} (cross : blocks.index j.castSucc ≠ blocks.index j.succ) :=
+    blocks.span_edges_at_interfaces checked top gm (@highest) cross
+  have enterSide {j : Fin word.length} (cross : blocks.index j.castSucc ≠ blocks.index j.succ)
+      (enter : blocks.index (rightTunnelColumn word j) = i) :
+      (markerPoint j).val % 2 = (gapLeft word g).val % 2 :=
+    edge true _ ((ends cross).1 enter).symm
+  have exitSide {j : Fin word.length} (cross : blocks.index j.castSucc ≠ blocks.index j.succ)
+      (exit : blocks.index (leftTunnelColumn word j) = i) :
+      (markerPoint j).val % 2 = (gapRight word g).val % 2 :=
+    edge false _ ((ends cross).2 exit).symm
+  have opposite : (gapLeft word g).val % 2 ≠ (gapRight word g).val % 2 := by
+    cases dir : goingRight word g.val <;> simp [gapLeft,gapRight,dir] <;> omega
+  apply cut.assemble_of_shorter_component_orders_with_ordered_ports order injective stations checked top
+    gm (fun _ => highest) nonterminal ?_ ?_ smaller
+  · intro j k p turn cross incident pm ne same
+    have attached : GapIncident g j := (turn.imp And.left And.left).imp Eq.symm Eq.symm
+    have qAt : GapIncident (portColumn g j) j := by
+      unfold portColumn
+      split
+      · exact Or.inr rfl
+      · exact Or.inl rfl
+    have qm := port_mem turn
+    have jAt := marker_at_end_of_incident_gap (x := x) attached
+    have qEnds := marker_at_end_of_incident_gap (x := x) qAt
+    have width := order.gaps (portColumn g j)
+    have pEq : p = rightTunnelColumn word k ∨ p = leftTunnelColumn word k := by
+      cases dir : goingRight word k.val <;>
+        simpa [GapIncident,rightTunnelColumn,leftTunnelColumn,dir,or_comm] using incident
+    rcases jAt with jLeft | jRight
+    · have qLeft : portColumn g j ∈ cut.sideColumns blocks i true := by
+        apply (Finset.mem_union.mp qm).resolve_right
+        intro onRight
+        have bound := (cut.mem_sideColumns.mp onRight).2.2
+        change cut.left < x (gapLeft word (portColumn g j)) at bound
+        have pos := cut.inside.1
+        rcases qEnds with eq | eq <;> omega
+      have color := RayStationStack.coincident_point_parity order injective stations checked jLeft
+      rcases pEq with enters | exits
+      · have pin := cut.entering_port_mem_left gm cross (enters ▸ (blocks.mem_columns.mp pm).symm) (enters ▸ ne)
+        exact ⟨true,enters.symm ▸ pin,qLeft⟩
+      · have lack := exitSide cross (exits ▸ (blocks.mem_columns.mp pm).symm)
+        change (j.val + 1) % 2 = (gapLeft word g).val % 2 at color
+        change (k.val + 1) % 2 = (gapRight word g).val % 2 at lack
+        exact (opposite (by omega)).elim
+    · have qRight : portColumn g j ∈ cut.sideColumns blocks i false := by
+        apply (Finset.mem_union.mp qm).resolve_left
+        intro onLeft
+        have bound := (cut.mem_sideColumns.mp onLeft).2.2
+        change x (gapRight word (portColumn g j)) ≤ cut.left at bound
+        have pos := cut.inside.2
+        rcases qEnds with eq | eq <;> omega
+      have color := RayStationStack.coincident_point_parity order injective stations checked jRight
+      rcases pEq with enters | exits
+      · have lack := enterSide cross (enters ▸ (blocks.mem_columns.mp pm).symm)
+        change (j.val + 1) % 2 = (gapRight word g).val % 2 at color
+        change (k.val + 1) % 2 = (gapLeft word g).val % 2 at lack
+        exact (opposite (by omega)).elim
+      · have pin := cut.exiting_port_mem_right gm cross (exits ▸ (blocks.mem_columns.mp pm).symm) (exits ▸ ne)
+        exact ⟨false,exits.symm ▸ pin,qRight⟩
+  · intro j k jc kc je ke same
+    have a := enterSide jc je
+    have b := exitSide kc ke
+    change (j.val + 1) % 2 = (gapLeft word g).val % 2 at a
+    change (k.val + 1) % 2 = (gapRight word g).val % 2 at b
+    exact (opposite (by omega)).elim
+
 private theorem height_eq_of_endpoint_marker
     {word : List Junction} {height : RunIndex word → Nat}
     {g : Gap word} {j : Fin word.length} (ray : (word.get j).switchWalls = true)
@@ -1159,6 +1340,69 @@ private theorem height_eq_of_endpoint_marker
   · have eq : j.castSucc = g := Fin.ext (Nat.add_right_cancel (congrArg (fun p : WordPoint word => p.val) right))
     rw [← eq]
 
+/-- When the paths between the extreme gaps retain only turns,
+the two ends of the whole span have opposite folded sides. -/
+theorem Blocks.spanSidesOpposite_of_turns_between_extreme_gaps
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    {g p q lo hi : Gap word} (gm : g ∈ blocks.columns i)
+    (maximal : (gapSegment order injective g).IsTop)
+    (pBounds : lo ≤ p ∧ p ≤ hi) (qBounds : lo ≤ q ∧ q ≤ hi)
+    (pInside : (gapSegment order injective p).Within (gapSegment order injective g))
+    (qInside : (gapSegment order injective q).Within (gapSegment order injective g))
+    (pEdge : x (gapLeft word p) = (gapSegment order injective g).spanLeft)
+    (qEdge : x (gapRight word q) = (gapSegment order injective g).spanRight)
+    (turns : ∀ j, lo ≤ j.castSucc → j.succ ≤ hi →
+      RetainedCut (blocks.columns i) j → (word.get j).switchWalls = false) :
+    (gapSegment order injective g).SpanSidesOpposite := by
+  let root : Segment.TopComponent (drawWord x height) := ⟨gapSegment order injective g,maximal⟩
+  have member {s : Gap word} (under : (gapSegment order injective s).Within (gapSegment order injective g)) :
+      s ∈ blocks.columns i :=
+    blocks.mem_columns.mpr ((blocks.mem_columns.mp gm).trans ((top g s).mpr
+      ((topComponent_eq_of_within checked (b := root) (Within.refl _)).trans
+        (topComponent_eq_of_within checked (b := root) under).symm)))
+  obtain ⟨_,phase⟩ := blocks.exists_right_end_parity_on_interval lo hi turns order injective stations checked
+  have same := (phase p pBounds.1 pBounds.2 (member pInside)).trans
+    (phase q qBounds.1 qBounds.2 (member qInside)).symm
+  have rightParity (r : Gap word) : rightEndParity word r = ((gapRight word r).val + 1) % 2 := by
+    cases dir : goingRight word r.val <;> simp [rightEndParity,gapRight,dir]
+    omega
+  have opposite (r : Gap word) : (gapLeft word r).val % 2 ≠ (gapRight word r).val % 2 := by
+    cases dir : goingRight word r.val <;> simp [gapLeft,gapRight,dir] <;> omega
+  intro a b atA atB
+  have aParity := RayStationStack.coincident_point_parity order injective stations checked (atA.trans pEdge.symm)
+  have bParity := RayStationStack.coincident_point_parity order injective stations checked (atB.trans qEdge.symm)
+  rw [rightParity,rightParity] at same
+  have diff := opposite p
+  omega
+
+/-- In a turn-only maximal component all right ends have the same
+folded side, including those at the spatial extremes. -/
+theorem Blocks.spanSidesOpposite_of_internal_turns
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    {g : Gap word} (gm : g ∈ blocks.columns i)
+    (maximal : (gapSegment order injective g).IsTop) (turns : blocks.InternalTurns i) :
+    (gapSegment order injective g).SpanSidesOpposite := by
+  let roof := gapSegment order injective g
+  obtain ⟨p,pInside,pEdge⟩ := roof.spanLeft_attained
+  obtain ⟨q,qInside,qEdge⟩ := roof.spanRight_attained
+  obtain ⟨a,rfl⟩ := (gapSegment_bijective order injective).2 p
+  obtain ⟨b,rfl⟩ := (gapSegment_bijective order injective).2 q
+  exact blocks.spanSidesOpposite_of_turns_between_extreme_gaps stations checked top gm maximal
+    ⟨Fin.zero_le a,Fin.le_last a⟩ ⟨Fin.zero_le b,Fin.le_last b⟩
+    pInside qInside pEdge qEdge (fun j _ _ cut => turns j cut)
+
 /-- What remains of the span parity induction after the empty cuts,
 marked final gaps, and gaps bounded by two rays have been handled. -/
 def RemainingSpanSides (word : List Junction) : Prop :=
@@ -1167,6 +1411,10 @@ def RemainingSpanSides (word : List Junction) : Prop :=
     (_stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
     (_checked : check (drawWord x height) = true) (g : Gap word),
     (gapSegment order injective g).IsTop →
+    (∀ (first : Bool) (blocks : Blocks first x) (i : Fin (blocks.boundaries + 1)),
+      (∀ a b : Gap word, blocks.index a = blocks.index b ↔
+        topComponent _checked (gapSegment order injective a) = topComponent _checked (gapSegment order injective b)) →
+      g ∈ blocks.columns i → ¬ blocks.InternalTurns i) →
     (IsStation word (gapLeft word g) ∨ IsStation word (gapRight word g)) →
     (∀ pre r keep m, drawWord x height = pre ++ [r] → r.marks = keep ++ [m] → g ≠ Fin.last _) →
     (¬ GapCovered x height g → (g = 0 ∨ g = Fin.last word.length)) →
@@ -1175,81 +1423,96 @@ def RemainingSpanSides (word : List Junction) : Prop :=
     (∀ s : List Junction, s.length < word.length → CheckedSpanSides s) →
     (gapSegment order injective g).SpanSidesOpposite
 
+theorem checkedSpanSides_of_remaining_step
+    {word : List Junction} (remaining : RemainingSpanSides word)
+    (shorter : ∀ w : List Junction, w.length < word.length → CheckedSpanSides w) :
+    CheckedSpanSides word := by
+  intro x height order injective checked g maximal
+  let roof := gapSegment order injective g
+  have stations : ∀ {s t}, IsStation word s → x s = x t → s = t :=
+    drawWord_stations_separate_of_check order checked
+  by_cases turnOnly : ∃ (first : Bool) (blocks : Blocks first x) (i : Fin (blocks.boundaries + 1)),
+      (∀ a b : Gap word, blocks.index a = blocks.index b ↔
+        topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b)) ∧
+      g ∈ blocks.columns i ∧ blocks.InternalTurns i
+  · obtain ⟨first,blocks,i,top,gm,turns⟩ := turnOnly
+    exact blocks.spanSidesOpposite_of_internal_turns stations checked top gm maximal turns
+  have notTurnOnly first (blocks : Blocks first x) i
+      (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+        topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+      (gm : g ∈ blocks.columns i) (turns : blocks.InternalTurns i) : False :=
+    turnOnly ⟨first,blocks,i,top,gm,turns⟩
+  by_cases station : IsStation word (gapLeft word g) ∨ IsStation word (gapRight word g)
+  swap
+  · have lStation : ¬ IsStation word (gapLeft word g) := fun h => station (Or.inl h)
+    have rStation : ¬ IsStation word (gapRight word g) := fun h => station (Or.inr h)
+    obtain ⟨j,left,jRay⟩ := RayParity.exists_ray_of_not_station lStation
+    obtain ⟨k,right,kRay⟩ := RayParity.exists_ray_of_not_station rStation
+    have jEnd : markerPoint j = g.castSucc ∨ markerPoint j = g.succ := by
+      cases travel : goingRight word g.val
+      · exact Or.inr (by simpa [gapLeft,travel] using left)
+      · exact Or.inl (by simpa [gapLeft,travel] using left)
+    have kEnd : markerPoint k = g.castSucc ∨ markerPoint k = g.succ := by
+      cases travel : goingRight word g.val
+      · exact Or.inl (by simpa [gapRight,travel] using right)
+      · exact Or.inr (by simpa [gapRight,travel] using right)
+    exact Segment.spanSidesOpposite_of_ray_endpoints stations checked jRay kRay
+      (height_eq_of_endpoint_marker jRay jEnd).le (height_eq_of_endpoint_marker kRay kEnd).le
+      (congrArg x left.symm) (congrArg x right.symm)
+  by_cases final : ∃ pre r keep m, drawWord x height = pre ++ [r] ∧ r.marks = keep ++ [m] ∧
+      g = Fin.last word.length
+  · obtain ⟨pre,r,keep,m,drawn,marks,rfl⟩ := final
+    have read := (word_drawWord_of_order order).symm.trans (congrArg RayDiagram.word drawn)
+    subst word
+    obtain ⟨blocks,top⟩ := exists_blocks false order injective stations checked
+    let i := blocks.index (Fin.last (RayDiagram.word (pre ++ [r])).length)
+    have gm : Fin.last _ ∈ blocks.columns i := blocks.mem_columns.mpr rfl
+    have highest {p : Gap (RayDiagram.word (pre ++ [r]))} (pm : p ∈ blocks.columns i) (ne : p ≠ Fin.last _) :
+        height (gapRun _ p) < height (gapRun _ (Fin.last _)) := by
+      have same := (top p (Fin.last _)).mp (blocks.mem_columns.mp pm).symm
+      have inside := within_topComponent checked (gapSegment order injective p)
+      rw [same, ← maximal _ (within_topComponent checked _)] at inside
+      have low := lt_of_le_of_ne inside.height_le
+        (fun eq => ne (gapSegment_injective order injective (inside.eq_of_height_eq checked eq)))
+      simpa only [Segment.height,gapSegment_height] using low
+    exact blocks.spanSidesOpposite_of_marked_final_gap stations checked top drawn marks gm highest shorter
+  have notMarked : ∀ pre r keep m, drawWord x height = pre ++ [r] → r.marks = keep ++ [m] →
+      g ≠ Fin.last word.length := fun pre r keep m drawn marks atEnd => final ⟨pre,r,keep,m,drawn,marks,atEnd⟩
+  by_cases endGap : g = 0 ∨ g = Fin.last word.length
+  swap
+  · by_cases covered : GapCovered x height g
+    · exact remaining x height order injective stations checked g maximal notTurnOnly station notMarked
+        (fun uncovered => (uncovered covered).elim) (fun uncovered => (uncovered covered).elim) shorter
+    · exact spanSidesOpposite_of_uncovered_nonterminal order injective stations checked maximal
+        covered (fun eq => endGap (Or.inl eq)) (fun eq => endGap (Or.inr eq)) shorter
+  by_cases initial : ∃ j : Fin word.length, j.castSucc = 0 ∧ (word.get j).switchWalls = true ∧
+      g = 0 ∧ ¬ GapCovered x height g
+  · obtain ⟨j,jZero,jRay,rfl,uncovered⟩ := initial
+    obtain ⟨blocks,top⟩ := exists_blocks false order injective stations checked
+    let i := blocks.index (0 : Gap word)
+    have gm : (0 : Gap word) ∈ blocks.columns i := blocks.mem_columns.mpr rfl
+    have highest (p : Gap word) (pm : p ∈ blocks.columns i) (ne : p ≠ 0) :
+        height (gapRun word p) < height (gapRun word (0 : Gap word)) := by
+      have same := (top p (0 : Gap word)).mp (blocks.mem_columns.mp pm).symm
+      have inside := within_topComponent checked (gapSegment order injective p)
+      rw [same, ← maximal _ (within_topComponent checked _)] at inside
+      have low := lt_of_le_of_ne inside.height_le
+        (fun eq => ne (gapSegment_injective order injective (inside.eq_of_height_eq checked eq)))
+      simpa only [Segment.height,gapSegment_height] using low
+    obtain ⟨cut⟩ := blocks.exists_ceiling_cut_of_uncovered order gm uncovered highest
+    exact cut.spanSidesOpposite_of_initial_ray order injective stations checked jZero jRay
+  exact remaining x height order injective stations checked g maximal notTurnOnly station notMarked
+    (fun _ => endGap) (fun openGap zero j start => Bool.eq_false_iff.mpr
+      (fun ray => initial ⟨j,start,ray,zero,openGap⟩)) shorter
+
 theorem checkedSpanSides_iff_remaining :
     (∀ word, CheckedSpanSides word) ↔ ∀ word, RemainingSpanSides word := by
   constructor
-  · intro all word x height order injective _ checked g maximal _ _ _ _ _
+  · intro all word x height order injective _ checked g maximal _ _ _ _ _ _
     exact all word x height order injective checked g maximal
   · intro remaining word
     induction word using (measure (fun w : List Junction => w.length)).wf.induction with
-    | h word ih =>
-      intro x height order injective checked g maximal
-      let roof := gapSegment order injective g
-      have stations : ∀ {s t}, IsStation word s → x s = x t → s = t :=
-        drawWord_stations_separate_of_check order checked
-      by_cases station : IsStation word (gapLeft word g) ∨ IsStation word (gapRight word g)
-      swap
-      · have lStation : ¬ IsStation word (gapLeft word g) := fun h => station (Or.inl h)
-        have rStation : ¬ IsStation word (gapRight word g) := fun h => station (Or.inr h)
-        obtain ⟨j,left,jRay⟩ := RayParity.exists_ray_of_not_station lStation
-        obtain ⟨k,right,kRay⟩ := RayParity.exists_ray_of_not_station rStation
-        have jEnd : markerPoint j = g.castSucc ∨ markerPoint j = g.succ := by
-          cases travel : goingRight word g.val
-          · exact Or.inr (by simpa [gapLeft,travel] using left)
-          · exact Or.inl (by simpa [gapLeft,travel] using left)
-        have kEnd : markerPoint k = g.castSucc ∨ markerPoint k = g.succ := by
-          cases travel : goingRight word g.val
-          · exact Or.inl (by simpa [gapRight,travel] using right)
-          · exact Or.inr (by simpa [gapRight,travel] using right)
-        exact Segment.spanSidesOpposite_of_ray_endpoints stations checked jRay kRay
-          (height_eq_of_endpoint_marker jRay jEnd).le (height_eq_of_endpoint_marker kRay kEnd).le
-          (congrArg x left.symm) (congrArg x right.symm)
-      have shorter : ∀ s : List Junction, s.length < word.length → CheckedSpanSides s := ih
-      by_cases final : ∃ pre r keep m, drawWord x height = pre ++ [r] ∧ r.marks = keep ++ [m] ∧
-          g = Fin.last word.length
-      · obtain ⟨pre,r,keep,m,drawn,marks,rfl⟩ := final
-        have read := (word_drawWord_of_order order).symm.trans (congrArg RayDiagram.word drawn)
-        subst word
-        obtain ⟨blocks,top⟩ := exists_blocks false order injective stations checked
-        let i := blocks.index (Fin.last (RayDiagram.word (pre ++ [r])).length)
-        have gm : Fin.last _ ∈ blocks.columns i := blocks.mem_columns.mpr rfl
-        have highest {p : Gap (RayDiagram.word (pre ++ [r]))} (pm : p ∈ blocks.columns i) (ne : p ≠ Fin.last _) :
-            height (gapRun _ p) < height (gapRun _ (Fin.last _)) := by
-          have same := (top p (Fin.last _)).mp (blocks.mem_columns.mp pm).symm
-          have inside := within_topComponent checked (gapSegment order injective p)
-          rw [same, ← maximal _ (within_topComponent checked _)] at inside
-          have low := lt_of_le_of_ne inside.height_le
-            (fun eq => ne (gapSegment_injective order injective (inside.eq_of_height_eq checked eq)))
-          simpa only [Segment.height,gapSegment_height] using low
-        exact blocks.spanSidesOpposite_of_marked_final_gap stations checked top drawn marks gm highest shorter
-      have notMarked : ∀ pre r keep m, drawWord x height = pre ++ [r] → r.marks = keep ++ [m] →
-          g ≠ Fin.last word.length := fun pre r keep m drawn marks atEnd => final ⟨pre,r,keep,m,drawn,marks,atEnd⟩
-      by_cases endGap : g = 0 ∨ g = Fin.last word.length
-      swap
-      · by_cases covered : GapCovered x height g
-        · exact remaining word x height order injective stations checked g maximal station notMarked
-            (fun uncovered => (uncovered covered).elim) (fun uncovered => (uncovered covered).elim) shorter
-        · exact spanSidesOpposite_of_uncovered_nonterminal order injective stations checked maximal
-            covered (fun eq => endGap (Or.inl eq)) (fun eq => endGap (Or.inr eq)) shorter
-      by_cases initial : ∃ j : Fin word.length, j.castSucc = 0 ∧ (word.get j).switchWalls = true ∧
-          g = 0 ∧ ¬ GapCovered x height g
-      · obtain ⟨j,jZero,jRay,rfl,uncovered⟩ := initial
-        obtain ⟨blocks,top⟩ := exists_blocks false order injective stations checked
-        let i := blocks.index (0 : Gap word)
-        have gm : (0 : Gap word) ∈ blocks.columns i := blocks.mem_columns.mpr rfl
-        have highest (p : Gap word) (pm : p ∈ blocks.columns i) (ne : p ≠ 0) :
-            height (gapRun word p) < height (gapRun word (0 : Gap word)) := by
-          have same := (top p (0 : Gap word)).mp (blocks.mem_columns.mp pm).symm
-          have inside := within_topComponent checked (gapSegment order injective p)
-          rw [same, ← maximal _ (within_topComponent checked _)] at inside
-          have low := lt_of_le_of_ne inside.height_le
-            (fun eq => ne (gapSegment_injective order injective (inside.eq_of_height_eq checked eq)))
-          simpa only [Segment.height,gapSegment_height] using low
-        obtain ⟨cut⟩ := blocks.exists_ceiling_cut_of_uncovered order gm uncovered highest
-        exact cut.spanSidesOpposite_of_initial_ray order injective stations checked jZero jRay
-      exact remaining word x height order injective stations checked g maximal station notMarked
-        (fun _ => endGap) (fun openGap zero j start => Bool.eq_false_iff.mpr
-          (fun ray => initial ⟨j,start,ray,zero,openGap⟩)) shorter
+    | h word ih => exact checkedSpanSides_of_remaining_step (remaining word) ih
 
 /-- For a covered maximal final gap, orders and span parities for
 shorter words give both induction properties for this component. -/
@@ -1471,6 +1734,213 @@ theorem Blocks.CoveredFinalRayWithLeftPorts.assemble
   rw [atCeiling] at below
   exact (lt_irrefl _) below.1
 
+/-- When the ceiling fixes both span endpoints, the open side chains
+inherit their contact and exterior parities from the child spans. -/
+theorem Blocks.phase_and_end_ports_of_span_parities
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat} {g : Gap word}
+    {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (gm : g ∈ blocks.columns i)
+    (highest : ∀ p ∈ blocks.columns i, p ≠ g → height (gapRun word p) < height (gapRun word g))
+    (cut : CeilingCut x g) {b : Bool} {n : Nat} (chain : CeilingSideChain order injective cut b n)
+    (leftEdge : (gapSegment order injective g).spanLeft = x (gapLeft word g))
+    (rightEdge : (gapSegment order injective g).spanRight = x (gapRight word g))
+    (parity : ∀ k, (chain.component k).lower.val.ofBelowHeight.SpanSidesOpposite) :
+    ∃ phase : Nat, (∀ k : Fin n, (chain.ray k).val.val % 2 = (phase + k.val) % 2) ∧
+      cut.EndPorts chain blocks i phase := by
+  have opposite (j k : Fin n) (next : j.val + 1 = k.val) :
+      (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2 := by
+    have same : j.succ = k.castSucc := Fin.ext next
+    have left := chain.rightStart j
+    have right := chain.leftEnd k
+    rw [← same] at right
+    have h := parity j.succ (markerPoint (chain.ray j).val) (markerPoint (chain.ray k).val)
+      ((left.symm.trans (spans_ofBelowHeight (chain.component j.succ).lower.val).1.symm))
+      ((right.symm.trans (spans_ofBelowHeight (chain.component j.succ).lower.val).2.symm))
+    change ((chain.ray j).val.val + 1) % 2 ≠ ((chain.ray k).val.val + 1) % 2 at h
+    omega
+  let emptyPhase := if b then (gapLeft word g).val % 2 else ((gapRight word g).val + 1) % 2
+  have plan : ∃ phase : Nat, (∀ k : Fin n, (chain.ray k).val.val % 2 = (phase + k.val) % 2) ∧
+      (n = 0 → phase = emptyPhase) := by
+    by_cases nonempty : 0 < n
+    · let phase := (chain.ray ⟨0,nonempty⟩).val.val % 2
+      refine ⟨phase,?_ ,fun h => (nonempty.ne' h).elim⟩
+      have step (k : Nat) (bound : k < n) :
+          (chain.ray ⟨k,bound⟩).val.val % 2 = (phase + k) % 2 := by
+        induction k with
+        | zero => simp [phase]
+        | succ k ih =>
+          let l : Fin n := ⟨k, Nat.lt_of_succ_lt bound⟩
+          let r : Fin n := ⟨k+1,bound⟩
+          have diff := opposite l r rfl
+          have old : (chain.ray l).val.val % 2 = (phase + k) % 2 := ih l.isLt
+          change (chain.ray r).val.val % 2 = (phase + (k+1)) % 2
+          omega
+      exact fun k => step k.val k.isLt
+    · exact ⟨emptyPhase,fun k => (nonempty (Nat.zero_lt_of_lt k.isLt)).elim,fun _ => rfl⟩
+  obtain ⟨phase,alternates,empty⟩ := plan
+  have edges (k : Fin (n + 1)) :
+      x (gapLeft word g) ≤ (chain.component k).spanLeft ∧
+      (chain.component k).spanRight ≤ x (gapRight word g) := by
+    let lower := (chain.component k).lower
+    obtain ⟨p,atP⟩ := (gapSegment_bijective order injective).2 lower.val.ofBelowHeight
+    have own : chain.Owns k p := by
+      change (gapSegment order injective p).Within lower.val.ofBelowHeight
+      rw [atP]
+      exact Within.refl _
+    have under := (chain.mem_columns_iff_within_side checked).mp (chain.mem_columns.mpr ⟨k,own⟩)
+    have bounds := (atP ▸ under.2.1).span_nested
+    simpa only [spans_ofBelowHeight, leftEdge, rightEdge] using bounds
+  have leftInterface {j : Fin word.length} (cross : blocks.index j.castSucc ≠ blocks.index j.succ)
+      (enter : blocks.index (rightTunnelColumn word j) = i) : x (gapLeft word g) = x (markerPoint j) :=
+    leftEdge.symm.trans ((blocks.span_edges_at_interfaces checked top gm (fun {_} => highest _) cross).1 enter)
+  have rightInterface {j : Fin word.length} (cross : blocks.index j.castSucc ≠ blocks.index j.succ)
+      (exit : blocks.index (leftTunnelColumn word j) = i) : x (gapRight word g) = x (markerPoint j) :=
+    rightEdge.symm.trans ((blocks.span_edges_at_interfaces checked top gm (fun {_} => highest _) cross).2 exit)
+  have columns := chain.columns_eq_sideColumns cut checked top gm highest
+  refine ⟨phase,alternates,?_⟩
+  intro j p pm port leaving
+  have locate := cut.lower_port_at_ceiling_end order highest (fun {_} => leftInterface)
+    (fun {_} => rightInterface) pm port leaving
+  obtain ⟨k,own⟩ := chain.mem_columns.mp (columns.symm ▸ pm)
+  have reaches := chain.owner_at_ceiling_end checked own
+  cases b
+  · have atEnd := reaches.2 locate.1.symm.le
+    refine ⟨atEnd ▸ own,?_⟩
+    by_cases zero : n = 0
+    · have same := RayStationStack.coincident_point_parity order injective stations checked locate.2
+      change (gapRight word g).val % 2 = (j.val + 1) % 2 at same
+      rw [empty zero,zero]
+      change j.val % 2 = (((gapRight word g).val + 1) % 2 + 0) % 2
+      omega
+    · let t : Fin n := ⟨n-1,by omega⟩
+      have next : t.succ = Fin.last n := Fin.ext (by change n - 1 + 1 = n; omega)
+      have start := chain.rightStart t
+      rw [next] at start
+      have edge : (chain.component (Fin.last n)).spanRight = x (markerPoint j) := by
+        have bound := (chain.owner_bounds (atEnd ▸ own : chain.Owns (Fin.last n) p)).2
+        exact (le_antisymm (edges _).2 (locate.1.symm.trans_le bound)).trans locate.2
+      have neq := parity (Fin.last n) (markerPoint (chain.ray t).val) (markerPoint j)
+        (start.symm.trans (spans_ofBelowHeight (chain.component (Fin.last n)).lower.val).1.symm)
+        (edge.symm.trans (spans_ofBelowHeight (chain.component (Fin.last n)).lower.val).2.symm)
+      change ((chain.ray t).val.val + 1) % 2 ≠ (j.val + 1) % 2 at neq
+      have last := alternates t
+      change (chain.ray t).val.val % 2 = (phase + (n-1)) % 2 at last
+      omega
+  · have atEnd := reaches.1 locate.1.le
+    refine ⟨atEnd ▸ own,?_⟩
+    by_cases zero : n = 0
+    · have same := RayStationStack.coincident_point_parity order injective stations checked locate.2
+      change (gapLeft word g).val % 2 = (j.val + 1) % 2 at same
+      rw [empty zero]
+      change j.val % 2 = ((gapLeft word g).val % 2 + 1) % 2
+      omega
+    · let t : Fin n := ⟨0,Nat.pos_of_ne_zero zero⟩
+      have finish : (chain.component 0).spanRight = x (markerPoint (chain.ray t).val) := chain.leftEnd t
+      have edge : (chain.component 0).spanLeft = x (markerPoint j) := by
+        have bound := (chain.owner_bounds (atEnd ▸ own : chain.Owns 0 p)).1
+        exact (le_antisymm (bound.trans_eq locate.1) (edges _).1).trans locate.2
+      have neq := parity 0 (markerPoint j) (markerPoint (chain.ray t).val)
+        (edge.symm.trans (spans_ofBelowHeight (chain.component 0).lower.val).1.symm)
+        (finish.symm.trans (spans_ofBelowHeight (chain.component 0).lower.val).2.symm)
+      change (j.val + 1) % 2 ≠ ((chain.ray t).val.val + 1) % 2 at neq
+      have first := alternates t
+      change (chain.ray t).val.val % 2 = (phase+0) % 2 at first
+      omega
+
+/-- For an uncovered marked final gap, the lower children and their
+span parities both come from the clipped prefix. No spanning gaps or
+separate assumptions about exterior ports are needed. -/
+theorem Blocks.hasCheckedComponentOrder_of_uncovered_final_ray_of_smaller_span_parities
+    {pre : List Run} {r : Run} {keep : List RayMatching.Mark} {m : RayMatching.Mark}
+    {x : WordPoint (RayDiagram.word (pre ++ [r])) → Nat}
+    {height : RunIndex (RayDiagram.word (pre ++ [r])) → Nat} {first : Bool}
+    (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (stations : ∀ {s t}, IsStation (RayDiagram.word (pre ++ [r])) s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap (RayDiagram.word (pre ++ [r])), blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (drawn : drawWord x height = pre ++ [r]) (marks : r.marks = keep ++ [m])
+    (gm : Fin.last _ ∈ blocks.columns i)
+    (highest : ∀ {p}, p ∈ blocks.columns i → p ≠ Fin.last _ →
+      height (gapRun _ p) < height (gapRun _ (Fin.last _)))
+    (uncovered : ¬ GapCovered x height (Fin.last _))
+    (smaller : ∀ w : List Junction, w.length < (RayDiagram.word (pre ++ [r])).length →
+      CheckedComponentOrders w)
+    (smallerParity : ∀ w : List Junction, w.length < (RayDiagram.word (pre ++ [r])).length →
+      CheckedSpanSides w) :
+    blocks.HasCheckedComponentOrder order injective i := by
+  let long := RayDiagram.word (pre ++ [r])
+  let g := Fin.last long.length
+  let b := goingRight long long.length
+  have whole : check (pre ++ [r]) = true := drawn ▸ checked
+  have maximal := final_gap_isTop blocks checked top drawn rfl gm (fun _ => highest)
+  obtain ⟨cut⟩ := blocks.exists_ceiling_cut_of_uncovered order gm uncovered (fun _ => highest)
+  by_cases existsLower : ∃ p ∈ blocks.columns i, p ≠ g
+  · obtain ⟨p,pm,pg⟩ := existsLower
+    have onSide : p ∈ cut.sideColumns blocks i b := by
+      have outside := cut.excludes p pg
+      have other : ¬ p ∈ cut.sideColumns blocks i (!b) := by
+        intro mem
+        have leads := cut.side_columns_before_after order mem
+        have direction : goingRight long g.val = b := rfl
+        change (if (Bool.not b == goingRight long g.val) then p.val < g.val else g.val < p.val) at leads
+        rw [direction] at leads
+        have after : g.val < p.val := by cases hd : b <;> simpa [hd] using leads
+        exact (Nat.not_lt_of_ge (Nat.le_of_lt_succ p.isLt)) after
+      apply cut.mem_sideColumns.mpr ⟨pm,pg,?_⟩
+      cases hd : b
+      · exact outside.resolve_left (fun left => other (cut.mem_sideColumns.mpr
+          ⟨pm,pg,by simpa [hd] using left⟩))
+      · exact outside.resolve_right (fun right => other (cut.mem_sideColumns.mpr
+          ⟨pm,pg,by simpa [hd] using right⟩))
+    obtain ⟨n,⟨chain⟩⟩ := blocks.exists_ceiling_side_chain cut order injective stations checked gm
+      (fun _ => highest) b (cut.side_nonempty_of_mem_sideColumns checked top gm (fun _ => highest) onSide)
+    have parity (k : Fin (n + 1)) : (chain.component k).lower.val.ofBelowHeight.SpanSidesOpposite := by
+      let lower := (chain.component k).lower
+      obtain ⟨q,hq⟩ := (gapSegment_bijective order injective).2 lower.val.ofBelowHeight
+      have owns : chain.Owns k q := by
+        change (gapSegment order injective q).Within lower.val.ofBelowHeight
+        rw [hq]
+        exact Within.refl _
+      have data := (chain.mem_columns_iff_within_side checked).mp (chain.mem_columns.mpr ⟨k,owns⟩)
+      have under := hq ▸ data.2.1
+      exact spanParity_of_lower_component_of_top_final_ray lower under stations checked drawn whole marks maximal smallerParity
+    obtain ⟨runs,valid,embed,deleted,read,_,_,_⟩ :=
+      exists_scaled_top_final_ray_clip_preserving_components whole marks maximal
+    let short := RayDiagram.word runs
+    have len : long.length = short.length + 1 := by
+      change long = short ++ [_] at read
+      rw [read,List.length_append,List.length_singleton]
+    let j : Fin long.length := ⟨short.length, by omega⟩
+    have atLast : j.succ = g := Fin.ext (show short.length + 1 = long.length from len.symm)
+    obtain ⟨left,right⟩ := cut.span_edges_of_final_ray order injective checked
+      (j := j) atLast (last_written_ray read j rfl)
+    obtain ⟨phase,alternates,ends⟩ := blocks.phase_and_end_ports_of_span_parities stations checked top
+      gm (fun _ => highest) cut chain left right parity
+    have span := Segment.spanSidesOpposite_of_endpoint_span stations checked left right
+    have opposite {j k : Fin long.length} (jc : blocks.index j.castSucc ≠ blocks.index j.succ)
+        (kc : blocks.index k.castSucc ≠ blocks.index k.succ)
+        (enter : blocks.index (rightTunnelColumn long j) = i)
+        (exit : blocks.index (leftTunnelColumn long k) = i) : j.val % 2 ≠ k.val % 2 := by
+      have ne := span (markerPoint j) (markerPoint k)
+        (((blocks.span_edges_at_interfaces checked top gm highest jc).1 enter).symm)
+        (((blocks.span_edges_at_interfaces checked top gm highest kc).2 exit).symm)
+      change (j.val + 1) % 2 ≠ (k.val + 1) % 2 at ne
+      omega
+    exact blocks.hasCheckedComponentOrder_of_uncovered_terminal_ray stations checked top
+      ⟨pre,r,keep,m,drawn,marks,cut,gm,(fun _ => highest),n,phase,chain,alternates,ends,@opposite⟩ smaller
+  · apply blocks.hasCheckedComponentOrder_of_no_retained_cuts order injective stations checked top
+    intro j both
+    by_cases first : j.castSucc = g
+    · exact existsLower ⟨j.succ,both.2,fun second => Fin.castSucc_lt_succ.ne (first.trans second.symm)⟩
+    · exact existsLower ⟨j.castSucc,both.1,first⟩
+
 /-- Data for reassembling a covered terminal gap after its last ray is
 removed. Its lower children get their orders from the shorter word. -/
 structure Blocks.CoveredTerminalRayCeiling {word : List Junction} {x : WordPoint word → Nat}
@@ -1562,6 +2032,34 @@ def Blocks.CoveredTerminalRayCeiling.of_spanning_children
     exact ⟨p, lo, hi⟩)
   exterior := blocks.lowerPortsSpan_of_no_retained_end_cuts chain stations checked
     columns contacts noEndCuts exterior
+
+/-- A marked final gap is assembled from shorter checked words in
+both the covered and uncovered cases. -/
+theorem Blocks.hasCheckedComponentOrder_of_marked_final_gap
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    {pre : List Run} {r : Run} {keep : List RayMatching.Mark} {m : RayMatching.Mark}
+    (drawn : drawWord x height = pre ++ [r]) (marks : r.marks = keep ++ [m])
+    (gm : Fin.last word.length ∈ blocks.columns i)
+    (highest : ∀ {p}, p ∈ blocks.columns i → p ≠ Fin.last word.length →
+      height (gapRun word p) < height (gapRun word (Fin.last word.length)))
+    (smaller : ∀ w : List Junction, w.length < word.length → CheckedComponentOrders w)
+    (smallerParity : ∀ w : List Junction, w.length < word.length → CheckedSpanSides w) :
+    blocks.HasCheckedComponentOrder order injective i := by
+  have read := (word_drawWord_of_order order).symm.trans (congrArg RayDiagram.word drawn)
+  subst word
+  by_cases covered : GapCovered x height (Fin.last _)
+  · obtain ⟨_, ⟨chain⟩⟩ := exists_covered_ceiling_chain order injective stations checked covered
+    have columns := blocks.columns_eq_insert_lowerColumns chain checked top gm (@highest)
+    exact (blocks.hasCheckedComponentOrder_of_covered_terminal_ray_of_smaller_span_parities
+      stations checked top drawn marks chain columns covered smaller smallerParity).1
+  · exact blocks.hasCheckedComponentOrder_of_uncovered_final_ray_of_smaller_span_parities
+      stations checked top drawn marks gm highest covered smaller smallerParity
 
 /-- The word-length induction handles terminal rays before
 passing the remaining components to its callback. -/

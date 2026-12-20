@@ -971,6 +971,10 @@ run preserves both cached acceptance and static foldability.
   Empty cuts through uncovered nonterminal components preserve the
   endpoint comparisons in both shorter halves. A ray fixes the span
   endpoint at its abscissa when it lies on the ceiling.
+  For an uncovered nonterminal ceiling, these comparisons put
+  each exterior port on the side of its corresponding half.
+  Marked final gaps, covered or uncovered, inherit orders from
+  the shorter drawing when its components satisfy span parity.
   [TerminalRayCeiling.lean](MapFolding/TerminalRayCeiling.lean)
   Components away from the clipped ray inherit their full wall order,
   including exposure and comparisons at exterior ports.
