@@ -127,15 +127,16 @@ def RemainingComponentSoundnessAt (w : List Junction) : Prop :=
           ¬ AcceptedShortTurnExpansion core) →
       ∀ (x : WordPoint w → Nat) (height : RunIndex w → Nat)
         (order : RayDiagram.WordDrawingOrder x height) (injective : Function.Injective height),
-        (∀ {s t}, IsStation w s → x s = x t → s = t) →
-        ∀ (checked : RayDiagram.check (RayDiagram.drawWord x height) = true) (blocks : Blocks false x),
+        ∀ (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+          (checked : RayDiagram.check (RayDiagram.drawWord x height) = true) (blocks : Blocks false x),
           (∀ a b : Gap w, blocks.index a = blocks.index b ↔
             RayDiagram.Segment.topComponent checked (RayFaceAccounting.gapSegment order injective a) =
               RayDiagram.Segment.topComponent checked (RayFaceAccounting.gapSegment order injective b)) →
           (∃ i, 4 < (blocks.columns i).card ∧ blocks.HasTwoDisjointPairs i ∧
             ¬ blocks.HasLocalOrderWithOppositeInterfaces height i ∧
             ¬ blocks.InternalTurns i ∧
-            ¬ blocks.HasCeilingOverSingleLowerRun height i) →
+            ¬ blocks.HasCeilingOverSingleLowerRun height i ∧
+            ¬ Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked)) →
           FlatFoldable (Assignment.fromJunctions false w.get)
 
 def RemainingComponentSoundness : Prop := ∀ w, RemainingComponentSoundnessAt w
@@ -197,8 +198,11 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
             have multipleLowerRuns : ¬ blocks.HasCeilingOverSingleLowerRun height i := fun shape =>
               missing (blocks.hasLocalOrderWithOppositeInterfaces_of_single_lower_run
                 order injective stations checked top shape)
+            have lacksSpanningAssembly :
+                ¬ Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked) :=
+              fun ⟨cert⟩ => missing (cert.withOppositeInterfaces blocks order injective stations checked)
             apply sound w alternating reduced ?_ ?_ x height order injective stations checked blocks top
-              ⟨i, five, pairs, missing, obstruction, multipleLowerRuns⟩
+              ⟨i, five, pairs, missing, obstruction, multipleLowerRuns, lacksSpanningAssembly⟩
             · intro bad
               exact Bool.noConfusion (accepted.symm.trans bad.solveWordCached_eq_false)
             · intro leading core trailing reads leftTurns rightTurns

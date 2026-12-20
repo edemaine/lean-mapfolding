@@ -1,5 +1,6 @@
 import MapFolding.CeilingComponents
 import MapFolding.RayChainAssembly
+import MapFolding.ThreeGapRayOrders
 
 /-! A covered ceiling puts its lower components in a balanced ray chain.
 Orders exposing the child ports assemble into an order below the ceiling. -/
@@ -100,6 +101,11 @@ theorem exists_order (first : Bool) (checked : check (drawWord x height) = true)
 def Owns (i : Fin (m + 1)) (p : Gap word) : Prop :=
   (gapSegment order injective p).Within (chain.component i).val.val.ofBelowHeight
 
+/-- A single gap reaches both ends of its lower component. -/
+def Spans (i : Fin (m + 1)) (p : Gap word) : Prop :=
+  chain.Owns i p ∧ x (gapLeft word p) = (chain.component i).val.val.spanLeft ∧
+    x (gapRight word p) = (chain.component i).val.val.spanRight
+
 /-- The retained gaps in all components under the ceiling. -/
 noncomputable def lowerColumns : Finset (Gap word) := by
   classical
@@ -119,6 +125,318 @@ private theorem owner_bounds (checked : check (drawWord x height) = true)
     (chain.component i).val.val.spanLeft ≤ x (gapLeft word p) ∧
       x (gapRight word p) ≤ (chain.component i).val.val.spanRight :=
   ((chain.component i).val.contains_iff_span checked (chain.owner_low own)).mp own
+
+/-- An open overlap with a child's span is sufficient for ownership
+at the lower height cut. -/
+theorem owns_iff_span_overlap (checked : check (drawWord x height) = true)
+    {i : Fin (m + 1)} {p : Gap word} :
+    chain.Owns i p ↔ height (gapRun word p) < height (gapRun word g) ∧
+      (chain.component i).val.val.spanLeft < x (gapRight word p) ∧
+      x (gapLeft word p) < (chain.component i).val.val.spanRight := by
+  constructor
+  · intro own
+    have low := chain.owner_low own
+    exact ⟨by simpa only [Segment.height, gapSegment_height] using low,
+      ((chain.component i).val.contains_iff_span_overlap checked low).mp own⟩
+  · rintro ⟨low, left, right⟩
+    have below : (gapSegment order injective p).height < (gapSegment order injective g).height := by
+      simpa only [Segment.height, gapSegment_height] using low
+    exact ((chain.component i).val.contains_iff_span_overlap checked below).mpr ⟨left, right⟩
+
+private theorem owns_of_overlap (checked : check (drawWord x height) = true)
+    {i : Fin (m + 1)} {p q : Gap word} (own : chain.Owns i p)
+    (low : height (gapRun word q) < height (gapRun word g)) (ov : GapOverlap x p q) :
+    chain.Owns i q := by
+  have bounds := chain.owner_bounds checked own
+  exact (chain.owns_iff_span_overlap checked).mpr
+    ⟨low, bounds.1.trans_lt ov.1, ov.2.trans_le bounds.2⟩
+
+/-- The cut has exactly one incident column in the given child. -/
+def Leaves (i : Fin (m + 1)) (j : Fin word.length) : Prop :=
+  (chain.Owns i j.castSucc ∧ ¬ chain.Owns i j.succ) ∨
+    (chain.Owns i j.succ ∧ ¬ chain.Owns i j.castSucc)
+
+private theorem marker_in_owned_span (checked : check (drawWord x height) = true)
+    {i : Fin (m + 1)} {j : Fin word.length} {p : Gap word} (own : chain.Owns i p)
+    (incident : p = j.castSucc ∨ p = j.succ) :
+    (chain.component i).val.val.spanLeft ≤ x (markerPoint j) ∧
+      x (markerPoint j) ≤ (chain.component i).val.val.spanRight := by
+  have bounds := chain.owner_bounds checked own
+  have width := order.gaps p
+  rcases incident with rfl | rfl
+  · change _ ≤ x j.castSucc.succ ∧ x j.castSucc.succ ≤ _
+    cases dir : goingRight word j.castSucc.val <;>
+      simp only [gapLeft, gapRight, dir, Bool.false_eq_true, ↓reduceIte] at bounds width <;> omega
+  · change _ ≤ x j.succ.castSucc ∧ x j.succ.castSucc ≤ _
+    cases dir : goingRight word j.succ.val <;>
+      simp only [gapLeft, gapRight, dir, Bool.false_eq_true, ↓reduceIte] at bounds width <;> omega
+
+private theorem ray_owned_left_exit (checked : check (drawWord x height) = true)
+    {i : Fin (m + 1)} {j : Fin word.length} (ray : (word.get j).switchWalls = true)
+    (own : chain.Owns i (leftTunnelColumn word j)) :
+    ¬ chain.Owns i (rightTunnelColumn word j) ↔
+      (chain.component i).val.val.spanRight = x (markerPoint j) := by
+  obtain ⟨left, right⟩ := adjacent_ray_gaps j ray
+  obtain ⟨lr, rr⟩ := adjacent_ray_runs j ray
+  have higher := (chain.owns_iff_span_overlap checked).mp own
+  have wordLow : height (gapRun word (rightTunnelColumn word j)) < height (gapRun word g) :=
+    (rr.trans lr.symm).symm ▸ higher.1
+  have bounds := chain.owner_bounds checked own
+  have width := order.gaps (rightTunnelColumn word j)
+  rw [left] at bounds higher
+  rw [right] at width
+  constructor
+  · intro exits
+    by_contra eq
+    apply exits
+    refine (chain.owns_iff_span_overlap checked).mpr ⟨wordLow, ?_, ?_⟩
+    · omega
+    · rw [right]
+      omega
+  · intro ends other
+    have otherBounds := chain.owner_bounds checked other
+    rw [ends] at otherBounds
+    omega
+
+private theorem ray_owned_right_exit (checked : check (drawWord x height) = true)
+    {i : Fin (m + 1)} {j : Fin word.length} (ray : (word.get j).switchWalls = true)
+    (own : chain.Owns i (rightTunnelColumn word j)) :
+    ¬ chain.Owns i (leftTunnelColumn word j) ↔
+      (chain.component i).val.val.spanLeft = x (markerPoint j) := by
+  obtain ⟨left, right⟩ := adjacent_ray_gaps j ray
+  obtain ⟨lr, rr⟩ := adjacent_ray_runs j ray
+  have higher := (chain.owns_iff_span_overlap checked).mp own
+  have wordLow : height (gapRun word (leftTunnelColumn word j)) < height (gapRun word g) :=
+    (lr.trans rr.symm).symm ▸ higher.1
+  have bounds := chain.owner_bounds checked own
+  have width := order.gaps (leftTunnelColumn word j)
+  rw [right] at bounds higher
+  rw [left] at width
+  constructor
+  · intro exits
+    by_contra eq
+    apply exits
+    refine (chain.owns_iff_span_overlap checked).mpr ⟨wordLow, ?_, ?_⟩
+    · rw [left]
+      omega
+    · omega
+  · intro ends other
+    have otherBounds := chain.owner_bounds checked other
+    rw [ends] at otherBounds
+    omega
+
+/-- A ray can leave a child only at a span endpoint. The geometric
+right column leaves at the left endpoint, and conversely. -/
+theorem ray_leaves_iff (checked : check (drawWord x height) = true)
+    {i : Fin (m + 1)} {j : Fin word.length} (ray : (word.get j).switchWalls = true) :
+    chain.Leaves i j ↔
+      (chain.Owns i (rightTunnelColumn word j) ∧ (chain.component i).val.val.spanLeft = x (markerPoint j)) ∨
+      (chain.Owns i (leftTunnelColumn word j) ∧ (chain.component i).val.val.spanRight = x (markerPoint j)) := by
+  have right := fun own => chain.ray_owned_right_exit checked ray (i := i) own
+  have left := fun own => chain.ray_owned_left_exit checked ray (i := i) own
+  have sides : chain.Leaves i j ↔
+      (chain.Owns i (rightTunnelColumn word j) ∧ ¬ chain.Owns i (leftTunnelColumn word j)) ∨
+      (chain.Owns i (leftTunnelColumn word j) ∧ ¬ chain.Owns i (rightTunnelColumn word j)) := by
+    cases travel : goingRight word j.val <;>
+      simp [Leaves, rightTunnelColumn, leftTunnelColumn, travel, or_comm]
+  exact sides.trans ⟨fun h => h.imp (fun p => ⟨p.1, (right p.1).mp p.2⟩)
+      (fun p => ⟨p.1, (left p.1).mp p.2⟩),
+    fun h => h.imp (fun p => ⟨p.1, (right p.1).mpr p.2⟩) (fun p => ⟨p.1, (left p.1).mpr p.2⟩)⟩
+
+private theorem first_of_reaches_left {i : Fin (m + 1)}
+    (reaches : (chain.component i).val.val.spanLeft ≤ x (gapLeft word g)) : i = 0 := by
+  by_contra ne
+  have nonzero : i.val ≠ 0 := fun eq => ne (Fin.ext eq)
+  let k : Fin m := ⟨i.val - 1, by have := i.isLt; omega⟩
+  have atI : k.succ = i := Fin.ext (by change i.val - 1 + 1 = i.val; omega)
+  have start := chain.rightStart k
+  rw [atI] at start
+  exact (chain.ray k).property.2.1.1.not_ge (start ▸ reaches)
+
+private theorem last_of_reaches_right {i : Fin (m + 1)}
+    (reaches : x (gapRight word g) ≤ (chain.component i).val.val.spanRight) : i = Fin.last m := by
+  by_contra ne
+  have bound : i.val < m := lt_of_le_of_ne (Nat.le_of_lt_succ i.isLt) (fun eq => ne (Fin.ext eq))
+  let k : Fin m := ⟨i.val, bound⟩
+  have finish := chain.leftEnd k
+  change (chain.component i).val.val.spanRight = x (markerPoint (chain.ray k).val) at finish
+  exact (chain.ray k).property.2.1.2.not_ge (finish ▸ reaches)
+
+/-- A turn leaving a lower component reaches the ceiling's height or
+higher. Connector clearance puts it beyond an end of the ceiling, in
+the first or last child accordingly. -/
+theorem turn_leaves_at_end (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    {i : Fin (m + 1)} {j : Fin word.length} (turn : (word.get j).switchWalls = false)
+    (exits : chain.Leaves i j) :
+    (i = 0 ∧ x (markerPoint j) ≤ x (gapLeft word g)) ∨
+      (i = Fin.last m ∧ x (gapRight word g) ≤ x (markerPoint j)) := by
+  have stretch := RayStationStack.incident_gaps_overlap_of_turn order turn
+  have side {p q : Gap word} (inc : p = j.castSucc ∧ q = j.succ ∨ p = j.succ ∧ q = j.castSucc)
+      (own : chain.Owns i p) (out : ¬ chain.Owns i q) (ov : GapOverlap x p q) :
+      (i = 0 ∧ x (markerPoint j) ≤ x (gapLeft word g)) ∨
+        (i = Fin.last m ∧ x (gapRight word g) ≤ x (markerPoint j)) := by
+    have low := (chain.owns_iff_span_overlap checked).mp own |>.1
+    have high := Nat.le_of_not_gt (fun h => out (chain.owns_of_overlap checked own h ov))
+    have inside : ¬ InGap x (markerPoint j) g := by
+      intro passes
+      have simple := (geometryValid_of_check checked).1
+      have clear := (simpleCenterline_drawWord_iff_of_order order injective stations).mp simple
+      rcases height_outside_turn_of_through order injective stations clear turn passes with above | below <;>
+        rcases inc with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> omega
+    have marker := chain.marker_in_owned_span checked own (inc.imp And.left And.left)
+    unfold InGap at inside
+    by_cases left : x (markerPoint j) ≤ x (gapLeft word g)
+    · exact Or.inl ⟨chain.first_of_reaches_left (marker.1.trans left), left⟩
+    · have right : x (gapRight word g) ≤ x (markerPoint j) := by omega
+      exact Or.inr ⟨chain.last_of_reaches_right (right.trans marker.2), right⟩
+  rcases exits with ⟨own, out⟩ | ⟨own, out⟩
+  · exact side (Or.inl ⟨rfl, rfl⟩) own out stretch
+  · exact side (Or.inr ⟨rfl, rfl⟩) own out stretch.symm
+
+/-- Every exit from an interior child is a ray at one of its two
+neighboring visible contacts. -/
+theorem interior_exit_at_contact (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    {i : Fin (m + 1)} (after : 0 < i.val) (before : i.val < m)
+    {j : Fin word.length} (exits : chain.Leaves i j) :
+    ∃ k : Fin m, (word.get j).switchWalls = true ∧ x (markerPoint j) = x (markerPoint (chain.ray k).val) ∧
+      ((k.succ = i ∧ chain.Owns i (rightTunnelColumn word j)) ∨
+        (k.castSucc = i ∧ chain.Owns i (leftTunnelColumn word j))) := by
+  have ray : (word.get j).switchWalls = true := by
+    by_contra nonray
+    have turn := Bool.eq_false_iff.mpr nonray
+    rcases chain.turn_leaves_at_end stations checked turn exits with ⟨eq, _⟩ | ⟨eq, _⟩
+    · have index := congrArg Fin.val eq
+      change i.val = 0 at index
+      omega
+    · have index := congrArg Fin.val eq
+      change i.val = m at index
+      omega
+  rcases (chain.ray_leaves_iff checked ray).mp exits with ⟨own, starts⟩ | ⟨own, ends⟩
+  · let k : Fin m := ⟨i.val - 1, by omega⟩
+    have atI : k.succ = i := Fin.ext (by change i.val - 1 + 1 = i.val; omega)
+    have atK := chain.rightStart k
+    rw [atI] at atK
+    exact ⟨k, ray, starts.symm.trans atK, Or.inl ⟨atI, own⟩⟩
+  · let k : Fin m := ⟨i.val, before⟩
+    exact ⟨k, ray, ends.symm.trans (chain.leftEnd k), Or.inr ⟨rfl, own⟩⟩
+
+private theorem nonterminal_gap_spans_interior_child
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) {i : Fin (m + 1)}
+    (after : 0 < i.val) (before : i.val < m)
+    (noCut : ∀ j : Fin word.length, ¬ (chain.Owns i j.castSucc ∧ chain.Owns i j.succ))
+    {p : Gap word} (own : chain.Owns i p) (start : p ≠ 0) (finish : p ≠ Fin.last word.length) :
+    chain.Spans i p := by
+  have first : 0 < p.val := Nat.pos_of_ne_zero (fun eq => start (Fin.ext eq))
+  have last : p.val < word.length := lt_of_le_of_ne (Nat.le_of_lt_succ p.isLt) (fun eq => finish (Fin.ext eq))
+  let prev : Fin word.length := ⟨p.val - 1, by omega⟩
+  let next : Fin word.length := ⟨p.val, last⟩
+  have fromPrev : prev.succ = p := Fin.ext (by change p.val - 1 + 1 = p.val; omega)
+  have toNext : next.castSucc = p := rfl
+  have boundary (j : Fin word.length) (leaves : chain.Leaves i j) :
+      x (markerPoint j) = (chain.component i).val.val.spanLeft ∨
+        x (markerPoint j) = (chain.component i).val.val.spanRight := by
+    obtain ⟨k, ray, _, _⟩ := chain.interior_exit_at_contact stations checked after before leaves
+    exact ((chain.ray_leaves_iff checked ray).mp leaves).imp (fun h => h.2.symm) (fun h => h.2.symm)
+  have left := boundary prev (Or.inr ⟨fromPrev.symm ▸ own, fun both => noCut prev ⟨both, fromPrev.symm ▸ own⟩⟩)
+  have right := boundary next (Or.inl ⟨toNext.symm ▸ own, fun both => noCut next ⟨toNext.symm ▸ own, both⟩⟩)
+  have prevPoint : markerPoint prev = p.castSucc := Fin.ext (by change p.val - 1 + 1 = p.val; omega)
+  have nextPoint : markerPoint next = p.succ := rfl
+  rw [prevPoint] at left
+  rw [nextPoint] at right
+  have bounds := chain.owner_bounds checked own
+  have width := order.gaps p
+  refine ⟨own, ?_⟩
+  cases dir : goingRight word p.val <;>
+    simp only [gapLeft, gapRight, dir, Bool.false_eq_true, ↓reduceIte] at bounds width ⊢ <;> omega
+
+/-- An interior child with no retained cuts has a spanning gap if the
+two word endpoints are not both in that child. -/
+theorem interior_child_has_spanning_gap (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) {i : Fin (m + 1)}
+    (after : 0 < i.val) (before : i.val < m)
+    (noCut : ∀ j : Fin word.length, ¬ (chain.Owns i j.castSucc ∧ chain.Owns i j.succ))
+    (terminals : ¬ (chain.Owns i 0 ∧ chain.Owns i (Fin.last word.length))) :
+    ∃ p : Gap word, chain.Spans i p := by
+  by_contra none
+  have onlyTerminal {p : Gap word} (own : chain.Owns i p) : p = 0 ∨ p = Fin.last word.length := by
+    by_contra! avoid
+    exact none ⟨p, chain.nonterminal_gap_spans_interior_child stations checked after before noCut
+      own avoid.1 avoid.2⟩
+  let l : Fin m := ⟨i.val - 1, by omega⟩
+  let r : Fin m := ⟨i.val, before⟩
+  let p := rightTunnelColumn word (chain.ray l).val
+  let q := leftTunnelColumn word (chain.ray r).val
+  have atI : l.succ = i := Fin.ext (by change i.val - 1 + 1 = i.val; omega)
+  have pOwn : chain.Owns i p := atI ▸ chain.rightPort l
+  have qOwn : chain.Owns i q := chain.leftPort r
+  have same : p = q := by
+    rcases onlyTerminal pOwn with head | tail <;> rcases onlyTerminal qOwn with head' | tail'
+    · exact head.trans head'.symm
+    · exact (terminals ⟨head ▸ pOwn, tail' ▸ qOwn⟩).elim
+    · exact (terminals ⟨head' ▸ qOwn, tail ▸ pOwn⟩).elim
+    · exact tail.trans tail'.symm
+  have starts := chain.rightStart l
+  rw [atI] at starts
+  have pStart := congrArg x (adjacent_ray_gaps (chain.ray l).val (chain.ray l).property.1).2
+  have qEnd := congrArg x (adjacent_ray_gaps (chain.ray r).val (chain.ray r).property.1).1
+  exact none ⟨p, pOwn, pStart.trans starts.symm, same.symm ▸ qEnd.trans (chain.leftEnd r).symm⟩
+
+/-- A gap that spans the middle child transfers its opposite endpoint
+parities to the two adjacent ray contacts. -/
+theorem opposite_contacts_of_spanning_children (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (spans : ∀ j k : Fin m, j.val + 1 = k.val → ∃ p : Gap word,
+      x (gapLeft word p) = (chain.component j.succ).val.val.spanLeft ∧
+      x (gapRight word p) = (chain.component j.succ).val.val.spanRight)
+    (j k : Fin m) (next : j.val + 1 = k.val) :
+    (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2 := by
+  obtain ⟨p, lo, hi⟩ := spans j k next
+  have same : j.succ = k.castSucc := Fin.ext next
+  rw [chain.rightStart j] at lo
+  rw [same, chain.leftEnd k] at hi
+  exact Blocks.opposite_sides_of_spanning_gap order injective stations checked lo hi
+
+private theorem ray_of_aligned_marker (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    {j k : Fin word.length} (kRay : (word.get k).switchWalls = true)
+    (aligned : x (markerPoint j) = x (markerPoint k)) : (word.get j).switchWalls = true := by
+  by_contra nonray
+  have turn := Bool.eq_false_iff.mpr nonray
+  have st : IsStation word (markerPoint j) := by
+    change word[j.val].switchWalls = false at turn
+    cases read : word[j.val] <;> simp [Junction.switchWalls, read] at turn <;>
+      simp [IsStation, markerPoint, read]
+  exact markerPoint_not_station ((switchWalls_eq_isRay k).symm.trans kRay) (stations st aligned ▸ st)
+
+/-- A cut whose two columns are owned by an interior child lies
+strictly between its two ray contacts. -/
+theorem internal_marker_between_contacts (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    {i : Fin (m + 1)} (after : 0 < i.val) (before : i.val < m) {j : Fin word.length}
+    (left : chain.Owns i j.castSucc) (right : chain.Owns i j.succ) :
+    (chain.component i).val.val.spanLeft < x (markerPoint j) ∧
+      x (markerPoint j) < (chain.component i).val.val.spanRight := by
+  have bounds := chain.marker_in_owned_span checked left (Or.inl rfl)
+  have both : chain.Owns i (leftTunnelColumn word j) ∧ chain.Owns i (rightTunnelColumn word j) := by
+    cases dir : goingRight word j.val <;> simp [leftTunnelColumn, rightTunnelColumn, dir, left, right]
+  constructor
+  · by_contra! outside
+    let k : Fin m := ⟨i.val - 1, by omega⟩
+    have atI : k.succ = i := Fin.ext (by change i.val - 1 + 1 = i.val; omega)
+    have atK := chain.rightStart k
+    rw [atI] at atK
+    have same := le_antisymm bounds.1 outside
+    have ray := ray_of_aligned_marker stations (chain.ray k).property.1 (same.symm.trans atK)
+    exact ((chain.ray_owned_right_exit checked ray both.2).mpr same) both.1
+  · by_contra! outside
+    let k : Fin m := ⟨i.val, before⟩
+    have atK := chain.leftEnd k
+    change (chain.component i).val.val.spanRight = x (markerPoint (chain.ray k).val) at atK
+    have same := le_antisymm outside bounds.2
+    have ray := ray_of_aligned_marker stations (chain.ray k).property.1 (same.symm.trans atK)
+    exact ((chain.ray_owned_left_exit checked ray both.1).mpr same) both.2
 
 private theorem different_components {i j : Fin (m + 1)} (ne : i ≠ j) :
     (chain.component i).val ≠ (chain.component j).val :=
@@ -249,6 +567,28 @@ noncomputable def partition (first : Bool)
   exact ⟨fun h => h.2 ▸ chain.index_owns h.1,
     fun own => ⟨chain.mem_lowerColumns.mpr ⟨i, own⟩, chain.index_eq_of_owns checked own⟩⟩
 
+/-- With no retained cut in a child, overlap nesting supplies its order
+and every incident wall is exposed. -/
+theorem child_orders_of_no_retained_cuts (first : Bool)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (opposite : ∀ j k : Fin m, j.val + 1 = k.val → (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2)
+    (noCut : ∀ i (j : Fin word.length), ¬ (chain.Owns i j.castSucc ∧ chain.Owns i j.succ)) :
+    Nonempty (∀ i, (chain.partition first stations checked opposite).ChildOrder height i) := by
+  obtain ⟨coord, distinct, ordered, laminar, contains, step, _⟩ :=
+    RayStationStack.exists_laminar_coordinates first order injective stations checked
+  refine ⟨fun i => ?_⟩
+  have empty (j : Fin word.length) :
+      ¬ RetainedCut ((chain.partition first stations checked opposite).part i) j := by
+    intro keep
+    rw [RetainedCut, chain.mem_partition_part, chain.mem_partition_part] at keep
+    exact noCut i j keep
+  refine ⟨⟨coord, distinct.injOn, fun p _ => ordered p, fun _ _ ne => laminar ne,
+    fun j _ => step j, fun j _ kept => (empty j kept).elim⟩,
+    fun _ _ overlap low => contains overlap low, ?_⟩
+  intro j leaves p mem port a k kept
+  exact (empty k kept).elim
+
 /-- Once the children have local orders exposing their ports and
 opposite interface sides, balance assembles all gaps below the ceiling.
 The resulting order retains exposure on the exterior side at each end. -/
@@ -339,6 +679,198 @@ private theorem enclosing : EnclosingTurns chain.lowerColumns g word.get := by
     · exact (low.ne (congrArg height (ray_same_run j (read ▸ rfl)))).elim
     · exact ((order.east j read).not_gt low).elim
     · rfl
+
+/-- The lower port of a turn incident to the ceiling lies in an end
+child and shares that geometric endpoint with the ceiling. -/
+theorem incident_turn_port_at_end (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) {j : Fin word.length}
+    (incident : IncidentCut chain.lowerColumns g j) :
+    (chain.Owns 0 (portColumn g j) ∧ x (markerPoint j) = x (gapLeft word g) ∧
+      x (gapLeft word (portColumn g j)) = x (markerPoint j)) ∨
+    (chain.Owns (Fin.last m) (portColumn g j) ∧ x (markerPoint j) = x (gapRight word g) ∧
+      x (gapRight word (portColumn g j)) = x (markerPoint j)) := by
+  obtain ⟨i, own⟩ := chain.mem_lowerColumns.mp (port_mem incident)
+  have no : ¬ chain.Owns i g := fun own => (lt_irrefl _) (chain.owner_low own)
+  have turn : (word.get j).switchWalls = false := by
+    have letter := chain.enclosing j incident
+    split at letter <;> rw [letter] <;> rfl
+  have ov := RayStationStack.incident_gaps_overlap_of_turn order turn
+  have distinct : j.castSucc ≠ j.succ := fun eq =>
+    (Nat.ne_of_lt (Nat.lt_succ_self j.val)) (congrArg Fin.val eq)
+  have info : chain.Leaves i j ∧ GapIncident (portColumn g j) j ∧ GapIncident g j ∧
+      GapOverlap x (portColumn g j) g := by
+    rcases incident with ⟨eq, _⟩ | ⟨eq, _⟩
+    · have port : portColumn g j = j.succ := by simp [portColumn, eq]
+      exact ⟨Or.inr ⟨port ▸ own, eq.symm ▸ no⟩, Or.inr port, Or.inl eq.symm, by rw [port, ← eq]; exact ov.symm⟩
+    · have notLeft : j.castSucc ≠ g := fun atG => distinct (atG.trans eq.symm)
+      have port : portColumn g j = j.castSucc := by simp [portColumn, notLeft]
+      exact ⟨Or.inl ⟨port ▸ own, eq.symm ▸ no⟩, Or.inl port, Or.inr eq.symm, by rwa [port, ← eq]⟩
+  have pAt := marker_at_end_of_incident_gap (x := x) info.2.1
+  have gAt := marker_at_end_of_incident_gap (x := x) info.2.2.1
+  have width := order.gaps g
+  have overlap := info.2.2.2
+  change x (gapLeft word (portColumn g j)) < x (gapRight word g) ∧
+    x (gapLeft word g) < x (gapRight word (portColumn g j)) at overlap
+  rcases chain.turn_leaves_at_end stations checked turn info.1 with ⟨first, left⟩ | ⟨last, right⟩
+  · exact Or.inl ⟨first ▸ own, by omega, by omega⟩
+  · exact Or.inr ⟨last ▸ own, by omega, by omega⟩
+
+/-- A turn port that reaches the neighboring internal contact uses
+the exposed exterior side of its end child. -/
+theorem turn_ports_use_exposed_ends (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (opposite : ∀ j k : Fin m, j.val + 1 = k.val → (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2)
+    (spans : ∀ j, IncidentCut chain.lowerColumns g j → 0 < m →
+      (x (markerPoint j) = x (gapLeft word g) →
+        x (gapRight word (portColumn g j)) = (chain.component 0).val.val.spanRight) ∧
+      (x (markerPoint j) = x (gapRight word g) →
+        x (gapLeft word (portColumn g j)) = (chain.component (Fin.last m)).val.val.spanLeft))
+    {j : Fin word.length} (incident : IncidentCut chain.lowerColumns g j) :
+    (chain.Owns 0 (portColumn g j) ∧ j.val % 2 = (chain.phase + 1) % 2) ∨
+    (chain.Owns (Fin.last m) (portColumn g j) ∧ j.val % 2 = (chain.phase + m) % 2) := by
+  have whereAt := chain.incident_turn_port_at_end stations checked incident
+  by_cases empty : m = 0
+  · have ends : (0 : Fin (m + 1)) = Fin.last m := Fin.ext empty.symm
+    have own : chain.Owns 0 (portColumn g j) :=
+      whereAt.elim And.left (fun h => ends.symm ▸ h.1)
+    by_cases side : j.val % 2 = (chain.phase + 1) % 2
+    · exact Or.inl ⟨own, side⟩
+    · exact Or.inr ⟨ends ▸ own, by omega⟩
+  have nonempty := Nat.pos_of_ne_zero empty
+  obtain ⟨atLeft, atRight⟩ := spans j incident nonempty
+  rcases whereAt with ⟨own, marker, port⟩ | ⟨own, marker, port⟩
+  · let k : Fin m := ⟨0, nonempty⟩
+    have atK := chain.leftEnd k
+    change (chain.component 0).val.val.spanRight = x (markerPoint (chain.ray k).val) at atK
+    have diff := Blocks.opposite_sides_of_spanning_gap order injective stations checked port
+      ((atLeft marker).trans atK)
+    have side := chain.contact_parity opposite k
+    change (chain.ray k).val.val % 2 = (chain.phase + 0) % 2 at side
+    exact Or.inl ⟨own, by omega⟩
+  · let k : Fin m := ⟨m - 1, by omega⟩
+    have endIndex : k.succ = Fin.last m := Fin.ext (by change m - 1 + 1 = m; omega)
+    have atK := chain.rightStart k
+    rw [endIndex] at atK
+    have diff := Blocks.opposite_sides_of_spanning_gap order injective stations checked
+      ((atRight marker).trans atK) port
+    have side := chain.contact_parity opposite k
+    change (chain.ray k).val.val % 2 = (chain.phase + (m - 1)) % 2 at side
+    exact Or.inr ⟨own, by omega⟩
+
+private theorem no_same_side_turn_at_ray_port_endpoint
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    {p : Gap word} {j k : Fin word.length} (turn : (word.get j).switchWalls = false)
+    (ray : (word.get k).switchWalls = true) (port : GapIncident p k) (side : j.val % 2 = k.val % 2) :
+    x (markerPoint j) ≠ x (gapLeft word p) ∧ x (markerPoint j) ≠ x (gapRight word p) := by
+  have different : j ≠ k := fun eq => Bool.false_ne_true (turn.symm.trans (eq ▸ ray))
+  have station : IsStation word (markerPoint j) := by
+    change word[j.val].switchWalls = false at turn
+    cases read : word[j.val] <;> simp [Junction.switchWalls, read] at turn <;> simp [IsStation, markerPoint, read]
+  have impossible (q : WordPoint word) (endpoint : q = p.castSucc ∨ q = p.succ)
+      (equal : x (markerPoint j) = x q) : False := by
+    have same := stations station equal
+    have incident : GapIncident p j := by
+      rcases endpoint with start | finish
+      · exact Or.inr (Fin.ext (congrArg Fin.val (same.trans start)).symm)
+      · exact Or.inl (Fin.ext (Nat.succ.inj (congrArg Fin.val (same.trans finish))).symm)
+    obtain ⟨ll, lr, rl, rr⟩ := separated_cuts different side
+    rcases incident with rfl | rfl <;> rcases port with eq | eq
+    exacts [ll eq, lr eq, rl eq, rr eq]
+  cases dir : goingRight word p.val <;>
+    simp only [gapLeft, gapRight, dir, Bool.false_eq_true, ↓reduceIte] <;>
+    first | exact ⟨impossible _ (Or.inr rfl), impossible _ (Or.inl rfl)⟩ |
+      exact ⟨impossible _ (Or.inl rfl), impossible _ (Or.inr rfl)⟩
+
+/-- If an exterior ray port spans its child, a ceiling turn in that
+child on the same folded side encloses the port by overlap nesting. -/
+theorem spanning_exterior_port_below_turn (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    {i : Fin (m + 1)} {p : Gap word} {j k : Fin word.length}
+    (ray : (word.get k).switchWalls = true) (port : GapIncident p k) (side : j.val % 2 = k.val % 2)
+    (incident : IncidentCut chain.lowerColumns g j)
+    (pOwn : chain.Owns i p) (qOwn : chain.Owns i (portColumn g j))
+    (spanLeft : x (gapLeft word p) = (chain.component i).val.val.spanLeft)
+    (spanRight : x (gapRight word p) = (chain.component i).val.val.spanRight) :
+    GapOverlap x p (portColumn g j) ∧ height (gapRun word p) < height (gapRun word (portColumn g j)) := by
+  have turn : (word.get j).switchWalls = false := by
+    have letter := chain.enclosing j incident
+    split at letter <;> rw [letter] <;> rfl
+  have qInc : GapIncident (portColumn g j) j := by
+    unfold portColumn
+    split
+    · exact Or.inr rfl
+    · exact Or.inl rfl
+  have distinct := no_same_side_turn_at_ray_port_endpoint stations turn ray port side
+  have spans := chain.marker_in_owned_span checked qOwn qInc
+  rw [← spanLeft, ← spanRight] at spans
+  have pass : InGap x (markerPoint j) p :=
+    ⟨lt_of_le_of_ne spans.1 distinct.1.symm, lt_of_le_of_ne spans.2 distinct.2⟩
+  have clear := (simpleCenterline_drawWord_iff_of_order order injective stations).mp
+    (geometryValid_of_check checked).1
+  have low := ((chain.owns_iff_span_overlap checked).mp pOwn).1
+  have overlap : GapOverlap x p (portColumn g j) := by
+    apply gap_overlap_at_end pass (order.gaps _)
+    rcases qInc with eq | eq
+    · rw [eq]; exact Or.inr rfl
+    · rw [eq]; exact Or.inl rfl
+  have sides := height_outside_turn_of_through order injective stations clear turn pass
+  have high : height (gapRun word p) < height (gapRun word j.castSucc) ∧
+      height (gapRun word p) < height (gapRun word j.succ) := by
+    apply sides.resolve_left
+    rcases incident with ⟨eq, _⟩ | ⟨eq, _⟩
+    · exact fun h => low.not_gt (eq ▸ h.1)
+    · exact fun h => low.not_gt (eq ▸ h.2)
+  refine ⟨overlap, ?_⟩
+  rcases qInc with eq | eq
+  · rw [eq]; exact high.1
+  · rw [eq]; exact high.2
+
+/-- A spanning lower port at an exterior ray uses the exposed side
+of an end child. If the chain is empty, both sides belong to its only child. -/
+theorem spanning_ray_port_uses_exposed_end (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (opposite : ∀ j k : Fin m, j.val + 1 = k.val → (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2)
+    {i : Fin (m + 1)} {j : Fin word.length} {p : Gap word}
+    (spans : chain.Spans i p)
+    (boundary : (x (gapLeft word p) = x (markerPoint j) ∧ x (markerPoint j) ≤ x (gapLeft word g)) ∨
+      (x (gapRight word p) = x (markerPoint j) ∧ x (gapRight word g) ≤ x (markerPoint j))) :
+    (chain.Spans 0 p ∧ j.val % 2 = (chain.phase + 1) % 2) ∨
+      (chain.Spans (Fin.last m) p ∧ j.val % 2 = (chain.phase + m) % 2) := by
+  by_cases empty : m = 0
+  · have atZero : i = 0 := Fin.ext (Nat.eq_zero_of_le_zero (empty ▸ Nat.le_of_lt_succ i.isLt))
+    have atLast : i = Fin.last m := Fin.ext (by have := i.isLt; omega)
+    by_cases side : j.val % 2 = (chain.phase + 1) % 2
+    · exact Or.inl ⟨atZero ▸ spans, side⟩
+    · exact Or.inr ⟨atLast ▸ spans, by omega⟩
+  have nonempty := Nat.pos_of_ne_zero empty
+  have lo := spans.2.1
+  have hi := spans.2.2
+  rcases boundary with ⟨edge, near⟩ | ⟨edge, near⟩
+  · have atZero := chain.first_of_reaches_left (lo.symm.trans_le (edge.trans_le near))
+    let k : Fin m := ⟨0, nonempty⟩
+    have atK := chain.leftEnd k
+    change (chain.component 0).val.val.spanRight = x (markerPoint (chain.ray k).val) at atK
+    rw [atZero] at hi
+    have diff := Blocks.opposite_sides_of_spanning_gap order injective stations checked edge (hi.trans atK)
+    have side := chain.contact_parity opposite k
+    change (chain.ray k).val.val % 2 = (chain.phase + 0) % 2 at side
+    exact Or.inl ⟨atZero ▸ spans, by omega⟩
+  · have atLast := chain.last_of_reaches_right (near.trans (edge.symm.trans_le hi.le))
+    let k : Fin m := ⟨m - 1, by omega⟩
+    have endIndex : k.succ = Fin.last m := Fin.ext (by change m - 1 + 1 = m; omega)
+    have atK := chain.rightStart k
+    rw [endIndex] at atK
+    rw [atLast] at lo
+    have diff := Blocks.opposite_sides_of_spanning_gap order injective stations checked (lo.trans atK) edge
+    have side := chain.contact_parity opposite k
+    change (chain.ray k).val.val % 2 = (chain.phase + (m - 1)) % 2 at side
+    exact Or.inr ⟨atLast ▸ spans, by omega⟩
+
+include chain in
+/-- A covered ceiling has an even number of internal contacts. -/
+theorem even_contacts (checked : check (drawWord x height) = true) (covered : GapCovered x height g) :
+    m % 2 = 0 := by
+  simpa only [List.length_ofFn] using RayChain.even_length_of_balance (chain.colors_balanced checked covered)
 
 /-- Insert the covered ceiling around the lower components. An exterior
 port stays exposed when each same-side turn uses a tunnel enclosing that

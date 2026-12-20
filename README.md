@@ -101,6 +101,14 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   exposed ports and opposite facing sides, balance supplies an order for
   the lower tunnels. The ceiling can be inserted when its incident turns
   use the exposed side of an end component.
+- [CoveredCeilingBlock.lean](MapFolding/CoveredCeilingBlock.lean)
+  derives the assembly conditions when the interior children and exterior
+  ports have spanning gaps and the ceiling's turns reach the inner
+  contacts of their end children. Children with no retained cuts get
+  their wall orders directly from overlap nesting. An interior child
+  with no retained cuts has a spanning gap whenever it owns at most
+  one word endpoint. These components are excluded from the remaining
+  soundness case.
 - [RayLinkReduction.lean](MapFolding/RayLinkReduction.lean) shows that in a
   wall order respecting overlap nesting and junction steps, a crossing pair
   of ray links can have horizontal overlap only between its facing gaps.

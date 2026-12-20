@@ -250,8 +250,32 @@ private theorem lower_span_nonempty (checked : check runs = true) {top : Segment
   have width := A.val.ofBelowHeight.span_nonempty checked
   simpa only [(spans_ofBelowHeight A.val).1, (spans_ofBelowHeight A.val).2] using width
 
+/-- At the lower height cut, a gap that overlaps a component's open
+span belongs to that component. Every point in the span is covered. -/
+theorem LowerComponent.contains_iff_span_overlap (checked : check runs = true) {top s : Segment runs}
+    (A : LowerComponent top) (low : s.height < top.height) :
+    s.Within A.val.ofBelowHeight ↔ A.val.spanLeft < s.right ∧ s.left < A.val.spanRight := by
+  have width := s.nonempty checked
+  constructor
+  · intro rel
+    have bounds := span_bounds ((within_ofBelowHeight_iff (a := s.toBelowHeight low)).mp
+      (by simpa only [ofBelowHeight_toBelowHeight] using rel))
+    exact ⟨bounds.1.trans_lt width, width.trans_le bounds.2⟩
+  · rintro ⟨before, after⟩
+    let t := max A.val.spanLeft s.left
+    have inSpan : t < A.val.spanRight := max_lt (lower_span_nonempty checked A) after
+    have inGap : t < s.right := max_lt before width
+    obtain ⟨b, h, lo, hi⟩ := A.val.spans_are_covered (le_max_left A.val.spanLeft s.left) inSpan
+    let old := s.toBelowHeight low
+    have overlap : b.Overlaps old := ⟨lo.trans_lt inGap, (le_max_right A.val.spanLeft s.left).trans_lt hi⟩
+    have reaches : A.val.ConnectedBelow (max A.val.height old.height) old :=
+      (h.symm.mono (le_max_left ..)).trans
+        (.of_overlap (h.height_le.trans (le_max_left ..)) (le_max_right ..) overlap)
+    simpa only [old, ofBelowHeight_toBelowHeight] using
+      within_ofBelowHeight_iff.mpr (A.property.contains_connected reaches)
+
 /-- A lower gap belongs to a maximal lower component exactly when the
-gap lies in its span. The component covers that span without gaps. -/
+gap lies in its span. -/
 theorem LowerComponent.contains_iff_span (checked : check runs = true) {top s : Segment runs}
     (A : LowerComponent top) (low : s.height < top.height) :
     s.Within A.val.ofBelowHeight ↔ A.val.spanLeft ≤ s.left ∧ s.right ≤ A.val.spanRight := by
@@ -262,14 +286,7 @@ theorem LowerComponent.contains_iff_span (checked : check runs = true) {top s : 
     exact bounds
   · rintro ⟨lo, hi⟩
     have width := s.nonempty checked
-    obtain ⟨t, tWithin, left, right⟩ := A.val.spans_are_covered lo (width.trans_le hi)
-    let old := s.toBelowHeight low
-    have overlap : t.Overlaps old := ⟨left.trans_lt width, right⟩
-    have reaches : A.val.ConnectedBelow (max A.val.height old.height) old :=
-      (tWithin.symm.mono (le_max_left ..)).trans
-        (.of_overlap (tWithin.height_le.trans (le_max_left ..)) (le_max_right ..) overlap)
-    simpa only [old, ofBelowHeight_toBelowHeight] using
-      within_ofBelowHeight_iff.mpr (A.property.contains_connected reaches)
+    exact (A.contains_iff_span_overlap checked low).mpr ⟨lo.trans_lt width, width.trans_le hi⟩
 
 /-- The three components incident to two consecutive visible contacts,
 including the four incident gaps of the ray junctions. -/
