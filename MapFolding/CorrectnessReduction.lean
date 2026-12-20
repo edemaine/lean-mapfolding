@@ -3,7 +3,7 @@ import MapFolding.EvenDescentValley
 import MapFolding.RayTurnSubdivision
 import MapFolding.RayTurnPairContraction
 import MapFolding.RayReflection
-import MapFolding.SixJunctions
+import MapFolding.SevenJunctions
 import MapFolding.CeilingCutPorts
 import MapFolding.TurnContraction
 import MapFolding.AlternatingRayReduction
@@ -343,7 +343,7 @@ theorem UnarrangedTwoMiddleValleyFactor.not_flatFoldable {w : List Junction}
 and sufficiently long alternating ray runs, with the explicit
 valley cases removed. -/
 def RemainingNorthCompleteness : Prop :=
-    (∀ w : List Junction, 6 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
+    (∀ w : List Junction, 7 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
       2 < (w.filter (fun j => !j.switchWalls)).length →
       ¬ ArrangedValleyContinuation w → ¬ ArrangedValleySplice w → ¬ AcceptedPairExpansion w → ¬ UnarrangedTwoTurnValleyFactor w → ¬ ValleyRayCountObstruction w → ¬ ValleyAdjustedMatchObstruction w →
       TurnContraction.NoEqualTurnPair w → ¬ HasLongAlternatingRayRun w → ¬ [.east, .west] <:+: w →
@@ -369,8 +369,8 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
       by_cases expanded : AcceptedPairExpansion w
       · exact (expanded.accepted_and_folded false).1
       by_cases reduced : TurnContraction.NoEqualTurnPair w
-      · by_cases length : w.length ≤ 6
-        · exact (solveWordCached_iff_flatFoldable_of_length_le_six w length).mpr folded
+      · by_cases length : w.length ≤ 7
+        · exact (solveWordCached_iff_flatFoldable_of_length_le_seven w length).mpr folded
         · by_cases descent : RayBoundedTurnChains w
           · exact (descent.solver_correct false).mpr folded
           · by_cases matching : ArrangedValleyContinuation w
@@ -413,7 +413,7 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
 a ray at the other endpoint, and an east turn before a west turn. -/
 theorem solveAssignment_complete_iff_remaining_north_cases :
     (∀ {n : Nat} (mv : Assignment (n + 1)), FlatFoldable mv → solveAssignment mv = true) ↔
-    (∀ w : List Junction, 6 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
+    (∀ w : List Junction, 7 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
       TurnContraction.IsReduced w → w.head? = some .north →
       w.getLast?.any Junction.switchWalls = true → [.east, .west] <+ w →
       FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true) := by
@@ -428,7 +428,7 @@ theorem solveAssignment_complete_iff_remaining_north_cases :
 /-- Soundness for a checked word whose unresolved component still
 contains an internal ray. -/
 def RemainingComponentSoundnessAt (w : List Junction) : Prop :=
-    TurnContraction.NoEqualTurnPair w → ¬ KnownValleyObstruction w → ¬ TwoTurnValley w →
+    7 < w.length → TurnContraction.NoEqualTurnPair w → ¬ KnownValleyObstruction w → ¬ TwoTurnValley w →
       ¬ UnarrangedTwoTurnValleyFactor w → ¬ PrunableTerminalTurn w →
       (∀ leading core trailing : List Junction, w = leading ++ (core ++ trailing) →
         (∀ j ∈ leading, j = .east ∨ j = .west) → (∀ j ∈ trailing, j = .east ∨ j = .west) →
@@ -462,7 +462,7 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
     (∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true → FlatFoldable mv) ↔
     (∀ w, ¬ HasLongAlternatingRayRun w → RemainingComponentSoundnessAt w) := by
   constructor
-  · intro sound w _ _ _ _ _ _ _ x height order injective stations checked _ _ _
+  · intro sound w _ _ _ _ _ _ _ _ x height order injective stations checked _ _ _
     exact (solveAssignment_sound_iff_word.mp sound) w
       ((AcceptedGap.solveWordCached_iff_indexed_diagram w).mpr
         ⟨x, height, order, injective, stations, checked⟩)
@@ -472,6 +472,8 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
     induction w using (measure (fun w : List Junction => w.length)).wf.induction with
     | h w ih =>
       intro accepted
+      by_cases small : w.length ≤ 7
+      · exact (solveWordCached_iff_flatFoldable_of_length_le_seven w small).mp accepted
       by_cases unreduced : ¬ TurnContraction.NoEqualTurnPair w
       · obtain ⟨leading,trailing,east,rfl⟩ := not_not.mp unreduced
         have smaller : (leading ++ trailing).length <
@@ -535,7 +537,7 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
           have lacksSpanningAssembly :
               ¬ Nonempty (blocks.SpanningCoveredCeiling i order injective stations checked) :=
             fun ⟨cert⟩ => missing (cert.withOppositeInterfaces blocks order injective stations checked)
-          apply sound w alternating (not_not.mp unreduced) ?_ twoTurnWord ?_ prunable ?_ x height order injective stations checked blocks top
+          apply sound w alternating (Nat.lt_of_not_ge small) (not_not.mp unreduced) ?_ twoTurnWord ?_ prunable ?_ x height order injective stations checked blocks top
             ⟨i, five, pairs, missing, obstruction, multipleLowerRuns, lacksTwoRunAssembly,
               lacksUncoveredChainAssembly, lacksCutFreeAssembly, lacksSpanningAssembly⟩
           · intro bad
@@ -572,7 +574,7 @@ Both cases require an east turn before a west turn. -/
 theorem solveAssignment_correct_iff_remaining_cases :
     (∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true ↔ FlatFoldable mv) ↔
     RemainingComponentSoundness ∧
-    (∀ w : List Junction, 6 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
+    (∀ w : List Junction, 7 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
       TurnContraction.IsReduced w → w.head?.any Junction.switchWalls = true →
       w.getLast?.any Junction.switchWalls = true →
       [.east, .west] <+ w → FlatFoldable (Assignment.fromJunctions false w.get) →
@@ -580,7 +582,7 @@ theorem solveAssignment_correct_iff_remaining_cases :
   constructor
   · intro correct
     refine ⟨?_, ?_⟩
-    · intro w _ _ _ _ _ _ x height order injective stations checked _ _ _
+    · intro w _ _ _ _ _ _ _ x height order injective stations checked _ _ _
       exact (solveAssignment_sound_iff_word.mp fun mv => (correct mv).mp) w
         ((AcceptedGap.solveWordCached_iff_indexed_diagram w).mpr
           ⟨x, height, order, injective, stations, checked⟩)
@@ -626,7 +628,7 @@ theorem solveAssignment_correct_iff_reduced_and_isolation :
   · rintro ⟨reducedCorrect, _⟩
     apply solveAssignment_correct_iff_remaining_cases.mpr
     refine ⟨?_, ?_⟩
-    · intro w reduced _ _ _ _ _ x height order injective stations checked _ _ _
+    · intro w _ reduced _ _ _ _ _ x height order injective stations checked _ _ _
       have accepted := (AcceptedGap.solveWordCached_iff_indexed_diagram w).mpr
         ⟨x, height, order, injective, stations, checked⟩
       exact (reducedCorrect w reduced.isReduced).mp accepted

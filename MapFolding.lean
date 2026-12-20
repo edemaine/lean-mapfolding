@@ -142,6 +142,8 @@ import MapFolding.BoundaryCaps
 import MapFolding.BoundaryFiniteCaps
 import MapFolding.EvenDescentValley
 import MapFolding.SixJunctions
+import MapFolding.IndexedDiagramSAT
+import MapFolding.SevenJunctions
 import MapFolding.RisingOverlap
 import MapFolding.TurnSweepAssembly
 import MapFolding.RecursiveCeilingAssembly

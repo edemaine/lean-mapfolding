@@ -441,6 +441,13 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   cores of at most six junctions. Lean verifies a stack and a diagram
   for each positive representative and checks that every other
   six-junction valley core contains a proved obstruction.
+- [SevenJunctions.lean](MapFolding/SevenJunctions.lean) proves correctness
+  for every word of length at most seven, covering maps through 2 × 8.
+  Lean checks explicit stacks and ray diagrams for positive cases and
+  LRAT refutations of both models for negative cases.
+  [IndexedDiagramSAT.lean](MapFolding/IndexedDiagramSAT.lean) proves the
+  equivalence between an indexed ray diagram and a SAT instance used
+  to check these certificates.
 - [OddValley.lean](MapFolding/OddValley.lean) rules out a ray followed
   by an odd number of E turns, one W turn, and another ray, in either
   traversal direction. In a static stack, the outer tunnel of the ascent
@@ -843,7 +850,7 @@ internal tunnel pairs than walls outside the run. Contraction of such a
 run preserves both cached acceptance and static foldability.
 [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.lean)
 
-- Soundness for checked drawings with a maximal overlap component of
+- Soundness for checked words of length at least eight with a maximal overlap component of
   at least five gaps and at least two distinct nonoverlapping pairs.
   The component has an internal ray and lacks a local wall order with
   opposite folded sides at its interfaces. Components of at most four
@@ -932,7 +939,7 @@ run preserves both cached acceptance and static foldability.
   The word has no adjacent EE or WW. After trimming leading and trailing E/W
   turns, it still has at least seven junctions and an east turn before a
   west turn.
-- Completeness for statically foldable words of length at least seven
+- Completeness for statically foldable words of length at least eight
   with a north opening, an N/S endpoint, an east turn before a west turn,
   and no adjacent EE, WW, or EW. A contiguous EW between rays in a
   reduced word would belong to a ray-bounded alternating valley, which
