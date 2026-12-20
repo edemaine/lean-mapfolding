@@ -60,7 +60,7 @@ private theorem doubled_drawing_order (order : WordDrawingOrder x height) :
   have step := order.gaps p
   omega
 
-private theorem doubled_drawing_checked (checked : check (drawWord x height) = true) :
+theorem doubled_drawing_checked (checked : check (drawWord x height) = true) :
     check (drawWord (fun p => 2 * x p) height) = true := by
   let f (a : Nat) := 2 * a
   change check (drawWord (f ∘ x) (id ∘ height)) = true
@@ -532,6 +532,129 @@ noncomputable def CeilingCut.doubled_retained_gap (cut : CeilingCut x g)
   have width := order.gaps p
   cases onLeft <;> simp only [CeilingCut.doubledWindow, Bool.false_eq_true, ite_false, ite_true, Nat.zero_le, Nat.max_eq_right] at kept ⊢ <;>
     rcases kept with rfl | side <;> omega
+
+/-- The retained piece of a gap has the original traversal index in
+the prefix, or that index minus the ceiling index in the suffix. -/
+theorem CeilingCut.doubled_retained_gap_traversalIndex (cut : CeilingCut x g)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true) {bound : Nat} (within : ∀ p, x p ≤ bound)
+    (onLeft : Bool) (p : Gap word)
+    (kept : p = g ∨ if onLeft then x (gapRight word p) ≤ cut.left else cut.left < x (gapLeft word p)) :
+    let runs := drawWord (fun p => 2 * x p) height
+    let window := cut.doubledWindow bound onLeft
+    let clipped := slice runs window.1 window.2
+    let atIndex := if onLeft == goingRight word g.val then p.val else p.val - g.val
+    ∃ inside : atIndex < (Segment.all clipped).length,
+      (Segment.all clipped)[atIndex]'inside =
+        Segment.clip (RunConditions.of_check (doubled_drawing_checked checked))
+          (cut.doubled_retained_gap order injective within onLeft p kept) := by
+  let y (p : WordPoint word) := 2 * x p
+  let runs := drawWord y height
+  let data (rs : List Run) := (Segment.all rs).map (fun s => (s.height, s.traversalEndpoints))
+  let line := 2 * cut.left + 1
+  let window := cut.doubledWindow bound onLeft
+  let clipped := slice runs window.1 window.2
+  let atIndex := if onLeft == goingRight word g.val then p.val else p.val - g.val
+  have drawOrder := doubled_drawing_order order
+  have valid : check runs = true := doubled_drawing_checked checked
+  let keep := cut.doubled_retained_gap order injective within onLeft p kept
+  let piece := Segment.clip (RunConditions.of_check valid) keep
+  have endpoints : keep.val.traversalEndpoints = (y p.castSucc, y p.succ) :=
+    gapSegment_traversalEndpoints drawOrder injective valid p
+  have directed :
+      piece.traversalEndpoints =
+        (min window.2 (max window.1 (y p.castSucc)), min window.2 (max window.1 (y p.succ))) := by
+    have clamped := Segment.clip_traversalEndpoints (RunConditions.of_check valid) keep
+    rw [endpoints] at clamped
+    exact clamped
+  have level : piece.height = height (gapRun word p) := by
+    rw [Segment.clip_height]
+    exact gapSegment_height drawOrder injective p
+  have allData : data runs =
+      (List.finRange (word.length + 1)).map (fun k => (height (gapRun word k), y k.castSucc, y k.succ)) :=
+    (Segment.all_traversalData runs).trans (drawWord_traversalData drawOrder)
+  have original : (data runs)[p.val]? = some (height (gapRun word p), y p.castSucc, y p.succ) := by
+    have index : p.val < (List.finRange (word.length + 1)).length := by simpa using p.isLt
+    have input : (List.finRange (word.length + 1))[p.val] = p := Fin.ext (by simp)
+    rw [allData, List.getElem?_map, List.getElem?_eq_getElem index, input]
+    rfl
+  have pos : if onLeft == goingRight word g.val then p.val ≤ g.val else g.val ≤ p.val := by
+    rcases kept with rfl | side
+    · split <;> exact le_rfl
+    have start := cut.word_point_le_iff order p.castSucc
+    have finish := cut.word_point_le_iff order p.succ
+    change (x p.castSucc ≤ cut.left ↔
+      if goingRight word g.val then p.val ≤ g.val else g.val < p.val) at start
+    change (x p.succ ≤ cut.left ↔
+      if goingRight word g.val then p.val + 1 ≤ g.val else g.val < p.val + 1) at finish
+    have width := order.gaps p
+    cases onLeft <;> cases dir : goingRight word g.val <;> cases travel : goingRight word p.val <;>
+      simp [dir, travel, gapLeft, gapRight] at side width start finish ⊢ <;> omega
+  have conditions : RunConditions clipped := by
+    cases onLeft
+    · exact (cut.doubled_run_conditions order injective checked within).2
+    · exact (cut.doubled_run_conditions order injective checked within).1
+  have slicing := cut.doubled_slice_traversalData order injective checked within
+  have prefixLength : ((data runs).take g.val).length = g.val := by
+    simp only [allData, List.length_take, List.length_map, List.length_finRange]
+    exact Nat.min_eq_left (Nat.le_of_lt g.isLt)
+  have actual : (data clipped)[atIndex]? = some (piece.height, piece.traversalEndpoints) := by
+    have bounds : cut.left < bound := cut.inside.2.trans_le (within (gapRight word g))
+    have lower := within p.castSucc
+    have upper := within p.succ
+    have width := order.gaps p
+    have ceiling := cut.inside
+    have extractFirst (side : onLeft = goingRight word g.val) :
+        data clipped = (data runs).take g.val ++ [(height (gapRun word g), y g.castSucc, line)] := by
+      have win : window = cut.doubledWindow bound (goingRight word g.val) := congrArg (cut.doubledWindow bound) side
+      exact (congrArg (fun w : Nat × Nat => data (slice runs w.1 w.2)) win).trans slicing.1
+    have extractSecond (side : onLeft = !goingRight word g.val) :
+        data clipped = (height (gapRun word g), line, y g.succ) :: (data runs).drop (g.val + 1) := by
+      have win : window = cut.doubledWindow bound (!goingRight word g.val) := congrArg (cut.doubledWindow bound) side
+      exact (congrArg (fun w : Nat × Nat => data (slice runs w.1 w.2)) win).trans slicing.2
+    by_cases before : onLeft = goingRight word g.val
+    · have bit : (onLeft == goingRight word g.val) = true := beq_iff_eq.mpr before
+      have le : p.val ≤ g.val := by simpa only [bit, ite_true] using pos
+      rw [extractFirst before, show atIndex = p.val by simp [atIndex, bit], level, directed]
+      by_cases eq : p = g
+      · subst p
+        have subs := (List.getElem?_append_right (l₁ := (data runs).take g.val)
+          (l₂ := [(height (gapRun word g), y g.castSucc, line)]) (i := g.val) prefixLength.le)
+        rw [subs, prefixLength, Nat.sub_self, List.getElem?_cons_zero]
+        congr 2
+        cases onLeft <;> simp_all [y, window, line, CeilingCut.doubledWindow, gapLeft, gapRight] <;> omega
+      · have earlier : p.val < g.val := lt_of_le_of_ne le (Fin.val_injective.ne eq)
+        rw [List.getElem?_append_left (by simpa only [prefixLength] using earlier),
+          List.getElem?_take_of_lt earlier, original]
+        have outside := kept.resolve_left eq
+        congr 2
+        cases onLeft <;> cases direction : goingRight word p.val <;>
+          simp [y, window, CeilingCut.doubledWindow, direction, gapLeft, gapRight] at outside width ⊢ <;> omega
+    · have other : onLeft = !goingRight word g.val := by
+        cases onLeft <;> cases dir : goingRight word g.val <;> simp_all
+      have bit : (onLeft == goingRight word g.val) = false := Bool.eq_false_iff.mpr (fun e => before (beq_iff_eq.mp e))
+      have le : g.val ≤ p.val := by simpa only [bit, Bool.false_eq_true, ite_false] using pos
+      rw [extractSecond other, show atIndex = p.val - g.val by simp [atIndex, bit], level, directed]
+      by_cases eq : p = g
+      · subst p
+        rw [Nat.sub_self, List.getElem?_cons_zero]
+        congr 2
+        cases onLeft <;> simp_all [y, window, line, CeilingCut.doubledWindow, gapLeft, gapRight] <;> omega
+      · have later : g.val < p.val := lt_of_le_of_ne le (Fin.val_injective.ne (Ne.symm eq))
+        have index : p.val - g.val = (p.val - (g.val + 1)) + 1 := by omega
+        rw [index, List.getElem?_cons_succ, List.getElem?_drop,
+          show g.val + 1 + (p.val - (g.val + 1)) = p.val by omega, original]
+        have outside := kept.resolve_left eq
+        congr 2
+        cases onLeft <;> cases direction : goingRight word p.val <;>
+          simp [y, window, CeilingCut.doubledWindow, direction, gapLeft, gapRight] at outside width ⊢ <;> omega
+  change ∃ inside : atIndex < (Segment.all clipped).length, (Segment.all clipped)[atIndex]'inside = piece
+  change ((Segment.all clipped).map (fun s => (s.height, s.traversalEndpoints)))[atIndex]? = _ at actual
+  rw [List.getElem?_map] at actual
+  by_cases inside : atIndex < (Segment.all clipped).length
+  · rw [List.getElem?_eq_getElem inside, Option.map_some, Option.some.injEq] at actual
+    exact ⟨inside, Segment.eq_of_traversalData conditions (congrArg Prod.fst actual) (congrArg Prod.snd actual)⟩
+  · simp [List.getElem?_eq_none_iff.mpr (Nat.le_of_not_gt inside)] at actual
 
 /-- A gap belongs to the same height-restricted component as another
 gap exactly when their retained pieces do in the corresponding slice. -/

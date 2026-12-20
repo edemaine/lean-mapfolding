@@ -121,5 +121,78 @@ theorem assemble_outermost_halves
   exact Blocks.opposite_sides_of_spanning_gap order injective stations checked
     (leftInterface jCross enter) (rightInterface kCross exit)
 
+/-- The segment of a half-order column in the actual clipped diagram. -/
+noncomputable def halfSegment (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true) {bound : Nat} (within : ∀ p, x p ≤ bound)
+    (b : Bool) {p : Gap word} (pm : p ∈ insert g (cut.sideColumns blocks i b)) :
+    Segment (slice (drawWord (fun q => 2 * x q) height) (cut.doubledWindow bound b).1
+      (cut.doubledWindow bound b).2) :=
+  Segment.clip (RunConditions.of_check (doubled_drawing_checked checked))
+    (cut.doubled_retained_gap order injective within b p
+      ((Finset.mem_insert.mp pm).imp id (fun h => (cut.mem_sideColumns.mp h).2.2)))
+
+theorem halfSegment_within_iff (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true) {bound : Nat} (within : ∀ p, x p ≤ bound)
+    (b : Bool) {p q : Gap word} (pm : p ∈ insert g (cut.sideColumns blocks i b))
+    (qm : q ∈ insert g (cut.sideColumns blocks i b)) :
+    (cut.halfSegment order injective checked within b pm).Within
+        (cut.halfSegment order injective checked within b qm) ↔
+      (gapSegment order injective p).Within (gapSegment order injective q) := by
+  let pKeep := (Finset.mem_insert.mp pm).imp id (fun h => (cut.mem_sideColumns.mp h).2.2)
+  let qKeep := (Finset.mem_insert.mp qm).imp id (fun h => (cut.mem_sideColumns.mp h).2.2)
+  have h := cut.doubled_retained_gap_connectedBelow_iff order injective checked within b
+    (gapSegment order injective q).height pKeep qKeep
+  unfold halfSegment Segment.Within
+  rw [Segment.clip_height]
+  simpa only [CeilingCut.doubled_retained_gap, Segment.height, gapSegment_height, pKeep, qKeep] using h
+
+/-- A half-order that realizes strict containment in its clipped
+component meets the nesting hypotheses for ceiling reassembly. -/
+theorem assemble_halves_respecting_slice_components
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      Segment.topComponent checked (gapSegment order injective a) =
+        Segment.topComponent checked (gapSegment order injective b))
+    (gm : g ∈ blocks.columns i)
+    (highest : ∀ p ∈ blocks.columns i, p ≠ g → height (gapRun word p) < height (gapRun word g))
+    {bound : Nat} (within : ∀ p, x p ≤ bound)
+    (halves : ∀ b, PartialWallOrder first word.get (insert g (cut.sideColumns blocks i b)))
+    (contains : ∀ b {p q}, ∀ (pm : p ∈ insert g (cut.sideColumns blocks i b))
+      (qm : q ∈ insert g (cut.sideColumns blocks i b)), p ≠ q →
+      (cut.halfSegment order injective checked within b pm).Within
+        (cut.halfSegment order injective checked within b qm) →
+      InsideTunnel (coordinateInterval (halves b).coord p) (coordinateInterval (halves b).coord q))
+    (exterior : ∀ b (j : Fin word.length) {p : Gap word}, p ∈ cut.sideColumns blocks i b → GapIncident p j →
+      blocks.index j.castSucc ≠ blocks.index j.succ → ∀ a, (halves b).Exposed (j.val % 2) (a, p))
+    (leftInterface : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+      blocks.index (rightTunnelColumn word j) = i → x (gapLeft word g) = x (markerPoint j))
+    (rightInterface : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+      blocks.index (leftTunnelColumn word j) = i → x (gapRight word g) = x (markerPoint j)) :
+    blocks.HasLocalOrderWithOppositeInterfaces height i := by
+  have roof := blocks.highest_gap_eq_top_root checked top gm (fun {_} => highest _)
+  refine cut.assemble_outermost_halves order injective stations checked gm highest halves ?_ ?_
+    exterior leftInterface rightInterface
+  · intro b p pm
+    obtain ⟨member, ne, _⟩ := cut.mem_sideColumns.mp pm
+    have eq := (top p g).mp ((blocks.mem_columns.mp member).symm.trans (blocks.mem_columns.mp gm))
+    have inside : (gapSegment order injective p).Within (gapSegment order injective g) := by
+      rw [roof, ← eq]
+      exact Segment.within_topComponent checked _
+    apply contains b (Finset.mem_insert_of_mem pm) (Finset.mem_insert_self _ _) ne
+    exact (cut.halfSegment_within_iff order injective checked within b _ _).mpr inside
+  · intro b p q pm qm overlap low
+    have ne : p ≠ q := by
+      intro eq
+      subst q
+      exact (Nat.lt_irrefl _) low
+    have inside : (gapSegment order injective p).Within (gapSegment order injective q) := by
+      have ov : (gapSegment order injective p).Overlaps (gapSegment order injective q) := overlap
+      apply Segment.Within.of_overlap _ ov
+      simpa only [Segment.height, gapSegment_height] using low.le
+    apply contains b (Finset.mem_insert_of_mem pm) (Finset.mem_insert_of_mem qm) ne
+    exact (cut.halfSegment_within_iff order injective checked within b _ _).mpr inside
+
 end CeilingCut
 end MapFolding.ComponentAssembly

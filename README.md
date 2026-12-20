@@ -816,6 +816,8 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   Orders for the shorter words transfer to the original wall indices.
   The two halves assemble when their shortened ceilings enclose the
   lower columns and the aligned exterior ports remain exposed.
+  Containment in the actual clipped components gives the nesting
+  needed for that assembly.
   [CeilingHalfOrders.lean](MapFolding/CeilingHalfOrders.lean)
   The word has no EEE or WWW. After trimming leading and trailing E/W
   turns, it still has at least seven junctions and an east turn before a

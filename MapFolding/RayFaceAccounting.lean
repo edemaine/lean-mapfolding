@@ -41,6 +41,33 @@ private theorem gapSegment_eq_of_bounds (order : RayDiagram.WordDrawingOrder x h
     rfl
   exact ext _ _ same lo hi
 
+private theorem ofColumn_data (order : RayDiagram.WordDrawingOrder x height)
+    (checked : RayDiagram.check (RayDiagram.drawWord x height) = true)
+    (g : Fin (word.length + 1)) :
+    let s := RayDiagram.Segment.ofColumn checked
+      (Fin.cast (congrArg (fun w : List Junction => w.length + 1)
+        (RayDiagram.word_drawWord_of_order order).symm) g)
+    s.run.height = height (gapRun word g) ∧ s.traversalEndpoints = (x g.castSucc, x g.succ) := by
+  let runs := RayDiagram.drawWord x height
+  let j := Fin.cast (congrArg (fun w : List Junction => w.length + 1)
+    (RayDiagram.word_drawWord_of_order order).symm) g
+  let s := RayDiagram.Segment.ofColumn checked j
+  have data := (RayDiagram.Segment.all_traversalData runs).trans (RayDiagram.drawWord_traversalData order)
+  have pick := congrArg (fun xs : List (Nat × Nat × Nat) => xs[g.val]?) data
+  have nonempty : runs ≠ [] := by simp [runs, RayDiagram.drawWord, RayDiagram.draw]
+  have bound : g.val < (RayDiagram.Segment.all runs).length := by
+    rw [RayDiagram.Segment.all_length nonempty,
+      RayDiagram.word_drawWord_of_order order]
+    exact g.isLt
+  have find : (RayDiagram.Segment.all runs)[g.val] = s := rfl
+  have index : g.val < (List.finRange (word.length + 1)).length := by simpa using g.isLt
+  have input : (List.finRange (word.length + 1))[g.val] = g := Fin.ext (by simp)
+  change ((RayDiagram.Segment.all runs).map (fun t => (t.run.height, t.traversalEndpoints)))[g.val]? =
+    ((List.finRange (word.length + 1)).map (fun k => (height (gapRun word k), x k.castSucc, x k.succ)))[g.val]? at pick
+  rw [List.getElem?_map, List.getElem?_map, List.getElem?_eq_getElem bound,
+    List.getElem?_eq_getElem index, find, input] at pick
+  exact Prod.mk.inj (Option.some.inj pick)
+
 /-- The segment of a drawn gap occurs at that gap's index in the
 centerline traversal. -/
 theorem gapSegment_eq_ofColumn (order : RayDiagram.WordDrawingOrder x height)
@@ -51,26 +78,11 @@ theorem gapSegment_eq_ofColumn (order : RayDiagram.WordDrawingOrder x height)
       RayDiagram.Segment.ofColumn checked
         (Fin.cast (congrArg (fun w : List Junction => w.length + 1)
           (RayDiagram.word_drawWord_of_order order).symm) g) := by
-  let runs := RayDiagram.drawWord x height
   let j := Fin.cast (congrArg (fun w : List Junction => w.length + 1)
     (RayDiagram.word_drawWord_of_order order).symm) g
   let s := RayDiagram.Segment.ofColumn checked j
-  have atIndex : s.run.height = height (gapRun word g) ∧ s.traversalEndpoints = (x g.castSucc, x g.succ) := by
-    have data := (RayDiagram.Segment.all_traversalData runs).trans (RayDiagram.drawWord_traversalData order)
-    have pick := congrArg (fun xs : List (Nat × Nat × Nat) => xs[g.val]?) data
-    have nonempty : runs ≠ [] := by simp [runs, RayDiagram.drawWord, RayDiagram.draw]
-    have bound : g.val < (RayDiagram.Segment.all runs).length := by
-      rw [RayDiagram.Segment.all_length nonempty,
-        RayDiagram.word_drawWord_of_order order]
-      exact g.isLt
-    have find : (RayDiagram.Segment.all runs)[g.val] = s := rfl
-    have index : g.val < (List.finRange (word.length + 1)).length := by simpa using g.isLt
-    have input : (List.finRange (word.length + 1))[g.val] = g := Fin.ext (by simp)
-    change ((RayDiagram.Segment.all runs).map (fun t => (t.run.height, t.traversalEndpoints)))[g.val]? =
-      ((List.finRange (word.length + 1)).map (fun k => (height (gapRun word k), x k.castSucc, x k.succ)))[g.val]? at pick
-    rw [List.getElem?_map, List.getElem?_map, List.getElem?_eq_getElem bound,
-      List.getElem?_eq_getElem index, find, input] at pick
-    exact Prod.mk.inj (Option.some.inj pick)
+  have atIndex : s.run.height = height (gapRun word g) ∧ s.traversalEndpoints = (x g.castSucc, x g.succ) :=
+    ofColumn_data order checked g
   have bounds : s.left = x (gapLeft word g) ∧ s.right = x (gapRight word g) := by
     have wide := s.nonempty checked
     have gaps := order.gaps g
@@ -79,6 +91,16 @@ theorem gapSegment_eq_ofColumn (order : RayDiagram.WordDrawingOrder x height)
       simp only [RayDiagram.Segment.traversalEndpoints, df, gapLeft, gapRight, dir, Bool.false_eq_true,
         ite_false, ite_true, Prod.mk.injEq] at same gaps ⊢ <;> omega
   exact (gapSegment_eq_of_bounds order injective atIndex.1 bounds.1 bounds.2).symm
+
+/-- The traversal endpoints of the indexed gap are its consecutive
+word points. -/
+theorem gapSegment_traversalEndpoints (order : RayDiagram.WordDrawingOrder x height)
+    (injective : Function.Injective height)
+    (checked : RayDiagram.check (RayDiagram.drawWord x height) = true)
+    (g : Fin (word.length + 1)) :
+    (gapSegment order injective g).traversalEndpoints = (x g.castSucc, x g.succ) := by
+  rw [gapSegment_eq_ofColumn order injective checked]
+  exact (ofColumn_data order checked g).2
 
 /-- Distinct indexed gaps give distinct segments of the drawn runs. -/
 theorem gapSegment_injective (order : RayDiagram.WordDrawingOrder x height)

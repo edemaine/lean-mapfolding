@@ -26,6 +26,39 @@ def clip (valid : RunConditions runs) (s : InWindow runs lo hi) : Segment (slice
 @[simp] theorem clip_height (valid : RunConditions runs) (s : InWindow runs lo hi) :
     (clip valid s).height = s.val.height := Run.clipped_height ..
 
+/-- The two traversal coordinates are clamped to the window in their
+original order. -/
+theorem clip_traversalEndpoints (valid : RunConditions runs) (s : InWindow runs lo hi) :
+    (clip valid s).traversalEndpoints =
+      (min hi (max lo s.val.traversalEndpoints.1), min hi (max lo s.val.traversalEndpoints.2)) := by
+  have pos := s.property
+  have includes : max lo s.val.run.left < min hi s.val.run.right := by
+    have ordered := List.all_eq_true.mp valid.ordered s.val.run s.val.runMem
+    obtain ⟨l, r⟩ := Run.segment_endpoints_mem s.val.segmentMem
+    have left := (s.val.run.point_between_edges ordered l).1
+    have right := (s.val.run.point_between_edges ordered r).2
+    omega
+  have direction : (clip valid s).run.forward = s.val.run.forward := (Run.clipped_bounds includes).2.2
+  change (s.val.run.clipped lo hi).forward = s.val.run.forward at direction
+  have start : min hi (max lo s.val.left) = max lo s.val.left := Nat.min_eq_right (by omega)
+  have finish : max lo s.val.right = s.val.right := Nat.max_eq_right (by omega)
+  cases df : s.val.run.forward <;>
+    simp [traversalEndpoints, direction, df, clip, start, finish]
+
+/-- A run height and its ordered traversal endpoints uniquely
+identify a segment in a diagram with distinct run heights. -/
+theorem eq_of_traversalData (valid : RunConditions runs) {a b : Segment runs} (height : a.height = b.height)
+    (endpoints : a.traversalEndpoints = b.traversalEndpoints) : a = b := by
+  have same := List.inj_on_of_nodup_map valid.heights a.runMem b.runMem height
+  have direction := congrArg Run.forward same
+  have both : (a.left, a.right) = (b.left, b.right) := by
+    cases dir : a.run.forward <;> simp_all [traversalEndpoints, Prod.mk.injEq]
+  cases a
+  cases b
+  cases same
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj both
+  rfl
+
 /-- Clipping both intervals to the same window preserves whether they
 overlap, provided both remain nonempty. -/
 theorem overlaps_clip_iff (valid : RunConditions runs) (a b : InWindow runs lo hi) :
