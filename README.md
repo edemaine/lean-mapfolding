@@ -831,6 +831,9 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   the component-order property on strictly shorter words. A lower exterior
   port sharing a folded side with a retained ceiling turn must lie in that
   turn's half. Exposure in that half supplies the comparison for reassembly.
+  If the ceiling itself meets one exterior interface and the interfaces
+  have opposite folded sides, the required half placement follows from
+  the checked drawing. The other interface may miss the ceiling endpoint.
   When both exterior interfaces share a folded side, both ports must lie
   below the ceiling. The right interface determines which half lies lower.
   The induction property requires overlap nesting,

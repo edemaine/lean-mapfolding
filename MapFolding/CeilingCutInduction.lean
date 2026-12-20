@@ -720,6 +720,28 @@ structure Blocks.NonterminalCeilingWithSeparatedPorts {word : List Junction} {x 
       blocks.index (rightTunnelColumn word j) = i → blocks.index (leftTunnelColumn word k) = i →
       j.val % 2 = k.val % 2 → rightTunnelColumn word j ≠ ceiling ∧ leftTunnelColumn word k ≠ ceiling
 
+/-- A nonterminal uncovered ceiling at an exterior interface has
+compatible half ports when the two exterior interfaces are on
+opposite folded sides. The other interface can be unaligned. -/
+def Blocks.nonterminalCeiling_of_exterior_port
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    {g : Gap word} (cut : CeilingCut x g) (gm : g ∈ blocks.columns i)
+    (highest : ∀ p ∈ blocks.columns i, p ≠ g → height (gapRun word p) < height (gapRun word g))
+    (nonterminal : 0 < g.val ∧ g.val < word.length)
+    {c : Fin word.length} (exterior : blocks.index c.castSucc ≠ blocks.index c.succ)
+    (port : g = rightTunnelColumn word c ∨ g = leftTunnelColumn word c)
+    (opposite : ∀ {j k : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+      blocks.index k.castSucc ≠ blocks.index k.succ →
+      blocks.index (rightTunnelColumn word j) = i → blocks.index (leftTunnelColumn word k) = i →
+      j.val % 2 ≠ k.val % 2) : blocks.NonterminalCeilingWithSeparatedPorts height i :=
+  ⟨g, cut, gm, highest, nonterminal,
+    cut.sameSideExteriorTurns_of_exterior_ceiling order injective stations checked gm exterior port,
+    fun jCross kCross enters exits same => (opposite jCross kCross enters exits same).elim⟩
+
 /-- A set with no retained cuts admits a wall order realizing strict
 containment in the drawing. -/
 theorem exists_wall_order_of_no_retained_cuts

@@ -151,6 +151,108 @@ theorem sameSideExteriorTurns_of_aligned_interfaces
     · exact (overlap.1.not_ge ((cut.mem_sideColumns.mp ql).2.2.trans pr.le)).elim
     · exact ⟨false, cut.mem_sideColumns.mpr ⟨pm, ne, pr⟩, qr⟩
 
+private theorem marker_side_of_port (order : WordDrawingOrder x height)
+    {j : Fin word.length} {p : Gap word} {b : Bool}
+    (onSide : p ∈ cut.sideColumns blocks i b) (incident : GapIncident p j) :
+    if b then x (markerPoint j) ≤ cut.left else cut.left < x (markerPoint j) := by
+  have ends := marker_at_end_of_incident_gap (x := x) incident
+  have positive := order.gaps p
+  have location := (cut.mem_sideColumns.mp onSide).2.2
+  cases b <;> simp only [Bool.false_eq_true, ↓reduceIte] at location ⊢ <;> omega
+
+/-- When the ceiling meets an exterior interface, a lower exterior
+wall on the folded side of the ceiling's turn lies in that turn's
+half, even if its abscissa differs from the turn's. -/
+theorem sameSideExteriorTurns_of_exterior_ceiling
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (gm : g ∈ blocks.columns i) {c : Fin word.length} (exterior : blocks.index c.castSucc ≠ blocks.index c.succ)
+    (port : g = rightTunnelColumn word c ∨ g = leftTunnelColumn word c) :
+    cut.SameSideExteriorTurns blocks i := by
+  have ray := (blocks.atBoundary c exterior).1
+  have attached : GapIncident g c := by
+    cases dir : goingRight word c.val <;>
+      simpa [GapIncident, rightTunnelColumn, leftTunnelColumn, dir, or_comm] using port
+  intro j k p turn cross incident pm ne same
+  have ceiling : GapIncident g j := (turn.imp And.left And.left).imp Eq.symm Eq.symm
+  have qj : GapIncident (portColumn g j) j := by
+    unfold portColumn
+    split
+    · exact Or.inr rfl
+    · exact Or.inl rfl
+  have jm : portColumn g j ∈ cut.sideColumns blocks i true ∪ cut.sideColumns blocks i false := port_mem turn
+  have distinct : j ≠ c := by
+    intro eq
+    subst c
+    have qm := (Finset.mem_union.mp jm).elim
+      (fun h => (cut.mem_sideColumns.mp h).1) (fun h => (cut.mem_sideColumns.mp h).1)
+    have eqIdx := (blocks.mem_columns.mp qm).symm.trans (blocks.mem_columns.mp gm)
+    rcases turn with t | t
+    · have read : portColumn g j = j.succ := ite_eq_left t.1
+      exact exterior (by rw [t.1, ← read]; exact eqIdx.symm)
+    · have unequal : j.castSucc ≠ g := by
+        intro eq
+        have impossible := congrArg (fun p : Gap word => p.val) (t.1.trans eq.symm)
+        exact Nat.succ_ne_self j.val impossible
+      have read : portColumn g j = j.castSucc := ite_eq_right unequal
+      exact exterior (by rw [t.1, ← read]; exact eqIdx)
+  have diffSide : j.val % 2 ≠ c.val % 2 := by
+    have vals := Fin.val_injective.ne distinct
+    rcases ceiling with a | a <;> rcases attached with b | b <;>
+      have ha := congrArg Fin.val a <;> have hb := congrArg Fin.val b <;>
+      simp only [Fin.val_castSucc, Fin.val_succ] at ha hb <;> omega
+  have pk : p = rightTunnelColumn word k ∨ p = leftTunnelColumn word k := by
+    cases dir : goingRight word k.val <;>
+      simpa [GapIncident, rightTunnelColumn, leftTunnelColumn, dir, or_comm] using incident
+  have tied {a b : Fin word.length}
+      (aCross : blocks.index a.castSucc ≠ blocks.index a.succ)
+      (bCross : blocks.index b.castSucc ≠ blocks.index b.succ) :
+      (blocks.index (rightTunnelColumn word a) = blocks.index (rightTunnelColumn word b) ∨
+      blocks.index (leftTunnelColumn word a) = blocks.index (leftTunnelColumn word b)) →
+      a.val % 2 = b.val % 2 := by
+    obtain ⟨ar, _, d, al, aright, _⟩ := blocks.atBoundary a aCross
+    obtain ⟨br, _, e, bl, bright, _⟩ := blocks.atBoundary b bCross
+    intro shared
+    rw [al, aright, bl, bright] at shared
+    have eq : d = e := shared.elim (fun h => Fin.succ_injective _ h) (fun h => Fin.castSucc_injective _ h)
+    subst e
+    exact (RayStationStack.aligned_agree order injective stations checked ar br
+      (blocks.eq_marker_of_same_interface aCross bCross (al.trans bl.symm) (aright.trans bright.symm))).2
+  have pIndex := (blocks.mem_columns.mp pm).symm
+  have gIndex := (blocks.mem_columns.mp gm).symm
+  obtain left | right := port
+  · have edge : x (gapLeft word g) = x (markerPoint c) := by rw [left, (adjacent_ray_gaps c ray).2]
+    have qRight : portColumn g j ∈ cut.sideColumns blocks i false := by
+      refine (Finset.mem_union.mp jm).resolve_left fun qLeft => ?_
+      have locate : x (markerPoint j) ≤ cut.left := cut.marker_side_of_port order qLeft qj
+      have atLeft := (marker_at_end_of_incident_gap (x := x) ceiling).resolve_right (fun atRight =>
+        cut.inside.2.not_ge (atRight.symm.trans_le locate))
+      have parity := RayStationStack.coincident_point_parity order injective stations checked (atLeft.trans edge)
+      change (j.val+1)%2 = (c.val+1)%2 at parity
+      omega
+    rcases pk with enters | exits
+    · have sameInterface : blocks.index (rightTunnelColumn word k) = blocks.index (rightTunnelColumn word c) := by
+        rw [← enters, ← left, pIndex, gIndex]
+      exact (diffSide (same.trans (tied cross exterior (Or.inl sameInterface)))).elim
+    · subst p
+      exact ⟨false, cut.exiting_port_mem_right gm cross pIndex ne, qRight⟩
+  · have edge : x (gapRight word g) = x (markerPoint c) := by rw [right, (adjacent_ray_gaps c ray).1]
+    have qLeft : portColumn g j ∈ cut.sideColumns blocks i true := by
+      refine (Finset.mem_union.mp jm).resolve_right fun qRight => ?_
+      have locate : cut.left < x (markerPoint j) := cut.marker_side_of_port order qRight qj
+      have atRight := (marker_at_end_of_incident_gap (x := x) ceiling).resolve_left (fun atLeft =>
+        (atLeft.trans_le cut.inside.1).not_gt locate)
+      have parity := RayStationStack.coincident_point_parity order injective stations checked (atRight.trans edge)
+      change (j.val+1)%2 = (c.val+1)%2 at parity
+      omega
+    rcases pk with enters | exits
+    · subst p
+      exact ⟨true, cut.entering_port_mem_left gm cross pIndex ne, qLeft⟩
+    · have sameInterface : blocks.index (leftTunnelColumn word k) = blocks.index (leftTunnelColumn word c) := by
+        rw [← exits, ← right, pIndex, gIndex]
+      exact (diffSide (same.trans (tied cross exterior (Or.inr sameInterface)))).elim
+
 /-- Assemble two half orders using the exterior wall exposure
 already present in each half. -/
 theorem assemble_halves_in_direction
