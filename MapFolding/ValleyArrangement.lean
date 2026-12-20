@@ -1,4 +1,5 @@
 import MapFolding.EndpointReduction
+import MapFolding.ValleyAssembly
 
 /-! Construct the ray diagram for a two-turn valley when one outer
 ray run matches the middle run with balanced intervening gaps. -/
@@ -39,6 +40,28 @@ private theorem descendingValleyMarks_ordered (rays : List Ray) :
     omega
 
 open RayDiagram RayMatching in
+private def ascendingValleyMarks (start : Nat) : List Ray → List Mark
+  | [] => []
+  | ray :: rest => (start, ray) :: ascendingValleyMarks (start + 1) rest
+
+open RayDiagram RayMatching in
+private theorem ascendingValleyMarks_data (start : Nat) (rays : List Ray) :
+    (ascendingValleyMarks start rays).map Prod.snd = rays ∧
+    (ascendingValleyMarks start rays).Pairwise (fun a b => a.1 < b.1) ∧
+    ∀ m ∈ ascendingValleyMarks start rays, start ≤ m.1 ∧ m.1 < start + rays.length := by
+  induction rays generalizing start with
+  | nil => simp [ascendingValleyMarks]
+  | cons ray rest ih =>
+    obtain ⟨read, increasing, bounds⟩ := ih (start + 1)
+    refine ⟨by simp [ascendingValleyMarks, read],
+      List.pairwise_cons.mpr ⟨fun m hm => (bounds m hm).1, increasing⟩, ?_⟩
+    intro m mm
+    rcases List.mem_cons.mp mm with rfl | later
+    · simp
+    · have data := bounds m later
+      exact ⟨by omega, by simp only [List.length_cons]; omega⟩
+
+open RayDiagram RayMatching in
 private theorem wellOrdered_of_pairwise_points {r : Run}
     (ordered : r.points.Pairwise (fun a b => if r.forward then a < b else b < a)) :
     r.wellOrdered = true := by
@@ -74,6 +97,7 @@ private theorem zip_adjacent_snoc {α : Type} (xs : List α) (endAt : α) (ne : 
 
 open RayDiagram RayMatching in
 private theorem wordCheck_of_positioned_valley (p : Mark) (rest bottom : List Mark) (y : Nat)
+    (suffix : List Ray)
     (sub : (p :: rest).Sublist bottom)
     (sorted : bottom.Pairwise (fun a b => a.1 < b.1))
     (bounds : ∀ m ∈ bottom, 3 ≤ m.1 ∧ m.1 < y ∧ m.1 % 3 = 0)
@@ -81,18 +105,19 @@ private theorem wordCheck_of_positioned_valley (p : Mark) (rest bottom : List Ma
     (internal : ∀ pair ∈ (p :: rest).zip rest, gapBalance pair.1.1 pair.2.1 bottom = 0) :
     let a : Run := ⟨p.1-1, y, 1, p :: rest⟩
     let b : Run := ⟨y, 0, 0, bottom.reverse⟩
-    let c : Run := ⟨0, 1, 2, []⟩
+    let c : Run := ⟨0, y + 2 + suffix.length, 2, ascendingValleyMarks (y + 2) suffix⟩
     check [a,b,c] = true := by
   let a : Run := ⟨p.1-1, y, 1, p :: rest⟩
   let b : Run := ⟨y, 0, 0, bottom.reverse⟩
-  let c : Run := ⟨0, 1, 2, []⟩
+  let c : Run := ⟨0, y + 2 + suffix.length, 2, ascendingValleyMarks (y + 2) suffix⟩
   let runs := [a,b,c]
   change check runs = true
   have boundsP := bounds p (sub.subset List.mem_cons_self)
   have topOrder := sorted.sublist sub
   have aDir : a.forward = true := by simp [a, Run.forward]; omega
   have bDir : b.forward = false := by simp [b, Run.forward]
-  have cDir : c.forward = true := rfl
+  have cDir : c.forward = true := by simp [c, Run.forward]
+  obtain ⟨_, suffixOrder, suffixBounds⟩ := ascendingValleyMarks_data (y + 2) suffix
   have beyond (m : Mark) (mem : m ∈ p :: rest) : p.1-1 < m.1 := by
     rcases List.mem_cons.mp mem with rfl | later
     · omega
@@ -125,7 +150,13 @@ private theorem wordCheck_of_positioned_valley (p : Mark) (rest bottom : List Ma
       (f := fun a b => b < a) (start := y) (finish := 0) (ms := bottom.reverse)
       (fun m mem => have h := bounds m (List.mem_reverse.mp mem); ⟨h.2.1, by omega⟩)
       (List.pairwise_reverse.mpr sorted) (by omega)
-  have cOrdered : c.wellOrdered = true := rfl
+  have cOrdered : c.wellOrdered = true := by
+    apply wellOrdered_of_pairwise_points
+    simpa only [cDir, ↓reduceIte, Run.points, c] using pointsOrdered
+      (f := (· < ·)) (start := 0) (finish := y + 2 + suffix.length)
+      (ms := ascendingValleyMarks (y + 2) suffix)
+      (fun m mem => ⟨Nat.zero_lt_of_lt ((by omega : 0 < y + 2).trans_le (suffixBounds m mem).1),
+        (suffixBounds m mem).2⟩) suffixOrder (by omega)
   let top := p :: rest
   let last := top.getLast (List.cons_ne_nil _ _)
   have segments : a.segments = (p.1-1,p.1) ::
@@ -185,17 +216,29 @@ private theorem wordCheck_of_positioned_valley (p : Mark) (rest bottom : List Ma
           intro m mem
           simp [(bounds m mem).2.1]
         simpa only [trailing, lastRead, gapBalance, balanceWhere, sameFilter] using tailZero
-  have cBalance {lo hi : Nat} (seg : (lo,hi) ∈ c.segments) : visibleBalance [a,b] c lo hi = 0 := by
-    have pair : (lo,hi) = (0,1) := List.mem_singleton.mp seg
-    obtain ⟨rfl,rfl⟩ := Prod.mk.inj pair
-    have empty (s : Run) : s.marks.filter (fun m => 0 < m.1 && m.1 < 1 && visible [a,b] s c m.1) = [] := by
-      apply List.filter_eq_nil_iff.mpr
-      intro m _
-      by_cases h : 0 < m.1
-      · simp [Nat.not_lt_of_ge h]
-      · simp [h]
-    simp only [visibleBalance, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
-      balanceWhere, empty, balance, Int.add_zero]
+  have cRight {lo hi : Nat} (seg : (lo, hi) ∈ c.segments) : y < hi := by
+    have point := (c.segment_endpoints_mem seg).2
+    have width := c.segment_lt cOrdered seg
+    have choices : hi = 0 ∨ (∃ m ∈ c.marks, m.1 = hi) ∨ hi = c.finish := by
+      simpa [Run.points, or_assoc, c] using point
+    rcases choices with rfl | ⟨m, mem, rfl⟩ | rfl
+    · omega
+    · have h := (suffixBounds m mem).1
+      omega
+    · change y < y + 2 + suffix.length
+      omega
+  have aRight : a.right = y := max_eq_right (Nat.le_of_lt (of_decide_eq_true aDir))
+  have bRight : b.right = y := max_eq_left (Nat.zero_le y)
+  have cFree {lo hi : Nat} (seg : (lo, hi) ∈ c.segments) :
+      constrained [a,b] c lo hi ≠ true := by
+    intro covered
+    have width := c.segment_lt cOrdered seg
+    obtain ⟨r, rm, _, _, beyond⟩ := (constrained_iff [a,b] c lo hi).mp covered (max y lo)
+      (le_max_right ..) (max_lt (cRight seg) width)
+    rcases List.mem_cons.mp rm with rfl | other
+    · exact (le_max_left y lo).not_gt (aRight ▸ beyond)
+    · obtain rfl := List.mem_singleton.mp other
+      exact (le_max_left y lo).not_gt (bRight ▸ beyond)
   have conditions : RunConditions runs := by
     apply (RunConditions.iff_checks_against_lower _).mpr
     refine ⟨by simp [runs,a,b,c], ?_⟩
@@ -211,7 +254,16 @@ private theorem wordCheck_of_positioned_valley (p : Mark) (rest bottom : List Ma
         exact ⟨bOrdered, by simp, fun _ _ _ _ => rfl⟩
       · obtain rfl := List.mem_singleton.mp sm
         rw [show belowHeight runs c.height = [a,b] by simp [belowHeight,runs,a,b,c]]
-        exact ⟨cOrdered, by simp [c], fun _ _ seg _ => cBalance seg⟩
+        refine ⟨cOrdered, ?_, fun _ _ seg covered => (cFree seg covered).elim⟩
+        intro m mm t tm covers
+        have far := (suffixBounds m mm).1
+        have right := of_decide_eq_true ((Bool.and_eq_true_iff.mp covers).2)
+        rcases List.mem_cons.mp tm with rfl | other
+        · rw [aRight] at right
+          omega
+        · obtain rfl := List.mem_singleton.mp other
+          rw [bRight] at right
+          omega
   have path : RunConnections runs := by
     refine ⟨?_, ?_, ?_⟩
     · simp [runs, stationAbscissas, a,b,c]
@@ -234,20 +286,23 @@ private theorem wordCheck_of_positioned_valley (p : Mark) (rest bottom : List Ma
       · rcases List.mem_cons.mp sm with rfl | sm
         · exact miss (List.mem_reverse.mp mm)
         · obtain rfl := List.mem_singleton.mp sm
-          simp [c] at mm
+          have far := (suffixBounds m mm).1
+          have endBefore := (suffixBounds m mm).2
+          simp [runs, stationAbscissas, a,b,c]
+          omega
   exact path.check conditions aDir
 
+open RayMatching in
+/-- Encode the ray labels of a valley run as compass junctions. -/
+def valleyLabels (rays : List Ray) : List Junction :=
+  rays.map (fun ray => if ray = .north then .north else .south)
+
 open RayDiagram RayMatching in
-/-- The complete outer run can be matched to a middle run when the
-gaps from the turn to the matched rays are balanced. The unmatched
-tail of the middle run and the opposite outer run can be arbitrary. -/
-theorem solveWordCached_of_valley_arrangable {left middle : List Ray} (suffix : List Ray)
+private theorem valley_arrangement_has_diagram_and_stack {left middle : List Ray} (suffix : List Ray)
     {tailBalance : Int} (nonempty : left ≠ [])
     (alignment : Arrangable 0 tailBalance left.reverse middle) :
-    solveWordCached
-      (left.map (fun ray => if ray = .north then Junction.north else .south) ++ [.east] ++
-        middle.map (fun ray => if ray = .north then Junction.north else .south) ++ [.west] ++
-        suffix.map (fun ray => if ray = .north then Junction.north else .south)) = true := by
+    let w := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels suffix
+    solveWordCached w = true ∧ ∀ first, FlatFoldable (Assignment.fromJunctions first w.get) := by
   let bottom := (descendingValleyMarks middle).reverse
   let y := 3*(middle.length+1)
   have ordered : bottom.Pairwise (fun a b => a.1 < b.1) := by
@@ -277,19 +332,13 @@ theorem solveWordCached_of_valley_arrangable {left middle : List Ray} (suffix : 
   | cons p rest =>
     let a : Run := ⟨p.1-1,y,1,p :: rest⟩
     let b : Run := ⟨y,0,0,bottom.reverse⟩
-    let c : Run := ⟨0,1,2,[]⟩
+    let c : Run := ⟨0,y+2+suffix.length,2,ascendingValleyMarks (y+2) suffix⟩
     have bounds (m : Mark) (mem : m ∈ bottom) : 3 ≤ m.1 ∧ m.1 < y ∧ m.1 % 3 = 0 := by
       have data := descendingValleyMarks_bounds middle m (List.mem_reverse.mp mem)
       exact ⟨data.1, by dsimp [y]; omega, grid middle m (List.mem_reverse.mp mem)⟩
     change leading (p :: rest) bottom = tailBalance ∧ trailing (p :: rest) bottom = 0 at ends
     have checked : check ([a,b] ++ [c]) = true :=
-      wordCheck_of_positioned_valley p rest bottom y positions ordered bounds ends.2 gaps
-    have highest : ∀ s ∈ [a,b], s.height < c.height := by
-      intro s mem
-      rcases List.mem_cons.mp mem with rfl | mem
-      · exact Nat.lt_succ_self _
-      · obtain rfl := List.mem_singleton.mp mem
-        exact Nat.zero_lt_succ _
+      wordCheck_of_positioned_valley p rest bottom y suffix positions ordered bounds ends.2 gaps
     have labelsOfMarks (marks : List Mark) :
         marks.map (fun m => if m.2 = .north then Junction.north else .south) =
         (marks.map Prod.snd).map (fun ray => if ray = .north then Junction.north else .south) := by
@@ -297,11 +346,62 @@ theorem solveWordCached_of_valley_arrangable {left middle : List Ray} (suffix : 
       rfl
     have readWord : word ([a,b] ++ [c]) =
         left.map (fun ray => if ray = .north then Junction.north else .south) ++ [.east] ++
-          middle.map (fun ray => if ray = .north then Junction.north else .south) ++ [.west] := by
+          middle.map (fun ray => if ray = .north then Junction.north else .south) ++ [.west] ++
+          suffix.map (fun ray => if ray = .north then Junction.north else .south) := by
       have readBottom : (bottom.reverse.map Prod.snd) = middle := by simp [List.map_reverse, read]
-      simp [word, a,b,c, labelsOfMarks (p :: rest), labelsOfMarks bottom.reverse, projection, readBottom,
-        List.append_assoc]
-    simpa only [readWord, List.append_assoc] using solveWordCached_append_rays_of_highest_finish checked highest suffix
+      simp [word, a,b,c, labelsOfMarks (p :: rest), labelsOfMarks bottom.reverse,
+        labelsOfMarks (ascendingValleyMarks (y+2) suffix), (ascendingValleyMarks_data (y+2) suffix).1,
+        projection, readBottom, List.append_assoc]
+    change solveWordCached _ = true ∧ ∀ first, FlatFoldable (Assignment.fromJunctions first
+      (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels suffix).get)
+    change word ([a,b] ++ [c]) =
+      valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels suffix at readWord
+    rw [← readWord]
+    have bottomFirst : ∃ m ∈ bottom, m.1 = 3 := by
+      have has : ∀ rays : List Ray, rays ≠ [] → ∃ m ∈ descendingValleyMarks rays, m.1 = 3 := by
+        intro rays
+        induction rays with
+        | nil => simp
+        | cons ray rest ih =>
+          intro _
+          cases rest with
+          | nil => exact ⟨(3, ray), List.mem_cons_self, rfl⟩
+          | cons next rest =>
+            obtain ⟨m, hm, eq⟩ := ih (by simp)
+            exact ⟨m, List.mem_cons_of_mem _ hm, eq⟩
+      have middleNonempty : middle ≠ [] := by
+        intro eq
+        have mem := positions.subset (List.mem_cons_self : p ∈ p :: rest)
+        simp [bottom, eq, descendingValleyMarks] at mem
+      obtain ⟨m, hm, eq⟩ := has middle middleNonempty
+      exact ⟨m, List.mem_reverse.mpr hm, eq⟩
+    exact ⟨(AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨_, rfl, checked⟩, fun first =>
+      flatFoldable_of_positioned_valley first p rest bottom c.marks y c.finish positions bounds bottomFirst
+        (fun m mm => (Nat.lt_add_of_pos_right (by decide : 0 < 2)).trans_le
+          ((ascendingValleyMarks_data (y+2) suffix).2.2 m mm).1)
+        (by dsimp [c]; omega) checked⟩
+
+open RayMatching in
+/-- A full outer-run match with balanced gaps supplies a checked drawing
+for any unmatched middle tail and any opposite outer run. -/
+theorem solveWordCached_of_valley_arrangable {left middle : List Ray} (suffix : List Ray)
+    {tailBalance : Int} (nonempty : left ≠ [])
+    (alignment : Arrangable 0 tailBalance left.reverse middle) :
+    solveWordCached
+      (left.map (fun ray => if ray = .north then Junction.north else .south) ++ [.east] ++
+        middle.map (fun ray => if ray = .north then Junction.north else .south) ++ [.west] ++
+        suffix.map (fun ray => if ray = .north then Junction.north else .south)) = true :=
+  (valley_arrangement_has_diagram_and_stack suffix nonempty alignment).1
+
+open RayMatching in
+/-- A complete match at the east turn constructs a flat stack with any
+opposite outer run. -/
+theorem flatFoldable_of_valley_arrangable {left middle : List Ray} (suffix : List Ray)
+    {tailBalance : Int} (nonempty : left ≠ [])
+    (alignment : Arrangable 0 tailBalance left.reverse middle) (first : Bool) :
+    FlatFoldable (Assignment.fromJunctions first
+      (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels suffix).get) :=
+  (valley_arrangement_has_diagram_and_stack suffix nonempty alignment).2 first
 
 open RayMatching in
 /-- A singleton outer ray can be matched after a balanced prefix
@@ -492,10 +592,6 @@ private theorem three_runs_arranged {a b c : Run}
     exact Or.inr ⟨_, by simpa [Run.marksLeftToRight, cDir, bDir, List.map_reverse] using arranged⟩
 
 open RayDiagram RayMatching in
-private def valleyLabels (rays : List Ray) : List Junction :=
-  rays.map (fun ray => if ray = .north then .north else .south)
-
-open RayDiagram RayMatching in
 private theorem valleyLabels_isRay {rays : List Ray} {j : Junction} (mem : j ∈ valleyLabels rays) :
     j.switchWalls = true := by
   obtain ⟨r, _, rfl⟩ := List.mem_map.mp mem
@@ -638,6 +734,30 @@ theorem solveWordCached_iff_arrangable_valley (left middle right : List Ray)
         rfl
       rw [← solveWordCached_reverseWord, reflected]
       exact accepted
+
+open RayMatching in
+/-- The cached solver is sound for two-turn valleys with rays on both
+outer runs. The chosen match can lie on either side of the middle run. -/
+theorem solveWordCached_sound_of_valley (first : Bool) (left middle right : List Ray)
+    (nonemptyLeft : left ≠ []) (nonemptyRight : right ≠ []) :
+    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right
+    solveWordCached w = true → FlatFoldable (Assignment.fromJunctions first w.get) := by
+  let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right
+  change solveWordCached w = true → FlatFoldable (Assignment.fromJunctions first w.get)
+  intro accepted
+  rcases (solveWordCached_iff_arrangable_valley left middle right nonemptyLeft nonemptyRight).mp accepted with
+    ⟨v, leftFits⟩ | ⟨v, rightFits⟩
+  · exact flatFoldable_of_valley_arrangable right nonemptyLeft leftFits first
+  · have nonempty : right.reverse ≠ [] := by simpa using nonemptyRight
+    have alignment : Arrangable 0 v right.reverse.reverse middle.reverse := by
+      simpa only [List.reverse_reverse] using rightFits
+    have reflected : reverseWord w = valleyLabels right.reverse ++ [.east] ++
+        valleyLabels middle.reverse ++ [.west] ++ valleyLabels left.reverse := by
+      simp only [w, reverseWord_append, reverseWord_valleyLabels, List.append_assoc]
+      rfl
+    apply (flatFoldable_iff_reverseWord first w).mpr
+    rw [reflected]
+    exact flatFoldable_of_valley_arrangable left.reverse nonempty alignment _
 
 open RayMatching in
 /-- The unknown trailing balance in an anchored arrangement is
