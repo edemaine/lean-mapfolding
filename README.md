@@ -992,6 +992,7 @@ run preserves both cached acceptance and static foldability.
   retained cut uses the attaching side. A covered final turn whose
   only child attaches at its root inherits that child order from the
   prefix, including the comparisons that preserve its exterior ports.
+  Reversal transfers this construction to a covered initial turn.
   The joint induction makes both properties available for each
   shorter word. Its remaining wall-order cases have covered ceilings
   or uncovered endpoint ceilings whose construction is still needed.
