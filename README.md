@@ -979,7 +979,11 @@ For a descent, ascent, and descent with no rays between the last two
 turns and with marked outer runs, a checked drawing exists exactly
 when the left arm has an anchored match on the floor or the last arm
 has an anchored match on a balanced suffix of the floor. Lean proves
-both the balance condition and the drawing construction.
+both the balance condition and the drawing construction. The checked
+drawing characterization also allows rays on the central ascent. In
+the nested case, the final descent matches a window of the floor, and
+the ascent matches the visible sequence of final-descent rays and
+exposed floor rays. Both matches have zero boundary balances.
 [ValleyThirdTurn.lean](MapFolding/ValleyThirdTurn.lean)
 Every static stack gives one of those same matches. The forward
 projection onto the last arm recovers the matched rays and the

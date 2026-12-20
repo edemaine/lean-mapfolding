@@ -706,19 +706,18 @@ private theorem read_two_turn_valley {runs : List Run} {left middle right : List
     simpa [word, valleyLabels, List.map_map, Function.comp_def] using second.2.2
 
 open RayDiagram RayMatching in
-/-- Read the four runs of a descent, ascent, and descent with no
-rays between the ascent and the second descent. -/
-theorem read_three_turn_valley {runs : List Run} {left middle right : List Ray}
+/-- Read the four runs of a descent, ascent, and descent. -/
+theorem read_three_turn_rays {runs : List Run} {left middle ascent right : List Ray}
     (checked : check runs = true)
-    (read : word runs = valleyLabels left ++ .east :: valleyLabels middle ++ .west :: .east :: valleyLabels right) :
+    (read : word runs = valleyLabels left ++ .east :: valleyLabels middle ++ .west :: valleyLabels ascent ++ .east :: valleyLabels right) :
     ∃ a b c d : Run, runs = [a,b,c,d] ∧ b.height < a.height ∧ b.height < c.height ∧
       d.height < c.height ∧ a.marks.map Prod.snd = left ∧ b.marks.map Prod.snd = middle ∧
-      c.marks = [] ∧ d.marks.map Prod.snd = right := by
+      c.marks.map Prod.snd = ascent ∧ d.marks.map Prod.snd = right := by
   have count (rays : List Ray) : (valleyLabels rays).countP (fun j => !j.switchWalls) = 0 :=
     List.countP_eq_zero.mpr (fun _ mem => by simp [valleyLabels_isRay mem])
   have turns := word_turn_count runs
-  rw [read, List.countP_append, List.countP_cons, List.countP_append, List.countP_cons, List.countP_cons,
-    count, count, count] at turns
+  rw [read, List.countP_append, List.countP_cons, List.countP_append, List.countP_cons, List.countP_append, List.countP_cons,
+    count, count, count, count] at turns
   have length : runs.length = 4 := by simp [Junction.switchWalls] at turns; omega
   rcases runs with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, rest⟩⟩⟩⟩
   all_goals simp only [List.length_nil, List.length_cons] at length
@@ -734,7 +733,7 @@ theorem read_three_turn_valley {runs : List Run} {left middle right : List Ray}
     (by split <;> rfl) rfl (fun _ => valleyLabels_isRay) (fun _ => valleyLabels_isRay) afterFirst
   have afterSecond := second.2.2
   simp only [word_eq_markLabels c [d], List.append_assoc, List.singleton_append] at afterSecond
-  have third := ray_prefix_eq (y := valleyLabels []) (a := if d.height < c.height then .east else .west)
+  have third := ray_prefix_eq (a := if d.height < c.height then .east else .west)
     (b := .east) (by split <;> rfl) rfl (fun _ => valleyLabels_isRay) (fun _ => valleyLabels_isRay) afterSecond
   refine ⟨a,b,c,d,rfl,?_,?_,?_,valleyLabels_injective first.1,valleyLabels_injective second.1,?_,?_⟩
   · have kind := first.2.1
@@ -747,9 +746,22 @@ theorem read_three_turn_valley {runs : List Run} {left middle right : List Ray}
     · omega
   · have kind := third.2.1
     split at kind <;> simp_all
-  · exact List.map_eq_nil_iff.mp (valleyLabels_injective third.1)
+  · exact valleyLabels_injective third.1
   · apply valleyLabels_injective
     simpa [word, valleyLabels, List.map_map, Function.comp_def] using third.2.2
+
+open RayDiagram RayMatching in
+/-- Read the four runs of a descent, ascent, and descent with no
+rays between the ascent and the second descent. -/
+theorem read_three_turn_valley {runs : List Run} {left middle right : List Ray}
+    (checked : check runs = true)
+    (read : word runs = valleyLabels left ++ .east :: valleyLabels middle ++ .west :: .east :: valleyLabels right) :
+    ∃ a b c d : Run, runs = [a,b,c,d] ∧ b.height < a.height ∧ b.height < c.height ∧
+      d.height < c.height ∧ a.marks.map Prod.snd = left ∧ b.marks.map Prod.snd = middle ∧
+      c.marks = [] ∧ d.marks.map Prod.snd = right := by
+  obtain ⟨a,b,c,d,runList,east,west,lastEast,leftRead,middleRead,empty,rightRead⟩ :=
+    read_three_turn_rays (ascent := []) checked (by simpa [valleyLabels] using read)
+  exact ⟨a,b,c,d,runList,east,west,lastEast,leftRead,middleRead,List.map_eq_nil_iff.mp empty,rightRead⟩
 
 open RayMatching in
 private theorem reverseWord_valleyLabels (rays : List Ray) :
