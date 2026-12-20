@@ -1363,6 +1363,43 @@ theorem Blocks.spanSidesOpposite_of_word_ends_in_outer_child
     (blocks.opposite_contacts_of_word_ends_in_outer_child chain stations checked columns outer start finish)
     endChildren
 
+/-- In a maximal covered ceiling, word endpoints on one side of the
+ceiling force opposite contact sides in every interior child. -/
+theorem Blocks.opposite_contacts_of_word_ends_to_one_side
+    {order : WordDrawingOrder x height} {injective : Function.Injective height} {g : Gap word} {m : Nat}
+    (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (columns : blocks.columns i = insert g chain.lowerColumns)
+    (ends : WordEndsToOneSide x g) (l r : Fin m) (next : l.val + 1 = r.val) :
+    (chain.ray l).val.val % 2 ≠ (chain.ray r).val.val % 2 := by
+  have same : l.succ = r.castSucc := Fin.ext next
+  have left := chain.rightStart l
+  have right := chain.leftEnd r
+  rw [← same] at right
+  have point {p : Gap word} {q : WordPoint word} (own : chain.Owns l.succ p)
+      (endpoint : q = p.castSucc ∨ q = p.succ) : InGap x q g := by
+    have reach := endpoint_reaches_child chain own endpoint
+    rw [left,right] at reach
+    exact ⟨(chain.ray l).property.2.1.1.trans_le reach.1,
+      reach.2.trans_lt (chain.ray r).property.2.1.2⟩
+  have away {q : WordPoint word} (endpoint : q = 0 ∨ q = Fin.last (word.length + 1)) :
+      ¬ InGap x q g := by
+    intro within
+    rcases ends with ⟨a,b⟩ | ⟨a,b⟩ <;> rcases endpoint with rfl | rfl
+    · exact within.1.not_ge a
+    · exact within.1.not_ge b
+    · exact within.2.not_ge a
+    · exact within.2.not_ge b
+  have noStart : ¬ chain.Owns l.succ 0 := fun own =>
+    away (Or.inl rfl) (point own (Or.inl rfl))
+  have noFinish : ¬ chain.Owns l.succ (Fin.last word.length) := fun own =>
+    away (Or.inr rfl) (point own (Or.inr rfl))
+  exact (blocks.opposite_contacts_iff_even_child_rays chain stations checked columns l r next
+    noStart noFinish (ends.same_side (chain.ray l).property.2.1)).mpr
+    (chain.even_childRays_of_no_word_ends stations checked noStart noFinish)
+
 /-- For a maximal covered component with both endpoints in blocks to
 one side, every interior child has opposite contact sides. -/
 theorem Blocks.opposite_contacts_of_word_ends_in_exterior_blocks
@@ -1377,15 +1414,6 @@ theorem Blocks.opposite_contacts_of_word_ends_in_exterior_blocks
     (l r : Fin m) (next : l.val + 1 = r.val) :
     (chain.ray l).val.val % 2 ≠ (chain.ray r).val.val % 2 := by
   have rootIndex : blocks.index g = i := (blocks.mem_columns.mp (by simp [columns])).symm
-  have owned {t : Fin (m + 1)} {p : Gap word} (own : chain.Owns t p) : blocks.index p = i := by
-    have mem : p ∈ blocks.columns i := by
-      rw [columns]
-      exact Finset.mem_insert_of_mem (chain.mem_lowerColumns.mpr ⟨t,own⟩)
-    exact (blocks.mem_columns.mp mem).symm
-  have noStart : ¬ chain.Owns l.succ 0 := fun own =>
-    ends.elim (fun h => h.1.ne (owned own)) (fun h => h.1.ne (owned own).symm)
-  have noFinish : ¬ chain.Owns l.succ (Fin.last word.length) := fun own =>
-    ends.elim (fun h => h.2.ne (owned own)) (fun h => h.2.ne (owned own).symm)
   have bounds (p : Gap word) :
       (x (gapLeft word p) ≤ x p.castSucc ∧ x p.castSucc ≤ x (gapRight word p)) ∧
       (x (gapLeft word p) ≤ x p.succ ∧ x p.succ ≤ x (gapRight word p)) := by
@@ -1398,9 +1426,7 @@ theorem Blocks.opposite_contacts_of_word_ends_in_exterior_blocks
         (bounds (Fin.last word.length)).2.2.trans (blocks.geometricOrder b)⟩
     · exact Or.inr ⟨(blocks.geometricOrder a).trans (bounds 0).1.1,
         (blocks.geometricOrder b).trans (bounds (Fin.last word.length)).2.1⟩
-  exact (blocks.opposite_contacts_iff_even_child_rays chain stations checked columns l r next
-    noStart noFinish (toOneSide.same_side (chain.ray l).property.2.1)).mpr
-    (chain.even_childRays_of_no_word_ends stations checked noStart noFinish)
+  exact blocks.opposite_contacts_of_word_ends_to_one_side chain stations checked columns toOneSide l r next
 
 /-- The word endpoints lie in blocks strictly to either side of this block. -/
 def Blocks.WordEndsStraddle (i : Fin (blocks.boundaries + 1)) : Prop :=

@@ -233,6 +233,70 @@ private theorem ceilingCrossings_count
     _ = _ := Finset.sum_congr rfl fun p _ => perGap p
 
 open scoped BigOperators in
+/-- The parity of the lower crossing count can change between two cuts
+inside a ceiling only at an endpoint of the word that lies at or below
+the ceiling height. Connectors cannot cross that height inside the ceiling. -/
+theorem ceilingCrossings_parity_sub
+    {height : RunIndex word → Nat} {g : Gap word} {u v : Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (left : x (gapLeft word g) < u ∧ u ≤ x (gapRight word g))
+    (right : x (gapLeft word g) < v ∧ v ≤ x (gapRight word g))
+    : ((ceilingCrossings x height g u).card : ZMod 2) - ((ceilingCrossings x height g v).card : ZMod 2) =
+      (if height (gapRun word (Fin.last word.length)) ≤ height (gapRun word g) then
+        leftBit x u (Fin.last (word.length + 1)) - leftBit x v (Fin.last (word.length + 1)) else 0) -
+      (if height (gapRun word (0 : Gap word)) ≤ height (gapRun word g) then
+        leftBit x u (0 : WordPoint word) - leftBit x v (0 : WordPoint word) else 0) := by
+  let low (p : Gap word) := height (gapRun word p) ≤ height (gapRun word g)
+  let delta (p : WordPoint word) := leftBit x u p - leftBit x v p
+  have inside {p : WordPoint word} (nonzero : delta p ≠ 0) : InGap x p g := by
+    change x (gapLeft word g) < x p ∧ x p < x (gapRight word g)
+    unfold delta leftBit at nonzero
+    by_cases beforeU : x p < u <;> by_cases beforeV : x p < v <;>
+      simp only [beforeU,beforeV,ite_true,ite_false,sub_self,ne_eq,not_true_eq_false] at nonzero <;> omega
+  have turnState (j : Fin word.length) (nz : delta (markerPoint j) ≠ 0) :
+      low j.castSucc ↔ low j.succ := by
+    by_cases ray : (word.get j).switchWalls = true
+    · simp only [low,ray_same_run j ray]
+    · have clear := (simpleCenterline_drawWord_iff_of_order order injective stations).mp
+        (geometryValid_of_check checked).1
+      have sides := height_outside_turn_of_through order injective stations clear
+        (Bool.eq_false_iff.mpr ray) (inside nz)
+      dsimp [low]
+      omega
+  rw [ceilingCrossings_count order.gaps,ceilingCrossings_count order.gaps,← Finset.sum_sub_distrib]
+  have step (p : Gap word) :
+      (if low p then leftBit x u p.succ - leftBit x u p.castSucc else 0) -
+        (if low p then leftBit x v p.succ - leftBit x v p.castSucc else 0) =
+      (if low p then delta p.succ else 0) - (if low p then delta p.castSucc else 0) := by
+    by_cases h : low p <;> simp only [h,ite_true,ite_false,delta]
+    abel
+  change (∑ p : Gap word,
+    ((if low p then leftBit x u p.succ - leftBit x u p.castSucc else 0) -
+      (if low p then leftBit x v p.succ - leftBit x v p.castSucc else 0))) =
+    (if low (Fin.last word.length) then delta (Fin.last word.length).succ else 0) -
+    (if low 0 then delta (0 : Gap word).castSucc else 0)
+  simp only [step,Finset.sum_sub_distrib]
+  rw [Fin.sum_univ_castSucc (fun p : Gap word => if low p then delta p.succ else 0),
+    Fin.sum_univ_succ (fun p : Gap word => if low p then delta p.castSucc else 0)]
+  have sums :
+      (∑ j : Fin word.length, if low j.castSucc then delta (markerPoint j) else 0) =
+      ∑ j : Fin word.length, if low j.succ then delta (markerPoint j) else 0 := by
+    apply Finset.sum_congr rfl
+    intro j _
+    by_cases eq : delta (markerPoint j) = 0
+    · simp [eq]
+    · exact if_congr (turnState j eq) rfl rfl
+  change
+    ((∑ j : Fin word.length, if low j.castSucc then delta (markerPoint j) else 0) +
+      (if low (Fin.last word.length) then delta (Fin.last word.length).succ else 0)) -
+    ((if low 0 then delta (0 : Gap word).castSucc else 0) +
+      (∑ j : Fin word.length, if low j.succ then delta (markerPoint j) else 0)) = _
+  rw [sums]
+  abel
+
+open scoped BigOperators in
 /-- At two cuts inside the ceiling, the lower crossing count has the
 same parity if no endpoint of the word belongs to the ceiling's
 overlap component. A turn through the ceiling's height would violate
@@ -249,6 +313,8 @@ theorem ceilingCrossings_parity_eq_of_no_word_ends
     (finish : ¬ (RayFaceAccounting.gapSegment order injective (Fin.last word.length)).Within
       (RayFaceAccounting.gapSegment order injective g)) :
     ((ceilingCrossings x height g u).card : ZMod 2) = ((ceilingCrossings x height g v).card : ZMod 2) := by
+  apply sub_eq_zero.mp
+  rw [ceilingCrossings_parity_sub order injective stations checked left right]
   let low (p : Gap word) := height (gapRun word p) ≤ height (gapRun word g)
   let delta (p : WordPoint word) := leftBit x u p - leftBit x v p
   have inside {p : WordPoint word} (nonzero : delta p ≠ 0) : InGap x p g := by
@@ -271,46 +337,18 @@ theorem ceilingCrossings_parity_eq_of_no_word_ends
     zeroAtEnds 0 (Or.inl rfl) start
   have atFinish : low (Fin.last word.length) → delta (Fin.last (word.length + 1)) = 0 :=
     zeroAtEnds (Fin.last word.length) (Or.inr rfl) finish
-  have turnState (j : Fin word.length) (nz : delta (markerPoint j) ≠ 0) :
-      low j.castSucc ↔ low j.succ := by
-    by_cases ray : (word.get j).switchWalls = true
-    · simp only [low,ray_same_run j ray]
-    · have clear := (simpleCenterline_drawWord_iff_of_order order injective stations).mp
-        (geometryValid_of_check checked).1
-      have sides := height_outside_turn_of_through order injective stations clear
-        (Bool.eq_false_iff.mpr ray) (inside nz)
-      dsimp [low]
-      omega
-  apply sub_eq_zero.mp
-  rw [ceilingCrossings_count order.gaps,ceilingCrossings_count order.gaps,← Finset.sum_sub_distrib]
-  have step (p : Gap word) :
-      (if low p then leftBit x u p.succ - leftBit x u p.castSucc else 0) -
-        (if low p then leftBit x v p.succ - leftBit x v p.castSucc else 0) =
-      (if low p then delta p.succ else 0) - (if low p then delta p.castSucc else 0) := by
-    by_cases h : low p <;> simp only [h,ite_true,ite_false,delta]
-    abel
-  change (∑ p : Gap word,
-    ((if low p then leftBit x u p.succ - leftBit x u p.castSucc else 0) -
-      (if low p then leftBit x v p.succ - leftBit x v p.castSucc else 0))) = 0
-  simp only [step,Finset.sum_sub_distrib]
-  rw [Fin.sum_univ_castSucc (fun p : Gap word => if low p then delta p.succ else 0),
-    Fin.sum_univ_succ (fun p : Gap word => if low p then delta p.castSucc else 0)]
-  have last : (if low (Fin.last word.length) then delta (Fin.last word.length).succ else 0) = 0 := by
+  change
+    (if low (Fin.last word.length) then delta (Fin.last (word.length + 1)) else 0) -
+    (if low 0 then delta (0 : WordPoint word) else 0) = 0
+  have zeroFinish : (if low (Fin.last word.length) then delta (Fin.last (word.length + 1)) else 0) = 0 := by
     split
     · exact atFinish ‹_›
     · rfl
-  have first : (if low 0 then delta (0 : Gap word).castSucc else 0) = 0 := by
+  have zeroStart : (if low 0 then delta (0 : WordPoint word) else 0) = 0 := by
     split
     · exact atStart ‹_›
     · rfl
-  rw [last,first,add_zero,zero_add,sub_eq_zero]
-  apply Finset.sum_congr rfl
-  intro j _
-  change (if low j.castSucc then delta (markerPoint j) else 0) =
-    (if low j.succ then delta (markerPoint j) else 0)
-  by_cases eq : delta (markerPoint j) = 0
-  · simp [eq]
-  · exact if_congr (turnState j eq) rfl rfl
+  rw [zeroFinish,zeroStart,sub_self]
 
 /-- At a visible contact the lower crossings consist of the ceiling
 and one ending gap for every ray aligned with that contact. -/

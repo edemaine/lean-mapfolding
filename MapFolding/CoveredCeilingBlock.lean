@@ -570,6 +570,18 @@ theorem Blocks.spanSidesOpposite_of_spanning_ends_and_exterior_word_ends
   · exact blocks.spanSidesOpposite_of_straddling_word_ends stations checked top gm maximal (Or.inr ⟨k,h⟩)
   · exact sameSide (Or.inr ⟨h,k⟩)
 
+/-- Spanning end children determine the span parity when both word
+endpoints lie on one side of the ceiling, even inside an end child. -/
+theorem Blocks.spanSidesOpposite_of_spanning_ends_and_word_ends_to_one_side
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (shape : blocks.HasCoveredCeilingWithSpanningEnds i order injective g)
+    (ends : WordEndsToOneSide x g) :
+    (gapSegment order injective g).SpanSidesOpposite := by
+  obtain ⟨covered,m,chain,columns,endSpans⟩ := shape
+  exact chain.spanSidesOpposite_of_spanning_end_children stations checked covered
+    (blocks.opposite_contacts_of_word_ends_to_one_side chain stations checked columns ends) endSpans
+
 /-- The span parities identify which end child and folded side an
 exterior port uses. -/
 theorem Blocks.covered_exterior_port_uses_end_child

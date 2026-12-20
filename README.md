@@ -1011,6 +1011,9 @@ run preserves both cached acceptance and static foldability.
   components directly.
   A covered component containing neither word endpoint also has
   opposite span sides when its two end children have spanning gaps.
+  The same holds when both word endpoints lie to one side of the ceiling,
+  including endpoints in an end child. The lower crossing parity can change
+  between interior cuts only through a word endpoint at or below the ceiling.
   [TerminalRayCeiling.lean](MapFolding/TerminalRayCeiling.lean)
   Components away from the clipped ray inherit their full wall order,
   including exposure and comparisons at exterior ports.
