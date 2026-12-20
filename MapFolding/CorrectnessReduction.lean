@@ -1,6 +1,7 @@
 import MapFolding.TurnSweepAssembly
 import MapFolding.EvenDescentValley
 import MapFolding.RayTurnSubdivision
+import MapFolding.RayTurnPairInsertion
 import MapFolding.RayReflection
 import MapFolding.SixJunctions
 import MapFolding.CeilingCutPorts
@@ -44,6 +45,56 @@ theorem AcceptedShortTurnExpansion.accepted_and_folded {w : List Junction}
   obtain ⟨seed, short, accepted, expanded⟩ := expansion
   exact ⟨solveWordCached_of_turn_expansion expanded accepted,
     expanded.flatFoldable false ((solveWordCached_iff_flatFoldable_of_length_le_six seed short).mp accepted)⟩
+
+/-- A word obtained by repeatedly inserting two equal turns. -/
+inductive TurnPairExpansion (seed : List Junction) : List Junction → Prop where
+  | refl : TurnPairExpansion seed seed
+  | insert {leading trailing : List Junction} (east : Bool) :
+      TurnPairExpansion seed (leading ++ trailing) →
+      TurnPairExpansion seed (leading ++ (if east then .east else .west) ::
+        (if east then .east else .west) :: trailing)
+
+theorem TurnPairExpansion.accepted_and_folded {seed w : List Junction}
+    (expansion : TurnPairExpansion seed w) (first : Bool)
+    (accepted : solveWordCached seed = true)
+    (folded : FlatFoldable (Assignment.fromJunctions first seed.get)) :
+    solveWordCached w = true ∧ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  induction expansion with
+  | refl => exact ⟨accepted,folded⟩
+  | @insert leading trailing east _ ih =>
+    refine ⟨solveWordCached_insert_turn_pair leading trailing east ih.1,?_⟩
+    cases leading with
+    | nil =>
+      exact (flatFoldable_iff_prepend_terminal_turns first
+        [if east then .east else .west, if east then .east else .west] trailing
+        (by cases east <;> simp)).mpr ih.2
+    | cons pivot rest =>
+      let pre := (pivot :: rest).dropLast
+      let last := (pivot :: rest).getLast (List.cons_ne_nil _ _)
+      have eq : pre ++ [last] = pivot :: rest := List.dropLast_append_getLast _
+      have condensed : FlatFoldable (Assignment.fromJunctions first (pre ++ last :: trailing).get) := by
+        rw [← List.singleton_append, ← List.append_assoc, eq]
+        exact ih.2
+      have longer := TurnSubdivision.flatFoldable_insert_pair first pre trailing last east condensed
+      rw [← eq, List.append_assoc, List.singleton_append]
+      exact longer
+
+/-- Pair expansions of accepted short words and accepted words with at
+most two turns satisfy both the solver and the static specification. -/
+def AcceptedPairExpansion (w : List Junction) : Prop :=
+  ∃ seed : List Junction,
+    (seed.length ≤ 6 ∨ (seed.filter (fun j => !j.switchWalls)).length ≤ 2) ∧
+      solveWordCached seed = true ∧ TurnPairExpansion seed w
+
+theorem AcceptedPairExpansion.accepted_and_folded {w : List Junction}
+    (expansion : AcceptedPairExpansion w) (first : Bool) :
+    solveWordCached w = true ∧ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  obtain ⟨seed,small,accepted,expanded⟩ := expansion
+  apply expanded.accepted_and_folded first accepted
+  rcases small with short | few
+  · have fold := (solveWordCached_iff_flatFoldable_of_length_le_six seed short).mp accepted
+    exact (flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode first seed.get)).mpr fold
+  · exact (solveWordCached_iff_flatFoldable_of_at_most_two_turns first seed few).mp accepted
 
 /-- Every accepted word containing three consecutive equal turns has a
 checked drawing in which those turns can be contracted in an isolated span. -/
@@ -307,7 +358,7 @@ valley cases removed. -/
 def RemainingNorthCompleteness : Prop :=
     (∀ w : List Junction, 6 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
       2 < (w.filter (fun j => !j.switchWalls)).length →
-      ¬ ArrangedValleyContinuation w → ¬ UnarrangedTwoTurnValleyFactor w → ¬ ValleyRayCountObstruction w →
+      ¬ ArrangedValleyContinuation w → ¬ AcceptedPairExpansion w → ¬ UnarrangedTwoTurnValleyFactor w → ¬ ValleyRayCountObstruction w →
       TurnContraction.IsReduced w → ¬ HasLongAlternatingRayRun w →
       w.head? = some .north →
       w.getLast?.any Junction.switchWalls = true → [.east, .west] <+ w →
@@ -318,7 +369,7 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
     RemainingNorthCompleteness := by
   rw [solveAssignment_complete_iff_north_endpoint_with_east_before_west]
   constructor
-  · intro complete w _ _ _ _ _ _ _ _ _
+  · intro complete w _ _ _ _ _ _ _ _ _ _
     exact complete w
   · intro complete w
     induction w using (measure (fun w : List Junction => w.length)).wf.induction with
@@ -326,6 +377,8 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
       intro firstNorth lastRay eastBeforeWest folded
       by_cases few : (w.filter (fun j => !j.switchWalls)).length ≤ 2
       · exact (solveWordCached_iff_flatFoldable_of_at_most_two_turns false w few).mpr folded
+      by_cases expanded : AcceptedPairExpansion w
+      · exact (expanded.accepted_and_folded false).1
       by_cases reduced : TurnContraction.IsReduced w
       · by_cases length : w.length ≤ 6
         · exact (solveWordCached_iff_flatFoldable_of_length_le_six w length).mpr folded
@@ -340,7 +393,7 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
                 · exact ih short smaller (head.trans firstNorth) last valley contracted
                 · exact solveWordCached_of_no_east_before_west valley
               · exact complete w (Nat.lt_of_not_ge length)
-                  (fun obstruction => obstruction.not_flatFoldable false folded) descent (Nat.lt_of_not_ge few) matching
+                  (fun obstruction => obstruction.not_flatFoldable false folded) descent (Nat.lt_of_not_ge few) matching expanded
                   (fun bad => bad.not_flatFoldable false folded) (fun bad => bad.not_flatFoldable false folded)
                   reduced alternating
                   firstNorth lastRay eastBeforeWest folded
@@ -373,7 +426,7 @@ theorem solveAssignment_complete_iff_remaining_north_cases :
     exact (solveAssignment_complete_iff_north_endpoint_with_east_before_west.mp complete) w
   · intro complete
     apply solveAssignment_complete_iff_no_long_alternating_runs.mpr
-    intro w length unobstructed notDescent _ _ _ _ reduced _
+    intro w length unobstructed notDescent _ _ _ _ _ reduced _
     exact complete w length unobstructed notDescent reduced
 
 /-- Soundness for a checked word whose unresolved component still
@@ -384,7 +437,7 @@ def RemainingComponentSoundnessAt (w : List Junction) : Prop :=
       (∀ leading core trailing : List Junction, w = leading ++ (core ++ trailing) →
         (∀ j ∈ leading, j = .east ∨ j = .west) → (∀ j ∈ trailing, j = .east ∨ j = .west) →
         6 < core.length ∧ [.east, .west] <+ core ∧ ¬ RayBoundedTurnChains core ∧
-          ¬ AcceptedShortTurnExpansion core ∧ ¬ ArrangedValleyContinuation core ∧
+          ¬ AcceptedPairExpansion core ∧ ¬ ArrangedValleyContinuation core ∧
           2 < (core.filter (fun j => !j.switchWalls)).length) →
       ∀ (x : WordPoint w → Nat) (height : RunIndex w → Nat)
         (order : RayDiagram.WordDrawingOrder x height) (injective : Function.Injective height),
@@ -442,7 +495,7 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
           by_cases simple : ∃ leading core trailing : List Junction, w = leading ++ (core ++ trailing) ∧
               (∀ j ∈ leading, j = .east ∨ j = .west) ∧ (∀ j ∈ trailing, j = .east ∨ j = .west) ∧
               (core.length ≤ 6 ∨ (¬ [.east, .west] <+ core) ∨ RayBoundedTurnChains core ∨
-                AcceptedShortTurnExpansion core ∨ ArrangedValleyContinuation core ∨
+                AcceptedPairExpansion core ∨ ArrangedValleyContinuation core ∨
                 (core.filter (fun j => !j.switchWalls)).length ≤ 2)
           · obtain ⟨leading, core, trailing, rfl, leftTurns, rightTurns, length | peak | descent | expanded | arranged | few⟩ := simple
             · exact (solveWordCached_iff_flatFoldable_of_core_length_le_six
@@ -453,7 +506,7 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
                 false leading core trailing leftTurns rightTurns descent).mp accepted
             · rw [flatFoldable_iff_prepend_terminal_turns false leading (core ++ trailing) leftTurns,
                 flatFoldable_iff_append_terminal_turns false core trailing rightTurns]
-              exact expanded.accepted_and_folded.2
+              exact (expanded.accepted_and_folded false).2
             · rw [flatFoldable_iff_prepend_terminal_turns false leading (core ++ trailing) leftTurns,
                 flatFoldable_iff_append_terminal_turns false core trailing rightTurns]
               exact (arranged.accepted_and_folded false).2

@@ -934,8 +934,9 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   south while preserving static foldability and cached solver acceptance.
 
 Both cases exclude ray-bounded valleys consisting of one descent chain and
-one ascent chain after trimming terminal turns. They also exclude turn
-subdivisions of accepted words of length at most six after trimming.
+one ascent chain after trimming terminal turns. They also exclude words
+obtained by inserting equal turn pairs into accepted seeds that have at
+most six junctions or at most two turns.
 The word avoids the patterns in `KnownValleyObstruction`. Two-turn valleys
 with nonempty outer ray runs are settled for all three run lengths.
 The cached search accepts exactly when a whole outer run matches the middle
