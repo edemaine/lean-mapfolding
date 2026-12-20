@@ -343,8 +343,16 @@ theorem assemble (drawing : WordDrawingOrder x height) (injective : Function.Inj
           chain.index j.castSucc ≠ chain.index j.succ →
           chain.index (leftTunnelColumn word j) = (k : Fin m).castSucc →
           chain.index (rightTunnelColumn word j) = k.succ →
-          i ≠ k.castSucc ∧ i ≠ k.succ ∧
-            ¬ BetweenWalls (blockRank k.val) (blockRank (k.val + 1)) (blockRank i.val)) →
+          (i ≠ k.castSucc ∧ i ≠ k.succ ∧
+            ¬ BetweenWalls (blockRank k.val) (blockRank (k.val + 1)) (blockRank i.val)) ∨
+          (i = k.castSucc ∧ ∀ a,
+            if chain.advance k.val then (children i).order.coord p ≤
+              (children i).order.coord (a, leftTunnelColumn word j)
+            else (children i).order.coord (a, leftTunnelColumn word j) ≤ (children i).order.coord p) ∨
+          (i = k.succ ∧ ∀ a,
+            if chain.advance k.val then (children i).order.coord (a, rightTunnelColumn word j) ≤
+              (children i).order.coord p
+            else (children i).order.coord p ≤ (children i).order.coord (a, rightTunnelColumn word j))) →
         order.Exposed parity p := by
   let coord := chain.assembleCoord children blockRank
   let group (p : Wall word.length) := chain.index p.2
@@ -591,8 +599,16 @@ theorem assemble (drawing : WordDrawingOrder x height) (injective : Function.Inj
         chain.index j.castSucc ≠ chain.index j.succ →
         chain.index (leftTunnelColumn word j) = (k : Fin m).castSucc →
         chain.index (rightTunnelColumn word j) = k.succ →
-        i ≠ k.castSucc ∧ i ≠ k.succ ∧
-          ¬ BetweenWalls (blockRank k.val) (blockRank (k.val + 1)) (blockRank i.val)) :
+        (i ≠ k.castSucc ∧ i ≠ k.succ ∧
+          ¬ BetweenWalls (blockRank k.val) (blockRank (k.val + 1)) (blockRank i.val)) ∨
+        (i = k.castSucc ∧ ∀ a,
+          if chain.advance k.val then (children i).order.coord p ≤
+            (children i).order.coord (a, leftTunnelColumn word j)
+          else (children i).order.coord (a, leftTunnelColumn word j) ≤ (children i).order.coord p) ∨
+        (i = k.succ ∧ ∀ a,
+          if chain.advance k.val then (children i).order.coord (a, rightTunnelColumn word j) ≤
+            (children i).order.coord p
+          else (children i).order.coord p ≤ (children i).order.coord (a, rightTunnelColumn word j))) :
       assembly.Exposed parity p := by
     have here : group p = i := (chain.mem_part.mp pm).2
     intro j kept side a
@@ -616,17 +632,56 @@ theorem assemble (drawing : WordDrawingOrder x height) (injective : Function.Inj
           unfold BetweenWalls
           omega
     · obtain ⟨k, ray, left, right, _, _⟩ := chain.contacts j kept same
-      obtain ⟨notLeft, notRight, between⟩ := safe j k kept side same left right
       let L : Wall word.length := (if goingRight word j.val then a else !a, leftTunnelColumn word j)
       let R : Wall word.length := (!L.1, rightTunnelColumn word j)
       have leftAt : group L = k.castSucc := left
       have rightAt : group R = k.succ := right
-      have pl := ranksDistinct (p := p) (q := L) (by rwa [here, leftAt])
-      have pr := ranksDistinct (p := p) (q := R) (by rwa [here, rightAt])
       have free : ¬ BetweenWalls (coord L) (coord R) (coord p) := by
-        unfold BetweenWalls
-        rw [across pl.symm, across pl, across pr.symm, across pr]
-        simpa only [BetweenWalls, rank, leftAt, rightAt, here, Fin.val_castSucc, Fin.val_succ] using between
+        rcases safe j k kept side same left right with separated | atLeft | atRight
+        · obtain ⟨notLeft, notRight, between⟩ := separated
+          have pl := ranksDistinct (p := p) (q := L) (by rwa [here, leftAt])
+          have pr := ranksDistinct (p := p) (q := R) (by rwa [here, rightAt])
+          unfold BetweenWalls
+          rw [across pl.symm, across pl, across pr.symm, across pr]
+          simpa only [BetweenWalls, rank, leftAt, rightAt, here, Fin.val_castSucc, Fin.val_succ] using between
+        · have lm : L.2 ∈ chain.part i :=
+            chain.mem_part.mpr ⟨(ray_ports_mem kept).1, leftAt.trans atLeft.1.symm⟩
+          have bounds := atLeft.2 L.1
+          have order := stepRank k.val k.isLt
+          cases dir : chain.advance k.val
+          · simp only [dir, Bool.false_eq_true, ↓reduceIte] at bounds order
+            have rl : coord R < coord L := fromRank (by
+              simpa only [rank, rightAt, leftAt, Fin.val_castSucc, Fin.val_succ] using order)
+            have lp : coord L ≤ coord p :=
+              Nat.le_of_not_gt (fun h => bounds.not_gt ((compare i pm lm).mp h))
+            unfold BetweenWalls
+            omega
+          · simp only [dir, ↓reduceIte] at bounds order
+            have lr : coord L < coord R := fromRank (by
+              simpa only [rank, leftAt, rightAt, Fin.val_castSucc, Fin.val_succ] using order)
+            have pl : coord p ≤ coord L :=
+              Nat.le_of_not_gt (fun h => bounds.not_gt ((compare i lm pm).mp h))
+            unfold BetweenWalls
+            omega
+        · have rm : R.2 ∈ chain.part i :=
+            chain.mem_part.mpr ⟨(ray_ports_mem kept).2, rightAt.trans atRight.1.symm⟩
+          have bounds := atRight.2 R.1
+          have order := stepRank k.val k.isLt
+          cases dir : chain.advance k.val
+          · simp only [dir, Bool.false_eq_true, ↓reduceIte] at bounds order
+            have rl : coord R < coord L := fromRank (by
+              simpa only [rank, rightAt, leftAt, Fin.val_castSucc, Fin.val_succ] using order)
+            have pr : coord p ≤ coord R :=
+              Nat.le_of_not_gt (fun h => bounds.not_gt ((compare i rm pm).mp h))
+            unfold BetweenWalls
+            omega
+          · simp only [dir, ↓reduceIte] at bounds order
+            have lr : coord L < coord R := fromRank (by
+              simpa only [rank, leftAt, rightAt, Fin.val_castSucc, Fin.val_succ] using order)
+            have rp : coord R ≤ coord p :=
+              Nat.le_of_not_gt (fun h => bounds.not_gt ((compare i pm rm).mp h))
+            unfold BetweenWalls
+            omega
       have ends := endpoint_pair ray a
       change ((link word.get j a).1 = L ∧ (link word.get j a).2 = R) ∨ _ at ends
       change ¬ BetweenWalls (coord (link word.get j a).1) (coord (link word.get j a).2) (coord p)
@@ -693,7 +748,7 @@ theorem assemble (drawing : WordDrawingOrder x height) (injective : Function.Inj
     intro j k kept same crosses left _
     have page := chain.port_page kept crosses k (Or.inl left)
     have parity : k.val % 2 = 1 := by omega
-    refine ⟨?_, ?_, strip.startFree required k.val k.isLt parity⟩
+    refine Or.inl ⟨?_, ?_, strip.startFree required k.val k.isLt parity⟩
     · intro eq
       have val := congrArg Fin.val eq
       change 0 = k.val at val
@@ -708,7 +763,7 @@ theorem assemble (drawing : WordDrawingOrder x height) (injective : Function.Inj
     have page := chain.port_page kept crosses k (Or.inl left)
     have parity : k.val % 2 = m % 2 := by omega
     have bound := k.isLt
-    refine ⟨?_, ?_, strip.finishFree required k.val bound parity⟩
+    refine Or.inl ⟨?_, ?_, strip.finishFree required k.val bound parity⟩
     · intro eq
       have val := congrArg Fin.val eq
       change m = k.val at val
@@ -787,7 +842,10 @@ theorem assemble_left_peeling (drawing : WordDrawingOrder x height) (injective :
         (children 0).order.Exposed parity p →
         (∀ j, RetainedCut columns j → j.val % 2 = parity →
           chain.index j.castSucc ≠ chain.index j.succ →
-          chain.index (leftTunnelColumn word j) ≠ 0) →
+          chain.index (leftTunnelColumn word j) = 0 → ∀ a,
+          if chain.advance 0 then (children 0).order.coord p ≤
+            (children 0).order.coord (a, leftTunnelColumn word j)
+          else (children 0).order.coord (a, leftTunnelColumn word j) ≤ (children 0).order.coord p) →
         order.Exposed parity p) ∧
       ∀ {p : Wall word.length}, p.2 ∈ chain.part (Fin.last m) → ∀ parity,
         (children (Fin.last m)).order.Exposed parity p →
@@ -846,15 +904,19 @@ theorem assemble_left_peeling (drawing : WordDrawingOrder x height) (injective :
       · exact Or.inl ⟨by simpa only [dir, ↓reduceIte] using lo,
           by simpa only [dir, ↓reduceIte] using hi⟩)
   refine ⟨order, contains, compare, ?_, ?_⟩
-  · intro p mem parity free avoids
+  · intro p mem parity free contact
     apply expose 0 mem parity free
-    intro j k kept side crosses left right
-    have positive : 0 < k.val := Nat.pos_of_ne_zero (fun zero => avoids j kept side crosses
-      (left.trans (Fin.ext zero)))
+    intro j k kept side crosses left _
+    by_cases zero : k.val = 0
+    · have first : k.castSucc = 0 := Fin.ext zero
+      refine Or.inr (Or.inl ⟨first.symm, ?_⟩)
+      rw [zero]
+      exact contact j kept side crosses (left.trans first)
+    have positive : 0 < k.val := Nat.pos_of_ne_zero zero
     have a := cmp positive (Nat.le_of_lt k.isLt)
     have b : if chain.advance 0 then rank 0 < rank (k.val + 1) else rank (k.val + 1) < rank 0 :=
       cmp (positive.trans (Nat.lt_succ_self _)) k.isLt
-    refine ⟨?_, ?_, ?_⟩
+    refine Or.inl ⟨?_, ?_, ?_⟩
     · intro eq
       exact positive.ne' (congrArg Fin.val eq).symm
     · intro eq
@@ -872,7 +934,7 @@ theorem assemble_left_peeling (drawing : WordDrawingOrder x height) (injective :
     have a := cmp (k.val.lt_succ_self.trans prior) (Nat.le_refl m)
     have b := cmp prior (Nat.le_refl m)
     rw [agree] at a
-    refine ⟨?_, ?_, ?_⟩
+    refine Or.inl ⟨?_, ?_, ?_⟩
     · intro eq
       have q : m = k.val := congrArg Fin.val eq
       omega

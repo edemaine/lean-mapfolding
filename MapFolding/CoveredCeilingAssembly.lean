@@ -1261,25 +1261,67 @@ theorem exists_wall_order_with_outermost_ceiling {first : Bool}
       exact ⟨(keep qm pm).mpr nest.1, (keep pm qm).mpr nest.2⟩
 
 /-- A ceiling that meets no retained lower cut can enclose the assembled
-lower components, allowing same-side contacts between consecutive children. -/
-theorem exists_outermost_order_of_sections {first : Bool}
+lower components. A port entering the first child from the left stays
+exposed even when it shares the folded side of the first contact. -/
+theorem exists_outermost_order_with_left_ports {first : Bool}
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
     (checked : check (drawWord x height) = true)
     (children : ∀ i, (chain.sections first stations checked).ChildOrder height i)
-    (adjacent : (chain.sections first stations checked).AdjacentPortOrder children)
-    (noCut : ∀ j, ¬ IncidentCut chain.lowerColumns g j) :
+    (facing : ∀ i, RayChainSections.ChildOrder.FacingPorts (chain.sections first stations checked) (children i))
+    (noCut : ∀ j, ¬ IncidentCut chain.lowerColumns g j)
+    (ports : Set (Fin word.length))
+    (atStart : ∀ j ∈ ports, rightTunnelColumn word j ∈ (chain.sections first stations checked).part 0 ∧
+      ¬ RetainedCut ((chain.sections first stations checked).part 0) j) :
     ∃ combined : PartialWallOrder first word.get (insert g chain.lowerColumns),
       (∀ {p q}, p ∈ insert g chain.lowerColumns → q ∈ insert g chain.lowerColumns →
         GapOverlap x p q → height (gapRun word p) < height (gapRun word q) →
         InsideTunnel (coordinateInterval combined.coord p) (coordinateInterval combined.coord q)) ∧
-      ∀ p ∈ chain.lowerColumns,
-        InsideTunnel (coordinateInterval combined.coord p) (coordinateInterval combined.coord g) := by
-  obtain ⟨lower, contains, _⟩ := (chain.sections first stations checked).assemble_left_peeling
-    order injective children adjacent
+      (∀ p ∈ chain.lowerColumns,
+        InsideTunnel (coordinateInterval combined.coord p) (coordinateInterval combined.coord g)) ∧
+      ∀ j ∈ ports, ∀ a, combined.Exposed (j.val % 2) (a, rightTunnelColumn word j) := by
+  let sections := chain.sections first stations checked
+  obtain ⟨lower, contains, _, atFirst, _⟩ := sections.assemble_left_peeling order injective children
+    (sections.adjacentPortOrder_of_facing children facing)
   have absent : g ∉ chain.lowerColumns := fun mem => (lt_irrefl _) (chain.mem_lowerColumns_height_lt mem)
-  obtain ⟨combined, keep, encloses⟩ := (outermost_extension_iff_exposed lower absent chain.enclosing).mpr
-    (fun j _ incident => (noCut j incident).elim)
-  refine ⟨combined, ?_, encloses⟩
+  have exposed (j : Fin word.length) (requested : j ∈ ports) (a : Bool) :
+      lower.Exposed (j.val % 2) (a, rightTunnelColumn word j) := by
+    obtain ⟨jm, jLeaves⟩ := atStart j requested
+    have incident : GapIncident (rightTunnelColumn word j) j := by
+      cases h : goingRight word j.val <;> simp [rightTunnelColumn, GapIncident, h]
+    apply atFirst jm _ ((children 0).exposed j jLeaves jm incident a)
+    intro k kept side cross left b
+    obtain ⟨i, _, leftAt, _, _, direction⟩ := sections.contacts k kept cross
+    have zero : i.val = 0 := congrArg (fun i : Fin (m + 1) => i.val) (leftAt.symm.trans left)
+    have low : leftTunnelColumn word k ∈ chain.lowerColumns := by
+      cases h : goingRight word k.val
+      · simpa [leftTunnelColumn,h] using kept.2
+      · simpa [leftTunnelColumn,h] using kept.1
+    have km : leftTunnelColumn word k ∈ sections.part 0 := sections.mem_part.mpr ⟨low,left⟩
+    have kLeaves : ¬ RetainedCut (sections.part 0) k := fun both =>
+      cross ((sections.mem_part.mp both.1).2.trans (sections.mem_part.mp both.2).2.symm)
+    rw [zero] at direction
+    have portOrder := facing 0 side.symm jLeaves kLeaves jm km
+    rw [← direction]
+    have jo := (children 0).order.ordered _ jm
+    have ko := (children 0).order.ordered _ km
+    cases dir : RayStationStack.leftBelow first word k <;>
+      simp only [dir, Bool.false_eq_true, ↓reduceIte, BelowTunnel, coordinateInterval] at portOrder ⊢ <;>
+      cases a <;> cases b <;> omega
+  let requested : Set (Nat × Wall word.length) := {tag | ∃ j ∈ ports, ∃ a : Bool,
+    tag = (j.val % 2, (a, rightTunnelColumn word j))}
+  have active {parity p} (hp : (parity,p) ∈ requested) : p.2 ∈ insert g chain.lowerColumns := by
+    obtain ⟨j,jm,a,eq⟩ := hp
+    cases eq
+    exact Finset.mem_insert_of_mem ((sections.mem_part.mp (atStart j jm).1).1)
+  have ready : OutermostExposure lower g requested := by
+    refine ⟨fun j incident => (noCut j incident).elim, ?_⟩
+    rintro parity p ⟨j,jm,a,eq⟩ _
+    cases eq
+    exact ⟨exposed j jm a, fun k incident => (noCut k incident).elim⟩
+  obtain ⟨combined, keep, encloses, free⟩ :=
+    (outermost_extension_with_exposure_iff lower absent chain.enclosing requested
+      (fun {_ _} hp => active hp)).mpr ready
+  refine ⟨combined, ?_, encloses, fun j jm a => free _ _ ⟨j,jm,a,rfl⟩⟩
   intro p q pm qm ov low
   rcases Finset.mem_insert.mp pm with rfl | pm <;> rcases Finset.mem_insert.mp qm with rfl | qm
   · exact (lt_irrefl _ low).elim
