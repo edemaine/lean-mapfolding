@@ -157,4 +157,24 @@ theorem Arrangable.reverse {left right : Int} {top bottom : List Ray}
     simpa only [List.reverse_cons, List.reverse_append, List.append_assoc, List.singleton_append,
       Int.neg_zero] using reversed.append (cut := 0) piece
 
+/-- Cutting the top ray sequence after any prefix relaxes only the
+trailing balance constraint. -/
+theorem Arrangable.exists_trailing_balance_of_prefix {left right : Int} {part top bottom : List Ray}
+    (arranged : Arrangable left right top bottom) (front : part <+: top) :
+    ∃ v, Arrangable left v part bottom := by
+  induction arranged generalizing part with
+  | done total =>
+    have empty : part = [] := by simpa using List.prefix_iff_eq_take.mp front
+    subst part
+    exact ⟨_, .done total⟩
+  | @matchRay left right r top gap rest zero arranged ih =>
+    cases part with
+    | nil =>
+      exact ⟨balance (gap ++ r :: rest) - left, .done (by omega)⟩
+    | cons p more =>
+      obtain ⟨after, eq⟩ := front
+      obtain ⟨rfl, tails⟩ := List.cons.inj eq
+      obtain ⟨v, fit⟩ := ih ⟨after, tails⟩
+      exact ⟨v, .matchRay zero fit⟩
+
 end MapFolding.RayMatching

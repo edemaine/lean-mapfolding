@@ -272,4 +272,43 @@ theorem solveWordCached_iff_flatFoldable_of_valley_core (first : Bool) (leading 
       (solveWordCached_complete_of_valley first left middle right nonemptyLeft nonemptyRight folded) trailingTurns)
       leadingTurns
 
+/-- Every ray-bounded two-turn valley factor of an accepted word
+has an anchored arrangement on one of its outer runs. -/
+theorem arranged_valley_factor_of_solveWordCached {w : List Junction}
+    {left middle right : List Ray} (accepted : solveWordCached w = true)
+    (nonemptyLeft : left ≠ []) (nonemptyRight : right ≠ [])
+    (factor : (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right) <:+: w) :
+    (∃ v, Arrangable 0 v left.reverse middle) ∨ (∃ v, Arrangable 0 v right middle.reverse) := by
+  obtain ⟨leading, trailing, eq⟩ := factor
+  obtain ⟨runs, reads, checked⟩ := (AcceptedGap.solveWordCached_iff_diagram w).mp accepted
+  have read : word runs = leading ++ (valleyLabels left ++ .east :: (valleyLabels middle ++ .west ::
+      (valleyLabels right ++ trailing))) := by
+    rw [reads, ← eq]
+    simp only [List.append_assoc, List.cons_append, List.nil_append]
+  obtain ⟨pre, a, b, c, post, rfl, east, west, ⟨before, ar⟩, br, ⟨after, cr⟩⟩ :=
+    read_valley_factor checked read
+  have leftHas : a.marks ≠ [] := by
+    intro empty
+    rw [empty, List.map_nil, List.append_eq_nil_iff] at ar
+    exact nonemptyLeft ar.2
+  have rightHas : c.marks ≠ [] := by
+    intro empty
+    rw [empty, List.map_nil, List.append_eq_nil_iff] at cr
+    exact nonemptyRight cr.1
+  have aPrefix : left.reverse <+: (a.marks.map Prod.snd).reverse :=
+    ⟨before.reverse, by rw [← ar, List.reverse_append]⟩
+  have cPrefix : right <+: c.marks.map Prod.snd := ⟨after, cr⟩
+  rcases arranged_consecutive_valley_runs checked east west leftHas rightHas with ⟨_, fit⟩ | ⟨_, fit⟩
+  · exact Or.inl (br ▸ fit.exists_trailing_balance_of_prefix aPrefix)
+  · exact Or.inr (br ▸ fit.exists_trailing_balance_of_prefix cPrefix)
+
+/-- The cached solver accepts a ray-bounded two-turn valley factor
+of any accepted word. -/
+theorem solveWordCached_valley_factor {w : List Junction} {left middle right : List Ray}
+    (accepted : solveWordCached w = true) (nonemptyLeft : left ≠ []) (nonemptyRight : right ≠ [])
+    (factor : (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right) <:+: w) :
+    solveWordCached (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right) = true :=
+  (solveWordCached_iff_arrangable_valley left middle right nonemptyLeft nonemptyRight).mpr
+    (arranged_valley_factor_of_solveWordCached accepted nonemptyLeft nonemptyRight factor)
+
 end MapFolding.GluingCandidate

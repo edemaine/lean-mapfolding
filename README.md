@@ -925,8 +925,8 @@ The cached search accepts exactly when a whole outer run matches the middle
 run with zero balance in the gaps towards the shared turn. An anchored match
 constructs a static stack, and a static stack supplies an anchored match by
 projecting the middle run onto an outer run and reading its first crossings.
-This also rules out an unarranged two-turn valley as a contiguous factor
-of any static fold.
+Both a static fold and an accepted drawing rule out an unarranged two-turn
+valley as a contiguous factor.
 [ValleyCorrectness.lean](MapFolding/ValleyCorrectness.lean)
 [ValleyArrangement.lean](MapFolding/ValleyArrangement.lean)
 
