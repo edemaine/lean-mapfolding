@@ -51,7 +51,8 @@ def RayRun.gap {start n : Nat}
     (chain : RayRun word start n) (k : Fin (n + 1)) : Gap word :=
   ⟨start + k.val, by have := chain.bound; have := k.isLt; omega⟩
 
-private def RayRun.cut {start n : Nat}
+/-- The junction at a given index within a ray run. -/
+def RayRun.cut {start n : Nat}
     (chain : RayRun word start n) (k : Fin n) : Fin word.length :=
   ⟨start + k.val, by have := chain.bound; have := k.isLt; omega⟩
 
@@ -115,12 +116,12 @@ def RayRun.rayAt {start n : Nat}
 private abbrev RunCeiling.rayAt {g : Gap word} {start n : Nat}
     (chain : RunCeiling blocks (i := i) height g start n) := chain.toRayRun.rayAt
 
-private theorem RunCeiling.read_ray {g : Gap word} {start n : Nat}
-    (chain : RunCeiling blocks (i := i) height g start n) (k : Fin n) :
+private theorem RayRun.read_ray {start n : Nat}
+    (chain : RayRun word start n) (k : Fin n) :
     toRay (word.get (chain.cut k)) = some (chain.rayAt k) := by
-  have ray := (chain.visible_cut k).1
+  have ray := chain.cut_is_ray k
   cases read : word.get (chain.cut k) <;> simp only [read, Junction.switchWalls, Bool.false_eq_true] at ray
-  all_goals simp only [RunCeiling.rayAt, RayRun.rayAt, read, toRay, reduceCtorEq, ↓reduceIte]
+  all_goals simp only [RayRun.rayAt, read, toRay, reduceCtorEq, ↓reduceIte]
 
 private theorem RunCeiling.visible_iff_cut {g : Gap word} {start n : Nat}
     (chain : RunCeiling blocks (i := i) height g start n)
@@ -151,10 +152,13 @@ private theorem balance_eq_sum (rays : List Ray) : balance rays = (rays.map Ray.
   | nil => rfl
   | cons a rest ih => simp [balance, ih]
 
-private theorem RunCeiling.balanced {g : Gap word} {start n : Nat}
-    (chain : RunCeiling blocks (i := i) height g start n)
+/-- If the visible cuts at a covered gap are exactly a ray run,
+the drawing check forces that run's compass balance to vanish. -/
+theorem RayRun.balance_of_visible_cuts {g : Gap word} {start n : Nat}
+    (chain : RayRun word start n)
     (order : WordDrawingOrder x height) (injective : Function.Injective height)
-    (checked : check (drawWord x height) = true) (covered : GapCovered x height g) :
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (visible : ∀ j, VisibleToGap x height j g ↔ ∃ k : Fin n, chain.cut k = j) :
     balance (List.ofFn chain.rayAt) = 0 := by
   have original := ((check_iff_indexed_balance order injective).mp checked).2 _ covered
   rw [balance_eq_sum, List.map_ofFn, List.sum_ofFn]
@@ -162,18 +166,25 @@ private theorem RunCeiling.balanced {g : Gap word} {start n : Nat}
   classical
   unfold indexedVisibleBalance
   refine Finset.sum_bij (fun k _ => chain.cut k) (fun k _ =>
-    Finset.mem_filter.mpr ⟨Finset.mem_univ _, chain.visible_cut k⟩) ?_ ?_ ?_
+    Finset.mem_filter.mpr ⟨Finset.mem_univ _, (visible _).mpr ⟨k,rfl⟩⟩) ?_ ?_ ?_
   · intro a _ b _ eq
     have idx : start + a.val = start + b.val := congrArg Fin.val eq
     exact Fin.ext (Nat.add_left_cancel idx)
   · intro j mem
-    obtain ⟨k, eq⟩ := (chain.visible_iff_cut order).mp (Finset.mem_filter.mp mem).2
+    obtain ⟨k, eq⟩ := (visible _).mp (Finset.mem_filter.mp mem).2
     exact ⟨k, Finset.mem_univ _, eq⟩
   · intro k _
     change (chain.rayAt k).turn = signedRay (word.get (chain.cut k))
     rw [signedRay, chain.read_ray k]
     rfl
 
+
+private theorem RunCeiling.balanced {g : Gap word} {start n : Nat}
+    (chain : RunCeiling blocks (i := i) height g start n)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g) :
+    balance (List.ofFn chain.rayAt) = 0 :=
+  chain.toRayRun.balance_of_visible_cuts order injective checked covered (fun _ => chain.visible_iff_cut order)
 
 private theorem RayRun.phase {start n : Nat}
     (chain : RayRun word start n) (k : Fin (n + 1)) :
@@ -1226,6 +1237,71 @@ private theorem cast_order_exposed {m : Nat} {first : Bool} {word : Fin m → Ju
     (parity : Nat) (p : Wall m) :
     (same ▸ o : PartialWallOrder first word t).Exposed parity p ↔ o.Exposed parity p := by subst t; rfl
 
+/-- Place a ceiling around a ray run. Every wall incident to a cut
+leaving the resulting set stays exposed on that cut's side. -/
+private theorem RayRun.assemble_enclosing_order {g : Gap word} {start n : Nat}
+    (chain : RayRun word start n) (order : WordDrawingOrder x height)
+    (absent : g ∉ rayRunColumns word start n)
+    (low : ∀ {p}, p ∈ rayRunColumns word start n → height (gapRun word p) < height (gapRun word g))
+    (strip : RayChain.EndOrder n
+      (RayChain.direction (tunnelPhase first word.get (chain.gap 0)) (List.ofFn chain.rayAt))
+      (0 < start) (start + n < word.length))
+    (ends : n % 2 = 0 ∨ start = 0 ∨ start + n = word.length) :
+    ∃ walls : PartialWallOrder first word.get (insert g (rayRunColumns word start n)),
+      (∀ p ∈ rayRunColumns word start n,
+        InsideTunnel (coordinateInterval walls.coord p) (coordinateInterval walls.coord g)) ∧
+      ∀ j : Fin word.length, ¬ RetainedCut (insert g (rayRunColumns word start n)) j →
+        ∀ {p}, p ∈ insert g (rayRunColumns word start n) → GapIncident p j →
+          ∀ a, walls.Exposed (j.val % 2) (a, p) := by
+  obtain ⟨old, free⟩ := chain.lower_order strip
+  let ports : Set (Nat × Wall word.length) := {tag |
+    ∃ j : Fin word.length, ¬ RetainedCut (insert g (rayRunColumns word start n)) j ∧
+      GapIncident tag.2.2 j ∧ tag.2.2 ∈ insert g (rayRunColumns word start n) ∧ tag.1 = j.val % 2}
+  have active {side : Nat} {p : Wall word.length} (hp : (side, p) ∈ ports) :
+      p.2 ∈ insert g (rayRunColumns word start n) := by
+    obtain ⟨_, _, _, mem, _⟩ := hp
+    exact mem
+  have insertable : OutermostExposure old g ports := by
+    constructor
+    · intro j incident a
+      obtain ⟨mem, port, outside⟩ := incident_port_data absent incident
+      exact free mem port outside a
+    · rintro side p ⟨j, jOut, jPort, _, rfl⟩ mem
+      have outsideJ : ¬ RetainedCut (rayRunColumns word start n) j := fun retained =>
+        jOut ⟨Finset.mem_insert_of_mem retained.1,Finset.mem_insert_of_mem retained.2⟩
+      refine ⟨free mem jPort outsideJ p.1, fun k incident sameSide => ?_⟩
+      obtain ⟨km, kPort, kOutside⟩ := incident_port_data absent incident
+      have jEnds := (endpoint_cut_position mem jPort outsideJ).imp And.right And.right
+      have kEnds := (endpoint_cut_position km kPort kOutside).imp And.right And.right
+      have eq := eq_of_outside_same_side ends sameSide.symm jEnds kEnds
+      subst k
+      have gm := Finset.mem_insert_self g (rayRunColumns word start n)
+      exact (jOut (incident.elim
+        (fun h => ⟨h.1.symm ▸ gm,Finset.mem_insert_of_mem h.2⟩)
+        (fun h => ⟨Finset.mem_insert_of_mem h.2,h.1.symm ▸ gm⟩))).elim
+  obtain ⟨extension, _, enclosed, exposed⟩ :=
+    (outermost_extension_with_exposure_iff old absent (enclosing_turns_of_lower_gaps order absent low)
+      ports (fun {_ _} hp => active hp)).mpr insertable
+  exact ⟨extension,enclosed,fun j out p pm inc a => exposed _ _ ⟨j,out,inc,pm,rfl⟩⟩
+
+/-- A ceiling around a balanced ray run preserves the exposure
+of both the ceiling and run ports at cuts leaving the component. -/
+theorem RayRun.exists_enclosing_order_of_balance {g : Gap word} {start n : Nat}
+    (chain : RayRun word start n) (order : WordDrawingOrder x height)
+    (absent : g ∉ rayRunColumns word start n)
+    (low : ∀ {p}, p ∈ rayRunColumns word start n → height (gapRun word p) < height (gapRun word g))
+    (balanced : balance (List.ofFn chain.rayAt) = 0) :
+    ∃ walls : PartialWallOrder first word.get (insert g (rayRunColumns word start n)),
+      (∀ p ∈ rayRunColumns word start n,
+        InsideTunnel (coordinateInterval walls.coord p) (coordinateInterval walls.coord g)) ∧
+      ∀ j : Fin word.length, ¬ RetainedCut (insert g (rayRunColumns word start n)) j →
+        ∀ {p}, p ∈ insert g (rayRunColumns word start n) → GapIncident p j →
+          ∀ a, walls.Exposed (j.val % 2) (a, p) := by
+  obtain ⟨strip⟩ := RayChain.exists_order_of_balance (tunnelPhase first word.get (chain.gap 0)) _ balanced
+  rw [List.length_ofFn] at strip
+  have even : n % 2 = 0 := by simpa only [List.length_ofFn] using RayChain.even_length_of_balance balanced
+  exact chain.assemble_enclosing_order order absent low (strip.withEndRequirements _ _) (Or.inl even)
+
 private theorem RunCeiling.assemble_order {g : Gap word} {start n : Nat}
     (chain : RunCeiling blocks (i := i) height g start n)
     (order : WordDrawingOrder x height)
@@ -1234,43 +1310,8 @@ private theorem RunCeiling.assemble_order {g : Gap word} {start n : Nat}
       (0 < start) (start + n < word.length))
     (ends : n % 2 = 0 ∨ start = 0 ∨ start + n = word.length) :
     Nonempty (blocks.LocalWallOrder height i) := by
-  obtain ⟨old, free⟩ := chain.toRayRun.lower_order strip
-  let ports : Set (Nat × Wall word.length) := {tag |
-    ∃ j : Fin word.length, blocks.index j.castSucc ≠ blocks.index j.succ ∧
-      (tag.2.2 = j.castSucc ∨ tag.2.2 = j.succ) ∧ tag.2.2 ∈ blocks.columns i ∧ tag.1 = j.val % 2}
-  have subset : rayRunColumns word start n ⊆ blocks.columns i := by
-    intro p mem
-    rw [chain.columns]
-    exact Finset.mem_insert_of_mem mem
-  have active {side : Nat} {p : Wall word.length} (hp : (side, p) ∈ ports) :
-      p.2 ∈ insert g (rayRunColumns word start n) := by
-    obtain ⟨_, _, _, mem, _⟩ := hp
-    rwa [← chain.columns]
-  have insertable : OutermostExposure old g ports := by
-    constructor
-    · intro j incident a
-      obtain ⟨mem, port, outside⟩ := incident_port_data chain.absent incident
-      exact free mem port outside a
-    · rintro side p ⟨j, jCross, jPort, _, rfl⟩ mem
-      have outsideJ : ¬ RetainedCut (rayRunColumns word start n) j := by
-        intro retained
-        exact jCross ((blocks.mem_columns.mp (subset retained.1)).symm.trans
-          (blocks.mem_columns.mp (subset retained.2)))
-      refine ⟨free mem jPort outsideJ p.1, fun k incident sameSide => ?_⟩
-      obtain ⟨km, kPort, kOutside⟩ := incident_port_data chain.absent incident
-      have jEnds := (endpoint_cut_position mem jPort outsideJ).imp And.right And.right
-      have kEnds := (endpoint_cut_position km kPort kOutside).imp And.right And.right
-      have eq := eq_of_outside_same_side ends sameSide.symm jEnds kEnds
-      subst k
-      have gm := chain.columns.symm ▸ (Finset.mem_insert_self g (rayRunColumns word start n))
-      rcases incident with ⟨left, right⟩ | ⟨right, left⟩
-      · exact (jCross ((congrArg blocks.index left).trans
-          ((blocks.mem_columns.mp gm).symm.trans (blocks.mem_columns.mp (subset right))))).elim
-      · exact (jCross ((blocks.mem_columns.mp (subset left)).symm.trans
-          ((blocks.mem_columns.mp gm).trans (congrArg blocks.index right).symm))).elim
-  obtain ⟨extension, _, enclosed, exposed⟩ :=
-    (outermost_extension_with_exposure_iff old chain.absent (chain.enclosing_turns order) ports
-      (fun {_ _} hp => active hp)).mpr insertable
+  obtain ⟨extension, enclosed, exposed⟩ :=
+    chain.toRayRun.assemble_enclosing_order order chain.absent (fun {_} => chain.low) strip ends
   refine ⟨⟨chain.columns.symm ▸ extension, ?_, ?_⟩⟩
   · intro p q pm qm _ lower
     rw [cast_order_coord]
@@ -1283,7 +1324,10 @@ private theorem RunCeiling.assemble_order {g : Gap word} {start n : Nat}
     · exact (lower.ne (congrArg height (chain.sameRun pOld qOld))).elim
   · intro j cross p port pm a
     apply (cast_order_exposed _ _ _ _).mpr
-    exact exposed (j.val % 2) (a, p) ⟨j, cross, port, pm, rfl⟩
+    refine exposed j ?_ (chain.columns ▸ pm) port a
+    intro kept
+    exact cross ((blocks.mem_columns.mp (chain.columns.symm ▸ kept.1)).symm.trans
+      (blocks.mem_columns.mp (chain.columns.symm ▸ kept.2)))
 
 
 /-- A covered ceiling and its lower run admit a local wall order

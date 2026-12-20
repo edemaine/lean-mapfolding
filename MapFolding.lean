@@ -158,6 +158,7 @@ import MapFolding.CoveredCeilingBlock
 import MapFolding.VerticalCrossingParity
 import MapFolding.CoveredCeilingParity
 import MapFolding.CoveredRunCeiling
+import MapFolding.CoveredCeilingTwoLevels
 import MapFolding.UncoveredTwoRunCeiling
 import MapFolding.CeilingCutChains
 import MapFolding.CeilingCutPorts

@@ -862,6 +862,12 @@ run preserves both cached acceptance and static foldability.
   overhangs a terminal end of the lower run, so only the other end of
   the lower run needs to be exposed.
   [CoveredRunCeiling.lean](MapFolding/CoveredRunCeiling.lean)
+  Under a covered ceiling with two lower heights, each child is a
+  single floor gap or an intermediate gap over a contiguous floor
+  interval. Coverage balances the interval. Unit intermediate gaps
+  and gaps bounded by matched rays give the spanning gaps that
+  determine the contact parities and allow the child orders to join.
+  [CoveredCeilingTwoLevels.lean](MapFolding/CoveredCeilingTwoLevels.lean)
   An uncovered ceiling with one lower ray run on either side of an
   empty cut also has a certified order. Each run reaches a different word
   endpoint, and every exterior ray aligns with an endpoint of the ceiling.
