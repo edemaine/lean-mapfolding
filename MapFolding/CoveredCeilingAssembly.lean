@@ -360,6 +360,33 @@ private theorem owned_gap_end_at_leaving_ray (checked : check (drawWord x height
   · exact ⟨fun eq => eq.trans start.symm, fun eq => by omega⟩
   · exact ⟨fun eq => by omega, fun eq => eq.trans finish.symm⟩
 
+/-- A gap reaching past a ceiling endpoint belongs to the
+corresponding end child. -/
+theorem owner_at_ceiling_end (checked : check (drawWord x height) = true)
+    {t : Fin (m + 1)} {p : Gap word} (own : chain.Owns t p) :
+    (x (gapLeft word p) ≤ x (gapLeft word g) → t = 0) ∧
+    (x (gapRight word g) ≤ x (gapRight word p) → t = Fin.last m) :=
+  ⟨fun left => chain.first_of_reaches_left ((chain.owner_bounds checked own).1.trans left),
+    fun right => chain.last_of_reaches_right (right.trans (chain.owner_bounds checked own).2)⟩
+
+/-- A ray that leaves a child is at the extreme endpoint reached by
+its owned port. -/
+theorem port_bounds_of_leaving_ray (checked : check (drawWord x height) = true)
+    {t : Fin (m + 1)} {p : Gap word} {j : Fin word.length}
+    (own : chain.Owns t p) (ray : (word.get j).switchWalls = true) (leaves : chain.Leaves t j) :
+    (gapLeft word p = markerPoint j → ∀ q, chain.Owns t q → x (markerPoint j) ≤ x (gapLeft word q)) ∧
+    (gapRight word p = markerPoint j → ∀ q, chain.Owns t q → x (gapRight word q) ≤ x (markerPoint j)) := by
+  have ends := chain.owned_gap_end_at_leaving_ray checked own ray leaves
+  constructor
+  · intro atPort q hq
+    have eq := congrArg x atPort
+    rw [← eq, ends.1 eq]
+    exact (chain.owner_bounds checked hq).1
+  · intro atPort q hq
+    have eq := congrArg x atPort
+    rw [← eq, ends.2 eq]
+    exact (chain.owner_bounds checked hq).2
+
 /-- A nonterminal gap in an interior child with no retained cuts spans the child. -/
 theorem nonterminal_gap_spans_interior_child
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
@@ -643,25 +670,35 @@ noncomputable def partition (first : Bool)
 
 /-- With no retained cut in a child, overlap nesting supplies its order
 and every incident wall is exposed. -/
-theorem child_orders_of_no_retained_cuts (first : Bool)
+theorem child_order_of_no_retained_cuts (first : Bool)
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
     (checked : check (drawWord x height) = true)
     (opposite : ∀ j k : Fin m, j.val + 1 = k.val → (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2)
-    (noCut : ∀ i (j : Fin word.length), ¬ (chain.Owns i j.castSucc ∧ chain.Owns i j.succ)) :
-    Nonempty (∀ i, (chain.partition first stations checked opposite).ChildOrder height i) := by
+    (i : Fin (m + 1))
+    (noCut : ∀ j : Fin word.length, ¬ (chain.Owns i j.castSucc ∧ chain.Owns i j.succ)) :
+    Nonempty ((chain.partition first stations checked opposite).ChildOrder height i) := by
   obtain ⟨coord, distinct, ordered, laminar, contains, step, _⟩ :=
     RayStationStack.exists_laminar_coordinates first order injective stations checked
-  refine ⟨fun i => ?_⟩
+  constructor
   have empty (j : Fin word.length) :
       ¬ RetainedCut ((chain.partition first stations checked opposite).part i) j := by
     intro keep
     rw [RetainedCut, chain.mem_partition_part, chain.mem_partition_part] at keep
-    exact noCut i j keep
+    exact noCut j keep
   refine ⟨⟨coord, distinct.injOn, fun p _ => ordered p, fun _ _ ne => laminar ne,
     fun j _ => step j, fun j _ kept => (empty j kept).elim⟩,
     fun _ _ overlap low => contains overlap low, ?_⟩
   intro j leaves p mem port a k kept
   exact (empty k kept).elim
+
+/-- The no-cut order applies independently to every child. -/
+theorem child_orders_of_no_retained_cuts (first : Bool)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (opposite : ∀ j k : Fin m, j.val + 1 = k.val → (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2)
+    (noCut : ∀ i (j : Fin word.length), ¬ (chain.Owns i j.castSucc ∧ chain.Owns i j.succ)) :
+    Nonempty (∀ i, (chain.partition first stations checked opposite).ChildOrder height i) :=
+  ⟨fun i => Classical.choice (chain.child_order_of_no_retained_cuts first stations checked opposite i (noCut i))⟩
 
 /-- Once the children have local orders exposing their ports and
 opposite interface sides, balance assembles all gaps below the ceiling.
@@ -791,10 +828,11 @@ theorem incident_turn_port_at_end (stations : ∀ {p q}, IsStation word p → x 
 
 /-- When the end children retain no cuts, a nonterminal lower port
 of a ceiling turn reaches the first or last internal ray contact. -/
-theorem nonterminal_turn_port_reaches_contact
+theorem nonterminal_turn_port_reaches_contact_of_no_end_cuts
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
     (checked : check (drawWord x height) = true)
-    (noCut : ∀ i (k : Fin word.length), ¬ (chain.Owns i k.castSucc ∧ chain.Owns i k.succ))
+    (noEndCuts : ∀ i : Fin (m + 1), (i = 0 ∨ i = Fin.last m) →
+      ∀ k : Fin word.length, ¬ (chain.Owns i k.castSucc ∧ chain.Owns i k.succ))
     {j : Fin word.length} (incident : IncidentCut chain.lowerColumns g j)
     (nonempty : 0 < m) (start : portColumn g j ≠ 0) (finish : portColumn g j ≠ Fin.last word.length) :
     (x (markerPoint j) = x (gapLeft word g) →
@@ -809,7 +847,7 @@ theorem nonterminal_turn_port_reaches_contact
   rcases chain.incident_turn_port_at_end stations checked incident with ⟨own, marker, atP⟩ | ⟨own, marker, atP⟩
   · refine ⟨fun _ => ?_, fun impossible => by omega⟩
     obtain ⟨k, inc, point⟩ := exists_cut_at_gap_endpoint start finish (gap_right_is_endpoint p)
-    have leaves := chain.leaves_of_incident_no_cut own inc (noCut 0 k)
+    have leaves := chain.leaves_of_incident_no_cut own inc (noEndCuts 0 (Or.inl rfl) k)
     have past : x (gapLeft word g) < x (markerPoint k) :=
       marker.symm.trans_lt (atP.symm.trans_lt (pWidth.trans_eq (congrArg x point).symm))
     have ray : (word.get k).switchWalls = true := by
@@ -821,7 +859,7 @@ theorem nonterminal_turn_port_reaches_contact
     exact (chain.owned_gap_end_at_leaving_ray checked own ray leaves).2 (congrArg x point).symm
   · refine ⟨fun impossible => by omega, fun _ => ?_⟩
     obtain ⟨k, inc, point⟩ := exists_cut_at_gap_endpoint start finish (gap_left_is_endpoint p)
-    have leaves := chain.leaves_of_incident_no_cut own inc (noCut _ k)
+    have leaves := chain.leaves_of_incident_no_cut own inc (noEndCuts _ (Or.inr rfl) k)
     have past : x (markerPoint k) < x (gapRight word g) :=
       (congrArg x point).trans_lt (pWidth.trans_eq (atP.trans marker))
     have ray : (word.get k).switchWalls = true := by
@@ -831,6 +869,19 @@ theorem nonterminal_turn_port_reaches_contact
       · exact apart first.symm
       · exact past.not_ge right
     exact (chain.owned_gap_end_at_leaving_ray checked own ray leaves).1 (congrArg x point).symm
+
+theorem nonterminal_turn_port_reaches_contact
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (noCut : ∀ i (k : Fin word.length), ¬ (chain.Owns i k.castSucc ∧ chain.Owns i k.succ))
+    {j : Fin word.length} (incident : IncidentCut chain.lowerColumns g j)
+    (nonempty : 0 < m) (start : portColumn g j ≠ 0) (finish : portColumn g j ≠ Fin.last word.length) :
+    (x (markerPoint j) = x (gapLeft word g) →
+      x (gapRight word (portColumn g j)) = (chain.component 0).val.val.spanRight) ∧
+    (x (markerPoint j) = x (gapRight word g) →
+      x (gapLeft word (portColumn g j)) = (chain.component (Fin.last m)).val.val.spanLeft) :=
+  chain.nonterminal_turn_port_reaches_contact_of_no_end_cuts stations checked (fun i _ => noCut i)
+    incident nonempty start finish
 
 /-- With at least one internal contact, a nonterminal exterior
 port spans its end child if the child retains no cuts and any turn

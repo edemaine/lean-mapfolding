@@ -7,7 +7,7 @@ noncrossing rules by how it introduces and closes interval pairs. -/
 
 namespace MapFolding.ComponentAssembly
 
-open GluingCandidate RayDiagram RayParity RayStationStack TunnelForest TunnelInsertion TunnelWallOrder
+open GluingCandidate RayDiagram RayFaceAccounting RayParity RayStationStack TunnelForest TunnelInsertion TunnelWallOrder
 
 variable {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
 variable {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
@@ -50,8 +50,10 @@ private theorem marker_of_adjacent_same_left {j : Fin word.length}
 private theorem height_comparison_at_births
     (order : WordDrawingOrder x height) (injective : Function.Injective height)
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
-    (clear : ConnectorsClear (drawWord x height)) (onlyTurns : blocks.InternalTurns i)
-    {a b g : Gap word} (ha : a ∈ blocks.columns i) (hb : b ∈ blocks.columns i)
+    (clear : ConnectorsClear (drawWord x height)) (matched : matchingRays (drawWord x height) = true)
+    {columns : Finset (Gap word)}
+    (onlyTurns : ∀ k, RetainedCut columns k → (word.get k).switchWalls = false)
+    {a b g : Gap word} (ha : a ∈ columns) (hb : b ∈ columns)
     (same : x (gapLeft word a) = x (gapLeft word b))
     (before : x (gapLeft word g) < x (gapLeft word a)) (after : x (gapLeft word a) < x (gapRight word g)) :
     (height (gapRun word g) < height (gapRun word a) ↔ height (gapRun word g) < height (gapRun word b)) := by
@@ -59,20 +61,22 @@ private theorem height_comparison_at_births
   · simp [eq]
   by_cases atRay : ∃ j : Fin word.length, (word.get j).switchWalls = true ∧ x (markerPoint j) = x (gapLeft word a)
   · obtain ⟨j, rayJ, xJ⟩ := atRay
-    have notStation : ¬ IsStation word (gapLeft word a) := fun station =>
-      markerPoint_not_station ((switchWalls_eq_isRay j).symm.trans rayJ) (stations station xJ.symm ▸ station)
-    obtain ⟨k, point, ray⟩ := exists_ray_of_not_station notStation
-    have incident := incident_of_left_eq point.symm
-    have crosses : blocks.index k.castSucc ≠ blocks.index k.succ := by
-      intro sameBlock
-      have both : RetainedCut (blocks.columns i) k := by
-        rcases incident with rfl | rfl
-        · exact ⟨ha, blocks.mem_columns.mpr ((blocks.mem_columns.mp ha).trans sameBlock)⟩
-        · exact ⟨blocks.mem_columns.mpr ((blocks.mem_columns.mp ha).trans sameBlock.symm), ha⟩
-      exact Bool.noConfusion ((onlyTurns k both).symm.trans ray)
-    obtain ⟨_, separator, _⟩ := blocks.atBoundary k crosses
-    rw [← point] at before after
-    exact ((separator.separated g).elim after.not_ge before.not_ge).elim
+    have through : InGap x (markerPoint j) g := ⟨xJ.symm ▸ before, xJ.symm ▸ after⟩
+    have bornAbove {p : Gap word} (atJ : x (gapLeft word p) = x (markerPoint j)) :
+        height (gapRun word g) > height (gapRun word p) := by
+      have notStation : ¬ IsStation word (gapLeft word p) := fun station =>
+        markerPoint_not_station ((switchWalls_eq_isRay j).symm.trans rayJ) (stations station atJ ▸ station)
+      obtain ⟨k, point, ray⟩ := exists_ray_of_not_station notStation
+      have incident := incident_of_left_eq point.symm
+      have aligned := (congrArg x point).trans atJ
+      have low := through_higher order injective matched ray
+        (show InGap x (markerPoint k) g from ⟨aligned.symm ▸ through.1, aligned.symm ▸ through.2⟩)
+      rcases incident with rfl | rfl
+      · exact low
+      · rwa [← ray_same_run k ray]
+    have lowA := bornAbove xJ.symm
+    have lowB := bornAbove (same.symm.trans xJ.symm)
+    exact ⟨fun lt => (lt_asymm lt lowA).elim, fun lt => (lt_asymm lt lowB).elim⟩
   · have noRay (j : Fin word.length) (atJ : x (markerPoint j) = x (gapLeft word a)) :
         (word.get j).switchWalls = false :=
       Bool.eq_false_iff.mpr fun r => atRay ⟨j, r, atJ⟩
@@ -114,26 +118,42 @@ private theorem ray_port_on_left (order : WordDrawingOrder x height) {j : Fin wo
   rw [here, same, rightEnd] at wide
   exact Nat.lt_irrefl _ wide
 
-/-- A turn-only component admits a containment forest. The horizontal
-sweep orders all of its gaps in one chain, preserving local turns and
-exposure at every joining ray. -/
-theorem Blocks.exists_turn_forest_of_internal_turns
+/-- A sweep gives a containment forest for turn-only columns with
+uniform folded sides and ports at the ends of their combined span. -/
+theorem exists_turn_forest_of_ports_at_span_ends
+    {columns : Finset (Gap word)} {leaves : Fin word.length → Prop}
     (order : WordDrawingOrder x height) (injective : Function.Injective height)
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
-    (checked : check (drawWord x height) = true) (onlyTurns : blocks.InternalTurns i) :
-    ∃ forest : TunnelForest (Gap word), blocks.TurnContainments height i forest.inside := by
+    (checked : check (drawWord x height) = true)
+    (onlyTurns : ∀ k, RetainedCut columns k → (word.get k).switchWalls = false)
+    (notRetained : ∀ j, leaves j → ¬ RetainedCut columns j)
+    {v : Nat} (phase : ∀ p ∈ columns, rightEndParity word p = v)
+    (ports : ∀ {j p}, leaves j → p ∈ columns → GapIncident p j →
+      (gapLeft word p = markerPoint j → ∀ q ∈ columns, x (markerPoint j) ≤ x (gapLeft word q)) ∧
+      (gapRight word p = markerPoint j → ∀ q ∈ columns, x (gapRight word q) ≤ x (markerPoint j))) :
+    ∃ forest : TunnelForest (Gap word), TurnContainments x height columns leaves forest.inside := by
+  have turnEndMem {k : Fin word.length} {p : Gap word}
+      (kept : RetainedCut columns k) (endpt : p = turnInner word.get k ∨ p = turnOuter word.get k) :
+      p ∈ columns := by
+    rcases endpt with rfl | rfl
+    · rcases turnInner_mem word.get k with h | h
+      · exact h ▸ kept.1
+      · exact h ▸ kept.2
+    · rcases turnOuter_mem word.get k with h | h
+      · exact h ▸ kept.1
+      · exact h ▸ kept.2
   let left (g : Gap word) := x (gapLeft word g)
   let right (g : Gap word) := x (gapRight word g)
   let level (g : Gap word) := height (gapRun word g)
   let closing (p q : Gap word) :=
-    ∃ k, RetainedCut (blocks.columns i) k ∧ p = turnInner word.get k ∧ q = turnOuter word.get k ∧
+    ∃ k, RetainedCut columns k ∧ p = turnInner word.get k ∧ q = turnOuter word.get k ∧
       gapRight word p = markerPoint k ∧ gapRight word q = markerPoint k
   have clear := (simpleCenterline_drawWord_iff_of_order order injective stations).mp
     (geometryValid_of_check checked).1
   have closingEnd (p q) (pair : closing p q) : right p = right q := by
     obtain ⟨k, _, _, _, atP, atQ⟩ := pair
     exact congrArg x (atP.trans atQ.symm)
-  have closingClear (p q) (pair : closing p q) (a : Gap word) (_ : a ∈ blocks.columns i)
+  have closingClear (p q) (pair : closing p q) (a : Gap word) (_ : a ∈ columns)
       (lo : left a < right p) (hi : right p < right a) : TurnSweep.Outside level p q a := by
     obtain ⟨k, hk, pEq, qEq, atP, _⟩ := pair
     have atK : right p = x (markerPoint k) := congrArg x atP
@@ -146,12 +166,12 @@ theorem Blocks.exists_turn_forest_of_internal_turns
     all_goals rw [u, v]
     all_goals rcases apart with ⟨a, b⟩ | ⟨a, b⟩ <;> omega
   obtain ⟨rank, rankInj, rankOverlap, leftLinks, rightLinks⟩ :=
-    TurnSweep.exists_rank (blocks.columns i) left right level closing (fun a _ => order.gaps a)
+    TurnSweep.exists_rank columns left right level closing (fun a _ => order.gaps a)
       (fun a _ b _ ne overlap eq => DiagramCut.gap_run_ne_of_overlap order.gaps ne overlap (injective eq))
       (fun _ ha _ hb eq _ _ before after =>
-        height_comparison_at_births blocks order injective stations clear onlyTurns ha hb eq before after)
+        height_comparison_at_births order injective stations clear (geometryValid_of_check checked).2 onlyTurns ha hb eq before after)
       closingEnd closingClear
-  have turnStep {k : Fin word.length} (hk : RetainedCut (blocks.columns i) k) :
+  have turnStep {k : Fin word.length} (hk : RetainedCut columns k) :
       rank (turnInner word.get k) < rank (turnOuter word.get k) := by
     have turn := onlyTurns k hk
     have overlap := incident_gaps_overlap_of_turn order turn
@@ -159,15 +179,14 @@ theorem Blocks.exists_turn_forest_of_internal_turns
       by_cases east : word[k.val] = .east
       · simpa [turnInner, turnOuter, east] using overlap.symm
       · simpa [turnInner, turnOuter, east] using overlap
-    exact rankOverlap _ _ (blocks.turn_end_mem hk (Or.inl rfl)) (blocks.turn_end_mem hk (Or.inr rfl))
+    exact rankOverlap _ _ (turnEndMem hk (Or.inl rfl)) (turnEndMem hk (Or.inr rfl))
       inside (turn_height order turn)
-  have mkClosing {k : Fin word.length} (hk : RetainedCut (blocks.columns i) k)
+  have mkClosing {k : Fin word.length} (hk : RetainedCut columns k)
       (endK : gapRight word (turnOuter word.get k) = markerPoint k) :
       closing (turnInner word.get k) (turnOuter word.get k) :=
     ⟨k, hk, rfl, rfl, inner_end_of_outer_right order (onlyTurns k hk) endK, endK⟩
-  obtain ⟨v, phase⟩ := blocks.exists_right_end_parity onlyTurns order injective stations checked
   let forest : TunnelForest (Gap word) := {
-    inside := fun a b => a ∈ blocks.columns i ∧ b ∈ blocks.columns i ∧ rank a < rank b
+    inside := fun a b => a ∈ columns ∧ b ∈ columns ∧ rank a < rank b
     irrefl := fun _ h => (Nat.lt_irrefl _ h.2.2)
     trans := fun ab bc => ⟨ab.1, bc.2.1, ab.2.2.trans bc.2.2⟩
     chain := by
@@ -178,14 +197,14 @@ theorem Blocks.exists_turn_forest_of_internal_turns
       · exact Or.inr (Or.inr ⟨ac.2.1, ab.2.1, gt⟩)
   }
   refine ⟨forest, ⟨fun ha hb overlap low => ⟨ha, hb, rankOverlap _ _ ha hb overlap low⟩,
-      fun hk => ⟨blocks.turn_end_mem hk (Or.inl rfl), blocks.turn_end_mem hk (Or.inr rfl), turnStep hk⟩, ?_, ?_⟩⟩
+      fun hk => ⟨turnEndMem hk (Or.inl rfl), turnEndMem hk (Or.inr rfl), turnStep hk⟩, ?_, ?_⟩⟩
   · intro j k hj hk ne sameSide outside middle
     have turnJ := onlyTurns j hj
     have turnK := onlyTurns k hk
-    have ji := blocks.turn_end_mem hj (Or.inl rfl)
-    have jo := blocks.turn_end_mem hj (Or.inr rfl)
-    have ki := blocks.turn_end_mem hk (Or.inl rfl)
-    have ko := blocks.turn_end_mem hk (Or.inr rfl)
+    have ji := turnEndMem hj (Or.inl rfl)
+    have jo := turnEndMem hj (Or.inr rfl)
+    have ki := turnEndMem hk (Or.inl rfl)
+    have ko := turnEndMem hk (Or.inr rfl)
     refine ⟨ji, ki, ?_⟩
     by_contra! wrong
     have distinct : turnInner word.get j ≠ turnInner word.get k :=
@@ -194,8 +213,8 @@ theorem Blocks.exists_turn_forest_of_internal_turns
       lt_of_le_of_ne wrong (fun e => distinct (rankInj _ _ ki ji e).symm)
     have mid : rank (turnInner word.get j) < rank (turnOuter word.get k) := middle.2.2
     have outer : rank (turnOuter word.get k) < rank (turnOuter word.get j) := outside.2.2
-    have ends := blocks.same_end_of_same_folded_side phase jo ko
-      (turnOuter_mem word.get j) (turnOuter_mem word.get k) sameSide
+    have ends := same_end_of_equal_right_end_parity
+      (turnOuter_mem word.get j) (turnOuter_mem word.get k) sameSide ((phase _ jo).trans (phase _ ko).symm)
     have diffX : x (markerPoint j) ≠ x (markerPoint k) := fun eq =>
       ne (markerPoint_injective (stations (station_of_turn turnJ) eq))
     rcases ends with ⟨jEnd, kEnd⟩ | ⟨jEnd, kEnd⟩ <;>
@@ -229,12 +248,11 @@ theorem Blocks.exists_turn_forest_of_internal_turns
       unfold TurnSweep.Outside at free
       omega
   · intro k p hk hp faces inside
-    obtain ⟨j, crosses, port, side⟩ := faces
-    obtain ⟨ray, _, jBlock, leftIndex, rightIndex, _⟩ := blocks.atBoundary j crosses
+    obtain ⟨j, leaving, port, side⟩ := faces
     have turn := onlyTurns k hk
-    have belongs : j ≠ k := fun eq => crosses (eq ▸ (blocks.mem_columns.mp hk.1).symm.trans (blocks.mem_columns.mp hk.2))
-    have xi := blocks.turn_end_mem hk (Or.inl rfl)
-    have xo := blocks.turn_end_mem hk (Or.inr rfl)
+    have belongs : j ≠ k := fun eq => notRetained j leaving (eq ▸ hk)
+    have xi := turnEndMem hk (Or.inl rfl)
+    have xo := turnEndMem hk (Or.inr rfl)
     have distinct : p ≠ turnInner word.get k := by
       obtain ⟨a, b, c, d⟩ := separated_cuts belongs side
       rcases port with rfl | rfl <;> rcases (turnInner_mem word.get k) with h | h <;> rw [h]
@@ -246,18 +264,14 @@ theorem Blocks.exists_turn_forest_of_internal_turns
     by_contra! wrong
     have above := lt_of_le_of_ne wrong (fun eq => distinct (rankInj _ _ xi hp eq).symm)
     have below : rank p < rank (turnOuter word.get k) := inside.2.2
-    have ends := blocks.same_end_of_same_folded_side phase hp xo port (turnOuter_mem word.get k) side
-    have different := abscissa_ray_ne_turn stations ray turn
-    obtain ⟨atLeft, atRight⟩ := adjacent_ray_gaps j ray
+    have ends := same_end_of_equal_right_end_parity port (turnOuter_mem word.get k) side
+      ((phase _ hp).trans (phase _ xo).symm)
+    have different : x (markerPoint j) ≠ x (markerPoint k) := fun eq =>
+      belongs (markerPoint_injective (stations (station_of_turn turn) eq.symm)).symm
+    have boundaries := ports leaving hp port
     rcases ends with ⟨pEnd, kEnd⟩ | ⟨pEnd, kEnd⟩
-    · have pRight := ray_port_on_right order ray port pEnd
-      have aligned : blocks.index (turnOuter word.get k) = blocks.index (rightTunnelColumn word j) :=
-        (blocks.mem_columns.mp xo).symm.trans (pRight ▸ blocks.mem_columns.mp hp)
-      have index : blocks.index (leftTunnelColumn word j) < blocks.index (turnOuter word.get k) := by
-        rw [aligned, leftIndex, rightIndex]
-        exact Nat.lt_succ_self _
-      have before := blocks.geometricOrder index
-      rw [atLeft, kEnd] at before
+    · have before := boundaries.1 pEnd _ xo
+      rw [kEnd] at before
       have earlier : left p < left (turnInner word.get k) := by
         dsimp [left]
         rw [pEnd, inner_end_of_outer_left order turn kEnd]
@@ -267,14 +281,8 @@ theorem Blocks.exists_turn_forest_of_internal_turns
       have free := leftLinks _ _ _ xi xo hp pairK earlier
       unfold TurnSweep.Outside at free
       omega
-    · have pLeft := ray_port_on_left order ray port pEnd
-      have aligned : blocks.index (turnOuter word.get k) = blocks.index (leftTunnelColumn word j) :=
-        (blocks.mem_columns.mp xo).symm.trans (pLeft ▸ blocks.mem_columns.mp hp)
-      have index : blocks.index (turnOuter word.get k) < blocks.index (rightTunnelColumn word j) := by
-        rw [aligned, leftIndex, rightIndex]
-        exact Nat.lt_succ_self _
-      have after := blocks.geometricOrder index
-      rw [kEnd, atRight] at after
+    · have after := boundaries.2 pEnd _ xo
+      rw [kEnd] at after
       have later : right (turnInner word.get k) < right p := by
         dsimp [right]
         rw [pEnd, inner_end_of_outer_right order turn kEnd]
@@ -282,6 +290,133 @@ theorem Blocks.exists_turn_forest_of_internal_turns
       have free := rightLinks _ _ _ xi xo hp (mkClosing hk kEnd) later
       unfold TurnSweep.Outside at free
       omega
+
+/-- A turn-only component admits a containment forest. Its joining
+rays occur at the ends of the span by the separator property. -/
+theorem Blocks.exists_turn_forest_of_internal_turns
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) (onlyTurns : blocks.InternalTurns i) :
+    ∃ forest : TunnelForest (Gap word), blocks.TurnContainments height i forest.inside := by
+  obtain ⟨v, phase⟩ := blocks.exists_right_end_parity onlyTurns order injective stations checked
+  refine exists_turn_forest_of_ports_at_span_ends order injective stations checked onlyTurns
+    (fun _ crosses kept => crosses ((blocks.mem_columns.mp kept.1).symm.trans (blocks.mem_columns.mp kept.2)))
+    phase ?_
+  intro j p crosses hp incident
+  obtain ⟨ray, _, k, leftIndex, rightIndex, _⟩ := blocks.atBoundary j crosses
+  obtain ⟨leftEnd, rightEnd⟩ := adjacent_ray_gaps j ray
+  constructor
+  · intro here q hq
+    have e := ray_port_on_right order ray incident here
+    have idx : blocks.index (leftTunnelColumn word j) < blocks.index q := by
+      rw [leftIndex, ← (blocks.mem_columns.mp hq), blocks.mem_columns.mp hp, e, rightIndex]
+      exact Nat.lt_succ_self _
+    simpa only [leftEnd] using blocks.geometricOrder idx
+  · intro here q hq
+    have e := ray_port_on_left order ray incident here
+    have idx : blocks.index q < blocks.index (rightTunnelColumn word j) := by
+      rw [rightIndex, ← (blocks.mem_columns.mp hq), blocks.mem_columns.mp hp, e, leftIndex]
+      exact Nat.lt_succ_self _
+    simpa only [rightEnd] using blocks.geometricOrder idx
+
+/-- A turn-only interior child with opposite facing contacts has a
+local order exposing all its joining walls. -/
+theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.exists_interior_child_order_of_internal_turns
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    {g : Gap word} {m : Nat} (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (opposite : ∀ l r : Fin m, l.val + 1 = r.val → (chain.ray l).val.val % 2 ≠ (chain.ray r).val.val % 2)
+    (l r : Fin m) (next : l.val + 1 = r.val)
+    (onlyTurns : ∀ j : Fin word.length, chain.Owns l.succ j.castSucc → chain.Owns l.succ j.succ →
+      (word.get j).switchWalls = false) :
+    Nonempty ((chain.partition first stations checked opposite).ChildOrder height l.succ) := by
+  let part := (chain.partition first stations checked opposite).part l.succ
+  have mem {p : Gap word} : p ∈ part ↔ chain.Owns l.succ p :=
+    chain.mem_partition_part stations checked opposite
+  have turns (j : Fin word.length) (kept : RetainedCut part j) : (word.get j).switchWalls = false :=
+    onlyTurns j (mem.mp kept.1) (mem.mp kept.2)
+  have notRetained (j : Fin word.length) (leaving : chain.Leaves l.succ j) (kept : RetainedCut part j) : False :=
+    leaving.elim (fun h => h.2 (mem.mp kept.2)) (fun h => h.2 (mem.mp kept.1))
+  have phase (p : Gap word) (member : p ∈ part) : rightEndParity word p = (chain.ray r).val.val % 2 :=
+    CoveredCeilingChain.right_end_parity_of_turn_only_interior_child chain stations checked l r (Fin.ext next)
+      onlyTurns (opposite l r next) p (mem.mp member)
+  have after : 0 < l.succ.val := Nat.zero_lt_succ _
+  have before : l.succ.val < m := by change l.val + 1 < m; rw [next]; exact r.isLt
+  obtain ⟨forest, h⟩ := exists_turn_forest_of_ports_at_span_ends order injective stations checked
+    turns notRetained phase (by
+      intro j p leaving member _
+      obtain ⟨_, ray, _, _⟩ := chain.interior_exit_at_contact stations checked after before leaving
+      have bounds := chain.port_bounds_of_leaving_ray checked (mem.mp member) ray leaving
+      exact ⟨fun atPort q hq => bounds.1 atPort q (mem.mp hq),
+        fun atPort q hq => bounds.2 atPort q (mem.mp hq)⟩)
+  obtain ⟨walls, contains, exposed⟩ := h.exists_wall_order (first := first) turns notRetained
+  refine ⟨⟨walls, contains, ?_⟩⟩
+  intro j out p member incident a
+  have leaving : chain.Leaves l.succ j := by
+    rcases incident with rfl | rfl
+    · exact Or.inl ⟨mem.mp member, fun h => out ⟨member, mem.mpr h⟩⟩
+    · exact Or.inr ⟨mem.mp member, fun h => out ⟨mem.mpr h, member⟩⟩
+  exact exposed j leaving incident member a
+
+/-- A covered ceiling with turn-only interior children and no
+retained cuts in its end children has a spanning-port certificate
+when both word ends belong to one child. -/
+noncomputable def Blocks.SpanningCoveredCeiling.of_turn_only_interior_children
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    {g : Gap word} {m : Nat} (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (columns : blocks.columns i = insert g chain.lowerColumns)
+    (turns : ∀ j, IncidentCut chain.lowerColumns g j → 0 < m →
+      (x (markerPoint j) = x (gapLeft word g) →
+        x (gapRight word (portColumn g j)) = (chain.component 0).val.val.spanRight) ∧
+      (x (markerPoint j) = x (gapRight word g) →
+        x (gapLeft word (portColumn g j)) = (chain.component (Fin.last m)).val.val.spanLeft))
+    (exterior : blocks.LowerPortsSpan chain i)
+    (onlyTurns : ∀ t (j : Fin word.length), chain.Owns t j.castSucc → chain.Owns t j.succ →
+      (word.get j).switchWalls = false)
+    (noEndCuts : ∀ t : Fin (m + 1), (t = 0 ∨ t = Fin.last m) →
+      ∀ j : Fin word.length, ¬ (chain.Owns t j.castSucc ∧ chain.Owns t j.succ))
+    {u : Fin (m + 1)} (start : chain.Owns u 0) (finish : chain.Owns u (Fin.last word.length)) :
+    blocks.SpanningCoveredCeiling i order injective stations checked := by
+  have opposite := blocks.opposite_contacts_of_turn_only_children_with_word_ends_in_child
+    chain stations checked covered columns onlyTurns start finish
+  refine ⟨g, m, chain, covered, columns, opposite, turns, exterior, fun t => Classical.choice ?_⟩
+  by_cases endChild : t = 0 ∨ t = Fin.last m
+  · exact chain.child_order_of_no_retained_cuts first stations checked opposite t (noEndCuts t endChild)
+  · push Not at endChild
+    have after : 0 < t.val := Nat.pos_of_ne_zero (fun eq => endChild.1 (Fin.ext eq))
+    have before : t.val < m := lt_of_le_of_ne (Nat.le_of_lt_succ t.isLt) (fun eq => endChild.2 (Fin.ext eq))
+    let l : Fin m := ⟨t.val - 1, by omega⟩
+    let r : Fin m := ⟨t.val, before⟩
+    have index : l.succ = t := Fin.ext (by change t.val - 1 + 1 = t.val; omega)
+    have next : l.val + 1 = r.val := congrArg Fin.val index
+    rw [← index]
+    exact chain.exists_interior_child_order_of_internal_turns stations checked opposite l r next (onlyTurns l.succ)
+
+/-- Nonterminal ports supply the required spans when no cuts are
+retained in the end children. -/
+noncomputable def Blocks.SpanningCoveredCeiling.of_nonterminal_ports_and_turn_only_children
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    {g : Gap word} {m : Nat} (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (columns : blocks.columns i = insert g chain.lowerColumns) (nonempty : 0 < m)
+    (turnPorts : ∀ j, IncidentCut chain.lowerColumns g j →
+      portColumn g j ≠ 0 ∧ portColumn g j ≠ Fin.last word.length)
+    (exterior : blocks.LowerPortsNonterminal chain i)
+    (onlyTurns : ∀ t (j : Fin word.length), chain.Owns t j.castSucc → chain.Owns t j.succ →
+      (word.get j).switchWalls = false)
+    (noEndCuts : ∀ t : Fin (m + 1), (t = 0 ∨ t = Fin.last m) →
+      ∀ j : Fin word.length, ¬ (chain.Owns t j.castSucc ∧ chain.Owns t j.succ))
+    {u : Fin (m + 1)} (start : chain.Owns u 0) (finish : chain.Owns u (Fin.last word.length)) :
+    blocks.SpanningCoveredCeiling i order injective stations checked :=
+  Blocks.SpanningCoveredCeiling.of_turn_only_interior_children blocks chain stations checked covered columns
+    (fun j inc pos => chain.nonterminal_turn_port_reaches_contact_of_no_end_cuts stations checked noEndCuts inc pos
+      (turnPorts j inc).1 (turnPorts j inc).2)
+    (blocks.lowerPortsSpan_of_no_retained_end_cuts chain stations checked columns nonempty noEndCuts exterior)
+    onlyTurns noEndCuts start finish
 
 /-- A turn-only overlap component has a local wall order of arbitrary size. -/
 theorem Blocks.exists_local_wall_order_of_internal_turns

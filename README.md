@@ -117,6 +117,11 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   at their geometric right ends.
   The proofs count vertical crossings using
   [VerticalCrossingParity.lean](MapFolding/VerticalCrossingParity.lean).
+  [TurnSweepAssembly.lean](MapFolding/TurnSweepAssembly.lean) applies the
+  sweep to these interior children and exposes their joining walls.
+  If the end children retain no cuts, nonterminal exterior and ceiling
+  turn ports supply the required spans. The covered-ceiling certificate
+  then assembles these child orders and gives opposite exterior interfaces.
 - [RayLinkReduction.lean](MapFolding/RayLinkReduction.lean) shows that in a
   wall order respecting overlap nesting and junction steps, a crossing pair
   of ray links can have horizontal overlap only between its facing gaps.

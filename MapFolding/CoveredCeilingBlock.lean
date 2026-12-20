@@ -286,8 +286,35 @@ private theorem turn_incident_to_child_at_ceiling
   · have eq := partner overlap.symm (fun other => noCut ⟨other, own⟩)
     exact ⟨Or.inl ⟨eq, pm⟩, by simp [portColumn, eq]⟩
 
-/-- When a covered ceiling has an internal contact and its children
+/-- When a covered ceiling has an internal contact and its end children
 retain no cuts, its nonterminal lower exterior ports span their children. -/
+theorem Blocks.lowerPortsSpan_of_no_retained_end_cuts
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (columns : blocks.columns i = insert g chain.lowerColumns)
+    (nonempty : 0 < m)
+    (noEndCuts : ∀ t : Fin (m + 1), (t = 0 ∨ t = Fin.last m) →
+      ∀ k : Fin word.length, ¬ (chain.Owns t k.castSucc ∧ chain.Owns t k.succ))
+    (nonterminal : blocks.LowerPortsNonterminal chain i) :
+    blocks.LowerPortsSpan chain i := by
+  intro j p cross pm side
+  obtain ⟨start, finish⟩ := nonterminal cross pm side
+  obtain ⟨t, own⟩ := chain.mem_lowerColumns.mp pm
+  have gm : g ∈ blocks.columns i := columns.symm ▸ Finset.mem_insert_self _ _
+  obtain ⟨lo, hi⟩ := exterior_bounds blocks cross gm
+  have boundary :
+      (x (gapLeft word p) = x (markerPoint j) ∧ x (markerPoint j) ≤ x (gapLeft word g)) ∨
+      (x (gapRight word p) = x (markerPoint j) ∧ x (gapRight word g) ≤ x (markerPoint j)) :=
+    side.imp (fun h => ⟨h.2, lo h.1⟩) (fun h => ⟨h.2, hi h.1⟩)
+  have owner := chain.owner_at_ceiling_end checked own
+  have noCut := noEndCuts t (boundary.imp
+    (fun h => owner.1 (h.1.trans_le h.2)) (fun h => owner.2 (h.2.trans h.1.symm.le)))
+  exact ⟨t, chain.nonterminal_exterior_ray_port_spans stations checked nonempty
+    own (blocks.atBoundary j cross).1 start finish noCut
+    (fun k port turn => turn_incident_to_child_at_ceiling blocks chain checked columns own port turn (noCut k))
+    boundary⟩
+
 theorem Blocks.lowerPortsSpan_of_no_retained_cuts
     (chain : CoveredCeilingChain order injective g m)
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
@@ -296,16 +323,9 @@ theorem Blocks.lowerPortsSpan_of_no_retained_cuts
     (nonempty : 0 < m)
     (noCut : ∀ t (k : Fin word.length), ¬ (chain.Owns t k.castSucc ∧ chain.Owns t k.succ))
     (nonterminal : blocks.LowerPortsNonterminal chain i) :
-    blocks.LowerPortsSpan chain i := by
-  intro j p cross pm side
-  obtain ⟨start, finish⟩ := nonterminal cross pm side
-  obtain ⟨t, own⟩ := chain.mem_lowerColumns.mp pm
-  have gm : g ∈ blocks.columns i := columns.symm ▸ Finset.mem_insert_self _ _
-  obtain ⟨lo, hi⟩ := exterior_bounds blocks cross gm
-  exact ⟨t, chain.nonterminal_exterior_ray_port_spans stations checked nonempty
-    own (blocks.atBoundary j cross).1 start finish (noCut t)
-    (fun k port turn => turn_incident_to_child_at_ceiling blocks chain checked columns own port turn (noCut t k))
-    (side.imp (fun h => ⟨h.2, lo h.1⟩) (fun h => ⟨h.2, hi h.1⟩))⟩
+    blocks.LowerPortsSpan chain i :=
+  blocks.lowerPortsSpan_of_no_retained_end_cuts chain stations checked columns nonempty
+    (fun t _ => noCut t) nonterminal
 
 /-- At two exterior interfaces of a covered component, spanning
 lower ports inherit the opposite exterior sides of its balanced chain. -/

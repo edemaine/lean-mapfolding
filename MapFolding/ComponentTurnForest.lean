@@ -15,6 +15,22 @@ open GluingCandidate RayDiagram StackAssembly TunnelInsertion TunnelWallOrder
 variable {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
 variable {first : Bool} (blocks : Blocks first x)
 
+/-- The containment conditions for a component with only internal turns. -/
+structure TurnContainments (x : WordPoint word → Nat) (height : RunIndex word → Nat)
+    (columns : Finset (Gap word)) (leaves : Fin word.length → Prop)
+    (inside : Gap word → Gap word → Prop) : Prop where
+  overlaps : ∀ {a b}, a ∈ columns → b ∈ columns → GapOverlap x a b →
+    height (gapRun word a) < height (gapRun word b) → inside a b
+  turns : ∀ {k}, RetainedCut columns k →
+    inside (turnInner word.get k) (turnOuter word.get k)
+  sameSide : ∀ {j k}, RetainedCut columns j → RetainedCut columns k →
+    j ≠ k → j.val % 2 = k.val % 2 →
+    inside (turnOuter word.get k) (turnOuter word.get j) →
+    inside (turnInner word.get j) (turnOuter word.get k) →
+    inside (turnInner word.get j) (turnInner word.get k)
+  ports : ∀ {k p}, RetainedCut columns k → p ∈ columns → (∃ j, leaves j ∧ GapIncident p j ∧ j.val % 2 = k.val % 2) →
+    inside p (turnOuter word.get k) → inside p (turnInner word.get k)
+
 namespace Blocks
 
 variable {i : Fin (blocks.boundaries + 1)}
@@ -29,20 +45,11 @@ def FacesPort (k : Fin word.length) (p : Gap word) : Prop :=
   ∃ j : Fin word.length, blocks.index j.castSucc ≠ blocks.index j.succ ∧
     GapIncident p j ∧ j.val % 2 = k.val % 2
 
-/-- The containment conditions for a component with only internal turns. -/
-structure TurnContainments (height : RunIndex word → Nat) (i : Fin (blocks.boundaries + 1))
-    (inside : Gap word → Gap word → Prop) : Prop where
-  overlaps : ∀ {a b}, a ∈ blocks.columns i → b ∈ blocks.columns i → GapOverlap x a b →
-    height (gapRun word a) < height (gapRun word b) → inside a b
-  turns : ∀ {k}, RetainedCut (blocks.columns i) k →
-    inside (turnInner word.get k) (turnOuter word.get k)
-  sameSide : ∀ {j k}, RetainedCut (blocks.columns i) j → RetainedCut (blocks.columns i) k →
-    j ≠ k → j.val % 2 = k.val % 2 →
-    inside (turnOuter word.get k) (turnOuter word.get j) →
-    inside (turnInner word.get j) (turnOuter word.get k) →
-    inside (turnInner word.get j) (turnInner word.get k)
-  ports : ∀ {k p}, RetainedCut (blocks.columns i) k → p ∈ blocks.columns i → blocks.FacesPort k p →
-    inside p (turnOuter word.get k) → inside p (turnInner word.get k)
+/-- The turn-containment conditions for a whole overlap component. -/
+abbrev TurnContainments (height : RunIndex word → Nat) (i : Fin (blocks.boundaries + 1))
+    (inside : Gap word → Gap word → Prop) : Prop :=
+  ComponentAssembly.TurnContainments x height (blocks.columns i)
+    (fun j => blocks.index j.castSucc ≠ blocks.index j.succ) inside
 
 theorem turn_end_mem {k : Fin word.length} {p : Gap word}
     (kept : RetainedCut (blocks.columns i) k) (endpt : p = turnInner word.get k ∨ p = turnOuter word.get k) :
@@ -55,18 +62,25 @@ theorem turn_end_mem {k : Fin word.length} {p : Gap word}
     · exact h ▸ kept.1
     · exact h ▸ kept.2
 
-private theorem port_ne_turn_end {k : Fin word.length} {p q : Gap word}
-    (kept : RetainedCut (blocks.columns i) k) (faces : blocks.FacesPort k p)
+private theorem leaving_port_ne_turn_end {columns : Finset (Gap word)} {j k : Fin word.length} {p q : Gap word}
+    (kept : RetainedCut columns k) (leaves : ¬ RetainedCut columns j)
+    (contact : GapIncident p j) (side : j.val % 2 = k.val % 2)
     (endpt : q = turnInner word.get k ∨ q = turnOuter word.get k) : p ≠ q := by
-  obtain ⟨j, crosses, contact, side⟩ := faces
-  have ne : j ≠ k := fun eq => crosses
-    (eq ▸ (blocks.mem_columns.mp kept.1).symm.trans (blocks.mem_columns.mp kept.2))
+  have ne : j ≠ k := fun eq => leaves (eq ▸ kept)
   have portEnd : p = turnInner word.get j ∨ p = turnOuter word.get j := by
     unfold GapIncident at contact
     by_cases east : word.get j = .east
     · simpa only [turnInner, turnOuter, east, ↓reduceIte, or_comm] using contact
     · simpa only [turnInner, turnOuter, east, ↓reduceIte] using contact
   exact TunnelForest.separate_turn_columns ne side portEnd endpt
+
+private theorem port_ne_turn_end {k : Fin word.length} {p q : Gap word}
+    (kept : RetainedCut (blocks.columns i) k) (faces : blocks.FacesPort k p)
+    (endpt : q = turnInner word.get k ∨ q = turnOuter word.get k) : p ≠ q := by
+  obtain ⟨j, crosses, contact, side⟩ := faces
+  exact leaving_port_ne_turn_end kept
+    (fun h => crosses ((blocks.mem_columns.mp h.1).symm.trans (blocks.mem_columns.mp h.2)))
+    contact side endpt
 
 private theorem turn_step_iff {k : Fin word.length} (turn : (word.get k).switchWalls = false)
     (coord : Wall word.length → Nat) :
@@ -75,6 +89,55 @@ private theorem turn_step_iff {k : Fin word.length} (turn : (word.get k).switchW
     InsideTunnel (coordinateInterval coord (turnInner word.get k))
       (coordinateInterval coord (turnOuter word.get k)) := by
   cases h : word.get k <;> simp_all [Junction.switchWalls, turnInner, turnOuter, TunnelStep]
+
+end Blocks
+
+/-- Turn containments give an overlap-compatible order with exposed
+ports in any retained set of columns. -/
+theorem TurnContainments.exists_wall_order
+    {columns : Finset (Gap word)} {leaves : Fin word.length → Prop}
+    {forest : TunnelForest (Gap word)}
+    (h : TurnContainments x height columns leaves forest.inside)
+    (onlyTurns : ∀ k, RetainedCut columns k → (word.get k).switchWalls = false)
+    (notRetained : ∀ j, leaves j → ¬ RetainedCut columns j) :
+    ∃ order : PartialWallOrder first word.get columns,
+      (∀ {p q}, p ∈ columns → q ∈ columns → GapOverlap x p q →
+        height (gapRun word p) < height (gapRun word q) →
+        InsideTunnel (coordinateInterval order.coord p) (coordinateInterval order.coord q)) ∧
+      (∀ j, leaves j → ∀ {p}, GapIncident p j → p ∈ columns →
+        ∀ a, order.Exposed (j.val % 2) (a, p)) := by
+  obtain ⟨coord, _⟩ := TunnelForest.exists_coordinates_of_priority (forest := forest)
+    (priority := Fin.val) Fin.val_injective
+  have nested {k} (kept : RetainedCut columns k) :=
+    (coord.inside_iff _ _).mpr (h.turns kept)
+  let order : PartialWallOrder first word.get columns := {
+    coord := coord.wall
+    distinct := coord.distinct.injOn
+    ordered := fun a _ => coord.ordered a
+    laminar := fun _ _ ne => coord.laminar ne
+    step := fun k kept => (Blocks.turn_step_iff (onlyTurns k kept) coord.wall).mpr (nested kept)
+    links := by
+      intro j k hj hk ne side
+      apply (TunnelForest.turn_links_noncrossing_iff coord.wall (onlyTurns j hj) (onlyTurns k hk)
+        (nested hj) (nested hk) (coord.ordered _) (coord.ordered _)
+        (fun atJ atK => coord.laminar (TunnelForest.separate_turn_columns ne side atJ atK))).mpr
+      simp only [coord.inside_iff]
+      exact ⟨h.sameSide hj hk ne side, h.sameSide hk hj ne.symm side.symm⟩
+  }
+  refine ⟨order, fun ha hb overlap lt => (coord.inside_iff _ _).mpr (h.overlaps ha hb overlap lt), ?_⟩
+  intro j leaving p contact hp b k hk side a
+  have portNe {q} (endpt : q = turnInner word.get k ∨ q = turnOuter word.get k) : p ≠ q :=
+    Blocks.leaving_port_ne_turn_end hk (notRetained j leaving) contact side.symm endpt
+  apply (walls_exposed_at_turn_iff coord.wall coord.ordered (onlyTurns k hk) p (nested hk)
+    (coord.laminar (portNe (Or.inr rfl)))
+    (coord.laminar (portNe (Or.inl rfl)))).mpr ?_ a b
+  change InsideTunnel (TunnelForest.interval coord.wall p) (TunnelForest.interval coord.wall (turnOuter word.get k)) →
+    InsideTunnel (TunnelForest.interval coord.wall p) (TunnelForest.interval coord.wall (turnInner word.get k))
+  simpa only [coord.inside_iff] using h.ports hk hp ⟨j, leaving, contact, side.symm⟩
+
+namespace Blocks
+
+variable {i : Fin (blocks.boundaries + 1)}
 
 /-- A local wall order in a component with only internal turns exists
 exactly when a containment forest satisfies the component constraints. -/
@@ -124,33 +187,12 @@ theorem exists_local_wall_order_iff_turn_forest (onlyTurns : blocks.InternalTurn
       exact ⟨hp, innerMem hk, outsideWalls
         (fun a b => layout.exposed crosses contact hp b k hk side.symm a) outside.2.2⟩
   · rintro ⟨forest, h⟩
-    obtain ⟨coord, _⟩ := TunnelForest.exists_coordinates_of_priority (forest := forest)
-      (priority := Fin.val) Fin.val_injective
-    have nested {k} (kept : RetainedCut (blocks.columns i) k) :=
-      (coord.inside_iff _ _).mpr (h.turns kept)
-    let order : PartialWallOrder first word.get (blocks.columns i) := {
-      coord := coord.wall
-      distinct := coord.distinct.injOn
-      ordered := fun a _ => coord.ordered a
-      laminar := fun _ _ ne => coord.laminar ne
-      step := fun k kept => (turn_step_iff (onlyTurns k kept) coord.wall).mpr (nested kept)
-      links := by
-        intro j k hj hk ne side
-        apply (TunnelForest.turn_links_noncrossing_iff coord.wall (onlyTurns j hj) (onlyTurns k hk)
-          (nested hj) (nested hk) (coord.ordered _) (coord.ordered _)
-          (fun atJ atK => coord.laminar (TunnelForest.separate_turn_columns ne side atJ atK))).mpr
-        simp only [coord.inside_iff]
-        exact ⟨h.sameSide hj hk ne side, h.sameSide hk hj ne.symm side.symm⟩
-    }
-    refine ⟨⟨order, fun ha hb overlap lt => (coord.inside_iff _ _).mpr (h.overlaps ha hb overlap lt), ?_⟩⟩
-    intro j crosses p contact hp b k hk side a
-    have faces : blocks.FacesPort k p := ⟨j, crosses, contact, side.symm⟩
-    apply (walls_exposed_at_turn_iff coord.wall coord.ordered (onlyTurns k hk) p (nested hk)
-      (coord.laminar (port_ne_turn_end blocks hk faces (Or.inr rfl)))
-      (coord.laminar (port_ne_turn_end blocks hk faces (Or.inl rfl)))).mpr ?_ a b
-    change InsideTunnel (TunnelForest.interval coord.wall p) (TunnelForest.interval coord.wall (turnOuter word.get k)) →
-      InsideTunnel (TunnelForest.interval coord.wall p) (TunnelForest.interval coord.wall (turnInner word.get k))
-    simpa only [coord.inside_iff] using h.ports hk hp faces
+    have notRetained (j : Fin word.length) (crosses : blocks.index j.castSucc ≠ blocks.index j.succ)
+        (kept : RetainedCut (blocks.columns i) j) : False :=
+      crosses ((blocks.mem_columns.mp kept.1).symm.trans (blocks.mem_columns.mp kept.2))
+    obtain ⟨order, contains, free⟩ := ComponentAssembly.TurnContainments.exists_wall_order
+      (first := first) h onlyTurns notRetained
+    exact ⟨⟨order, contains, fun {j} crosses {p} port mem => free j crosses (p := p) port mem⟩⟩
 
 /-- If the height comparisons at overlaps follow the order of the word
 (or its reverse), an entire turn component can be nested in that order. -/
