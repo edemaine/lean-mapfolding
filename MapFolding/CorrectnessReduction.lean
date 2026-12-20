@@ -383,9 +383,29 @@ theorem HighestFinishContinuation.accepted {w : List Junction} (shape : HighestF
     solveWordCached w = true :=
   shape.splice.accepted
 
+/-- A checked factor can finish with a west turn and a ray and still
+require an earlier run above its final run. -/
+theorem nesws_has_no_highest_finish :
+    solveWordCached [.north, .east, .south, .west, .south] = true ∧
+      ¬ ∃ pre last, RayDiagram.word (pre ++ [last]) = [.north, .east, .south, .west, .south] ∧
+        RayDiagram.check (pre ++ [last]) = true ∧ ∀ s ∈ pre, s.height < last.height := by
+  refine ⟨(AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨
+    [⟨0, 5, 2, [(1, .north)]⟩, ⟨5, 2, 0, [(3, .south)]⟩, ⟨2, 4, 1, [(3, .south)]⟩],
+    by decide, by decide⟩, ?_⟩
+  rintro ⟨pre,last,read,valid,highest⟩
+  have extended := solveWordCached_append_rays_of_highest_finish valid highest [.south]
+  have empty : solveWordCached [.north, .east, .south, .west, .south, .south] = false :=
+    (ExtendedMismatchedValley.of_factor (left := .north) (middle := .south)
+      (next := .south) (right := .south) rfl rfl (by decide) (Or.inl rfl) rfl
+      (List.infix_refl _)).solveWordCached_eq_false
+  have yes : solveWordCached [.north, .east, .south, .west, .south, .south] = true := by
+    simpa [read] using extended
+  exact Bool.false_ne_true (empty.symm.trans yes)
+
 /-- The remaining completeness case after contracting equal turn pairs
 and sufficiently long alternating ray runs, with the explicit
-valley cases removed. Every proper contiguous factor is accepted. -/
+valley cases removed. The induction hypothesis gives acceptance for every
+shorter flat-foldable word. -/
 def RemainingNorthCompleteness : Prop :=
     (∀ w : List Junction, 7 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
       2 < (w.filter (fun j => !j.switchWalls)).length →
@@ -394,7 +414,8 @@ def RemainingNorthCompleteness : Prop :=
       ¬ ValleyRayCountObstruction w → ¬ ValleyAdjustedMatchObstruction w →
       TurnContraction.NoEqualTurnPair w → ¬ HasLongAlternatingRayRun w → ¬ [.east, .west] <:+: w →
       ¬ HighestFinishSplice w →
-      (∀ u : List Junction, u <:+: w → u.length < w.length → solveWordCached u = true) →
+      (∀ u : List Junction, u.length < w.length →
+        FlatFoldable (Assignment.fromJunctions false u.get) → solveWordCached u = true) →
       w.head? = some .north →
       w.getLast?.any Junction.switchWalls = true → [.east, .west] <+ w →
       FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true)
@@ -440,16 +461,15 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
               · have separated := RayBoundedAlternatingValleys.not_infix_east_west
                   (fun bad => bad.not_flatFoldable false folded) reduced (List.infix_refl w)
                   (by simp [firstNorth,Junction.switchWalls]) lastRay
-                have properFactors (u : List Junction) (factor : u <:+: w) (len : u.length < w.length) :
-                    solveWordCached u = true := by
-                  apply solveWordCached_complete_of_north_cases_at_most u (fun v bound => ih v (bound.trans_lt len))
-                  obtain ⟨leading,trailing,rfl⟩ := factor
-                  exact flatFoldable_of_factor false leading u trailing (by rw [← List.append_assoc]; exact folded)
+                have allShorter (u : List Junction) (len : u.length < w.length)
+                    (valid : FlatFoldable (Assignment.fromJunctions false u.get)) :
+                    solveWordCached u = true :=
+                  solveWordCached_complete_of_north_cases_at_most u (fun v bound => ih v (bound.trans_lt len)) valid
                 exact complete w (Nat.lt_of_not_ge length)
                   (fun obstruction => obstruction.not_flatFoldable false folded) descent (Nat.lt_of_not_ge few) matching splice threeTurn rightPrefix nestedPrefix expanded
                   (fun bad => bad.not_flatFoldable false folded) (fun bad => bad.not_flatFoldable false folded)
                   (fun bad => bad.not_flatFoldable false folded) (fun bad => bad.not_flatFoldable false folded)
-                  reduced alternating separated continuation properFactors
+                  reduced alternating separated continuation allShorter
                   firstNorth lastRay eastBeforeWest folded
       · obtain ⟨leading, trailing, east, rfl⟩ := not_not.mp reduced
         let turn : Junction := if east then .east else .west

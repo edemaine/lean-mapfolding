@@ -848,8 +848,8 @@ with the same ray-diagram specification.
 the remaining obligations in `solveAssignment_correct_iff_no_long_alternating_runs`.
 `solveAssignment_correct_of_remaining_ceiling_cases` combines the two
 ceiling obligations for soundness with the remaining completeness case.
-Its soundness and completeness obligations both exclude adjacent EE and
-WW. Deleting such a pair preserves cached acceptance and static
+The reduced-word criterion excludes adjacent EE and WW. Deleting
+such a pair preserves cached acceptance and static
 foldability.
 [RayTurnPairContraction.lean](MapFolding/RayTurnPairContraction.lean)
 [TurnContraction.lean](MapFolding/TurnContraction.lean)
@@ -1026,10 +1026,12 @@ run preserves both cached acceptance and static foldability.
   [RayExtension.lean](MapFolding/RayExtension.lean)
 - Completeness for statically foldable words of length at least eight
   with a north opening, an N/S endpoint, an east turn before a west turn,
-  and no adjacent EE, WW, or EW. Every strictly shorter contiguous factor
-  is accepted by the cached solver. A checked prefix ending at its
-  highest run can be extended by a suffix whose west turns precede
-  its east turns, in either traversal direction. A contiguous EW between rays in a
+  and no adjacent EE, WW, or EW. The induction assumes cached acceptance for
+  every shorter statically foldable word, including each proper factor.
+  Two checked factors ending at their highest runs can be joined by a word
+  whose west turns precede its east turns, with the right factor read in
+  reverse. NESWS is accepted, and no checked drawing of it can finish
+  at its highest run. A contiguous EW between rays in a
   reduced word would belong to a ray-bounded alternating valley, which
   both the cached solver and the static stack model reject.
   [AlternatingValleys.lean](MapFolding/AlternatingValleys.lean)
