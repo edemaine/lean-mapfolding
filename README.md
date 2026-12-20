@@ -820,9 +820,12 @@ foldability. [AlternatingRayReduction.lean](MapFolding/AlternatingRayReduction.l
   lower columns and the aligned exterior ports remain exposed.
   Connections below the ceiling stay on one side of the cut.
   [CeilingHalfOrders.lean](MapFolding/CeilingHalfOrders.lean)
-  For an uncovered nonterminal ceiling with aligned exterior ports,
-  the component order follows from the component-order property on
-  strictly shorter words. The property requires overlap nesting,
+  For an uncovered nonterminal ceiling, the component order follows from
+  the component-order property on strictly shorter words when the exterior
+  interfaces have opposite folded sides and every exterior port sharing
+  its folded side with a retained ceiling turn is in that turn's half.
+  Exposure in that half supplies the wall comparison for reassembly.
+  The induction property requires overlap nesting,
   enclosure by the highest gap, and compatibility at exterior ports.
   It holds for turn-only components and for covered or uncovered ceilings with
   chain certificates, including cut-free lower components when the ceiling is

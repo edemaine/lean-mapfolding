@@ -66,13 +66,45 @@ theorem exists_half_wall_orders_of_flatFoldable (order : WordDrawingOrder x heig
   · exact pre.restrictTo (by simpa only [before, ite_true] using included)
   · exact post.restrictTo (by simpa only [before, Bool.false_eq_true, ite_false] using included)
 
-/-- Orders for both halves reassemble a maximal component when each
-shortened ceiling encloses its half and the lower exterior walls
-are exposed. Alignment certifies the interface sides. -/
-theorem assemble_halves_preserving_sides
+/-- A lower exterior port can share its folded side with a turn of
+the ceiling if the two ports belong to the same clipped half. -/
+def SameSideExteriorTurns (cut : CeilingCut x g) (blocks : Blocks first x)
+    (i : Fin (blocks.boundaries + 1)) : Prop :=
+  ∀ {j k : Fin word.length} {p : Gap word},
+    IncidentCut (cut.sideColumns blocks i true ∪ cut.sideColumns blocks i false) g j →
+    blocks.index k.castSucc ≠ blocks.index k.succ → GapIncident p k → p ∈ blocks.columns i → p ≠ g →
+    j.val % 2 = k.val % 2 →
+    ∃ b, p ∈ cut.sideColumns blocks i b ∧ portColumn g j ∈ cut.sideColumns blocks i b
+
+/-- Aligned interfaces satisfy the same-half requirement. -/
+theorem sameSideExteriorTurns_of_aligned_interfaces
     (order : WordDrawingOrder x height) (injective : Function.Injective height)
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
     (checked : check (drawWord x height) = true)
+    (highest : ∀ p ∈ blocks.columns i, p ≠ g → height (gapRun word p) < height (gapRun word g))
+    (leftInterface : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+      blocks.index (rightTunnelColumn word j) = i → x (gapLeft word g) = x (markerPoint j))
+    (rightInterface : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+      blocks.index (leftTunnelColumn word j) = i → x (gapRight word g) = x (markerPoint j)) :
+    cut.SameSideExteriorTurns blocks i := by
+  have compatible : cut.PortsCompatible blocks i height :=
+    cut.portsCompatible_of_aligned_interfaces order injective stations checked
+    highest leftInterface rightInterface
+  intro j k p turn cross incident pm ne same
+  have port := port_mem turn
+  rcases compatible turn cross incident pm ne same with eq | ⟨overlap, _⟩
+  · subst p
+    exact (Finset.mem_union.mp port).elim (fun p => ⟨true, p, p⟩) (fun p => ⟨false, p, p⟩)
+  · rcases cut.excludes p ne with pl | pr <;> rcases Finset.mem_union.mp port with ql | qr
+    · exact ⟨true, cut.mem_sideColumns.mpr ⟨pm, ne, pl⟩, ql⟩
+    · exact (overlap.2.not_ge (pl.trans (cut.mem_sideColumns.mp qr).2.2.le)).elim
+    · exact (overlap.1.not_ge ((cut.mem_sideColumns.mp ql).2.2.trans pr.le)).elim
+    · exact ⟨false, cut.mem_sideColumns.mpr ⟨pm, ne, pr⟩, qr⟩
+
+/-- Assemble two half orders using the exterior wall exposure
+already present in each half. -/
+theorem assemble_halves_of_port_separation
+    (order : WordDrawingOrder x height)
     (gm : g ∈ blocks.columns i)
     (highest : ∀ p ∈ blocks.columns i, p ≠ g → height (gapRun word p) < height (gapRun word g))
     (halves : ∀ b, PartialWallOrder first word.get (insert g (cut.sideColumns blocks i b)))
@@ -83,10 +115,11 @@ theorem assemble_halves_preserving_sides
       InsideTunnel (coordinateInterval (halves b).coord p) (coordinateInterval (halves b).coord q))
     (exterior : ∀ b (j : Fin word.length) {p : Gap word}, p ∈ cut.sideColumns blocks i b → GapIncident p j →
       blocks.index j.castSucc ≠ blocks.index j.succ → ∀ a, (halves b).Exposed (j.val % 2) (a, p))
-    (leftInterface : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
-      blocks.index (rightTunnelColumn word j) = i → x (gapLeft word g) = x (markerPoint j))
-    (rightInterface : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
-      blocks.index (leftTunnelColumn word j) = i → x (gapRight word g) = x (markerPoint j)) :
+    (shareSide : cut.SameSideExteriorTurns blocks i)
+    (opposite : ∀ {j k : Fin word.length},
+      blocks.index j.castSucc ≠ blocks.index j.succ → blocks.index k.castSucc ≠ blocks.index k.succ →
+      blocks.index (rightTunnelColumn word j) = i → blocks.index (leftTunnelColumn word k) = i →
+      j.val % 2 ≠ k.val % 2) :
     ∃ result : blocks.LocalWallOrder height i,
       (∀ b, SameComparisons (cut.sideColumns blocks i b) result.order.coord (halves b).coord) ∧
       (∀ p ∈ blocks.columns i, p ≠ g →
@@ -119,12 +152,76 @@ theorem assemble_halves_preserving_sides
       exact fun k kept parity v => exposed j k incident kept parity.symm a v
     · intro k kept parity v
       exact exterior b j pm port cross a k ⟨Finset.mem_insert_of_mem kept.1, Finset.mem_insert_of_mem kept.2⟩ parity v
-  obtain ⟨result, compare, contained⟩ := cut.exists_local_wall_order_preserving_sides order gm highest lower nested free
-    (cut.portsCompatible_of_aligned_interfaces order injective stations checked highest leftInterface rightInterface)
-  refine ⟨result, compare, contained, ⟨result⟩, ?_⟩
-  intro j k jCross kCross enter exit
-  exact Blocks.opposite_sides_of_spanning_gap order injective stations checked
-    (leftInterface jCross enter) (rightInterface kCross exit)
+  have compatible {j k : Fin word.length} {p : Gap word}
+      (turn : IncidentCut (cut.sideColumns blocks i true ∪ cut.sideColumns blocks i false) g j)
+      (cross : blocks.index k.castSucc ≠ blocks.index k.succ) (port : GapIncident p k)
+      (pm : p ∈ blocks.columns i) (ne : p ≠ g) (same : j.val % 2 = k.val % 2) :
+      p = portColumn g j ∨ ∃ b, p ∈ cut.sideColumns blocks i b ∧
+        portColumn g j ∈ cut.sideColumns blocks i b ∧
+        InsideTunnel (coordinateInterval (lower b).coord p)
+          (coordinateInterval (lower b).coord (portColumn g j)) := by
+    by_cases eq : p = portColumn g j
+    · exact Or.inl eq
+    obtain ⟨b, pb, qb⟩ := shareSide turn cross port pm ne same
+    have kept : IncidentCut (cut.sideColumns blocks i b) g j := by
+      rcases turn with ⟨atG, _⟩ | ⟨atG, _⟩
+      · exact Or.inl ⟨atG, by simpa [portColumn, atG] using qb⟩
+      · have different : j.castSucc ≠ g := atG ▸ j.castSucc_lt_succ.ne
+        exact Or.inr ⟨atG, by simpa [portColumn, different] using qb⟩
+    have absent : g ∉ cut.sideColumns blocks i b := fun h => (cut.mem_sideColumns.mp h).2.1 rfl
+    have turns := enclosing_turns_of_lower_gaps order absent
+      (fun hp => highest _ (cut.mem_sideColumns.mp hp).1 (cut.mem_sideColumns.mp hp).2.1)
+    let ports : Set (Nat × Wall word.length) := {w | w.1 = k.val % 2 ∧ w.2.2 = p}
+    have active {s : Nat} {w : Wall word.length} (mem : (s, w) ∈ ports) :
+        w.2 ∈ insert g (cut.sideColumns blocks i b) :=
+      Finset.mem_insert_of_mem (mem.2.symm ▸ pb)
+    have exposure := (outermost_extension_with_exposure_iff (lower b) absent turns ports
+      (fun {_ _} h => active h)).mp
+      ⟨halves b, (fun _ _ => Iff.rfl), inside b, by
+        rintro s ⟨a, q⟩ ⟨rfl, rfl⟩
+        exact exterior b k pb port cross a⟩
+    have low := (exposure.2 (k.val % 2) (false, p) ⟨rfl, rfl⟩ pb).2 j kept same
+    have high := (exposure.2 (k.val % 2) (true, p) ⟨rfl, rfl⟩ pb).2 j kept same
+    refine Or.inr ⟨b, pb, qb, lt_of_le_of_ne low.1 ?_, lt_of_le_of_ne high.2 ?_⟩
+    · intro equal
+      exact eq (congrArg Prod.snd ((lower b).distinct qb pb equal)).symm
+    · intro equal
+      exact eq (congrArg Prod.snd ((lower b).distinct pb qb equal))
+  obtain ⟨result, compare, contained⟩ := cut.exists_local_wall_order_of_compatible_side_orders
+    order gm highest lower nested free (fun {_ _ _} => compatible)
+  exact ⟨result, compare, contained, ⟨result⟩, opposite⟩
+
+/-- Alignment certifies the compatibility of the two half orders
+with the exterior rays. -/
+theorem assemble_halves_preserving_sides
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (gm : g ∈ blocks.columns i)
+    (highest : ∀ p ∈ blocks.columns i, p ≠ g → height (gapRun word p) < height (gapRun word g))
+    (halves : ∀ b, PartialWallOrder first word.get (insert g (cut.sideColumns blocks i b)))
+    (inside : ∀ b p, p ∈ cut.sideColumns blocks i b →
+      InsideTunnel (coordinateInterval (halves b).coord p) (coordinateInterval (halves b).coord g))
+    (nested : ∀ b {p q}, p ∈ cut.sideColumns blocks i b → q ∈ cut.sideColumns blocks i b →
+      GapOverlap x p q → height (gapRun word p) < height (gapRun word q) →
+      InsideTunnel (coordinateInterval (halves b).coord p) (coordinateInterval (halves b).coord q))
+    (exterior : ∀ b (j : Fin word.length) {p : Gap word}, p ∈ cut.sideColumns blocks i b → GapIncident p j →
+      blocks.index j.castSucc ≠ blocks.index j.succ → ∀ a, (halves b).Exposed (j.val % 2) (a, p))
+    (leftInterface : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+      blocks.index (rightTunnelColumn word j) = i → x (gapLeft word g) = x (markerPoint j))
+    (rightInterface : ∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+      blocks.index (leftTunnelColumn word j) = i → x (gapRight word g) = x (markerPoint j)) :
+    ∃ result : blocks.LocalWallOrder height i,
+      (∀ b, SameComparisons (cut.sideColumns blocks i b) result.order.coord (halves b).coord) ∧
+      (∀ p ∈ blocks.columns i, p ≠ g →
+        InsideTunnel (coordinateInterval result.order.coord p) (coordinateInterval result.order.coord g)) ∧
+      blocks.HasLocalOrderWithOppositeInterfaces height i := by
+  apply cut.assemble_halves_of_port_separation order gm highest halves inside nested exterior
+  · exact cut.sameSideExteriorTurns_of_aligned_interfaces order injective stations checked
+      highest leftInterface rightInterface
+  · intro j k jCross kCross enter exit
+    exact Blocks.opposite_sides_of_spanning_gap order injective stations checked
+      (leftInterface jCross enter) (rightInterface kCross exit)
 
 /-- Reassemble the halves when both clipped ceilings are outermost
 and the exterior ports remain exposed. -/
