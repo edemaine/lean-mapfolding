@@ -2061,6 +2061,83 @@ theorem Blocks.hasCheckedComponentOrder_of_marked_final_gap
   · exact blocks.hasCheckedComponentOrder_of_uncovered_final_ray_of_smaller_span_parities
       stations checked top drawn marks gm highest covered smaller smallerParity
 
+/-- The components still needed for the joint induction after handling
+turn-only components, marked final gaps and uncovered nonterminal gaps. -/
+def RemainingOrdersWithSpanSides (word : List Junction) : Prop :=
+  ∀ (first : Bool) (x : WordPoint word → Nat) (height : RunIndex word → Nat)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (_stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) (blocks : Blocks first x),
+    (∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b)) →
+    ∀ (i : Fin (blocks.boundaries + 1)) (g : Gap word),
+      g ∈ blocks.columns i →
+      (∀ {p}, p ∈ blocks.columns i → p ≠ g → height (gapRun word p) < height (gapRun word g)) →
+      ¬ blocks.InternalTurns i →
+      (∀ pre r keep m, drawWord x height = pre ++ [r] → r.marks = keep ++ [m] → g ≠ Fin.last _) →
+      (¬ GapCovered x height g → g = 0 ∨ g = Fin.last word.length) →
+      (∀ w : List Junction, w.length < word.length → CheckedComponentOrders w) →
+      (∀ w : List Junction, w.length < word.length → CheckedSpanSides w) →
+      blocks.HasCheckedComponentOrder order injective i
+
+/-- Induct on word length with both the component order and the
+geometric span parity available for shorter checked words. -/
+theorem checkedComponentOrders_and_spanSides_of_remaining
+    (orders : ∀ w, RemainingOrdersWithSpanSides w)
+    (spans : ∀ w, RemainingSpanSides w) (word : List Junction) :
+    CheckedComponentOrders word ∧ CheckedSpanSides word := by
+  induction word using (measure (fun w : List Junction => w.length)).wf.induction with
+  | h word ih =>
+    have smaller : ∀ w : List Junction, w.length < word.length → CheckedComponentOrders w :=
+      fun w len => (ih w len).1
+    have smallerParity : ∀ w : List Junction, w.length < word.length → CheckedSpanSides w :=
+      fun w len => (ih w len).2
+    refine ⟨?_,checkedSpanSides_of_remaining_step (spans word) smallerParity⟩
+    intro first x height order injective stations checked blocks top i
+    by_cases turns : blocks.InternalTurns i
+    · exact blocks.hasCheckedComponentOrder_of_internal_turns order injective stations checked top turns
+    by_cases empty : ¬ (blocks.columns i).Nonempty
+    · exact blocks.hasCheckedComponentOrder_of_no_retained_cuts order injective stations checked top
+        (fun _ kept => empty ⟨_,kept.1⟩)
+    obtain ⟨p,pm⟩ := not_not.mp empty
+    let seg := gapSegment order injective
+    let root := topComponent checked (seg p)
+    obtain ⟨g,atRoot⟩ := (gapSegment_bijective order injective).2 root.val
+    have rootEq : topComponent checked (seg g) = root :=
+      topComponent_eq_of_within checked (b := root) (atRoot.symm ▸ Within.refl root.val)
+    have gm : g ∈ blocks.columns i :=
+      blocks.mem_columns.mpr ((blocks.mem_columns.mp pm).trans ((top p g).mpr rootEq.symm))
+    have highest {q : Gap word} (qm : q ∈ blocks.columns i) (ne : q ≠ g) :
+        height (gapRun word q) < height (gapRun word g) := by
+      have same := (top q p).mp ((blocks.mem_columns.mp qm).symm.trans (blocks.mem_columns.mp pm))
+      have under := within_topComponent checked (seg q)
+      change (seg q).Within (topComponent checked (seg q)).val at under
+      rw [same,← atRoot] at under
+      have low := lt_of_le_of_ne under.height_le
+        (fun eq => ne (gapSegment_injective order injective (under.eq_of_height_eq checked eq)))
+      simpa only [seg,Segment.height,gapSegment_height] using low
+    by_cases final : ∃ pre r keep m, drawWord x height = pre ++ [r] ∧ r.marks = keep ++ [m] ∧
+        g = Fin.last word.length
+    · obtain ⟨pre,r,keep,m,drawn,marks,rfl⟩ := final
+      exact blocks.hasCheckedComponentOrder_of_marked_final_gap stations checked top drawn marks gm
+        (@highest) smaller smallerParity
+    have notMarked pre r keep m (drawn : drawWord x height = pre ++ [r]) (marks : r.marks = keep ++ [m])
+        (eq : g = Fin.last word.length) : False := final ⟨pre,r,keep,m,drawn,marks,eq⟩
+    by_cases endGap : g = 0 ∨ g = Fin.last word.length
+    swap
+    · by_cases covered : GapCovered x height g
+      · exact orders word first x height order injective stations checked blocks top i g gm (@highest)
+          turns notMarked (fun h => (h covered).elim) smaller smallerParity
+      · have inside : 0 < g.val ∧ g.val < word.length := by
+          have lo : g.val ≠ 0 := fun eq => endGap (Or.inl (Fin.ext eq))
+          have hi : g.val ≠ word.length := fun eq => endGap (Or.inr (Fin.ext eq))
+          have le := Nat.le_of_lt_succ g.isLt
+          omega
+        exact blocks.hasCheckedComponentOrder_of_uncovered_nonterminal_of_smaller_span_parities
+          stations checked top gm (@highest) inside covered smaller smallerParity
+    exact orders word first x height order injective stations checked blocks top i g gm (@highest)
+      turns notMarked (fun _ => endGap) smaller smallerParity
+
 /-- The word-length induction handles terminal rays before
 passing the remaining components to its callback. -/
 theorem checkedComponentOrders_of_remaining_after_terminal_ray

@@ -975,6 +975,9 @@ run preserves both cached acceptance and static foldability.
   each exterior port on the side of its corresponding half.
   Marked final gaps, covered or uncovered, inherit orders from
   the shorter drawing when its components satisfy span parity.
+  The joint induction makes both properties available for each
+  shorter word. Its remaining wall-order cases have covered ceilings
+  or uncovered endpoint ceilings whose construction is still needed.
   [TerminalRayCeiling.lean](MapFolding/TerminalRayCeiling.lean)
   Components away from the clipped ray inherit their full wall order,
   including exposure and comparisons at exterior ports.
