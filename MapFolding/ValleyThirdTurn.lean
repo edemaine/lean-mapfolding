@@ -958,7 +958,7 @@ private theorem exists_positioned_three_turn_rays
       word runs = GluingCandidate.valleyLabels left ++ [.east] ++
         GluingCandidate.valleyLabels (pre ++ (underLast ++ beyondLast)) ++ [.west] ++
         GluingCandidate.valleyLabels ascent ++ [.east] ++ GluingCandidate.valleyLabels right ∧
-      middle.map Prod.snd = ascent ∧ last.Sublist lower ∧
+      middle.map Prod.snd = ascent ∧ last.Sublist lower ∧ floor = left.length+2 ∧
       0 < floor ∧ floor < foot ∧ foot < entry ∧ entry < far ∧
       (tight = true → ∃ head tail, last.head? = some head ∧ last.getLast? = some tail ∧
         head.1 + 1 = entry ∧ foot + 1 = tail.1) := by
@@ -1114,7 +1114,7 @@ private theorem exists_positioned_three_turn_rays
       · exact List.mem_append_left _ (List.mem_reverse.mp hl)
       · exact List.mem_append_right _ (List.mem_reverse.mpr hd))
     (fun m hm => subLower.subset hm) zerosD zerosC
-  refine ⟨floor,foot,entry,far,middle,lastUp.reverse,checked,?_,middleRead,subLower,floorPos,floorFoot,footEntry,entryFar,?_⟩
+  refine ⟨floor,foot,entry,far,middle,lastUp.reverse,checked,?_,middleRead,subLower,rfl,floorPos,floorFoot,footEntry,entryFar,?_⟩
   swap
   · intro enabled
     obtain ⟨lo,hi,head,last,firstCoord,lastCoord⟩ := lastPorts enabled
@@ -1143,7 +1143,7 @@ theorem exists_positioned_three_turn_rays_of_nested_match
         GluingCandidate.valleyLabels (pre ++ (underLast ++ beyondLast)) ++ [.west] ++
         GluingCandidate.valleyLabels ascent ++ [.east] ++ GluingCandidate.valleyLabels right ∧
       0 < floor ∧ floor < foot ∧ foot < entry ∧ entry < far := by
-  obtain ⟨floor,foot,entry,far,middle,last,checked,reads,_,_,fp,ff,fe,ef,_⟩ :=
+  obtain ⟨floor,foot,entry,far,middle,last,checked,reads,_,_,_,fp,ff,fe,ef,_⟩ :=
     exists_positioned_three_turn_rays left pre underLast beyondLast ascent right fitLast fitAscent false
       (by simp)
   exact ⟨floor,foot,entry,far,middle,last,checked,reads,fp,ff,fe,ef⟩
@@ -1162,7 +1162,7 @@ theorem exists_tight_three_turn_drawing
       word runs = GluingCandidate.valleyLabels left ++ [.east] ++
         GluingCandidate.valleyLabels (pre ++ (underLast ++ beyondLast)) ++ [.west] ++
         GluingCandidate.valleyLabels ascent ++ [.east] ++ GluingCandidate.valleyLabels right ∧
-      0 < floor ∧ floor < foot ∧ foot < entry ∧ entry < far ∧
+      floor = left.length+2 ∧ 0 < floor ∧ floor < foot ∧ foot < entry ∧ entry < far ∧
       ∃ head tail, last.head? = some head ∧ last.getLast? = some tail ∧
         head.1 + 1 = entry ∧ foot + 1 = tail.1 := by
   obtain ⟨skipped,retained,trailing,split,_,zero,matched⟩ := fitLast.trim_end_gaps marked
@@ -1170,15 +1170,47 @@ theorem exists_tight_three_turn_drawing
   have shape : pre ++ (underLast ++ beyondLast) = (pre ++ skipped) ++ (retained ++ (trailing ++ beyondLast)) := by
     rw [split]
     simp only [List.append_assoc]
-  obtain ⟨floor,foot,entry,far,middle,last,checked,reads,_,_,fp,ff,fe,ef,ports⟩ :=
+  obtain ⟨floor,foot,entry,far,middle,last,checked,reads,_,_,loc,fp,ff,fe,ef,ports⟩ :=
     exists_positioned_three_turn_rays left (pre ++ skipped) retained (trailing ++ beyondLast) ascent right
       (TightMatch.arrangable matched) (by simpa only [List.append_assoc] using arranged) true (fun _ => matched)
   have shape : (pre ++ skipped) ++ (retained ++ (trailing ++ beyondLast)) = pre ++ (underLast ++ beyondLast) := shape.symm
   simp only [shape] at checked reads
-  exact ⟨floor,foot,entry,far,middle,last,checked,reads,fp,ff,fe,ef,ports rfl⟩
+  exact ⟨floor,foot,entry,far,middle,last,checked,reads,loc,fp,ff,fe,ef,ports rfl⟩
 
 /-- A marked last arm anchored in a balanced floor suffix gives a
 four-run drawing with the first arm above the unmarked third run. -/
+theorem exists_positioned_three_turn_valley_at_floor (left pre suffix right : List Ray)
+    (marked : right ≠ []) (zero : balance suffix = 0) {v : Int} (fits : Arrangable 0 v right suffix) :
+    ∃ (floor foot entry far : Nat) (last : List Mark),
+      let upper := GluingCandidate.ascendingValleyMarks 1 left
+      let bottom := floorMarks floor (pre ++ suffix)
+      let runs := [⟨0,far,3,upper⟩,⟨far,floor,0,bottom⟩,⟨floor,entry,2,[]⟩,⟨entry,foot,1,last⟩]
+      check runs = true ∧
+      word runs = GluingCandidate.valleyLabels left ++ [.east] ++ GluingCandidate.valleyLabels (pre ++ suffix) ++
+        [.west,.east] ++ GluingCandidate.valleyLabels right ∧
+      floor = left.length+2 ∧ 0 < floor ∧ floor < foot ∧ foot < entry ∧ entry < far ∧
+      (∃ m, last.head? = some m ∧ m.1 + 1 = entry ∧ m ∈ bottom) ∧
+      (∃ m, last.getLast? = some m ∧ foot + 1 = m.1 ∧ m ∈ bottom) := by
+  obtain ⟨skipped,retained,trailing,split,_,postBalance,matched⟩ := fits.trim_end_gaps marked
+  have total := fits.total_balance
+  have sees : Arrangable 0 0 ([] : List Ray).reverse (right ++ trailing) := .done (by
+    rw [zero] at total
+    rw [balance_append,postBalance]
+    omega)
+  obtain ⟨floor,foot,entry,far,middle,last,checked,reads,ascentLabels,subLower,loc,fp,ff,fe,ef,ports⟩ :=
+    exists_positioned_three_turn_rays left (pre ++ skipped) retained trailing [] right
+      (TightMatch.arrangable matched) sees true (fun _ => matched)
+  have shape : (pre ++ skipped) ++ (retained ++ trailing) = pre ++ suffix := by
+    rw [split]
+    simp only [List.append_assoc]
+  have empty := List.map_eq_nil_iff.mp ascentLabels
+  rw [shape,empty] at checked reads
+  rw [shape] at subLower
+  obtain ⟨head,tail,firstMark,lastMark,firstCoord,lastCoord⟩ := ports rfl
+  exact ⟨floor,foot,entry,far,last,checked,by simpa [GluingCandidate.valleyLabels,List.append_assoc] using reads,
+    loc,fp,ff,fe,ef,⟨head,firstMark,firstCoord,subLower.subset (List.mem_of_head? firstMark)⟩,
+    ⟨tail,lastMark,lastCoord,subLower.subset (List.mem_of_getLast? lastMark)⟩⟩
+
 theorem exists_positioned_three_turn_valley_of_balanced_suffix (left pre suffix right : List Ray)
     (marked : right ≠ []) (zero : balance suffix = 0) {v : Int} (fits : Arrangable 0 v right suffix) :
     ∃ (floor foot entry far : Nat) (last : List Mark),
@@ -1191,25 +1223,9 @@ theorem exists_positioned_three_turn_valley_of_balanced_suffix (left pre suffix 
       0 < floor ∧ floor < foot ∧ foot < entry ∧ entry < far ∧
       (∃ m, last.head? = some m ∧ m.1 + 1 = entry ∧ m ∈ bottom) ∧
       (∃ m, last.getLast? = some m ∧ foot + 1 = m.1 ∧ m ∈ bottom) := by
-  obtain ⟨skipped,retained,trailing,split,_,postBalance,matched⟩ := fits.trim_end_gaps marked
-  have total := fits.total_balance
-  have sees : Arrangable 0 0 ([] : List Ray).reverse (right ++ trailing) := .done (by
-    rw [zero] at total
-    rw [balance_append,postBalance]
-    omega)
-  obtain ⟨floor,foot,entry,far,middle,last,checked,reads,ascentLabels,subLower,fp,ff,fe,ef,ports⟩ :=
-    exists_positioned_three_turn_rays left (pre ++ skipped) retained trailing [] right
-      (TightMatch.arrangable matched) sees true (fun _ => matched)
-  have shape : (pre ++ skipped) ++ (retained ++ trailing) = pre ++ suffix := by
-    rw [split]
-    simp only [List.append_assoc]
-  have empty := List.map_eq_nil_iff.mp ascentLabels
-  rw [shape,empty] at checked reads
-  rw [shape] at subLower
-  obtain ⟨head,tail,firstMark,lastMark,firstCoord,lastCoord⟩ := ports rfl
-  exact ⟨floor,foot,entry,far,last,checked,by simpa [GluingCandidate.valleyLabels,List.append_assoc] using reads,
-    fp,ff,fe,ef,⟨head,firstMark,firstCoord,subLower.subset (List.mem_of_head? firstMark)⟩,
-    ⟨tail,lastMark,lastCoord,subLower.subset (List.mem_of_getLast? lastMark)⟩⟩
+  obtain ⟨floor,foot,entry,far,last,checked,reads,_,pos,ff,fe,ef,hd,tl⟩ :=
+    exists_positioned_three_turn_valley_at_floor left pre suffix right marked zero fits
+  exact ⟨floor,foot,entry,far,last,checked,reads,pos,ff,fe,ef,hd,tl⟩
 
 /-- A marked last arm anchored in a balanced floor suffix gives a
 four-run drawing with the first arm above the unmarked third run. -/

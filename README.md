@@ -992,10 +992,12 @@ three-turn family and rules out any contiguous occurrence with neither
 match. An anchored match on either side constructs a static stack.
 For the right match, the central run encloses its ordered lower
 children while leaving a floor wall exposed. The remaining rays and
-east turn can then be prepended at that wall. Both correctness
-reductions exclude this three-turn family. A balanced right match
-continues to certify both models when any sequence of east turns and
-rays precedes the valley.
+east turn can then be prepended at that wall. The same construction
+orders the ascent's overlap components when it is marked, so soundness
+holds for all three-turn valleys with marked outer runs. The
+completeness reduction excludes the case with an unmarked ascent.
+A balanced right match with an unmarked ascent continues to certify
+both models when any sequence of east turns and rays precedes the valley.
 [ValleyThirdTurnStack.lean](MapFolding/ValleyThirdTurnStack.lean)
 [ValleyThirdTurnStatic.lean](MapFolding/ValleyThirdTurnStatic.lean)
 

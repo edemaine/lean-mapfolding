@@ -346,7 +346,7 @@ private theorem no_cross_higher_ray (order : WordDrawingOrder x height)
   have low := (gapSegment_height order injective p).trans_le (higher.trans_eq atHeight.symm)
   exact (gapSegment order injective p).no_cross_marker checked rm mark low
 
-private theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.spans_of_unit_or_ray_endpoints
+theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.spans_of_unit_or_ray_endpoints
     (chain : CoveredCeilingChain order injective g m)
     (checked : check (drawWord x height) = true)
     {lo hi : Nat} (levels : ∀ p : Gap word, height (gapRun word p) < height (gapRun word g) →
