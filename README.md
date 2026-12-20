@@ -976,6 +976,8 @@ run preserves both cached acceptance and static foldability.
   Marked final gaps, covered or uncovered, inherit orders from
   the shorter drawing when its components satisfy span parity.
   The same span-parity transfer applies to covered unmarked final turns.
+  Traversal reversal transfers these parity proofs to marked or
+  covered initial gaps.
   The joint induction makes both properties available for each
   shorter word. Its remaining wall-order cases have covered ceilings
   or uncovered endpoint ceilings whose construction is still needed.

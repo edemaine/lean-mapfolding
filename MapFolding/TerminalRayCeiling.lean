@@ -1855,6 +1855,389 @@ theorem FinalTurnAfterRay.spanSidesOpposite
   exact spanSidesOpposite_of_uncovered_final_run_after_ray stations checked drawn nonempty unmarked
     maximal cut last before ray lower inside attaches shorter
 
+/-- Traversal reversal transports indexed gaps, preserving heights and
+possibly reflecting their coordinates. -/
+theorem exists_indexed_reversal_geometry
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true)
+    {head : Run} {tail : List Run} (drawing : drawWord x height = head :: tail) :
+    ∃ (pre : List Run) (last : Run) (bound : Nat) (mirror : Bool)
+      (xs : WordPoint (RayDiagram.word (pre ++ [last])) → Nat)
+      (hs : RunIndex (RayDiagram.word (pre ++ [last])) → Nat)
+      (ord : WordDrawingOrder xs hs) (inj : Function.Injective hs)
+      (e : Gap word ≃ Gap (RayDiagram.word (pre ++ [last])))
+      (points : WordPoint word ≃ WordPoint (RayDiagram.word (pre ++ [last]))),
+      check (drawWord xs hs) = true ∧ drawWord xs hs = pre ++ [last] ∧
+      RayDiagram.word (pre ++ [last]) = reverseWord word ∧
+      (last.marks = [] ↔ head.marks = []) ∧
+      (∀ p : Gap word, (e p).val = word.length - p.val) ∧
+      (∀ p : WordPoint word, (points p).val = word.length + 1 - p.val ∧
+        xs (points p) = if mirror then bound - x p else x p) ∧
+      ∀ p : Gap word,
+        (gapSegment ord inj (e p)).height = (gapSegment order injective p).height ∧
+        let a := gapSegment order injective p
+        let b := gapSegment ord inj (e p)
+        a.left ≤ bound ∧ a.right ≤ bound ∧
+        (b.left,b.right) = if mirror then (bound - a.right,bound - a.left) else (a.left,a.right) := by
+  have full : check (head :: tail) = true := drawing ▸ checked
+  obtain ⟨pre,last,bound,mirror,valid,read,marks,within,data⟩ := exists_check_reverseWord_with_traversalData full
+  let short := RayDiagram.word (pre ++ [last])
+  have readInput : RayDiagram.word (head :: tail) = word := by rw [← drawing,word_drawWord_of_order order]
+  have readShort : short = reverseWord word := read.trans (congrArg reverseWord readInput)
+  have length : short.length = word.length := by rw [readShort]; simp
+  obtain ⟨xs,hs,ord,inj,_,output⟩ := exists_indexed_drawing_of_check valid
+  let e : Gap word ≃ Gap short := Fin.revPerm.trans (finCongr (congrArg (·+1) length.symm))
+  have idx (p : Gap word) : (e p).val = word.length - p.val := by
+    change p.rev.val = word.length - p.val
+    rw [Fin.val_rev]
+    omega
+  have atIndex (p : Gap word) : (word.length - (e p).val) = p.val := by
+    rw [idx]
+    have := p.isLt
+    omega
+  have atColumn {runs : List Run} (ok : check runs = true) (p : Gap (RayDiagram.word runs)) :
+      ((Segment.all runs).map (fun s => (s.height,s.traversalEndpoints)))[p.val]? =
+        some ((Segment.ofColumn ok p).height,(Segment.ofColumn ok p).traversalEndpoints) := by
+    have nonempty : runs ≠ [] := by
+      intro eq
+      simp [eq,check,simpleCenterline] at ok
+    have bound : p.val < (Segment.all runs).length := by
+      rw [Segment.all_length nonempty]
+      exact p.isLt
+    rw [List.getElem?_map,List.getElem?_eq_getElem bound]
+    rfl
+  have castData {rs ts : List Run} (eq : rs = ts) (s : Segment rs) :
+      let t := cast (congrArg Segment eq) s
+      (t.height,t.traversalEndpoints) = (s.height,s.traversalEndpoints) := by cases eq; rfl
+  have fromInput (p : Gap word) :
+      ((Segment.all (head :: tail)).map (fun s => (s.height,s.traversalEndpoints)))[p.val]? =
+        some ((gapSegment order injective p).height,(gapSegment order injective p).traversalEndpoints) := by
+    let q : Gap (RayDiagram.word (head :: tail)) := Fin.cast (congrArg (fun w => w.length+1) readInput.symm) p
+    have eq := CeilingCut.cast_gapSegment_eq_ofColumn order injective full drawing p
+    change cast (congrArg Segment drawing) (gapSegment order injective p) = Segment.ofColumn full q at eq
+    have dat := castData drawing (gapSegment order injective p)
+    rw [eq] at dat
+    exact (atColumn full q).trans (congrArg some dat)
+  have fromOutput (q : Gap short) :
+      ((Segment.all (pre ++ [last])).map (fun s => (s.height,s.traversalEndpoints)))[q.val]? =
+        some ((gapSegment ord inj q).height,(gapSegment ord inj q).traversalEndpoints) := by
+    have eq := CeilingCut.cast_gapSegment_eq_ofColumn ord inj valid output q
+    have dat := castData output (gapSegment ord inj q)
+    rw [eq] at dat
+    exact (atColumn valid q).trans (congrArg some dat)
+  let points : WordPoint word ≃ WordPoint short :=
+    Fin.revPerm.trans (finCongr (congrArg (·+2) length.symm))
+  have pointIndex (p : WordPoint word) : (points p).val = word.length + 1 - p.val := by
+    change p.rev.val = word.length + 1 - p.val
+    rw [Fin.val_rev]
+    omega
+  have mappedData (p : Gap word) :
+      let a := gapSegment order injective p
+      let b := gapSegment ord inj (e p)
+      (b.height,b.traversalEndpoints) =
+        (a.height,(if mirror then bound-a.traversalEndpoints.2 else a.traversalEndpoints.2),
+          (if mirror then bound-a.traversalEndpoints.1 else a.traversalEndpoints.1)) := by
+    let a := gapSegment order injective p
+    let b := gapSegment ord inj (e p)
+    have tuple := congrArg (fun vs : List (Nat × Nat × Nat) => vs[(e p).val]?) data
+    have len : (Segment.all (head :: tail)).length = word.length + 1 :=
+      (Segment.all_length (by simp)).trans (congrArg (fun w => w.length + 1) readInput)
+    have indexBound : (e p).val < (Segment.all (head :: tail)).length := by rw [len,← length]; exact (e p).isLt
+    rw [fromOutput,List.getElem?_reverse (by simpa only [List.length_map] using indexBound),
+      List.length_map,List.length_map,len,Nat.add_sub_cancel,atIndex,List.getElem?_map,fromInput] at tuple
+    have agree := Option.some.inj tuple
+    change (b.height,b.traversalEndpoints) =
+      (a.height,(if mirror then bound-a.traversalEndpoints.2 else a.traversalEndpoints.2),
+        (if mirror then bound-a.traversalEndpoints.1 else a.traversalEndpoints.1)) at agree
+    exact agree
+  have mappedPoint (p : WordPoint word) : xs (points p) = if mirror then bound - x p else x p := by
+    have endpoints (q : Gap word) :
+        xs (e q).castSucc = (if mirror then bound - x q.succ else x q.succ) ∧
+        xs (e q).succ = (if mirror then bound - x q.castSucc else x q.castSucc) := by
+      have entries : (gapSegment ord inj (e q)).traversalEndpoints =
+          ((if mirror then bound - (gapSegment order injective q).traversalEndpoints.2
+            else (gapSegment order injective q).traversalEndpoints.2),
+          (if mirror then bound - (gapSegment order injective q).traversalEndpoints.1
+            else (gapSegment order injective q).traversalEndpoints.1)) := congrArg Prod.snd (mappedData q)
+      rw [gapSegment_traversalEndpoints ord inj (output.symm ▸ valid),
+        gapSegment_traversalEndpoints order injective checked] at entries
+      exact ⟨congrArg Prod.fst entries,congrArg Prod.snd entries⟩
+    by_cases finish : p.val = word.length + 1
+    · let q := Fin.last word.length
+      have here : p = q.succ := Fin.ext finish
+      have eq : points p = (e q).castSucc := by
+        apply Fin.ext
+        rw [pointIndex,Fin.val_castSucc,idx]
+        change word.length+1-p.val = word.length-word.length
+        omega
+      exact eq.symm ▸ (here.symm ▸ (endpoints q).1)
+    · let q : Gap word := ⟨p.val,by have := p.isLt; omega⟩
+      have here : p = q.castSucc := Fin.ext rfl
+      have eq : points p = (e q).succ := by
+        apply Fin.ext
+        simp only [pointIndex,Fin.val_succ,idx]
+        change word.length + 1 - p.val = word.length - p.val + 1
+        have := q.isLt
+        change p.val < word.length + 1 at this
+        omega
+      exact eq.symm ▸ (here.symm ▸ (endpoints q).2)
+  refine ⟨pre,last,bound,mirror,xs,hs,ord,inj,e,points,output.symm ▸ valid,output,readShort,marks,
+    idx,fun p => ⟨pointIndex p,mappedPoint p⟩,?_⟩
+  intro p
+  let a := gapSegment order injective p
+  let b := gapSegment ord inj (e p)
+  have agree := mappedData p
+  have bounded : a.left ≤ bound ∧ a.right ≤ bound := by
+    obtain ⟨left,right⟩ := Run.segment_endpoints_mem a.segmentMem
+    have mem : a.run ∈ head :: tail := drawing ▸ a.runMem
+    exact ⟨within a.run mem _ left,within a.run mem _ right⟩
+  refine ⟨congrArg Prod.fst agree,bounded.1,bounded.2,?_⟩
+  have minmax {runs : List Run} (ok : check runs = true) (s : Segment runs) :
+      min s.traversalEndpoints.1 s.traversalEndpoints.2 = s.left ∧
+      max s.traversalEndpoints.1 s.traversalEndpoints.2 = s.right := by
+    have wid := (s.nonempty ok).le
+    cases dir : s.run.forward <;> simp [traversalEndpoints,dir,min_eq_left wid,max_eq_right wid,
+      min_eq_right wid,max_eq_left wid]
+  have aEnds := minmax checked a
+  have bEnds := minmax (output.symm ▸ valid) b
+  have pts : b.traversalEndpoints = (if mirror then bound-a.traversalEndpoints.2 else a.traversalEndpoints.2,
+      if mirror then bound-a.traversalEndpoints.1 else a.traversalEndpoints.1) := congrArg Prod.snd agree
+  rw [pts] at bEnds
+  cases mirror
+  · simp only [Bool.false_eq_true,ite_false] at bEnds ⊢
+    rw [min_comm,max_comm,aEnds.1,aEnds.2] at bEnds
+    exact Prod.ext bEnds.1.symm bEnds.2.symm
+  · simp only [ite_true] at bEnds ⊢
+    have width := a.nonempty checked
+    obtain ⟨lo,hi⟩ := bounded
+    cases dir : a.run.forward <;> simp only [traversalEndpoints,dir,Bool.false_eq_true,ite_false,ite_true] at bEnds
+    all_goals
+      have le : bound-a.right ≤ bound-a.left := by omega
+      simp only [min_eq_left le,max_eq_right le,min_eq_right le,max_eq_left le] at bEnds
+      exact Prod.ext bEnds.1.symm bEnds.2.symm
+
+set_option maxHeartbeats 800000 in
+/-- Reversal preserves maximality and transports the folded sides of
+the two extremes of every overlap component. -/
+theorem reversed_gap_span_parity
+    {word short : List Junction} {x : WordPoint word → Nat} {xs : WordPoint short → Nat}
+    {height : RunIndex word → Nat} {hs : RunIndex short → Nat}
+    {order : WordDrawingOrder x height} {ord : WordDrawingOrder xs hs}
+    {injective : Function.Injective height} {inj : Function.Injective hs}
+    (g : Gap word) (e : Gap word ≃ Gap short) (points : WordPoint word ≃ WordPoint short)
+    (bound : Nat) (mirror : Bool)
+    (pointData : ∀ p : WordPoint word, (points p).val = word.length + 1 - p.val ∧
+      xs (points p) = if mirror then bound - x p else x p)
+    (gapData : ∀ p : Gap word,
+      (gapSegment ord inj (e p)).height = (gapSegment order injective p).height ∧
+      let a := gapSegment order injective p
+      let b := gapSegment ord inj (e p)
+      a.left ≤ bound ∧ a.right ≤ bound ∧
+      (b.left,b.right) = if mirror then (bound-a.right,bound-a.left) else (a.left,a.right)) :
+    ((gapSegment order injective g).IsTop → (gapSegment ord inj (e g)).IsTop) ∧
+    ((gapSegment ord inj (e g)).SpanSidesOpposite → (gapSegment order injective g).SpanSidesOpposite) := by
+  let left := Equiv.ofBijective (gapSegment order injective) (gapSegment_bijective order injective)
+  let right := Equiv.ofBijective (gapSegment ord inj) (gapSegment_bijective ord inj)
+  let f := left.symm.trans (e.trans right)
+  let root := gapSegment order injective g
+  have applyGap (p : Gap word) : f (gapSegment order injective p) = gapSegment ord inj (e p) := by
+    change f (left p) = right (e p)
+    simp only [f,Equiv.trans_apply,Equiv.symm_apply_apply]
+  have geometry (s : Segment (drawWord x height)) : (f s).height = s.height ∧
+      s.left ≤ bound ∧ s.right ≤ bound ∧
+      ((f s).left,(f s).right) = if mirror then (bound-s.right,bound-s.left) else (s.left,s.right) := by
+    obtain ⟨p,rfl⟩ := (gapSegment_bijective order injective).2 s
+    rw [applyGap]
+    exact gapData p
+  have overlaps (s t : Segment (drawWord x height)) : (f s).Overlaps (f t) ↔ s.Overlaps t := by
+    obtain ⟨_,sl,sr,sd⟩ := geometry s
+    obtain ⟨_,tl,tr,td⟩ := geometry t
+    unfold Overlaps
+    cases mirror <;> simp only [Bool.false_eq_true,ite_false,ite_true,Prod.mk.injEq] at sd td <;> omega
+  have contains (s t : Segment (drawWord x height)) : (f s).Within (f t) ↔ s.Within t := by
+    have edge (h : Nat) (a b : Segment (drawWord x height)) :
+        (f a).OverlapsBelow h (f b) ↔ a.OverlapsBelow h b := by
+      simp only [OverlapsBelow,(geometry a).1,(geometry b).1,overlaps]
+    simp only [Within,ConnectedBelow,(geometry s).1,(geometry t).1]
+    apply and_congr_right
+    intro _
+    apply and_congr_right
+    intro _
+    constructor
+    · intro path
+      have back (a b : Segment (drawWord xs hs)) (step : a.OverlapsBelow t.height b) :
+          (f.symm a).OverlapsBelow t.height (f.symm b) :=
+        (edge t.height _ _).mp (by simpa only [Equiv.apply_symm_apply] using step)
+      simpa only [Function.onFun,Equiv.symm_apply_apply] using
+        Relation.ReflTransGen.lift f.symm (fun {_ _} step => back _ _ step) (f s) (f t) path
+    · intro path
+      exact Relation.ReflTransGen.lift f (fun {_ _} step => (edge t.height _ _).mpr step) s t path
+  have atRoot : f root = gapSegment ord inj (e g) := applyGap g
+  rw [← atRoot]
+  constructor
+  · intro top t under
+    obtain ⟨s,rfl⟩ := f.surjective t
+    exact congrArg f (top s ((contains root s).mp under))
+  · intro parity a b atA atB
+    obtain ⟨sl,slIn,slEdge⟩ := root.spanLeft_attained
+    obtain ⟨sr,srIn,srEdge⟩ := root.spanRight_attained
+    have rootLeft : root.spanLeft ≤ bound := slEdge ▸ (geometry sl).2.1
+    have rootRight : root.spanRight ≤ bound := srEdge ▸ (geometry sr).2.2.1
+    have extremes (s : Segment (drawWord x height)) (inside : s.Within root) :
+        (if mirror then bound-root.spanRight else root.spanLeft) ≤ (f s).left ∧
+        (f s).right ≤ (if mirror then bound-root.spanLeft else root.spanRight) := by
+      have box := span_bounds inside
+      obtain ⟨_,left,right,edges⟩ := geometry s
+      cases mirror <;> simp only [Bool.false_eq_true,ite_false,ite_true,Prod.mk.injEq] at edges ⊢ <;> omega
+    have spanLeft : (f root).spanLeft = if mirror then bound-root.spanRight else root.spanLeft := by
+      apply le_antisymm
+      · cases m : mirror
+        · have eq : (f sl).left = root.spanLeft := by
+            simpa only [m,Bool.false_eq_true,ite_false,Prod.fst,slEdge] using
+              congrArg Prod.fst (geometry sl).2.2.2
+          exact ((span_bounds ((contains sl root).mpr slIn)).1).trans_eq eq
+        · have eq : (f sr).left = bound - root.spanRight := by
+            simpa only [m,ite_true,Prod.fst,srEdge] using congrArg Prod.fst (geometry sr).2.2.2
+          exact ((span_bounds ((contains sr root).mpr srIn)).1).trans_eq eq
+      · obtain ⟨t,inside,edge⟩ := (f root).spanLeft_attained
+        obtain ⟨s,rfl⟩ := f.surjective t
+        exact (extremes s ((contains s root).mp inside)).1.trans_eq edge
+    have spanRight : (f root).spanRight = if mirror then bound-root.spanLeft else root.spanRight := by
+      apply le_antisymm
+      · obtain ⟨t,inside,edge⟩ := (f root).spanRight_attained
+        obtain ⟨s,rfl⟩ := f.surjective t
+        exact edge.symm.trans_le (extremes s ((contains s root).mp inside)).2
+      · cases m : mirror
+        · have eq : (f sr).right = root.spanRight := by
+            simpa only [m,Bool.false_eq_true,ite_false,Prod.snd,srEdge] using
+              congrArg Prod.snd (geometry sr).2.2.2
+          exact eq.symm.trans_le (span_bounds ((contains sr root).mpr srIn)).2
+        · have eq : (f sl).right = bound - root.spanLeft := by
+            simpa only [m,ite_true,Prod.snd,slEdge] using congrArg Prod.snd (geometry sl).2.2.2
+          exact eq.symm.trans_le (span_bounds ((contains sl root).mpr slIn)).2
+    have aIndex := (pointData a).1
+    have bIndex := (pointData b).1
+    have aBound := a.isLt
+    have bBound := b.isLt
+    have aPos := (pointData a).2
+    have bPos := (pointData b).2
+    cases mirror
+    · have impossible := parity (points a) (points b)
+        (by simpa only [Bool.false_eq_true,ite_false,spanLeft,atA] using aPos)
+        (by simpa only [Bool.false_eq_true,ite_false,spanRight,atB] using bPos)
+      omega
+    · have impossible := parity (points b) (points a)
+        (by simpa only [ite_true,spanLeft,atB] using bPos)
+        (by simpa only [ite_true,spanRight,atA] using aPos)
+      omega
+
+/-- Coverage, which concerns unit intervals, reverses along with
+the abscissas of the gaps. -/
+theorem gapCovered_of_reversal_geometry
+    {word short : List Junction} {x : WordPoint word → Nat} {xs : WordPoint short → Nat}
+    {height : RunIndex word → Nat} {hs : RunIndex short → Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (ord : WordDrawingOrder xs hs) (inj : Function.Injective hs)
+    (g : Gap word) (e : Gap word → Gap short) (bound : Nat) (mirror : Bool)
+    (gapData : ∀ p : Gap word,
+      (gapSegment ord inj (e p)).height = (gapSegment order injective p).height ∧
+      let a := gapSegment order injective p
+      let b := gapSegment ord inj (e p)
+      a.left ≤ bound ∧ a.right ≤ bound ∧
+      (b.left,b.right) = if mirror then (bound-a.right,bound-a.left) else (a.left,a.right))
+    (covered : GapCovered x height g) :
+    GapCovered xs hs (e g) := by
+  let seg := gapSegment order injective
+  let small := gapSegment ord inj
+  intro p lo hi
+  change (small (e g)).left ≤ xs p at lo
+  change xs p < (small (e g)).right at hi
+  obtain ⟨gLevel,gLeft,gRight,gEdges⟩ := gapData g
+  change (seg g).left ≤ bound at gLeft
+  change (seg g).right ≤ bound at gRight
+  change ((small (e g)).left,(small (e g)).right) =
+    (if mirror then (bound-(seg g).right,bound-(seg g).left) else ((seg g).left,(seg g).right)) at gEdges
+  let t := if mirror then bound - xs p - 1 else xs p
+  have loOld : (seg g).left ≤ t := by
+    cases mirror <;> simp only [t,Bool.false_eq_true,ite_false,ite_true,Prod.mk.injEq] at gEdges ⊢ <;> omega
+  have hiOld : t < (seg g).right := by
+    cases mirror <;> simp only [t,Bool.false_eq_true,ite_false,ite_true,Prod.mk.injEq] at gEdges ⊢ <;> omega
+  obtain ⟨q,low,left,right⟩ := exists_lower_gap_covering order injective covered (t := t) loOld hiOld
+  obtain ⟨qLevel,qLeft,qRight,qEdges⟩ := gapData q
+  change (seg q).left ≤ bound at qLeft
+  change (seg q).right ≤ bound at qRight
+  change ((small (e q)).left,(small (e q)).right) =
+    (if mirror then (bound-(seg q).right,bound-(seg q).left) else ((seg q).left,(seg q).right)) at qEdges
+  have below : (small (e q)).height < (small (e g)).height := by
+    rw [qLevel,gLevel]
+    simpa only [seg,Segment.height,gapSegment_height] using low
+  change (seg q).left ≤ t at left
+  change t < (seg q).right at right
+  have lower : (small (e q)).left ≤ xs p := by
+    cases mirror <;> simp only [t,Bool.false_eq_true,ite_false,ite_true,Prod.mk.injEq] at gEdges qEdges left right ⊢ <;> omega
+  have upper : xs p < (small (e q)).right := by
+    cases mirror <;> simp only [t,Bool.false_eq_true,ite_false,ite_true,Prod.mk.injEq] at gEdges qEdges left right ⊢ <;> omega
+  have run := Horizontal.gap_in_run_span_of_gaps ord.gaps (e q)
+  exact ⟨e q,by simpa only [small,Segment.height,gapSegment_height] using below,
+    run.1.trans lower,upper.trans_le run.2⟩
+
+set_option maxHeartbeats 600000 in
+/-- Reading backwards reduces a marked or covered initial gap to the
+corresponding final-gap parity proof on shorter words. -/
+theorem spanSidesOpposite_of_initial_covered_or_marked
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true)
+    {head : Run} {tail : List Run} (drawing : drawWord x height = head :: tail)
+    (maximal : (gapSegment order injective (0 : Gap word)).IsTop)
+    (initial : GapCovered x height (0 : Gap word) ∨ head.marks ≠ [])
+    (smaller : ∀ w : List Junction, w.length < word.length → CheckedSpanSides w) :
+    (gapSegment order injective (0 : Gap word)).SpanSidesOpposite := by
+  obtain ⟨pre,last,bound,mirror,xs,hs,ord,inj,e,points,valid,output,read,marks,idx,pointData,gapData⟩ :=
+    exists_indexed_reversal_geometry order injective checked drawing
+  let short := RayDiagram.word (pre ++ [last])
+  have length : short.length = word.length := by
+    rw [show short = reverseWord word from read,reverseWord_length]
+  have atEnd : e 0 = Fin.last short.length := by
+    apply Fin.ext
+    rw [idx]
+    change word.length - 0 = short.length
+    simpa only [Nat.sub_zero] using length.symm
+  obtain ⟨root,transport⟩ := reversed_gap_span_parity (order := order) (ord := ord) (injective := injective)
+    (inj := inj) 0 e points bound mirror pointData gapData
+  have isTop := atEnd ▸ root maximal
+  have shortSmaller (w : List Junction) (len : w.length < short.length) : CheckedSpanSides w :=
+    smaller w (len.trans_eq length)
+  have stations : ∀ {s t}, IsStation short s → xs s = xs t → s = t :=
+    drawWord_stations_separate_of_check ord valid
+  apply transport
+  rw [atEnd]
+  by_cases unmarked : last.marks = []
+  · have covered := initial.resolve_right (by exact not_not.mpr (marks.mp unmarked))
+    have revCovered := gapCovered_of_reversal_geometry order injective ord inj 0 e bound mirror gapData covered
+    rw [atEnd] at revCovered
+    by_cases prior : pre = []
+    · subst pre
+      have none : runNumber (RayDiagram.word ([] ++ [last])) (RayDiagram.word ([] ++ [last])).length = 0 := by
+        simp [RayDiagram.word,unmarked,runNumber]
+      exact checkedSpanSides_of_no_turn none xs hs ord inj valid _ isTop
+    · exact spanSidesOpposite_of_covered_unmarked_final stations valid output prior unmarked isTop revCovered shortSmaller
+  · have lastMark := List.dropLast_append_getLast unmarked
+    obtain ⟨blocks,top⟩ := exists_blocks false ord inj stations valid
+    let g := Fin.last short.length
+    let i := blocks.index g
+    have gm : g ∈ blocks.columns i := blocks.mem_columns.mpr rfl
+    have highest {p : Gap short} (pm : p ∈ blocks.columns i) (ne : p ≠ g) :
+        hs (gapRun short p) < hs (gapRun short g) := by
+      have same := (top p g).mp (blocks.mem_columns.mp pm).symm
+      have under := within_topComponent valid (gapSegment ord inj p)
+      rw [same,← isTop _ (within_topComponent valid _)] at under
+      have low := lt_of_le_of_ne under.height_le
+        (fun eq => ne (gapSegment_injective ord inj (under.eq_of_height_eq valid eq)))
+      simpa only [Segment.height,gapSegment_height] using low
+    exact blocks.spanSidesOpposite_of_marked_final_gap stations valid top output lastMark.symm gm highest shortSmaller
+
 /-- What remains of the span parity induction after the empty cuts,
 marked final gaps, covered final turns, and gaps bounded by two rays have been handled. -/
 def RemainingSpanSides (word : List Junction) : Prop :=
@@ -1872,6 +2255,8 @@ def RemainingSpanSides (word : List Junction) : Prop :=
     (∀ pre r, drawWord x height = pre ++ [r] → pre ≠ [] → r.marks = [] →
       GapCovered x height g → g ≠ Fin.last word.length) →
     (g = Fin.last word.length → ¬ Nonempty (FinalTurnAfterRay order injective)) →
+    (∀ head tail, drawWord x height = head :: tail →
+      (GapCovered x height (0 : Gap word) ∨ head.marks ≠ []) → g ≠ 0) →
     (¬ GapCovered x height g → (g = 0 ∨ g = Fin.last word.length)) →
     (¬ GapCovered x height g → g = 0 →
       ∀ j : Fin word.length, j.castSucc = 0 → (word.get j).switchWalls = false) →
@@ -1948,10 +2333,18 @@ theorem checkedSpanSides_of_remaining_step
     exact shape.spanSidesOpposite stations checked maximal shorter
   have notRayAnchored (atEnd : g = Fin.last word.length) (shape : Nonempty (FinalTurnAfterRay order injective)) :
       False := rayAnchored ⟨atEnd,shape⟩
+  by_cases initialCoveredOrMarked : ∃ head tail, drawWord x height = head :: tail ∧
+      (GapCovered x height (0 : Gap word) ∨ head.marks ≠ []) ∧ g = 0
+  · obtain ⟨head,tail,drawn,initial,rfl⟩ := initialCoveredOrMarked
+    exact spanSidesOpposite_of_initial_covered_or_marked order injective checked drawn maximal initial shorter
+  have notInitialCoveredOrMarked head tail (drawn : drawWord x height = head :: tail)
+      (initial : GapCovered x height (0 : Gap word) ∨ head.marks ≠ []) (atStart : g = 0) : False :=
+    initialCoveredOrMarked ⟨head,tail,drawn,initial,atStart⟩
   by_cases endGap : g = 0 ∨ g = Fin.last word.length
   swap
   · by_cases covered : GapCovered x height g
     · exact remaining x height order injective stations checked g maximal notTurnOnly station notMarked notFinalTurn notRayAnchored
+        notInitialCoveredOrMarked
         (fun uncovered => (uncovered covered).elim) (fun uncovered => (uncovered covered).elim) shorter
     · exact spanSidesOpposite_of_uncovered_nonterminal order injective stations checked maximal
         covered (fun eq => endGap (Or.inl eq)) (fun eq => endGap (Or.inr eq)) shorter
@@ -1972,13 +2365,13 @@ theorem checkedSpanSides_of_remaining_step
     obtain ⟨cut⟩ := blocks.exists_ceiling_cut_of_uncovered order gm uncovered highest
     exact cut.spanSidesOpposite_of_initial_ray order injective stations checked jZero jRay
   exact remaining x height order injective stations checked g maximal notTurnOnly station notMarked notFinalTurn notRayAnchored
-    (fun _ => endGap) (fun openGap zero j start => Bool.eq_false_iff.mpr
+    notInitialCoveredOrMarked (fun _ => endGap) (fun openGap zero j start => Bool.eq_false_iff.mpr
       (fun ray => initial ⟨j,start,ray,zero,openGap⟩)) shorter
 
 theorem checkedSpanSides_iff_remaining :
     (∀ word, CheckedSpanSides word) ↔ ∀ word, RemainingSpanSides word := by
   constructor
-  · intro all word x height order injective _ checked g maximal _ _ _ _ _ _ _ _
+  · intro all word x height order injective _ checked g maximal _ _ _ _ _ _ _ _ _
     exact all word x height order injective checked g maximal
   · intro remaining word
     induction word using (measure (fun w : List Junction => w.length)).wf.induction with
