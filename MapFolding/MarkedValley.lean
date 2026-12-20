@@ -1,6 +1,7 @@
 import MapFolding.TurnForest
 import MapFolding.ValleyObstruction
 import MapFolding.ValleyArrangement
+import MapFolding.CoveredRunCeiling
 
 /-! In a valley whose middle run consists of rays, one of the bounding
 rays needs an interior ray of the same label and folded side. -/
@@ -22,13 +23,16 @@ private structure MarkedValley {n : Nat} (word : Fin n → Junction) where
   eastKind : word east = .east
   westKind : word west = .west
   middleRays : ∀ j : Fin n, east < j → j < west → (word j).switchWalls = true
-  noLeft : ∀ j : Fin n, east < j → j < west → j.val % 2 = left.val % 2 → word j ≠ word left
-  noRight : ∀ j : Fin n, east < j → j < west → j.val % 2 = right.val % 2 → word j ≠ word right
+private def MarkedValley.NoLeft {n : Nat} {word : Fin n → Junction} (v : MarkedValley word) : Prop :=
+  ∀ j : Fin n, v.east < j → j < v.west → j.val % 2 = v.left.val % 2 → word j ≠ word v.left
+
+private def MarkedValley.NoRight {n : Nat} {word : Fin n → Junction} (v : MarkedValley word) : Prop :=
+  ∀ j : Fin n, v.east < j → j < v.west → j.val % 2 = v.right.val % 2 → word j ≠ word v.right
 
 /-- A ray-bounded valley whose inner letters are rays, none of which
 agrees with a bounding ray in both compass label and junction parity. -/
 def ValleyWithoutAlignedRays (w : List Junction) : Prop :=
-  Nonempty (MarkedValley w.get)
+  ∃ v : MarkedValley w.get, v.NoLeft ∧ v.NoRight
 
 namespace MarkedValley
 
@@ -56,26 +60,20 @@ private def reverse : MarkedValley (fun j : Fin n => (word j.rev).reverseTurn) w
     exact v.middleRays j.rev
       (by rw [← Fin.rev_lt_rev, Fin.rev_rev]; exact finish)
       (by rw [← Fin.rev_lt_rev, Fin.rev_rev]; exact start)
-  noLeft j start finish side equal := by
-    have parity : j.rev.val % 2 = v.right.val % 2 := by
-      simp only [Fin.val_rev] at side ⊢
-      have := j.isLt
-      have := v.right.isLt
-      omega
-    apply v.noRight j.rev
-      (by rw [← Fin.rev_lt_rev, Fin.rev_rev]; exact finish)
-      (by rw [← Fin.rev_lt_rev, Fin.rev_rev]; exact start) parity
-    simpa using congrArg Junction.reverseTurn equal
-  noRight j start finish side equal := by
-    have parity : j.rev.val % 2 = v.left.val % 2 := by
-      simp only [Fin.val_rev] at side ⊢
-      have := j.isLt
-      have := v.left.isLt
-      omega
-    apply v.noLeft j.rev
-      (by rw [← Fin.rev_lt_rev, Fin.rev_rev]; exact finish)
-      (by rw [← Fin.rev_lt_rev, Fin.rev_rev]; exact start) parity
-    simpa using congrArg Junction.reverseTurn equal
+
+private theorem reverse_noLeft (noRight : v.NoRight) : v.reverse.NoLeft := by
+  intro j start finish side equal
+  change j.val % 2 = v.right.rev.val % 2 at side
+  have parity : j.rev.val % 2 = v.right.val % 2 := by
+    simp only [Fin.val_rev] at side ⊢
+    have := j.isLt
+    have := v.right.isLt
+    omega
+  apply noRight j.rev
+    (by rw [← Fin.rev_lt_rev, Fin.rev_rev]; exact finish)
+    (by rw [← Fin.rev_lt_rev, Fin.rev_rev]; exact start) parity
+  change (word j.rev).reverseTurn = (word v.right.rev.rev).reverseTurn at equal
+  simpa using congrArg Junction.reverseTurn equal
 
 end MarkedValley
 
@@ -134,10 +132,22 @@ namespace MarkedValley
 
 variable {n : Nat} {word : Fin n → Junction} (v : MarkedValley word)
 
+private def ahead (first : Bool) (layout : TunnelWallOrder first word) (p : Fin (n+1)) : Prop :=
+  let t := wallInterval layout.wallRank
+  if (word v.left == .north) ^^ tunnelPhase first word v.left.castSucc then
+    BelowTunnel (t v.east.succ) (t p)
+  else BelowTunnel (t p) (t v.east.succ)
+
+private def NoReturn (first : Bool) (layout : TunnelWallOrder first word) : Prop :=
+  ∀ j : Fin n, v.east < j → j < v.west → j.val % 2 = v.left.val % 2 → word j = word v.left →
+    (∀ p, v.east.succ < p → p ≤ j.castSucc → v.ahead first layout p) →
+    v.ahead first layout j.succ
+
 -- The state of each middle tunnel relative to the first descent.
 -- Every tunnel is inside the outer one. After the first tunnel,
 -- all tunnels lie in the same wall band of the first descent.
-private theorem left_nesting (first : Bool) (layout : TunnelWallOrder first word) :
+private theorem left_nesting (first : Bool) (layout : TunnelWallOrder first word)
+    (noReturn : v.NoReturn first layout) :
     ∀ c : Fin (n + 1), v.east.succ ≤ c → c ≤ v.west.castSucc →
       InsideTunnel (wallInterval layout.wallRank c) (wallInterval layout.wallRank v.east.castSucc) ∧
       (c = v.east.succ ∨
@@ -157,76 +167,106 @@ private theorem left_nesting (first : Bool) (layout : TunnelWallOrder first word
   have payload (c : Fin (n + 1)) (lo : v.east.succ ≤ c) (hi : c ≤ v.west.castSucc) :
       InsideTunnel (t c) outer ∧ (c = v.east.succ ∨ ahead inner (t c)) ∧
         tunnelPhase first word c = (phase ^^ decide (c.val % 2 = v.left.val % 2)) := by
-    induction c using Fin.induction with
-    | zero =>
-      have impossible : v.east.val + 1 ≤ 0 := lo
-      omega
-    | succ j ih =>
-      by_cases initial : j.succ = v.east.succ
-      · rw [initial]
-        have sameParity : v.east.succ.val % 2 = v.left.val % 2 := by
-          have := v.leftNext
-          change (v.east.val + 1) % 2 = v.left.val % 2
-          omega
-        have phaseInner : tunnelPhase first word v.east.succ = (phase ^^ true) := by
-          rw [tunnelPhase_succ, ← v.left_col, tunnelPhase_succ, v.east_turn, v.leftRay, Bool.xor_false]
-        exact ⟨initialInside, Or.inl rfl, phaseInner.trans (by simp only [sameParity, decide_true])⟩
-      · have jLo : v.east.succ ≤ j.castSucc := by
-          have bound : v.east.val + 1 ≤ j.val + 1 := lo
-          have different : j.val ≠ v.east.val := fun eq => initial (Fin.ext (by simp [eq]))
-          change v.east.val + 1 ≤ j.val
-          omega
-        have jHi : j.castSucc ≤ v.west.castSucc := (Nat.le_succ _).trans hi
-        have eastLt : v.east < j := by exact jLo
-        have westLt : j < v.west := by exact hi
-        have ray := v.middleRays j eastLt westLt
-        obtain ⟨inside, band, orient⟩ := ih jLo jHi
-        have phaseNext : tunnelPhase first word j.succ = (phase ^^ decide (j.succ.val % 2 = v.left.val % 2)) := by
-          rw [tunnelPhase_succ, ray, orient]
-          change ((phase ^^ decide (j.val % 2 = v.left.val % 2)) ^^ true) =
-            (phase ^^ decide ((j.val + 1) % 2 = v.left.val % 2))
-          by_cases same : j.val % 2 = v.left.val % 2
-          · simp [same, show (j.val + 1) % 2 ≠ v.left.val % 2 by omega]
-          · simp [same, show (j.val + 1) % 2 = v.left.val % 2 by omega]
-        have moveInside : InsideTunnel (t j.succ) outer ∧
-            (j.succ = v.east.succ ∨ ahead inner (t j.succ)) := by
-          by_cases parity : j.val % 2 = v.left.val % 2
-          · have ne : v.left ≠ j := by
-              intro eq
-              have same := congrArg Fin.val eq
-              have earlier := v.leftNext
-              have after : v.east.val < j.val := eastLt
-              omega
-            have flipped : tunnelPhase first word j.castSucc = !phase := by simpa [parity] using orient
-            have sameDirection : ((word j == .north) ^^ tunnelPhase first word j.castSucc) = up := by
-              rw [flipped, opposite_labels_and_phases v.leftRay ray (v.noLeft j eastLt westLt parity)]
-            have movement : ahead (t j.castSucc) (t j.succ) := by
-              simpa only [sameDirection, ahead, t] using ray_tunnel_direction ray (layout.step j)
-            have remains := ray_stays_in_second_tunnel layout ne parity.symm v.leftRay ray
-              sameDirection (by simpa only [v.left_col] using inside)
-            refine ⟨?_, ?_⟩
-            · simpa only [v.left_col] using remains
-            · refine Or.inr ?_
-              rcases band with equal | earlier
-              · simpa only [equal] using movement
-              · exact go earlier movement
-          · have ne : v.east ≠ j := eastLt.ne
-            have side : v.east.val % 2 = j.val % 2 := by have := v.leftNext; omega
-            have current : ahead inner (t j.castSucc) := by
-              refine band.resolve_left fun equal => parity ?_
-              have same := congrArg Fin.val equal
-              change j.val = v.east.val + 1 at same
-              have := v.leftNext
-              omega
-            have regions := TunnelForest.turn_ray_regions layout ne side v.east_turn ray
-            simp only [turnInner, turnOuter, v.eastKind, ite_true] at regions
-            have ordered := layout.ordered v.east.succ
-            change inner.1 < inner.2 at ordered
-            have orderedCurrent : (t j.castSucc).1 < (t j.castSucc).2 := layout.ordered _
-            change InsideTunnel (t j.succ) outer ∧ (j.succ = v.east.succ ∨ ahead inner (t j.succ))
-            cases sense : up <;>
-              simp [ahead, sense, BelowTunnel, InsideTunnel, outer, inner, t] at regions current inside ordered orderedCurrent ⊢ <;> omega
-        exact ⟨moveInside.1, moveInside.2, phaseNext⟩
+    induction c using (measure (fun c : Fin (n+1) => c.val)).wf.induction with
+    | h c ih =>
+      cases c using Fin.cases with
+      | zero =>
+        have impossible : v.east.val + 1 ≤ 0 := lo
+        omega
+      | succ j =>
+        by_cases initial : j.succ = v.east.succ
+        · rw [initial]
+          have sameParity : v.east.succ.val % 2 = v.left.val % 2 := by
+            have := v.leftNext
+            change (v.east.val + 1) % 2 = v.left.val % 2
+            omega
+          have phaseInner : tunnelPhase first word v.east.succ = (phase ^^ true) := by
+            rw [tunnelPhase_succ, ← v.left_col, tunnelPhase_succ, v.east_turn, v.leftRay, Bool.xor_false]
+          exact ⟨initialInside, Or.inl rfl, phaseInner.trans (by simp only [sameParity, decide_true])⟩
+        · have jLo : v.east.succ ≤ j.castSucc := by
+            have bound : v.east.val + 1 ≤ j.val + 1 := lo
+            have different : j.val ≠ v.east.val := fun eq => initial (Fin.ext (by simp [eq]))
+            change v.east.val + 1 ≤ j.val
+            omega
+          have jHi : j.castSucc ≤ v.west.castSucc := (Nat.le_succ _).trans hi
+          have eastLt : v.east < j := by exact jLo
+          have westLt : j < v.west := by exact hi
+          have ray := v.middleRays j eastLt westLt
+          obtain ⟨inside, band, orient⟩ := ih j.castSucc (Nat.lt_succ_self _) jLo jHi
+          have phaseNext : tunnelPhase first word j.succ = (phase ^^ decide (j.succ.val % 2 = v.left.val % 2)) := by
+            rw [tunnelPhase_succ, ray, orient]
+            change ((phase ^^ decide (j.val % 2 = v.left.val % 2)) ^^ true) =
+              (phase ^^ decide ((j.val + 1) % 2 = v.left.val % 2))
+            by_cases same : j.val % 2 = v.left.val % 2
+            · simp [same, show (j.val + 1) % 2 ≠ v.left.val % 2 by omega]
+            · simp [same, show (j.val + 1) % 2 = v.left.val % 2 by omega]
+          have moveInside : InsideTunnel (t j.succ) outer ∧
+              (j.succ = v.east.succ ∨ ahead inner (t j.succ)) := by
+            by_cases parity : j.val % 2 = v.left.val % 2
+            · have ne : v.left ≠ j := by
+                intro eq
+                have same := congrArg Fin.val eq
+                have earlier := v.leftNext
+                have after : v.east.val < j.val := eastLt
+                omega
+              by_cases labelsMatch : word j = word v.left
+              · have subsequent := noReturn j eastLt westLt parity labelsMatch (fun c later prior => by
+                  obtain ⟨_, past, _⟩ := ih c (Nat.lt_of_le_of_lt prior (Nat.lt_succ_self _)) later.le
+                    (prior.trans jHi)
+                  exact past.resolve_left (fun pos => later.ne pos.symm))
+                change ahead inner (t j.succ) at subsequent
+                have rayRegions := ray_interiors_iff_of_noncrossing ne parity.symm v.leftRay
+                  layout.ordered layout.laminar (layout.step v.left) (layout.links _ _ ne parity.symm)
+                have holds := rayRegions.mp (Or.inr (by simpa only [v.left_col] using inside))
+                have noOther : ¬ InsideTunnel (t j.succ) (t v.left.castSucc) := by
+                  intro atOther
+                  have firstMove := ray_tunnel_direction v.leftRay (layout.step v.left)
+                  rw [v.left_col] at firstMove
+                  change (if up then BelowTunnel (t v.left.castSucc) outer else BelowTunnel outer (t v.left.castSucc)) at firstMove
+                  have earlierOrdered : inner.1 < inner.2 := layout.ordered v.east.succ
+                  have laterOrdered : (t j.succ).1 < (t j.succ).2 := layout.ordered j.succ
+                  cases sense : up
+                  · have p : BelowTunnel outer (t v.left.castSucc) := by simpa only [sense, Bool.false_eq_true, ↓reduceIte] using firstMove
+                    have q : BelowTunnel (t j.succ) inner := by simpa only [ahead, sense, Bool.false_eq_true, ↓reduceIte] using subsequent
+                    unfold BelowTunnel at p q
+                    unfold InsideTunnel at atOther initialInside
+                    omega
+                  · have p : BelowTunnel (t v.left.castSucc) outer := by simpa only [sense, ↓reduceIte] using firstMove
+                    have q : BelowTunnel inner (t j.succ) := by simpa only [ahead, sense, ↓reduceIte] using subsequent
+                    unfold BelowTunnel at p q
+                    unfold InsideTunnel at atOther initialInside
+                    omega
+                exact ⟨by simpa only [v.left_col] using holds.resolve_left noOther, Or.inr subsequent⟩
+              · have flipped : tunnelPhase first word j.castSucc = !phase := by simpa [parity] using orient
+                have sameDirection : ((word j == .north) ^^ tunnelPhase first word j.castSucc) = up := by
+                  rw [flipped, opposite_labels_and_phases v.leftRay ray labelsMatch]
+                have movement : ahead (t j.castSucc) (t j.succ) := by
+                  simpa only [sameDirection, ahead, t] using ray_tunnel_direction ray (layout.step j)
+                have remains := ray_stays_in_second_tunnel layout ne parity.symm v.leftRay ray
+                  sameDirection (by simpa only [v.left_col] using inside)
+                refine ⟨?_, ?_⟩
+                · simpa only [v.left_col] using remains
+                · refine Or.inr ?_
+                  rcases band with equal | earlier
+                  · simpa only [equal] using movement
+                  · exact go earlier movement
+            · have ne : v.east ≠ j := eastLt.ne
+              have side : v.east.val % 2 = j.val % 2 := by have := v.leftNext; omega
+              have current : ahead inner (t j.castSucc) := by
+                refine band.resolve_left fun equal => parity ?_
+                have same := congrArg Fin.val equal
+                change j.val = v.east.val + 1 at same
+                have := v.leftNext
+                omega
+              have regions := TunnelForest.turn_ray_regions layout ne side v.east_turn ray
+              simp only [turnInner, turnOuter, v.eastKind, ite_true] at regions
+              have ordered := layout.ordered v.east.succ
+              change inner.1 < inner.2 at ordered
+              have orderedCurrent : (t j.castSucc).1 < (t j.castSucc).2 := layout.ordered _
+              change InsideTunnel (t j.succ) outer ∧ (j.succ = v.east.succ ∨ ahead inner (t j.succ))
+              cases sense : up <;>
+                simp [ahead, sense, BelowTunnel, InsideTunnel, outer, inner, t] at regions current inside ordered orderedCurrent ⊢ <;> omega
+          exact ⟨moveInside.1, moveInside.2, phaseNext⟩
   intro c lo hi
   obtain ⟨inside, band, _⟩ := payload c lo hi
   refine ⟨inside, band.imp_right fun comparison => ?_⟩
@@ -241,14 +281,15 @@ namespace MarkedValley
 variable {n : Nat} {word : Fin n → Junction} (v : MarkedValley word)
 
 include v in
-private theorem impossible (first : Bool) (layout : TunnelWallOrder first word) : False := by
+private theorem impossible (first : Bool) (layout : TunnelWallOrder first word)
+    (noReturn : v.NoReturn first layout) (reverseNoReturn : v.reverse.NoReturn _ layout.reverse) : False := by
   let t := wallInterval layout.wallRank
   let a := t v.east.succ
   let b := t v.west.castSucc
   let p := t v.east.castSucc
   let q := t v.west.succ
   have starts : v.east.succ ≤ v.west.castSucc := v.middle
-  have left := v.left_nesting first layout v.west.castSucc starts le_rfl
+  have left := v.left_nesting first layout noReturn v.west.castSucc starts le_rfl
   have right : InsideTunnel a q := by
     have lower : v.reverse.east.succ ≤ v.east.succ.rev := by
       change v.west.rev.succ ≤ v.east.succ.rev
@@ -257,7 +298,7 @@ private theorem impossible (first : Bool) (layout : TunnelWallOrder first word) 
     have upper : v.east.succ.rev ≤ v.reverse.west.castSucc := by
       change v.east.succ.rev ≤ v.east.rev.castSucc
       rw [Fin.rev_succ]
-    have inside := (v.reverse.left_nesting _ layout.reverse v.east.succ.rev lower upper).1
+    have inside := (v.reverse.left_nesting _ layout.reverse reverseNoReturn v.east.succ.rev lower upper).1
     change InsideTunnel (t v.east.succ.rev.rev) (t v.west.rev.castSucc.rev) at inside
     simpa only [Fin.rev_rev, ← Fin.rev_succ] using inside
   have leftInside : InsideTunnel b p := left.1
@@ -314,21 +355,87 @@ private theorem impossible (first : Bool) (layout : TunnelWallOrder first word) 
 
 end MarkedValley
 
+namespace MarkedValley
+
+open ComponentAssembly RayMatching
+
+variable {n : Nat} {letters : Fin n → Junction} (v : MarkedValley letters)
+
+private def raysBefore (j : Fin n) : List Ray :=
+  List.ofFn fun i : Fin (j.val - (v.east.val+1)) =>
+    if letters ⟨v.east.val+1+i.val, by have := i.isLt; have := j.isLt; omega⟩ = .north then .north else .south
+
+private def NoLeftBalanced : Prop :=
+  ∀ j, v.east < j → j < v.west → j.val%2 = v.left.val%2 → letters j = letters v.left →
+    balance (v.raysBefore j) ≠ 0
+
+private theorem noReturn_of_noLeftBalanced_list {w : List Junction} (v : MarkedValley w.get)
+    (noMatch : v.NoLeftBalanced) (first : Bool) (layout : TunnelWallOrder first w.get) :
+    v.NoReturn first layout := by
+  intro j after before side label prior
+  by_contra returns
+  let start := v.east.val+1
+  let length := j.val-start
+  have jAt : j.val = start+length := by
+    have : v.east.val < j.val := after
+    dsimp [start,length]
+    omega
+  have even : length%2 = 0 := by
+    have near := v.leftNext
+    dsimp [start] at jAt
+    omega
+  let run : RayRun w start length :=
+    ⟨jAt ▸ j.isLt.le, fun k kLo kHi => v.middleRays k (by dsimp [start] at kLo; omega)
+      (by have : j.val < v.west.val := before; omega)⟩
+  have firstGap : run.gap 0 = v.east.succ := rfl
+  have kept (p : Gap w) (pm : p ∈ rayRunColumns w start length) (ne : p ≠ run.gap 0) :
+      v.east.succ < p ∧ p ≤ j.castSucc := by
+    have bounds := mem_rayRunColumns.mp pm
+    have notFirst := Fin.val_injective.ne ne
+    change p.val ≠ start+0 at notFirst
+    change start < p.val ∧ p.val ≤ j.val
+    omega
+  have stays (p : Gap w) (pm : p ∈ rayRunColumns w start length) (ne : p ≠ run.gap 0) :=
+    prior p (kept p pm ne).1 (kept p pm ne).2
+  have noAdvance : ¬ (if (w.get v.left == .north) ^^ tunnelPhase first w.get v.left.castSucc then
+        BelowTunnel (wallInterval layout.wallRank (run.gap 0)) (wallInterval layout.wallRank j.succ)
+      else BelowTunnel (wallInterval layout.wallRank j.succ) (wallInterval layout.wallRank (run.gap 0))) := by
+    exact firstGap ▸ returns
+  have balancePrefix := run.balance_of_return_to_start layout
+    ((w.get v.left == .north) ^^ tunnelPhase first w.get v.left.castSucc) even jAt
+    (v.middleRays j after before) (fun p pm ne => firstGap ▸ stays p pm ne) noAdvance
+  exact noMatch j after before side label balancePrefix
+
+private theorem noReturn_of_noLeftBalanced (noMatch : v.NoLeftBalanced) (first : Bool)
+    (layout : TunnelWallOrder first letters) : v.NoReturn first layout := by
+  have representation :
+      ∃ w : List Junction, ∃ len : n = w.length, letters = fun i => w.get (i.cast len) := by
+    refine ⟨List.ofFn letters, List.length_ofFn.symm, ?_⟩
+    funext i
+    simp
+  obtain ⟨w, rfl, rfl⟩ := representation
+  exact v.noReturn_of_noLeftBalanced_list noMatch first layout
+
+end MarkedValley
+
 /-- The two bounding rays cannot both lack a match in a statically
 folded valley. -/
 theorem ValleyWithoutAlignedRays.not_flatFoldable {w : List Junction}
     (bad : ValleyWithoutAlignedRays w) (first : Bool) :
     ¬ FlatFoldable (Assignment.fromJunctions first w.get) := by
   rw [flatFoldable_iff_tunnelWallOrder]
-  obtain ⟨v⟩ := bad
+  obtain ⟨v, noLeft, noRight⟩ := bad
   rintro ⟨layout⟩
   exact v.impossible first layout
+    (fun j lo hi parity label _ => (noLeft j lo hi parity label).elim)
+    (fun j lo hi parity label _ => (v.reverse_noLeft noRight j lo hi parity label).elim)
 
 namespace MarkedValley
 
 open RayDiagram
 
 private theorem no_checked {w : List Junction} (v : MarkedValley w.get)
+    (noLeft : v.NoLeft) (noRight : v.NoRight)
     {x : WordPoint w → Nat} {height : RunIndex w → Nat} (order : WordDrawingOrder x height)
     (injective : Function.Injective height)
     (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
@@ -366,9 +473,9 @@ private theorem no_checked {w : List Junction} (v : MarkedValley w.get)
   rcases lower_outer_marks_in_middle checked ePair wPair down up distinct with left | right
   · have level : a.height = height (gapRun w v.left.castSucc) := by
       rw [ah, ← v.left_col, ray_same_run v.left v.leftRay]
-    exact invalid v.left v.leftRay v.noLeft a (List.of_mem_zip ePair).1 level left
+    exact invalid v.left v.leftRay noLeft a (List.of_mem_zip ePair).1 level left
   · have level : c.height = height (gapRun w v.right.castSucc) := by rw [ch, v.right_col]
-    exact invalid v.right v.rightRay v.noRight c (List.mem_of_mem_tail (List.of_mem_zip wPair).2) level right
+    exact invalid v.right v.rightRay noRight c (List.mem_of_mem_tail (List.of_mem_zip wPair).2) level right
 
 end MarkedValley
 
@@ -378,10 +485,10 @@ theorem ValleyWithoutAlignedRays.solveWordCached_eq_false {w : List Junction}
     (bad : ValleyWithoutAlignedRays w) : solveWordCached w = false := by
   apply Bool.eq_false_iff.mpr
   intro accepted
-  obtain ⟨v⟩ := bad
+  obtain ⟨v, noLeft, noRight⟩ := bad
   obtain ⟨x, height, order, injective, stations, checked⟩ :=
     (AcceptedGap.solveWordCached_iff_indexed_diagram w).mp accepted
-  exact v.no_checked order injective stations checked
+  exact v.no_checked noLeft noRight order injective stations checked
 
 /-- A factor consisting of a ray, E, an all-ray word, W, and a ray is
 obstructed when neither bounding ray matches an interior letter on its side. -/
@@ -421,7 +528,7 @@ theorem ValleyWithoutAlignedRays.of_factor {w : List Junction} {left right : Jun
     simpa only [List.get_eq_getElem, index] using letter
   refine ⟨⟨l, e, u, r, rfl, by change offset + 1 < offset + (middle.length + 2); omega,
     by change offset + (middle.length + 2) + 1 = offset + (middle.length + 3); omega,
-    ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
+    ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_⟩
   · have letter : w.get l = left := by simpa [core, l] using read 0 (by omega)
     exact (congrArg Junction.switchWalls letter).trans leftRay
   · have letter : w.get r = right := by
@@ -991,5 +1098,190 @@ theorem SingleRayValleyWithTwoRaysEachEnd.solveWordCached_eq_false {w : List Jun
     (bad : SingleRayValleyWithTwoRaysEachEnd w) : solveWordCached w = false := by
   obtain ⟨_, _, _, _, _, before, left, middle, next, right, factor⟩ := bad
   exact (reject_single_ray_valley_with_two_rays_on_each_end before left middle next right factor).1
+namespace MarkedValley
+
+open ComponentAssembly RayMatching
+variable {n : Nat} {letters : Fin n → Junction} (v : MarkedValley letters)
+
+private def encodeRay (r : Ray) : Junction :=
+  if r = .north then .north else .south
+
+private theorem encodeRay_injective : Function.Injective encodeRay := by
+  intro a b
+  cases a <;> cases b <;> simp [encodeRay]
+
+private theorem noLeftBalanced_of_unarranged (left : Ray) (middle : List Ray)
+    (readLeft : letters v.left = encodeRay left)
+    (length : v.west.val = v.east.val+1+middle.length)
+    (readMiddle : ∀ i : Fin middle.length,
+      letters ⟨v.east.val+1+i.val, by have := v.west.isLt; have := i.isLt; omega⟩ = encodeRay (middle.get i))
+    (unarranged : ¬ ∃ trailing, Arrangable 0 trailing [left] middle) :
+    v.NoLeftBalanced := by
+  intro j after before _ label balanced
+  let count := j.val - (v.east.val + 1)
+  have afterJ : v.east.val < j.val := after
+  have beforeJ : j.val < v.west.val := before
+  have loc : j.val = v.east.val+1+count := by dsimp [count]; omega
+  have valid : count < middle.length := by omega
+  let i : Fin middle.length := ⟨count, valid⟩
+  have same : j = ⟨v.east.val+1+i.val, by omega⟩ := Fin.ext loc
+  have color : middle[i.val] = left := by
+    apply encodeRay_injective
+    exact (readMiddle i).symm.trans (same.symm ▸ (label.trans readLeft))
+  have readsPrefix : v.raysBefore j = middle.take count := by
+    apply List.ext_getElem
+    · simp [raysBefore, count, Nat.min_eq_left valid.le]
+    · intro m lo hi
+      have bound : m < count := by simpa [raysBefore, count] using lo
+      let mt : Fin middle.length := ⟨m, bound.trans valid⟩
+      have letter := readMiddle mt
+      simp only [raysBefore, List.getElem_ofFn, List.getElem_take, List.get_eq_getElem] at letter ⊢
+      change (if letters ⟨v.east.val+1+m, _⟩ = .north then Ray.north else .south) = middle[m]
+      rw [show letters ⟨v.east.val+1+m, _⟩ = encodeRay middle[m] from letter]
+      cases middle[m] <;> rfl
+  have pieces : middle = middle.take count ++ left :: middle.drop (count+1) := by
+    conv_lhs => rw [← List.take_append_drop count middle]
+    rw [List.drop_eq_getElem_cons valid, color]
+  apply unarranged
+  refine ⟨balance (middle.drop (count+1)), ?_⟩
+  have prefixBalanced : balance (middle.take count) = 0 := readsPrefix ▸ balanced
+  conv => rhs; rw [pieces]
+  exact .matchRay prefixBalanced (.done (by simp))
+
+end MarkedValley
+
+namespace MarkedValley
+
+open RayMatching
+variable {n : Nat} {letters : Fin n → Junction} (v : MarkedValley letters)
+
+private theorem reverse_noLeftBalanced_of_unarranged (right : Ray) (middle : List Ray)
+    (readRight : letters v.right = encodeRay right)
+    (length : v.west.val = v.east.val+1+middle.length)
+    (readMiddle : ∀ i : Fin middle.length,
+      letters ⟨v.east.val+1+i.val, by have := v.west.isLt; have := i.isLt; omega⟩ = encodeRay (middle.get i))
+    (unarranged : ¬ ∃ trailing, Arrangable 0 trailing [right] middle.reverse) :
+    v.reverse.NoLeftBalanced := by
+  apply v.reverse.noLeftBalanced_of_unarranged right middle.reverse _ _ _ unarranged
+  · change (letters v.right.rev.rev).reverseTurn = encodeRay right
+    rw [Fin.rev_rev, readRight]
+    cases right <;> rfl
+  · change v.east.rev.val = v.west.rev.val + 1 + middle.reverse.length
+    simp only [Fin.val_rev, List.length_reverse]
+    have a := v.east.isLt
+    have b := v.west.isLt
+    omega
+  · intro i
+    let j : Fin middle.length := ⟨middle.length-(i.val+1), by
+      have hi : i.val < middle.length := by simpa using i.isLt
+      omega⟩
+    let old : Fin n := ⟨v.east.val+1+j.val, by have := v.west.isLt; have := j.isLt; omega⟩
+    let mirrored : Fin n := ⟨v.reverse.east.val+1+i.val, by
+      have hi : i.val < middle.length := by simpa using i.isLt
+      have bound := v.west.isLt
+      change v.west.rev.val+1+i.val < n
+      simp only [Fin.val_rev]
+      omega⟩
+    have coord : mirrored.rev = old := by
+      apply Fin.ext
+      change n - ((v.west.rev.val+1+i.val)+1) = v.east.val+1+(middle.length-(i.val+1))
+      simp only [Fin.val_rev]
+      have hi : i.val < middle.length := by simpa using i.isLt
+      have bound := v.west.isLt
+      omega
+    change (letters mirrored.rev).reverseTurn = encodeRay (middle.reverse.get i)
+    rw [coord, show letters old = encodeRay (middle.get j) from readMiddle j]
+    have flipped : middle.reverse.get i = middle.get j := by
+      simp only [List.get_eq_getElem, List.getElem_reverse, j]
+      congr 1
+      omega
+    rw [flipped]
+    cases middle.get j <;> rfl
+
+end MarkedValley
+
+open RayMatching in
+/-- A statically foldable two-turn valley with a singleton ray on
+each outer run passes the cached search, for arbitrary middle rays. -/
+theorem solveWordCached_complete_of_singleton_outer_valley (first : Bool) (left : Ray) (middle : List Ray) (right : Ray) :
+    let w := [MarkedValley.encodeRay left, .east] ++ middle.map MarkedValley.encodeRay ++
+      [.west, MarkedValley.encodeRay right]
+    FlatFoldable (Assignment.fromJunctions first w.get) → solveWordCached w = true := by
+  let w := [MarkedValley.encodeRay left, .east] ++ middle.map MarkedValley.encodeRay ++
+    [.west, MarkedValley.encodeRay right]
+  change FlatFoldable (Assignment.fromJunctions first w.get) → solveWordCached w = true
+  intro folded
+  by_contra rejected
+  have test : solveWordCached w = true ↔
+      (∃ v, Arrangable 0 v [left] middle) ∨ (∃ v, Arrangable 0 v [right] middle.reverse) := by
+    unfold w MarkedValley.encodeRay
+    simpa [List.append_assoc] using
+      solveWordCached_iff_arrangable_valley [left] middle [right] (by simp) (by simp)
+  have noAlignment := not_or.mp (mt test.mpr rejected)
+  have len : w.length = middle.length+4 := by simp [w]
+  let l : Fin w.length := ⟨0, by omega⟩
+  let e : Fin w.length := ⟨1, by omega⟩
+  let t : Fin w.length := ⟨middle.length+2, by omega⟩
+  let r : Fin w.length := ⟨middle.length+3, by omega⟩
+  have rightRead : w.get r = MarkedValley.encodeRay right := by
+    simp [w, r, List.getElem_append_right, List.getElem_cons_succ,
+      show middle.length+1-middle.length=1 by omega]
+  have westRead : w.get t = .west := by
+    simp [w, t, List.getElem_append_right, List.getElem_cons_succ]
+  have middleRead (i : Fin middle.length) : w.get ⟨2+i.val, by have := i.isLt; omega⟩ =
+      MarkedValley.encodeRay (middle.get i) := by
+    have bound : i.val < (middle.map MarkedValley.encodeRay).length := by simp
+    simp only [w, List.cons_append, List.nil_append, List.get_eq_getElem, Nat.add_comm 2 i.val,
+      List.getElem_cons_succ]
+    rw [List.getElem_append_left bound, List.getElem_map]
+  let v : MarkedValley w.get :=
+    ⟨l,e,t,r,rfl,by change 1 < middle.length+2; omega,rfl,
+      by cases left <;> rfl, by rw [rightRead]; cases right <;> rfl, rfl, westRead, ?_⟩
+  · obtain ⟨layout⟩ := (flatFoldable_iff_tunnelWallOrder first w.get).mp folded
+    have midLen : v.west.val = v.east.val+1+middle.length := by
+      change middle.length+2 = 1+1+middle.length
+      omega
+    have noneLeft := v.noLeftBalanced_of_unarranged left middle rfl midLen middleRead noAlignment.1
+    have noneRight := v.reverse_noLeftBalanced_of_unarranged right middle rightRead midLen middleRead noAlignment.2
+    exact v.impossible first layout (v.noReturn_of_noLeftBalanced noneLeft _ _)
+      (v.reverse.noReturn_of_noLeftBalanced noneRight _ _)
+  · intro j lo hi
+    have after : 1 < j.val := lo
+    have before : j.val < middle.length+2 := hi
+    let i : Fin middle.length := ⟨j.val-2, by omega⟩
+    have same : j = ⟨2+i.val, by have := i.isLt; omega⟩ := Fin.ext (by change j.val = 2+(j.val-2); omega)
+    rw [same, middleRead i]
+    cases middle.get i <;> rfl
+
+
+open RayMatching in
+/-- A valley with singleton outer runs is forbidden as a factor of
+a static fold when neither outer run admits an anchored match. -/
+theorem not_flatFoldable_of_unarranged_singleton_valley_factor {w : List Junction}
+    (first : Bool) (left : Ray) (middle : List Ray) (right : Ray)
+    (factor : ([MarkedValley.encodeRay left, .east] ++ middle.map MarkedValley.encodeRay ++
+      [.west, MarkedValley.encodeRay right]) <:+: w)
+    (noLeft : ¬ ∃ v, Arrangable 0 v [left] middle)
+    (noRight : ¬ ∃ v, Arrangable 0 v [right] middle.reverse) :
+    ¬ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  let core := [MarkedValley.encodeRay left, .east] ++ middle.map MarkedValley.encodeRay ++
+    [.west, MarkedValley.encodeRay right]
+  change core <:+: w at factor
+  obtain ⟨leading, trailing, rfl⟩ := factor
+  intro folded
+  have prefixFold : FlatFoldable (Assignment.fromJunctions first (leading ++ core).get) := by
+    apply flatFoldable_of_append _ _ trailing
+    simpa only [List.append_assoc] using folded
+  have reversed := (flatFoldable_iff_reverseWord first (leading ++ core)).mp prefixFold
+  rw [reverseWord_append] at reversed
+  have restricted := (flatFoldable_iff_reverseWord first core).mpr
+    (flatFoldable_of_append first _ _ reversed)
+  have accepted := solveWordCached_complete_of_singleton_outer_valley first left middle right restricted
+  have test : solveWordCached core = true ↔
+      (∃ v, Arrangable 0 v [left] middle) ∨ (∃ v, Arrangable 0 v [right] middle.reverse) := by
+    unfold core MarkedValley.encodeRay
+    simpa [List.append_assoc] using
+      solveWordCached_iff_arrangable_valley [left] middle [right] (by simp) (by simp)
+  exact (test.mp accepted).elim noLeft noRight
 
 end MapFolding.GluingCandidate

@@ -880,6 +880,10 @@ models both reject the valley. For a valley with exactly two turns and
 nonempty outer ray runs, the diagram search accepts exactly when one
 whole outer run matches the middle run with zero balance in the gaps
 towards the connecting turn. The other outer run is arbitrary.
+For singleton outer runs, the static stack model also forces an
+anchored match, so the completeness proof covers arbitrary middle
+ray words in that case. An unarranged valley of this shape is also
+forbidden as a factor in a static fold.
 [ValleyArrangement.lean](MapFolding/ValleyArrangement.lean)
 [CorrectnessReduction.lean](MapFolding/CorrectnessReduction.lean)
 
