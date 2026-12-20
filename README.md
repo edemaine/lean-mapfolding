@@ -988,6 +988,9 @@ run preserves both cached acceptance and static foldability.
   The joint induction makes both properties available for each
   shorter word. Its remaining wall-order cases have covered ceilings
   or uncovered endpoint ceilings whose construction is still needed.
+  A maximal component between the word endpoints has opposite folded
+  sides at its exterior interfaces. The parity induction handles such
+  components directly.
   [TerminalRayCeiling.lean](MapFolding/TerminalRayCeiling.lean)
   Components away from the clipped ray inherit their full wall order,
   including exposure and comparisons at exterior ports.

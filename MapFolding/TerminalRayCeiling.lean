@@ -1911,8 +1911,8 @@ theorem spanSidesOpposite_of_initial_covered_or_marked
       simpa only [Segment.height,gapSegment_height] using low
     exact blocks.spanSidesOpposite_of_marked_final_gap stations valid top output lastMark.symm gm highest shortSmaller
 
-/-- What remains of the span parity induction after the empty cuts,
-marked final gaps, covered final turns, and gaps bounded by two rays have been handled. -/
+/-- The span parity cases left after the endpoint, empty-cut, turn-only
+and straddling-component arguments. -/
 def RemainingSpanSides (word : List Junction) : Prop :=
   ∀ (x : WordPoint word → Nat) (height : RunIndex word → Nat)
     (order : WordDrawingOrder x height) (injective : Function.Injective height)
@@ -1922,7 +1922,7 @@ def RemainingSpanSides (word : List Junction) : Prop :=
     (∀ (first : Bool) (blocks : Blocks first x) (i : Fin (blocks.boundaries + 1)),
       (∀ a b : Gap word, blocks.index a = blocks.index b ↔
         topComponent _checked (gapSegment order injective a) = topComponent _checked (gapSegment order injective b)) →
-      g ∈ blocks.columns i → ¬ blocks.InternalTurns i) →
+      g ∈ blocks.columns i → ¬ blocks.InternalTurns i ∧ ¬ blocks.WordEndsStraddle i) →
     (IsStation word (gapLeft word g) ∨ IsStation word (gapRight word g)) →
     (∀ pre r keep m, drawWord x height = pre ++ [r] → r.marks = keep ++ [m] → g ≠ Fin.last _) →
     (∀ pre r, drawWord x height = pre ++ [r] → pre ≠ [] → r.marks = [] →
@@ -1944,17 +1944,19 @@ theorem checkedSpanSides_of_remaining_step
   let roof := gapSegment order injective g
   have stations : ∀ {s t}, IsStation word s → x s = x t → s = t :=
     drawWord_stations_separate_of_check order checked
-  by_cases turnOnly : ∃ (first : Bool) (blocks : Blocks first x) (i : Fin (blocks.boundaries + 1)),
+  by_cases blockCase : ∃ (first : Bool) (blocks : Blocks first x) (i : Fin (blocks.boundaries + 1)),
       (∀ a b : Gap word, blocks.index a = blocks.index b ↔
         topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b)) ∧
-      g ∈ blocks.columns i ∧ blocks.InternalTurns i
-  · obtain ⟨first,blocks,i,top,gm,turns⟩ := turnOnly
-    exact blocks.spanSidesOpposite_of_internal_turns stations checked top gm maximal turns
-  have notTurnOnly first (blocks : Blocks first x) i
+      g ∈ blocks.columns i ∧ (blocks.InternalTurns i ∨ blocks.WordEndsStraddle i)
+  · obtain ⟨first,blocks,i,top,gm,reason⟩ := blockCase
+    rcases reason with turns | ends
+    · exact blocks.spanSidesOpposite_of_internal_turns stations checked top gm maximal turns
+    · exact blocks.spanSidesOpposite_of_straddling_word_ends stations checked top gm maximal ends
+  have remainingBlock first (blocks : Blocks first x) i
       (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
         topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
-      (gm : g ∈ blocks.columns i) (turns : blocks.InternalTurns i) : False :=
-    turnOnly ⟨first,blocks,i,top,gm,turns⟩
+      (gm : g ∈ blocks.columns i) : ¬ blocks.InternalTurns i ∧ ¬ blocks.WordEndsStraddle i :=
+    not_or.mp (fun reason => blockCase ⟨first,blocks,i,top,gm,reason⟩)
   by_cases station : IsStation word (gapLeft word g) ∨ IsStation word (gapRight word g)
   swap
   · have lStation : ¬ IsStation word (gapLeft word g) := fun h => station (Or.inl h)
@@ -2016,7 +2018,7 @@ theorem checkedSpanSides_of_remaining_step
   by_cases endGap : g = 0 ∨ g = Fin.last word.length
   swap
   · by_cases covered : GapCovered x height g
-    · exact remaining x height order injective stations checked g maximal notTurnOnly station notMarked notFinalTurn notRayAnchored
+    · exact remaining x height order injective stations checked g maximal remainingBlock station notMarked notFinalTurn notRayAnchored
         notInitialCoveredOrMarked
         (fun uncovered => (uncovered covered).elim) (fun uncovered => (uncovered covered).elim) shorter
     · exact spanSidesOpposite_of_uncovered_nonterminal order injective stations checked maximal
@@ -2037,7 +2039,7 @@ theorem checkedSpanSides_of_remaining_step
       simpa only [Segment.height,gapSegment_height] using low
     obtain ⟨cut⟩ := blocks.exists_ceiling_cut_of_uncovered order gm uncovered highest
     exact cut.spanSidesOpposite_of_initial_ray order injective stations checked jZero jRay
-  exact remaining x height order injective stations checked g maximal notTurnOnly station notMarked notFinalTurn notRayAnchored
+  exact remaining x height order injective stations checked g maximal remainingBlock station notMarked notFinalTurn notRayAnchored
     notInitialCoveredOrMarked (fun _ => endGap) (fun openGap zero j start => Bool.eq_false_iff.mpr
       (fun ray => initial ⟨j,start,ray,zero,openGap⟩)) shorter
 

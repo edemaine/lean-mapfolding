@@ -487,6 +487,55 @@ theorem Blocks.span_edges_at_interfaces
     rw [← same]
     exact ends.1
 
+/-- A maximal component between the two word endpoints has opposite
+folded sides at its span extremes. -/
+theorem Blocks.spanSidesOpposite_of_straddling_word_ends
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (gm : g ∈ blocks.columns i)
+    (maximal : (gapSegment order injective g).IsTop)
+    (ends : blocks.WordEndsStraddle i) :
+    (gapSegment order injective g).SpanSidesOpposite := by
+  have threshold (t : Nat) (lo : i.val ≤ t) (hi : t ≤ i.val + 1) :
+      ¬ ((blocks.index (0 : Gap word)).val < t ↔
+        (blocks.index (Fin.last word.length)).val < t) := by
+    intro eq
+    rcases ends with ⟨a,b⟩ | ⟨a,b⟩
+    · have left : (blocks.index (0 : Gap word)).val < i.val := a
+      have right : i.val < (blocks.index (Fin.last word.length)).val := b
+      exact (Nat.not_lt.mpr (by omega)) (eq.mp (left.trans_le lo))
+    · have left : (blocks.index (Fin.last word.length)).val < i.val := a
+      have right : i.val < (blocks.index (0 : Gap word)).val := b
+      exact (Nat.not_lt.mpr (by omega)) (eq.mpr (left.trans_le lo))
+  obtain ⟨j,jc,jAt⟩ := blocks.exists_crossing_of_index_threshold i.val
+    (threshold _ le_rfl (Nat.le_succ _))
+  obtain ⟨k,kc,kAt⟩ := blocks.exists_crossing_of_index_threshold (i.val + 1)
+    (threshold _ (Nat.le_succ _) le_rfl)
+  have enter : blocks.index (rightTunnelColumn word j) = i := Fin.ext jAt
+  have exit : blocks.index (leftTunnelColumn word k) = i := by
+    obtain ⟨_,_,b,l,r,_⟩ := blocks.atBoundary k kc
+    rw [r,Fin.val_succ] at kAt
+    exact l.trans (Fin.ext (Nat.succ.inj kAt))
+  have highest {p : Gap word} (pm : p ∈ blocks.columns i) (ne : p ≠ g) :
+      height (gapRun word p) < height (gapRun word g) := by
+    have same := (top p g).mp ((blocks.mem_columns.mp pm).symm.trans (blocks.mem_columns.mp gm))
+    have under := within_topComponent checked (gapSegment order injective p)
+    rw [same,← maximal _ (within_topComponent checked _)] at under
+    have low := lt_of_le_of_ne under.height_le
+      (fun eq => ne (gapSegment_injective order injective (under.eq_of_height_eq checked eq)))
+    simpa only [Segment.height,gapSegment_height] using low
+  have jl := (blocks.span_edges_at_interfaces checked top gm highest jc).1 enter
+  have kr := (blocks.span_edges_at_interfaces checked top gm highest kc).2 exit
+  have phase := blocks.opposite_exterior_of_straddling_word_ends order injective
+    stations checked top gm maximal ends jc kc enter exit
+  intro a b left right
+  rw [RayStationStack.coincident_point_parity order injective stations checked (left.trans jl),
+    RayStationStack.coincident_point_parity order injective stations checked (right.trans kr)]
+  change (j.val + 1) % 2 ≠ (k.val + 1) % 2
+  omega
+
 /-- Assemble a covered ceiling with no lower incident cuts using the
 parities of the child spans instead of spanning gaps. -/
 theorem Blocks.exists_local_order_of_covered_ceiling_with_span_parity

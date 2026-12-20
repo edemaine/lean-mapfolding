@@ -64,15 +64,21 @@ private theorem exists_common_value {α : Type*} {p : α → Prop} (f : α → N
     exact ⟨f a, fun b hb => same b a hb ha⟩
   · exact ⟨0, fun a ha => (hit ⟨a, ha⟩).elim⟩
 
-/-- Extend the right-end parity of a component over the whole word.
-Only cuts retained by that component can change the extended state. -/
-theorem exists_right_end_state
+/-- Extend a component's right-end parity across the word and record
+its constant values to the left and right. -/
+theorem exists_right_end_state_with_boundary_phases
     (order : WordDrawingOrder x height) (injective : Function.Injective height)
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
     (checked : check (drawWord x height) = true) :
     ∃ state : Gap word → Nat,
       (∀ g ∈ blocks.columns i, state g = rightEndParity word g) ∧
-      (∀ j, ¬ RetainedCut (blocks.columns i) j → state j.castSucc = state j.succ) := by
+      (∀ j, ¬ RetainedCut (blocks.columns i) j → state j.castSucc = state j.succ) ∧
+      (∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+        blocks.index (rightTunnelColumn word j) = i → ∀ g, blocks.index g < i →
+        state g = (j.val + 1) % 2) ∧
+      (∀ {j : Fin word.length}, blocks.index j.castSucc ≠ blocks.index j.succ →
+        blocks.index (leftTunnelColumn word j) = i → ∀ g, i < blocks.index g →
+        state g = j.val % 2) := by
   have aligned {j k : Fin word.length} (hj : blocks.index j.castSucc ≠ blocks.index j.succ)
       (hk : blocks.index k.castSucc ≠ blocks.index k.succ)
       (same : blocks.index (leftTunnelColumn word j) = blocks.index (leftTunnelColumn word k) ∨
@@ -100,7 +106,7 @@ theorem exists_right_end_state
     (fun _ _ hj hk => aligned hj.1 hk.1 (Or.inl (hj.2.trans hk.2.symm)))
   let parity (g : Gap word) :=
     if blocks.index g < i then left else if i < blocks.index g then right else rightEndParity word g
-  refine ⟨parity, fun g hg => ?_, fun j leaves => ?_⟩
+  refine ⟨parity, fun g hg => ?_, (fun j leaves => ?_), ?_, ?_⟩
   · simp [parity, ← blocks.mem_columns.mp hg]
   · by_cases same : blocks.index j.castSucc = blocks.index j.succ
     · by_cases here : blocks.index j.castSucc = i
@@ -132,6 +138,24 @@ theorem exists_right_end_state
       cases h : goingRight word j.val
       · simpa [leftTunnelColumn, rightTunnelColumn, h] using eqEnds.symm
       · simpa [leftTunnelColumn, rightTunnelColumn, h] using eqEnds
+  · intro j crosses enters p before
+    exact (ite_eq_left before).trans (atLeft j ⟨crosses,enters⟩).symm
+  · intro j crosses exits p after
+    have eq : parity p = right := by simp [parity,after,after.not_gt]
+    exact eq.trans (atRight j ⟨crosses,exits⟩).symm
+
+/-- Extend the right-end parity of a component over the whole word.
+Only cuts retained by that component can change the extended state. -/
+theorem exists_right_end_state
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) :
+    ∃ state : Gap word → Nat,
+      (∀ g ∈ blocks.columns i, state g = rightEndParity word g) ∧
+      (∀ j, ¬ RetainedCut (blocks.columns i) j → state j.castSucc = state j.succ) := by
+  obtain ⟨state,inside,unchanged,_,_⟩ :=
+    blocks.exists_right_end_state_with_boundary_phases (i := i) order injective stations checked
+  exact ⟨state,inside,unchanged⟩
 
 /-- On a consecutive portion of the word, a component whose retained
 cuts are turns has a constant right-end parity. Rays crossing the same

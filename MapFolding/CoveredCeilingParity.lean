@@ -44,15 +44,14 @@ private theorem ray_step_mod_two {j : Fin word.length} (ray : (word.get j).switc
   · exact ends.1.symm ▸ ends.2.symm ▸ backward
   · exact ends.1.symm ▸ ends.2.symm ▸ forward
 
-/-- If both word endpoints are in a maximal overlap component, the
-parity of its retained rays gives the difference of their right-end sides. -/
-private theorem retainedRayCount_parity (order : WordDrawingOrder x height) (injective : Function.Injective height)
-    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t) (checked : check (drawWord x height) = true)
-    (start : (0 : Gap word) ∈ blocks.columns i) (finish : Fin.last word.length ∈ blocks.columns i) :
+private theorem retainedRayCount_eq_stateDifference
+    {word : List Junction} {x : WordPoint word → Nat} {first : Bool}
+    (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)} (state : Gap word → Nat)
+    (inside : ∀ g ∈ blocks.columns i, state g = rightEndParity word g)
+    (outside : ∀ j, ¬ RetainedCut (blocks.columns i) j → state j.castSucc = state j.succ) :
     ((blocks.retainedRays (i := i)).card : ZMod 2) =
-      (rightEndParity word (Fin.last word.length) : ZMod 2) - (rightEndParity word 0 : ZMod 2) := by
+      (state (Fin.last word.length) : ZMod 2) - (state 0 : ZMod 2) := by
   classical
-  obtain ⟨state, inside, outside⟩ := blocks.exists_right_end_state (i := i) order injective stations checked
   have step (j : Fin word.length) : (if j ∈ blocks.retainedRays (i := i) then (1 : ZMod 2) else 0) =
       (state j.succ : ZMod 2) - (state j.castSucc : ZMod 2) := by
     by_cases kept : RetainedCut (blocks.columns i) j
@@ -67,7 +66,17 @@ private theorem retainedRayCount_parity (order : WordDrawingOrder x height) (inj
         ∑ j : Fin word.length, (if j ∈ blocks.retainedRays (i := i) then (1 : ZMod 2) else 0) := by simp
     _ = ∑ j : Fin word.length, ((state j.succ : ZMod 2) - (state j.castSucc : ZMod 2)) :=
       Finset.sum_congr rfl (fun j _ => step j)
-    _ = _ := by rw [sum_point_differences (fun p => (state p : ZMod 2)), inside _ start, inside _ finish]
+    _ = _ := by rw [sum_point_differences (fun p => (state p : ZMod 2))]
+
+/-- If both word endpoints are in a maximal overlap component, the
+parity of its retained rays gives the difference of their right-end sides. -/
+private theorem retainedRayCount_parity (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t) (checked : check (drawWord x height) = true)
+    (start : (0 : Gap word) ∈ blocks.columns i) (finish : Fin.last word.length ∈ blocks.columns i) :
+    ((blocks.retainedRays (i := i)).card : ZMod 2) =
+      (rightEndParity word (Fin.last word.length) : ZMod 2) - (rightEndParity word 0 : ZMod 2) := by
+  obtain ⟨state,inside,outside⟩ := blocks.exists_right_end_state (i := i) order injective stations checked
+  rw [retainedRayCount_eq_stateDifference blocks state inside outside,inside _ start,inside _ finish]
 
 variable {order : WordDrawingOrder x height} {injective : Function.Injective height}
 variable {g : Gap word} {m : Nat}
@@ -1322,5 +1331,90 @@ theorem Blocks.spanSidesOpposite_of_word_ends_in_outer_child
   chain.spanSidesOpposite_of_end_children stations checked covered
     (blocks.opposite_contacts_of_word_ends_in_outer_child chain stations checked columns outer start finish)
     endChildren
+
+/-- The word endpoints lie in blocks strictly to either side of this block. -/
+def Blocks.WordEndsStraddle (i : Fin (blocks.boundaries + 1)) : Prop :=
+  (blocks.index (0 : Gap word) < i ∧ i < blocks.index (Fin.last word.length)) ∨
+  (blocks.index (Fin.last word.length) < i ∧ i < blocks.index (0 : Gap word))
+
+/-- A word that starts and finishes on opposite sides of a threshold
+between block indices crosses the corresponding exterior interface. -/
+theorem Blocks.exists_crossing_of_index_threshold
+    (threshold : Nat)
+    (straddle : ¬ ((blocks.index (0 : Gap word)).val < threshold ↔
+      (blocks.index (Fin.last word.length)).val < threshold)) :
+    ∃ j : Fin word.length, blocks.index j.castSucc ≠ blocks.index j.succ ∧
+      (blocks.index (rightTunnelColumn word j)).val = threshold := by
+  by_contra none
+  have step (j : Fin word.length) : (blocks.index j.castSucc).val < threshold ↔
+      (blocks.index j.succ).val < threshold := by
+    by_cases same : blocks.index j.castSucc = blocks.index j.succ
+    · rw [same]
+    · obtain ⟨_,_,b,left,right,_⟩ := blocks.atBoundary j same
+      have no : b.val + 1 ≠ threshold :=
+        fun eq => none ⟨j,same,(congrArg Fin.val right).trans eq⟩
+      have link : (blocks.index (leftTunnelColumn word j)).val < threshold ↔
+          (blocks.index (rightTunnelColumn word j)).val < threshold := by
+        rw [left,right]
+        change b.val < threshold ↔ b.val + 1 < threshold
+        omega
+      cases dir : goingRight word j.val
+      · simpa only [leftTunnelColumn,rightTunnelColumn,dir,Bool.false_eq_true,ite_false] using link.symm
+      · simpa only [leftTunnelColumn,rightTunnelColumn,dir,ite_true] using link
+  have propagate (p : Gap word) : (blocks.index (0 : Gap word)).val < threshold ↔ (blocks.index p).val < threshold := by
+    induction p using Fin.induction with
+    | zero => exact Iff.rfl
+    | succ j ih => exact ih.trans (step j)
+  exact straddle (propagate _)
+
+/-- In a component between the two word endpoints, the facing exterior
+interfaces use opposite folded sides. -/
+theorem Blocks.opposite_exterior_of_straddling_word_ends
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    {g : Gap word} (gm : g ∈ blocks.columns i) (maximal : (gapSegment order injective g).IsTop)
+    (ends : blocks.WordEndsStraddle i)
+    {j k : Fin word.length}
+    (jc : blocks.index j.castSucc ≠ blocks.index j.succ) (kc : blocks.index k.castSucc ≠ blocks.index k.succ)
+    (enter : blocks.index (rightTunnelColumn word j) = i) (exit : blocks.index (leftTunnelColumn word k) = i) :
+    j.val % 2 ≠ k.val % 2 := by
+  let seg := gapSegment order injective
+  let roof : Segment.TopComponent (drawWord x height) := ⟨seg g,maximal⟩
+  have belong (p : Gap word) : p ∈ blocks.columns i ↔ (seg p).Within roof.val := by
+    have rootEq : topComponent checked (seg g) = roof := topComponent_eq_of_within checked (Within.refl _)
+    rw [blocks.mem_columns,blocks.mem_columns.mp gm,top,rootEq,eq_comm]
+    exact ⟨fun eq => eq ▸ within_topComponent checked _,topComponent_eq_of_within checked⟩
+  have noStart : ¬ (seg (0 : Gap word)).Within roof.val := by
+    intro under
+    have eq := blocks.mem_columns.mp ((belong _).mpr under)
+    exact ends.elim (fun h => h.1.ne eq.symm) (fun h => h.2.ne eq)
+  have noFinish : ¬ (seg (Fin.last word.length)).Within roof.val := by
+    intro under
+    have eq := blocks.mem_columns.mp ((belong _).mpr under)
+    exact ends.elim (fun h => h.2.ne eq) (fun h => h.1.ne eq.symm)
+  have even := even_raysWithin_of_no_word_ends order injective stations checked g noStart noFinish
+  have same : blocks.retainedRays (i := i) = raysWithin order injective roof.val := by
+    ext l
+    rw [blocks.mem_retainedRays,mem_raysWithin]
+    unfold RetainedCut
+    rw [belong,belong]
+    tauto
+  obtain ⟨state,within,cycle,left,right⟩ :=
+    blocks.exists_right_end_state_with_boundary_phases (i := i) order injective stations checked
+  have count := retainedRayCount_eq_stateDifference blocks state within cycle
+  rw [same,even.natCast_zmod_two] at count
+  have sameState := (sub_eq_zero.mp count.symm)
+  have samePhase : (((j.val + 1) % 2 : Nat) : ZMod 2) = ((k.val % 2 : Nat) : ZMod 2) := by
+    rcases ends with asc | desc
+    · rw [left jc enter _ asc.1,right kc exit _ asc.2] at sameState
+      exact sameState.symm
+    · rwa [left jc enter _ desc.1,right kc exit _ desc.2] at sameState
+  intro equal
+  have eq := (ZMod.natCast_eq_natCast_iff' _ _ 2).mp samePhase
+  simp only [Nat.mod_mod] at eq
+  omega
 
 end MapFolding.ComponentAssembly
