@@ -112,3 +112,85 @@ theorem exists_outer_orders_of_paired_ceiling
   exact ⟨pair, xs, hs, ord, inj, draw, left, right, leftOrder, rightOrder⟩
 
 end MapFolding.RayFaceAccounting
+
+namespace MapFolding.DiagramSeparator
+
+open GluingCandidate ComponentAssembly StackAssembly RayDiagram
+
+/-- Between two separators, an omitted excursion stays on one side
+of the window. Its two ends therefore use the same folded page. -/
+theorem retainedPositions_between_separators_alternate {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {left right : Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true)
+    (first : DiagramSeparator x left) (second : DiagramSeparator x right) (apart : left < right) :
+    (retainedPositions (fun p => rightBlock x left p && !rightBlock x right p)).IsChain
+      (fun a b => a.val % 2 ≠ b.val % 2) := by
+  let keep (p : Gap w) := rightBlock x left p && !rightBlock x right p
+  have endBounds (j : Fin w.length) (p : Gap w) (inc : GapIncident p j) :
+      x (gapLeft w p) ≤ x (markerPoint j) ∧ x (markerPoint j) ≤ x (gapRight w p) := by
+    rcases marker_at_end_of_incident_gap (x := x) inc with atLeft | atRight
+    · rw [atLeft]
+      exact ⟨le_rfl, (order.gaps p).le⟩
+    · rw [atRight]
+      exact ⟨(order.gaps p).le, le_rfl⟩
+  have sideLeft (p : Gap w) (side : rightBlock x left p = false) : x (gapRight w p) ≤ left :=
+    (first.separated p).resolve_right (of_decide_eq_false side)
+  have sideRight (p : Gap w) (side : rightBlock x left p = true) (out : keep p = false) :
+      rightBlock x right p = true := by
+    change (rightBlock x left p && (!rightBlock x right p)) = false at out
+    simpa [side] using out
+  have stays (j : Fin w.length) (a : keep j.castSucc = false) (b : keep j.succ = false) :
+      rightBlock x left j.castSucc = rightBlock x left j.succ := by
+    have aBounds := endBounds j j.castSucc (Or.inl rfl)
+    have bBounds := endBounds j j.succ (Or.inr rfl)
+    cases sideA : rightBlock x left j.castSucc <;> cases sideB : rightBlock x left j.succ
+    · rfl
+    · have lower : right ≤ x (gapLeft w j.succ) := of_decide_eq_true (sideRight _ sideB b)
+      exact (apart.not_ge ((lower.trans bBounds.1).trans (aBounds.2.trans (sideLeft _ sideA)))).elim
+    · have lower : right ≤ x (gapLeft w j.castSucc) := of_decide_eq_true (sideRight _ sideA a)
+      exact (apart.not_ge ((lower.trans aBounds.1).trans (bBounds.2.trans (sideLeft _ sideB)))).elim
+    · rfl
+  apply retainedPositions_alternate_parity_of_excursions keep
+  intro j k before inJ inK missed
+  have jOut := missed j.succ Fin.castSucc_lt_succ (by change j.val + 1 < k.val + 1; omega)
+  have kOut := missed k.castSucc (by change j.val < k.val; exact before) Fin.castSucc_lt_succ
+  have sameSide : rightBlock x left j.succ = rightBlock x left k.castSucc := by
+    have propagates (d : Nat) (hd : j.val + 1 + d ≤ k.val) :
+        rightBlock x left j.succ = rightBlock x left ⟨j.val + 1 + d, by omega⟩ := by
+      induction d with
+      | zero => rfl
+      | succ d ih =>
+        let next : Fin w.length := ⟨j.val + 1 + d, by omega⟩
+        have aMiss : keep next.castSucc = false := missed next.castSucc (by change j.val < j.val + 1 + d; omega)
+          (by change j.val + 1 + d < k.val + 1; omega)
+        have bMiss : keep next.succ = false := missed next.succ (by change j.val < j.val + 1 + d + 1; omega)
+          (by change j.val + 1 + d + 1 < k.val + 1; omega)
+        exact (ih (by omega)).trans (stays next aMiss bMiss)
+    have result := propagates (k.val - j.val - 1) (by omega)
+    have eq : (⟨j.val + 1 + (k.val - j.val - 1), by omega⟩ : Gap w) = k.castSucc := Fin.ext (by
+      change j.val + 1 + (k.val - j.val - 1) = k.val
+      omega)
+    exact (congrArg (rightBlock x left) eq) ▸ result
+  obtain ⟨leftJ, rightJ⟩ := Bool.and_eq_true_iff.mp inJ
+  obtain ⟨leftK, rightK⟩ := Bool.and_eq_true_iff.mp inK
+  have aligned (cut : Nat) (sep : DiagramSeparator x cut)
+      (crossJ : joinsBlocks (rightBlock x cut) j) (crossK : joinsBlocks (rightBlock x cut) k) :
+      j.val % 2 = k.val % 2 := by
+    obtain ⟨rayJ, markJ⟩ := sep.joinsBlocks_iff.mp crossJ
+    obtain ⟨rayK, markK⟩ := sep.joinsBlocks_iff.mp crossK
+    exact (RayStationStack.aligned_agree order injective (fun {_ _} => stations) checked
+      rayJ rayK (markJ.trans markK.symm)).2
+  cases side : rightBlock x left j.succ
+  · have kSide := sameSide.symm.trans side
+    exact aligned left first (fun eq => Bool.noConfusion (leftJ.symm.trans (eq.trans side)))
+      (fun eq => Bool.noConfusion (kSide.symm.trans (eq.trans leftK)))
+  · have rJ := sideRight _ side jOut
+    have rK := sideRight _ (sameSide.symm.trans side) kOut
+    have innerJ : rightBlock x right j.castSucc = false := by simpa using rightJ
+    have innerK : rightBlock x right k.succ = false := by simpa using rightK
+    exact aligned right second (fun eq => Bool.noConfusion (innerJ.symm.trans (eq.trans rJ)))
+      (fun eq => Bool.noConfusion (rK.symm.trans (eq.trans innerK)))
+
+end MapFolding.DiagramSeparator

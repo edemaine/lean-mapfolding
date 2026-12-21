@@ -1095,3 +1095,58 @@ theorem leftSlice_port_count {runs : List Run} {line : Nat}
     simp only [Bool.and_eq_true, decide_eq_true_eq, positive, and_false, rejected]
 
 end MapFolding.RayDiagram
+
+namespace MapFolding.RayDiagram
+
+open GluingCandidate
+
+/-- If the far cap endpoints lie before an earlier cut, capping the
+right boundary creates no new station at that cut. -/
+theorem capLeftSlice_endpoints_away {runs : List Run} {left right top : Nat}
+    (checked : check runs = true) (fresh : left ∉ stationAbscissas runs)
+    (apart : left < right) (room : top + 1 + top < left) :
+    ∀ r ∈ capLeftSlice runs right top, r.start ≠ left ∧ r.finish ≠ left := by
+  let core := slice runs 0 right
+  let ports := core.filter fun r => r.right = right
+  let pairs := (leftSlicePortEdges runs right).map (fun (a,b) => (boundaryCapHeight top a, boundaryCapHeight top b))
+  let far (r : Run) := min (boundaryCapHeight top r) (portMate pairs (boundaryCapHeight top r))
+  let move (r : Run) := r.moveRightBoundary right (boundaryPortX right top r)
+  let cap (r : Run) := boundaryCap right top (far r) r
+  have perm : (core.map move ++ ports.map cap).Perm (capLeftSlice runs right top) :=
+    insertBoundaryCaps_perm right top far core
+  intro r rm
+  rcases List.mem_append.mp (perm.mem_iff.mpr rm) with retained | artificial
+  · obtain ⟨s, sm, rfl⟩ := List.mem_map.mp retained
+    obtain ⟨old, mem, width, rfl⟩ := mem_slice.mp sm
+    obtain ⟨xs, hs, _, _, _, draw⟩ := exists_indexed_drawing_of_check checked
+    obtain ⟨p, _, starts, finishes⟩ := drawWord_run_endpoints (draw.symm ▸ mem)
+    have startsMem : old.start ∈ stationAbscissas runs := by
+      rw [starts, ← congrArg stationAbscissas draw, drawWord_stations]
+      exact List.mem_map_of_mem (mem_stationIndices_iff.mpr (firstRunGap_isStation p))
+    have finishesMem : old.finish ∈ stationAbscissas runs := by
+      rw [finishes, ← congrArg stationAbscissas draw, drawWord_stations]
+      exact List.mem_map_of_mem (mem_stationIndices_iff.mpr (lastRunGap_isStation p))
+    have ⟨before, after⟩ := clipped_left_endpoints width
+    have outward : right ≤ boundaryPortX right top (old.clipped 0 right) := by unfold boundaryPortX; omega
+    change (if (old.clipped 0 right).start = right then _ else _) ≠ left ∧
+      (if (old.clipped 0 right).finish = right then _ else _) ≠ left
+    refine ⟨?_, ?_⟩
+    · rw [before]
+      split
+      · omega
+      · have no : old.start ≠ left := fun eq => fresh (eq ▸ startsMem)
+        omega
+    · rw [after]
+      split
+      · omega
+      · have no : old.finish ≠ left := fun eq => fresh (eq ▸ finishesMem)
+        omega
+  · obtain ⟨s, _, rfl⟩ := List.mem_map.mp artificial
+    have below : far s < left := by dsimp [far, boundaryCapHeight]; omega
+    have beyond : right ≤ boundaryPortX right top s := by unfold boundaryPortX; omega
+    obtain ⟨first, last, _, _, _⟩ := boundaryCap_bounds s (below.trans apart)
+    change min (cap s).start (cap s).finish = far s at first
+    change max (cap s).start (cap s).finish = boundaryPortX right top s at last
+    constructor <;> omega
+
+end MapFolding.RayDiagram

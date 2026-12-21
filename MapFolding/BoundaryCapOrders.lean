@@ -43,10 +43,12 @@ private theorem retainedPositions_no_between {n : Nat} {keep : Fin (n + 1) → B
     · subst j
       exact lt_irrefl _ left
 
-/-- If all transitions into and out of the retained side occur on the
-same parity of cut, consecutive retained columns have opposite parity. -/
-theorem retainedPositions_alternate_parity {n : Nat} (keep : Fin (n + 1) → Bool)
-    (cuts : ∀ j k : Fin n, keep j.castSucc ≠ keep j.succ → keep k.castSucc ≠ keep k.succ →
+/-- Consecutive retained gaps have opposite parity if each omitted
+excursion leaves and returns on the same page. -/
+theorem retainedPositions_alternate_parity_of_excursions {n : Nat} (keep : Fin (n + 1) → Bool)
+    (cuts : ∀ j k : Fin n, j < k →
+      keep j.castSucc = true → keep k.succ = true →
+      (∀ p : Fin (n + 1), j.castSucc < p → p < k.succ → keep p = false) →
       j.val % 2 = k.val % 2) :
     (retainedPositions keep).IsChain (fun a b => a.val % 2 ≠ b.val % 2) := by
   apply List.isChain_iff_getElem.mpr
@@ -70,15 +72,34 @@ theorem retainedPositions_alternate_parity {n : Nat} (keep : Fin (n + 1) → Boo
   have kRetained : keep k.succ = true := by
     rw [kRead]
     exact mem_retainedPositions.mp (List.getElem_mem bound)
-  have jOutside : keep j.succ = false :=
-    retainedPositions_no_between bound (g := j.succ)
-      (show a.val < a.val + 1 by omega) (show a.val + 1 < b.val by omega)
-  have kOutside : keep k.castSucc = false :=
-    retainedPositions_no_between bound (g := k.castSucc)
-      (show a.val < b.val - 1 by omega) (show b.val - 1 < b.val by omega)
-  have eq := cuts j k (by rw [jRetained,jOutside]; decide) (by rw [kOutside,kRetained]; decide)
+  have missed (p : Fin (n + 1)) (left : j.castSucc < p) (right : p < k.succ) : keep p = false :=
+    by
+      apply retainedPositions_no_between bound
+      · change a < p
+        exact jRead ▸ left
+      · change p < b
+        exact kRead ▸ right
+  have eq := cuts j k (by change a.val < b.val - 1; omega) jRetained kRetained missed
   change a.val % 2 = (b.val - 1) % 2 at eq
   omega
+
+
+/-- If all transitions into and out of the retained side occur on the
+same parity of cut, consecutive retained columns have opposite parity. -/
+theorem retainedPositions_alternate_parity {n : Nat} (keep : Fin (n + 1) → Bool)
+    (cuts : ∀ j k : Fin n, keep j.castSucc ≠ keep j.succ → keep k.castSucc ≠ keep k.succ →
+      j.val % 2 = k.val % 2) :
+    (retainedPositions keep).IsChain (fun a b => a.val % 2 ≠ b.val % 2) := by
+  apply retainedPositions_alternate_parity_of_excursions keep
+  intro j k before jRetained kRetained missed
+  have order : j.val < k.val := before
+  have jOutside : keep j.succ = false := missed j.succ Fin.castSucc_lt_succ (by
+    change j.val + 1 < k.val + 1
+    omega)
+  have kOutside : keep k.castSucc = false := missed k.castSucc (by
+    change j.val < k.val
+    exact order) Fin.castSucc_lt_succ
+  exact cuts j k (by simp [jRetained, jOutside]) (by simp [kOutside, kRetained])
 
 private theorem parity_of_alternating_index {n : Nat} {xs : List (Fin (n + 1))}
     (alternates : xs.IsChain (fun a b => a.val % 2 ≠ b.val % 2)) (nonempty : 0 < xs.length)

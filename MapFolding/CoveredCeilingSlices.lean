@@ -750,3 +750,212 @@ theorem runConditions_right_slice_of_paired_cap {runs : List Run} {left right hi
   simp [visible, blocked]
 
 end MapFolding.RayDiagram
+
+namespace MapFolding.RayDiagram
+
+open RayMatching
+
+private theorem reflect_run_left (r : Run) (bound : Nat) :
+    (r.reindex (bound - ·) id).left = bound - r.right := by
+  change min (bound - r.start) (bound - r.finish) = bound - max r.start r.finish
+  omega
+
+private theorem reflect_run_right (r : Run) (bound : Nat) :
+    (r.reindex (bound - ·) id).right = bound - r.left := by
+  change max (bound - r.start) (bound - r.finish) = bound - min r.start r.finish
+  omega
+
+private theorem reflect_run_clipped {r : Run} {bound cut : Nat}
+    (within : ∀ p ∈ r.points, p ≤ bound)
+    (positive : max cut r.left < min bound r.right) :
+    (r.reindex (bound - ·) id).clipped 0 (bound - cut) =
+      (r.clipped cut bound).reindex (bound - ·) id := by
+  let f (p : Nat) := bound - p
+  let move (m : Mark) := (f m.1, m.2)
+  have start := within r.start (by simp [Run.points])
+  have finish := within r.finish (by simp [Run.points])
+  have rRight := within r.right r.edge_points.2
+  have leftEq : max 0 (bound - r.right) = bound - min bound r.right := by omega
+  have rightEq : min (bound - cut) (bound - r.left) = bound - max cut r.left := by omega
+  have reflectMarks : (r.reindex f id).marks = r.marks.map move := rfl
+  have marks : ((r.marks.map move).filter fun m => 0 < m.1 && m.1 < bound - cut) =
+      (r.marks.filter fun m => cut < m.1 && m.1 < bound).map move := by
+    rw [List.filter_map]
+    congr 1
+    apply List.filter_congr
+    intro m mm
+    have below := within m.1 (by simp [Run.points, List.mem_map.mpr ⟨m, mm, rfl⟩])
+    apply Bool.eq_iff_iff.mpr
+    simp only [Function.comp_apply, move, f, Bool.and_eq_true, decide_eq_true_eq]
+    omega
+  have dir : (r.reindex f id).forward = !r.forward := by
+    have width : r.start ≠ r.finish := by
+      intro eq
+      unfold Run.left Run.right at positive
+      rw [eq, min_self, max_self] at positive
+      omega
+    cases heading : r.forward
+    · have old : ¬r.start < r.finish := of_decide_eq_false heading
+      exact decide_eq_true (show bound - r.start < bound - r.finish by omega)
+    · have old : r.start < r.finish := of_decide_eq_true heading
+      exact decide_eq_false (show ¬ (bound - r.start < bound - r.finish) by omega)
+  unfold Run.clipped
+  rw [reflect_run_left, reflect_run_right, dir, reflectMarks, leftEq, rightEq]
+  cases r.forward <;> simp [Run.reindex, marks, move, f] <;> intros <;> rfl
+
+/-- A horizontal reflection turns a right slice into a left slice,
+including the clipping of all retained marked runs. -/
+theorem slice_reflect_horizontal {runs : List Run} {bound cut : Nat}
+    (within : ∀ r ∈ runs, ∀ p ∈ r.points, p ≤ bound) (line : cut ≤ bound) :
+    slice (runs.map (Run.reindex (bound - ·) id)) 0 (bound - cut) =
+      (slice runs cut bound).map (Run.reindex (bound - ·) id) := by
+  let reflect := Run.reindex (bound - ·) id
+  let keep (r : Run) : Bool := max cut r.left < min bound r.right
+  let kept (r : Run) : Bool :=
+    max 0 (reflect r).left < min (bound - cut) (reflect r).right
+  have filter : runs.filter kept = runs.filter keep := by
+    apply List.filter_congr
+    intro r rm
+    have left := within r rm r.left r.edge_points.1
+    have right := within r rm r.right r.edge_points.2
+    apply Bool.eq_iff_iff.mpr
+    change (decide (max 0 (r.reindex (bound - ·) id).left <
+      min (bound - cut) (r.reindex (bound - ·) id).right) = true) ↔
+      decide (max cut r.left < min bound r.right) = true
+    simp only [reflect_run_left, reflect_run_right, decide_eq_true_eq]
+    omega
+  unfold slice
+  rw [List.filter_map, List.map_map, List.map_map]
+  change List.map _ (runs.filter kept) = List.map _ (runs.filter keep)
+  rw [filter]
+  apply List.map_congr_left
+  intro r rm
+  exact reflect_run_clipped (within r (List.mem_of_mem_filter rm)) (of_decide_eq_true (List.mem_filter.mp rm).2)
+
+end MapFolding.RayDiagram
+
+namespace MapFolding.RayDiagram
+
+open RayMatching
+
+/-- Reflection puts the second slice on the left, ready for the same
+cap construction used at the first separator. -/
+theorem runConditions_left_slice_of_reflected_paired_cap {runs : List Run} {left right bound top : Nat}
+    (checked : check runs = true) (first : IsSeparator runs left) (second : IsSeparator runs right)
+    (apart : left < right) (bounded : ∀ r ∈ runs, r.height ≤ top)
+    {roof : Run} (roofMem : roof ∈ runs) (span : roof.left < left ∧ right < roof.right)
+    (highest : ∀ r ∈ runs, r ≠ roof → r.height < roof.height)
+    (clear : ∀ m ∈ roof.marks, ¬ (left < m.1 ∧ m.1 < right))
+    (valid : RunConditions (capLeftSlice runs right top)) (leftBound : left ≤ bound)
+    (within : ∀ r ∈ capLeftSlice runs right top, ∀ p ∈ r.points, p ≤ bound) :
+    RunConditions (slice ((capLeftSlice runs right top).map (Run.reindex (bound - ·) id)) 0 (bound - left)) := by
+  let capped := capLeftSlice runs right top
+  have hi (r : Run) (rm : r ∈ capped) : r.right ≤ bound := within r rm r.right r.edge_points.2
+  have rightSlice := runConditions_right_slice_of_paired_cap checked first second apart bounded
+    roofMem span highest clear valid hi
+  have rightBounds (r : Run) (rm : r ∈ slice capped left bound) (p : Nat) (mem : p ∈ r.points) :
+      p ≤ bound := by
+    have ord := List.all_eq_true.mp rightSlice.ordered r rm
+    have inside := (r.point_between_edges ord mem).2
+    obtain ⟨old, _, positive, rfl⟩ := mem_slice.mp rm
+    exact inside.trans ((Run.clipped_bounds positive).2.1.trans_le (min_le_left _ _))
+  rw [slice_reflect_horizontal within leftBound]
+  exact rightSlice.reflect_horizontal rightBounds
+
+end MapFolding.RayDiagram
+
+namespace MapFolding.RayDiagram
+
+open RayMatching
+
+/-- When reflection gives a rightward start, the middle piece admits
+the second cap traversal. All original and artificial endpoints of
+the first cap stay away from the second cut. -/
+theorem exists_checked_reflected_middle_cap {runs : List Run} {left right bound top top' : Nat}
+    (checked : check runs = true) (first : IsSeparator runs left) (second : IsSeparator runs right)
+    (apart : left < right) (bounded : ∀ r ∈ runs, r.height ≤ top)
+    (fresh : left ∉ stationAbscissas runs) (room : top + 1 + top < left)
+    {roof : Run} (roofMem : roof ∈ runs) (span : roof.left < left ∧ right < roof.right)
+    (highest : ∀ r ∈ runs, r ≠ roof → r.height < roof.height)
+    (clear : ∀ m ∈ roof.marks, ¬(left < m.1 ∧ m.1 < right))
+    (valid : RunConditions (capLeftSlice runs right top)) (leftBound : left ≤ bound)
+    (within : ∀ r ∈ capLeftSlice runs right top, ∀ p ∈ r.points, p ≤ bound)
+    (reflectedCheck : check ((capLeftSlice runs right top).map (Run.reindex (bound - ·) id)) = true)
+    (bound' : ∀ r ∈ capLeftSlice runs right top, r.height ≤ top')
+    (space : ∀ r ∈ capLeftSlice runs right top, top' + 1 + top' < bound - r.right) :
+    let reflected := (capLeftSlice runs right top).map (Run.reindex (bound - ·) id)
+    ∃ bound', check (orientRight (capLeftSlice reflected (bound - left) top') bound') = true ∧
+      ∀ r ∈ capLeftSlice reflected (bound - left) top', ∀ p ∈ r.points, p ≤ bound' := by
+  let capped := capLeftSlice runs right top
+  let cut := bound - left
+  let mirror := Run.reindex (bound - ·) id
+  let reflected := capped.map mirror
+  have sliceValid := runConditions_left_slice_of_reflected_paired_cap checked first second apart bounded
+    roofMem span highest clear valid leftBound within
+  have ends (r : Run) (rm : r ∈ reflected) : r.start ≠ cut ∧ r.finish ≠ cut := by
+    obtain ⟨old, om, rfl⟩ := List.mem_map.mp rm
+    obtain ⟨start, finish⟩ := capLeftSlice_endpoints_away checked fresh apart room old om
+    have lo := within old om old.start (by simp [Run.points])
+    have hi := within old om old.finish (by simp [Run.points])
+    change bound - old.start ≠ bound - left ∧ bound - old.finish ≠ bound - left
+    constructor <;> omega
+  have fresh' : cut ∉ stationAbscissas reflected := by
+    intro hit
+    rw [stationAbscissas] at hit
+    rcases List.mem_append.mp hit with head | rest
+    · obtain ⟨r, hr, start⟩ := Option.mem_toList.mp head |> Option.mem_map.mp
+      exact (ends r (List.mem_of_mem_head? hr)).1 start
+    · obtain ⟨r, rm, finish⟩ := List.mem_map.mp rest
+      exact (ends r rm).2 finish
+  have noLeft (r : Run) (rm : r ∈ reflected) : r.left ≠ cut := by
+    obtain ⟨a,b⟩ := ends r rm
+    change min r.start r.finish ≠ cut
+    omega
+  have levels (r : Run) (rm : r ∈ reflected) : r.height ≤ top' := by
+    obtain ⟨old, om, rfl⟩ := List.mem_map.mp rm
+    exact bound' old om
+  have margin (r : Run) (rm : r ∈ slice reflected 0 cut) : top' + 1 + top' < r.left := by
+    obtain ⟨s, sm, positive, rfl⟩ := mem_slice.mp rm
+    obtain ⟨old, om, rfl⟩ := List.mem_map.mp sm
+    rw [(Run.clipped_bounds positive).1, Nat.zero_max, reflect_run_left]
+    exact space old om
+  let core := slice runs 0 right
+  let ports := core.filter fun r => r.right = right
+  let pairs := (leftSlicePortEdges runs right).map (fun (a,b) => (boundaryCapHeight top a, boundaryCapHeight top b))
+  let far (r : Run) := min (boundaryCapHeight top r) (portMate pairs (boundaryCapHeight top r))
+  let move (r : Run) := r.moveRightBoundary right (boundaryPortX right top r)
+  let cap (r : Run) := boundaryCap right top (far r) r
+  have perm : (core.map move ++ ports.map cap).Perm capped := insertBoundaryCaps_perm right top far core
+  let retained := roof.clipped 0 right
+  let screen := move retained
+  have positive : max 0 roof.left < min right roof.right := by omega
+  have retains : retained ∈ core := mem_slice.mpr ⟨roof, roofMem, positive, rfl⟩
+  have memScreen : screen ∈ capped := perm.mem_iff.mp (List.mem_append_left _ (List.mem_map_of_mem retains))
+  have ordered := Run.clipped_ordered (List.all_eq_true.mp (ordered_of_check checked) roof roofMem) positive
+  have rightAt : retained.right = right := (Run.clipped_bounds positive).2.1.trans (min_eq_left span.2.le)
+  have leftAt : retained.left = roof.left := (Run.clipped_bounds positive).1.trans (Nat.zero_max _)
+  have extend : right ≤ boundaryPortX right top retained := by unfold boundaryPortX; omega
+  have data := moveRightBoundary_data ordered rightAt.le extend
+  have minPoint : screen.left < left := data.1.trans_lt (leftAt.trans_lt span.1)
+  have maxPoint : left < screen.right := by
+    have rightEq := (moveRightBoundary_data ordered rightAt.le extend).2.1
+    change screen.right = _ at rightEq
+    rw [ite_eq_left rightAt] at rightEq
+    exact rightEq ▸ apart.trans_le extend
+  have inReflected : mirror screen ∈ reflected := List.mem_map_of_mem memScreen
+  have rootBound := within screen memScreen screen.right screen.edge_points.2
+  have mirrorsLeft : (mirror screen).left < cut := by
+    change (screen.reindex (bound - ·) id).left < bound - left
+    rw [reflect_run_left]
+    omega
+  have mirrorsRight : cut < (mirror screen).right := by
+    change bound - left < (screen.reindex (bound - ·) id).right
+    rw [reflect_run_right]
+    omega
+  have part : max 0 (mirror screen).left < min cut (mirror screen).right := by omega
+  have port : ∃ r ∈ slice reflected 0 cut, r.right = cut :=
+    ⟨(mirror screen).clipped 0 cut, mem_slice.mpr ⟨mirror screen, inReflected, part, rfl⟩,
+      (Run.clipped_bounds part).2.1.trans (min_eq_left mirrorsRight.le)⟩
+  exact exists_checked_capLeftSlice_of_valid_slice reflectedCheck sliceValid fresh' noLeft levels margin port
+
+end MapFolding.RayDiagram
