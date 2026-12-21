@@ -246,7 +246,7 @@ theorem RayChainPartition.prepend_east_to_capped_chain
       ∀ p ≠ Fin.last (word.length+1), InsideTunnel (wallInterval layout.wallRank p)
         (wallInterval layout.wallRank (Fin.last (word.length+1))) := by
   let g := Fin.last word.length
-  obtain ⟨lower,_,within,across,start,_⟩ :=
+  obtain ⟨lower,_,within,across,start,_,_⟩ :=
     chain.assemble_with_rank_comparisons order injective children strip
   have off : g ∉ columns := fun h => ((all _).mp h) rfl
   have part : last.castSucc ∈ chain.part 0 :=

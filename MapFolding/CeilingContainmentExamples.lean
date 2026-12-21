@@ -578,7 +578,10 @@ private theorem stripOrder (first : Bool) :
   refine SublevelWallOrder.enclose_uncovered_strips stations checked uncovered strips parity children ?_ ?_
   · intro i j p t leaves inc owns used
     have inStrip := (strips.chain i).mem_lowerColumns.mpr ⟨t, owns⟩
-    obtain ⟨k, kept, side⟩ := used
+    obtain ⟨ray, side⟩ := used
+    let k := ((strips.chain i).ray ray).val
+    have kept : RetainedCut (strips.chain i).lowerColumns k := (strips.chain i).retained_contact ray
+    change k.val % 2 = j.val % 2 at side
     have active : k = 0 ∨ k = 5 :=
       (show ∀ k : Fin w.length, RetainedCut lower k → k = 0 ∨ k = 5 by unfold RetainedCut; decide)
         k ⟨belongs kept.1, belongs kept.2⟩
@@ -587,13 +590,13 @@ private theorem stripOrder (first : Bool) :
       fun q pm => (show ∀ q ∈ lower, ¬ (x (gapLeft w q) ≤ 10 ∧ 10 < x (gapRight w q)) by decide) q (belongs pm)
     have sideOfCut := (strips.chain i).one_side_of_empty_unit checked empty
     rcases outside j p (lower4 ▸ leaves) inc (belongs inStrip) with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-    · have atK : k = 5 := active.resolve_left (fun eq => by subst k; exact (by decide : ¬ (0 % 2 = 1 % 2)) side)
-      subst k
+    · have atK : k = 5 := active.resolve_left (fun eq => by rw [eq] at side; exact (by decide : ¬ (0 % 2 = 1 % 2)) side)
+      rw [atK] at kept
       exact sideOfCut.elim
         (fun all => (by decide : ¬ x (gapRight w (5 : Fin w.length).castSucc) ≤ 10) (all _ kept.1) |>.elim)
         (fun all => (by decide : ¬ 10 ≤ x (gapLeft w 1)) (all _ inStrip) |>.elim)
-    · have atK : k = 0 := active.resolve_right (fun eq => by subst k; exact (by decide : ¬ (5 % 2 = 4 % 2)) side)
-      subst k
+    · have atK : k = 0 := active.resolve_right (fun eq => by rw [eq] at side; exact (by decide : ¬ (5 % 2 = 4 % 2)) side)
+      rw [atK] at kept
       exact sideOfCut.elim
         (fun all => (by decide : ¬ x (gapRight w 5) ≤ 10) (all _ inStrip) |>.elim)
         (fun all => (by decide : ¬ 10 ≤ x (gapLeft w (0 : Fin w.length).castSucc)) (all _ kept.1) |>.elim)

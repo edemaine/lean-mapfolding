@@ -776,8 +776,10 @@ theorem exists_lower_wall_order_of_end_order {first : Bool} {needStart needFinis
         lower.Exposed ((chain.phase + 1) % 2) p) ∧
       (needFinish → ∀ {p : Wall word.length}, chain.Owns (Fin.last m) p.2 →
         (children (Fin.last m)).order.Exposed ((chain.phase + m) % 2) p →
-        lower.Exposed ((chain.phase + m) % 2) p) :=
-  chain.toStrip.exists_lower_wall_order_of_end_order stations checked strip opposite children
+        lower.Exposed ((chain.phase + m) % 2) p) := by
+  obtain ⟨layout, nested, compare, left, right, _⟩ :=
+    chain.toStrip.exists_lower_wall_order_of_end_order stations checked strip opposite children
+  exact ⟨layout, nested, compare, left, right⟩
 
 theorem exists_lower_wall_order {first : Bool}
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)

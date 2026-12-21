@@ -304,6 +304,26 @@ private theorem block_pair_noncrossing {α : Type*} {f rank : α → Nat} {a b c
       fin_cases i <;> fin_cases j <;> simp [compare, ab, ac, ad, bc, bd, cd, Ne.symm]) 0 1 2 3
   exact (not_congr transfer).mpr links
 
+/-- A wall exposed in its child must also lie outside every joining
+link on that page. This can be checked using child ranks and the
+comparisons inside the wall's own child. -/
+def PortClearance (coord : Fin (m + 1) → Wall word.length → Nat)
+    (blockRank : Nat → Nat) (i : Fin (m + 1)) (p : Wall word.length) (parity : Nat) : Prop :=
+  ∀ j k, RetainedCut columns j → j.val % 2 = parity →
+    chain.index j.castSucc ≠ chain.index j.succ →
+    chain.index (leftTunnelColumn word j) = (k : Fin m).castSucc →
+    chain.index (rightTunnelColumn word j) = k.succ →
+    (i ≠ k.castSucc ∧ i ≠ k.succ ∧
+      ¬ BetweenWalls (blockRank k.val) (blockRank (k.val + 1)) (blockRank i.val)) ∨
+    (i = k.castSucc ∧ ∀ a,
+      if chain.advance k.val then coord i p ≤
+        coord i (a, leftTunnelColumn word j)
+      else coord i (a, leftTunnelColumn word j) ≤ coord i p) ∨
+    (i = k.succ ∧ ∀ a,
+      if chain.advance k.val then coord i (a, rightTunnelColumn word j) ≤
+        coord i p
+      else coord i p ≤ coord i (a, rightTunnelColumn word j))
+
 /-- Assemble the child orders with prescribed block ranks. Contacts
 with disjoint blocks use the rank comparisons. Contacts sharing a
 block use a comparison between the two local ports. -/
@@ -342,20 +362,7 @@ theorem assemble_with_rank_comparisons (drawing : WordDrawingOrder x height) (in
           blockRank (chain.index p.2).val < blockRank (chain.index q.2).val)) ∧
       ∀ i {p : Wall word.length}, p.2 ∈ chain.part i → ∀ parity,
         (children i).order.Exposed parity p →
-        (∀ j k, RetainedCut columns j → j.val % 2 = parity →
-          chain.index j.castSucc ≠ chain.index j.succ →
-          chain.index (leftTunnelColumn word j) = (k : Fin m).castSucc →
-          chain.index (rightTunnelColumn word j) = k.succ →
-          (i ≠ k.castSucc ∧ i ≠ k.succ ∧
-            ¬ BetweenWalls (blockRank k.val) (blockRank (k.val + 1)) (blockRank i.val)) ∨
-          (i = k.castSucc ∧ ∀ a,
-            if chain.advance k.val then (children i).order.coord p ≤
-              (children i).order.coord (a, leftTunnelColumn word j)
-            else (children i).order.coord (a, leftTunnelColumn word j) ≤ (children i).order.coord p) ∨
-          (i = k.succ ∧ ∀ a,
-            if chain.advance k.val then (children i).order.coord (a, rightTunnelColumn word j) ≤
-              (children i).order.coord p
-            else (children i).order.coord p ≤ (children i).order.coord (a, rightTunnelColumn word j))) →
+        chain.PortClearance (fun i => (children i).order.coord) blockRank i p parity →
         order.Exposed parity p := by
   let coord := chain.assembleCoord children blockRank
   let group (p : Wall word.length) := chain.index p.2
@@ -598,20 +605,7 @@ theorem assemble_with_rank_comparisons (drawing : WordDrawingOrder x height) (in
         · exact joining jm km js ks ne side a b }
   have expose (i : Fin (m + 1)) {p : Wall word.length} (pm : p.2 ∈ chain.part i)
       {parity : Nat} (free : (children i).order.Exposed parity p)
-      (safe : ∀ j k, RetainedCut columns j → j.val % 2 = parity →
-        chain.index j.castSucc ≠ chain.index j.succ →
-        chain.index (leftTunnelColumn word j) = (k : Fin m).castSucc →
-        chain.index (rightTunnelColumn word j) = k.succ →
-        (i ≠ k.castSucc ∧ i ≠ k.succ ∧
-          ¬ BetweenWalls (blockRank k.val) (blockRank (k.val + 1)) (blockRank i.val)) ∨
-        (i = k.castSucc ∧ ∀ a,
-          if chain.advance k.val then (children i).order.coord p ≤
-            (children i).order.coord (a, leftTunnelColumn word j)
-          else (children i).order.coord (a, leftTunnelColumn word j) ≤ (children i).order.coord p) ∨
-        (i = k.succ ∧ ∀ a,
-          if chain.advance k.val then (children i).order.coord (a, rightTunnelColumn word j) ≤
-            (children i).order.coord p
-          else (children i).order.coord p ≤ (children i).order.coord (a, rightTunnelColumn word j))) :
+      (safe : chain.PortClearance (fun i => (children i).order.coord) blockRank i p parity) :
       assembly.Exposed parity p := by
     have here : group p = i := (chain.mem_part.mp pm).2
     intro j kept side a
@@ -725,20 +719,7 @@ theorem assemble (drawing : WordDrawingOrder x height) (injective : Function.Inj
       (∀ i, SameComparisons (chain.part i) order.coord (children i).order.coord) ∧
       ∀ i {p : Wall word.length}, p.2 ∈ chain.part i → ∀ parity,
         (children i).order.Exposed parity p →
-        (∀ j k, RetainedCut columns j → j.val % 2 = parity →
-          chain.index j.castSucc ≠ chain.index j.succ →
-          chain.index (leftTunnelColumn word j) = (k : Fin m).castSucc →
-          chain.index (rightTunnelColumn word j) = k.succ →
-          (i ≠ k.castSucc ∧ i ≠ k.succ ∧
-            ¬ BetweenWalls (blockRank k.val) (blockRank (k.val + 1)) (blockRank i.val)) ∨
-          (i = k.castSucc ∧ ∀ a,
-            if chain.advance k.val then (children i).order.coord p ≤
-              (children i).order.coord (a, leftTunnelColumn word j)
-            else (children i).order.coord (a, leftTunnelColumn word j) ≤ (children i).order.coord p) ∨
-          (i = k.succ ∧ ∀ a,
-            if chain.advance k.val then (children i).order.coord (a, rightTunnelColumn word j) ≤
-              (children i).order.coord p
-            else (children i).order.coord p ≤ (children i).order.coord (a, rightTunnelColumn word j))) →
+        chain.PortClearance (fun i => (children i).order.coord) blockRank i p parity →
         order.Exposed parity p := by
   obtain ⟨order,contains,compare,_,expose⟩ := chain.assemble_with_rank_comparisons drawing injective
     children blockRank distinct stepRank separatedLinks adjacentLinks
@@ -780,7 +761,11 @@ theorem assemble_with_rank_comparisons (drawing : WordDrawingOrder x height) (in
         order.Exposed ((chain.phase + 1) % 2) p) ∧
       (∀ {p : Wall word.length} (_pm : p.2 ∈ chain.part (Fin.last m)) (_h : needFinish),
         (children (Fin.last m)).order.Exposed ((chain.phase + m) % 2) p →
-        order.Exposed ((chain.phase + m) % 2) p) := by
+        order.Exposed ((chain.phase + m) % 2) p) ∧
+      ∀ i {p : Wall word.length}, p.2 ∈ chain.part i → ∀ parity,
+        (children i).order.Exposed parity p →
+        chain.sections.PortClearance (fun i => (children i).order.coord) strip.rank i p parity →
+        order.Exposed parity p := by
   have separates (j k : Fin word.length) (u v : Fin m)
       (jm : RetainedCut columns j) (km : RetainedCut columns k)
       (jc : chain.sections.index j.castSucc ≠ chain.sections.index j.succ)
@@ -800,7 +785,7 @@ theorem assemble_with_rank_comparisons (drawing : WordDrawingOrder x height) (in
       have := chain.port_page jm jc u (Or.inr jr)
       have := chain.port_page km kc v (Or.inl kl)
       omega)
-  refine ⟨order, contains, compare, across, ?_, ?_⟩
+  refine ⟨order, contains, compare, across, ?_, ?_, expose⟩
   · intro p pm required free
     apply expose 0 pm _ free
     intro j k kept same crosses left _
@@ -846,7 +831,7 @@ theorem assemble (drawing : WordDrawingOrder x height) (injective : Function.Inj
       (∀ {p : Wall word.length} (_pm : p.2 ∈ chain.part (Fin.last m)) (_h : needFinish),
         (children (Fin.last m)).order.Exposed ((chain.phase + m) % 2) p →
         order.Exposed ((chain.phase + m) % 2) p) := by
-  obtain ⟨order,contains,compare,_,start,finish⟩ :=
+  obtain ⟨order,contains,compare,_,start,finish,_⟩ :=
     chain.assemble_with_rank_comparisons drawing injective children strip
   exact ⟨order,contains,compare,start,finish⟩
 

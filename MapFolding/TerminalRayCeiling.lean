@@ -8463,7 +8463,9 @@ private theorem uncovered_order_with_separated_strips
   obtain ⟨n, ⟨strips⟩⟩ := exists_separated_ceiling_strips stations checked nonempty
   choose child encloses using children
   apply SublevelWallOrder.enclose_uncovered_strips stations checked uncovered strips parity child
-  · intro i j p t leaves inc owns used
+  · rintro i j p t leaves inc owns ⟨k, side⟩
+    have used : UsesPage (strips.chain i).lowerColumns (j.val % 2) :=
+      ⟨_, (strips.chain i).retained_contact k, side⟩
     let A := (strips.chain i).component t
     have own : (gapSegment order injective p).Within A.val.val.ofBelowHeight := owns
     have pm := strict_lower_of_contact checked own

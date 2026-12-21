@@ -284,7 +284,7 @@ theorem sublevelColumns_eq_insert_strictLowerColumns {g : Gap word}
     · exact Or.inl (gapSegment_injective order injective (within.eq_of_height_eq checked eq))
 
 /-- Assemble distinct strips under an uncovered ceiling. An exterior
-port needs a strip-end exposure only when that strip uses its page. -/
+port needs a strip-end exposure only when its page joins children of the strip. -/
 theorem SublevelWallOrder.enclose_uncovered_strips
     {g : Gap word} {n : Nat}
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
@@ -295,7 +295,7 @@ theorem SublevelWallOrder.enclose_uncovered_strips
       SublevelWallOrder order injective first A.val.val.ofBelowHeight)
     (portSide : ∀ i {j p t}, ¬ RetainedCut (strictLowerColumns order injective g) j →
       GapIncident p j → (strips.chain i).Owns t p →
-      UsesPage (strips.chain i).lowerColumns (j.val % 2) →
+      (∃ k : Fin (strips.contacts i), ((strips.chain i).ray k).val.val % 2 = j.val % 2) →
       ((strips.chain i).NeedsStart ∧ t = 0 ∧ j.val % 2 = ((strips.chain i).phase + 1) % 2) ∨
       ((strips.chain i).NeedsFinish ∧ t = Fin.last (strips.contacts i) ∧
         j.val % 2 = ((strips.chain i).phase + strips.contacts i) % 2))
@@ -320,5 +320,59 @@ theorem SublevelWallOrder.enclose_uncovered_strips
     · have inP := mem_sublevelColumns.mpr ownsP
       have inQ := mem_sublevelColumns.mpr ownsQ
       exact Or.inr ⟨(compare A inQ inP).mpr inside.1, (compare A inP inQ).mpr inside.2⟩
+
+/-- Assemble a touching chain with a specified order of its children.
+A port can be anywhere in the chain if its walls clear the joining
+links and fit any new turn on their page. -/
+theorem SublevelWallOrder.enclose_touching_children
+    {g : Gap word} {m : Nat} (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (opposite : ∀ j k : Fin m, j.val + 1 = k.val →
+      (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2)
+    {needStart needFinish : Prop}
+    (ranks : RayChain.EndOrder m (chain.advance first) needStart needFinish)
+    (children : ∀ i, SublevelWallOrder order injective first ((chain.component i).val.val.ofBelowHeight))
+    (clear : ∀ i {j p}, ¬ RetainedCut chain.lowerColumns j → GapIncident p j →
+      chain.Owns i p → ∀ a,
+      (chain.partition first stations checked opposite).sections.PortClearance
+        (fun t => (children t).walls.coord) ranks.rank i (a, p) (j.val % 2))
+    (fits : ExteriorPortsFit chain.lowerColumns g (fun p q =>
+      (GapOverlap x p q ∧ height (gapRun word p) < height (gapRun word q)) ∨
+      ∃ i, chain.Owns i p ∧ chain.Owns i q ∧
+        InsideTunnel (coordinateInterval (children i).walls.coord p)
+          (coordinateInterval (children i).walls.coord q))) :
+    ∃ out : SublevelWallOrder order injective first (gapSegment order injective g), out.Encloses g := by
+  let part := chain.partition first stations checked opposite
+  have member {i p} : p ∈ part.part i ↔ chain.Owns i p :=
+    chain.mem_partition_part stations checked opposite
+  have localOrders (i) : ∃ localOrder : part.ChildOrder height i,
+      localOrder.order.coord = (children i).walls.coord :=
+    (children i).toChildOrder part i (fun _ => member)
+  choose child coord using localOrders
+  obtain ⟨wall, nested, compare, _, _, _, exposure⟩ :=
+    part.assemble_with_rank_comparisons order injective child ranks
+  have columns : chain.lowerColumns = strictLowerColumns order injective g :=
+    Finset.ext fun p => (chain.mem_lowerColumns_iff_within checked (p := p)).trans mem_strictLowerColumns.symm
+  apply SublevelWallOrder.enclose_lower wall (columns := columns.symm ▸ sublevelColumns_eq_insert_strictLowerColumns checked)
+  · intro p pm
+    simpa only [Segment.height, gapSegment_height] using (chain.mem_lowerColumns_iff_within checked |>.mp pm).1
+  · exact nested
+  · intro j p leaves inc pm a
+    obtain ⟨i, own⟩ := chain.mem_lowerColumns.mp pm
+    have partMem := member.mpr own
+    apply exposure i (p := (a, p)) partMem (j.val % 2)
+    · exact (child i).exposed j
+        (fun kept => leaves ⟨(part.mem_part.mp kept.1).1, (part.mem_part.mp kept.2).1⟩)
+        partMem inc a
+    · simpa only [coord] using clear i leaves inc own a
+  · intro j k p turn leaves inc pm side
+    rcases fits turn leaves inc pm side with same | ⟨ov, low⟩ | ⟨i, ownsP, ownsQ, inside⟩
+    · exact Or.inl same
+    · exact Or.inr (nested pm (port_mem turn) ov low)
+    · have inP := member.mpr ownsP
+      have inQ := member.mpr ownsQ
+      rw [← coord i] at inside
+      exact Or.inr ⟨(compare i inQ inP).mpr inside.1, (compare i inP inQ).mpr inside.2⟩
 
 end MapFolding.ComponentAssembly

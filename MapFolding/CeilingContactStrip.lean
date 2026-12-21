@@ -78,6 +78,15 @@ noncomputable def lowerColumns : Finset (Gap word) := by
   classical
   simp [lowerColumns]
 
+theorem retained_contact (k : Fin m) : RetainedCut chain.lowerColumns (chain.ray k).val := by
+  have left := chain.mem_lowerColumns.mpr ⟨k.castSucc, chain.leftPort k⟩
+  have right := chain.mem_lowerColumns.mpr ⟨k.succ, chain.rightPort k⟩
+  unfold RetainedCut
+  cases dir : goingRight word (chain.ray k).val.val <;>
+    simp only [leftTunnelColumn, rightTunnelColumn, dir, Bool.false_eq_true, ↓reduceIte] at left right
+  · exact ⟨right, left⟩
+  · exact ⟨left, right⟩
+
 /-- The north or south label of a contact with the lower chain. -/
 def color (k : Fin m) : Ray :=
   if word.get (chain.ray k).val = .north then .north else .south
@@ -364,14 +373,25 @@ theorem exists_lower_wall_order_of_end_order {first : Bool} {needStart needFinis
         lower.Exposed ((chain.phase + 1) % 2) p) ∧
       (needFinish → ∀ {p : Wall word.length}, chain.Owns (Fin.last m) p.2 →
         (children (Fin.last m)).order.Exposed ((chain.phase + m) % 2) p →
-        lower.Exposed ((chain.phase + m) % 2) p) := by
+        lower.Exposed ((chain.phase + m) % 2) p) ∧
+      ∀ i {p : Wall word.length}, chain.Owns i p.2 → ∀ page,
+        (children i).order.Exposed page p →
+        (∀ k : Fin m, (chain.ray k).val.val % 2 ≠ page) →
+        lower.Exposed page p := by
   obtain ⟨strip⟩ := strip
-  obtain ⟨lower, contains, compare, start, finish⟩ := (chain.partition first stations checked opposite).assemble
-    order injective children strip
-  exact ⟨lower, contains, compare,
+  obtain ⟨lower, contains, compare, _, start, finish, expose⟩ :=
+    (chain.partition first stations checked opposite).assemble_with_rank_comparisons order injective children strip
+  refine ⟨lower, contains, compare,
     fun use {_} mem free => start ((chain.mem_partition_part stations checked opposite).mpr mem) use free,
-    fun use {_} mem free => finish ((chain.mem_partition_part stations checked opposite).mpr mem) use free⟩
-
+    fun use {_} mem free => finish ((chain.mem_partition_part stations checked opposite).mpr mem) use free, ?_⟩
+  intro i p owns page free noContact
+  apply expose i ((chain.mem_partition_part stations checked opposite).mpr owns) page free
+  intro j k kept side crosses left _
+  obtain ⟨t, ray, atLeft, _, aligned⟩ := chain.exists_aligned_contact checked kept crosses
+  have eq : t = k := Fin.castSucc_injective _ (atLeft.symm.trans left)
+  subst t
+  exact (noContact k ((RayStationStack.aligned_agree order injective stations checked ray
+    (chain.ray k).property.1 aligned).2.symm.trans side)).elim
 
 /-- Whether the strip must keep ports on its exterior left page. -/
 def NeedsStart : Prop :=
