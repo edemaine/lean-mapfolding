@@ -20,8 +20,9 @@ theorem exposed_orders_of_right_excursion {pre middle post : List Run} {a b : Ru
     (orders : CompatibleDrawingOrders
       (.east :: word (slice (pre ++ a :: (middle ++ b :: post)) line bound) ++ [.west]))
     (first : Bool) :
-    ∃ out : TunnelWallOrder first (word (slice (pre ++ a :: (middle ++ b :: post)) line bound)).get,
-      out.InitialPageExposed ∧ out.TerminalPageExposed := by
+    let inside := slice (pre ++ a :: (middle ++ b :: post)) line bound
+    ∃ (nonempty : inside ≠ []) (out : TunnelWallOrder first (word inside).get),
+      out.InitialPageExposed ∧ out.TerminalPageExposed ∧ RespectsTraversalNesting out nonempty := by
   let full := pre ++ a :: (middle ++ b :: post)
   let head := a.clipped line bound
   let last := b.clipped line bound
@@ -132,7 +133,9 @@ theorem exposed_orders_of_right_excursion {pre middle post : List Run} {a b : Ru
     exact joins_slice_of_positive checked original (same ▸ tStart)
       ((le_max_right _ _).trans (bounded s (List.of_mem_zip original).1))
       (positive s sMem) (positive t (List.mem_cons_of_mem _ tMem))
+  dsimp only
   rw [clip] at orders ⊢
+  refine ⟨List.cons_ne_nil _ _, ?_⟩
   exact exposed_orders_of_left_return conditions hDir lDir (congrArg Run.start stagedHead)
     (congrArg Run.finish stagedLast) pos midRight (by simpa only [head, last, Run.clipped_height] using rise) ends clear edges orders first
 
@@ -151,8 +154,9 @@ theorem exposed_orders_of_shorter_right_excursion
     (smaller : ∀ short, short.length < (word (pre ++ a :: (middle ++ b :: post))).length →
       CompatibleDrawingOrders short)
     (first : Bool) :
-    ∃ out : TunnelWallOrder first (word (slice (pre ++ a :: (middle ++ b :: post)) line bound)).get,
-      out.InitialPageExposed ∧ out.TerminalPageExposed :=
+    let inside := slice (pre ++ a :: (middle ++ b :: post)) line bound
+    ∃ (nonempty : inside ≠ []) (out : TunnelWallOrder first (word inside).get),
+      out.InitialPageExposed ∧ out.TerminalPageExposed ∧ RespectsTraversalNesting out nonempty :=
   exposed_orders_of_right_excursion checked bounded aCross bCross apart separate fresh goRight rise
     (smaller _ (capped_word_of_slice_inside_right_excursion_shorter checked bounded aCross bCross
       apart separate goRight exterior)) first

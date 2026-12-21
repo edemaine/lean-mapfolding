@@ -850,6 +850,113 @@ theorem check_staggered_left_return
 
 end MapFolding.RayDiagram
 
+namespace MapFolding.RayDiagram.Segment
+
+/-- The segment of a nonempty traversal at a word column. This also
+indexes a clipped traversal with coincident initial and final endpoints. -/
+def ofTraversal {runs : List Run} (nonempty : runs ≠ []) (i : Fin ((word runs).length + 1)) :
+    Segment runs :=
+  (all runs).get (Fin.cast (all_length nonempty).symm i)
+
+private theorem get_traversal_data {runs : List Run} (nonempty : runs ≠ [])
+    (i : Fin ((word runs).length + 1)) :
+    (runs.flatMap (fun r => (r.points.zip r.points.tail).map (r.height, ·)))[i.val]? =
+      some ((ofTraversal nonempty i).height, (ofTraversal nonempty i).traversalEndpoints) := by
+  have index : i.val < (all runs).length := (all_length nonempty).symm ▸ i.isLt
+  rw [← all_traversalData, List.getElem?_map, List.getElem?_eq_getElem index]
+  rfl
+
+private theorem endpoints_of_ordered {runs : List Run} (ordered : runs.all Run.wellOrdered = true)
+    (s : Segment runs) :
+    min s.traversalEndpoints.1 s.traversalEndpoints.2 = s.left ∧
+      max s.traversalEndpoints.1 s.traversalEndpoints.2 = s.right := by
+  have width := (s.run.segment_lt (List.all_eq_true.mp ordered s.run s.runMem) s.segmentMem).le
+  cases dir : s.run.forward <;> simp [traversalEndpoints, dir, min_eq_left width, max_eq_right width,
+    min_eq_right width, max_eq_left width]
+
+/-- Moving the initial point of a rightward first run farther left
+preserves the height and right endpoint of each segment and can only
+decrease its left endpoint. -/
+theorem ofTraversal_move_start {head : Run} {rest : List Run} {p : Nat}
+    (ordered : (head :: rest).all Run.wellOrdered = true)
+    (movedOrdered : ({head with start := p} :: rest).all Run.wellOrdered = true)
+    (heading : head.forward = true) (outward : p ≤ head.start)
+    (i : Fin ((word (head :: rest)).length + 1)) :
+    let before := ofTraversal (runs := head :: rest) (List.cons_ne_nil _ _) i
+    let after := ofTraversal (runs := {head with start := p} :: rest) (List.cons_ne_nil _ _) i
+    after.height = before.height ∧ after.left ≤ before.left ∧ after.right = before.right := by
+  let original := head :: rest
+  let moved : Run := {head with start := p}
+  let updated := moved :: rest
+  let before := ofTraversal (runs := original) (List.cons_ne_nil _ _) i
+  let after := ofTraversal (runs := updated) (List.cons_ne_nil _ _) i
+  let tailPoints := head.marks.map Prod.fst ++ [head.finish]
+  obtain ⟨x, xs, shape⟩ : ∃ x xs, tailPoints = x :: xs := by
+    cases h : head.marks <;> simp [tailPoints, h]
+  let data (r : Run) := (r.points.zip r.points.tail).map (r.height, ·)
+  let shared := ((x :: xs).zip xs).map (head.height, ·) ++ rest.flatMap data
+  have originalData : original.flatMap data = (head.height, head.start, x) :: shared := by
+    have points : head.points = head.start :: x :: xs := congrArg (List.cons head.start) shape
+    simp only [original, List.flatMap_cons, data, points, List.tail_cons, List.zip_cons_cons,
+      List.map_cons, List.cons_append, shared]
+  have updatedData : updated.flatMap data = (head.height, p, x) :: shared := by
+    have points : moved.points = p :: x :: xs := congrArg (List.cons p) shape
+    simp only [updated, List.flatMap_cons, data, points, List.tail_cons, List.zip_cons_cons,
+      List.map_cons, List.cons_append, shared]
+    rfl
+  have oldAt := get_traversal_data (runs := original) (List.cons_ne_nil _ _) i
+  have newAt := get_traversal_data (runs := updated) (List.cons_ne_nil _ _) i
+  change (original.flatMap data)[i.val]? = some (before.height, before.traversalEndpoints) at oldAt
+  change (updated.flatMap data)[i.val]? = some (after.height, after.traversalEndpoints) at newAt
+  rw [originalData] at oldAt
+  rw [updatedData] at newAt
+  have ⟨oldL, oldR⟩ := endpoints_of_ordered ordered before
+  have ⟨newL, newR⟩ := endpoints_of_ordered movedOrdered after
+  change after.height = before.height ∧ after.left ≤ before.left ∧ after.right = before.right
+  cases index : i.val with
+  | zero =>
+    simp only [index, List.getElem?_cons_zero] at oldAt newAt
+    have oldData := Prod.mk.inj (Option.some.inj oldAt)
+    have newData := Prod.mk.inj (Option.some.inj newAt)
+    rw [← oldData.2] at oldL oldR
+    rw [← newData.2] at newL newR
+    have rightward : head.start ≤ x := by
+      have h := List.all_eq_true.mp ordered head List.mem_cons_self
+      have goes := of_decide_eq_true heading
+      have point : x ∈ tailPoints := shape.symm ▸ List.mem_cons_self
+      rcases List.mem_append.mp point with mark | endpoint
+      · obtain ⟨m, mem, atX⟩ := List.mem_map.mp mark
+        have left := (head.mark_inside h mem).1
+        rw [atX, Run.left, min_eq_left goes.le] at left
+        exact left.le
+      · exact (List.mem_singleton.mp endpoint).symm ▸ goes.le
+    rw [← oldL, ← newL, ← oldR, ← newR, min_eq_left rightward,
+      min_eq_left (outward.trans rightward), max_eq_right rightward, max_eq_right (outward.trans rightward)]
+    exact ⟨newData.1.symm.trans oldData.1, outward, rfl⟩
+  | succ j =>
+    simp only [index, List.getElem?_cons_succ] at oldAt newAt
+    obtain ⟨height, endpoints⟩ := Prod.mk.inj (Option.some.inj (newAt.symm.trans oldAt))
+    rw [endpoints] at newL newR
+    exact ⟨height, (newL.symm.trans oldL).le, newR.symm.trans oldR⟩
+
+end MapFolding.RayDiagram.Segment
+
+namespace MapFolding.RayDiagram
+
+open ComponentAssembly
+
+/-- A wall order nests the tunnels of the overlapping segments of its
+traversal in the order of their heights. -/
+def RespectsTraversalNesting {runs : List Run} {first : Bool}
+    (layout : TunnelWallOrder first (word runs).get) (nonempty : runs ≠ []) : Prop :=
+  ∀ p q : Gap (word runs),
+    let sp := Segment.ofTraversal nonempty p
+    let sq := Segment.ofTraversal nonempty q
+    sp.height < sq.height → sp.Overlaps sq →
+    InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank q)
+
+end MapFolding.RayDiagram
+
 namespace MapFolding.RayDiagram
 
 open ComponentAssembly GluingCandidate
@@ -871,8 +978,9 @@ theorem exposed_orders_of_left_return
       joins (head :: (middle ++ [last])) a b = true)
     (orders : CompatibleDrawingOrders (.east :: (word (head :: (middle ++ [last])) ++ [.west])))
     (first : Bool) :
-    ∃ out : TunnelWallOrder first (word (head :: (middle ++ [last]))).get,
-      out.InitialPageExposed ∧ out.TerminalPageExposed := by
+    let core := head :: (middle ++ [last])
+    ∃ out : TunnelWallOrder first (word core).get,
+      out.InitialPageExposed ∧ out.TerminalPageExposed ∧ RespectsTraversalNesting out (List.cons_ne_nil _ _) := by
   obtain ⟨valid, reads⟩ :=
     check_staggered_left_return conditions heading ending starts finishes positive middleInside
       ends marksClear joinsCore
@@ -937,9 +1045,30 @@ theorem exposed_orders_of_left_return
         · exact (middleInside s.run mid).le
         · rw [List.mem_singleton.mp final, finalLeft]
       exact le.trans_lt (lower.trans_lt width)
-  obtain ⟨layout, initial, terminal, _⟩ := exposed_orders_of_compatible_double_cap (bound := bound)
+  obtain ⟨layout, initial, terminal, nesting⟩ := exposed_orders_of_compatible_double_cap (bound := bound)
     (level := level) valid startDir ending (by rw [startAt, finishes]; omega)
     within low startClear finishClear pastEnds (by rwa [reads]) first
-  exact reads ▸ ⟨layout, initial, terminal⟩
+  let widened := {head with start := line - 1} :: (middle ++ [last])
+  have widenedOrder : widened.all Run.wellOrdered = true := by
+    have h := ordered_of_check valid
+    change staggered.all Run.wellOrdered = true at h
+    simpa only [staggered, moved, widened] using h
+  let HasOrder (r : Run) :=
+    let runs := r :: (middle ++ [last])
+    ∃ out : TunnelWallOrder first (word runs).get,
+      out.InitialPageExposed ∧ out.TerminalPageExposed ∧ RespectsTraversalNesting out (List.cons_ne_nil _ _)
+  have beforeMove : HasOrder start := ⟨layout, initial, terminal, nesting⟩
+  have transfer : HasOrder {head with start := line - 1} := moved ▸ beforeMove
+  obtain ⟨out, initial, terminal, contains⟩ := transfer
+  refine ⟨out, initial, terminal, ?_⟩
+  intro p q
+  dsimp only
+  intro lower overlaps
+  obtain ⟨hp, lp, rp⟩ := Segment.ofTraversal_move_start conditions.ordered widenedOrder heading
+    (show line - 1 ≤ head.start by omega) p
+  obtain ⟨hq, lq, rq⟩ := Segment.ofTraversal_move_start conditions.ordered widenedOrder heading
+    (show line - 1 ≤ head.start by omega) q
+  exact contains p q (by rwa [hp, hq])
+    ⟨by rw [rq]; exact lp.trans_lt overlaps.1, by rw [rp]; exact lq.trans_lt overlaps.2⟩
 
 end MapFolding.RayDiagram
