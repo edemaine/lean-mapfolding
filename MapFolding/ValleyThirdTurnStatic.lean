@@ -450,7 +450,8 @@ theorem solveWordCached_complete_of_three_turn_valley (first : Bool)
   (solveWordCached_iff_three_turn_valley_matches left middle right firstMarked lastMarked).mpr
     (three_turn_valley_matches_of_flatFoldable first left middle right lastMarked folded)
 
-private theorem ray_interval_of_append {w pre post : List Junction} {rays : List Ray}
+/-- Read a consecutive ray run at the end of a specified prefix. -/
+theorem ray_interval_of_append {w pre post : List Junction} {rays : List Ray}
     (reads : w = pre ++ (valleyLabels rays ++ post)) :
     ∃ run : JunctionInterval w.length rays.length,
       run.start = pre.length ∧ ∀ i, w.get (run.junction i) = (rays.get i).junction := by
@@ -466,7 +467,8 @@ private theorem ray_interval_of_append {w pre post : List Junction} {rays : List
   simp only [valleyLabels,List.getElem_map,List.get_eq_getElem]
   cases rays.get i <;> rfl
 
-private theorem turn_at_append {w pre post : List Junction} {turn : Junction}
+/-- Read the specified junction immediately after a prefix. -/
+theorem turn_at_append {w pre post : List Junction} {turn : Junction}
     (reads : w = pre ++ turn :: post) : ∃ j : Fin w.length, j.val = pre.length ∧ w.get j = turn := by
   have within : pre.length < w.length := by simp [reads]
   refine ⟨⟨pre.length,within⟩,rfl,?_⟩

@@ -636,6 +636,30 @@ def reversed {size : Nat} (interval : JunctionInterval n size) : JunctionInterva
 @[simp] theorem takePrefix_all (interval : JunctionInterval n middleLength) :
     interval.takePrefix middleLength le_rfl = interval := by cases interval; rfl
 
+/-- Traverse both runs of a projection backwards. -/
+def RayProjection.reverse_traversal (proj : outer.RayProjection middle layout) :
+    outer.reversed.RayProjection middle.reversed layout.reverse where
+  host p := (proj.host p.rev).rev
+  contains p := by
+    simpa only [ContainsGap, wallInterval, TunnelWallOrder.reverse, reversed_gap, Fin.rev_rev] using
+      proj.contains p.rev
+  follows j := by
+    have moved := proj.follows j.rev
+    rw [← Fin.rev_castSucc, ← Fin.rev_succ] at moved
+    rcases moved with stay | ⟨k, page, slots⟩
+    · exact Or.inl (congrArg Fin.rev stay.symm)
+    · refine Or.inr ⟨k.rev, ?_, ?_⟩
+      · have left := (outer.junction k).isLt
+        have right := (middle.junction j.rev).isLt
+        rw [reversed_junction, reversed_junction, Fin.rev_rev]
+        simp only [Fin.val_rev]
+        omega
+      · rcases slots with ⟨a, b⟩ | ⟨a, b⟩
+        · exact Or.inl ⟨by simpa only [Fin.rev_succ] using congrArg Fin.rev b,
+            by simpa only [Fin.rev_castSucc] using congrArg Fin.rev a⟩
+        · exact Or.inr ⟨by simpa only [Fin.rev_castSucc] using congrArg Fin.rev b,
+            by simpa only [Fin.rev_succ] using congrArg Fin.rev a⟩
+
 /-- Restore the original indices of a projection found in the reflected word. -/
 def RayProjection.unreverse (proj : outer.reversed.RayProjection middle.reversed layout.reverse) :
     outer.RayProjection middle layout where

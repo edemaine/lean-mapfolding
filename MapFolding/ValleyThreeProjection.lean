@@ -271,6 +271,185 @@ theorem three_turn_valley_nested_entry
     refine Or.inr ⟨k,within,restored,startsAtEnd,endsAtStart,j,value,side.symm,enters,?_⟩
     exact external_wall_of_ray_entry layout j ray (firstP ▸ inC) outC _
 
+/-- When the lower projection revisits a host, its containing projection
+revisits the same host as well. A return crosses the last departure edge
+in reverse, and lifts uniquely across that edge. -/
+theorem RayProjection.host_eq_of_nested_repeat
+    {aLength bLength cLength : Nat}
+    {inner : JunctionInterval n aLength} {middle : JunctionInterval n bLength}
+    {outer : JunctionInterval n cLength} {layout : TunnelWallOrder first word}
+    (low : inner.RayProjection middle layout) (high : outer.RayProjection middle layout)
+    (outerRays : ∀ i, (word (outer.junction i)).switchWalls = true)
+    (nested : ∀ p, outer.ContainsGap layout (high.host p) (inner.gap (low.host p)))
+    {p q : Fin (bLength + 1)} (same : low.host p = low.host q) :
+    high.host p = high.host q := by
+  have near (j : Fin bLength) :
+      (low.host j.castSucc).val ≤ (low.host j.succ).val + 1 ∧
+        (low.host j.succ).val ≤ (low.host j.castSucc).val + 1 := by
+    rcases low.follows j with same | ⟨i, _, slots⟩
+    · rw [same]
+      omega
+    · rcases slots with ⟨source, target⟩ | ⟨source, target⟩ <;> rw [source, target] <;>
+        simp only [Fin.val_castSucc, Fin.val_succ] <;> omega
+  have samePage {a b : Fin (aLength+1)} {s t : Nat}
+      (one : inner.AdjacentOnSide s a b) (two : inner.AdjacentOnSide t a b) : s = t := by
+    obtain ⟨i, sideI, endsI⟩ := one
+    obtain ⟨j, sideJ, endsJ⟩ := two
+    have eq : i = j := by
+      apply Fin.ext
+      rcases endsI with ⟨srcI, dstI⟩ | ⟨srcI, dstI⟩ <;>
+        rcases endsJ with ⟨srcJ, dstJ⟩ | ⟨srcJ, dstJ⟩
+      all_goals
+        have src := congrArg Fin.val (srcI.symm.trans srcJ)
+        have dst := congrArg Fin.val (dstI.symm.trans dstJ)
+        simp only [Fin.val_succ, Fin.val_castSucc] at src dst
+        omega
+    exact sideI.symm.trans (eq ▸ sideJ)
+  have ordered (time : Nat) : ∀ (p q : Fin (bLength + 1)), q.val = time → p.val ≤ q.val →
+      low.host p = low.host q → high.host p = high.host q := by
+    induction time using Nat.strong_induction_on with
+    | ind time ih =>
+      intro p q qt pq same
+      by_cases eq : p = q
+      · exact congrArg high.host eq
+      have early : p.val < q.val := lt_of_le_of_ne pq (fun vals => eq (Fin.ext vals))
+      let final : Fin bLength := ⟨q.val - 1, by have := q.isLt; omega⟩
+      have atEnd : final.succ = q := Fin.ext (by change q.val - 1 + 1 = q.val; omega)
+      have previous : final.castSucc.val < time := by change q.val - 1 < time; omega
+      rcases low.follows final with still | arrival
+      · have holds := RayProjection.outer_stays_of_inner_stays low high outerRays (nested _) (nested _) still
+        rw [atEnd] at still holds
+        exact (ih final.castSucc.val previous p final.castSucc rfl
+          (by change p.val ≤ q.val - 1; omega) (same.trans still)).trans holds.symm
+      let visits := Finset.univ.filter (fun i : Fin (bLength + 1) => i.val < time ∧ low.host i = low.host q)
+      have visited : p ∈ visits := Finset.mem_filter.mpr ⟨Finset.mem_univ p, by omega, same⟩
+      let last := visits.max' ⟨p, visited⟩
+      obtain ⟨lastBefore, lastHost⟩ := (Finset.mem_filter.mp (visits.max'_mem ⟨p, visited⟩)).2
+      change last.val < time at lastBefore
+      change low.host last = low.host q at lastHost
+      have latest (i : Fin (bLength + 1)) (after : last.val < i.val) (before : i.val < time) :
+          low.host i ≠ low.host q := by
+        intro again
+        have mem : i ∈ visits := Finset.mem_filter.mpr ⟨Finset.mem_univ i, before, again⟩
+        have le : i ≤ last := visits.le_max' i mem
+        exact (Nat.not_le_of_lt after) le
+      let leave : Fin bLength := ⟨last.val, by have := q.isLt; omega⟩
+      have atLast : leave.castSucc = last := rfl
+      have notSame : low.host final.castSucc ≠ low.host q := by
+        rw [← atEnd]
+        intro same
+        rcases arrival with ⟨k, _, ⟨src, dst⟩ | ⟨src, dst⟩⟩ <;> rw [src, dst] at same
+        all_goals
+          have impossible := congrArg Fin.val same
+          simp only [Fin.val_succ, Fin.val_castSucc] at impossible
+          omega
+      have leavesEarly : leave.succ.val ≤ final.castSucc.val := by
+        have different : last ≠ final.castSucc := fun eq => notSame (eq ▸ lastHost)
+        have ne : last.val ≠ final.castSucc.val := fun eq => different (Fin.ext eq)
+        change last.val + 1 ≤ q.val - 1
+        change last.val ≠ q.val - 1 at ne
+        omega
+      have leaveHost : low.host leave.castSucc = low.host q := lastHost
+      have leftMove : inner.AdjacentOnSide ((middle.junction leave).val % 2)
+          (low.host leave.castSucc) (low.host leave.succ) := by
+        apply (low.follows leave).resolve_left
+        exact fun eq => latest leave.succ (Nat.lt_succ_self _) (leavesEarly.trans_lt previous) (eq.trans leaveHost)
+      have avoid (i : Fin (bLength + 1)) (above : leave.succ.val ≤ i.val)
+          (below : i.val ≤ final.castSucc.val) : (low.host i).val ≠ (low.host q).val := by
+        exact fun eq => latest i (lt_of_lt_of_le (Nat.lt_succ_self _) above)
+          (below.trans_lt previous) (Fin.ext eq)
+      have along (delta : Nat) (bound : leave.succ.val + delta ≤ final.castSucc.val) :
+          let i : Fin (bLength + 1) := ⟨leave.succ.val + delta, by have := final.castSucc.isLt; omega⟩
+          (low.host i).val < (low.host q).val ↔ (low.host leave.succ).val < (low.host q).val := by
+        induction delta with
+        | zero => exact Iff.rfl
+        | succ k ih =>
+          let j : Fin bLength := ⟨leave.succ.val + k, by have := final.isLt; change _ ≤ final.val at bound; omega⟩
+          have before : j.castSucc.val ≤ final.castSucc.val := by
+            change leave.succ.val + k ≤ final.castSucc.val
+            omega
+          have cmp := ih before
+          have adjacent := near j
+          have nextNe := avoid j.succ (by change _ ≤ leave.succ.val + k + 1; omega) bound
+          have prevNe := avoid j.castSucc (by change _ ≤ leave.succ.val + k; omega) before
+          change (low.host j.succ).val < (low.host q).val ↔ _
+          have preserve : (low.host j.succ).val < (low.host q).val ↔ (low.host j.castSucc).val < (low.host q).val := by
+            omega
+          exact preserve.trans cmp
+      let delta := final.castSucc.val - leave.succ.val
+      have atFinal : leave.succ.val + delta = final.castSucc.val := by omega
+      have sign := along delta atFinal.le
+      dsimp only at sign
+      rw [show (⟨leave.succ.val + delta, _⟩ : Fin (bLength + 1)) = final.castSucc from Fin.ext atFinal] at sign
+      have sameNeighbor : low.host leave.succ = low.host final.castSucc := by
+        have moveLeft := near leave
+        have moveRight := near final
+        rw [leaveHost] at moveLeft
+        rw [atEnd] at moveRight
+        have leaveNe := avoid leave.succ le_rfl leavesEarly
+        have finalNe := avoid final.castSucc leavesEarly le_rfl
+        apply Fin.ext
+        omega
+      have side : (middle.junction leave).val % 2 = (middle.junction final).val % 2 := by
+        rw [leaveHost, sameNeighbor] at leftMove
+        rw [atEnd] at arrival
+        exact samePage leftMove arrival.symm
+      have prior : high.host leave.succ = high.host final.castSucc :=
+        ih final.castSucc.val previous leave.succ final.castSucc rfl leavesEarly sameNeighbor
+      have first : high.host leave.castSucc = high.host q := by
+        have retreat : high.host leave.castSucc = high.host leave.succ ∨
+            outer.AdjacentOnSide ((middle.junction leave).val % 2) (high.host leave.succ)
+              (high.host leave.castSucc) :=
+          (high.follows leave).imp Eq.symm (AdjacentOnSide.symm outer)
+        have arrive := high.follows final
+        rw [prior, side] at retreat
+        rw [atEnd] at arrive
+        have contained := nested leave.castSucc
+        rw [leaveHost] at contained
+        exact outer.follows_ray_unique layout outerRays retreat arrive contained (nested q)
+      have fromP : high.host p = high.host last := ih last.val lastBefore p last rfl
+        (visits.le_max' p visited) (same.trans lastHost.symm)
+      exact fromP.trans first
+  rcases le_total p.val q.val with le | le
+  · exact ordered q.val p q rfl le same
+  · exact (ordered p.val q p rfl le same.symm).symm
+
+/-- A nested projection between the two ends of the inner host run
+determines a projection of that run into the outer host run. -/
+theorem RayProjection.factor_of_nested_backward
+    {aLength bLength cLength : Nat}
+    {inner : JunctionInterval n aLength} {middle : JunctionInterval n bLength}
+    {outer : JunctionInterval n cLength} {layout : TunnelWallOrder first word}
+    (low : inner.RayProjection middle layout) (high : outer.RayProjection middle layout)
+    (outerRays : ∀ i, (word (outer.junction i)).switchWalls = true)
+    (nested : ∀ p, outer.ContainsGap layout (high.host p) (inner.gap (low.host p)))
+    (starts : low.host 0 = Fin.last aLength) (ends : low.host (Fin.last bLength) = 0) :
+    ∃ factor : outer.RayProjection inner layout, ∀ p, factor.host (low.host p) = high.host p := by
+  have reaches (i : Fin (aLength + 1)) : ∃ p, low.host p = i := by
+    by_cases last : i = Fin.last aLength
+    · exact ⟨0, starts.trans last.symm⟩
+    have before : i.val < aLength := lt_of_le_of_ne (Fin.le_last _) (fun eq => last (Fin.ext eq))
+    let j : Fin aLength := ⟨i.val, before⟩
+    exact ⟨(low.firstCrossing starts ends j).cut.succ, (low.firstCrossing starts ends j).target⟩
+  let pick (i : Fin (aLength + 1)) := (reaches i).choose
+  have picks (i : Fin (aLength + 1)) : low.host (pick i) = i := (reaches i).choose_spec
+  have agrees (i : Fin (aLength + 1)) (p : Fin (bLength + 1)) (eq : low.host p = i) :
+      high.host (pick i) = high.host p :=
+    low.host_eq_of_nested_repeat high outerRays nested ((picks i).trans eq.symm)
+  let factor : outer.RayProjection inner layout := ⟨fun i => high.host (pick i), by
+    intro i
+    have held := nested (pick i)
+    rwa [picks] at held, by
+    intro j
+    let hit := low.firstCrossing starts ends j
+    have a := agrees j.succ hit.cut.castSucc hit.source
+    have b := agrees j.castSucc hit.cut.succ hit.target
+    have step := high.follows hit.cut
+    change high.host (pick j.succ) = high.host (pick j.castSucc) ∨ _
+    rw [a, b, hit.side]
+    exact step.imp Eq.symm (AdjacentOnSide.symm outer)⟩
+  exact ⟨factor, fun p => agrees (low.host p) p rfl⟩
+
 /-- Projecting a host run into a higher run also projects any middle
 run it already hosts. -/
 def RayProjection.comp
@@ -703,6 +882,225 @@ theorem nested_descent_projects_into_ascent
       westKind eastKind bEnd cStart cEnd aStart bBefore short route start atEnd middleHosts
       middleAtStart middleAtEnd begins sideW exits).elim
 
+/-- The first descent follows a nested opening arm all the way through it.
+The next junction approaches the far end from outside on the free page. -/
+theorem maximal_opening_projection_inside_ascent
+    {aLength bLength cLength : Nat}
+    (a : JunctionInterval n aLength) (b : JunctionInterval n bLength)
+    (c : JunctionInterval n cLength) (layout : TunnelWallOrder first word) (marked : 0 < aLength)
+    (aRays : ∀ j, (word (a.junction j)).switchWalls = true)
+    (bRays : ∀ j, (word (b.junction j)).switchWalls = true)
+    (cRays : ∀ j, (word (c.junction j)).switchWalls = true)
+    {e u : Fin n} (eKind : word e = .east) (uKind : word u = .west)
+    (aEnd : a.start + aLength = e.val) (bStart : b.start = e.val + 1)
+    (bEnd : b.start + bLength = u.val) (cStart : c.start = u.val + 1)
+    (high : c.RayProjection b layout) (highEnd : high.host (Fin.last bLength) = 0)
+    (inside : c.ContainsGap layout (high.host 0) e.castSucc) :
+    ∃ k, ∃ within : k ≤ bLength, ∃ low : a.RayProjection (b.takePrefix k within) layout,
+      low.host 0 = Fin.last aLength ∧ low.host (Fin.last k) = 0 ∧
+      (∃ factor : c.RayProjection a layout,
+        ∀ p : Fin (k + 1), factor.host (low.host p) = high.host (p.castLE (Nat.succ_le_succ within))) ∧
+      ∃ exit : Fin n, exit.val = b.start + k ∧ exit.val % 2 ≠ a.start % 2 ∧
+        ∀ s, (layout.wallRank (s, exit.succ)).val < (wallInterval layout.wallRank (a.gap 0)).1 ∨
+          (wallInterval layout.wallRank (a.gap 0)).2 < (layout.wallRank (s, exit.succ)).val := by
+  obtain ⟨k, within, low, starts, stops⟩ := exists_maximal_projection_from_east a b layout marked
+    aRays bRays eKind aEnd bStart
+  have g (p : Fin (aLength + 1)) (q : Fin (cLength + 1)) : a.gap p ≠ c.gap q := by
+    intro eq
+    have pos := congrArg Fin.val eq
+    change a.start + p.val = c.start + q.val at pos
+    have := p.isLt
+    omega
+  have j (p : Fin aLength) (q : Fin cLength) : a.junction p ≠ c.junction q := by
+    intro eq
+    exact g p.castSucc q.castSucc (by simp only [gap_castSucc, eq])
+  have aLast : a.gap (Fin.last aLength) = e.castSucc := Fin.ext aEnd
+  have anchored : c.ContainsGap layout ((high.takePrefix k within).host 0) (a.gap (low.host 0)) := by
+    simpa only [RayProjection.takePrefix, Fin.castLE_zero, starts, aLast] using inside
+  have nested := low.nesting_of_start (high.takePrefix k within) aRays cRays j g anchored
+  have exitCertificate :
+      low.host (Fin.last k) = 0 ∧
+      ∃ exit : Fin n, exit.val = b.start + k ∧ exit.val % 2 ≠ a.start % 2 ∧
+        ∀ s, (layout.wallRank (s, exit.succ)).val < (wallInterval layout.wallRank (a.gap 0)).1 ∨
+          (wallInterval layout.wallRank (a.gap 0)).2 < (layout.wallRank (s, exit.succ)).val := by
+    rcases stops with full | ⟨edge, atCut, atEnd, side, outside⟩
+    · subst k
+      change a.RayProjection b layout at low
+      have cFirst : c.gap 0 = u.succ := Fin.ext (by simpa only [gap, Fin.val_zero, Nat.add_zero, Fin.val_succ] using cStart)
+      have lastHost : (high.takePrefix bLength within).host (Fin.last bLength) = 0 := by
+        change high.host ((Fin.last bLength).castLE (Nat.succ_le_succ within)) = 0
+        rwa [show (Fin.last bLength).castLE (Nat.succ_le_succ within) = Fin.last bLength from Fin.ext rfl]
+      have nestedLast := nested (Fin.last bLength)
+      rw [lastHost, ContainsGap, cFirst] at nestedLast
+      have finishes : low.host (Fin.last bLength) = 0 := by
+        by_contra short
+        exact low.cannot_finish_inside_west_outer aRays bRays aEnd bStart bEnd eKind uKind
+          starts short nestedLast
+      rw [finishes] at nestedLast
+      refine ⟨finishes, u, bEnd.symm, ?_, fun s => ?_⟩
+      · intro same
+        let firstRay : Fin aLength := ⟨0, marked⟩
+        have ne : a.junction firstRay ≠ u := by
+          intro eq
+          have pos := congrArg Fin.val eq
+          change a.start + 0 = u.val at pos
+          omega
+        have parity : (a.junction firstRay).val % 2 = u.val % 2 := by
+          change (a.start + 0) % 2 = _
+          simpa only [Nat.add_zero] using same.symm
+        have uTurn : (word u).switchWalls = false := by rw [uKind]; rfl
+        have notEast : Junction.west ≠ .east := by decide
+        have last := low.contains (Fin.last bLength)
+        have lastGap : b.gap (Fin.last bLength) = u.castSucc := Fin.ext bEnd
+        rw [finishes, ContainsGap, lastGap] at last
+        have force := layout.same_side_ray_turn_force_inside ne parity (aRays firstRay) uTurn
+          (g := a.gap 0) (Or.inl rfl)
+        simp only [turnInner, turnOuter, uKind, notEast, ↓reduceIte] at force
+        exact (Nat.lt_asymm (force last).1 nestedLast.1)
+      · cases s
+        · exact Or.inl nestedLast.1
+        · exact Or.inr nestedLast.2
+    · let cut := b.junction edge
+      have prev : (b.takePrefix k within).gap (Fin.last k) = cut.castSucc := Fin.ext (by
+        change b.start + k = b.start + edge.val
+        rw [atCut])
+      have enters : a.ContainsGap layout 0 cut.castSucc := by
+        have held := low.contains (Fin.last k)
+        rwa [atEnd, prev] at held
+      have ray : (word cut).switchWalls = true := bRays edge
+      have revRay : ((word cut.rev.rev).reverseTurn).switchWalls = true := by
+        simpa only [Fin.rev_rev, Junction.switchWalls_reverseTurn] using ray
+      have revIn : InsideTunnel (wallInterval layout.reverse.wallRank cut.rev.succ)
+          (wallInterval layout.reverse.wallRank (a.gap 0).rev) := by
+        simpa only [ContainsGap, wallInterval, TunnelWallOrder.reverse, Fin.rev_succ, Fin.rev_rev] using enters
+      have revOut : ¬ InsideTunnel (wallInterval layout.reverse.wallRank cut.rev.castSucc)
+          (wallInterval layout.reverse.wallRank (a.gap 0).rev) := by
+        simpa only [ContainsGap, wallInterval, TunnelWallOrder.reverse, Fin.rev_castSucc, Fin.rev_rev] using outside
+      refine ⟨atEnd, cut, by change b.start + edge.val = b.start + k; rw [atCut], ?_, fun s => ?_⟩
+      · simpa only [cut, junction, Fin.val_zero, Nat.add_zero] using side
+      · simpa only [wallInterval, TunnelWallOrder.reverse, Fin.rev_castSucc, Fin.rev_rev] using
+          external_wall_of_ray_entry layout.reverse cut.rev revRay revIn revOut s
+  obtain ⟨ends, exit⟩ := exitCertificate
+  obtain ⟨factor, agrees⟩ := low.factor_of_nested_backward (high.takePrefix k within) cRays nested starts ends
+  exact ⟨k, within, low, starts, ends, ⟨factor, agrees⟩, exit⟩
+
+/-- If the ascent hosts the first descent and the final descent is longer,
+the ascent host at the opening turn also contains its outer tunnel. -/
+theorem ascent_hosts_opening_east_of_long_descent
+    {bLength cLength dLength : Nat}
+    (b : JunctionInterval n bLength) (c : JunctionInterval n cLength)
+    (d : JunctionInterval n dLength) (layout : TunnelWallOrder first word)
+    (marked : 0 < cLength) (long : bLength < dLength)
+    (bRays : ∀ j, (word (b.junction j)).switchWalls = true)
+    (cRays : ∀ j, (word (c.junction j)).switchWalls = true)
+    (dRays : ∀ j, (word (d.junction j)).switchWalls = true)
+    {e u v : Fin n} (eKind : word e = .east) (uKind : word u = .west) (vKind : word v = .east)
+    (bStart : b.start = e.val + 1) (bEnd : b.start + bLength = u.val)
+    (cStart : c.start = u.val + 1) (cEnd : c.start + cLength = v.val)
+    (dStart : d.start = v.val + 1)
+    (route : c.RayProjection b layout) (ends : route.host (Fin.last bLength) = 0) :
+    c.ContainsGap layout (route.host 0) e.castSucc := by
+  let t := wallInterval layout.wallRank
+  have distinct (j : Fin cLength) : c.junction j ≠ e := by
+    intro same
+    have pos := congrArg Fin.val same
+    change c.start + j.val = e.val at pos
+    omega
+  by_cases adjacent : ∃ q, c.AdjacentOnSide (e.val % 2) (route.host 0) q
+  · exact route.hosts_east_outer_of_incidence cRays eKind bStart distinct adjacent
+  have endpoint : route.host 0 = 0 ∨ route.host 0 = Fin.last cLength := by
+    by_cases zero : route.host 0 = 0
+    · exact Or.inl zero
+    by_cases last : route.host 0 = Fin.last cLength
+    · exact Or.inr last
+    have pos : 0 < (route.host 0).val := Nat.pos_of_ne_zero (fun h => zero (Fin.ext h))
+    have before : (route.host 0).val < cLength :=
+      lt_of_le_of_ne (Fin.le_last _) (fun h => last (Fin.ext h))
+    exact (adjacent (c.exists_adjacent_on_side_of_interior (Nat.mod_lt _ (by decide)) pos before)).elim
+  have bFirst : b.gap 0 = e.succ := Fin.ext (by simpa only [gap, Fin.val_zero, Nat.add_zero, Fin.val_succ] using bStart)
+  have eTurn : (word e).switchWalls = false := by rw [eKind]; rfl
+  have eInside : InsideTunnel (t e.succ) (t e.castSucc) := by
+    simpa only [turnInner, turnOuter, eKind, ↓reduceIte] using layout.turn_inner_inside e eTurn
+  have hosted : InsideTunnel (t e.succ) (t (c.gap (route.host 0))) := by
+    simpa only [ContainsGap, bFirst] using route.contains 0
+  have separate : e.castSucc ≠ c.gap (route.host 0) := by
+    intro same
+    have pos := congrArg Fin.val same
+    change e.val = c.start + (route.host 0).val at pos
+    omega
+  apply (LaminarTunnels.containers_comparable (layout.laminar separate)
+    (layout.ordered e.succ).le eInside hosted).resolve_right
+  intro wraps
+  rcases endpoint with atStart | atEnd
+  · let back := route.reverse_traversal
+    have backStart : back.host 0 = Fin.last cLength := by
+      change (route.host (0 : Fin (bLength + 1)).rev).rev = _
+      rw [Fin.rev_zero, ends, Fin.rev_zero]
+    have backEnd : back.host (Fin.last bLength) = Fin.last cLength := by
+      change (route.host (Fin.last bLength).rev).rev = _
+      rw [Fin.rev_last, atStart, Fin.rev_zero]
+    have short : back.host (Fin.last bLength) ≠ 0 := by
+      rw [backEnd]
+      exact fun eq => (Nat.ne_of_gt marked) (congrArg Fin.val eq)
+    have cBackEnd : c.reversed.start + cLength = u.rev.val := by
+      have := u.isLt
+      have := c.fits
+      simp only [reversed, Fin.val_rev]
+      omega
+    have bBackStart : b.reversed.start = u.rev.val + 1 := by
+      have := u.isLt
+      simp only [reversed, Fin.val_rev]
+      omega
+    have bBackEnd : b.reversed.start + bLength = e.rev.val := by
+      have := e.isLt
+      have := b.fits
+      simp only [reversed, Fin.val_rev]
+      omega
+    have revC (j : Fin cLength) : ((word (c.reversed.junction j).rev).reverseTurn).switchWalls = true := by
+      rw [reversed_junction, Fin.rev_rev, Junction.switchWalls_reverseTurn]
+      exact cRays j.rev
+    have revB (j : Fin bLength) : ((word (b.reversed.junction j).rev).reverseTurn).switchWalls = true := by
+      rw [reversed_junction, Fin.rev_rev, Junction.switchWalls_reverseTurn]
+      exact bRays j.rev
+    have inside : InsideTunnel
+        (wallInterval layout.reverse.wallRank (c.reversed.gap (back.host (Fin.last bLength))))
+        (wallInterval layout.reverse.wallRank e.rev.succ) := by
+      simpa only [wallInterval, TunnelWallOrder.reverse, reversed_gap, backEnd, Fin.rev_succ,
+        Fin.rev_rev, Fin.rev_last, atStart] using wraps
+    exact back.cannot_finish_inside_west_outer revC revB cBackEnd bBackStart bBackEnd
+      (by simp [uKind, Junction.reverseTurn]) (by simp [eKind, Junction.reverseTurn])
+      backStart short inside
+  · let last : Fin cLength := ⟨cLength - 1, by omega⟩
+    have sameSide : e.val % 2 = v.val % 2 := by
+      by_contra different
+      have side : (c.junction last).val % 2 = e.val % 2 := by
+        change (c.start + (cLength - 1)) % 2 = _
+        omega
+      have eq : route.host 0 = last.succ := by
+        rw [atEnd]
+        exact Fin.ext (by change cLength = cLength - 1 + 1; omega)
+      exact adjacent ⟨last.castSucc, last, side, Or.inr ⟨eq, rfl⟩⟩
+    have eBefore : e ≠ v := fun eq => by have := congrArg Fin.val eq; omega
+    have vTurn : (word v).switchWalls = false := by rw [vKind]; rfl
+    have cLast : c.gap (Fin.last cLength) = v.castSucc := Fin.ext cEnd
+    have dFirst : d.gap 0 = v.succ := Fin.ext (by simpa only [gap, Fin.val_zero, Nat.add_zero, Fin.val_succ] using dStart)
+    have force := layout.same_side_turns_force_inside eBefore sameSide eTurn vTurn
+    simp only [turnInner, turnOuter, eKind, vKind, ↓reduceIte] at force
+    have begins : d.ContainsGap layout 0 (b.gap 0) := by
+      rw [ContainsGap, dFirst, bFirst]
+      exact force (by simpa only [atEnd, cLast] using wraps) (by simpa only [atEnd, cLast] using hosted)
+    have before : b.start + bLength ≤ v.val := by omega
+    obtain ⟨dHosts, dAtStart⟩ := nested_descent_projects_into_ascent c d b layout marked bRays dRays cRays
+      uKind vKind bEnd cStart cEnd dStart before route atEnd ends begins
+    obtain ⟨k, fits, through, starts, finishes⟩ := reaches_end_of_nested_descent c d b layout marked
+      bRays dRays cRays uKind vKind bEnd cStart cEnd dStart before dHosts dAtStart route atEnd ends begins
+    let matchIndex : Fin dLength ↪o Fin k := OrderEmbedding.ofStrictMono
+      (fun i => (through.forwardCrossing starts finishes i).cut)
+      (fun _ _ early => RayProjection.ForwardCrossing.order through _ _ early)
+    have length : dLength ≤ k := by
+      simpa only [Fintype.card_fin] using Fintype.card_le_of_injective matchIndex matchIndex.injective
+    omega
+
 /-- The entry link exposes the first wall against any same-page link
 whose endpoints remain inside the specified tunnel. -/
 theorem start_wall_clear_of_external_entry {len : Nat}
@@ -763,6 +1161,62 @@ theorem start_wall_clear_of_external_entry {len : Nat}
   · rintro (⟨_,cross⟩ | ⟨_,cross⟩)
     · exact (right.2.trans high).not_gt cross
     · exact (left.2.trans high).not_gt cross
+
+/-- A backward projection from an external entry to a west turn
+matches at first crossings and has zero balance at both ends. -/
+theorem backward_projection_match_from_entry_to_west
+    {outerLetters floorLetters : List RayMatching.Ray} (layout : TunnelWallOrder first word)
+    (outer : JunctionInterval n outerLetters.length) (floor : JunctionInterval n floorLetters.length)
+    (readOuter : ∀ j, word (outer.junction j) = (outerLetters.get j).junction)
+    (readFloor : ∀ j, word (floor.junction j) = (floorLetters.get j).junction)
+    (marked : 0 < outerLetters.length)
+    {entry west : Fin n} (westKind : word west = .west)
+    (floorStart : floor.start = entry.val + 1) (floorEnd : floor.start + floorLetters.length = west.val)
+    (outerStart : outer.start = west.val + 1) (entrySide : entry.val % 2 = (outer.start + outerLetters.length) % 2)
+    (outside : (layout.wallRank ((word entry).switchWalls, entry.castSucc)).val <
+        (wallInterval layout.wallRank (outer.gap (Fin.last outerLetters.length))).1 ∨
+      (wallInterval layout.wallRank (outer.gap (Fin.last outerLetters.length))).2 <
+        (layout.wallRank ((word entry).switchWalls, entry.castSucc)).val)
+    (route : outer.RayProjection floor layout)
+    (starts : route.host 0 = Fin.last outerLetters.length) (ends : route.host (Fin.last floorLetters.length) = 0) :
+    ∃ matching : Fin outerLetters.reverse.length ↪o Fin floorLetters.length,
+      (∀ i, matching i = (route.firstCrossing starts ends (i.cast List.length_reverse).rev).cut) ∧
+      (∀ i, outerLetters.reverse.get i = floorLetters.get (matching i)) ∧
+      (∀ i, RayMatching.balance (outerLetters.reverse.take i.val) =
+        RayMatching.balance (floorLetters.take (matching i).val)) ∧
+      RayMatching.balance floorLetters = RayMatching.balance outerLetters.reverse := by
+  have outerRays (j : Fin outerLetters.length) : (word (outer.junction j)).switchWalls = true := by
+    rw [readOuter]
+    cases outerLetters.get j <;> rfl
+  have floorRays (j : Fin floorLetters.length) : (word (floor.junction j)).switchWalls = true := by
+    rw [readFloor]
+    cases floorLetters.get j <;> rfl
+  have startSide : floor.start % 2 = (outer.start + outerLetters.length + 1) % 2 := by omega
+  have lengths : floorLetters.length % 2 = outerLetters.length % 2 := by omega
+  have outerFirst : outer.gap 0 = west.succ := Fin.ext (by
+    simpa only [gap, Fin.val_zero, Nat.add_zero, Fin.val_succ] using outerStart)
+  have floorLast : floor.gap (Fin.last floorLetters.length) = west.castSucc := Fin.ext floorEnd
+  have turn : (word west).switchWalls = false := by rw [westKind]; rfl
+  have phase : tunnelPhase first word (floor.gap 0) =
+      tunnelPhase first word (outer.gap (Fin.last outerLetters.length)) := by
+    rw [RayProjection.phase_along_ray_run outer outerRays (Fin.last outerLetters.length),
+      outerFirst, tunnelPhase_succ, turn, Bool.xor_false, ← floorLast,
+      RayProjection.phase_along_ray_run floor floorRays (Fin.last floorLetters.length)]
+    simp only [Fin.val_last, lengths, Bool.xor_assoc, Bool.xor_self, Bool.xor_false]
+  have free : route.StartWallExposedAt (Fin.last outerLetters.length) := by
+    intro j odd atLeft atRight b
+    have under (p : Fin (floorLetters.length + 1)) (there : route.host p = Fin.last outerLetters.length) :
+        InsideTunnel (wallInterval layout.wallRank (floor.gap p))
+          (wallInterval layout.wallRank (outer.gap (Fin.last outerLetters.length))) := by
+      simpa only [ContainsGap, there] using route.contains p
+    exact start_wall_clear_of_external_entry floor layout floorStart _ j odd
+      (under j.castSucc atLeft) (under j.succ atRight) outside b
+  obtain ⟨matching, cuts, labels, levels⟩ := RayProjection.backward_projection_match outer floor layout
+    readOuter readFloor startSide phase route starts ends free
+  have balance := RayProjection.balance_of_backward_projection outer floor layout readOuter readFloor
+    marked startSide phase lengths route starts ends free
+    (route.flattened_finish_free_at_west westKind floorEnd outerStart ends)
+  exact ⟨matching, cuts, labels, levels, by simpa only [RayMatching.balance_reverse] using balance⟩
 
 /-- The floor prefix follows the marked descent at equal phase and sees
 an exposed starting wall at the entry to the valley. -/
@@ -871,6 +1325,50 @@ theorem first_crossing_of_composed_projection
       exact (Nat.not_succ_le_self _) h
     exact (earlier pass.cut.castSucc early.le (pass.source.trans target.symm)).elim
 
+/-- A first passage through the higher host during a nested backward
+projection is also a first backward passage of the inner host. -/
+theorem first_crossing_of_composed_backward_projection
+    {aLength bLength cLength : Nat} {ascent : JunctionInterval n cLength}
+    {descent : JunctionInterval n aLength} {floor : JunctionInterval n bLength}
+    {layout : TunnelWallOrder first word}
+    (up : ascent.RayProjection descent layout) (high : ascent.RayProjection floor layout)
+    {k : Nat} (within : k ≤ bLength) (low : descent.RayProjection (floor.takePrefix k within) layout)
+    (start : low.host 0 = Fin.last aLength) (finish : low.host (Fin.last k) = 0)
+    (ascentRays : ∀ j, (word (ascent.junction j)).switchWalls = true)
+    (sameStart : up.host (Fin.last aLength) = high.host 0)
+    {i : Fin cLength} (hit : high.FirstCrossing i) (before : hit.cut.val < k) :
+    ∃ j, (low.firstCrossing start finish j).cut.castLE within = hit.cut := by
+  let lift := fun p : Fin (k + 1) => p.castLE (Nat.succ_le_succ within)
+  have agree (p : Fin (k + 1)) : up.host (low.host p) = high.host (lift p) :=
+    (up.comp low).host_eq_of_start (high.takePrefix k within) ascentRays
+      (by change up.host (low.host 0) = high.host 0; rw [start, sameStart]) p
+  let cut : Fin k := ⟨hit.cut.val, before⟩
+  have tgt : up.host (low.host cut.succ) = i.castSucc := (agree _).trans hit.target
+  have earlier (p : Fin (k + 1)) (lt : p.val ≤ cut.val) (same : low.host p = low.host cut.succ) :
+      False := by
+    have eq := (agree p).symm.trans ((congrArg up.host same).trans tgt)
+    have bound := hit.above (lift p) lt
+    rw [eq] at bound
+    exact (Nat.lt_irrefl _) bound
+  rcases low.follows cut with stays | ⟨j, _, ⟨source, target⟩ | ⟨source, target⟩⟩
+  · exact (earlier cut.castSucc le_rfl stays.symm).elim
+  · let pass := low.firstCrossing start finish j
+    have early : pass.cut < cut := by
+      by_contra! late
+      have h := pass.above cut.castSucc late
+      rw [source] at h
+      exact (Nat.lt_irrefl _) h
+    exact (earlier pass.cut.castSucc early.le (pass.source.trans target.symm)).elim
+  · let pass := low.firstCrossing start finish j
+    have eq : pass.cut = cut := by
+      rcases lt_trichotomy pass.cut cut with early | same | late
+      · exact (earlier pass.cut.succ early (pass.target.trans target.symm)).elim
+      · exact same
+      · have h := pass.above cut.succ late
+        rw [target] at h
+        exact ((Nat.lt_irrefl _) h).elim
+    exact ⟨j, Fin.ext (congrArg (fun z : Fin k => z.val) eq)⟩
+
 /-- The nested routes give the two balanced matches that the solver
 checks at the asymmetrical pair of turns. -/
 theorem arrangable_of_nested_valley_projection
@@ -919,31 +1417,11 @@ theorem arrangable_of_nested_valley_projection
   obtain ⟨dMatch,dCuts,dLabels,dLevels⟩ := nested_descent_crossing_match layout ascent descent floor
     ascentRays readDescent readFloor westKind eastKind fStart fEnd cStart cEnd dStart entrySide outside
     descentHosts descentBegins throughDescent atStart atEnd
-  have sameLength : floorLetters.length%2 = ascentLetters.length%2 := by omega
-  have startSide : floor.start%2 = (ascent.start+ascentLetters.length+1)%2 := by omega
-  have floorLast : floor.gap (Fin.last floorLetters.length) = west.castSucc := Fin.ext fEnd
-  have ascentFirst : ascent.gap 0 = west.succ := Fin.ext (by simpa [gap] using cStart)
-  have ascentLast : ascent.gap (Fin.last ascentLetters.length) = east.castSucc := Fin.ext cEnd
-  have rise : (word west).switchWalls = false := by rw [westKind]; rfl
-  have phase : tunnelPhase first word (floor.gap 0) =
-      tunnelPhase first word (ascent.gap (Fin.last ascentLetters.length)) := by
-    rw [RayProjection.phase_along_ray_run ascent ascentRays (Fin.last ascentLetters.length),
-      ascentFirst,tunnelPhase_succ,rise,Bool.xor_false,← floorLast,
-      RayProjection.phase_along_ray_run floor floorRays (Fin.last floorLetters.length)]
-    simp only [Fin.val_last,sameLength,Bool.xor_assoc,Bool.xor_self,Bool.xor_false]
-  have startFree : floorHosts.StartWallExposedAt (Fin.last ascentLetters.length) := by
-    intro j odd atLeft atRight b
-    have hosted (p : Fin (floorLetters.length+1)) (atLast : floorHosts.host p = Fin.last ascentLetters.length) :
-        InsideTunnel (wallInterval layout.wallRank (floor.gap p)) (wallInterval layout.wallRank east.castSucc) := by
-      simpa only [ContainsGap,atLast,ascentLast] using floorHosts.contains p
-    exact start_wall_clear_of_external_entry floor layout fStart east.castSucc j odd
-      (hosted j.castSucc atLeft) (hosted j.succ atRight) outside b
-  obtain ⟨cMatch,cCuts,cLabels,cLevels⟩ := RayProjection.backward_projection_match ascent floor layout
-    readAscent readFloor startSide phase floorHosts starts finishes startFree
-  have total := RayProjection.balance_of_backward_projection ascent floor layout readAscent readFloor
-    ascentMarked startSide phase sameLength floorHosts starts finishes startFree
-    (floorHosts.flattened_finish_free_at_west westKind fEnd cStart finishes)
-  rw [← RayMatching.balance_reverse ascentLetters] at total
+  obtain ⟨cMatch, cCuts, cLabels, cLevels, total⟩ := backward_projection_match_from_entry_to_west
+    layout ascent floor readAscent readFloor ascentMarked westKind fStart fEnd cStart
+    (by rw [cEnd]; exact entrySide)
+    (by simpa only [show ascent.gap (Fin.last ascentLetters.length) = east.castSucc from Fin.ext cEnd]
+      using outside) floorHosts starts finishes
   apply RayMatching.arrangable_of_compressed_prefix dMatch cMatch dLabels cLabels dLevels cLevels descentMarked total
   intro i early
   let cut := floorHosts.firstCrossing starts finishes (i.cast List.length_reverse).rev

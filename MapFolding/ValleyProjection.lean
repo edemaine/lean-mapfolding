@@ -260,11 +260,72 @@ def RayProjection.of_shift {size middleLength : Nat}
     change (interval.start + k.val) % 2 = (middle.start + j.val) % 2
     omega
 
+/-- Extend a projection to its original runs' positions in a larger
+stack whose wall comparisons on the original subword agree. -/
+def RayProjection.to_shift {size middleLength : Nat}
+    {middle : JunctionInterval n middleLength}
+    {first newFirst : Bool} {labels : Fin n → Junction} {newLabels : Fin size → Junction}
+    {layout : TunnelWallOrder first labels} {extended : TunnelWallOrder newFirst newLabels}
+    (subword : JunctionInterval size n)
+    (compares : ∀ p q : Wall n, (extended.wallRank (subword.wall p)).val <
+      (extended.wallRank (subword.wall q)).val ↔ (layout.wallRank p).val < (layout.wallRank q).val)
+    (route : interval.RayProjection middle layout) :
+    (interval.shiftedInto subword).RayProjection (middle.shiftedInto subword) extended where
+  host := route.host
+  contains p := by
+    have held := route.contains p
+    simp only [ContainsGap, InsideTunnel, shiftedInto_gap, wallInterval] at held ⊢
+    exact ⟨(compares (false, interval.gap (route.host p)) (false, middle.gap p)).mpr held.1,
+      (compares (true, middle.gap p) (true, interval.gap (route.host p))).mpr held.2⟩
+  follows j := by
+    rcases route.follows j with same | ⟨k, side, slots⟩
+    · exact Or.inl same
+    refine Or.inr ⟨k, ?_, slots⟩
+    change (interval.start + k.val) % 2 = (middle.start + j.val) % 2 at side
+    change (subword.start + interval.start + k.val) % 2 =
+      (subword.start + middle.start + j.val) % 2
+    omega
+
 namespace RayProjection
 
 variable {interval} {middleLength otherLength : Nat} {middle : JunctionInterval n middleLength}
   {other : JunctionInterval n otherLength}
   {first : Bool} {word : Fin n → Junction} {layout : TunnelWallOrder first word}
+
+/-- At an east turn, a host incident to a ray on the same folded side
+contains the outside of the turn as well as its inside. -/
+theorem hosts_east_outer_of_incidence (route : interval.RayProjection middle layout)
+    (rays : ∀ j, (word (interval.junction j)).switchWalls = true)
+    {east : Fin n} (eastKind : word east = .east) (middleStart : middle.start = east.val + 1)
+    (different : ∀ j, interval.junction j ≠ east)
+    (neighbor : ∃ q, interval.AdjacentOnSide (east.val % 2) (route.host 0) q) :
+    interval.ContainsGap layout (route.host 0) east.castSucc := by
+  obtain ⟨_, j, side, slots⟩ := neighbor
+  have incident : interval.gap (route.host 0) = (interval.junction j).castSucc ∨
+      interval.gap (route.host 0) = (interval.junction j).succ := by
+    rcases slots with ⟨atHost, _⟩ | ⟨atHost, _⟩
+    · exact Or.inl (atHost ▸ interval.gap_castSucc j)
+    · exact Or.inr (atHost ▸ interval.gap_succ j)
+  have inner : middle.gap 0 = east.succ := Fin.ext (by simpa only [gap, Fin.val_zero, Nat.add_zero, Fin.val_succ] using middleStart)
+  have turn : (word east).switchWalls = false := by rw [eastKind]; rfl
+  have covers := route.contains 0
+  rw [inner] at covers
+  have force := layout.same_side_ray_turn_force_inside (different j) side (rays j) turn incident
+  simp only [turnInner, turnOuter, eastKind, ↓reduceIte] at force
+  exact force covers
+
+/-- Two nested projections cannot change the outer host while the inner
+host stays fixed. -/
+theorem outer_stays_of_inner_stays (low : interval.RayProjection middle layout)
+    (high : other.RayProjection middle layout)
+    (outerRays : ∀ j, (word (other.junction j)).switchWalls = true)
+    {j : Fin middleLength}
+    (before : other.ContainsGap layout (high.host j.castSucc) (interval.gap (low.host j.castSucc)))
+    (after : other.ContainsGap layout (high.host j.succ) (interval.gap (low.host j.succ)))
+    (stays : low.host j.succ = low.host j.castSucc) :
+    high.host j.succ = high.host j.castSucc := by
+  rw [stays] at after
+  exact other.follows_ray_unique layout outerRays (high.follows j) (Or.inl rfl) after before
 
 /-- The entire projection is determined by its first host. -/
 theorem host_eq_of_start (a b : interval.RayProjection middle layout)

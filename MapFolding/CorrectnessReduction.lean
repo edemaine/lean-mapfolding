@@ -2149,6 +2149,96 @@ theorem east_west_east_ascent_hosts_descent_of_terminal_exposure (first : Bool)
     exact ⟨c, b, rfl, rfl, restore List.length_reverse List.length_reverse
       cRev bRev rfl rfl original starts⟩
 
+/-- The host of the first descent at its opening turn contains the
+outside of that turn in the original terminally exposed stack. -/
+theorem east_west_east_ascent_hosts_opening_of_terminal_exposure (first : Bool)
+    (left middle ascent right : List RayMatching.Ray) (marked : 0 < ascent.length) :
+    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
+      valleyLabels ascent ++ [.east] ++ valleyLabels right
+    ∀ (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed →
+      ∀ (c : JunctionInterval w.length ascent.length) (b : JunctionInterval w.length middle.length),
+        c.start = left.length + middle.length + 2 → b.start = left.length + 1 →
+        ∀ route : c.RayProjection b layout, route.host (Fin.last middle.length) = 0 →
+          c.ContainsGap layout (route.host 0) ⟨left.length, by simp [w, valleyLabels]⟩ := by
+  intro w layout free c b cStart bStart route ends
+  let extra := List.replicate (middle.length + 1) RayMatching.Ray.north
+  let suffix := valleyLabels extra
+  have noEast : .east ∉ suffix := by
+    intro mem
+    have read : reverseWord (valleyLabels extra.reverse) = valleyLabels extra.reverse.reverse :=
+      reverseWord_ray_labels extra.reverse
+    rw [List.reverse_reverse] at read
+    exact no_east_in_reverseWord (no_west_in_ray_labels extra.reverse) (read.symm ▸ mem)
+  obtain ⟨phase, extended, compares⟩ := layout.extend_preserving free noEast
+  let big := w ++ suffix
+  let preB := valleyLabels left ++ [.east]
+  let preC := preB ++ valleyLabels middle ++ [.west]
+  let preD := preC ++ valleyLabels ascent ++ [.east]
+  obtain ⟨e, eAt, eKind⟩ := turn_at_append (w := big) (pre := valleyLabels left) (turn := .east)
+    (post := valleyLabels middle ++ [.west] ++ valleyLabels ascent ++ [.east] ++ valleyLabels (right ++ extra))
+    (by simp [big, w, suffix, valleyLabels, List.append_assoc])
+  obtain ⟨u, uAt, uKind⟩ := turn_at_append (w := big) (pre := preB ++ valleyLabels middle) (turn := .west)
+    (post := valleyLabels ascent ++ [.east] ++ valleyLabels (right ++ extra))
+    (by simp [big, w, suffix, preB, valleyLabels, List.append_assoc])
+  obtain ⟨v, vAt, vKind⟩ := turn_at_append (w := big) (pre := preC ++ valleyLabels ascent) (turn := .east)
+    (post := valleyLabels (right ++ extra))
+    (by simp [big, w, suffix, preB, preC, valleyLabels, List.append_assoc])
+  obtain ⟨b', bAt, readB⟩ := ray_interval_of_append (w := big) (pre := preB) (rays := middle)
+    (post := [.west] ++ valleyLabels ascent ++ [.east] ++ valleyLabels (right ++ extra))
+    (by simp [big, w, suffix, preB, valleyLabels, List.append_assoc])
+  obtain ⟨c', cAt, readC⟩ := ray_interval_of_append (w := big) (pre := preC) (rays := ascent)
+    (post := [.east] ++ valleyLabels (right ++ extra))
+    (by simp [big, w, suffix, preB, preC, valleyLabels, List.append_assoc])
+  obtain ⟨d', dAt, readD⟩ := ray_interval_of_append (w := big) (pre := preD) (rays := right ++ extra)
+    (post := [])
+    (by simp [big, w, suffix, preB, preC, preD, valleyLabels, List.append_assoc])
+  let interval : JunctionInterval big.length w.length := ⟨0, by simp [big]⟩
+  have movedB : b.shiftedInto interval = b' := by
+    cases b'
+    apply (JunctionInterval.mk.injEq _ _ _ _).mpr
+    simpa only [interval, Nat.zero_add, bStart, preB, valleyLabels, List.length_append, List.length_map,
+      List.length_cons, List.length_nil] using bAt.symm
+  have movedC : c.shiftedInto interval = c' := by
+    cases c'
+    apply (JunctionInterval.mk.injEq _ _ _ _).mpr
+    simp only [interval, Nat.zero_add, cStart]
+    simp only [preC, preB, valleyLabels, List.length_append, List.length_map,
+      List.length_cons, List.length_nil] at cAt
+    omega
+  have rays {rs : List RayMatching.Ray} {run : JunctionInterval big.length rs.length}
+      (reads : ∀ j, big.get (run.junction j) = (rs.get j).junction) (j : Fin rs.length) :
+      (big.get (run.junction j)).switchWalls = true := by
+    rw [reads]
+    cases rs.get j <;> rfl
+  have long : middle.length < (right ++ extra).length := by simp [extra]; omega
+  have bBeg : b'.start = e.val + 1 := by simp [bAt, eAt, preB, valleyLabels]
+  have bEnd : b'.start + middle.length = u.val := by simp [bAt, uAt, valleyLabels]
+  have cBeg : c'.start = u.val + 1 := by simp [cAt, uAt, preC, Nat.add_assoc]
+  have cEnd : c'.start + ascent.length = v.val := by simp [cAt, vAt, valleyLabels]
+  have dBeg : d'.start = v.val + 1 := by simp [dAt, vAt, preD, Nat.add_assoc]
+  have eGap : interval.gap ⟨left.length, by simp [w, valleyLabels]⟩ = e.castSucc := by
+    apply Fin.ext
+    change 0 + left.length = e.val
+    simpa only [Nat.zero_add, valleyLabels, List.length_map] using eAt.symm
+  let shifted := JunctionInterval.RayProjection.to_shift c interval compares route
+  have transfer {a₁ a₂ : JunctionInterval big.length ascent.length}
+      {b₁ b₂ : JunctionInterval big.length middle.length}
+      (aEq : a₁ = a₂) (bEq : b₁ = b₂) (proj : a₁.RayProjection b₁ extended) :
+      ∃ ready : a₂.RayProjection b₂ extended, ready.host = proj.host := by
+    subst a₂
+    subst b₂
+    exact ⟨proj, rfl⟩
+  obtain ⟨ready, readyHosts⟩ := transfer movedC movedB shifted
+  have held := JunctionInterval.ascent_hosts_opening_east_of_long_descent b' c' d' extended marked long
+    (rays readB) (rays readC) (rays readD) eKind uKind vKind bBeg bEnd cBeg cEnd dBeg ready
+    (by rw [readyHosts]; exact ends)
+  rw [readyHosts] at held
+  change c'.ContainsGap extended (route.host 0) e.castSucc at held
+  rw [← movedC, ← eGap] at held
+  simp only [JunctionInterval.ContainsGap, InsideTunnel, JunctionInterval.shiftedInto_gap, wallInterval] at held ⊢
+  exact ⟨(compares (false, c.gap (route.host 0)) (false, _)).mp held.1,
+    (compares (true, _) (true, c.gap (route.host 0))).mp held.2⟩
+
 /-- Terminal exposure of an east-west-east word forces a match of its
 opening ray run into the first descent. Extending the last descent beyond
 the length of the first rules out the nested alternative. -/
