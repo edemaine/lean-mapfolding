@@ -582,6 +582,179 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_left_cap
     fun {j} cross {_} _ _ _ => (cross (same j.castSucc j.succ)).elim⟩⟩,
     fun cross => (cross (same _ _)).elim⟩
 
+open DiagramSeparator RayParity
+
+/-- If the highest gap sees no ray, each ray line in a drawing without
+ray separators still crosses a lower gap. -/
+theorem exists_lower_gap_straddling_ray_of_highest_without_visible_ray
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (noSeparator : ∀ line, DiagramSeparator x line → raysAt x line = ∅)
+    {g : Gap w} (highest : ∀ p : Gap w, p ≠ g → h (gapRun w p) < h (gapRun w g))
+    (noVisible : ∀ j, ¬ VisibleToGap x h j g)
+    {j : Fin w.length} (ray : (w.get j).switchWalls = true) :
+    ∃ p : Gap w, p ≠ g ∧ InGap x (markerPoint j) p := by
+  classical
+  let line := x (markerPoint j)
+  by_contra cannot
+  have marked : j ∈ raysAt x line := mem_raysAt.mpr ⟨ray, rfl⟩
+  have through : InGap x (markerPoint j) g := by
+    by_contra misses
+    have sep : DiagramSeparator x line := ⟨order.gaps, fun p => by
+      have none : ¬ InGap x (markerPoint j) p := by
+        by_cases eq : p = g
+        · rwa [eq]
+        · exact fun hit => cannot ⟨p, eq, hit⟩
+      change ¬ (x (gapLeft w p) < line ∧ line < x (gapRight w p)) at none
+      omega⟩
+    exact Finset.notMem_empty _ (noSeparator _ sep ▸ marked)
+  have fresh {p : WordPoint w} (atLine : x p = line) : ¬ IsStation w p := by
+    intro station
+    have atJ := stations station atLine
+    exact markerPoint_not_station ((switchWalls_eq_isRay j).symm.trans ray) (atJ ▸ station)
+  obtain ⟨k, kMem, greatest⟩ := Finset.exists_max_image (raysAt x line)
+    (fun k => h (gapRun w k.castSucc)) ⟨j, marked⟩
+  obtain ⟨kRay, kLine⟩ := mem_raysAt.mp kMem
+  have kBelow : h (gapRun w k.castSucc) < h (gapRun w g) := by
+    apply highest
+    intro atG
+    have ne : k.succ ≠ g := fun eq =>
+      Nat.succ_ne_self k.val (congrArg Fin.val (eq.trans atG.symm))
+    have lower := highest _ ne
+    rw [← ray_same_run k kRay, atG] at lower
+    exact (lt_irrefl _) lower
+  apply noVisible k
+  refine ⟨kRay, ?_, kBelow, ?_⟩
+  · change x (gapLeft w g) < x (markerPoint k) ∧ x (markerPoint k) < x (gapRight w g)
+    rwa [kLine]
+  · rintro ⟨m, lower, upper, lo, hi⟩
+    rw [kLine] at lo hi
+    obtain ⟨r, mem, height, left, right⟩ := drawWord_run_of_gap_of_order order.gaps injective m
+    have rightStrict : line < r.right := by
+      rcases hi.lt_or_eq with less | eq
+      · exact less.trans_eq right.symm
+      · exact (fresh eq.symm (runRightPoint m).property).elim
+    obtain ⟨a, b, piece, leftOf, rightOf⟩ := r.segment_covering_unit (left.trans_le lo) rightStrict
+    obtain ⟨p, pHeight, pLeft, pRight⟩ := gap_of_segment order injective mem piece
+    have sameHeight := pHeight.symm.trans height
+    have ne : p ≠ g := by
+      intro eq
+      exact upper.not_ge (eq ▸ sameHeight).le
+    have endOnLine : x (gapLeft w p) = line := by
+      apply le_antisymm (pLeft ▸ leftOf)
+      by_contra! before
+      exact cannot ⟨p, ne, before, pRight ▸ rightOf⟩
+    obtain ⟨t, endAt, isRay⟩ := exists_ray_of_not_station (fresh endOnLine)
+    have side : t.castSucc = p ∨ t.succ = p := by
+      cases forward : goingRight w p.val
+      · left
+        apply Fin.ext
+        have eq := congrArg Fin.val endAt
+        simpa [markerPoint, gapLeft, forward] using eq
+      · right
+        apply Fin.ext
+        have eq := congrArg Fin.val endAt
+        simpa [markerPoint, gapLeft, forward] using eq
+    have tHeight : h (gapRun w t.castSucc) = h (gapRun w p) := by
+      rcases side with eq | eq
+      · rw [eq]
+      · rw [← eq, ray_same_run t isRay]
+    have atLine : x (markerPoint t) = line := endAt ▸ endOnLine
+    have le := greatest t (mem_raysAt.mpr ⟨isRay, atLine⟩)
+    rw [tHeight, sameHeight] at le
+    exact lower.not_ge le
+
+/-- With no ray separator and no ray visible to the highest endpoint,
+all surviving gaps belong to the same lower overlap component. -/
+theorem single_lower_gap_of_highest_endpoint_without_visible_ray
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (noSeparator : ∀ line, DiagramSeparator x line → raysAt x line = ∅)
+    {g : Gap w} (highest : ∀ p : Gap w, p ≠ g → h (gapRun w p) < h (gapRun w g))
+    (endpoint : g = 0 ∨ g = Fin.last w.length)
+    (noVisible : ∀ j, ¬ VisibleToGap x h j g) (other : ∃ p : Gap w, p ≠ g) :
+    ∃ q : Gap w, h (gapRun w q) < h (gapRun w g) ∧
+      ∀ p : Gap w, p ≠ g → (gapSegment order injective p).Within (gapSegment order injective q) := by
+  classical
+  let seg := gapSegment order injective
+  let others := Finset.univ.filter fun p : Gap w => p ≠ g
+  obtain ⟨q, qm, greatest⟩ := Finset.exists_max_image others (fun p => h (gapRun w p)) (by
+    obtain ⟨p, ne⟩ := other
+    exact ⟨p, Finset.mem_filter.mpr ⟨Finset.mem_univ _, ne⟩⟩)
+  have qOther : q ≠ g := (Finset.mem_filter.mp qm).2
+  have below (p : Gap w) (ne : p ≠ g) : (seg p).height ≤ (seg q).height := by
+    simpa only [seg, Segment.height, gapSegment_height] using
+      greatest p (Finset.mem_filter.mpr ⟨Finset.mem_univ _, ne⟩)
+  have linked (j : Fin w.length) (before : j.castSucc ≠ g) (after : j.succ ≠ g) :
+      ConnectedBelow (seg q).height (seg j.castSucc) (seg j.succ) := by
+    have lo := below _ before
+    have hi := below _ after
+    by_cases ray : (w.get j).switchWalls = true
+    · obtain ⟨p, ne, inside⟩ := exists_lower_gap_straddling_ray_of_highest_without_visible_ray
+        order injective (fun {_ _} => stations) noSeparator highest noVisible ray
+      let line := x (markerPoint j)
+      have incident (b : Gap w) (next : b = j.castSucc ∨ b = j.succ) :
+          x (gapLeft w b) = line ∨ x (gapRight w b) = line := by
+        rcases next with rfl | rfl
+        · have atMarker : j.castSucc.succ = j.succ.castSucc := Fin.ext rfl
+          cases dir : goingRight w j.castSucc.val <;>
+            simp only [gapLeft, gapRight, dir, Bool.false_eq_true, ↓reduceIte, line, markerPoint, atMarker,
+              true_or, or_true]
+        · cases dir : goingRight w j.succ.val <;>
+            simp only [gapLeft, gapRight, dir, Bool.false_eq_true, ↓reduceIte, line, markerPoint, true_or, or_true]
+      have overlap (b : Gap w) (next : b = j.castSucc ∨ b = j.succ) : (seg b).Overlaps (seg p) := by
+        have wide := order.gaps b
+        change x (gapLeft w p) < line ∧ line < x (gapRight w p) at inside
+        change x (gapLeft w b) < x (gapRight w p) ∧ x (gapLeft w p) < x (gapRight w b)
+        rcases incident b next with starts | ends <;> omega
+      exact (ConnectedBelow.of_overlap lo (below p ne) (overlap _ (Or.inl rfl))).trans
+        (ConnectedBelow.of_overlap (below p ne) hi (overlap _ (Or.inr rfl)).symm)
+    · apply ConnectedBelow.of_overlap lo hi
+      have opposite := travel_reverses_at_turn (Bool.eq_false_iff.mpr ray)
+      have wideA := order.gaps j.castSucc
+      have wideB := order.gaps j.succ
+      change x (gapLeft w j.castSucc) < x (gapRight w j.succ) ∧
+        x (gapLeft w j.succ) < x (gapRight w j.castSucc)
+      change goingRight w j.succ.val = !goingRight w j.castSucc.val at opposite
+      cases dir : goingRight w j.castSucc.val <;>
+        simp only [dir, Bool.not_false, Bool.not_true] at opposite <;>
+        simp only [gapLeft, gapRight, dir, opposite, Bool.false_eq_true, ↓reduceIte] at wideA wideB ⊢
+      · exact ⟨wideB, wideA⟩
+      · exact ⟨wideA, wideB⟩
+  have walk (a b : Gap w) (ab : a ≤ b) (avoid : ∀ p : Gap w, a ≤ p → p ≤ b → p ≠ g) :
+      ConnectedBelow (seg q).height (seg a) (seg b) := by
+    induction b using Fin.induction with
+    | zero =>
+      have eq : a = 0 := Fin.ext (Nat.eq_zero_of_le_zero ab)
+      subst a
+      exact ConnectedBelow.refl (below _ (avoid _ le_rfl le_rfl))
+    | succ j ih =>
+      by_cases eq : a = j.succ
+      · subst a
+        exact ConnectedBelow.refl (below _ (avoid _ le_rfl le_rfl))
+      · have before : a ≤ j.castSucc := by
+          change a.val ≤ j.val + 1 at ab
+          change a.val ≤ j.val
+          have ne : a.val ≠ j.val + 1 := fun eq' => eq (Fin.ext eq')
+          omega
+        have side : j.castSucc ≤ j.succ := Nat.le_succ _
+        exact (ih before (fun p lo hi => avoid p lo (hi.trans side))).trans
+          (linked j (avoid _ before side) (avoid _ ab le_rfl))
+  have together (a b : Gap w) (ab : a ≤ b) (aOld : a ≠ g) (bOld : b ≠ g) :
+      ConnectedBelow (seg q).height (seg a) (seg b) := by
+    refine walk a b ab (fun p lo hi eq => ?_)
+    subst p
+    rcases endpoint with rfl | rfl
+    · exact aOld (Fin.ext (Nat.eq_zero_of_le_zero lo))
+    · exact bOld (Fin.ext (Nat.le_antisymm (Nat.le_of_lt_succ b.isLt) hi))
+  refine ⟨q, highest _ qOther, ?_⟩
+  intro p ne
+  rcases le_total p q with ends | ends
+  · exact together p q ends ne qOther
+  · exact (together q p ends qOther ne).symm
+
 /-- A covered highest gap with no visible rays has one lower
 component. The remaining gaps are all below its highest gap. -/
 theorem single_lower_gap_of_covered_highest_without_visible_ray
@@ -624,9 +797,8 @@ def EndpointAttachmentHasRisingPaths {w : List Junction}
   (∃ j : Fin w.length, g = Fin.last w.length ∧ j.succ = g ∧
     ∀ p : Gap w, p ≠ g → p ≠ j.castSucc → GapOverlap x p g → Rising x h p j.castSucc)
 
-/-- The remaining highest-gap cases after the paired ceiling
-construction are uncovered endpoint ceilings and covered ceilings
-with one lower component and no visible rays. -/
+/-- In the remaining cases the highest gap sees no ray and all other
+gaps belong to a single lower component. -/
 def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
     ∀ (w : List Junction),
       (∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) →
@@ -643,10 +815,9 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
       (∀ a, ¬ CeilingDecomposition order injective g a) →
       (∀ j, ¬ VisibleToGap x h j g) →
       ¬ EndpointAttachmentHasRisingPaths x h g →
-      ((¬ GapCovered x h g ∧ (g = 0 ∨ g = Fin.last w.length)) ∨
-        (GapCovered x h g ∧
-          ∃ q : Gap w, h (gapRun w q) < h (gapRun w g) ∧
-          ∀ p : Gap w, p ≠ g → (gapSegment order injective p).Within (gapSegment order injective q))) →
+      (GapCovered x h g ∨ g = 0 ∨ g = Fin.last w.length) →
+      (∃ q : Gap w, h (gapRun w q) < h (gapRun w g) ∧
+        ∀ p : Gap w, p ≠ g → (gapSegment order injective p).Within (gapSegment order injective q)) →
       (∀ m (chain : CoveredCeilingChain order injective g m), GapCovered x h g →
         ∃ t j, chain.Owns t j.castSucc ∧ chain.Owns t j.succ ∧ (w.get j).switchWalls = true ∧
           ¬ (t = 0 ∧ 0 < m ∧ x (gapLeft w g) ≤ (chain.component 0).val.val.spanLeft)) →
@@ -675,15 +846,41 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
     by_cases relevant : GapCovered x h g
     · have noVisible (j : Fin w.length) : ¬ VisibleToGap x h j g :=
         fun ray => visible ⟨relevant, j, ray⟩
-      exact finish noVisible attachment (Or.inr ⟨relevant, single_lower_gap_of_covered_highest_without_visible_ray
-        order injective (fun {_ _} => stations) checked relevant within highest noVisible⟩) noChildren
+      exact finish noVisible attachment (Or.inl relevant)
+        (single_lower_gap_of_covered_highest_without_visible_ray order injective
+          (fun {_ _} => stations) checked relevant within highest noVisible) noChildren
     · have endpoint : g = 0 ∨ g = Fin.last w.length := by
         by_cases zero : g.val = 0
         · exact Or.inl (Fin.ext zero)
         · have final : w.length ≤ g.val := Nat.le_of_not_gt fun interior =>
             relevant (covered (Nat.pos_of_ne_zero zero) interior)
           exact Or.inr (Fin.ext (Nat.le_antisymm (Nat.le_of_lt_succ g.isLt) final))
-      exact finish (noEndpoint endpoint) attachment (Or.inl ⟨relevant, endpoint⟩) noChildren
+      by_cases small : w.length = 0
+      · have empty : w = [] := List.length_eq_zero_iff.mp small
+        subst w
+        let layout : TunnelWallOrder first ([] : List Junction).get :=
+          { wallRank := fun p => if p.1 then 1 else 0
+            distinct := by
+              rintro ⟨a, i⟩ ⟨b, j⟩ eq
+              have same : i = j := Fin.ext (by simp)
+              subst j
+              cases a <;> cases b <;> simp_all
+            ordered := fun _ => by change (0 : Fin 2) < 1; decide
+            laminar := fun {i j} ne =>
+              (ne (Fin.ext (by simp))).elim
+            step := fun j => Fin.elim0 j
+            links := fun j => Fin.elim0 j }
+        refine ⟨layout, fun p q low _ => ?_⟩
+        have same : p = q := Fin.ext (by simp)
+        rw [same] at low
+        exact ((lt_irrefl _) low).elim
+      · have other : ∃ p : Gap w, p ≠ g := by
+          rcases endpoint with rfl | rfl
+          · exact ⟨Fin.last w.length, fun eq => small (congrArg Fin.val eq)⟩
+          · exact ⟨0, fun eq => small (congrArg Fin.val eq.symm)⟩
+        exact finish (noEndpoint endpoint) attachment (Or.inr endpoint)
+          (single_lower_gap_of_highest_endpoint_without_visible_ray order injective
+            (fun {_ _} => stations) noRays highest endpoint (noEndpoint endpoint) other) noChildren
 
 theorem compatibleDrawingOrders_of_remaining_highest_gaps
     (remaining : ∀ (w : List Junction),
