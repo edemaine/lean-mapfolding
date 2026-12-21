@@ -1128,21 +1128,29 @@ private theorem avoids_crossings_of_nodup {α : Type} [DecidableEq α]
   · exact ⟨fun eq => notA (eq ▸ List.mem_append_right _ (List.mem_cons_of_mem _ late)),
       fun eq => notB (eq ▸ late)⟩
 
-/-- At a separator with exactly two rays, replacing the excursion
-by a turn gives a checked slice with at least two fewer junctions. -/
-theorem exists_shorter_checked_slice_of_two_rays
+/-- Factor a drawing at the two runs that cross a separator. -/
+structure TwoRayExcursion (runs : List Run) (line : Nat) where
+  pre : List Run
+  middle : List Run
+  post : List Run
+  entering : Run
+  leaving : Run
+  drawing : runs = pre ++ entering :: (middle ++ leaving :: post)
+  enters : entering.left < line ∧ line < entering.right
+  leaves : leaving.left < line ∧ line < leaving.right
+  apart : ∀ r ∈ pre ++ middle ++ post, r.right < line ∨ line < r.left
+  fresh : line ∉ stationAbscissas runs
+
+/-- If exactly two rays lie at the separator, their two runs are the only
+ones crossing it. The three remaining lists follow traversal order. -/
+private theorem exists_twoRayExcursion_of_pair
     {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat} {line : Nat}
     (separator : DiagramSeparator x line)
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
     (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
     (checked : check (drawWord x h) = true) {j k : Fin w.length} (before : j < k)
     (rays : raysAt x line = {j, k}) :
-    ∃ lo hi, (lo = 0 ∧ hi = line ∨ lo = line ∧ line ≤ hi) ∧
-      let shortened := slice (drawWord x h) lo hi
-      check shortened = true ∧ (RayDiagram.word shortened).length + 2 ≤ w.length ∧
-        ∃ before excursion after ray turn, ray.switchWalls = true ∧ turn.switchWalls = false ∧
-          w = before ++ ray :: (excursion ++ ray :: after) ∧
-          RayDiagram.word shortened = before ++ turn :: after := by
+    Nonempty (TwoRayExcursion (drawWord x h) line) := by
   classical
   let runs := drawWord x h
   have jRay : j ∈ raysAt x line := by rw [rays]; simp
@@ -1194,23 +1202,12 @@ theorem exists_shorter_checked_slice_of_two_rays
     have r := fun eq => notStation (runRightPoint g).val (runRightPoint g).property (right.symm.trans eq)
     by_contra! between
     exact (only s mem ⟨lt_of_le_of_ne between.2 l, lt_of_le_of_ne between.1 (Ne.symm r)⟩).elim neA neB
-  let bound := Finset.univ.sup x
-  have bounded (s : Run) (mem : s ∈ runs) : s.right ≤ bound := by
-    obtain ⟨g, _, _, right⟩ := drawWord_run_span_of_gaps order.gaps mem
-    exact right.trans_le (Finset.le_sup (Finset.mem_univ (runRightPoint g).val))
-  have lineBound : line ≤ bound := bCross.2.le.trans (bounded b bm)
   have nodup : runs.Nodup := (heights_nodup_of_check checked).of_map
-  have wordRead : RayDiagram.word runs = w := word_drawWord_of_order order
-  have shortcut {u v : Run} {pre middle post : List Run}
+  have factor {u v : Run} {pre middle post : List Run}
       (split : runs = pre ++ u :: (middle ++ v :: post))
       (uCross : u.left < line ∧ line < u.right) (vCross : v.left < line ∧ line < v.right)
       (choice : (u = a ∧ v = b) ∨ (u = b ∧ v = a)) :
-      ∃ lo hi, (lo = 0 ∧ hi = line ∨ lo = line ∧ line ≤ hi) ∧
-        let shortened := slice runs lo hi
-        check shortened = true ∧ (RayDiagram.word shortened).length + 2 ≤ w.length ∧
-        ∃ before excursion after ray turn, ray.switchWalls = true ∧ turn.switchWalls = false ∧
-          w = before ++ ray :: (excursion ++ ray :: after) ∧
-          RayDiagram.word shortened = before ++ turn :: after := by
+      Nonempty (TwoRayExcursion runs line) := by
     have apart (s : Run) (mem : s ∈ pre ++ middle ++ post) : s.right < line ∨ line < s.left := by
       have sm : s ∈ runs := by
         rw [split]
@@ -1223,22 +1220,65 @@ theorem exists_shorter_checked_slice_of_two_rays
       rcases choice with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
       · exact avoid s sm nu nv
       · exact avoid s sm nv nu
-    have bounds (s : Run) (sm : s ∈ pre ++ u :: (middle ++ v :: post)) :=
-      bounded s (split.symm ▸ sm)
-    have result := RayDiagram.check_slice_outside_excursion (split ▸ checked)
-      bounds uCross vCross apart (split ▸ sep) (split ▸ fresh)
-    obtain ⟨initial, excursion, final, ray, isRay, oldWord, newWord⟩ :=
-      RayDiagram.word_of_separator_shortcut (split ▸ checked)
-        bounds uCross vCross apart (split ▸ sep) (split ▸ fresh)
-    let turn := if u.height > v.height then Junction.east else Junction.west
-    have isTurn : turn.switchWalls = false := by dsimp [turn]; split <;> rfl
-    rw [← split, wordRead] at result oldWord
-    rw [← split] at newWord
-    exact ⟨(if u.forward then 0 else line), (if u.forward then line else bound),
-      by cases u.forward <;> simp [lineBound], result.1, result.2,
-      initial, excursion, final, ray, turn, isRay, isTurn, oldWord, newWord⟩
+    exact ⟨⟨pre, middle, post, u, v, split, uCross, vCross, apart, fresh⟩⟩
   obtain ⟨pre, middle, post, split | split⟩ := list_split_two am bm ab
-  · exact shortcut split aCross bCross (Or.inl ⟨rfl, rfl⟩)
-  · exact shortcut split bCross aCross (Or.inr ⟨rfl, rfl⟩)
+  · exact factor split aCross bCross (Or.inl ⟨rfl, rfl⟩)
+  · exact factor split bCross aCross (Or.inr ⟨rfl, rfl⟩)
+
+theorem exists_twoRayExcursion
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat} {line : Nat}
+    (separator : DiagramSeparator x line)
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true) (rays : (raysAt x line).card = 2) :
+    Nonempty (TwoRayExcursion (drawWord x h) line) := by
+  classical
+  obtain ⟨j, k, different, eq⟩ := Finset.card_eq_two.mp rays
+  rcases lt_or_gt_of_ne different with before | after
+  · exact exists_twoRayExcursion_of_pair separator order injective (fun {_ _} => stations) checked before eq
+  · exact exists_twoRayExcursion_of_pair separator order injective (fun {_ _} => stations) checked after
+      (eq.trans (by rw [Finset.pair_comm]))
+
+/-- At a separator with exactly two rays, replacing the excursion
+by a turn gives a checked slice with at least two fewer junctions. -/
+theorem exists_shorter_checked_slice_of_two_rays
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat} {line : Nat}
+    (separator : DiagramSeparator x line)
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true) {j k : Fin w.length} (before : j < k)
+    (rays : raysAt x line = {j, k}) :
+    ∃ lo hi, (lo = 0 ∧ hi = line ∨ lo = line ∧ line ≤ hi) ∧
+      let shortened := slice (drawWord x h) lo hi
+      check shortened = true ∧ (RayDiagram.word shortened).length + 2 ≤ w.length ∧
+        ∃ before excursion after ray turn, ray.switchWalls = true ∧ turn.switchWalls = false ∧
+          w = before ++ ray :: (excursion ++ ray :: after) ∧
+          RayDiagram.word shortened = before ++ turn :: after := by
+  classical
+  let runs := drawWord x h
+  obtain ⟨⟨pre, middle, post, u, v, split, uCross, vCross, apart, fresh⟩⟩ :=
+    exists_twoRayExcursion_of_pair separator order injective (fun {_ _} => stations) checked before rays
+  have split : runs = pre ++ u :: (middle ++ v :: post) := split
+  let bound := Finset.univ.sup x
+  have bounded (s : Run) (mem : s ∈ runs) : s.right ≤ bound := by
+    obtain ⟨g, _, _, right⟩ := drawWord_run_span_of_gaps order.gaps mem
+    exact right.trans_le (Finset.le_sup (Finset.mem_univ (runRightPoint g).val))
+  have lineBound : line ≤ bound := vCross.2.le.trans (bounded v (split.symm ▸ by simp))
+  have wordRead : RayDiagram.word runs = w := word_drawWord_of_order order
+  have bounds (s : Run) (sm : s ∈ pre ++ u :: (middle ++ v :: post)) :=
+    bounded s (split.symm ▸ sm)
+  have sep := separator.isSeparator order injective
+  have result := RayDiagram.check_slice_outside_excursion (split ▸ checked)
+    bounds uCross vCross apart (split ▸ sep) (split ▸ fresh)
+  obtain ⟨initial, excursion, final, ray, isRay, oldWord, newWord⟩ :=
+    RayDiagram.word_of_separator_shortcut (split ▸ checked)
+      bounds uCross vCross apart (split ▸ sep) (split ▸ fresh)
+  let turn := if u.height > v.height then Junction.east else Junction.west
+  have isTurn : turn.switchWalls = false := by dsimp [turn]; split <;> rfl
+  rw [← split, wordRead] at result oldWord
+  rw [← split] at newWord
+  exact ⟨(if u.forward then 0 else line), (if u.forward then line else bound),
+    by cases u.forward <;> simp [lineBound], result.1, result.2,
+    initial, excursion, final, ray, turn, isRay, isTurn, oldWord, newWord⟩
 
 end MapFolding.DiagramSeparator

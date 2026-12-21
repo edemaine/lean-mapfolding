@@ -207,6 +207,7 @@ import MapFolding.ExcursionWallOrders
 import MapFolding.SeparatorWallOrders
 import MapFolding.ShortcutExteriorOrders
 import MapFolding.ExteriorCapOrders
+import MapFolding.SeparatorInduction
 import MapFolding.CorrectnessReduction
 import MapFolding.TurnSubdivision
 import MapFolding.TurnContraction
