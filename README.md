@@ -1124,7 +1124,9 @@ preserves the extreme endpoint in the checked drawing.
 For a west-east peak, a sufficiently long ray extension forces a
 nested match. For a double descent, reversing the exposed one-east
 suffix gives an extreme start. The additional turn and ray run extend
-the drawing on the far side without covering that start.
+the drawing on the far side without covering that start. The resulting
+rightmost highest run can be spliced to a descending cone, so a leading
+word with no east turns can precede the double descent.
 The west-east-west finish uses a long ray extension to force the nested
 match in reverse. Its positioned drawing starts beyond all lower runs.
 For east-west-east with an unmarked ascent, the opening arm can be

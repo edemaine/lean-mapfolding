@@ -43,7 +43,10 @@ private theorem exists_check_splice_at_final_runs {as bs : List Run} {a b : Run}
     (canSplice : ((∀ r ∈ as, r.height < a.height) ∧ (∀ r ∈ bs, r.height < b.height)) ∨
       ((∀ r ∈ as, if a.forward then r.right ≤ a.finish else a.finish ≤ r.left) ∧
         (∀ r ∈ bs, if b.forward then r.right ≤ b.finish else b.finish ≤ r.left))) :
-    ∃ runs, check runs = true ∧ word runs = word (as ++ [a]) ++ reverseWord (word (bs ++ [b])) := by
+    ∃ runs, check runs = true ∧ word runs = word (as ++ [a]) ++ reverseWord (word (bs ++ [b])) ∧
+      (a.forward = true →
+        (∃ head tail, as ++ [a] = head :: tail ∧ ∀ s ∈ tail, head.start < s.left) →
+        ∃ head tail, runs = head :: tail ∧ ∀ s ∈ tail, head.start < s.left) := by
   let ar := diagramRight (as ++ [a])
   let br := diagramRight (bs ++ [b])
   let heading := a.forward
@@ -206,16 +209,56 @@ private theorem exists_check_splice_at_final_runs {as bs : List Run} {a b : Run}
         cases hd : ma.forward <;> simp [hd] at aBound bBound ⊢ <;> omega
       exact check_splice_at_extremes checkA conditions path firstDir.symm firstHeight.symm
         separated finishA finishB distinct
-  exact ⟨pre ++ ma.splice first :: after, splice,
-    (word_splice pre after firstHeight.symm).trans (by rw [readA, reads, readB])⟩
+  refine ⟨pre ++ ma.splice first :: after, splice,
+    (word_splice pre after firstHeight.symm).trans (by rw [readA, reads, readB]), ?_⟩
+  intro forward ⟨head, tail, original, extreme⟩
+  have maForward : ma.forward = true := maDir.trans forward
+  have maRight : ma.right ≤ cut := by simpa only [maForward, ite_true] using sideA ma (by simp)
+  have beyond (s : Run) (mem : s ∈ after) : cut < s.left := by
+    simpa only [maForward, ite_true] using sideB s (by simp [mem])
+  have firstBeyond : cut < first.left := by
+    simpa only [maForward, ite_true] using sideB first (by simp)
+  have sep : ma.right < first.left := maRight.trans_lt firstBeyond
+  have maStart : ma.left = ma.start := min_eq_left (of_decide_eq_true maForward).le
+  have joinedLeft : (ma.splice first).left = ma.left := by
+    have width : ma.start ≤ first.finish :=
+      maStart ▸ ((min_le_max : ma.left ≤ ma.right).trans (sep.le.trans (min_le_right _ _)))
+    change min ma.start first.finish = ma.left
+    rw [min_eq_left width, maStart]
+  have headDx : ∀ s, (adjustA s).start = s.start + dxA := fun _ => rfl
+  have newLeft (s : Run) : (adjustA s).left = s.left + dxA := (congrArg Prod.fst (shifted_edges s dxA _))
+  cases as with
+  | nil =>
+    refine ⟨ma.splice first, after, rfl, fun s mem => ?_⟩
+    have left : (ma.splice first).start = ma.start := rfl
+    rw [left, ← maStart]
+    exact ((min_le_max : ma.left ≤ ma.right).trans maRight).trans_lt (beyond s mem)
+  | cons h rest =>
+    have eq : h = head ∧ rest ++ [a] = tail := List.cons.inj original
+    refine ⟨adjustA h, rest.map adjustA ++ ma.splice first :: after, rfl, fun s mem => ?_⟩
+    have lastBeyond : (adjustA h).start < ma.left := by
+      have old := extreme a (by rw [← eq.2]; simp)
+      rw [← eq.1] at old
+      rw [headDx, show ma.left = a.left + dxA from newLeft a]
+      exact Nat.add_lt_add_right old _
+    rcases List.mem_append.mp mem with stays | other
+    · obtain ⟨t, tm, rfl⟩ := List.mem_map.mp stays
+      have old := extreme t (by rw [← eq.2]; exact List.mem_append_left _ tm)
+      rw [← eq.1] at old
+      rw [headDx, newLeft]
+      exact Nat.add_lt_add_right old _
+    · rcases List.mem_cons.mp other with rfl | appended
+      · exact joinedLeft.symm ▸ lastBeyond
+      · exact lastBeyond.trans (((min_le_max : ma.left ≤ ma.right).trans maRight).trans_lt (beyond s appended))
 
 /-- Two checked diagrams ending at highest runs can be placed apart
 and spliced after reversing one of them. -/
 theorem exists_check_splice_at_highest_finish {as bs : List Run} {a b : Run}
     (validA : check (as ++ [a]) = true) (validB : check (bs ++ [b]) = true)
     (highA : ∀ r ∈ as, r.height < a.height) (highB : ∀ r ∈ bs, r.height < b.height) :
-    ∃ runs, check runs = true ∧ word runs = word (as ++ [a]) ++ reverseWord (word (bs ++ [b])) :=
-  exists_check_splice_at_final_runs validA validB (Or.inl ⟨highA, highB⟩)
+    ∃ runs, check runs = true ∧ word runs = word (as ++ [a]) ++ reverseWord (word (bs ++ [b])) := by
+  obtain ⟨runs, valid, read, _⟩ := exists_check_splice_at_final_runs validA validB (Or.inl ⟨highA, highB⟩)
+  exact ⟨runs, valid, read⟩
 
 /-- Checked diagrams ending at horizontal extremes can be placed
 apart and joined along their final runs, regardless of their heights. -/
@@ -223,8 +266,9 @@ theorem exists_check_splice_at_extreme_finish {as bs : List Run} {a b : Run}
     (validA : check (as ++ [a]) = true) (validB : check (bs ++ [b]) = true)
     (extremeA : ∀ r ∈ as, if a.forward then r.right ≤ a.finish else a.finish ≤ r.left)
     (extremeB : ∀ r ∈ bs, if b.forward then r.right ≤ b.finish else b.finish ≤ r.left) :
-    ∃ runs, check runs = true ∧ word runs = word (as ++ [a]) ++ reverseWord (word (bs ++ [b])) :=
-  exists_check_splice_at_final_runs validA validB (Or.inr ⟨extremeA, extremeB⟩)
+    ∃ runs, check runs = true ∧ word runs = word (as ++ [a]) ++ reverseWord (word (bs ++ [b])) := by
+  obtain ⟨runs, valid, read, _⟩ := exists_check_splice_at_final_runs validA validB (Or.inr ⟨extremeA, extremeB⟩)
+  exact ⟨runs, valid, read⟩
 
 /-- Two extreme finishes can be extended towards one another through
 rays and west turns on each side, then joined along their final runs. -/
@@ -262,6 +306,31 @@ theorem exists_check_append_no_west_of_highest_finish {pre : List Run} {last : R
   obtain ⟨bs, b, readB, validB, highB⟩ := exists_of_no_east_with_highest_finish (reverseWord v) reversed
   obtain ⟨runs, checked, reads⟩ := exists_check_splice_at_highest_finish validA validB highA highB
   exact ⟨runs, checked, by simpa [readB] using reads⟩
+
+/-- Attaching a descending cone on the right of a highest run keeps a
+leftmost start extreme. -/
+theorem exists_check_append_no_west_of_highest_forward_preserving_start {pre : List Run} {last : Run}
+    (valid : check (pre ++ [last]) = true) (highest : ∀ s ∈ pre, s.height < last.height)
+    (forward : last.forward = true)
+    (extreme : ∃ head tail, pre ++ [last] = head :: tail ∧ ∀ s ∈ tail, head.start < s.left)
+    (v : List Junction) (noWest : .west ∉ v) :
+    ∃ first rest, check (first :: rest) = true ∧ word (first :: rest) = word (pre ++ [last]) ++ v ∧
+      ∀ s ∈ rest, if first.forward then first.start < s.left else s.right < first.start := by
+  have reversed : .east ∉ reverseWord v := by
+    intro mem
+    obtain ⟨letter, hr, eq⟩ := List.mem_map.mp mem
+    have hw : letter = .west := by cases letter <;> simp_all [Junction.reverseTurn]
+    exact noWest (hw ▸ List.mem_reverse.mp hr)
+  obtain ⟨before, ending, read, checked, high⟩ := exists_of_no_east_with_highest_finish (reverseWord v) reversed
+  obtain ⟨runs, valid', tag, preserves⟩ :=
+    exists_check_splice_at_final_runs valid checked (Or.inl ⟨highest, high⟩)
+  obtain ⟨first, rest, rfl, separated⟩ := preserves forward extreme
+  have heading : first.forward = true := by
+    have simple := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp valid').1).1
+    simp only [simpleCenterline, Bool.and_eq_true, List.head?_cons, Option.map_some, Option.getD_some] at simple
+    exact simple.1.1.1.1.1.2
+  exact ⟨first, rest, valid', by simpa only [read, reverseWord_reverseWord] using tag, by
+    simpa only [heading, ite_true] using separated⟩
 
 /-- Every word with all west turns before all east turns admits a
 checked diagram. The two cones are joined at their highest runs. -/
