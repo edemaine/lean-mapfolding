@@ -2670,23 +2670,105 @@ theorem GapEdgeHasAnchor.spanEdgeAnchor
   · exact Or.inl aligned
   · exact SpanEdgeAnchor.of_lower_turn checked turn across marker low phase
 
-/-- At a nonterminal maximal gap each endpoint is a ray or a turn.
-A ray bounds the span at that endpoint, while an incident turn must
-attach to a lower child. -/
-theorem GapEdgeHasAnchor.of_nonterminal_top
+/-- An incident ray anchors the edge that contains its marker, even
+when the ceiling is a proper lower component. -/
+theorem GapEdgeHasAnchor.of_incident_ray
     {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
     {order : WordDrawingOrder x height} {injective : Function.Injective height}
     (checked : check (drawWord x height) = true) {g : Gap word}
-    (head : g ≠ 0) (tail : g ≠ Fin.last word.length)
-    (top : (gapSegment order injective g).IsTop) (b : Bool) : GapEdgeHasAnchor order injective g b := by
+    {j : Fin word.length} (incident : GapIncident g j) {b : Bool}
+    (marker : x (markerPoint j) = if b then x (gapLeft word g) else x (gapRight word g))
+    (ray : (word.get j).switchWalls = true) :
+    GapEdgeHasAnchor order injective g b := by
+  have level : height (gapRun word g) ≤ height (gapRun word j.castSucc) := by
+    rcases incident with rfl | rfl
+    · exact le_rfl
+    · rw [ray_same_run j ray]
+  have aligned := Segment.span_edges_of_endpoint_ray (order := order) (injective := injective) checked ray level
+  apply Or.inl
+  cases b
+  · exact aligned.2 (by simpa using marker.symm)
+  · exact aligned.1 (by simpa using marker.symm)
+
+/-- With ray endpoints and no immediate east-west valley, each gap
+has at least one anchored edge at any height. -/
+theorem exists_gap_edge_anchor_of_no_east_west
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (checked : check (drawWord x height) = true) (g : Gap word)
+    (head : word.head?.any Junction.switchWalls = true)
+    (tail : word.getLast?.any Junction.switchWalls = true)
+    (noEW : ¬ [Junction.east, Junction.west] <:+: word) :
+    ∃ b, GapEdgeHasAnchor order injective g b := by
+  have previous (j : Fin word.length) (left : j.succ = g) :
+      x (markerPoint j) = if goingRight word g.val then x (gapLeft word g) else x (gapRight word g) := by
+    have idx : j.val + 1 = g.val := congrArg Fin.val left
+    have point : markerPoint j = g.castSucc := Fin.ext idx
+    rw [point]
+    cases dir : goingRight word g.val <;> simp [gapLeft, gapRight, dir]
+  have following (k : Fin word.length) (right : k.castSucc = g) :
+      x (markerPoint k) = if !goingRight word g.val then x (gapLeft word g) else x (gapRight word g) := by
+    have idx : k.val = g.val := congrArg Fin.val right
+    have point : markerPoint k = g.succ := Fin.ext (congrArg (· + 1) idx)
+    rw [point]
+    cases dir : goingRight word g.val <;> simp [gapLeft, gapRight, dir]
+  have nonempty : word ≠ [] := by rintro rfl; simp at head
+  have length := List.length_pos_of_ne_nil nonempty
+  by_cases initial : g = 0
+  · let k : Fin word.length := ⟨0,length⟩
+    have ray : (word.get k).switchWalls = true := by
+      simpa [k, List.head?_eq_getElem?, List.getElem?_eq_getElem length] using head
+    have before : k.castSucc = g := initial.symm
+    exact ⟨_, GapEdgeHasAnchor.of_incident_ray checked (Or.inl before.symm) (following k before) ray⟩
+  by_cases final : g = Fin.last word.length
+  · let j : Fin word.length := ⟨word.length-1,by omega⟩
+    have ray : (word.get j).switchWalls = true := by
+      simpa [j, List.getLast?_eq_some_getLast nonempty, List.getLast_eq_getElem] using tail
+    have before : j.succ = g := (Fin.ext (by change word.length-1+1=word.length; omega)).trans final.symm
+    exact ⟨_, GapEdgeHasAnchor.of_incident_ray checked (Or.inr before.symm) (previous j before) ray⟩
+  have positive : 0 < g.val := Nat.pos_of_ne_zero (fun eq => initial (Fin.ext eq))
+  have bounded : g.val < word.length :=
+    lt_of_le_of_ne (Nat.le_of_lt_succ g.isLt) (fun eq => final (Fin.ext eq))
+  let j : Fin word.length := ⟨g.val-1,by omega⟩
+  let k : Fin word.length := ⟨g.val,bounded⟩
+  have left : j.succ = g := Fin.ext (by change g.val-1+1=g.val; omega)
+  have right : k.castSucc = g := rfl
+  have west (label : word.get j = .west) :
+      GapEdgeHasAnchor order injective g (goingRight word g.val) := by
+    refine Or.inr ⟨j,j.castSucc,by rw [label]; rfl,Or.inl ⟨rfl,left.symm⟩,previous j left,?_⟩
+    exact left ▸ order.west j label
+  have east (label : word.get k = .east) :
+      GapEdgeHasAnchor order injective g (!goingRight word g.val) := by
+    refine Or.inr ⟨k,k.succ,by rw [label]; rfl,Or.inr ⟨rfl,right.symm⟩,following k right,?_⟩
+    exact right ▸ order.east k label
+  cases labelJ : word.get j
+  · exact ⟨_, GapEdgeHasAnchor.of_incident_ray checked (Or.inr left.symm) (previous j left) (labelJ ▸ rfl)⟩
+  · exact ⟨_, GapEdgeHasAnchor.of_incident_ray checked (Or.inr left.symm) (previous j left) (labelJ ▸ rfl)⟩
+  · cases labelK : word.get k
+    · exact ⟨_, GapEdgeHasAnchor.of_incident_ray checked (Or.inl right.symm) (following k right) (labelK ▸ rfl)⟩
+    · exact ⟨_, GapEdgeHasAnchor.of_incident_ray checked (Or.inl right.symm) (following k right) (labelK ▸ rfl)⟩
+    · exact ⟨_,east labelK⟩
+    · have adjacent : j.val + 1 = k.val := congrArg Fin.val (left.trans right.symm)
+      apply (noEW (List.infix_iff_getElem?.mpr ⟨j.val, by simp; have := k.isLt; omega,?_⟩)).elim
+      intro i hi
+      have small : i < 2 := hi
+      interval_cases i
+      · simp [← List.get_eq_getElem, labelJ]
+      · rw [Nat.add_comm 1 j.val,adjacent,List.getElem?_eq_getElem k.isLt,← List.get_eq_getElem,labelK]
+        rfl
+  · exact ⟨_,west labelJ⟩
+
+/-- A ray or a turn incident to a maximal gap anchors the
+corresponding edge. -/
+theorem GapEdgeHasAnchor.of_incident_top
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (checked : check (drawWord x height) = true) {g : Gap word}
+    (top : (gapSegment order injective g).IsTop) {b : Bool} {j : Fin word.length}
+    (incident : GapIncident g j)
+    (marker : x (markerPoint j) = if b then x (gapLeft word g) else x (gapRight word g)) :
+    GapEdgeHasAnchor order injective g b := by
   let seg := gapSegment order injective
-  let point := if b then gapLeft word g else gapRight word g
-  have endpoint : point = g.castSucc ∨ point = g.succ := by
-    cases b <;> cases travel : goingRight word g.val <;> simp [point, gapLeft, gapRight, travel]
-  obtain ⟨j, incident, atPoint⟩ := CoveredCeilingChain.exists_cut_at_gap_endpoint head tail endpoint
-  have marker : x (markerPoint j) = if b then x (gapLeft word g) else x (gapRight word g) := by
-    rw [atPoint]
-    cases b <;> rfl
   cases kind : (word.get j).switchWalls
   · obtain ⟨p, across, ne, overlaps⟩ : ∃ p,
       ((p = j.castSucc ∧ g = j.succ) ∨ (p = j.succ ∧ g = j.castSucc)) ∧ p ≠ g ∧ GapOverlap x p g := by
@@ -2700,15 +2782,25 @@ theorem GapEdgeHasAnchor.of_nonterminal_top
         (top _ (Within.of_overlap high overlaps.symm)).symm)
     exact Or.inr ⟨j,p,kind,across,marker,
       by simpa only [seg, Segment.height, gapSegment_height] using low⟩
-  · have level : height (gapRun word g) ≤ height (gapRun word j.castSucc) := by
-      rcases incident with rfl | rfl
-      · exact le_rfl
-      · rw [ray_same_run j kind]
-    have aligned := Segment.span_edges_of_endpoint_ray (order := order) (injective := injective) checked kind level
-    apply Or.inl
-    cases b
-    · exact aligned.2 (by simpa using marker.symm)
-    · exact aligned.1 (by simpa using marker.symm)
+  · exact GapEdgeHasAnchor.of_incident_ray checked incident marker kind
+
+/-- At a nonterminal maximal gap each endpoint is a ray or a turn.
+A ray bounds the span at that endpoint, while an incident turn must
+attach to a lower child. -/
+theorem GapEdgeHasAnchor.of_nonterminal_top
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (checked : check (drawWord x height) = true) {g : Gap word}
+    (head : g ≠ 0) (tail : g ≠ Fin.last word.length)
+    (top : (gapSegment order injective g).IsTop) (b : Bool) : GapEdgeHasAnchor order injective g b := by
+  let point := if b then gapLeft word g else gapRight word g
+  have endpoint : point = g.castSucc ∨ point = g.succ := by
+    cases b <;> cases travel : goingRight word g.val <;> simp [point, gapLeft, gapRight, travel]
+  obtain ⟨j, incident, atPoint⟩ := CoveredCeilingChain.exists_cut_at_gap_endpoint head tail endpoint
+  have marker : x (markerPoint j) = if b then x (gapLeft word g) else x (gapRight word g) := by
+    rw [atPoint]
+    cases b <;> rfl
+  exact GapEdgeHasAnchor.of_incident_top checked top incident marker
 
 /-- A nonterminal maximal ceiling gets its upper-boundary phase from
 the phases of its lower children. -/
@@ -2747,6 +2839,348 @@ theorem Segment.visibleGapsHaveSpanPhase_of_endpoint_span
   have parity := RayStationStack.coincident_point_parity order injective
     (drawWord_stations_separate_of_check order checked) checked (atRight.trans right)
   cases dir : goingRight word g.val <;> simp [gapRight, rightEndParity, dir] at parity ⊢ <;> omega
+
+/-- Coverage makes a single anchored edge sufficient once the lower
+components have visible phases. -/
+theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.visibleGapsHaveSpanPhase_of_one_edge
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    {g : Gap word} {m : Nat} (chain : CoveredCeilingChain order injective g m)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (phase : ∀ t, (chain.component t).val.val.ofBelowHeight.VisibleGapsHaveSpanPhase order injective)
+    {b : Bool} (anchor : SpanEdgeAnchor order injective g b) :
+    (gapSegment order injective g).VisibleGapsHaveSpanPhase order injective := by
+  rcases anchor with aligned | ⟨child,_,reaches,_,atSpan⟩
+  · exact chain.visibleGapsHaveSpanPhase_of_aligned_edge
+      (drawWord_stations_separate_of_check order checked) checked covered phase
+      (by cases b; exact Or.inr aligned; exact Or.inl aligned)
+  let roof := gapSegment order injective g
+  have meet : MeetsCeiling roof child := by
+    have width := roof.nonempty checked
+    cases b
+    · change child.val.spanLeft < roof.right ∧ roof.right ≤ child.val.spanRight at reaches
+      exact ⟨reaches.1, width.trans_le reaches.2⟩
+    · change child.val.spanLeft ≤ roof.left ∧ roof.left < child.val.spanRight at reaches
+      exact ⟨reaches.1.trans_lt width,reaches.2⟩
+  obtain ⟨t, atT⟩ := chain.component.surjective ⟨child,meet⟩
+  have childAt : (chain.component t).val = child := congrArg Subtype.val atT
+  have outer : t = 0 ∨ t = Fin.last m := by
+    cases b
+    · change child.val.spanLeft < roof.right ∧ roof.right ≤ child.val.spanRight at reaches
+      obtain ⟨s, below, atRight⟩ := child.val.ofBelowHeight.spanRight_attained
+      obtain ⟨p, rfl⟩ := (gapSegment_bijective order injective).2 s
+      have own : chain.Owns t p := by
+        change (gapSegment order injective p).Within (chain.component t).val.val.ofBelowHeight
+        rw [childAt]
+        exact below
+      have finish : x (gapRight word p) = child.val.spanRight := atRight.trans (spans_ofBelowHeight _).2
+      exact Or.inr ((chain.owner_at_ceiling_end checked own).2 (reaches.2.trans_eq finish.symm))
+    · change child.val.spanLeft ≤ roof.left ∧ roof.left < child.val.spanRight at reaches
+      obtain ⟨s, below, atLeft⟩ := child.val.ofBelowHeight.spanLeft_attained
+      obtain ⟨p, rfl⟩ := (gapSegment_bijective order injective).2 s
+      have own : chain.Owns t p := by
+        change (gapSegment order injective p).Within (chain.component t).val.val.ofBelowHeight
+        rw [childAt]
+        exact below
+      have start : x (gapLeft word p) = child.val.spanLeft := atLeft.trans (spans_ofBelowHeight _).1
+      exact Or.inl ((chain.owner_at_ceiling_end checked own).1 (start.trans_le reaches.1))
+  exact chain.visibleGapsHaveSpanPhase_of_end_anchor checked covered
+    (fun t => (phase t).spanSidesOpposite checked) phase outer
+    (fun s edge => atSpan s (childAt ▸ edge))
+
+/-- Only the initial gap lies on the word-start side of its empty cut. -/
+theorem CeilingCut.span_edge_at_initial_endpoint
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    (cut : CeilingCut x (0 : Gap word))
+    (order : WordDrawingOrder x height) (injective : Function.Injective height) :
+    (gapSegment order injective (0 : Gap word)).spanLeft = x (0 : WordPoint word) := by
+  let g : Gap word := 0
+  let roof := gapSegment order injective g
+  have heading : goingRight word 0 = true := rfl
+  have front : gapLeft word g = 0 := by simp [gapLeft, heading, g]
+  have left : roof.spanLeft = x (0 : WordPoint word) := by
+    rw [← front]
+    apply le_antisymm (span_bounds (Within.refl roof)).1
+    obtain ⟨edge, _, atEdge⟩ := roof.spanLeft_attained
+    obtain ⟨p, rfl⟩ := (gapSegment_bijective order injective).2 edge
+    rw [← atEdge]
+    by_cases same : p = g
+    · exact same.symm ▸ le_rfl
+    have after : 0 < (gapLeft word p).val := by
+      have positive := Nat.pos_of_ne_zero (fun eq => same (Fin.ext eq))
+      cases travel : goingRight word p.val <;> simp [gapLeft, travel, positive]
+    have side := cut.word_point_le_iff order (gapLeft word p)
+    have outside : cut.left < x (gapLeft word p) := by
+      apply lt_of_not_ge
+      intro near
+      have idx := side.mp near
+      have before : (gapLeft word p).val ≤ 0 := by
+        simpa only [Fin.val_zero, heading, ite_true] using idx
+      exact after.not_ge before
+    exact cut.inside.1.trans outside.le
+  exact left
+
+private theorem covered_child_within_ceiling
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    {g : Gap word} {m : Nat} (chain : CoveredCeilingChain order injective g m)
+    (checked : check (drawWord x height) = true) (t : Fin (m + 1)) :
+    (chain.component t).val.val.ofBelowHeight.Within (gapSegment order injective g) := by
+  obtain ⟨p,read⟩ := (gapSegment_bijective order injective).2 (chain.component t).val.val.ofBelowHeight
+  have own : chain.Owns t p := by
+    change (gapSegment order injective p).Within (chain.component t).val.val.ofBelowHeight
+    rw [show gapSegment order injective p = _ from read]
+    exact Within.refl _
+  exact read ▸ ((chain.mem_lowerColumns_iff_within checked).mp
+    (chain.mem_lowerColumns.mpr ⟨t,own⟩)).2
+
+/-- Once the lower components have visible phases, a maximal gap
+inherits a visible phase at both terminal and internal positions. -/
+theorem visibleGapsHaveSpanPhase_of_top
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (checked : check (drawWord x height) = true) {g : Gap word}
+    (top : (gapSegment order injective g).IsTop)
+    (phase : ∀ child : LowerComponent (gapSegment order injective g),
+      child.val.ofBelowHeight.Within (gapSegment order injective g) →
+        child.val.ofBelowHeight.VisibleGapsHaveSpanPhase order injective) :
+    (gapSegment order injective g).VisibleGapsHaveSpanPhase order injective := by
+  let seg := gapSegment order injective
+  have stations : ∀ {s t}, IsStation word s → x s = x t → s = t :=
+    drawWord_stations_separate_of_check order checked
+  have fromEnd {b : Bool} (inside : SpanEdgeAnchor order injective g b)
+      (outside : ¬ GapCovered x height g → SpanEdgeAnchor order injective g (!b)) :
+      (seg g).VisibleGapsHaveSpanPhase order injective := by
+    by_cases cover : GapCovered x height g
+    · obtain ⟨m,⟨chain⟩⟩ := exists_covered_ceiling_chain order injective stations checked cover
+      apply chain.visibleGapsHaveSpanPhase_of_one_edge checked cover _ inside
+      intro t
+      exact phase _ (covered_child_within_ceiling chain checked t)
+    · have other := outside cover
+      cases b
+      · exact visibleGapsHaveSpanPhase_of_edge_anchors checked other inside
+      · exact visibleGapsHaveSpanPhase_of_edge_anchors checked inside other
+  have cutOfUncovered (cover : ¬ GapCovered x height g) : Nonempty (CeilingCut x g) := by
+    obtain ⟨blocks, topBlock⟩ := exists_blocks false order injective stations checked
+    let i := blocks.index g
+    have gm : g ∈ blocks.columns i := blocks.mem_columns.mpr rfl
+    have rootEq : (topComponent checked (seg g)).val = seg g := (top _ (within_topComponent checked _)).symm
+    have highest (p : Gap word) (mem : p ∈ blocks.columns i) (ne : p ≠ g) :
+        height (gapRun word p) < height (gapRun word g) := by
+      have same := (topBlock p g).mp (blocks.mem_columns.mp mem).symm
+      have under := within_topComponent checked (seg p)
+      rw [same,rootEq] at under
+      have low := lt_of_le_of_ne under.height_le
+        (fun eq => ne (gapSegment_injective order injective (under.eq_of_height_eq checked eq)))
+      simpa only [seg,Segment.height,gapSegment_height] using low
+    exact blocks.exists_ceiling_cut_of_uncovered order gm cover highest
+  by_cases empty : word = []
+  · subst word
+    obtain ⟨l,_,atL⟩ := (seg g).spanLeft_attained
+    obtain ⟨r,_,atR⟩ := (seg g).spanRight_attained
+    obtain ⟨p,rfl⟩ := (gapSegment_bijective order injective).2 l
+    obtain ⟨q,rfl⟩ := (gapSegment_bijective order injective).2 r
+    have only (p : Gap ([] : List Junction)) : p = g := by
+      apply Fin.ext
+      have hp := p.isLt
+      have hg := g.isLt
+      simp only [List.length_nil] at hp hg
+      omega
+    have sameP := only p
+    have sameQ := only q
+    exact Segment.visibleGapsHaveSpanPhase_of_endpoint_span checked
+      (sameP ▸ atL.symm) (sameQ ▸ atR.symm)
+  have length := List.length_pos_of_ne_nil empty
+  by_cases initial : g = 0
+  · subst g
+    let j : Fin word.length := ⟨0,length⟩
+    have right := GapEdgeHasAnchor.of_incident_top checked top (b := false)
+      (j := j) (Or.inl rfl) (by rfl)
+    apply fromEnd (right.spanEdgeAnchor checked phase)
+    intro cover
+    obtain ⟨cut⟩ := cutOfUncovered cover
+    exact Or.inl (cut.span_edge_at_initial_endpoint order injective)
+  by_cases final : g = Fin.last word.length
+  · subst g
+    let j : Fin word.length := ⟨word.length-1,by omega⟩
+    have last : j.succ = Fin.last word.length := Fin.ext (by change word.length-1+1=word.length; omega)
+    have index : j.val + 1 = word.length := congrArg Fin.val last
+    have atStart : markerPoint j = (Fin.last word.length).castSucc := Fin.ext index
+    let b := goingRight word word.length
+    have marker : x (markerPoint j) =
+        if b then x (gapLeft word (Fin.last word.length)) else x (gapRight word (Fin.last word.length)) := by
+      rw [atStart]
+      let g := Fin.last word.length
+      change x g.castSucc = if b then x (if b then g.castSucc else g.succ)
+        else x (if b then g.succ else g.castSucc)
+      cases b <;> rfl
+    have inside := (GapEdgeHasAnchor.of_incident_top checked top (Or.inr last.symm) marker).spanEdgeAnchor checked phase
+    apply fromEnd inside
+    intro cover
+    obtain ⟨cut⟩ := cutOfUncovered cover
+    have outside := cut.span_edge_at_final_endpoint order injective
+    change (if b then (seg (Fin.last word.length)).spanRight = x (Fin.last word.length).succ
+      else (seg (Fin.last word.length)).spanLeft = x (Fin.last word.length).succ) at outside
+    apply Or.inl
+    let g := Fin.last word.length
+    change if !b then (seg g).spanLeft = x (if b then g.castSucc else g.succ)
+      else (seg g).spanRight = x (if b then g.succ else g.castSucc)
+    cases dir : b <;> simpa [dir,g] using outside
+  exact visibleGapsHaveSpanPhase_of_nonterminal_top checked initial final top phase
+
+/-- Span parity of all maximal gaps follows from visible phases for
+the proper lower components. -/
+theorem checkedSpanSides_of_lower_visible_phases (word : List Junction)
+    (lower : ∀ (x : WordPoint word → Nat) (height : RunIndex word → Nat)
+      (order : WordDrawingOrder x height) (injective : Function.Injective height),
+      check (drawWord x height) = true → ∀ s : Segment (drawWord x height),
+        ¬ s.IsTop → s.VisibleGapsHaveSpanPhase order injective) :
+    CheckedSpanSides word := by
+  intro x height order injective checked g top
+  apply (visibleGapsHaveSpanPhase_of_top checked top ?_).spanSidesOpposite checked
+  intro child inside
+  apply lower x height order injective checked
+  intro isTop
+  have same := isTop _ inside
+  have low := (mem_belowHeight.mp child.val.runMem).2
+  exact low.ne (congrArg Segment.height same)
+
+/-- Every point strictly between the two outer endpoints of connected
+segments is in the interior of a segment in their component. -/
+private theorem connected_below_covers_strictly_between
+    {runs : List Run} {h : Nat} {a b : Segment runs}
+    (connected : ConnectedBelow h a b) {x : Nat} (left : a.left < x) (right : x < b.right) :
+    ∃ s, ConnectedBelow h a s ∧ s.left < x ∧ x < s.right := by
+  have start := connected.1
+  have path := connected.2.2
+  clear connected
+  induction path with
+  | refl => exact ⟨a, ConnectedBelow.refl start, left, right⟩
+  | @tail t u pathToT edge ih =>
+    by_cases before : x < t.right
+    · exact ih before
+    · exact ⟨u, ⟨start,edge.2.1,pathToT.tail edge⟩,
+        edge.2.2.2.trans_le (Nat.le_of_not_gt before), right⟩
+
+/-- A ray belongs to a sublevel component exactly when its abscissa
+is strictly between the component's span endpoints. -/
+theorem mem_raysWithin_iff_in_span
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true)
+    (s : Segment (drawWord x height)) {j : Fin word.length}
+    (ray : (word.get j).switchWalls = true) :
+    j ∈ raysWithin order injective s ↔ s.spanLeft < x (markerPoint j) ∧ x (markerPoint j) < s.spanRight := by
+  let seg := gapSegment order injective
+  constructor
+  · rintro mem
+    obtain ⟨_, before, after⟩ := mem_raysWithin.mp mem
+    have left : (seg (leftTunnelColumn word j)).Within s := by
+      cases travel : goingRight word j.val
+      · simpa [leftTunnelColumn,travel,seg] using after
+      · simpa [leftTunnelColumn,travel,seg] using before
+    have right : (seg (rightTunnelColumn word j)).Within s := by
+      cases travel : goingRight word j.val
+      · simpa [rightTunnelColumn,travel,seg] using before
+      · simpa [rightTunnelColumn,travel,seg] using after
+    obtain ⟨atLeft,atRight⟩ := adjacent_ray_gaps j ray
+    exact ⟨(span_bounds left).1.trans_lt ((order.gaps _).trans_eq (congrArg x atLeft)),
+      ((congrArg x atRight).symm.trans_lt (order.gaps _)).trans_le (span_bounds right).2⟩
+  · rintro ⟨lo,hi⟩
+    obtain ⟨a,left,atLeft⟩ := s.spanLeft_attained
+    obtain ⟨b,right,atRight⟩ := s.spanRight_attained
+    have path : ConnectedBelow s.height a b := ConnectedBelow.trans left (ConnectedBelow.symm right)
+    obtain ⟨v,within,fromLeft,fromRight⟩ := connected_below_covers_strictly_between
+      path (atLeft.trans_lt lo) (hi.trans_eq atRight.symm)
+    obtain ⟨p,rfl⟩ := (gapSegment_bijective order injective).2 v
+    have pass : InGap x (markerPoint j) p := ⟨fromLeft,fromRight⟩
+    have low := RayStationStack.through_higher order injective (geometryValid_of_check checked).2 ray pass
+    have lowA : (seg j.castSucc).height < (seg p).height := by
+      simpa only [seg, Segment.height, gapSegment_height] using low
+    have lowB : (seg j.succ).height < (seg p).height := by
+      simpa only [seg, Segment.height, gapSegment_height, ← ray_same_run j ray] using low
+    have under : (seg p).Within s := ConnectedBelow.trans within.symm left
+    exact mem_raysWithin.mpr ⟨ray,
+      (Within.of_overlap lowA.le (gap_overlap_at_end pass (order.gaps _) (Or.inr rfl)).symm).trans under,
+      (Within.of_overlap lowB.le (gap_overlap_at_end pass (order.gaps _) (Or.inl rfl)).symm).trans under⟩
+
+/-- A lower component still needs a phase proof when its two edges
+are not both anchored and coverage does not supply a second anchor. -/
+def RemainingLowerVisiblePhases (word : List Junction) : Prop :=
+  ∀ (x : WordPoint word → Nat) (height : RunIndex word → Nat)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height),
+    check (drawWord x height) = true → ∀ g : Gap word,
+      ¬ (gapSegment order injective g).IsTop →
+      ¬ (∀ b, GapEdgeHasAnchor order injective g b) →
+      (GapCovered x height g → ∀ b, ¬ GapEdgeHasAnchor order injective g b) →
+      (∀ child : LowerComponent (gapSegment order injective g),
+        child.val.ofBelowHeight.Within (gapSegment order injective g) →
+          child.val.ofBelowHeight.VisibleGapsHaveSpanPhase order injective) →
+      (gapSegment order injective g).VisibleGapsHaveSpanPhase order injective
+
+/-- Induction over component height reduces visible phases to the
+lower ceilings without sufficient edge anchors. -/
+theorem visibleGapsHaveSpanPhase_of_remaining_lower
+    {word : List Junction} (remaining : RemainingLowerVisiblePhases word)
+    {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true) (g : Gap word) :
+    (gapSegment order injective g).VisibleGapsHaveSpanPhase order injective := by
+  classical
+  let seg := gapSegment order injective
+  induction g using (measure (fun p : Gap word => (seg p).height)).wf.induction with
+  | h g ih =>
+    have phase (child : LowerComponent (seg g)) (_ : child.val.ofBelowHeight.Within (seg g)) :
+        child.val.ofBelowHeight.VisibleGapsHaveSpanPhase order injective := by
+      obtain ⟨p, read⟩ := (gapSegment_bijective order injective).2 child.val.ofBelowHeight
+      have low : (seg p).height < (seg g).height := by
+        rw [show seg p = _ from read]
+        exact (mem_belowHeight.mp child.val.runMem).2
+      exact read ▸ ih p low
+    by_cases top : (seg g).IsTop
+    · exact visibleGapsHaveSpanPhase_of_top checked top phase
+    by_cases both : ∀ b, GapEdgeHasAnchor order injective g b
+    · exact visibleGapsHaveSpanPhase_of_edge_anchors checked
+        ((both true).spanEdgeAnchor checked phase) ((both false).spanEdgeAnchor checked phase)
+    by_cases one : GapCovered x height g ∧ ∃ b, GapEdgeHasAnchor order injective g b
+    · obtain ⟨covered,b,anchor⟩ := one
+      have stations : ∀ {s t}, IsStation word s → x s = x t → s = t :=
+        drawWord_stations_separate_of_check order checked
+      obtain ⟨m,⟨chain⟩⟩ := exists_covered_ceiling_chain order injective stations checked covered
+      apply chain.visibleGapsHaveSpanPhase_of_one_edge checked covered _ (anchor.spanEdgeAnchor checked phase)
+      intro t
+      exact phase _ (covered_child_within_ceiling chain checked t)
+    · exact remaining x height order injective checked g top both
+        (fun covered b anchor => one ⟨covered,b,anchor⟩) phase
+
+theorem checkedSpanSides_of_remaining_lower_visible_phases {word : List Junction}
+    (remaining : RemainingLowerVisiblePhases word) : CheckedSpanSides word := by
+  intro x height order injective checked g _
+  exact (visibleGapsHaveSpanPhase_of_remaining_lower remaining order injective checked g).spanSidesOpposite checked
+
+/-- With ray endpoints and no immediate east-west valley, the lower
+phase obstruction can only occur at an uncovered gap. -/
+theorem checkedSpanSides_of_uncovered_lower_visible_phases
+    {word : List Junction} (head : word.head?.any Junction.switchWalls = true)
+    (tail : word.getLast?.any Junction.switchWalls = true)
+    (noEW : ¬ [Junction.east, Junction.west] <:+: word)
+    (remaining : ∀ (x : WordPoint word → Nat) (height : RunIndex word → Nat)
+      (order : WordDrawingOrder x height) (injective : Function.Injective height),
+      check (drawWord x height) = true → ∀ g : Gap word,
+        ¬ (gapSegment order injective g).IsTop → ¬ GapCovered x height g →
+        ¬ (∀ b, GapEdgeHasAnchor order injective g b) →
+        (∀ child : LowerComponent (gapSegment order injective g),
+          child.val.ofBelowHeight.Within (gapSegment order injective g) →
+            child.val.ofBelowHeight.VisibleGapsHaveSpanPhase order injective) →
+        (gapSegment order injective g).VisibleGapsHaveSpanPhase order injective) :
+    CheckedSpanSides word := by
+  apply checkedSpanSides_of_remaining_lower_visible_phases
+  intro x height order injective checked g notTop notBoth coveredNotAnchored phase
+  have uncovered (cover : GapCovered x height g) : False := by
+    obtain ⟨b, anchor⟩ := exists_gap_edge_anchor_of_no_east_west (order := order) (injective := injective)
+      checked g head tail noEW
+    exact coveredNotAnchored cover b anchor
+  exact remaining x height order injective checked g notTop uncovered notBoth phase
 
 /-- A spanning gap or an anchored covered ceiling with certified
 lower components supplies a phase for the upper boundary. -/
@@ -2870,27 +3304,7 @@ theorem InitialTurnWithChildPhase.spanSidesOpposite
   let g : Gap word := 0
   let roof := gapSegment order injective g
   have heading : goingRight word 0 = true := rfl
-  have front : gapLeft word g = 0 := by simp [gapLeft, heading, g]
-  have left : roof.spanLeft = x (0 : WordPoint word) := by
-    rw [← front]
-    apply le_antisymm (span_bounds (Within.refl roof)).1
-    obtain ⟨edge, _, atEdge⟩ := roof.spanLeft_attained
-    obtain ⟨p, rfl⟩ := (gapSegment_bijective order injective).2 edge
-    rw [← atEdge]
-    by_cases same : p = g
-    · exact same.symm ▸ le_rfl
-    have after : 0 < (gapLeft word p).val := by
-      have positive := Nat.pos_of_ne_zero (fun eq => same (Fin.ext eq))
-      cases travel : goingRight word p.val <;> simp [gapLeft, travel, positive]
-    have side := cut.word_point_le_iff order (gapLeft word p)
-    have outside : cut.left < x (gapLeft word p) := by
-      apply lt_of_not_ge
-      intro near
-      have idx := side.mp near
-      have before : (gapLeft word p).val ≤ 0 := by
-        simpa only [Fin.val_zero, heading, ite_true] using idx
-      exact after.not_ge before
-    exact cut.inside.1.trans outside.le
+  have left := cut.span_edge_at_initial_endpoint order injective
   have turning : goingRight word j.succ.val = false := by
     have opposite := travel_reverses_at_turn turn
     change goingRight word j.succ.val = !goingRight word j.castSucc.val at opposite
@@ -5880,5 +6294,15 @@ theorem checkedComponentOrders_of_remaining_after_terminal_ray
     exact blocks.hasCheckedComponentOrder_of_uncovered_terminal_ray stations checked top shape smaller
   · exact remaining word first x height order injective stations checked blocks top i
       turns single spanning aligned cutFree chain terminal finalRun coveredFinal nonterminal leftPorts covered uncovered smaller
+
+/-- In the ceiling-order reduction, lower-component phase proofs
+supply the entire span-parity obligation. -/
+theorem solveAssignment_sound_of_remaining_orders_and_lower_visible_phases
+    (orders : ∀ w, RemainingOrdersWithSpanSides w)
+    (phases : ∀ w, RemainingLowerVisiblePhases w)
+    {n : Nat} (mv : Assignment (n + 1)) (accepted : solveAssignment mv = true) : FlatFoldable mv :=
+  solveAssignment_sound_of_remaining_ceiling_cases orders
+    (checkedSpanSides_iff_remaining.mp fun w => checkedSpanSides_of_remaining_lower_visible_phases (phases w))
+    mv accepted
 
 end MapFolding.ComponentAssembly

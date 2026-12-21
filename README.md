@@ -1033,6 +1033,11 @@ run preserves both cached acceptance and static foldability.
   An exposed attaching port supplies the full wall order at an uncovered
   final turn when its exterior ports satisfy the geometric compatibility
   condition.
+  The visible phases of proper lower components determine the phase of
+  every maximal gap, so the full span-parity obligation also reduces to
+  lower components without sufficient edge anchors. If the word has ray
+  endpoints and no adjacent east-west valley, every gap has an anchor.
+  In that case only uncovered lower components require this argument.
   [TerminalRayCeiling.lean](MapFolding/TerminalRayCeiling.lean)
   A covered decomposition with both word endpoints outside its maximal
   component also supplies a wall order. If those endpoints straddle
