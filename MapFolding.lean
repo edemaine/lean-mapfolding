@@ -218,6 +218,7 @@ import MapFolding.RaySeparatorInduction
 import MapFolding.FinalCeilingOrders
 import MapFolding.HighestGapOrders
 import MapFolding.CoveredCeilingSlices
+import MapFolding.CoveredCeilingSideCaps
 import MapFolding.CorrectnessReduction
 import MapFolding.TurnSubdivision
 import MapFolding.TurnContraction

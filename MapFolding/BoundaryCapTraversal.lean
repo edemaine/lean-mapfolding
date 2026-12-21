@@ -505,10 +505,10 @@ private theorem capHeight_inj_on {core : List Run} {top : Nat}
   omega
 
 set_option maxHeartbeats 820000 in
-/-- Capping a whole left slice preserves the checks independent of
-the first heading. The initial cap, when present, is unmatched. -/
-theorem capLeftSlice_conditions {runs : List Run} {line top : Nat}
-    (checked : check runs = true) (separator : IsSeparator runs line)
+/-- Cap a left slice whose horizontal conditions already hold.
+The initial cap, when present, is unmatched. -/
+theorem capLeftSlice_conditions_of_slice {runs : List Run} {line top : Nat}
+    (checked : check runs = true) (valid : RunConditions (slice runs 0 line))
     (fresh : line ∉ stationAbscissas runs) (noLeft : ∀ r ∈ runs, r.left ≠ line)
     (bounded : ∀ r ∈ runs, r.height ≤ top)
     (margin : ∀ r ∈ slice runs 0 line, top + 1 + top < r.left)
@@ -526,8 +526,6 @@ theorem capLeftSlice_conditions {runs : List Run} {line top : Nat}
   let cap (r : Run) := boundaryCap line top (far r) r
   let result := insertBoundaryCaps line top far core
   have original := RunConnections.of_check checked
-  have zero : IsSeparator runs 0 := by intro r mem a b segment impossible; omega
-  have valid : RunConditions core := (RunConditions.of_check checked).slice zero separator
   have within (r : Run) (mem : r ∈ core) : r.right ≤ line := by
     obtain ⟨s, _, h, rfl⟩ := mem_slice.mp mem
     rw [(Run.clipped_bounds h).2.1]
@@ -624,7 +622,7 @@ theorem capLeftSlice_conditions {runs : List Run} {line top : Nat}
     · simp
   have firstOrder := List.all_eq_true.mp valid.ordered start inCore
   have noTail : start ∉ core.tail := by
-    have distinct := valid.heights.of_map
+    have distinct : core.Nodup := valid.heights.of_map
     rw [← List.cons_head_tail coreNonempty, List.nodup_cons] at distinct
     exact distinct.1
   refine ⟨RunConnections.of_boundary_caps valid portSub (fun p pm => (portMem p pm).2) within levels
@@ -685,6 +683,21 @@ open ComponentAssembly
 
 private def markCount (runs : List Run) : Nat := (runs.map (·.marks.length)).sum
 
+/-- A separator guarantees the sliced runs satisfy their horizontal
+checks, so the usual cap construction applies. -/
+theorem capLeftSlice_conditions {runs : List Run} {line top : Nat}
+    (checked : check runs = true) (separator : IsSeparator runs line)
+    (fresh : line ∉ stationAbscissas runs) (noLeft : ∀ r ∈ runs, r.left ≠ line)
+    (bounded : ∀ r ∈ runs, r.height ≤ top)
+    (margin : ∀ r ∈ slice runs 0 line, top + 1 + top < r.left)
+    (hasPort : ∃ r ∈ slice runs 0 line, r.right = line) :
+    RunConnections (capLeftSlice runs line top) ∧ RunConditions (capLeftSlice runs line top) := by
+  have zero : IsSeparator runs 0 := by
+    intro r mem a b segment impossible
+    omega
+  exact capLeftSlice_conditions_of_slice checked ((RunConditions.of_check checked).slice zero separator)
+    fresh noLeft bounded margin hasPort
+
 private theorem word_length_add_one {runs : List Run} (nonempty : runs ≠ []) :
     (word runs).length + 1 = markCount runs + runs.length := by
   have sums (rs : List Run) : (rs.map (fun r => r.marks.length + 1)).sum = markCount rs + rs.length := by
@@ -695,19 +708,21 @@ private theorem word_length_add_one {runs : List Run} (nonempty : runs ≠ []) :
       omega
   exact (word_length_from_run_sizes nonempty).trans (sums runs)
 
-private theorem left_slice_mark_savings {runs : List Run} {line : Nat}
-    (separator : IsSeparator runs line) (noRight : ∀ r ∈ runs, r.right ≠ line) :
+private theorem left_slice_mark_savings_with_charge {runs : List Run} {line : Nat}
+    (charge : Run → Nat)
+    (pays : ∀ r ∈ runs, r.left < line ∧ line < r.right →
+      (r.clipped 0 line).marks.length + 1 ≤ r.marks.length + charge r)
+    (noRight : ∀ r ∈ runs, r.right ≠ line) :
     let core := slice runs 0 line
-    markCount core + (core.filter fun r => r.right = line).length ≤ markCount runs := by
+    markCount core + (core.filter fun r => r.right = line).length ≤ markCount runs + (runs.map charge).sum := by
   induction runs with
   | nil => simp [slice, markCount]
   | cons r tail ih =>
-    have sepTail : IsSeparator tail line := fun s sm => separator s (List.mem_cons_of_mem _ sm)
     have neTail (s : Run) (sm : s ∈ tail) : s.right ≠ line := noRight s (List.mem_cons_of_mem _ sm)
-    have fewer := ih sepTail neTail
+    have fewer := ih (fun s sm cross => pays s (List.mem_cons_of_mem _ sm) cross) neTail
     let core := slice tail 0 line
     let kept := r.clipped 0 line
-    have fewer : markCount core + (core.filter fun t => t.right = line).length ≤ markCount tail := fewer
+    have fewer : markCount core + (core.filter fun t => t.right = line).length ≤ markCount tail + (tail.map charge).sum := fewer
     have decrease : kept.marks.length ≤ r.marks.length := by
       rw [Run.clipped_marks]
       exact List.length_filter_le _ _
@@ -723,8 +738,8 @@ private theorem left_slice_mark_savings {runs : List Run} {line : Nat}
           have different := noRight r List.mem_cons_self
           omega
         have left : r.left < line := (le_max_right _ _).trans_lt (positive.trans_le (min_le_left _ _))
-        have less : kept.marks.length + 1 ≤ r.marks.length :=
-          clipped_mark_count_decreases separator List.mem_cons_self ⟨left, strict⟩
+        have less : kept.marks.length + 1 ≤ r.marks.length + charge r :=
+          pays r List.mem_cons_self ⟨left, strict⟩
         simp only [List.filter_cons, touch, decide_true, ite_true, List.length_cons, markCount, List.map_cons,
           List.sum_cons] at fewer ⊢
         omega
@@ -734,19 +749,27 @@ private theorem left_slice_mark_savings {runs : List Run} {line : Nat}
         simp only [slice, core, List.filter_cons, positive, decide_false, Bool.false_eq_true, ite_false]
       change markCount (slice (r :: tail) 0 line) + _ ≤ _
       rw [parts]
-      exact fewer.trans (by simp [markCount])
+      exact fewer.trans (by simp only [markCount, List.map_cons, List.sum_cons]; omega)
 
-/-- Every boundary port pays for its new cap by deleting a ray. Thus
-the capped word has no more junctions and saves at least one unit of
-induction size for each retained port. -/
-theorem capLeftSlice_size {runs : List Run} {line top : Nat}
-    (checked : check runs = true) (separator : IsSeparator runs line)
-    (noRight : ∀ r ∈ runs, r.right ≠ line)
+private theorem left_slice_mark_savings {runs : List Run} {line : Nat}
+    (separator : IsSeparator runs line) (noRight : ∀ r ∈ runs, r.right ≠ line) :
+    let core := slice runs 0 line
+    markCount core + (core.filter fun r => r.right = line).length ≤ markCount runs := by
+  have saving := left_slice_mark_savings_with_charge (fun _ => 0)
+    (fun r mem cross => by
+      simpa using clipped_mark_count_decreases separator mem cross) noRight
+  simpa using saving
+
+/-- Each added cap costs one junction. Each deleted mark saves one
+junction and four units of the drawing-size budget. -/
+theorem capLeftSlice_size_of_mark_savings {runs : List Run} {line top saved : Nat}
+    (checked : check runs = true) (fewer : markCount (slice runs 0 line) + saved ≤ markCount runs)
     (hasPort : ∃ r ∈ slice runs 0 line, r.right = line) :
     let ports := ((slice runs 0 line).filter fun r => r.right = line).length
-    (word (capLeftSlice runs line top)).length ≤ (word runs).length ∧
-      drawingSize (word (capLeftSlice runs line top)) + 3 * ports ≤ drawingSize (word runs) := by
+    (word (capLeftSlice runs line top)).length + saved ≤ (word runs).length + ports ∧
+      drawingSize (word (capLeftSlice runs line top)) + 4 * saved ≤ drawingSize (word runs) + ports := by
   let core := slice runs 0 line
+  change markCount core + saved ≤ markCount runs at fewer
   let ports := core.filter fun r => r.right = line
   let height := boundaryCapHeight top
   let pairs := (leftSlicePortEdges runs line).map fun (a,b) => (height a, height b)
@@ -758,8 +781,6 @@ theorem capLeftSlice_size {runs : List Run} {line top : Nat}
   have count : result.length = core.length + ports.length := by
     have eq := perm.length_eq
     simpa only [List.length_append, List.length_map] using eq.symm
-  have fewer := left_slice_mark_savings separator noRight
-  have fewer : markCount core + ports.length ≤ markCount runs := fewer
   have coreLen : core.length ≤ runs.length := by
     change ((runs.filter _).map _).length ≤ _
     rw [List.length_map]
@@ -793,14 +814,79 @@ theorem capLeftSlice_size {runs : List Run} {line top : Nat}
     simpa only [List.map_append, List.sum_append, movesKeep, capsEmpty, Nat.add_zero, markCount] using amounts.symm
   have sizeResult := word_length_add_one resultNonempty
   have sizeOld := word_length_add_one originalNonempty
-  change (word result).length ≤ (word runs).length ∧ drawingSize (word result) + 3 * ports.length ≤ drawingSize (word runs)
+  change (word result).length + saved ≤ (word runs).length + ports.length ∧
+    drawingSize (word result) + 4 * saved ≤ drawingSize (word runs) + ports.length
   rw [count, marks] at sizeResult
-  have length : (word result).length ≤ (word runs).length := by omega
+  have length : (word result).length + saved ≤ (word runs).length + ports.length := by omega
   refine ⟨length, ?_⟩
   unfold drawingSize
   rw [word_ray_count, word_ray_count]
-  change (word result).length + 3 * markCount result + 3 * ports.length ≤ (word runs).length + 3 * markCount runs
+  change (word result).length + 3 * markCount result + 4 * saved ≤
+    (word runs).length + 3 * markCount runs + ports.length
   rw [marks]
+  omega
+
+/-- At a separator every capped port pays for itself with its removed
+boundary ray. The capped word saves three units per such port. -/
+theorem capLeftSlice_size {runs : List Run} {line top : Nat}
+    (checked : check runs = true) (separator : IsSeparator runs line)
+    (noRight : ∀ r ∈ runs, r.right ≠ line)
+    (hasPort : ∃ r ∈ slice runs 0 line, r.right = line) :
+    let ports := ((slice runs 0 line).filter fun r => r.right = line).length
+    (word (capLeftSlice runs line top)).length ≤ (word runs).length ∧
+      drawingSize (word (capLeftSlice runs line top)) + 3 * ports ≤ drawingSize (word runs) := by
+  obtain ⟨length, size⟩ := capLeftSlice_size_of_mark_savings (top := top) checked
+    (left_slice_mark_savings separator noRight) hasPort
+  refine ⟨?_, ?_⟩ <;> omega
+
+/-- With one possibly unmarked boundary port, capping still reduces
+the drawing size as long as at least two ports meet the cut. -/
+theorem capLeftSlice_size_of_one_unmarked_port {runs : List Run} {line top : Nat} {exception : Run}
+    (checked : check runs = true) (noRight : ∀ r ∈ runs, r.right ≠ line)
+    (marked : ∀ r ∈ runs, r ≠ exception → r.left < line ∧ line < r.right →
+      ∃ ray, (line, ray) ∈ r.marks)
+    (many : 2 ≤ ((slice runs 0 line).filter fun r => r.right = line).length) :
+    drawingSize (word (capLeftSlice runs line top)) + 2 ≤ drawingSize (word runs) := by
+  let charge (r : Run) : Nat := if r = exception then 1 else 0
+  have limit (rs : List Run) (h : rs.Nodup) : (rs.map charge).sum ≤ 1 := by
+    induction rs with
+    | nil => simp
+    | cons r tail ih =>
+      obtain ⟨absent, rest⟩ := List.nodup_cons.mp h
+      by_cases same : r = exception
+      · subst r
+        have none : tail.map charge = tail.map (fun _ => 0) := by
+          apply List.map_congr_left
+          intro s sm
+          have different : s ≠ exception := fun eq => absent (eq ▸ sm)
+          simp [charge, different]
+        simp [charge, none]
+      · simpa [charge, same] using ih rest
+  have pays (r : Run) (mem : r ∈ runs) (cross : r.left < line ∧ line < r.right) :
+      (r.clipped 0 line).marks.length + 1 ≤ r.marks.length + charge r := by
+    by_cases eq : r = exception
+    · rw [Run.clipped_marks]
+      simpa [charge, eq] using Nat.add_le_add_right (List.length_filter_le _ r.marks) 1
+    · obtain ⟨color, mark⟩ := marked r mem eq cross
+      obtain ⟨pre, post, split⟩ := List.append_of_mem mark
+      let keep (m : RayMatching.Mark) := decide (0 < m.1) && decide (m.1 < line)
+      rw [Run.clipped_marks, split, List.filter_append, List.length_append, List.length_append,
+        List.filter_cons, show (decide (0 < (line, color).1) && decide ((line, color).1 < line)) = false by simp]
+      simp only [Bool.false_eq_true, ite_false, List.length_cons, charge, eq]
+      have left := List.length_filter_le keep pre
+      have right := List.length_filter_le keep post
+      change (pre.filter keep).length + (post.filter keep).length + 1 ≤ pre.length + (post.length + 1) + 0
+      omega
+  have saved := left_slice_mark_savings_with_charge charge pays noRight
+  have limit := limit _ (heights_nodup_of_check checked).of_map
+  have port : ∃ r ∈ slice runs 0 line, r.right = line := by
+    obtain ⟨r, mem⟩ := List.exists_mem_of_ne_nil _
+      (List.length_pos_iff.mp (Nat.zero_lt_of_lt many))
+    obtain ⟨inSlice, equal⟩ := List.mem_filter.mp mem
+    exact ⟨r, inSlice, of_decide_eq_true equal⟩
+  have fewer : markCount (slice runs 0 line) +
+      (((slice runs 0 line).filter fun r => r.right = line).length - 1) ≤ markCount runs := by omega
+  have ⟨_, bound⟩ := capLeftSlice_size_of_mark_savings (top := top) checked fewer port
   omega
 
 end MapFolding.RayDiagram
@@ -809,17 +895,15 @@ namespace MapFolding.RayDiagram
 
 open ComponentAssembly
 
-/-- The normalized cap traversal is checked and strictly smaller
-whenever at least one ray meets the clipping boundary. -/
-theorem exists_checked_capLeftSlice {runs : List Run} {line top : Nat}
-    (checked : check runs = true) (separator : IsSeparator runs line)
+/-- Normalize a capped traversal of a checked left slice. -/
+theorem exists_checked_capLeftSlice_of_valid_slice {runs : List Run} {line top : Nat}
+    (checked : check runs = true) (valid : RunConditions (slice runs 0 line))
     (fresh : line ∉ stationAbscissas runs)
-    (noLeft : ∀ r ∈ runs, r.left ≠ line) (noRight : ∀ r ∈ runs, r.right ≠ line)
+    (noLeft : ∀ r ∈ runs, r.left ≠ line)
     (bounded : ∀ r ∈ runs, r.height ≤ top)
     (margin : ∀ r ∈ slice runs 0 line, top + 1 + top < r.left)
     (hasPort : ∃ r ∈ slice runs 0 line, r.right = line) :
-    ∃ bound, check (orientRight (capLeftSlice runs line top) bound) = true ∧
-      drawingSize (word (orientRight (capLeftSlice runs line top) bound)) < drawingSize (word runs) := by
+    ∃ bound, check (orientRight (capLeftSlice runs line top) bound) = true := by
   classical
   let raw := capLeftSlice runs line top
   let bound := (abscissas raw).toFinset.sup id
@@ -838,12 +922,31 @@ theorem exists_checked_capLeftSlice {runs : List Run} {line top : Nat}
       List.mem_map.mpr ⟨r, rm, rfl⟩
     have present := perm.mem_iff.mp (List.mem_append_left _ moved)
     simp [empty] at present
-  obtain ⟨path, conditions⟩ := capLeftSlice_conditions checked separator fresh noLeft bounded margin hasPort
+  obtain ⟨path, conditions⟩ :=
+    capLeftSlice_conditions_of_slice checked valid fresh noLeft bounded margin hasPort
+  exact ⟨bound, check_orientRight within path conditions nonempty⟩
+
+/-- The normalized cap traversal is checked and strictly smaller
+whenever at least one ray meets the clipping boundary. -/
+theorem exists_checked_capLeftSlice {runs : List Run} {line top : Nat}
+    (checked : check runs = true) (separator : IsSeparator runs line)
+    (fresh : line ∉ stationAbscissas runs)
+    (noLeft : ∀ r ∈ runs, r.left ≠ line) (noRight : ∀ r ∈ runs, r.right ≠ line)
+    (bounded : ∀ r ∈ runs, r.height ≤ top)
+    (margin : ∀ r ∈ slice runs 0 line, top + 1 + top < r.left)
+    (hasPort : ∃ r ∈ slice runs 0 line, r.right = line) :
+    ∃ bound, check (orientRight (capLeftSlice runs line top) bound) = true ∧
+      drawingSize (word (orientRight (capLeftSlice runs line top) bound)) < drawingSize (word runs) := by
+  have zero : IsSeparator runs 0 := by
+    intro r mem a b segment impossible
+    omega
+  obtain ⟨bound, valid⟩ := exists_checked_capLeftSlice_of_valid_slice checked
+    ((RunConditions.of_check checked).slice zero separator) fresh noLeft bounded margin hasPort
   have ⟨_, size⟩ := capLeftSlice_size (top := top) checked separator noRight hasPort
   have ports : (((slice runs 0 line).filter fun r => r.right = line).length) > 0 := by
     obtain ⟨r,rm,hit⟩ := hasPort
     exact List.length_pos_of_mem (a := r) (by simp [rm, hit])
-  refine ⟨bound, check_orientRight within path conditions nonempty, ?_⟩
+  refine ⟨bound, valid, ?_⟩
   rw [word_orientRight]
   omega
 
