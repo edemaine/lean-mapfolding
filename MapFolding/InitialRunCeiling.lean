@@ -785,6 +785,167 @@ namespace MapFolding.ComponentAssembly
 
 open GluingCandidate RayDiagram RayDiagram.Segment RayFaceAccounting
 
+/-- A covered gap before the last marker of a maximal first run uses
+the orders of the shorter suffix. The first run's outgoing turn
+attaches to a different component. -/
+theorem Blocks.hasCheckedComponentOrder_of_covered_earlier_gap_on_maximal_first_run
+    {r : Run} {tail : List Run} {first : Bool}
+    {x : WordPoint (RayDiagram.word (r :: tail)) → Nat}
+    {height : RunIndex (RayDiagram.word (r :: tail)) → Nat}
+    (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (stations : ∀ {s t}, IsStation (RayDiagram.word (r :: tail)) s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap (RayDiagram.word (r :: tail)), blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (drawing : drawWord x height = r :: tail) (nonempty : tail ≠ [])
+    {g : Gap (RayDiagram.word (r :: tail))}
+    {m : Nat} (chain : CoveredCeilingChain order injective g m)
+    (covered : GapCovered x height g)
+    (gm : g ∈ blocks.columns i)
+    (maximal : ∀ s : Segment (r :: tail), s.run = r → s.IsTop)
+    (atRun : (gapSegment order injective g).run = r)
+    (early : g.val < r.marks.length)
+    (smaller : CheckedComponentOrders (RayDiagram.word tail)) :
+    blocks.HasCheckedComponentOrder order injective i := by
+  let word := RayDiagram.word (r :: tail)
+  let seg := gapSegment order injective
+  have whole : check (r :: tail) = true := drawing ▸ checked
+  have transported (p : Gap word) : cast (congrArg Segment drawing) (seg p) = Segment.ofColumn whole p := by
+    rw [CeilingCut.cast_gapSegment_eq_ofColumn order injective whole drawing p]
+    congr 1
+  have runCast {source target : List Run} (eq : source = target) (s : Segment source) :
+      (cast (congrArg Segment eq) s).run = s.run := by cases eq; rfl
+  have run : (Segment.ofColumn whole g).run = r :=
+    (congrArg Segment.run (transported g)).symm.trans ((runCast drawing (seg g)).trans atRun)
+  have roofTop : (seg g).IsTop := by
+    have preserves {src dst : List Run} (eq : src = dst) (s : Segment src) :
+        (cast (congrArg Segment eq) s).IsTop ↔ s.IsTop := by cases eq; rfl
+    apply (preserves drawing _).mp
+    exact maximal _ ((runCast drawing (seg g)).trans atRun)
+  have highest {p : Gap word} (pm : p ∈ blocks.columns i) (ne : p ≠ g) :
+      height (gapRun word p) < height (gapRun word g) := by
+    have same := (top p g).mp ((blocks.mem_columns.mp pm).symm.trans (blocks.mem_columns.mp gm))
+    have contains := within_topComponent checked (seg p)
+    have roof : topComponent checked (seg g) = ⟨seg g,roofTop⟩ :=
+      topComponent_eq_of_within checked (Within.refl _)
+    rw [same,roof] at contains
+    have low := lt_of_le_of_ne contains.height_le
+      (fun eq => ne (gapSegment_injective order injective (contains.eq_of_height_eq checked eq)))
+    simpa only [seg,Segment.height,gapSegment_height] using low
+  have columns := blocks.columns_eq_insert_lowerColumns chain checked top gm highest
+  obtain ⟨s,rest,rfl⟩ := List.exists_cons_of_ne_nil nonempty
+  let labels := r.marks.map (fun m => if m.2 = RayMatching.Ray.north then Junction.north else Junction.south)
+  let turn := if s.height < r.height then Junction.east else Junction.west
+  have read : word = labels ++ turn :: RayDiagram.word (s :: rest) := by
+    simp [word,labels,turn,RayDiagram.word,List.append_assoc]
+  have length : labels.length = r.marks.length := List.length_map _
+  let turnCut : Fin word.length := ⟨r.marks.length,by
+    rw [read,List.length_append,length,List.length_cons]
+    omega⟩
+  have firstRun (p : Gap word) (before : p.val ≤ r.marks.length) : gapRun word p = 0 := by
+    have bound : p.val ≤ labels.length := before.trans_eq length.symm
+    apply Fin.ext
+    change runNumber word p.val = 0
+    unfold runNumber
+    have take := congrArg (List.take p.val) read
+    rw [take,List.take_append_of_le_length bound]
+    apply List.countP_eq_zero.mpr
+    intro j mem
+    obtain ⟨mark,_,rfl⟩ := List.mem_map.mp (List.mem_of_mem_take mem)
+    split <;> decide
+  have runFirst : (seg turnCut.castSucc).height = (seg g).height := by
+    have eq := (firstRun turnCut.castSucc (by rfl)).trans (firstRun g early.le).symm
+    simpa only [seg,Segment.height,gapSegment_height] using congrArg height eq
+  have noAttaching (t : Fin (m + 1)) (p : Gap word) (own : chain.Owns t p)
+      (after : p.val = r.marks.length + 1) : False := by
+    have eq : p = turnCut.succ := Fin.ext after
+    subst p
+    have pm := chain.mem_lowerColumns.mpr ⟨t,own⟩
+    have inBlock : turnCut.succ ∈ blocks.columns i := columns.symm ▸ Finset.mem_insert_of_mem pm
+    have low := ((chain.mem_lowerColumns_iff_within checked).mp pm).1
+    have turnKind : (word.get turnCut).switchWalls = false := by
+      apply Bool.eq_false_iff.mpr
+      intro ray
+      have equal := congrArg height (ray_same_run turnCut ray)
+      have same : (seg turnCut.castSucc).height = (seg turnCut.succ).height := by
+        simpa only [seg,Segment.height,gapSegment_height] using equal
+      exact low.ne (same.symm.trans runFirst)
+    have atBlock := blocks.overlaps (RayStationStack.incident_gaps_overlap_of_turn order turnKind)
+    have other := blocks.mem_columns.mpr ((blocks.mem_columns.mp inBlock).trans atBlock.symm)
+    have distinct : turnCut.castSucc ≠ g := fun h => early.ne (congrArg Fin.val h).symm
+    have lt := highest other distinct
+    exact lt.ne (by simpa only [seg,Segment.height,gapSegment_height] using runFirst)
+  have parity (t : Fin (m + 1)) : (chain.component t).val.val.ofBelowHeight.SpanSidesOpposite := by
+    obtain ⟨q,atQ⟩ := (gapSegment_bijective order injective).2 (chain.component t).val.val.ofBelowHeight
+    exact atQ ▸ spanSidesOpposite_of_check order injective checked q
+  let opposite := chain.opposite_contacts_of_child_span_parity parity
+  obtain ⟨children⟩ := chain.exists_child_orders_of_maximal_first_run (first := first) stations checked drawing whole
+    (by simp) run maximal opposite (fun t p own after => (noAttaching t p own after).elim) smaller
+  have rays (j : Fin word.length) (before : j.val < r.marks.length) :
+      (word.get j).switchWalls = true := by
+    have bound : j.val < labels.length := before.trans_eq length.symm
+    have item := congrArg (fun w : List Junction => w[j.val]?) read
+    change word[j.val]? = _ at item
+    rw [List.getElem?_append_left bound] at item
+    have mem := (List.getElem?_eq_getElem j.isLt).symm
+    change some (word.get j) = word[j.val]? at mem
+    obtain ⟨mark,_,eq⟩ := Option.map_eq_some_iff.mp (by
+      simpa only [labels,List.getElem?_map] using item.symm.trans mem.symm)
+    rw [← eq]
+    split <;> rfl
+  have noCut (j : Fin word.length) : ¬ TunnelInsertion.IncidentCut chain.lowerColumns g j := by
+    rintro (⟨atG,pm⟩ | ⟨atG,pm⟩)
+    · have eq : j.val = g.val := congrArg Fin.val atG
+      have equal := congrArg height (ray_same_run j (rays j (by omega)))
+      rw [atG] at equal
+      exact ((chain.mem_lowerColumns_iff_within checked).mp pm).1.ne
+        (by simpa only [Segment.height,gapSegment_height] using equal.symm)
+    · have eq : j.val + 1 = g.val := congrArg Fin.val atG
+      have equal := congrArg height (ray_same_run j (rays j (by omega)))
+      rw [atG] at equal
+      exact ((chain.mem_lowerColumns_iff_within checked).mp pm).1.ne
+        (by simpa only [Segment.height,gapSegment_height] using equal)
+  obtain ⟨result,enclosed,exterior⟩ :=
+    blocks.exists_local_order_of_covered_ceiling_with_span_parity chain stations checked covered
+      top columns noCut parity children
+  exact blocks.hasCheckedComponentOrder_of_outermost top gm highest result
+    (fun p pm ne => enclosed p ((Finset.mem_insert.mp (columns ▸ pm)).resolve_left ne)) exterior
+
+/-- A covered ceiling before the last marker of a maximal first run. -/
+structure Blocks.CoveredEarlierGapOnMaximalFirstRun
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat} {first : Bool}
+    (blocks : Blocks first x) (i : Fin (blocks.boundaries + 1))
+    (order : WordDrawingOrder x height) (injective : Function.Injective height) where
+  ceiling : Gap word
+  member : ceiling ∈ blocks.columns i
+  head : Run
+  tail : List Run
+  drawing : drawWord x height = head :: tail
+  nonempty : tail ≠ []
+  maximal : ∀ s : Segment (head :: tail), s.run = head → s.IsTop
+  atRun : (gapSegment order injective ceiling).run = head
+  earlier : ceiling.val < head.marks.length
+  covered : GapCovered x height ceiling
+
+theorem Blocks.CoveredEarlierGapOnMaximalFirstRun.assemble
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat} {first : Bool}
+    {blocks : Blocks first x} {i : Fin (blocks.boundaries + 1)}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (shape : blocks.CoveredEarlierGapOnMaximalFirstRun i order injective)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (smaller : CheckedComponentOrders (RayDiagram.word shape.tail)) :
+    blocks.HasCheckedComponentOrder order injective i := by
+  obtain ⟨g,gm,head,tail,drawing,nonempty,maximal,atRun,early,covered⟩ := shape
+  have read := (word_drawWord_of_order order).symm.trans (congrArg RayDiagram.word drawing)
+  subst word
+  obtain ⟨_,⟨chain⟩⟩ := exists_covered_ceiling_chain order injective stations checked covered
+  exact blocks.hasCheckedComponentOrder_of_covered_earlier_gap_on_maximal_first_run stations checked top
+    drawing nonempty chain covered gm maximal atRun early smaller
+
 /-- In the component-order induction, a certified first-run ceiling
 can use the strictly shorter suffix. -/
 theorem checkedComponentOrders_of_remaining_after_first_run
@@ -806,6 +967,7 @@ theorem checkedComponentOrders_of_remaining_after_first_run
         ¬ Nonempty (blocks.NonterminalCeilingWithSeparatedPorts height i) →
         ¬ Nonempty (blocks.FirstRunSuffixCeiling i order injective) →
         ¬ Nonempty (blocks.CoveredFirstRunSuffixCeiling i order injective) →
+        ¬ Nonempty (blocks.CoveredEarlierGapOnMaximalFirstRun i order injective) →
         blocks.HasCheckedComponentOrder order injective i) :
     ∀ word, CheckedComponentOrders word := by
   apply checkedComponentOrders_of_remaining_after_terminal_clipping
@@ -825,7 +987,10 @@ theorem checkedComponentOrders_of_remaining_after_first_run
   · obtain ⟨shape⟩ := coveredInitial
     exact blocks.hasCheckedComponentOrder_of_covered_first_run_suffix_orders stations checked top shape
       (smaller _ (suffixLength shape.drawing shape.nonempty))
+  by_cases coveredEarly : Nonempty (blocks.CoveredEarlierGapOnMaximalFirstRun i order injective)
+  · obtain ⟨shape⟩ := coveredEarly
+    exact shape.assemble stations checked top (smaller _ (suffixLength shape.drawing shape.nonempty))
   · exact remaining word first x height order injective stations checked blocks top i
-      turns single spanning aligned cutFree chain terminal finalRun coveredFinal nonterminal initial coveredInitial
+      turns single spanning aligned cutFree chain terminal finalRun coveredFinal nonterminal initial coveredInitial coveredEarly
 
 end MapFolding.ComponentAssembly

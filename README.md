@@ -1009,6 +1009,11 @@ run preserves both cached acceptance and static foldability.
   A covered ceiling that spans its whole component therefore assembles
   when its lower children retain only turns. The span places the
   attaching turns at child boundaries and aligns the exterior rays.
+  On a maximal final run, a covered gap after the first marker inherits
+  its child orders from the shorter prefix. The final run's entering
+  turn attaches to a different component.
+  A covered gap before the last marker of a maximal first run has the
+  corresponding construction from the shorter suffix.
   The joint induction makes both properties available for each
   shorter word. Its remaining wall-order cases have covered ceilings
   or uncovered endpoint ceilings whose construction is still needed.
