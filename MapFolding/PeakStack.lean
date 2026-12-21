@@ -446,7 +446,8 @@ interval of the shared tunnel. The two orders can therefore be joined. -/
 private theorem exists_joined_at_exposed_pages
     (leftFree : left.TerminalPageExposed)
     (rightFree : right.InitialPageExposed) :
-    Nonempty (TunnelWallOrder first word) := by
+    ∃ layout : TunnelWallOrder first word, 0 < n → ExposedColumn right (Fin.last n) →
+      ExposedColumn layout (Fin.last (m+n)) := by
   let width := joinGap m n
   let pivot := Fin.last m
   let lRank := fun p => (left.wallRank p).val
@@ -455,10 +456,10 @@ private theorem exists_joined_at_exposed_pages
   let lHi := lRank (true,pivot)
   let rLo := rRank (false,0)
   let rHi := rRank (true,0)
-  let lSlot := fun p => splitSlot false lLo lHi (lRank p)
-  let rSlot := fun p => splitSlot true rLo rHi (rRank p)
-  let lPlace := fun p => splitPlace width false lLo lHi (lRank p)
-  let rPlace := fun p => splitPlace width true rLo rHi (rRank p)
+  let lSlot := fun p => splitSlot true lLo lHi (lRank p)
+  let rSlot := fun p => splitSlot false rLo rHi (rRank p)
+  let lPlace := fun p => splitPlace width true lLo lHi (lRank p)
+  let rPlace := fun p => splitPlace width false rLo rHi (rRank p)
   have lBound (p : Wall m) : lRank p < width := (left.wallRank p).isLt.trans (by dsimp [width,joinGap,leftWidth,rightWidth]; omega)
   have rBound (p : Wall n) : rRank p < width := (right.wallRank p).isLt.trans (by dsimp [width,joinGap,leftWidth,rightWidth]; omega)
   have lNe {p : Wall m} (ne : p.2 ≠ pivot) (a : Bool) : lRank p ≠ lRank (a,pivot) :=
@@ -479,26 +480,26 @@ private theorem exists_joined_at_exposed_pages
       have atRight : coord (a,rightCol m 0) = rPlace (a,0) := by
         simp [coord,rightCol]
       rw [atRight]
-      have l := splitPlace_pivot width false (show lLo < lHi from left.ordered pivot) a
-      have r := splitPlace_pivot width true (show rLo < rHi from right.ordered 0) a
+      have l := splitPlace_pivot width true (show lLo < lHi from left.ordered pivot) a
+      have r := splitPlace_pivot width false (show rLo < rHi from right.ordered 0) a
       cases a <;> exact r.trans l.symm
   have rAt (a : Bool) (i : Fin (n + 1)) : coord (a,rightCol m i) = rPlace (a,i) := by
     simp [coord,rightCol,Nat.not_lt.mpr (Nat.le_add_right m i.val)]
   have cmpL a b i j : coord (a,leftCol n i) < coord (b,leftCol n j) ↔
       left.wallRank (a,i) < left.wallRank (b,j) := by
     rw [lAt,lAt]
-    exact splitPlace_lt_iff (left.ordered pivot) (lBound _) (lBound _) false
+    exact splitPlace_lt_iff (left.ordered pivot) (lBound _) (lBound _) true
   have cmpR a b i j : coord (a,rightCol m i) < coord (b,rightCol m j) ↔
       right.wallRank (a,i) < right.wallRank (b,j) := by
     rw [rAt,rAt]
-    exact splitPlace_lt_iff (right.ordered 0) (rBound _) (rBound _) true
+    exact splitPlace_lt_iff (right.ordered 0) (rBound _) (rBound _) false
   have compare {p : Wall m} {q : Wall n} (away : p.2 ≠ pivot) :
       (lPlace p < rPlace q ↔ lSlot p < rSlot q) ∧
       (rPlace q < lPlace p ↔ rSlot q < lSlot p) ∧ lPlace p ≠ rPlace q := by
-    have L := slot_bounds (lBound p) false lLo lHi
-    have R := slot_bounds (rBound q) true rLo rHi
+    have L := slot_bounds (lBound p) true lLo lHi
+    have R := slot_bounds (rBound q) false rLo rHi
     rcases lt_or_gt_of_ne (splitSlot_ne_other (otherLo := rLo) (otherHi := rHi)
-      (b := rRank q) false (lNe away false) (lNe away true)) with h | h
+      (b := rRank q) true (lNe away false) (lNe away true)) with h | h
     · have h' := blocks_order L R h
       exact ⟨iff_of_true h' h,iff_of_false h'.not_gt h.not_gt,h'.ne⟩
     · have h' := blocks_order R L h
@@ -507,8 +508,8 @@ private theorem exists_joined_at_exposed_pages
       LaminarTunnels (coordinateInterval coord (leftCol n i)) (coordinateInterval coord (rightCol m j)) := by
     have L : LaminarTunnels (lRank (false,i),lRank (true,i)) (lLo,lHi) := left.laminar hi
     have R : LaminarTunnels (rRank (false,j),rRank (true,j)) (rLo,rHi) := right.laminar hj
-    have bandsL := slots_of_laminar false (left.ordered pivot) (left.ordered i) L
-    have bandsR := slots_of_laminar true (right.ordered 0) (right.ordered j) R
+    have bandsL := slots_of_laminar true (left.ordered pivot) (left.ordered i) L
+    have bandsR := slots_of_laminar false (right.ordered 0) (right.ordered j) R
     simp only [LaminarTunnels,BelowTunnel,InsideTunnel,coordinateInterval,lAt,rAt,
       (compare (p := (false,i)) (q := (false,j)) hi).1,
       (compare (p := (false,i)) (q := (false,j)) hi).2.1,
@@ -541,7 +542,7 @@ private theorem exists_joined_at_exposed_pages
         have val := congrArg Fin.val eq
         change j.val + 1 = m at val
         omega
-      exact not_alternates_of_splitSlots false (lBound A) (lBound B) (rBound C) (rBound D)
+      exact not_alternates_of_splitSlots true (lBound A) (lBound B) (rBound C) (rBound D)
         (lNe (Fin.castSucc_ne_last j) false) (lNe (Fin.castSucc_ne_last j) true)
         (lNe endNe false) (lNe endNe true) (leftFree j side false a) (leftFree j side true a)
     · have page : k.val % 2 = 1 := by omega
@@ -551,12 +552,53 @@ private theorem exists_joined_at_exposed_pages
         change k.val = 0 at val
         omega
       rw [show ∀ a b c d, Alternates a b c d ↔ Alternates c d a b from fun _ _ _ _ => or_comm]
-      exact not_alternates_of_splitSlots true (rBound C) (rBound D) (lBound A) (lBound B)
+      exact not_alternates_of_splitSlots false (rBound C) (rBound D) (lBound A) (lBound B)
         (rNe firstNe false) (rNe firstNe true) (rNe (Fin.succ_ne_zero k) false)
         (rNe (Fin.succ_ne_zero k) true) (rightFree k page false b) (rightFree k page true b)
-  obtain ⟨layout,_⟩ := exists_joined_order left right coord cmpL cmpR mixed
+  obtain ⟨layout,comparison⟩ := exists_joined_order left right coord cmpL cmpR mixed
     (fun hi _ => mixedWalls _ _ hi) mixedLinks
-  exact ⟨layout⟩
+  refine ⟨layout, fun positive extremal a => ?_⟩
+  have lastAt : rightCol m (Fin.last n) = Fin.last (m+n) := Fin.ext (by simp [rightCol])
+  rw [← lastAt]
+  have initial : (0 : Fin (n+1)) ≠ Fin.last n := fun eq => by
+    have h := congrArg Fin.val eq
+    simp at h
+    omega
+  have loSlot (b : Bool) (i : Fin (m+1)) : 0 < lSlot (b,i) := by
+    unfold lSlot splitSlot
+    simp only [↓reduceIte]
+    split_ifs <;> decide
+  have hiSlot (b : Bool) (i : Fin (m+1)) : lSlot (b,i) < 7 := by
+    unfold lSlot splitSlot
+    simp only [↓reduceIte]
+    split_ifs <;> decide
+  rcases extremal a with upper | lower
+  · left
+    intro i ne b
+    rcases col_cases i with ⟨i,rfl⟩ | ⟨i,rfl⟩
+    · have past : rHi < rRank (a,Fin.last n) := upper 0 initial true
+      have slot : rSlot (a,Fin.last n) = 7 := by
+        have high : rLo < rHi := right.ordered 0
+        simp [rSlot,splitSlot, (high.trans past).ne.symm,(high.trans past).not_gt,past.ne.symm,past.not_gt]
+      apply (comparison _ _).mpr
+      rw [lAt, rAt]
+      apply blocks_order (slot_bounds (lBound _) true lLo lHi) (slot_bounds (rBound _) false rLo rHi)
+      change lSlot (b,i) < rSlot (a,Fin.last n)
+      rw [slot]
+      exact hiSlot b i
+    · exact (comparison _ _).mpr ((cmpR _ _ _ _).mpr (upper i (fun h => ne (congrArg (rightCol m) h)) b))
+  · right
+    intro i ne b
+    rcases col_cases i with ⟨i,rfl⟩ | ⟨i,rfl⟩
+    · have past : rRank (a,Fin.last n) < rLo := lower 0 initial false
+      have slot : rSlot (a,Fin.last n) = 0 := by simp [rSlot,splitSlot,past]
+      apply (comparison _ _).mpr
+      rw [rAt, lAt]
+      apply blocks_order (slot_bounds (rBound _) false rLo rHi) (slot_bounds (lBound _) true lLo lHi)
+      change rSlot (a,Fin.last n) < lSlot (b,i)
+      rw [slot]
+      exact loSlot b i
+    · exact (comparison _ _).mpr ((cmpR _ _ _ _).mpr (lower i (fun h => ne (congrArg (rightCol m) h)) b))
 
 /-- Two stacks can be joined along a column whose walls are individually
 extreme in both stacks. -/
@@ -927,8 +969,8 @@ theorem flatFoldable_join_of_terminal_pages {u v : List Junction} {first seam : 
     exact right.exists_initialPageExposed_reverseWord rightFree _
   obtain ⟨l,lf⟩ := l
   obtain ⟨r,rf⟩ := r
-  have folded := (flatFoldable_iff_tunnelWallOrder first word).mpr
-    (exists_joined_at_exposed_pages l r lf rf)
+  obtain ⟨joined,_⟩ := exists_joined_at_exposed_pages l r lf rf
+  have folded := (flatFoldable_iff_tunnelWallOrder first word).mpr ⟨joined⟩
   have castFoldable {k l : Nat} (eq : k = l) (labels : Fin l → Junction) :
       FlatFoldable (Assignment.fromJunctions first (fun i => labels (Fin.cast eq i))) ↔
         FlatFoldable (Assignment.fromJunctions first labels) := by
@@ -1139,6 +1181,73 @@ private theorem exists_exposed_last_append_no_east {u suffix : List Junction} {s
     obtain ⟨layout,free⟩ := exists_layout_append_no_east_of_enclosing_terminal stack inside noEast
     exact ⟨layout,free (List.cons_ne_nil _ _)⟩
 
+private theorem terminal_page_of_exposed_last {w : List Junction} {first : Bool}
+    (layout : TunnelWallOrder first w.get) (free : ExposedColumn layout (Fin.last w.length)) :
+    layout.TerminalPageExposed := by
+  intro k side a b
+  let e := link w.get k b
+  have left : e.1.2 ≠ Fin.last w.length := Fin.castSucc_ne_last _
+  have right : e.2.2 ≠ Fin.last w.length := by
+    intro eq
+    have index : k.val + 1 = w.length := congrArg Fin.val eq
+    omega
+  change ¬ TunnelWallOrder.BetweenWalls (layout.wallRank e.1).val (layout.wallRank e.2).val
+    (layout.wallRank (a,Fin.last w.length)).val
+  intro between
+  rcases free a with lower | higher
+  · exact between.elim (fun h => (lower _ right e.2.1).not_gt h.2)
+      (fun h => (lower _ left e.1.1).not_gt h.2)
+  · exact between.elim (fun h => (higher _ left e.1.1).not_gt h.1)
+      (fun h => (higher _ right e.2.1).not_gt h.1)
+
+/-- A terminal ray or west turn can be added outside a stack whose
+terminal walls are exposed on the joining page. -/
+private theorem exists_exposed_last_append_junction {u : List Junction} {j : Junction} {first : Bool}
+    (stack : TunnelWallOrder first u.get) (free : stack.TerminalPageExposed) (noEast : j ≠ .east) :
+    ∃ layout : TunnelWallOrder first (u ++ [j]).get, ExposedColumn layout (Fin.last (u ++ [j]).length) := by
+  let letters := appendLetters u [j]
+  have prepared : ∃ layout : TunnelWallOrder first (leftWord letters), layout.TerminalPageExposed := by
+    rw [leftWord_appendLetters]
+    exact ⟨stack,free⟩
+  have noEastRight (k : Fin 1) : rightWord letters k ≠ .east := by
+    rw [rightWord_appendLetters u [j] k]
+    have eq : k = 0 := Fin.eq_zero k
+    subst k
+    exact noEast
+  obtain ⟨right,extreme⟩ := exists_exposed_last (rightPhase first letters) (rightWord letters) noEastRight
+  have initial : right.InitialPageExposed := by
+    intro k parity
+    have bound : k.val < 1 := k.isLt
+    omega
+  obtain ⟨left,leftFree⟩ := prepared
+  obtain ⟨joined,endFree⟩ := exists_joined_at_exposed_pages left right leftFree initial
+  have ready : ∃ layout : TunnelWallOrder first letters, ExposedColumn layout (Fin.last (u.length+1)) :=
+    ⟨joined, endFree (by simp) extreme⟩
+  have castLayout {k l : Nat} (eq : k = l) (labels : Fin l → Junction) :
+      (∃ layout : TunnelWallOrder first (fun i => labels (Fin.cast eq i)),
+        ExposedColumn layout (Fin.last k)) ↔
+      (∃ layout : TunnelWallOrder first labels, ExposedColumn layout (Fin.last l)) := by
+    subst l
+    rfl
+  exact (castLayout _ _).mp ready
+
+/-- Terminal exposure is preserved by continuation through rays
+and west turns. No containing terminal tunnel is needed. -/
+theorem TunnelWallOrder.exists_layout_append_no_east_of_terminal_page
+    {u suffix : List Junction} {first : Bool} (layout : TunnelWallOrder first u.get)
+    (free : layout.TerminalPageExposed) (noEast : .east ∉ suffix) :
+    ∃ result : TunnelWallOrder first (u ++ suffix).get, result.TerminalPageExposed := by
+  induction suffix generalizing u with
+  | nil =>
+    rw [List.append_nil]
+    exact ⟨layout,free⟩
+  | cons j rest ih =>
+    obtain ⟨head,outer⟩ := exists_exposed_last_append_junction layout free (fun eq => noEast (eq ▸ List.mem_cons_self))
+    obtain ⟨result,resultFree⟩ := ih head (terminal_page_of_exposed_last head outer)
+      (fun mem => noEast (List.mem_cons_of_mem _ mem))
+    rw [show u ++ j :: rest = (u ++ [j]) ++ rest from (List.append_assoc u [j] rest).symm]
+    exact ⟨result,resultFree⟩
+
 /-- A stack with an enclosing terminal tunnel can be continued by rays
 and west turns with the resulting terminal walls exposed to the next page. -/
 theorem exists_layout_append_no_east_with_terminal_page {u suffix : List Junction} {first : Bool}
@@ -1147,21 +1256,7 @@ theorem exists_layout_append_no_east_with_terminal_page {u suffix : List Junctio
       (wallInterval stack.wallRank (Fin.last u.length))) (noEast : .east ∉ suffix) :
     ∃ layout : TunnelWallOrder first (u ++ suffix).get, layout.TerminalPageExposed := by
   obtain ⟨layout,free⟩ := exists_exposed_last_append_no_east stack inside noEast
-  refine ⟨layout,fun k side a b => ?_⟩
-  let e := link (u ++ suffix).get k b
-  have left : e.1.2 ≠ Fin.last (u ++ suffix).length := Fin.castSucc_ne_last _
-  have right : e.2.2 ≠ Fin.last (u ++ suffix).length := by
-    intro eq
-    have index : k.val + 1 = (u ++ suffix).length := congrArg Fin.val eq
-    omega
-  change ¬ TunnelWallOrder.BetweenWalls (layout.wallRank e.1).val (layout.wallRank e.2).val
-    (layout.wallRank (a,Fin.last (u ++ suffix).length)).val
-  intro between
-  rcases free a with lower | higher
-  · exact between.elim (fun h => (lower _ right e.2.1).not_gt h.2)
-      (fun h => (lower _ left e.1.1).not_gt h.2)
-  · exact between.elim (fun h => (higher _ left e.1.1).not_gt h.1)
-      (fun h => (higher _ right e.2.1).not_gt h.1)
+  exact ⟨layout, terminal_page_of_exposed_last layout free⟩
 
 /-- Join two stacks with enclosing final tunnels after reversing the
 second stack. A connecting word can have rays and any sequence of west

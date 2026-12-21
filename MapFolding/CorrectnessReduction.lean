@@ -856,6 +856,83 @@ theorem solveAssignment_correct_iff_reduced_and_isolation :
     · intro w _ _ _ reduced _ _ _ folded
       exact (reducedCorrect w reduced).mpr folded
 
+private theorem longest_reverse_suffix_after_west (fits : List Junction → Prop)
+    (empty : fits [])
+    (extend : ∀ u j, j ≠ .east → fits u → fits (u ++ [j])) (w : List Junction) :
+    fits (reverseWord w) ∨
+      ∃ u v : List Junction, w = u ++ .west :: v ∧ fits (reverseWord v) ∧
+        ∀ i ≤ u.length, ¬ fits (reverseWord (w.drop i)) := by
+  classical
+  have someSuffix : ∃ i, fits (reverseWord (w.drop i)) :=
+    ⟨w.length, by simpa [List.drop_length,reverseWord] using empty⟩
+  let first := Nat.find someSuffix
+  have selected : fits (reverseWord (w.drop first)) := Nat.find_spec someSuffix
+  have bound : first ≤ w.length := Nat.find_min' someSuffix (by simpa [List.drop_length,reverseWord] using empty)
+  have earlier : ∀ i < first, ¬ fits (reverseWord (w.drop i)) :=
+    fun i lt next => lt.not_ge (Nat.find_min' someSuffix next)
+  cases eq : first with
+  | zero =>
+    exact Or.inl (by simpa [eq] using selected)
+  | succ i =>
+    have index : i < w.length := by omega
+    let j := w[i]
+    let u := w.take i
+    let v := w.drop (i+1)
+    have tail : w.drop i = j :: v := List.drop_eq_getElem_cons index
+    have backwards : reverseWord (w.drop i) = reverseWord v ++ [j.reverseTurn] := by
+      rw [tail]
+      exact reverseWord_append [j] v
+    have result : fits (reverseWord v) := by simpa [v,eq] using selected
+    have west : j = .west := by
+      by_contra ne
+      have notEast : j.reverseTurn ≠ .east := by
+        intro h
+        apply ne
+        rw [← Junction.reverseTurn_reverseTurn j, h]
+        rfl
+      exact earlier i (by omega) (backwards ▸ extend (reverseWord v) j.reverseTurn notEast result)
+    have read : w = u ++ .west :: v := by
+      rw [← west, ← tail]
+      exact (List.take_append_drop i w).symm
+    refine Or.inr ⟨u,v,read,result,fun p hp => earlier p ?_⟩
+    change p ≤ (w.take i).length at hp
+    have := List.length_take_le i w
+    omega
+
+/-- In a static fold the longest suffix that can expose its terminal
+walls when read backwards starts at the beginning or just after a west turn. -/
+theorem longest_terminally_exposed_suffix_after_west (w : List Junction) (first : Bool) :
+    (∃ order : TunnelWallOrder first (reverseWord w).get, order.TerminalPageExposed) ∨
+      ∃ u v : List Junction, w = u ++ .west :: v ∧
+        (∃ order : TunnelWallOrder first (reverseWord v).get, order.TerminalPageExposed) ∧
+        ∀ i ≤ u.length, ¬ ∃ order : TunnelWallOrder first (reverseWord (w.drop i)).get, order.TerminalPageExposed := by
+  apply longest_reverse_suffix_after_west (fun z => ∃ order : TunnelWallOrder first z.get, order.TerminalPageExposed)
+  · have folded : FlatFoldable (Assignment.fromJunctions first ([] : List Junction).get) := by
+      apply flatFoldable_of_no_east_before_west
+      decide
+    obtain ⟨order⟩ := (flatFoldable_iff_tunnelWallOrder _ _).mp folded
+    exact ⟨order,fun k => Fin.elim0 k⟩
+  · rintro u j ne ⟨layout,free⟩
+    exact layout.exists_layout_append_no_east_of_terminal_page free (by simpa [ne] using Ne.symm ne)
+
+/-- The same west-turn boundary holds for the longest reversed suffix
+that admits an extreme endpoint in a checked drawing. -/
+theorem longest_extreme_finish_suffix_after_west (w : List Junction) :
+    let finishes (z : List Junction) := ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
+      RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = z ∧
+        ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left
+    finishes (reverseWord w) ∨
+      ∃ u v : List Junction, w = u ++ .west :: v ∧ finishes (reverseWord v) ∧
+        ∀ i ≤ u.length, ¬ finishes (reverseWord (w.drop i)) := by
+  intro finishes
+  apply longest_reverse_suffix_after_west finishes
+  · exact ⟨[],⟨0,1,0,[]⟩,by decide,by decide,by simp⟩
+  · rintro u j ne ⟨pre,last,checked,read,extreme⟩
+    have avoids : .east ∉ [j] := by simpa only [List.mem_singleton] using Ne.symm ne
+    obtain ⟨earlier,ending,valid,label,outside⟩ :=
+      RayDiagram.check_append_no_east_of_extreme_finish checked extreme [j] avoids
+    exact ⟨earlier,ending,valid,label.trans (congrArg (· ++ [j]) read),outside⟩
+
 /-- The two sides of a split have static layouts with exposed
 terminal walls when read towards the split. -/
 def HasTerminalExposureSplit (w : List Junction) : Prop :=
