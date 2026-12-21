@@ -33,33 +33,43 @@ private theorem joined_data {runs : List Run} {a b : Run} (valid : joins runs a 
   simp only [joins, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, List.all_eq_true] at valid
   exact ⟨valid.1.1, valid.1.2, fun q mem lo hi => by simpa [lo, hi] using valid.2 q mem⟩
 
-/-- A highest, unmarked, rightward final run can be marked at an
-aligned ray. Its prefix must balance and its free end must be beyond
-every lower run. -/
+/-- A highest, unmarked final run can be marked at an aligned ray.
+Its prefix must balance and its free end must be beyond every lower run. -/
 theorem check_mark_highest_final_at_separator {past : List Run} {r : Run}
     (checked : check (past ++ [r]) = true) (highest : ∀ s ∈ past, s.height < r.height)
     (unmarked : r.marks = []) {line : Nat} {color : Ray}
-    (between : r.start < line ∧ line < r.finish)
-    (extreme : ∀ s ∈ past, s.right < r.finish)
+    (between : if r.forward then r.start < line ∧ line < r.finish else r.finish < line ∧ line < r.start)
+    (extreme : ∀ s ∈ past, if r.forward then s.right < r.finish else r.finish < s.left)
     (fresh : line ∉ stationAbscissas (past ++ [r]))
     (aligned : ∀ s ∈ past, s.covers line = true → (line, color) ∈ s.marks)
-    (balanced : visibleBalance past r r.start line = 0) :
+    (balanced : visibleBalance past r (min r.start line) (max r.start line) = 0) :
     let marked := {r with marks := [(line, color)]}
     check (past ++ [marked]) = true ∧ IsSeparator (past ++ [marked]) line ∧
       word (past ++ [marked]) = word (past ++ [r]) ++
         [if color = .north then Junction.north else .south] := by
   let marked := {r with marks := [(line, color)]}
   change check (past ++ [marked]) = true ∧ IsSeparator (past ++ [marked]) line ∧ _
-  have heading : r.forward = true := decide_eq_true (between.1.trans between.2)
   have markedHeading : marked.forward = r.forward := rfl
   have ord : marked.wellOrdered = true := by
-    simp [marked, Run.wellOrdered, Run.points, Run.forward, between.1, between.2,
-      between.1.trans between.2]
-  have segments : marked.segments = [(r.start, line), (line, r.finish)] := by
-    have forwardMark := markedHeading.trans heading
-    unfold Run.segments
-    rw [ite_eq_left forwardMark]
-    rfl
+    cases dir : r.forward <;> simp only [dir, Bool.false_eq_true, ↓reduceIte] at between <;>
+      simp [marked, Run.wellOrdered, Run.points, markedHeading, dir, between.1, between.2]
+  have segments : marked.segments =
+      [(min r.start line, max r.start line), (min r.finish line, max r.finish line)] ∨
+      marked.segments =
+      [(min r.finish line, max r.finish line), (min r.start line, max r.start line)] := by
+    cases dir : r.forward <;> simp only [dir, Bool.false_eq_true, ↓reduceIte] at between
+    · right
+      simp [Run.segments, markedHeading, dir, marked, Run.points, min_eq_left between.1.le,
+        max_eq_right between.1.le, min_eq_right between.2.le, max_eq_left between.2.le]
+    · left
+      simp [Run.segments, markedHeading, dir, marked, Run.points, min_eq_right between.2.le,
+        max_eq_left between.2.le, min_eq_left between.1.le, max_eq_right between.1.le]
+  have member {a b : Nat} (gap : (a, b) ∈ marked.segments) :
+      (a, b) = (min r.start line, max r.start line) ∨
+        (a, b) = (min r.finish line, max r.finish line) := by
+    rcases segments with order | order
+    · simpa only [order, List.mem_cons, List.not_mem_nil, or_false] using gap
+    · exact Or.symm (by simpa only [order, List.mem_cons, List.not_mem_nil, or_false] using gap)
   have cover : marked.covers = r.covers := rfl
   have against : ChecksAgainst marked past := by
     refine ⟨ord, ?_, ?_⟩
@@ -67,15 +77,21 @@ theorem check_mark_highest_final_at_separator {past : List Run} {r : Run}
       obtain rfl : p = (line, color) := List.mem_singleton.mp atP
       exact aligned s sm passes
     · intro a b gap hit
-      rw [segments] at gap
-      rcases List.mem_cons.mp gap with first | last
-      · obtain ⟨rfl, rfl⟩ := Prod.mk.inj first
+      rcases member gap with near | far
+      · obtain ⟨rfl, rfl⟩ := Prod.mk.inj near
         unfold visibleBalance at balanced ⊢
         simpa only [visible, cover] using balanced
-      · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp last)
-        obtain ⟨s, sm, _, _, atRight⟩ := (constrained_iff ..).mp hit (r.finish - 1) (by omega) (by omega)
-        have bound := extreme s sm
-        omega
+      · obtain ⟨rfl, rfl⟩ := Prod.mk.inj far
+        have all := (constrained_iff ..).mp hit
+        cases dir : r.forward
+        · simp only [dir, Bool.false_eq_true, ↓reduceIte] at between extreme
+          obtain ⟨s, sm, _, atLeft, _⟩ := all r.finish (min_le_left ..)
+            (lt_of_lt_of_le between.1 (le_max_right ..))
+          exact ((extreme s sm).not_ge atLeft).elim
+        · simp only [dir, ↓reduceIte] at between extreme
+          obtain ⟨s, sm, _, _, atRight⟩ := all (r.finish - 1) (by omega) (by omega)
+          have bound := extreme s sm
+          omega
   have lowValid : RunConditions past := by
     have conditions := RunConditions.of_check checked
     have drop : belowHeight (past ++ [r]) r.height = past := by
@@ -90,7 +106,9 @@ theorem check_mark_highest_final_at_separator {past : List Run} {r : Run}
     cases past <;> simp [stationAbscissas, marked]
   have listHeading : ((past ++ [marked]).head?.map Run.forward).getD false = true := by
     cases past
-    · exact heading
+    · have h := (geometryValid_of_check checked).1
+      simp only [simpleCenterline, Bool.and_eq_true] at h
+      exact h.1.1.1.1.1.2
     · have h := (geometryValid_of_check checked).1
       simp only [simpleCenterline, Bool.and_eq_true] at h
       exact h.1.1.1.1.1.2
@@ -141,12 +159,11 @@ theorem check_mark_highest_final_at_separator {past : List Run} {r : Run}
       exact s.no_point_inside_segment ordS gap (by
         simp [Run.points, List.mem_map.mpr ⟨(line, color), aligned s low hit, rfl⟩]) inner
     · obtain rfl := List.mem_singleton.mp top
-      rw [segments] at gap
-      rcases List.mem_cons.mp gap with eq | eq
-      · obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-        exact (lt_irrefl _ inner.2)
-      · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp eq)
-        exact (lt_irrefl _ inner.1)
+      rcases member gap with near | far
+      · obtain ⟨rfl, rfl⟩ := Prod.mk.inj near
+        omega
+      · obtain ⟨rfl, rfl⟩ := Prod.mk.inj far
+        omega
   · by_cases empty : past = []
     · simp [empty, word, unmarked]
     · rw [← List.dropLast_append_getLast empty, word_snoc_run, word_snoc_run]
@@ -375,6 +392,180 @@ namespace MapFolding.RayFaceAccounting.CoveredCeilingChain
 
 open GluingCandidate ComponentAssembly RayDiagram RayDiagram.Segment RayMatching
 
+/-- Mark the first visible ray encountered along a final gap, extending
+the free endpoint past the rest of the drawing.
+The new mark lies on a ray separator. -/
+theorem exists_separator_at_first_visible_ray_of_final_gap {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    {order : WordDrawingOrder x h} {injective : Function.Injective h}
+    {g : Gap w} {j : Fin w.length}
+    (checked : check (drawWord x h) = true) (point : VisibleToGap x h j g)
+    {past : List Run} {last : Run} (drawn : drawWord x h = past ++ [last])
+    (atFinal : (gapSegment order injective g).run = last)
+    (highest : ∀ low ∈ past, low.height < last.height)
+    (unmarked : last.marks = []) (margin : last.forward = false → ∀ s ∈ past, 0 < s.left)
+    (firstVisible : ∀ k, VisibleToGap x h k g → if last.forward then
+      x (markerPoint j) ≤ x (markerPoint k) else x (markerPoint k) ≤ x (markerPoint j)) :
+    let line := x (markerPoint j)
+    ∃ (finish : Nat) (color : Ray),
+      let updated : Run := { last with finish, marks := [(line, color)] }
+      (if last.forward then last.finish ≤ finish else finish ≤ last.finish) ∧ toRay (w.get j) = some color ∧
+        check (past ++ [updated]) = true ∧ IsSeparator (past ++ [updated]) line ∧
+        word (past ++ [updated]) = w ++ [if color = .north then Junction.north else Junction.south] := by
+  classical
+  let line := x (markerPoint j)
+  let roof := gapSegment order injective g
+  let finish := if last.forward then max last.finish ((past.map Run.right).toFinset.sup id) + 1 else 0
+  let extended := last.withFinish finish
+  obtain ⟨color, read⟩ := Option.isSome_iff_exists.mp ((switchWalls_eq_isRay j).symm.trans point.1)
+  have lastValid : last.wellOrdered = true :=
+    List.all_eq_true.mp (RunConditions.of_check (drawn ▸ checked)).ordered last (by simp)
+  have sz : roof.left = last.left ∧ roof.right = last.right := by
+    have oldSeg := roof.segmentMem
+    change (roof.left, roof.right) ∈ roof.run.segments at oldSeg
+    rw [show roof.run = last from atFinal] at oldSeg
+    have read : last.segments = [(last.left, last.right)] := by
+      have ne := last.start_ne_finish lastValid
+      cases dir : last.forward
+      · have le : last.finish ≤ last.start := Nat.le_of_not_gt (of_decide_eq_false dir)
+        simp [Run.segments, dir, Run.points, unmarked, Run.left, Run.right, min_eq_right le, max_eq_left le]
+      · have le : last.start ≤ last.finish := (of_decide_eq_true dir : last.start < last.finish).le
+        simp [Run.segments, dir, Run.points, unmarked, Run.left, Run.right, min_eq_left le, max_eq_right le]
+    exact Prod.mk.inj (List.mem_singleton.mp (read ▸ oldSeg))
+  have inside : last.left < line ∧ line < last.right := by
+    have inside : roof.left < line ∧ line < roof.right := point.2.1
+    rwa [sz.1, sz.2] at inside
+  have extreme (s : Run) (sm : s ∈ past) :
+      if last.forward then s.right < finish else finish < s.left := by
+    cases dir : last.forward
+    · simpa [finish, dir] using margin dir s sm
+    · have member : s.right ∈ (past.map Run.right).toFinset :=
+        List.mem_toFinset.mpr (List.mem_map.mpr ⟨s, sm, rfl⟩)
+      have le : s.right ≤ (past.map Run.right).toFinset.sup id := Finset.le_sup (f := id) member
+      simp only [finish, dir, ↓reduceIte]
+      omega
+  have outward : if last.forward then last.finish ≤ finish else finish ≤ last.finish := by
+    cases dir : last.forward <;> simp [finish, dir]
+    omega
+  have directed :
+      if last.forward then last.start < line ∧ line < last.finish else last.finish < line ∧ line < last.start := by
+    cases dir : last.forward
+    · have le : last.finish ≤ last.start := Nat.le_of_not_gt (of_decide_eq_false dir)
+      simpa [dir, Run.left, Run.right, min_eq_right le, max_eq_left le] using inside
+    · have le : last.start ≤ last.finish := (of_decide_eq_true dir : last.start < last.finish).le
+      simpa [dir, Run.left, Run.right, min_eq_left le, max_eq_right le] using inside
+  have extendDir : extended.forward = last.forward := by
+    change decide (last.start < finish) = last.forward
+    cases dir : last.forward <;>
+      simp only [dir, Bool.false_eq_true, ↓reduceIte] at directed outward
+    · exact decide_eq_false (by omega)
+    · exact decide_eq_true (by omega)
+  have newInside : if extended.forward then extended.start < line ∧ line < extended.finish else
+      extended.finish < line ∧ line < extended.start := by
+    rw [extendDir]
+    cases dir : last.forward <;>
+      simp only [dir, Bool.false_eq_true, ↓reduceIte] at directed outward ⊢
+    · exact ⟨outward.trans_lt directed.1, directed.2⟩
+    · exact ⟨directed.1, directed.2.trans_le outward⟩
+  have old := drawn ▸ checked
+  have geometry := geometryValid_of_check old
+  have balance : BalancedAwayFromFinish past last := by
+    have every := (RunConditions.of_check old).balanced
+    constructor
+    · intro r rm a b gap cover
+      exact balance_of_balancedSegments every (List.mem_append_left _ rm) gap cover
+    · intro a b gap _ after cover
+      exact balance_of_balancedSegments every (List.mem_append_right _ (by simp)) gap cover
+  have new := check_extend_finish geometry.1 geometry.2
+    (fun s sm => (highest s sm).le) outward extreme balance
+  have fresh : line ∉ stationAbscissas (past ++ [extended]) := by
+    obtain ⟨r, rm, _, mark⟩ := drawWord_mark_of_order order read
+    have oldFresh := (RunConnections.of_check checked).marks r rm (line, color) mark
+    rw [drawn] at oldFresh
+    have key : ((past ++ [extended]).head?.map Run.start).toList =
+        ((past ++ [last]).head?.map Run.start).toList := by cases past <;> rfl
+    unfold stationAbscissas at oldFresh ⊢
+    rw [key]
+    simp only [List.map_append, List.map_singleton, List.mem_append, List.mem_singleton,
+      not_or] at oldFresh ⊢
+    refine ⟨oldFresh.1, oldFresh.2.1, ?_⟩
+    cases dir : extended.forward <;>
+      simp only [dir, Bool.false_eq_true, ↓reduceIte] at newInside
+    · exact newInside.1.ne.symm
+    · exact newInside.2.ne
+  have aligned (s : Run) (sm : s ∈ past) (sees : s.covers line = true) : (line, color) ∈ s.marks := by
+    have mem : s ∈ drawWord x h := drawn.symm ▸ List.mem_append_left _ sm
+    have low : s.height < h (gapRun w g) := by
+      rw [← gapSegment_height order injective g, atFinal]
+      exact highest s sm
+    exact matching_below_visible_contact order injective checked point read mem low sees
+  have window : last.left ≤ min last.start line ∧ max last.start line ≤ last.right := by
+    unfold Run.left Run.right
+    have lo := inside.1
+    have hi := inside.2
+    simp only [Run.left, Run.right] at lo hi
+    omega
+  have before : visibleBalance past last (min last.start line) (max last.start line) = 0 := by
+    have eq : belowHeight (drawWord x h) last.height = past := by
+      rw [drawn]
+      simp [belowHeight, List.filter_append, List.filter_eq_self.mpr (fun s sm => decide_eq_true (highest s sm))]
+    rw [← eq, visibleBalance_belowHeight le_rfl, ← atFinal]
+    apply visibleBalance_eq_zero_of_no_visible_marks
+    intro low mem mark present left right
+    apply Bool.eq_false_iff.mpr
+    intro sees
+    rw [atFinal] at left right
+    obtain ⟨k, atMark, ray⟩ := visible_mark_gives_indexed_ray (order := order) (injective := injective)
+      (g := g) mem present ((sz.1.trans_le window.1).trans_lt left)
+      (right.trans_le (window.2.trans_eq sz.2.symm)) sees
+    have extremal := firstVisible k ray
+    cases dir : last.forward <;>
+      simp only [dir, Bool.false_eq_true, ↓reduceIte] at directed extremal
+    · rw [min_eq_right directed.2.le] at left
+      exact extremal.not_gt (atMark ▸ left)
+    · rw [max_eq_right directed.1.le] at right
+      exact extremal.not_gt (atMark ▸ right)
+  have newBalance : visibleBalance past extended (min extended.start line) (max extended.start line) = 0 := by
+    change visibleBalance past extended (min last.start line) (max last.start line) = 0
+    unfold visibleBalance at before ⊢
+    rw [← before]
+    congr 1
+    apply List.map_congr_left
+    intro s sm
+    unfold balanceWhere
+    congr 1
+    congr 1
+    apply List.filter_congr
+    rintro ⟨p, ray⟩ _
+    change (decide (min last.start line < p) && decide (p < max last.start line) &&
+      visible past s extended p) =
+      (decide (min last.start line < p) && decide (p < max last.start line) && visible past s last p)
+    by_cases inside : min last.start line < p ∧ p < max last.start line
+    · have coverOld : last.covers p = true := by
+        simp [Run.covers, window.1.trans inside.1.le, inside.2.le.trans window.2]
+      have coverNew : extended.covers p = true := by
+        simp only [Run.covers, Run.left, Run.right, extended, Run.withFinish, Bool.and_eq_true,
+          decide_eq_true_eq]
+        cases dir : last.forward <;>
+          simp only [dir, Bool.false_eq_true, ↓reduceIte] at directed outward
+        · omega
+        · omega
+      simp only [visible, coverOld, coverNew, show extended.height = last.height from rfl]
+    · have blocked : (min last.start line < p && p < max last.start line) = false := by
+        simpa [Bool.eq_false_iff, Bool.and_eq_true, decide_eq_true_eq] using inside
+      simp only [blocked, Bool.false_and]
+  obtain ⟨valid, separator, tag⟩ :=
+    check_mark_highest_final_at_separator (r := extended) new highest unmarked
+      newInside (fun s sm => by
+        change (if extended.forward then s.right < finish else finish < s.left)
+        rw [extendDir]
+        exact extreme s sm) fresh aligned newBalance
+  refine ⟨finish, color, outward, read, valid, separator, ?_⟩
+  have extWord : word (past ++ [extended]) = w := by
+    rw [word_extend_finish, ← drawn, word_drawWord_of_order order]
+  change word (past ++ [{extended with marks := [(line, color)]}]) = _
+  rw [tag, extWord]
+
 /-- Mark the leftmost visible ray of a rightward final
 gap, extending the free endpoint past the rest of the drawing.
 The new mark lies on a ray separator. -/
@@ -394,108 +585,10 @@ theorem exists_separator_at_leftmost_ray_of_final_gap {w : List Junction}
       last.finish ≤ finish ∧ toRay (w.get j) = some color ∧
         check (past ++ [updated]) = true ∧ IsSeparator (past ++ [updated]) line ∧
         word (past ++ [updated]) = w ++ [if color = .north then Junction.north else Junction.south] := by
-  classical
-  let line := x (markerPoint j)
-  let roof := gapSegment order injective g
-  let finish := max last.finish ((past.map Run.right).toFinset.sup id) + 1
-  let extended := last.withFinish finish
-  obtain ⟨color, read⟩ := Option.isSome_iff_exists.mp ((switchWalls_eq_isRay j).symm.trans point.1)
-  have lastWide : last.start < last.finish := of_decide_eq_true forward
-  have extreme (s : Run) (sm : s ∈ past) : s.right < finish := by
-    have member : s.right ∈ (past.map Run.right).toFinset :=
-      List.mem_toFinset.mpr (List.mem_map.mpr ⟨s, sm, rfl⟩)
-    have le : s.right ≤ (past.map Run.right).toFinset.sup id := Finset.le_sup (f := id) member
-    dsimp [finish]
-    omega
-  have outward : last.finish ≤ finish := by dsimp [finish]; omega
-  have sz : roof.left = last.start ∧ roof.right = last.finish := by
-    have oldSeg := roof.segmentMem
-    change (roof.left, roof.right) ∈ roof.run.segments at oldSeg
-    rw [show roof.run = last from atFinal] at oldSeg
-    have read : last.segments = [(last.start, last.finish)] := by
-      simp [Run.segments, forward, Run.points, unmarked]
-    exact Prod.mk.inj (List.mem_singleton.mp (read ▸ oldSeg))
-  have inside : last.start < line ∧ line < last.finish := by
-    have inside : roof.left < line ∧ line < roof.right := point.2.1
-    rwa [sz.1, sz.2] at inside
-  have old := drawn ▸ checked
-  have geometry := geometryValid_of_check old
-  have balance : BalancedAwayFromFinish past last := by
-    have every := (RunConditions.of_check old).balanced
-    constructor
-    · intro r rm a b gap cover
-      exact balance_of_balancedSegments every (List.mem_append_left _ rm) gap cover
-    · intro a b gap _ after cover
-      exact balance_of_balancedSegments every (List.mem_append_right _ (by simp)) gap cover
-  have new := check_extend_finish geometry.1 geometry.2
-    (fun s sm => (highest s sm).le) (by simpa only [forward, ↓reduceIte] using outward)
-    (fun s sm => by simpa only [forward, ↓reduceIte] using extreme s sm) balance
-  have fresh : line ∉ stationAbscissas (past ++ [extended]) := by
-    obtain ⟨r, rm, _, mark⟩ := drawWord_mark_of_order order read
-    have oldFresh := (RunConnections.of_check checked).marks r rm (line, color) mark
-    rw [drawn] at oldFresh
-    have key : ((past ++ [extended]).head?.map Run.start).toList =
-        ((past ++ [last]).head?.map Run.start).toList := by cases past <;> rfl
-    unfold stationAbscissas at oldFresh ⊢
-    rw [key]
-    simp only [List.map_append, List.map_singleton, List.mem_append, List.mem_singleton,
-      not_or] at oldFresh ⊢
-    exact ⟨oldFresh.1, oldFresh.2.1, (inside.2.trans_le outward).ne⟩
-  have aligned (s : Run) (sm : s ∈ past) (sees : s.covers line = true) : (line, color) ∈ s.marks := by
-    have mem : s ∈ drawWord x h := drawn.symm ▸ List.mem_append_left _ sm
-    have low : s.height < h (gapRun w g) := by
-      rw [← gapSegment_height order injective g, atFinal]
-      exact highest s sm
-    exact matching_below_visible_contact order injective checked point read mem low sees
-  have before : visibleBalance past last last.start line = 0 := by
-    have eq : belowHeight (drawWord x h) last.height = past := by
-      rw [drawn]
-      simp [belowHeight, List.filter_append, List.filter_eq_self.mpr (fun s sm => decide_eq_true (highest s sm))]
-    have zero : visibleBalance (drawWord x h) roof.run roof.left line = 0 := by
-      apply visibleBalance_eq_zero_of_no_visible_marks
-      intro low mem mark present left right
-      apply Bool.eq_false_iff.mpr
-      intro sees
-      obtain ⟨k, atMark, ray⟩ := visible_mark_gives_indexed_ray (order := order) (injective := injective)
-        (g := g) mem present left (right.trans point.2.1.2) sees
-      exact (firstVisible k ray).not_gt (atMark ▸ right)
-    rw [← eq, visibleBalance_belowHeight le_rfl]
-    simpa only [show roof.run = last from atFinal, sz.1] using zero
-  have newBalance : visibleBalance past extended extended.start line = 0 := by
-    unfold visibleBalance at before ⊢
-    rw [← before]
-    congr 1
-    apply List.map_congr_left
-    intro s sm
-    unfold balanceWhere
-    congr 1
-    congr 1
-    apply List.filter_congr
-    rintro ⟨p, ray⟩ _
-    by_cases inside : last.start < p ∧ p < line
-    · have lineBefore : line < last.finish := sz.2 ▸ (show line < roof.right from point.2.1.2)
-      have old := inside.2.trans lineBefore
-      have coverOld : last.covers p = true := by
-        simp [Run.covers, Run.left, Run.right, min_eq_left lastWide.le, max_eq_right lastWide.le, inside.1.le, old.le]
-      have coverNew : extended.covers p = true := by
-        simp [extended, Run.withFinish, Run.covers, Run.left, Run.right,
-          min_eq_left (lastWide.le.trans outward), max_eq_right (lastWide.le.trans outward),
-          inside.1.le, old.le.trans outward]
-
-      change (decide (last.start < p) && decide (p < line) && visible past s extended p) =
-        (decide (last.start < p) && decide (p < line) && visible past s last p)
-      simp only [visible, coverOld, coverNew, show extended.height = last.height from rfl]
-    · have blocked : (last.start < p && p < line) = false := by
-        simpa [Bool.eq_false_iff, Bool.and_eq_true, decide_eq_true_eq] using inside
-      simp [extended, Run.withFinish, blocked]
-  obtain ⟨valid, separator, tag⟩ :=
-    check_mark_highest_final_at_separator (r := extended) new highest unmarked
-      ⟨inside.1, inside.2.trans_le outward⟩ extreme fresh aligned newBalance
-  refine ⟨finish, color, outward, read, valid, separator, ?_⟩
-  have extWord : word (past ++ [extended]) = w := by
-    rw [word_extend_finish, ← drawn, word_drawWord_of_order order]
-  change word (past ++ [{extended with marks := [(line, color)]}]) = _
-  rw [tag, extWord]
+  obtain ⟨finish, color, outward, rest⟩ := exists_separator_at_first_visible_ray_of_final_gap checked point
+    drawn atFinal highest unmarked (fun backward => (show False from Bool.noConfusion (backward.symm.trans forward)).elim)
+    (fun k sees => by simpa only [forward, ↓reduceIte] using firstVisible k sees)
+  exact ⟨finish, color, by simpa only [forward, ↓reduceIte] using outward, rest⟩
 
 /-- Mark the first internal contact of a covered rightward final
 gap, extending the free endpoint past the rest of the drawing.

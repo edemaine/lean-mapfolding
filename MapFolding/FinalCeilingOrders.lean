@@ -1,5 +1,6 @@
 import MapFolding.RaySeparatorInduction
 import MapFolding.CoveredCeilingSlices
+import MapFolding.CeilingReversal
 
 /-! Insert one side of an exposed cut just inside a terminal tunnel. -/
 
@@ -354,9 +355,14 @@ private theorem exists_layout_of_augmented_final_separator {w : List Junction} {
     (bounds : ∀ p : Gap w, p ≠ Fin.last w.length →
       xs (gapLeft _ (interval.gap p)) = x (gapLeft w p) ∧ xs (gapRight _ (interval.gap p)) = x (gapRight w p))
     (highest : ∀ p : Gap w, p ≠ Fin.last w.length → h (gapRun w p) < h (gapRun w (Fin.last w.length)))
-    (finalLeft : xs (gapLeft _ (interval.gap (Fin.last w.length))) = x (gapLeft w (Fin.last w.length)))
-    (finalRight : xs (gapRight _ (interval.gap (Fin.last w.length))) = line)
-    (ghostLeft : xs (gapLeft _ (Fin.last (w ++ [label]).length)) = line)
+    (backward : Bool)
+    (terminalBounds : if backward then
+      xs (gapLeft _ (interval.gap (Fin.last w.length))) = line ∧
+      xs (gapRight _ (interval.gap (Fin.last w.length))) = x (gapRight w (Fin.last w.length))
+      else xs (gapLeft _ (interval.gap (Fin.last w.length))) = x (gapLeft w (Fin.last w.length)) ∧
+        xs (gapRight _ (interval.gap (Fin.last w.length))) = line)
+    (ghostBound : if backward then xs (gapRight _ (Fin.last (w ++ [label]).length)) = line
+      else xs (gapLeft _ (Fin.last (w ++ [label]).length)) = line)
     (ray : label.switchWalls = true) (many : 2 ≤ (raysAt xs line).card)
     (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) :
     ∃ out : TunnelWallOrder first w.get, RespectsTunnelNesting out x h := by
@@ -368,31 +374,61 @@ private theorem exists_layout_of_augmented_final_separator {w : List Junction} {
     change w.length = interval.start + w.length
     simp [start])
   have after : added.succ = Fin.last v.length := Fin.ext (by simp [added, v])
-  have leftSide : rightBlock xs line added.castSucc = false := by
-    rw [before]
-    apply decide_eq_false
-    exact ((ord.gaps (interval.gap g)).trans_eq finalRight).not_ge
-  have rightSide : rightBlock xs line added.succ = true := by
+  have leftOf (p : Gap v) : rightBlock xs line p = false ↔ xs (gapRight v p) ≤ line := by
+    constructor
+    · intro left
+      exact (separator.separated p).resolve_right (of_decide_eq_false left)
+    · intro bound
+      exact decide_eq_false ((ord.gaps p).trans_le bound).not_ge
+  let side (p : Gap v) := rightBlock xs line p ^^ backward
+  have sideEq (p : Gap v) : side p = false ↔ rightBlock xs line p = backward := by
+    cases backward <;> cases dir : rightBlock xs line p <;> simp [side, dir]
+  have sideNe {p q : Gap v} : side p ≠ side q ↔ rightBlock xs line p ≠ rightBlock xs line q := by
+    cases backward <;> cases hp : rightBlock xs line p <;> cases hq : rightBlock xs line q <;>
+      simp [side, hp, hq]
+  have leftSide : side added.castSucc = false := by
+    rw [sideEq, before]
+    cases backward
+    · exact (leftOf _).mpr (by rw [(show _ ∧ _ from terminalBounds).2])
+    · exact decide_eq_true ((show _ ∧ _ from terminalBounds).1.ge)
+  have rightSide : side added.succ = true := by
     rw [after]
-    exact decide_eq_true ghostLeft.ge
-  have crossing : joinsBlocks (rightBlock xs line) added := by
-    unfold joinsBlocks
-    rw [leftSide, rightSide]
-    decide
+    cases backward
+    · have physical : rightBlock xs line (Fin.last v.length) = true := decide_eq_true
+        (show xs (gapLeft v (Fin.last v.length)) = line from ghostBound).ge
+      simp [side, physical]
+    · have physical : rightBlock xs line (Fin.last v.length) = false :=
+        (leftOf _).mpr (show xs (gapRight v (Fin.last v.length)) = line from ghostBound).le
+      simp [side, physical]
+  have crossing : joinsBlocks (rightBlock xs line) added :=
+    sideNe.mp (by rw [leftSide, rightSide]; decide)
   have addRay := separator.joinsBlocks_iff.mp crossing
   have size : drawingSize v = drawingSize w + 4 := by
     simp only [drawingSize, v, List.length_append, List.length_singleton, List.countP_append,
       List.countP_cons, ray, ↓reduceIte, List.countP_nil, Nat.zero_add]
     omega
-  obtain ⟨phase, augmented, nested, separated⟩ :=
+  obtain ⟨chosen, drawingOrder, contains, separated⟩ :=
     exists_separated_layout_of_ray_separator_with_budget separator (Finset.card_pos.mp (by omega))
       ord injective (fun {_ _} => stations) checked (fun u le => smaller u (by
         change drawingSize u + 3 * (raysAt xs line).card ≤ drawingSize v + 1 at le
         rw [size] at le
         omega))
-  let right (p : Gap w) := rightBlock xs line (interval.gap p)
+  obtain ⟨phase, augmented, nested, separated⟩ : ∃ (phase : Bool) (augmented : TunnelWallOrder phase v.get),
+      RespectsTunnelNesting augmented xs hs ∧ ∀ (p q : Gap v), side p = false → side q = true →
+        BelowTunnel (wallInterval augmented.wallRank p) (wallInterval augmented.wallRank q) := by
+    cases backward
+    · exact ⟨chosen, drawingOrder, contains, fun p q lo hi => separated p q
+        (by simpa [side] using lo) (by simpa [side] using hi)⟩
+    · refine ⟨!chosen, drawingOrder.flip, fun p q lo ov =>
+        (drawingOrder.inside_flip_iff p q).mpr (contains p q lo ov), ?_⟩
+      intro p q lo hi
+      have prev := separated q p (by simpa [side] using hi) (by simpa [side] using lo)
+      change (drawingOrder.wallRank (true, q)).val < (drawingOrder.wallRank (false, p)).val at prev
+      change (drawingOrder.wallRank (false, p)).rev.val < (drawingOrder.wallRank (true, q)).rev.val
+      exact Fin.rev_lt_rev.mpr prev
+  let right (p : Gap w) := side (interval.gap p)
   have gLeft : right g = false := by
-    change rightBlock xs line (interval.gap g) = false
+    change side (interval.gap g) = false
     rwa [← before]
   let suborder := interval.restrictPartialWallOrder (PartialWallOrder.restrict augmented interval.columns)
   obtain ⟨baseOrder, cmp⟩ := suborder.complete (fun p => Finset.mem_univ p)
@@ -409,8 +445,8 @@ private theorem exists_layout_of_augmented_final_separator {w : List Junction} {
       ⟨baseOrder, fun _ _ => cmp (Finset.mem_univ _) (Finset.mem_univ _)⟩
     rwa [initial, letters] at result
   obtain ⟨baseOrder, compare⟩ := pref
-  have less {p q : Wall v.length} (lo : rightBlock xs line p.2 = false)
-      (hi : rightBlock xs line q.2 = true) :
+  have less {p q : Wall v.length} (lo : side p.2 = false)
+      (hi : side q.2 = true) :
       augmented.wallRank p < augmented.wallRank q := by
     have gap := separated p.2 q.2 lo hi
     have pOrd := augmented.ordered p.2
@@ -428,7 +464,7 @@ private theorem exists_layout_of_augmented_final_separator {w : List Junction} {
           baseOrder.wallRank p < baseOrder.wallRank (true, g) := by
     let k := interval.junction j
     have cut : joinsBlocks (rightBlock xs line) k := by
-      unfold joinsBlocks
+      apply sideNe.mp
       rw [← interval.gap_castSucc, ← interval.gap_succ]
       exact cross
     obtain ⟨kRay, kLine⟩ := separator.joinsBlocks_iff.mp cut
@@ -437,31 +473,29 @@ private theorem exists_layout_of_augmented_final_separator {w : List Junction} {
     have page : j.val % 2 = w.length % 2 := by simpa [k, JunctionInterval.junction, start, added] using parity
     refine ⟨page, ?_⟩
     intro p incident onLeft
-    have isLeft : interval.gap p.2 = leftTunnelColumn v k := by
-      have which : interval.gap p.2 = k.castSucc ∨ interval.gap p.2 = k.succ :=
-        incident.imp (fun eq => (congrArg interval.gap eq).trans (interval.gap_castSucc j))
-          (fun eq => (congrArg interval.gap eq).trans (interval.gap_succ j))
-      cases dir : goingRight v k.val
-      · have eq : leftTunnelColumn v k = k.succ := by simp [leftTunnelColumn, dir]
-        refine (which.resolve_left ?_).trans eq.symm
-        intro no
-        have rightEq : rightTunnelColumn v k = k.castSucc := by simp [rightTunnelColumn, dir]
-        have onRight := (separator.geometric_blocks cut).2
-        change rightBlock xs line (interval.gap p.2) = false at onLeft
-        rw [no] at onLeft
-        rw [rightEq] at onRight
-        exact Bool.noConfusion (onLeft.symm.trans onRight)
-      · have eq : leftTunnelColumn v k = k.castSucc := by simp [leftTunnelColumn, dir]
-        refine (which.resolve_right ?_).trans eq.symm
-        intro no
-        have rightEq : rightTunnelColumn v k = k.succ := by simp [rightTunnelColumn, dir]
-        have onRight := (separator.geometric_blocks cut).2
-        change rightBlock xs line (interval.gap p.2) = false at onLeft
-        rw [no] at onLeft
-        rw [rightEq] at onRight
-        exact Bool.noConfusion (onLeft.symm.trans onRight)
-    have ends := (congrArg xs (adjacent_ray_gaps k kRay).1).trans kLine
-    have pEnd : xs (gapRight v (interval.gap p.2)) = line := by rw [isLeft]; exact ends
+    have which : interval.gap p.2 = leftTunnelColumn v k ∨ interval.gap p.2 = rightTunnelColumn v k := by
+      refine incident.elim (fun eq => ?_) (fun eq => ?_)
+      · rw [eq, interval.gap_castSucc]
+        change k.castSucc = _ ∨ k.castSucc = _
+        cases dir : goingRight v k.val <;> simp [leftTunnelColumn, rightTunnelColumn, dir]
+      · rw [eq, interval.gap_succ]
+        change k.succ = _ ∨ k.succ = _
+        cases dir : goingRight v k.val <;> simp [leftTunnelColumn, rightTunnelColumn, dir]
+    have sideOf := (sideEq _).mp onLeft
+    obtain ⟨leftBlock, rightBlock⟩ := separator.geometric_blocks cut
+    obtain ⟨leftEnd, rightStart⟩ := adjacent_ray_gaps k kRay
+    have overlap : GapOverlap xs (interval.gap p.2) (interval.gap g) := by
+      cases backward
+      · have edge : xs (gapRight v (interval.gap p.2)) = line := by
+          rw [which.resolve_right (by intro eq; rw [eq, rightBlock] at sideOf; contradiction), leftEnd, kLine]
+        have terminal := (show _ ∧ _ from terminalBounds).2
+        exact ⟨((ord.gaps _).trans_eq edge).trans_eq terminal.symm,
+          ((ord.gaps _).trans_eq terminal).trans_eq edge.symm⟩
+      · have edge : xs (gapLeft v (interval.gap p.2)) = line := by
+          rw [which.resolve_left (by intro eq; rw [eq, leftBlock] at sideOf; contradiction), rightStart, kLine]
+        have terminal := (show _ ∧ _ from terminalBounds).1
+        exact ⟨edge.trans_lt (terminal.symm.trans_lt (ord.gaps _)),
+          terminal.trans_lt (edge.symm.trans_lt (ord.gaps _))⟩
     have notRoot : p.2 ≠ g := by
       intro eq
       have index := congrArg Fin.val (incident.resolve_left (fun atLeft => j.isLt.ne
@@ -471,9 +505,6 @@ private theorem exists_layout_of_augmented_final_separator {w : List Junction} {
     have lower : hs (gapRun v (interval.gap p.2)) < hs (gapRun v (interval.gap g)) := by
       rw [levels, levels]
       exact highest _ notRoot
-    have overlap : GapOverlap xs (interval.gap p.2) (interval.gap g) :=
-      ⟨(ord.gaps _).trans_eq (pEnd.trans finalRight.symm),
-        (ord.gaps _).trans_eq (finalRight.trans pEnd.symm)⟩
     have inside := nested _ _ lower overlap
     apply (compare p (true, g)).mpr
     rcases p with ⟨a, p⟩
@@ -494,12 +525,12 @@ private theorem exists_layout_of_augmented_final_separator {w : List Junction} {
       intro eq
       have val := congrArg Fin.val eq
       exact j.isLt.ne (by simpa [k, JunctionInterval.junction, start, added] using val)
-    have leftE₁ : rightBlock xs line e.1.2 = false := by
-      change rightBlock xs line k.castSucc = false
+    have leftE₁ : side e.1.2 = false := by
+      change side k.castSucc = false
       rw [← interval.gap_castSucc]
       exact left₁
-    have leftE₂ : rightBlock xs line e.2.2 = false := by
-      change rightBlock xs line k.succ = false
+    have leftE₂ : side e.2.2 = false := by
+      change side k.succ = false
       rw [← interval.gap_succ]
       exact left₂
     let p : Wall v.length := (true ^^ (v.get added).switchWalls, added.succ)
@@ -538,15 +569,18 @@ private theorem exists_layout_of_augmented_final_separator {w : List Junction} {
     by_cases qRoot : q = g
     · subst q
       cases pSide : right p
-      · have atCut : xs (gapRight v (interval.gap p)) ≤ line := by
-          rcases separator.separated (interval.gap p) with stays | other
-          · exact stays
-          · have eq : right p = true := decide_eq_true other
-            exact Bool.noConfusion (pSide.symm.trans eq)
-        have original := nested (interval.gap p) (interval.gap g) (by rwa [levels, levels])
-          (by
-            exact ⟨((ord.gaps (interval.gap p)).trans_le atCut).trans_eq finalRight.symm,
-              by rw [finalLeft, (bounds p pOld).2]; exact overlap.2⟩)
+      · have nearBlock := (sideEq _).mp pSide
+        have stillOverlaps : GapOverlap xs (interval.gap p) (interval.gap g) := by
+          have ⟨lo, hi⟩ := bounds p pOld
+          cases backward
+          · have ⟨left, right⟩ := show _ ∧ _ from terminalBounds
+            have atCut := (leftOf _).mp nearBlock
+            exact ⟨((ord.gaps _).trans_le atCut).trans_eq right.symm, by rw [left, hi]; exact overlap.2⟩
+          · have ⟨left, right⟩ := show _ ∧ _ from terminalBounds
+            have atCut := of_decide_eq_true nearBlock
+            exact ⟨by rw [lo, right]; exact overlap.1,
+              left.trans_lt (atCut.trans_lt (ord.gaps _))⟩
+        have original := nested (interval.gap p) (interval.gap g) (by rwa [levels, levels]) stillOverlaps
         have sameSide := pSide.trans gLeft.symm
         refine ⟨(keeps (false, g) (false, p) sameSide.symm).mpr ((compare _ _).mpr original.1),
           (keeps (true, p) (true, g) sameSide).mpr ((compare _ _).mpr original.2)⟩
@@ -554,13 +588,16 @@ private theorem exists_layout_of_augmented_final_separator {w : List Junction} {
     · have together : GapOverlap xs (interval.gap p) (interval.gap q) := by
         rw [GapOverlap, (bounds p pOld).1, (bounds p pOld).2, (bounds q qRoot).1, (bounds q qRoot).2]
         exact overlap
-      have sameSide := separator.same_block_of_overlap together
+      have sameSide : right p = right q := by
+        change side (interval.gap p) = side (interval.gap q)
+        unfold side
+        rw [separator.same_block_of_overlap together]
       have original := nested (interval.gap p) (interval.gap q) (by rwa [levels, levels]) together
       exact ⟨(keeps (false, q) (false, p) sameSide.symm).mpr ((compare _ _).mpr original.1),
         (keeps (true, p) (true, q) sameSide).mpr ((compare _ _).mpr original.2)⟩
   by_cases same : first = phase
   · exact same.symm ▸ ⟨out, result⟩
-  · have flip : first = !phase := by cases first <;> cases phase <;> simp_all
+  · have flip : first = !phase := by cases first <;> cases phase <;> simp at same ⊢
     exact flip.symm ▸ ⟨out.flip, fun p q low overlap => (out.inside_flip_iff p q).mpr (result p q low overlap)⟩
 
 end MapFolding.ComponentAssembly
@@ -579,16 +616,15 @@ private theorem gap_endpoint_extrema {w : List Junction} {x : WordPoint w → Na
   · exact ⟨min_eq_right width.le, max_eq_left width.le⟩
   · exact ⟨min_eq_left width.le, max_eq_right width.le⟩
 
-/-- A rightward final maximum with a visible ray has
-a compatible wall order by induction on the drawing size. -/
-theorem exists_layout_of_forward_final_gap_with_visible_ray {w : List Junction}
+/-- The final run has room for its free endpoint on either side of the drawing. -/
+private theorem exists_layout_of_final_gap_with_visible_ray_of_positive_coordinates {w : List Junction}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat}
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
     (checked : check (drawWord x h) = true)
     (visible : ∃ j, VisibleToGap x h j (Fin.last w.length))
     (highest : ∀ p : Gap w, p ≠ Fin.last w.length → h (gapRun w p) < h (gapRun w (Fin.last w.length)))
     (unmarked : (gapSegment order injective (Fin.last w.length)).run.marks = [])
-    (forward : (gapSegment order injective (Fin.last w.length)).run.forward = true)
+    (positive : ∀ p, 0 < x p)
     (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
     (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
@@ -607,19 +643,29 @@ theorem exists_layout_of_forward_final_gap_with_visible_ray {w : List Junction}
       ← List.cons_append, List.getLast?_append, List.getLast?_singleton, Option.some_or,
       Option.some.injEq] at data
     simpa only [ends] using data
-  have roofForward : roof.run.forward = true := forward
   have roofUnmarked : roof.run.marks = [] := unmarked
-  have roofBounds : roof.left = roof.run.start ∧ roof.right = roof.run.finish := by
-    have segments : roof.run.segments = [(roof.run.start, roof.run.finish)] := by
-      simp [Run.segments, roofForward, Run.points, roofUnmarked]
+  have roofBounds : roof.left = roof.run.left ∧ roof.right = roof.run.right := by
+    have segments : roof.run.segments = [(roof.run.left, roof.run.right)] := by
+      cases dir : roof.run.forward
+      · have le : roof.run.finish ≤ roof.run.start := Nat.le_of_not_gt (of_decide_eq_false dir)
+        simp [Run.segments, dir, Run.points, roofUnmarked, Run.left, Run.right,
+          min_eq_right le, max_eq_left le]
+      · have le : roof.run.start ≤ roof.run.finish := (of_decide_eq_true dir : roof.run.start < roof.run.finish).le
+        simp [Run.segments, dir, Run.points, roofUnmarked, Run.left, Run.right,
+          min_eq_left le, max_eq_right le]
     exact Prod.mk.inj (List.mem_singleton.mp (segments ▸ roof.segmentMem))
   have roofEnds := gapSegment_traversalEndpoints order injective checked g
+  have traversal : roof.traversalEndpoints = (roof.run.start, roof.run.finish) := by
+    cases dir : roof.run.forward
+    · have le : roof.run.finish ≤ roof.run.start := Nat.le_of_not_gt (of_decide_eq_false dir)
+      simp [traversalEndpoints, dir, roofBounds.1, roofBounds.2, Run.left, Run.right,
+        min_eq_right le, max_eq_left le]
+    · have le : roof.run.start ≤ roof.run.finish := (of_decide_eq_true dir : roof.run.start < roof.run.finish).le
+      simp [traversalEndpoints, dir, roofBounds.1, roofBounds.2, Run.left, Run.right,
+        min_eq_left le, max_eq_right le]
   have atLast : roof.run = last := by
     have finishEq : roof.run.finish = last.finish := by
-      rw [← roofBounds.2, lastFinish]
-      have hi := congrArg Prod.snd roofEnds
-      change roof.traversalEndpoints.2 = x g.succ at hi
-      simpa only [traversalEndpoints, roofForward, ↓reduceIte] using hi
+      exact (congrArg Prod.snd (traversal.symm.trans roofEnds)).trans lastFinish.symm
     have distinct := (RunConnections.of_check checked).stations.sublist
       (List.sublist_append_right _ _)
     exact List.inj_on_of_nodup_map distinct roof.runMem (List.getLast_mem nonempty) finishEq
@@ -641,13 +687,23 @@ theorem exists_layout_of_forward_final_gap_with_visible_ray {w : List Junction}
   have present : rays.Nonempty := by
     obtain ⟨j, sees⟩ := visible
     exact ⟨j, Finset.mem_filter.mpr ⟨Finset.mem_univ _, sees⟩⟩
-  obtain ⟨j, member, leftmost⟩ := Finset.exists_min_image rays (fun j => x (markerPoint j)) present
+  have margin (s : Run) (sm : s ∈ past) : 0 < s.left := by
+    have mem : s ∈ drawWord x h := drawn.symm ▸ List.mem_append_left _ sm
+    obtain ⟨p, _, left, _⟩ := drawWord_run_span_of_gaps order.gaps mem
+    exact left ▸ positive _
+  obtain ⟨j, member, extremal⟩ : ∃ j ∈ rays, ∀ k ∈ rays, if last.forward then
+      x (markerPoint j) ≤ x (markerPoint k) else x (markerPoint k) ≤ x (markerPoint j) := by
+    cases dir : last.forward
+    · simpa only [dir, Bool.false_eq_true, ↓reduceIte] using
+        Finset.exists_max_image rays (fun j => x (markerPoint j)) present
+    · simpa only [dir, ↓reduceIte] using
+        Finset.exists_min_image rays (fun j => x (markerPoint j)) present
   let line := x (markerPoint j)
   have sees : VisibleToGap x h j g := (Finset.mem_filter.mp member).2
-  obtain ⟨finish, color, outward, read, valid, separate, reads⟩ :=
-    CoveredCeilingChain.exists_separator_at_leftmost_ray_of_final_gap checked sees
-      (fun k sees => leftmost k (Finset.mem_filter.mpr ⟨Finset.mem_univ _, sees⟩))
-      drawn atLast lastHighest (atLast ▸ unmarked) (atLast ▸ forward)
+  obtain ⟨finish, color, outward, _, valid, separate, reads⟩ :=
+    CoveredCeilingChain.exists_separator_at_first_visible_ray_of_final_gap checked sees
+      drawn atLast lastHighest (atLast ▸ unmarked) (fun _ => margin)
+      (fun k sees => extremal k (Finset.mem_filter.mpr ⟨Finset.mem_univ _, sees⟩))
   let label := if color = .north then Junction.north else Junction.south
   let v := w ++ [label]
   let updated : Run := {last with finish, marks := [(line, color)]}
@@ -716,28 +772,254 @@ theorem exists_layout_of_forward_final_gap_with_visible_ray {w : List Junction}
     rw [ite_eq_right other] at right
     rw [← oldLeft, ← oldRight, ← newLeft, ← newRight, left, right]
     exact ⟨rfl, rfl⟩
-  have terminalBounds : xs (gapLeft v (interval.gap g)) = x (gapLeft w g) ∧
-      xs (gapRight v (interval.gap g)) = line := by
+  let backward := !last.forward
+  have terminalBounds : if backward then
+      xs (gapLeft v (interval.gap g)) = line ∧ xs (gapRight v (interval.gap g)) = x (gapRight w g)
+      else xs (gapLeft v (interval.gap g)) = x (gapLeft w g) ∧ xs (gapRight v (interval.gap g)) = line := by
     obtain ⟨newLeft, newRight⟩ := gap_endpoint_extrema ord (interval.gap g)
-    have oldStarts : x g.castSucc = x (gapLeft w g) := by
-      have start := congrArg Prod.fst roofEnds
-      change roof.traversalEndpoints.1 = x g.castSucc at start
-      change x g.castSucc = roof.left
-      simpa only [traversalEndpoints, roofForward, ↓reduceIte] using start.symm
-    have inside := sees.2.1.1
+    have oldStarts : x g.castSucc = last.start :=
+      (congrArg Prod.fst (traversal.symm.trans roofEnds)).symm.trans (congrArg Run.start atLast)
     obtain ⟨_, a, b⟩ := data.1 g
     rw [ite_eq_left rfl] at b
-    rw [← newLeft, ← newRight, a, b, oldStarts, min_eq_left inside.le, max_eq_right inside.le]
-    exact ⟨rfl, rfl⟩
-  have ghostLeft : xs (gapLeft v (Fin.last v.length)) = line := by
-    have edge := (gap_endpoint_extrema ord (Fin.last v.length)).1
-    rw [← edge, data.2.1, data.2.2]
-    have oldRight : x (gapRight w g) = last.finish := roofBounds.2.trans (congrArg Run.finish atLast)
-    have before : line < x (gapRight w g) := sees.2.1.2
-    rw [oldRight] at before
-    exact min_eq_left (before.trans_le outward).le
+    rw [← newLeft, ← newRight, a, b]
+    have lo := sees.2.1.1
+    change x (gapLeft w g) < line at lo
+    have hi := sees.2.1.2
+    change line < x (gapRight w g) at hi
+    cases dir : last.forward
+    · have le : last.finish ≤ last.start := Nat.le_of_not_gt (of_decide_eq_false dir)
+      have oldRight : x (gapRight w g) = last.start := roofBounds.2.trans (by
+        rw [atLast, Run.right, max_eq_left le])
+      rw [oldRight, ← oldStarts] at hi ⊢
+      simp [backward, dir, min_eq_right hi.le, max_eq_left hi.le]
+    · have le : last.start ≤ last.finish := (of_decide_eq_true dir : last.start < last.finish).le
+      have oldLeft : x (gapLeft w g) = last.start := roofBounds.1.trans (by
+        rw [atLast, Run.left, min_eq_left le])
+      rw [oldLeft, ← oldStarts] at lo ⊢
+      simp [backward, dir, min_eq_left lo.le, max_eq_right lo.le]
+  have ghostBound : if backward then xs (gapRight v (Fin.last v.length)) = line
+      else xs (gapLeft v (Fin.last v.length)) = line := by
+    have ⟨left, right⟩ := gap_endpoint_extrema ord (Fin.last v.length)
+    have lo := sees.2.1.1
+    change x (gapLeft w g) < line at lo
+    have hi := sees.2.1.2
+    change line < x (gapRight w g) at hi
+    cases dir : last.forward
+    · have le : last.finish ≤ last.start := Nat.le_of_not_gt (of_decide_eq_false dir)
+      have oldLeft : x (gapLeft w g) = last.finish := roofBounds.1.trans (by
+        rw [atLast, Run.left, min_eq_right le])
+      rw [oldLeft] at lo
+      simp only [dir, Bool.false_eq_true, ↓reduceIte] at outward
+      simp only [backward, dir, Bool.not_false, ↓reduceIte]
+      rw [← right, data.2.1, data.2.2, max_eq_left (outward.trans_lt lo).le]
+    · have le : last.start ≤ last.finish := (of_decide_eq_true dir : last.start < last.finish).le
+      have oldRight : x (gapRight w g) = last.finish := roofBounds.2.trans (by
+        rw [atLast, Run.right, max_eq_right le])
+      rw [oldRight] at hi
+      simp only [dir, ↓reduceIte] at outward
+      simp only [backward, dir, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      rw [← left, data.2.1, data.2.2, min_eq_left (hi.trans_le outward).le]
   exact exists_layout_of_augmented_final_separator first sep ord inj (fun {_ _} => stations)
     (drawing.symm ▸ valid') interval rfl letters (fun p => (data.1 p).1) originalBounds
-    highest terminalBounds.1 terminalBounds.2 ghostLeft (by dsimp [label]; split <;> rfl) rays smaller
+    highest backward terminalBounds ghostBound (by dsimp [label]; split <;> rfl) rays smaller
+
+/-- A final maximum with a visible ray has a compatible wall order by
+induction on the drawing size, in either traversal direction. -/
+theorem exists_layout_of_final_gap_with_visible_ray {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true)
+    (visible : ∃ j, VisibleToGap x h j (Fin.last w.length))
+    (highest : ∀ p : Gap w, p ≠ Fin.last w.length → h (gapRun w p) < h (gapRun w (Fin.last w.length)))
+    (unmarked : (gapSegment order injective (Fin.last w.length)).run.marks = [])
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  let f (p : Nat) := p + 1
+  let xs := f ∘ x
+  have shifted := drawWord_reindex x h f id
+  have coord : CoordinateOrder (drawWord x h) f id :=
+    ⟨fun _ _ => Nat.add_lt_add_iff_right, fun _ _ => Iff.rfl⟩
+  have ord : WordDrawingOrder xs h := ⟨fun p => Nat.add_lt_add_right (order.gaps p) 1, order.east, order.west⟩
+  have valid : check (drawWord xs h) = true := shifted ▸ (coord.check_reindex.trans checked)
+  have sees : ∃ j, VisibleToGap xs h j (Fin.last w.length) := by
+    simpa [VisibleToGap, InGap, xs, f] using visible
+  have noMarks : (gapSegment ord injective (Fin.last w.length)).run.marks = [] := by
+    let old := gapSegment order injective (Fin.last w.length)
+    let new := gapSegment ord injective (Fin.last w.length)
+    have mem : old.run.reindex f id ∈ drawWord xs h :=
+      shifted.symm ▸ List.mem_map_of_mem old.runMem
+    have eq : new.run = old.run.reindex f id := drawWord_run_eq_of_height injective new.runMem mem (by
+      change new.run.height = old.run.height
+      rw [gapSegment_height, gapSegment_height])
+    change new.run.marks = []
+    rw [eq]
+    simp [Run.reindex, show old.run.marks = [] from unmarked]
+  obtain ⟨layout, nested⟩ := exists_layout_of_final_gap_with_visible_ray_of_positive_coordinates
+    ord injective valid sees highest noMarks (by intro p; simp [xs, f]) smaller first
+  exact ⟨layout, fun p q low overlap => nested p q low (by simpa [GapOverlap, xs, f] using overlap)⟩
+
+/-- The rightward specialization of the final-gap construction. -/
+theorem exists_layout_of_forward_final_gap_with_visible_ray {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true)
+    (visible : ∃ j, VisibleToGap x h j (Fin.last w.length))
+    (highest : ∀ p : Gap w, p ≠ Fin.last w.length → h (gapRun w p) < h (gapRun w (Fin.last w.length)))
+    (unmarked : (gapSegment order injective (Fin.last w.length)).run.marks = [])
+    (_forward : (gapSegment order injective (Fin.last w.length)).run.forward = true)
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h :=
+  exists_layout_of_final_gap_with_visible_ray order injective checked visible highest unmarked smaller first
+
+end MapFolding.ComponentAssembly
+
+namespace MapFolding.ComponentAssembly
+
+open GluingCandidate RayDiagram RayDiagram.Segment StackAssembly TunnelInsertion
+  DiagramSeparator RayFaceAccounting RayMatching
+
+/-- A run blocks a ray precisely when one of its closed gaps does. -/
+private theorem blocks_iff_gap_blocks {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    {p lo hi : Nat} :
+    (∃ k : Gap w, lo < h (gapRun w k) ∧ h (gapRun w k) < hi ∧
+      x (runLeftPoint k).val ≤ p ∧ p ≤ x (runRightPoint k).val) ↔
+    (∃ k : Gap w, lo < h (gapRun w k) ∧ h (gapRun w k) < hi ∧
+      x (gapLeft w k) ≤ p ∧ p ≤ x (gapRight w k)) := by
+  constructor
+  · rintro ⟨k, lower, higher, left, right⟩
+    obtain ⟨r, mem, atHeight, atLeft, atRight⟩ :=
+      drawWord_run_of_gap_of_order order.gaps injective k
+    rw [← atLeft] at left
+    rw [← atRight] at right
+    have sOrdered := (drawWord_localGeometry_of_order order).2.1 r mem
+    have wide : r.left < r.right := by
+      have ne := r.start_ne_finish sOrdered
+      unfold Run.left Run.right
+      omega
+    have existsSegment : ∃ a b, (a,b) ∈ r.segments ∧ a ≤ p ∧ p ≤ b := by
+      rcases right.lt_or_eq with short | atEnd
+      · obtain ⟨a, b, segment, lb, ub⟩ := r.segment_covering_unit left short
+        exact ⟨a, b, segment, lb, ub.le⟩
+      · obtain ⟨a, b, segment, lb, ub⟩ := r.segment_covering_unit
+          (x := r.right - 1) (by omega) (by omega)
+        exact ⟨a, b, segment, by omega, by omega⟩
+    obtain ⟨a, b, segment, lb, ub⟩ := existsSegment
+    obtain ⟨j, same, aEq, bEq⟩ := gap_of_segment order injective mem segment
+    have height := same.symm.trans atHeight
+    exact ⟨j, height.symm ▸ lower, height.symm ▸ higher, aEq ▸ lb, bEq ▸ ub⟩
+  · rintro ⟨k, lower, higher, left, right⟩
+    obtain ⟨lb, ub⟩ := Horizontal.gap_in_run_span_of_gaps order.gaps k
+    exact ⟨k, lower, higher, lb.trans left, right.trans ub⟩
+
+/-- The initial maximum is handled by the final-gap proof after
+reversing the traversal. -/
+theorem exists_layout_of_initial_gap_with_visible_ray {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true)
+    (visible : ∃ j, VisibleToGap x h j 0)
+    (highest : ∀ p : Gap w, p ≠ 0 → h (gapRun w p) < h (gapRun w 0))
+    (within : ∀ p : Gap w, (gapSegment order injective p).Within (gapSegment order injective 0))
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  obtain ⟨head, tail, drawn⟩ := List.exists_cons_of_ne_nil (l := drawWord x h)
+    (fun empty => by rw [empty] at checked; contradiction)
+  obtain ⟨pre, last, bound, mirror, xs, hs, ord, inj, e, points, valid, _, read, _,
+    idx, pointData, geometry⟩ := exists_indexed_reversal_geometry order injective checked drawn
+  let v := word (pre ++ [last])
+  have length : v.length = w.length := (congrArg List.length read).trans (reverseWord_length w)
+  let g := Fin.last v.length
+  have root : e 0 = g := Fin.ext (by rw [idx]; simp [g, length])
+  have level (p : Gap w) : hs (gapRun v (e p)) = h (gapRun w p) := by
+    simpa only [Segment.height, gapSegment_height] using (geometry p).1
+  have topHeight (p : Gap v) (ne : p ≠ g) : hs (gapRun v p) < hs (gapRun v g) := by
+    obtain ⟨q, rfl⟩ := e.surjective p
+    rw [← root, level, level]
+    exact highest q (fun equal => ne (equal ▸ root))
+  have preserves := (reversed_gap_span_parity (0 : Gap w) e points bound mirror pointData geometry).2.2.2.2
+  have unmarked : (gapSegment ord inj g).run.marks = [] := by
+    let r := gapSegment ord inj g
+    have allUnder (p : Segment (drawWord xs hs)) : p.Within r := by
+      obtain ⟨k, rfl⟩ := (gapSegment_bijective ord inj).surjective p
+      obtain ⟨q, rfl⟩ := e.surjective k
+      change (gapSegment ord inj (e q)).Within (gapSegment ord inj g)
+      rw [← root]
+      exact (preserves q 0).2.mpr (within q)
+    have single : Subsingleton (TopComponent (drawWord xs hs)) :=
+      ⟨fun a b => Subtype.ext ((a.property _ (allUnder a.val)).trans (b.property _ (allUnder b.val)).symm)⟩
+    obtain ⟨t, marks, _, strict⟩ := exists_highest_gap valid single
+    have same : r = t := by
+      by_contra ne
+      have low := strict r ne
+      obtain ⟨k, rfl⟩ := (gapSegment_bijective ord inj).surjective t
+      have high := topHeight k (fun eq => ne (by rw [eq]))
+      change (gapSegment ord inj g).height < (gapSegment ord inj k).height at low
+      rw [Segment.height, Segment.height, gapSegment_height, gapSegment_height] at low
+      exact low.not_gt high
+    change r.run.marks = []
+    rw [same]
+    exact marks
+  obtain ⟨j, ray, inside, lower, clear⟩ := visible
+  let r := reverseIndex length j
+  have marker : markerPoint r = points (markerPoint j) := by
+    apply Fin.ext
+    simp only [r, reverseIndex, Equiv.trans_apply, Fin.revPerm_apply, finCongr_apply,
+      Fin.val_cast, Fin.val_rev, markerPoint, Fin.val_castSucc, Fin.val_succ, (pointData _).1]
+    have := j.isLt
+    omega
+  have coord := (pointData (markerPoint j)).2
+  rw [← marker] at coord
+  have markerBound : x (markerPoint j) ≤ bound := inside.2.le.trans (geometry 0).2.2.1
+  have starts : r.castSucc = e j.succ := Fin.ext (by
+    simp only [r, reverseIndex, Equiv.trans_apply, Fin.revPerm_apply, finCongr_apply, Fin.val_cast,
+      Fin.val_castSucc, Fin.val_rev, idx, Fin.val_succ])
+  have newRay : (v.get r).switchWalls = true := by
+    have rv : w.length - 1 - r.val = j.val := by
+      rw [reverseIndex_val]
+      have := j.isLt
+      omega
+    have letter : v[r.val] = w[j.val].reverseTurn := by
+      rw [List.getElem_of_eq (show v = reverseWord w from read)]
+      simp only [reverseWord, List.getElem_map, List.getElem_reverse]
+      congr 1
+      exact congrArg w.get (Fin.ext (by simpa only [List.length_reverse] using rv))
+    exact (congrArg Junction.switchWalls letter).trans (Junction.switchWalls_reverseTurn _ |>.trans ray)
+  have rayLevel : hs (gapRun v r.castSucc) = h (gapRun w j.castSucc) := by
+    rw [starts, level, ray_same_run j ray]
+  have newVisible : VisibleToGap xs hs r g := by
+    refine ⟨newRay, ?_, ?_, ?_⟩
+    · exact root ▸ (inGap_iff_of_reversal_geometry order injective ord inj e bound mirror geometry
+        coord markerBound 0).mpr inside
+    · rwa [rayLevel, ← root, level]
+    · intro block
+      rw [rayLevel, ← root, level] at block
+      obtain ⟨p, h₁, h₂, a, b⟩ := (blocks_iff_gap_blocks ord inj).mp block
+      obtain ⟨q, rfl⟩ := e.surjective p
+      have edges := (geometry q).2.2.2
+      have lb := (geometry q).2.1
+      have ub := (geometry q).2.2.1
+      change x (gapLeft w q) ≤ bound at lb
+      change x (gapRight w q) ≤ bound at ub
+      change (xs (gapLeft v (e q)), xs (gapRight v (e q))) =
+        (if mirror then (bound - x (gapRight w q), bound - x (gapLeft w q))
+          else (x (gapLeft w q), x (gapRight w q))) at edges
+      change xs (gapLeft v (e q)) ≤ xs (markerPoint r) at a
+      change xs (markerPoint r) ≤ xs (gapRight v (e q)) at b
+      rw [level] at h₁ h₂
+      apply clear
+      refine (blocks_iff_gap_blocks order injective).mpr ⟨q, h₁, h₂, ?_, ?_⟩ <;>
+        cases mirror <;> simp only [Bool.false_eq_true, ite_false, ite_true, Prod.mk.injEq] at edges coord <;> omega
+  have size : drawingSize v = drawingSize w := by
+    rw [show v = reverseWord w from read]
+    simp [drawingSize, reverseWord, List.countP_map, Function.comp_def]
+  obtain ⟨layout, nesting⟩ := exists_layout_of_final_gap_with_visible_ray ord inj valid ⟨r, newVisible⟩
+    topHeight unmarked (fun u lt => smaller u (lt.trans_eq size)) first
+  exact exists_layout_of_reversed_nesting read e idx level
+    (fun a b ov => (preserves a b).1.mpr ov) layout nesting first
 
 end MapFolding.ComponentAssembly

@@ -507,8 +507,8 @@ open GluingCandidate RayDiagram RayDiagram.Segment RayFaceAccounting TunnelInser
 
 /-- The drawing-size induction reaches its remaining step at the
 unique highest gap of a cut-free drawing. Covered highest gaps over
-turn-only children or a capped first child, a rightward final gap with a visible ray,
-and certified recursive ceiling decompositions supply orders. -/
+turn-only children or a capped first child, endpoint gaps with a
+visible ray, and certified recursive ceiling decompositions supply orders. -/
 theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_left_cap
     (remaining : ∀ (w : List Junction),
       (∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) →
@@ -524,8 +524,7 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_left_cap
       (gapSegment order injective g).run.marks = [] →
       (0 < g.val → g.val < w.length → GapCovered x h g) →
       (∀ a, ¬ CeilingDecomposition order injective g a) →
-      (g = Fin.last w.length → (gapSegment order injective g).run.forward = true →
-        ∀ j, ¬ VisibleToGap x h j g) →
+      (g = 0 ∨ g = Fin.last w.length → ∀ j, ¬ VisibleToGap x h j g) →
       (∀ m (chain : CoveredCeilingChain order injective g m), GapCovered x h g →
         ∃ t j, chain.Owns t j.castSucc ∧ chain.Owns t j.succ ∧ (w.get j).switchWalls = true ∧
           ¬ (t = 0 ∧ 0 < m ∧ x (gapLeft w g) ≤ (chain.component 0).val.val.spanLeft)) →
@@ -562,15 +561,16 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_left_cap
     exact blocks.hasLocalOrderWithOppositeInterfaces_of_leftmost_cap_and_turn_only_children chain
       (fun {_ _} => stations) checked top single (all g) highest covered marks smaller turns
   obtain ⟨layout, nested⟩ : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
-    by_cases final : g = Fin.last w.length ∧ (gapSegment order injective g).run.forward = true ∧
-        ∃ j, VisibleToGap x h j g
-    · obtain ⟨rfl, forward, visible⟩ := final
-      exact exists_layout_of_forward_final_gap_with_visible_ray order injective checked visible
-        highest marks forward smaller first
+    by_cases endpoint : (g = 0 ∨ g = Fin.last w.length) ∧ ∃ j, VisibleToGap x h j g
+    · obtain ⟨rfl | rfl, visible⟩ := endpoint
+      · exact exists_layout_of_initial_gap_with_visible_ray order injective checked visible
+          highest within smaller first
+      · exact exists_layout_of_final_gap_with_visible_ray order injective checked visible
+          highest marks smaller first
     refine remaining w smaller first x h order injective (fun {_ _} => stations) checked
       noCut noRays g within highest marks coveredRoot (fun a shape => certificate ⟨a, shape⟩) ?_ ?_
-    · intro same forward j visible
-      exact final ⟨same, forward, j, visible⟩
+    · intro atEnd j visible
+      exact endpoint ⟨atEnd, j, visible⟩
     · intro m chain covered
       by_contra! none
       apply children
@@ -632,10 +632,9 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
       (∀ p : Gap w, p ≠ g → h (gapRun w p) < h (gapRun w g)) →
       (gapSegment order injective g).run.marks = [] →
       (∀ a, ¬ CeilingDecomposition order injective g a) →
-      (g = Fin.last w.length → (gapSegment order injective g).run.forward = true →
-        ∀ j, ¬ VisibleToGap x h j g) →
+      (∀ j, ¬ VisibleToGap x h j g) →
       ((¬ GapCovered x h g ∧ (g = 0 ∨ g = Fin.last w.length)) ∨
-        (GapCovered x h g ∧ (∀ j, ¬ VisibleToGap x h j g) ∧
+        (GapCovered x h g ∧
           ∃ q : Gap w, h (gapRun w q) < h (gapRun w g) ∧
           ∀ p : Gap w, p ≠ g → (gapSegment order injective p).Within (gapSegment order injective q))) →
       (∀ m (chain : CoveredCeilingChain order injective g m), GapCovered x h g →
@@ -651,23 +650,24 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
   classical
   apply compatibleDrawingOrders_of_remaining_highest_gaps_after_left_cap
   intro w smaller first x h order injective stations checked noCut noRays g within highest marks covered
-    noDecomposition noFinal noChildren
+    noDecomposition noEndpoint noChildren
   by_cases visible : GapCovered x h g ∧ ∃ j, VisibleToGap x h j g
   · exact exists_layout_of_paired_highest_ceiling order injective checked visible.1 highest marks
       visible.2 smaller first
-  · refine remaining w smaller first x h order injective (fun {_ _} => stations) checked noCut noRays
-      g within highest marks noDecomposition noFinal ?_ noChildren
+  · have finish := remaining w smaller first x h order injective (fun {_ _} => stations) checked noCut noRays
+      g within highest marks noDecomposition
     by_cases relevant : GapCovered x h g
     · have noVisible (j : Fin w.length) : ¬ VisibleToGap x h j g :=
         fun ray => visible ⟨relevant, j, ray⟩
-      exact Or.inr ⟨relevant, noVisible, single_lower_gap_of_covered_highest_without_visible_ray
-        order injective (fun {_ _} => stations) checked relevant within highest noVisible⟩
-    · refine Or.inl ⟨relevant, ?_⟩
-      by_cases zero : g.val = 0
-      · exact Or.inl (Fin.ext zero)
-      · have final : w.length ≤ g.val := Nat.le_of_not_gt fun interior =>
-          relevant (covered (Nat.pos_of_ne_zero zero) interior)
-        exact Or.inr (Fin.ext (Nat.le_antisymm (Nat.le_of_lt_succ g.isLt) final))
+      exact finish noVisible (Or.inr ⟨relevant, single_lower_gap_of_covered_highest_without_visible_ray
+        order injective (fun {_ _} => stations) checked relevant within highest noVisible⟩) noChildren
+    · have endpoint : g = 0 ∨ g = Fin.last w.length := by
+        by_cases zero : g.val = 0
+        · exact Or.inl (Fin.ext zero)
+        · have final : w.length ≤ g.val := Nat.le_of_not_gt fun interior =>
+            relevant (covered (Nat.pos_of_ne_zero zero) interior)
+          exact Or.inr (Fin.ext (Nat.le_antisymm (Nat.le_of_lt_succ g.isLt) final))
+      exact finish (noEndpoint endpoint) (Or.inl ⟨relevant, endpoint⟩) noChildren
 
 theorem compatibleDrawingOrders_of_remaining_highest_gaps
     (remaining : ∀ (w : List Junction),
@@ -692,9 +692,9 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps
     ∀ w, CompatibleDrawingOrders w := by
   apply compatibleDrawingOrders_of_remaining_highest_gaps_after_left_cap
   intro w smaller first x h order injective stations checked noCut noRays g within highest marks
-    coveredRoot certificate noFinal children
+    coveredRoot certificate noEndpoint children
   apply remaining w smaller first x h order injective (fun {_ _} => stations) checked noCut noRays
-    g within highest marks coveredRoot certificate noFinal
+    g within highest marks coveredRoot certificate (fun last _ => noEndpoint (Or.inr last))
   intro m chain covered
   obtain ⟨t, j, left, right, ray, _⟩ := children m chain covered
   exact ⟨t, j, left, right, ray⟩
