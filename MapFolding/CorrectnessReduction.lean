@@ -3992,15 +3992,11 @@ theorem solveAssignment_correct_of_remaining_orders_and_north_cases
   ⟨solveAssignment_sound_of_remaining_orders orders mv,
     solveAssignment_complete_iff_excluding_three_turns_and_double_descent_valleys.mpr complete mv⟩
 
-/-- The soundness induction only needs maximal component orders for
-words that survive turn and ray contraction, terminal pruning, and
-the known few-turn and no-valley cases. The witness drawing only
-needs exposed interfaces at its maximal components. -/
-theorem solveAssignment_sound_of_reduced_maximal_sublevels
-    (drawings : ∀ w, 7 < w.length → 3 < (w.filter (fun j => !j.switchWalls)).length →
+private theorem solveAssignment_sound_of_surviving_words
+    (fold : ∀ w, 7 < w.length → 3 < (w.filter (fun j => !j.switchWalls)).length →
       TurnContraction.NoEqualTurnPair w → ¬ HasLongAlternatingRayRun w →
       ¬ PrunableTerminalTurn w → [.east, .west] <+ w →
-      solveWordCached w = true → HasMaximalSublevelOrderDrawing w) :
+      solveWordCached w = true → FlatFoldable (Assignment.fromJunctions false w.get)) :
     ∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true → FlatFoldable mv := by
   apply solveAssignment_sound_iff_word.mpr
   intro w
@@ -4021,15 +4017,59 @@ theorem solveAssignment_sound_of_reduced_maximal_sublevels
     · by_cases long : HasLongAlternatingRayRun w
       · obtain ⟨short, smaller, solver, stack⟩ := long.exists_shorter_equivalent false
         exact stack.mpr (ih short smaller (solver.mp accepted))
-      · obtain ⟨x, height, order, injective, stations, valid, orders⟩ :=
-          drawings w (Nat.lt_of_not_ge small) (Nat.lt_of_not_ge few) reduced long prune valley accepted
-        exact flatFoldable_of_maximal_sublevel_orders order injective stations valid orders
+      · exact fold w (Nat.lt_of_not_ge small) (Nat.lt_of_not_ge few) reduced long prune valley accepted
     · obtain ⟨leading, trailing, east, rfl⟩ := not_not.mp reduced
       have smaller : (leading ++ trailing).length <
           (leading ++ (if east then Junction.east else .west) ::
             (if east then Junction.east else .west) :: trailing).length := by simp
       exact (TurnContraction.flatFoldable_turn_pair_iff false leading trailing east).mpr
         (ih _ smaller ((solveWordCached_turn_pair_iff leading trailing east).mp accepted))
+
+/-- The soundness induction only needs maximal component orders for
+words that survive turn and ray contraction, terminal pruning, and
+the known few-turn and no-valley cases. The witness drawing only
+needs exposed interfaces at its maximal components. -/
+theorem solveAssignment_sound_of_reduced_maximal_sublevels
+    (drawings : ∀ w, 7 < w.length → 3 < (w.filter (fun j => !j.switchWalls)).length →
+      TurnContraction.NoEqualTurnPair w → ¬ HasLongAlternatingRayRun w →
+      ¬ PrunableTerminalTurn w → [.east, .west] <+ w →
+      solveWordCached w = true → HasMaximalSublevelOrderDrawing w) :
+    ∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true → FlatFoldable mv := by
+  apply solveAssignment_sound_of_surviving_words
+  intro w length turns reduced long prune valley accepted
+  obtain ⟨x, height, order, injective, stations, valid, orders⟩ :=
+    drawings w length turns reduced long prune valley accepted
+  exact flatFoldable_of_maximal_sublevel_orders order injective stations valid orders
+
+/-- A checked drawing that can be split into two strictly shorter
+drawings by a line crossing just one gap. -/
+def HasInteriorCeilingCutDrawing (w : List Junction) : Prop :=
+  ∃ (x : WordPoint w → Nat) (height : RunIndex w → Nat),
+    RayDiagram.WordDrawingOrder x height ∧ Function.Injective height ∧
+    RayDiagram.check (RayDiagram.drawWord x height) = true ∧
+    ∃ g : Gap w, 0 < g.val ∧ g.val < w.length ∧ Nonempty (CeilingCut x g)
+
+/-- Use an interior cut whenever one can be drawn. The two clipped
+factors only require compatible orders at their extreme endpoints.
+The remaining maximal-order obligation is for words admitting no
+such cut. -/
+theorem solveAssignment_sound_of_extreme_orders_and_uncut_maximal_sublevels
+    (extreme : ∀ w, ExtremeEndpointOrders w)
+    (remaining : ∀ w, 7 < w.length → 3 < (w.filter (fun j => !j.switchWalls)).length →
+      TurnContraction.NoEqualTurnPair w → ¬ HasLongAlternatingRayRun w →
+      ¬ PrunableTerminalTurn w → [.east, .west] <+ w →
+      solveWordCached w = true → ¬ HasInteriorCeilingCutDrawing w → HasMaximalSublevelOrderDrawing w) :
+    ∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true → FlatFoldable mv := by
+  apply solveAssignment_sound_of_surviving_words
+  intro w length turns reduced long prune valley accepted
+  by_cases split : HasInteriorCeilingCutDrawing w
+  · obtain ⟨_, _, order, injective, checked, _, before, after, ⟨cut⟩⟩ := split
+    obtain ⟨layout, _⟩ := cut.exists_layout_of_shorter_extreme_orders (first := false)
+      order injective checked before after (fun short _ => extreme short)
+    exact (flatFoldable_iff_tunnelWallOrder false w.get).mpr ⟨layout⟩
+  · obtain ⟨x, height, order, injective, stations, valid, orders⟩ :=
+      remaining w length turns reduced long prune valley accepted split
+    exact flatFoldable_of_maximal_sublevel_orders order injective stations valid orders
 
 /-- Correctness reduces to maximal orders for the surviving soundness
 cases and the remaining north-opening static folds. -/
