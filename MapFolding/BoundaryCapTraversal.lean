@@ -708,28 +708,27 @@ private theorem word_length_add_one {runs : List Run} (nonempty : runs ≠ []) :
       omega
   exact (word_length_from_run_sizes nonempty).trans (sums runs)
 
-private theorem left_slice_mark_savings_with_charge {runs : List Run} {line : Nat}
-    (charge : Run → Nat)
-    (pays : ∀ r ∈ runs, r.left < line ∧ line < r.right →
-      (r.clipped 0 line).marks.length + 1 ≤ r.marks.length + charge r)
+private theorem left_slice_mark_savings_with_credit {runs : List Run} {line : Nat}
+    (charge credit : Run → Nat)
+    (pays : ∀ r ∈ runs, (r.clipped 0 line).marks.length +
+      (if r.left < line ∧ line < r.right then 1 else 0) + credit r ≤ r.marks.length + charge r)
     (noRight : ∀ r ∈ runs, r.right ≠ line) :
     let core := slice runs 0 line
-    markCount core + (core.filter fun r => r.right = line).length ≤ markCount runs + (runs.map charge).sum := by
+    markCount core + (core.filter fun r => r.right = line).length + (runs.map credit).sum ≤ markCount runs + (runs.map charge).sum := by
   induction runs with
   | nil => simp [slice, markCount]
   | cons r tail ih =>
     have neTail (s : Run) (sm : s ∈ tail) : s.right ≠ line := noRight s (List.mem_cons_of_mem _ sm)
-    have fewer := ih (fun s sm cross => pays s (List.mem_cons_of_mem _ sm) cross) neTail
+    have fewer := ih (fun s sm => pays s (List.mem_cons_of_mem _ sm)) neTail
     let core := slice tail 0 line
     let kept := r.clipped 0 line
-    have fewer : markCount core + (core.filter fun t => t.right = line).length ≤ markCount tail + (tail.map charge).sum := fewer
-    have decrease : kept.marks.length ≤ r.marks.length := by
-      rw [Run.clipped_marks]
-      exact List.length_filter_le _ _
+    have fewer : markCount core + (core.filter fun t => t.right = line).length + (tail.map credit).sum ≤ markCount tail + (tail.map charge).sum := fewer
+    have cost := pays r List.mem_cons_self
+    change kept.marks.length + _ + credit r ≤ r.marks.length + charge r at cost
     by_cases positive : max 0 r.left < min line r.right
     · have parts : slice (r :: tail) 0 line = kept :: core := by
         simp only [slice, List.filter_cons, positive, decide_true, ite_true, List.map_cons, core, kept]
-      change markCount (slice (r :: tail) 0 line) + _ ≤ _
+      change markCount (slice (r :: tail) 0 line) + _ + _ ≤ _
       rw [parts]
       by_cases touch : kept.right = line
       · have right := (Run.clipped_bounds positive).2.1
@@ -738,8 +737,7 @@ private theorem left_slice_mark_savings_with_charge {runs : List Run} {line : Na
           have different := noRight r List.mem_cons_self
           omega
         have left : r.left < line := (le_max_right _ _).trans_lt (positive.trans_le (min_le_left _ _))
-        have less : kept.marks.length + 1 ≤ r.marks.length + charge r :=
-          pays r List.mem_cons_self ⟨left, strict⟩
+        rw [ite_eq_left ⟨left, strict⟩] at cost
         simp only [List.filter_cons, touch, decide_true, ite_true, List.length_cons, markCount, List.map_cons,
           List.sum_cons] at fewer ⊢
         omega
@@ -747,9 +745,25 @@ private theorem left_slice_mark_savings_with_charge {runs : List Run} {line : Na
         omega
     · have parts : slice (r :: tail) 0 line = core := by
         simp only [slice, core, List.filter_cons, positive, decide_false, Bool.false_eq_true, ite_false]
-      change markCount (slice (r :: tail) 0 line) + _ ≤ _
+      change markCount (slice (r :: tail) 0 line) + _ + _ ≤ _
       rw [parts]
-      exact fewer.trans (by simp only [markCount, List.map_cons, List.sum_cons]; omega)
+      simp only [markCount, List.map_cons, List.sum_cons] at fewer ⊢
+      omega
+
+private theorem left_slice_mark_savings_with_charge {runs : List Run} {line : Nat}
+    (charge : Run → Nat)
+    (pays : ∀ r ∈ runs, r.left < line ∧ line < r.right →
+      (r.clipped 0 line).marks.length + 1 ≤ r.marks.length + charge r)
+    (noRight : ∀ r ∈ runs, r.right ≠ line) :
+    let core := slice runs 0 line
+    markCount core + (core.filter fun r => r.right = line).length ≤ markCount runs + (runs.map charge).sum := by
+  have saving := left_slice_mark_savings_with_credit charge (fun _ => 0) (fun r rm => by
+    by_cases cross : r.left < line ∧ line < r.right
+    · simpa [cross] using pays r rm cross
+    · simp only [cross, ite_false, Nat.add_zero]
+      rw [Run.clipped_marks]
+      exact (List.length_filter_le _ _).trans (Nat.le_add_right _ _)) noRight
+  simpa using saving
 
 private theorem left_slice_mark_savings {runs : List Run} {line : Nat}
     (separator : IsSeparator runs line) (noRight : ∀ r ∈ runs, r.right ≠ line) :
@@ -887,6 +901,64 @@ theorem capLeftSlice_size_of_one_unmarked_port {runs : List Run} {line top : Nat
   have fewer : markCount (slice runs 0 line) +
       (((slice runs 0 line).filter fun r => r.right = line).length - 1) ≤ markCount runs := by omega
   have ⟨_, bound⟩ := capLeftSlice_size_of_mark_savings (top := top) checked fewer port
+  omega
+
+
+/-- A further mark of a crossing run pays for an auxiliary ray even
+when the cut itself has only two ports. -/
+theorem capLeftSlice_size_of_far_mark {runs : List Run} {line top : Nat} {r : Run} {mark : RayMatching.Mark}
+    (checked : check runs = true) (separator : IsSeparator runs line)
+    (noRight : ∀ s ∈ runs, s.right ≠ line)
+    (rm : r ∈ runs) (crossing : r.left < line ∧ line < r.right)
+    (far : mark ∈ r.marks) (beyond : line < mark.1) :
+    let ports := ((slice runs 0 line).filter fun r => r.right = line).length
+    drawingSize (word (capLeftSlice runs line top)) + 3 * ports + 4 ≤ drawingSize (word runs) := by
+  let credit (s : Run) : Nat := if s = r then 1 else 0
+  have paid (s : Run) (sm : s ∈ runs) : (s.clipped 0 line).marks.length +
+      (if s.left < line ∧ line < s.right then 1 else 0) + credit s ≤ s.marks.length := by
+    by_cases same : s = r
+    · subst s
+      obtain ⟨ray, atLine⟩ := markAt_of_separator_crossing separator rm crossing
+      let keep (m : RayMatching.Mark) := decide (0 < m.1) && decide (m.1 < line)
+      let removed := r.marks.filter fun m => !keep m
+      have atCut : (line, ray) ∈ removed := by simp [removed, keep, atLine]
+      have atFar : mark ∈ removed := by simp [removed, keep, far, beyond.not_gt]
+      have different : (line, ray) ≠ mark := fun eq => beyond.ne (congrArg Prod.fst eq)
+      have sub : { (line, ray), mark } ⊆ removed.toFinset := by
+        intro m hm
+        rcases Finset.mem_insert.mp hm with eq | eq
+        · exact List.mem_toFinset.mpr (eq ▸ atCut)
+        · exact List.mem_toFinset.mpr (Finset.mem_singleton.mp eq ▸ atFar)
+      have many : 2 ≤ removed.length := by
+        simpa [different] using (Finset.card_le_card sub).trans (List.toFinset_card_le removed)
+      have length : r.marks.length = (r.clipped 0 line).marks.length + removed.length := by
+        rw [Run.clipped_marks]
+        exact List.length_eq_length_filter_add keep
+      rw [ite_eq_left crossing]
+      simp only [credit, ite_true]
+      omega
+    · by_cases hit : s.left < line ∧ line < s.right
+      · simpa [hit, credit, same] using clipped_mark_count_decreases separator sm hit
+      · simp only [hit, ite_false, credit, same, Nat.add_zero, Run.clipped_marks]
+        exact List.length_filter_le _ _
+  have saving := left_slice_mark_savings_with_credit (fun _ => 0) credit
+    (fun s sm => Nat.le_trans (paid s sm) (Nat.le_refl _)) noRight
+
+  have one : 1 ≤ (runs.map credit).sum := List.le_sum_of_mem (List.mem_map.mpr ⟨r, rm, by simp [credit]⟩)
+  have width : max 0 r.left < min line r.right := by omega
+  have port : ∃ s ∈ slice runs 0 line, s.right = line :=
+    ⟨r.clipped 0 line, mem_slice.mpr ⟨r, rm, width, rfl⟩,
+      (Run.clipped_bounds width).2.1.trans (min_eq_left crossing.2.le)⟩
+  let ports := (slice runs 0 line).filter fun s => s.right = line
+  have fewer : markCount (slice runs 0 line) + (ports.length + 1) ≤ markCount runs := by
+    change markCount (slice runs 0 line) + ports.length + (runs.map credit).sum ≤
+      markCount runs + (runs.map fun _ => (0 : Nat)).sum at saving
+    simp at saving
+    omega
+  have ⟨_, size⟩ := capLeftSlice_size_of_mark_savings (top := top) checked fewer port
+  change drawingSize (word (capLeftSlice runs line top)) + 4 * (ports.length + 1) ≤
+    drawingSize (word runs) + ports.length at size
+  change drawingSize (word (capLeftSlice runs line top)) + 3 * ports.length + 4 ≤ drawingSize (word runs)
   omega
 
 end MapFolding.RayDiagram

@@ -7,15 +7,20 @@ namespace MapFolding.DiagramSeparator
 
 open ComponentAssembly GluingCandidate RayDiagram RayFaceAccounting StackAssembly
 
-set_option maxHeartbeats 650000 in
-/-- Recover an exposed order on the left of any separator carrying
-rays. Each crossing pays at least one unit of the induction size. -/
-theorem exists_left_side_order_of_ray_separator {w : List Junction}
+set_option maxHeartbeats 850000 in
+/-- Recover an exposed order on the left of a ray separator. A
+further mark on a crossing run can pay four extra units. -/
+theorem exists_left_side_order_of_ray_separator_with_extra_saving {w : List Junction}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat} {line : Nat}
     (separator : DiagramSeparator x line) (rays : (raysAt x line).Nonempty)
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
     (stations : ∀ {s t}, IsStation w s → x s = x t → s = t) (checked : check (drawWord x h) = true)
-    (smaller : ∀ u : List Junction, drawingSize u + 3 * (raysAt x line).card ≤ drawingSize w → CompatibleDrawingOrders u)
+    (extra : Bool)
+    (far : extra = true → ∃ r ∈ drawWord x h, (r.left < line ∧ line < r.right) ∧
+      ∃ m ∈ r.marks, line < m.1)
+    (smaller : ∀ u : List Junction,
+      drawingSize u + 3 * (raysAt x line).card + (if extra then 4 else 0) ≤ drawingSize w →
+      CompatibleDrawingOrders u)
     (first : Bool) :
     Nonempty (SideWallOrder x line h first false) := by
   classical
@@ -89,10 +94,30 @@ theorem exists_left_side_order_of_ray_separator {w : List Junction}
     simp [empty] at present
   have norm := check_orientRight within path conditions nonempty
   obtain ⟨xs, hs, ord, inj, capStations, drawn⟩ := exists_indexed_drawing_of_check norm
-  obtain ⟨_, save⟩ := capLeftSlice_size (top := top) valid sep noRight there
-  have save : drawingSize (word raw) + 3 * (raysAt x line).card ≤ drawingSize w := by
+  have save : drawingSize (word raw) + 3 * (raysAt x line).card + (if extra then 4 else 0) ≤ drawingSize w := by
     rw [← nports, ← word_drawWord_of_order ysOrd]
-    exact save
+    cases extra
+    · simp only [Bool.false_eq_true, ite_false, Nat.add_zero]
+      exact (capLeftSlice_size (top := top) valid sep noRight there).2
+    · simp only [ite_true]
+      obtain ⟨r, rm, cross, m, mm, after⟩ := far rfl
+      have moved : r.reindex f id ∈ runs := by
+        rw [sameDrawing]
+        exact List.mem_map_of_mem rm
+      have lo : (r.reindex f id).left = r.left + room := by
+        change min (r.start + room) (r.finish + room) = min r.start r.finish + room
+        omega
+      have hi : (r.reindex f id).right = r.right + room := by
+        change max (r.start + room) (r.finish + room) = max r.start r.finish + room
+        omega
+      have inside : (r.reindex f id).left < cut ∧ cut < (r.reindex f id).right := by
+        rw [lo, hi]
+        exact ⟨Nat.add_lt_add_right cross.1 room, Nat.add_lt_add_right cross.2 room⟩
+      have mark : (f m.1, m.2) ∈ (r.reindex f id).marks := by
+        change (f m.1, m.2) ∈ r.marks.map _
+        exact List.mem_map.mpr ⟨m, mm, rfl⟩
+      exact capLeftSlice_size_of_far_mark (top := top) valid sep noRight moved inside mark
+        (Nat.add_lt_add_right after room)
   have allowed : CompatibleDrawingOrders (word (orientRight raw bound)) := by
     apply smaller
     rw [word_orientRight]
@@ -110,6 +135,22 @@ theorem exists_left_side_order_of_ray_separator {w : List Junction}
   · intro j crosses p _ incident
     exact ⟨j, by simpa only [joinsBlocks,sameBlock] using crosses,incident,rfl⟩
 
+
+set_option maxHeartbeats 650000 in
+/-- Recover an exposed order on the left of any separator carrying
+rays. Each crossing pays at least one unit of the induction size. -/
+theorem exists_left_side_order_of_ray_separator {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {line : Nat}
+    (separator : DiagramSeparator x line) (rays : (raysAt x line).Nonempty)
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t) (checked : check (drawWord x h) = true)
+    (smaller : ∀ u : List Junction, drawingSize u + 3 * (raysAt x line).card ≤ drawingSize w → CompatibleDrawingOrders u)
+    (first : Bool) :
+    Nonempty (SideWallOrder x line h first false) := by
+  exact exists_left_side_order_of_ray_separator_with_extra_saving separator rays order injective
+    (fun {_ _} => stations) checked false (fun impossible => Bool.noConfusion impossible)
+    (fun u budget => smaller u (by simpa using budget)) first
+
 end MapFolding.DiagramSeparator
 
 namespace MapFolding.DiagramSeparator
@@ -119,12 +160,17 @@ open ComponentAssembly GluingCandidate RayDiagram StackAssembly TunnelInsertion
 set_option maxHeartbeats 650000 in
 /-- A traversal ending to the right can be reversed and reflected so
 that its right side is the left slice of a checked drawing. -/
-theorem exists_right_side_order_of_final_heading {w : List Junction}
+theorem exists_right_side_order_of_final_heading_with_extra_saving {w : List Junction}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat} {line : Nat}
     (separator : DiagramSeparator x line) (rays : (raysAt x line).Nonempty)
     (order : WordDrawingOrder x h) (checked : check (drawWord x h) = true)
     (forward : ((drawWord x h).getLast?.map Run.forward).getD false = true)
-    (smaller : ∀ u : List Junction, drawingSize u + 3 * (raysAt x line).card ≤ drawingSize w → CompatibleDrawingOrders u)
+    (extra : Bool)
+    (far : extra = true → ∃ r ∈ drawWord x h, (r.left < line ∧ line < r.right) ∧
+      ∃ m ∈ r.marks, m.1 < line)
+    (smaller : ∀ u : List Junction,
+      drawingSize u + 3 * (raysAt x line).card + (if extra then 4 else 0) ≤ drawingSize w →
+      CompatibleDrawingOrders u)
     (first : Bool) :
     Nonempty (SideWallOrder x line h first true) := by
   classical
@@ -172,10 +218,35 @@ theorem exists_right_side_order_of_final_heading {w : List Junction}
   have count : (raysAt xs cut).card = (raysAt x line).card := count line lineBound
   have ray : (raysAt xs cut).Nonempty := Finset.card_pos.mp (count.symm ▸ Finset.card_pos.mpr rays)
   have size : drawingSize v = drawingSize w := by simp [read,drawingSize,reverseWord,List.countP_map,Function.comp_def]
-  have fits (u : List Junction) (less : drawingSize u + 3 * (raysAt xs cut).card ≤ drawingSize v) :
+  have reflectedFar (enable : extra = true) :
+      ∃ r ∈ drawWord xs hs, (r.left < cut ∧ cut < r.right) ∧ ∃ m ∈ r.marks, cut < m.1 := by
+    obtain ⟨r, rm, crossing, m, mm, before⟩ := far enable
+    let s := reverseRun bound true r
+    have present : s ∈ drawWord xs hs := by
+      rw [drawn]
+      change s ∈ runs.reverse.map (reverseRun bound true)
+      exact List.mem_map_of_mem (List.mem_reverse.mpr rm)
+    have ordered := List.all_eq_true.mp valid.ordered r rm
+    have ends := (reverseRun_bounds_and_direction r bound true
+      (within r rm _ (by simp [Run.points])) (within r rm _ (by simp [Run.points])) ordered).1
+    change (s.left, s.right) = (bound - r.right, bound - r.left) at ends
+    have sCross : s.left < cut ∧ cut < s.right := by
+      have rRight := within r rm _ r.edge_points.2
+      have rLeft := within r rm _ r.edge_points.1
+      rw [show s.left = bound - r.right from congrArg Prod.fst ends,
+        show s.right = bound - r.left from congrArg Prod.snd ends]
+      dsimp [cut]
+      omega
+    have markBound := within r rm m.1 (by simp [Run.points, List.mem_map.mpr ⟨m, mm, rfl⟩])
+    refine ⟨s, present, sCross, (bound - m.1, m.2), ?_, by dsimp [cut]; omega⟩
+    change (bound - m.1, m.2) ∈ (r.marks.map _).reverse
+    exact List.mem_reverse.mpr (List.mem_map.mpr ⟨m, mm, rfl⟩)
+  have fits (u : List Junction)
+      (less : drawingSize u + 3 * (raysAt xs cut).card + (if extra then 4 else 0) ≤ drawingSize v) :
       CompatibleDrawingOrders u := smaller u (by rwa [count,size] at less)
-  obtain ⟨out⟩ := exists_left_side_order_of_ray_separator sep ray ord inj (fun {_ _} => stations) (drawn.symm ▸ revCheck)
-    fits (tunnelPhase first w.get (Fin.last w.length))
+  obtain ⟨out⟩ := exists_left_side_order_of_ray_separator_with_extra_saving sep ray ord inj
+    (fun {_ _} => stations) (drawn.symm ▸ revCheck) extra reflectedFar fits
+    (tunnelPhase first w.get (Fin.last w.length))
   have side (p : Gap w) : rightBlock x line p = true ↔ rightBlock xs cut (map p) = false := by
     have old := separator.separated p
     have span := order.gaps p
@@ -198,6 +269,20 @@ theorem exists_right_side_order_of_final_heading {w : List Junction}
     omega
   exact SideWallOrder.exists_of_reversed_word read map index side overlaps height out
 
+set_option maxHeartbeats 650000 in
+/-- A traversal ending to the right can be reversed and reflected so
+that its right side is the left slice of a checked drawing. -/
+theorem exists_right_side_order_of_final_heading {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {line : Nat}
+    (separator : DiagramSeparator x line) (rays : (raysAt x line).Nonempty)
+    (order : WordDrawingOrder x h) (checked : check (drawWord x h) = true)
+    (forward : ((drawWord x h).getLast?.map Run.forward).getD false = true)
+    (smaller : ∀ u : List Junction, drawingSize u + 3 * (raysAt x line).card ≤ drawingSize w → CompatibleDrawingOrders u)
+    (first : Bool) :
+    Nonempty (SideWallOrder x line h first true) := by
+  exact exists_right_side_order_of_final_heading_with_extra_saving separator rays order checked forward false
+    (fun impossible => Bool.noConfusion impossible) (fun u budget => smaller u (by simpa using budget)) first
+
 end MapFolding.DiagramSeparator
 
 namespace MapFolding.DiagramSeparator
@@ -206,17 +291,22 @@ open ComponentAssembly GluingCandidate RayDiagram StackAssembly TunnelInsertion
 
 /-- The right side also admits an exposed order. If the original
 last run points left, one short terminal turn normalizes the reversal. -/
-theorem exists_right_side_order_of_ray_separator_with_budget {w : List Junction}
+theorem exists_right_side_order_of_ray_separator_with_extra_saving {w : List Junction}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat} {line : Nat}
     (separator : DiagramSeparator x line) (rays : (raysAt x line).Nonempty)
     (order : WordDrawingOrder x h)
     (stations : ∀ {s t}, IsStation w s → x s = x t → s = t) (checked : check (drawWord x h) = true)
-    (smaller : ∀ u : List Junction, drawingSize u + 3 * (raysAt x line).card ≤ drawingSize w + 1 → CompatibleDrawingOrders u)
+    (extra : Bool)
+    (far : extra = true → ∃ r ∈ drawWord x h, (r.left < line ∧ line < r.right) ∧
+      ∃ m ∈ r.marks, m.1 < line)
+    (smaller : ∀ u : List Junction,
+      drawingSize u + 3 * (raysAt x line).card + (if extra then 4 else 0) ≤ drawingSize w + 1 →
+      CompatibleDrawingOrders u)
     (first : Bool) :
     Nonempty (SideWallOrder x line h first true) := by
   classical
   by_cases forward : ((drawWord x h).getLast?.map Run.forward).getD false = true
-  · exact exists_right_side_order_of_final_heading separator rays order checked forward (fun u le => smaller u (by omega)) first
+  · exact exists_right_side_order_of_final_heading_with_extra_saving separator rays order checked forward extra far (fun u le => smaller u (by omega)) first
   let runs := drawWord x h
   have nonempty : runs ≠ [] := by intro eq; rw [show drawWord x h = [] from eq] at checked; contradiction
   let last := runs.getLast nonempty
@@ -261,9 +351,42 @@ theorem exists_right_side_order_of_ray_separator_with_budget {w : List Junction}
     simp [padded,cap,shortWestRun_forward,lastDir]
   have size : drawingSize v = drawingSize w + 1 := by simp [read,drawingSize,Junction.switchWalls,Nat.add_right_comm]
   have ray : (raysAt xs (3*line)).Nonempty := Finset.card_pos.mp ((count line).symm ▸ Finset.card_pos.mpr rays)
-  obtain ⟨out⟩ := exists_right_side_order_of_final_heading sep ray ord (drawn.symm ▸ valid) heads
+  have paddedFar (enable : extra = true) :
+      ∃ r ∈ drawWord xs hs, (r.left < 3 * line ∧ 3 * line < r.right) ∧
+        ∃ m ∈ r.marks, m.1 < 3 * line := by
+    obtain ⟨r, rm, crossing, m, mm, before⟩ := far enable
+    have present : spaceForTurn r ∈ drawWord xs hs := by
+      rw [drawn]
+      exact List.mem_append_left _ (List.mem_map_of_mem rm)
+    have lo : (spaceForTurn r).left = 3 * r.left := by
+      change min (3 * r.start) (3 * r.finish) = 3 * min r.start r.finish
+      omega
+    have hi : (spaceForTurn r).right = 3 * r.right := by
+      change max (3 * r.start) (3 * r.finish) = 3 * max r.start r.finish
+      omega
+    have inside : (spaceForTurn r).left < 3 * line ∧ 3 * line < (spaceForTurn r).right := by
+      rw [lo, hi]
+      omega
+    refine ⟨spaceForTurn r, present, inside, (3 * m.1, m.2), ?_, by omega⟩
+    change (3 * m.1, m.2) ∈ r.marks.map _
+    exact List.mem_map.mpr ⟨m, mm, rfl⟩
+  obtain ⟨out⟩ := exists_right_side_order_of_final_heading_with_extra_saving sep ray ord
+    (drawn.symm ▸ valid) heads extra paddedFar
     (fun u le => smaller u (by rw [count line,size] at le; omega)) first
   exact ⟨out.of_scaled_prefix interval start letters levels bounds⟩
+
+/-- The right side also admits an exposed order. If the original
+last run points left, one short terminal turn normalizes the reversal. -/
+theorem exists_right_side_order_of_ray_separator_with_budget {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {line : Nat}
+    (separator : DiagramSeparator x line) (rays : (raysAt x line).Nonempty)
+    (order : WordDrawingOrder x h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t) (checked : check (drawWord x h) = true)
+    (smaller : ∀ u : List Junction, drawingSize u + 3 * (raysAt x line).card ≤ drawingSize w + 1 → CompatibleDrawingOrders u)
+    (first : Bool) :
+    Nonempty (SideWallOrder x line h first true) := by
+  exact exists_right_side_order_of_ray_separator_with_extra_saving separator rays order (fun {_ _} => stations)
+    checked false (fun impossible => Bool.noConfusion impossible) (fun u budget => smaller u (by simpa using budget)) first
 
 /-- The right side also admits an exposed order. If the original
 last run points left, one short terminal turn normalizes the reversal. -/
