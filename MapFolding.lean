@@ -220,6 +220,7 @@ import MapFolding.HighestGapOrders
 import MapFolding.CoveredCeilingSlices
 import MapFolding.CoveredCeilingSideCaps
 import MapFolding.PairedCeilingOrders
+import MapFolding.PairedCeilingAssembly
 import MapFolding.CorrectnessReduction
 import MapFolding.TurnSubdivision
 import MapFolding.TurnContraction

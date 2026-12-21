@@ -138,6 +138,8 @@ theorem exists_orders_of_paired_ceiling
     ∃ (pair : IsolatedRayPair (drawWord x h))
       (xs : WordPoint (word pair.diagram) → Nat) (hs : RunIndex (word pair.diagram) → Nat),
       WordDrawingOrder xs hs ∧ Function.Injective hs ∧ drawWord xs hs = pair.diagram ∧
+      (∀ {a b}, IsStation (word pair.diagram) a → xs a = xs b → a = b) ∧
+      check pair.diagram = true ∧ pair.run = (gapSegment order injective g).run ∧
       DiagramSeparator xs pair.left ∧ DiagramSeparator xs pair.right ∧
       Nonempty (SideWallOrder xs pair.left hs first false) ∧
       Nonempty (MiddleWallOrder xs hs pair.left pair.right first) ∧
@@ -252,7 +254,8 @@ theorem exists_orders_of_paired_ceiling
     topMem spans higher clear ((count left freshL).symm ▸ manyLeft) ((count right freshR).symm ▸ manyRight)
     (retainedPositions_between_separators_alternate ord inj (fun {_ _} => stations) (draw.symm ▸ valid) left right pair.apart)
     (fun u small => smaller u (by omega)) first
-  exact ⟨pair, xs, hs, ord, inj, draw, left, right, leftOrder, middleOrder, rightOrder⟩
+  exact ⟨pair, xs, hs, ord, inj, draw, fun {_ _} => stations, valid, onRoof, left, right,
+    leftOrder, middleOrder, rightOrder⟩
 
 /-- Inserting two aligned rays into the highest gap still permits
 exposed orders on both outside pieces from strictly smaller drawings. -/
@@ -271,7 +274,7 @@ theorem exists_outer_orders_of_paired_ceiling
       DiagramSeparator xs pair.left ∧ DiagramSeparator xs pair.right ∧
       Nonempty (SideWallOrder xs pair.left hs first false) ∧
       Nonempty (SideWallOrder xs pair.right hs first true) := by
-  obtain ⟨pair, xs, hs, ord, inj, draw, left, right, outerL, _, outerR⟩ :=
+  obtain ⟨pair, xs, hs, ord, inj, draw, _, _, _, left, right, outerL, _, outerR⟩ :=
     exists_orders_of_paired_ceiling order injective checked covered highest unmarked seen smaller first
   exact ⟨pair, xs, hs, ord, inj, draw, left, right, outerL, outerR⟩
 
