@@ -857,7 +857,8 @@ requirements. The remaining soundness cases have a highest gap with
 a single lower component and no locally highest run with either
 certificate.
 The remaining north-opening completeness cases have at least five ray
-letters and four turns and exclude the two double-descent valley orientations.
+letters and four turns. They exclude both double-descent valley orientations
+and the turn sequences EEWE, EEWW, and WEWW.
 [FourRayCompleteness.lean](MapFolding/FourRayCompleteness.lean) checks the
 reduced words with at most four rays using explicit diagrams and LRAT refutations.
 The reduced-word criterion excludes adjacent EE and WW. Deleting

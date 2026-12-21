@@ -3535,6 +3535,75 @@ private theorem reverseWord_filter_turns (w : List Junction) :
       (w.filter (fun j => !j.switchWalls)).reverse.map Junction.reverseTurn := by
   simp only [reverseWord, List.filter_map, Function.comp_def, Junction.switchWalls_reverseTurn, List.filter_reverse]
 
+open RayMatching in
+private theorem exists_ray_runs_of_four_turns {w : List Junction} {a b c d : Junction}
+    (read : w.filter (fun j => !j.switchWalls) = [a, b, c, d]) :
+    ∃ left down floor up right : List Ray,
+      w = valleyLabels left ++ [a] ++ valleyLabels down ++ [b] ++
+        valleyLabels floor ++ [c] ++ valleyLabels up ++ [d] ++ valleyLabels right := by
+  obtain ⟨pre, rest, rfl, rays, _, remaining⟩ := List.filter_eq_cons_iff.mp read
+  obtain ⟨down, floor, up, right, rfl⟩ := exists_ray_runs_of_three_turns remaining
+  clear read
+  have starts : ∃ left : List Ray, pre = valleyLabels left := by
+    induction pre with
+    | nil => exact ⟨[], rfl⟩
+    | cons j tail ih =>
+      obtain ⟨left, rfl⟩ := ih (fun k hk => rays k (List.mem_cons_of_mem _ hk))
+      have ok := rays j List.mem_cons_self
+      cases j
+      · exact ⟨.north :: left, rfl⟩
+      · exact ⟨.south :: left, rfl⟩
+      · exact (ok rfl).elim
+      · exact (ok rfl).elim
+  obtain ⟨left, rfl⟩ := starts
+  exact ⟨left, down, floor, up, right, by simp [List.append_assoc]⟩
+
+/-- The four-turn families with a double descent followed by a double
+ascent or an ascent and descent, including the reversed traversal. -/
+def DoubleDescentFourTurns (w : List Junction) : Prop :=
+  let turns := w.filter (fun j => !j.switchWalls)
+  turns = [.east, .east, .west, .west] ∨
+    turns = [.east, .east, .west, .east] ∨
+    turns = [.west, .east, .west, .west]
+
+/-- Both previously constructed four-turn configurations apply to any
+word with their turn sequence and no adjacent equal turns. -/
+theorem DoubleDescentFourTurns.solver_correct {w : List Junction}
+    (shape : DoubleDescentFourTurns w) (reduced : TurnContraction.NoEqualTurnPair w) (first : Bool) :
+    solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  have descentAscentDescent (v : List Junction)
+      (read : v.filter (fun j => !j.switchWalls) = [.east, .east, .west, .east]) :
+      solveWordCached v = true ↔ FlatFoldable (Assignment.fromJunctions first v.get) := by
+    obtain ⟨left, down, floor, up, right, rfl⟩ := exists_ray_runs_of_four_turns read
+    exact solveWordCached_correct_of_double_descent_ascent_descent first left down floor up right
+  rcases shape with double | straight | backwards
+  · obtain ⟨left, down, floor, up, right, rfl⟩ := exists_ray_runs_of_four_turns double
+    have downMarked : down ≠ [] := by
+      rintro rfl
+      apply reduced
+      refine ⟨valleyLabels left, valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.west] ++ valleyLabels right,
+        true, ?_⟩
+      simp [valleyLabels, List.append_assoc]
+    have upMarked : up ≠ [] := by
+      rintro rfl
+      apply reduced
+      refine ⟨valleyLabels left ++ [.east] ++ valleyLabels down ++ [.east] ++ valleyLabels floor,
+        valleyLabels right, false, ?_⟩
+      simp [valleyLabels, List.append_assoc]
+    let correct (v : List Junction) :=
+      solveWordCached v = true ↔ FlatFoldable (Assignment.fromJunctions first v.get)
+    change correct _
+    have general := solveWordCached_correct_of_double_descent_double_ascent first [] [] (by simp) (by simp)
+      left down floor up right downMarked upMarked
+    change correct _ at general
+    simpa only [List.nil_append, List.append_nil, List.append_assoc] using general
+  · exact descentAscentDescent w straight
+  · have read : (reverseWord w).filter (fun j => !j.switchWalls) = [.east, .east, .west, .east] := by
+      rw [reverseWord_filter_turns, backwards]
+      rfl
+    rw [← solveWordCached_reverseWord w, flatFoldable_iff_reverseWord first w]
+    exact descentAscentDescent _ read
+
 /-- The cached solver is correct for reduced ray-ended words with at most three turns. -/
 theorem solveWordCached_iff_flatFoldable_of_at_most_three_turns_of_reduced_ray_ends
     (first : Bool) (w : List Junction)
@@ -3736,6 +3805,28 @@ theorem solveAssignment_complete_iff_remaining_north_cases_with_five_rays :
     · exact solveWordCached_complete_of_reduced_four_rays few head last reduced separated before many folded
     · exact complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
         count adjusted reduced long separated highest smaller head last before double many (Nat.lt_of_not_ge few) folded
+
+/-- The remaining north-opening cases also exclude the four-turn
+double descents with a verified ascent continuation. -/
+theorem solveAssignment_complete_iff_remaining_north_cases_after_four_turn_patterns :
+    (∀ {n : Nat} (mv : Assignment (n + 1)), FlatFoldable mv → solveAssignment mv = true) ↔
+      RemainingNorthCompletenessWith (fun w =>
+        ¬ (DoubleDescentValleyTail w ∨ DoubleDescentValleyTail (reverseWord w)) →
+        ¬ DoubleDescentFourTurns w →
+        3 < (w.filter (fun j => !j.switchWalls)).length →
+        4 < (w.filter Junction.switchWalls).length →
+        FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true) := by
+  constructor
+  · intro complete w _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ head last valley _ _ _ _
+    exact (solveAssignment_complete_iff_north_endpoint_with_east_before_west.mp complete) w head last valley
+  · intro complete
+    apply solveAssignment_complete_iff_remaining_north_cases_with_five_rays.mpr
+    intro w len obs chains turns cont splice alt right nested pairs unarranged rejected count adjusted
+      reduced long separated highest smaller head last before double many rays folded
+    by_cases shape : DoubleDescentFourTurns w
+    · exact (shape.solver_correct reduced false).mpr folded
+    · exact complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
+        count adjusted reduced long separated highest smaller head last before double shape many rays folded
 
 /-- Completeness follows from exposed splits of reduced ray-ended
 valleys and extreme finishes of reduced exposed factors with ray endpoints.
@@ -4008,6 +4099,7 @@ theorem solveAssignment_correct_of_highest_gaps_after_paired_caps
     (orders : RemainingHighestGapOrdersAfterPairedCaps)
     (complete : RemainingNorthCompletenessWith (fun w =>
       ¬ (DoubleDescentValleyTail w ∨ DoubleDescentValleyTail (reverseWord w)) →
+      ¬ DoubleDescentFourTurns w →
       3 < (w.filter (fun j => !j.switchWalls)).length →
       4 < (w.filter Junction.switchWalls).length →
       FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true))
@@ -4015,7 +4107,7 @@ theorem solveAssignment_correct_of_highest_gaps_after_paired_caps
     solveAssignment mv = true ↔ FlatFoldable mv :=
   ⟨solveAssignment_sound_of_compatible_drawing_orders
       (compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps orders) mv,
-    solveAssignment_complete_iff_remaining_north_cases_with_five_rays.mpr complete mv⟩
+    solveAssignment_complete_iff_remaining_north_cases_after_four_turn_patterns.mpr complete mv⟩
 
 /-- The remaining ceiling wall orders and north-opening completeness
 cases with at least four turns suffice for correctness of the cached solver. -/
