@@ -161,4 +161,181 @@ theorem exposed_orders_of_shorter_right_excursion
     (smaller _ (capped_word_of_slice_inside_right_excursion_shorter checked bounded aCross bCross
       apart separate goRight exterior)) first
 
+/-- The inside order occupies the interval between the two ray
+junctions of the original drawing, with the original nestings and
+both boundary pages exposed. -/
+theorem exists_exposed_interval_order_of_shorter_right_excursion
+    {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ r ∈ pre ++ middle ++ post, r.right < line ∨ line < r.left)
+    (separate : IsSeparator (pre ++ a :: (middle ++ b :: post)) line)
+    (fresh : line ∉ stationAbscissas (pre ++ a :: (middle ++ b :: post)))
+    (goRight : a.forward = true) (rise : a.height < b.height)
+    (exterior : pre ≠ [] ∨ post ≠ [])
+    (smaller : ∀ short, short.length < (word (pre ++ a :: (middle ++ b :: post))).length →
+      CompatibleDrawingOrders short)
+    (first : Bool) :
+    let full := pre ++ a :: (middle ++ b :: post)
+    let inside := slice full line bound
+    ∃ interval : JunctionInterval (word full).length (word inside).length,
+      (∃ (before after : List Junction) (enter leave : Junction),
+        enter.switchWalls = true ∧ leave.switchWalls = true ∧ interval.start = before.length + 1 ∧
+        word full = before ++ enter :: (word inside ++ leave :: after)) ∧
+      ∃ out : TunnelWallOrder (tunnelPhase first (word full).get (interval.gap 0)) (interval.letters (word full).get),
+        out.InitialPageExposed ∧ out.TerminalPageExposed ∧
+        ∀ p q, (Segment.ofColumn checked (interval.gap p)).height < (Segment.ofColumn checked (interval.gap q)).height →
+          (Segment.ofColumn checked (interval.gap p)).Overlaps (Segment.ofColumn checked (interval.gap q)) →
+          InsideTunnel (wallInterval out.wallRank p) (wallInterval out.wallRank q) := by
+  let full := pre ++ a :: (middle ++ b :: post)
+  let inside := slice full line bound
+  let w := word full
+  let v := word inside
+  obtain ⟨before, after, enter, leave, entering, leaving, read, _, front, back, columns, offset⟩ :=
+    word_of_slice_inside_right_excursion checked bounded aCross bCross apart separate goRight
+  change w = before ++ enter :: (v ++ leave :: after) at read
+  let interval : JunctionInterval w.length v.length := ⟨before.length + 1, by
+    simp only [read, List.length_append, List.length_cons]
+    omega⟩
+  refine ⟨interval, ⟨before, after, enter, leave, entering, leaving, rfl, read⟩, ?_⟩
+  let phase := tunnelPhase first w.get (interval.gap 0)
+  obtain ⟨nonempty, out, initial, terminal, nesting⟩ :=
+    exposed_orders_of_shorter_right_excursion checked bounded aCross bCross apart separate fresh
+      goRight rise exterior smaller phase
+  have atIndex (i : Nat) : before.length + 1 + i - before.length = i + 1 := by omega
+  have letters : interval.letters w.get = v.get := by
+    funext j
+    have boundBefore : before.length ≤ (interval.junction j).val := by
+      change before.length ≤ before.length + 1 + j.val
+      omega
+    have symbol := congrArg (fun xs : List Junction => xs[(interval.junction j).val]?) read
+    change w[(interval.junction j).val]? = (before ++ enter :: (v ++ leave :: after))[(interval.junction j).val]? at symbol
+    rw [List.getElem?_append_right boundBefore, show (interval.junction j).val - before.length = j.val + 1 from
+      atIndex j.val, List.getElem?_cons_succ, List.getElem?_append_left j.isLt,
+      List.getElem?_eq_getElem (interval.junction j).isLt, List.getElem?_eq_getElem j.isLt] at symbol
+    exact Option.some.inj symbol
+  change ∃ out : TunnelWallOrder phase (interval.letters w.get), _
+  rw [letters]
+  refine ⟨out, initial, terminal, ?_⟩
+  have fullOrd := ordered_of_check checked
+  have insideOrd : inside.all Run.wellOrdered = true := by
+    apply List.all_eq_true.mpr
+    intro r mem
+    obtain ⟨s, source, positive, rfl⟩ := mem_slice.mp mem
+    exact Run.clipped_ordered (List.all_eq_true.mp fullOrd s source) positive
+  let data (rs : List Run) := (Segment.all rs).map (fun s => (s.height, s.traversalEndpoints))
+  have allData : data full = front ++ data inside ++ back := columns
+  have fullNonempty : full ≠ [] := by simp [full]
+  let original (p : Gap v) := Segment.ofColumn checked (interval.gap p)
+  let localSeg (p : Gap v) := Segment.ofTraversal nonempty p
+  have same (p : Gap v) : (original p).height = (localSeg p).height ∧
+      (original p).left = (localSeg p).left ∧ (original p).right = (localSeg p).right := by
+    have index : (interval.gap p).val = front.length + p.val := by
+      change before.length + 1 + p.val = front.length + p.val
+      rw [offset]
+    have insideNonempty : inside ≠ [] := nonempty
+    have pBound : p.val < (data inside).length := by
+      rw [show (data inside).length = (Segment.all inside).length from List.length_map _, Segment.all_length insideNonempty]
+      exact p.isLt
+    have dataAt : (data full)[(interval.gap p).val]? = (data inside)[p.val]? := by
+      rw [allData, index, List.append_assoc, List.getElem?_append_right (Nat.le_add_right _ _),
+        Nat.add_sub_cancel_left, List.getElem?_append_left pBound]
+    simp only [data, Segment.height, Segment.all_traversalData] at dataAt
+    rw [Segment.traversalData_atColumn fullNonempty, Segment.traversalData_atColumn insideNonempty] at dataAt
+    obtain ⟨sameHeight, sameEnds⟩ := Prod.mk.inj (Option.some.inj dataAt)
+    change (original p).traversalEndpoints = (localSeg p).traversalEndpoints at sameEnds
+    obtain ⟨leftOriginal, rightOriginal⟩ := Segment.traversalEndpoints_extrema_of_ordered fullOrd (original p)
+    obtain ⟨leftLocal, rightLocal⟩ := Segment.traversalEndpoints_extrema_of_ordered insideOrd (localSeg p)
+    rw [sameEnds] at leftOriginal rightOriginal
+    exact ⟨sameHeight, leftOriginal.symm.trans leftLocal, rightOriginal.symm.trans rightLocal⟩
+  intro p q lower overlaps
+  change (original p).height < (original q).height at lower
+  change (original p).left < (original q).right ∧ (original q).left < (original p).right at overlaps
+  obtain ⟨hp, lp, rp⟩ := same p
+  obtain ⟨hq, lq, rq⟩ := same q
+  exact nesting p q (by rw [← hp, ← hq]; exact lower)
+    ⟨by rw [← lp, ← rq]; exact overlaps.1, by rw [← lq, ← rp]; exact overlaps.2⟩
+
 end MapFolding.RayDiagram
+
+namespace MapFolding.StackAssembly
+
+/-- A separated wall order already exposes each joining endpoint
+in the restriction to its own block. -/
+theorem portExposed_of_separated_layout {n : Nat} {word : Fin n → Junction} {first : Bool}
+    {upper : Fin (n + 1) → Bool} (layout : TunnelWallOrder first word)
+    (separated : ∀ i j, upper i = false → upper j = true →
+      BelowTunnel (wallInterval layout.wallRank i) (wallInterval layout.wallRank j))
+    {j k : Fin n} (parity : j.val % 2 = k.val % 2)
+    (joins : joinsBlocks upper j) (internal : ¬ joinsBlocks upper k) (a b : Bool) :
+    PortExposed upper layout.wallRank (link word j a) (link word k b) := by
+  have ne : j ≠ k := fun eq => internal (eq ▸ joins)
+  have across {p q : Wall n} (low : upper p.2 = false) (high : upper q.2 = true) :
+      (layout.wallRank p).val < (layout.wallRank q).val := by
+    have h := separated p.2 q.2 low high
+    have po := layout.ordered p.2
+    have qo := layout.ordered q.2
+    rcases p with ⟨a, i⟩
+    rcases q with ⟨b, j⟩
+    cases a <;> cases b <;> simp only [BelowTunnel, wallInterval, Fin.lt_def] at h po qo ⊢ <;> omega
+  have compare (p q : Wall n) :
+      wallCoordinate upper layout.wallRank p < wallCoordinate upper layout.wallRank q ↔
+        (layout.wallRank p).val < (layout.wallRank q).val := by
+    cases left : upper p.2 <;> cases right : upper q.2
+    · exact wallCoordinate_lt_within upper layout.wallRank (left.trans right.symm)
+    · exact iff_of_true (wallCoordinate_lt_across upper layout.wallRank left right) (across left right)
+    · exact iff_of_false (wallCoordinate_lt_across upper layout.wallRank right left).not_gt
+        (across right left).not_gt
+    · exact wallCoordinate_lt_within upper layout.wallRank (left.trans right.symm)
+  apply (join_internal_noncrossing_iff_exposed upper layout.wallRank joins internal a b).mp
+  intro cross
+  exact layout.links j k ne parity a b ((alternates_of_comparisons compare _ _ _ _).mp cross)
+
+end MapFolding.StackAssembly
+
+namespace MapFolding.JunctionInterval
+
+open StackAssembly TunnelInsertion
+
+/-- Lift an interval order with both endpoints exposed to an order
+of its columns at their original indices. -/
+theorem exists_exposed_partial_wall_order {n length : Nat}
+    (interval : JunctionInterval n length) {first : Bool} {word : Fin n → Junction}
+    (layout : TunnelWallOrder (tunnelPhase first word (interval.gap 0)) (interval.letters word))
+    (initial : layout.InitialPageExposed) (terminal : layout.TerminalPageExposed) :
+    ∃ result : PartialWallOrder first word interval.columns,
+      (∀ p : Wall length, result.coord (interval.wall p) = (layout.wallRank p).val) ∧
+      ∀ j, ¬ RetainedCut interval.columns j → ∀ p ∈ interval.columns,
+        (p = j.castSucc ∨ p = j.succ) → ∀ a, result.Exposed (j.val % 2) (a, p) := by
+  let walls := PartialWallOrder.restrict layout Finset.univ
+  obtain ⟨lifted, ranks, openPorts⟩ := interval.exists_transferred_partial_wall_order_for_side walls
+  change PartialWallOrder first word interval.columns at lifted
+  refine ⟨lifted, fun p => ranks p (Finset.mem_univ _), ?_⟩
+  intro j edge p mem incident a
+  have firstFree : walls.Exposed (1 % 2) (a, 0) :=
+    fun k _ parity b => initial k parity a b
+  have lastFree : walls.Exposed (length % 2) (a, Fin.last length) :=
+    fun k _ parity b => terminal k parity a b
+  rcases incident with rfl | rfl
+  · have endpoint : j.val = interval.start + length := by
+      have within := interval.mem_columns_iff_bounds.mp mem
+      have missing : j.succ ∉ interval.columns := fun m => edge ⟨mem, m⟩
+      rw [interval.mem_columns_iff_bounds] at missing
+      simp only [Fin.val_castSucc, Fin.val_succ] at within missing
+      omega
+    have atP : interval.gap (Fin.last length) = j.castSucc := Fin.ext endpoint.symm
+    have exposed := openPorts length (a, Fin.last length) (Finset.mem_univ _) lastFree
+    simpa only [JunctionInterval.columns, JunctionInterval.wall, atP, ← endpoint] using exposed
+  · have endpoint : j.val + 1 = interval.start := by
+      have within := interval.mem_columns_iff_bounds.mp mem
+      have missing : j.castSucc ∉ interval.columns := fun m => edge ⟨m, mem⟩
+      rw [interval.mem_columns_iff_bounds] at missing
+      simp only [Fin.val_castSucc, Fin.val_succ] at within missing
+      omega
+    have atP : interval.gap 0 = j.succ := Fin.ext endpoint.symm
+    have sameParity : (interval.start + 1) % 2 = j.val % 2 := by omega
+    have exposed := openPorts 1 (a, 0) (Finset.mem_univ _) firstFree
+    simpa only [JunctionInterval.columns, JunctionInterval.wall, atP, sameParity] using exposed
+
+end MapFolding.JunctionInterval

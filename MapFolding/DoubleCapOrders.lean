@@ -858,7 +858,8 @@ def ofTraversal {runs : List Run} (nonempty : runs ≠ []) (i : Fin ((word runs)
     Segment runs :=
   (all runs).get (Fin.cast (all_length nonempty).symm i)
 
-private theorem get_traversal_data {runs : List Run} (nonempty : runs ≠ [])
+/-- The traversal data at a word column gives its height and oriented endpoints. -/
+theorem traversalData_atColumn {runs : List Run} (nonempty : runs ≠ [])
     (i : Fin ((word runs).length + 1)) :
     (runs.flatMap (fun r => (r.points.zip r.points.tail).map (r.height, ·)))[i.val]? =
       some ((ofTraversal nonempty i).height, (ofTraversal nonempty i).traversalEndpoints) := by
@@ -866,7 +867,8 @@ private theorem get_traversal_data {runs : List Run} (nonempty : runs ≠ [])
   rw [← all_traversalData, List.getElem?_map, List.getElem?_eq_getElem index]
   rfl
 
-private theorem endpoints_of_ordered {runs : List Run} (ordered : runs.all Run.wellOrdered = true)
+/-- Min and max recover the horizontal bounds from oriented endpoints. -/
+theorem traversalEndpoints_extrema_of_ordered {runs : List Run} (ordered : runs.all Run.wellOrdered = true)
     (s : Segment runs) :
     min s.traversalEndpoints.1 s.traversalEndpoints.2 = s.left ∧
       max s.traversalEndpoints.1 s.traversalEndpoints.2 = s.right := by
@@ -904,14 +906,14 @@ theorem ofTraversal_move_start {head : Run} {rest : List Run} {p : Nat}
     simp only [updated, List.flatMap_cons, data, points, List.tail_cons, List.zip_cons_cons,
       List.map_cons, List.cons_append, shared]
     rfl
-  have oldAt := get_traversal_data (runs := original) (List.cons_ne_nil _ _) i
-  have newAt := get_traversal_data (runs := updated) (List.cons_ne_nil _ _) i
+  have oldAt := traversalData_atColumn (runs := original) (List.cons_ne_nil _ _) i
+  have newAt := traversalData_atColumn (runs := updated) (List.cons_ne_nil _ _) i
   change (original.flatMap data)[i.val]? = some (before.height, before.traversalEndpoints) at oldAt
   change (updated.flatMap data)[i.val]? = some (after.height, after.traversalEndpoints) at newAt
   rw [originalData] at oldAt
   rw [updatedData] at newAt
-  have ⟨oldL, oldR⟩ := endpoints_of_ordered ordered before
-  have ⟨newL, newR⟩ := endpoints_of_ordered movedOrdered after
+  have ⟨oldL, oldR⟩ := traversalEndpoints_extrema_of_ordered ordered before
+  have ⟨newL, newR⟩ := traversalEndpoints_extrema_of_ordered movedOrdered after
   change after.height = before.height ∧ after.left ≤ before.left ∧ after.right = before.right
   cases index : i.val with
   | zero =>

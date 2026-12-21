@@ -717,7 +717,7 @@ theorem slice_inside_right_excursion {pre middle post : List Run} {a b : Run} {l
   rw [take a _ aKeep, slice_append_runs, midKept, take b _ bKeep, postGone]
 
 /-- The inside slice reads exactly the letters between the two
-boundary rays of the excursion. -/
+boundary rays of the excursion and retains their intervening segments. -/
 theorem word_of_slice_inside_right_excursion {pre middle post : List Run} {a b : Run} {line bound : Nat}
     (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
     (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
@@ -726,10 +726,13 @@ theorem word_of_slice_inside_right_excursion {pre middle post : List Run} {a b :
     (separate : IsSeparator (pre ++ a :: (middle ++ b :: post)) line)
     (goRight : a.forward = true) :
     let full := pre ++ a :: (middle ++ b :: post)
+    let inside := slice full line bound
+    let columns (rs : List Run) := (Segment.all rs).map (fun s => (s.height, s.traversalEndpoints))
     ∃ (before after : List Junction) (entering leaving : Junction),
       entering.switchWalls = true ∧ leaving.switchWalls = true ∧
-      word full = before ++ entering :: (word (slice full line bound) ++ leaving :: after) ∧
-      (pre ≠ [] ∨ post ≠ [] → before ≠ [] ∨ after ≠ []) := by
+      word full = before ++ entering :: (word inside ++ leaving :: after) ∧
+      (pre ≠ [] ∨ post ≠ [] → before ≠ [] ∨ after ≠ []) ∧
+      ∃ front back, columns full = front ++ columns inside ++ back ∧ front.length = before.length + 1 := by
   let full := pre ++ a :: (middle ++ b :: post)
   let head := a.clipped line bound
   let last := b.clipped line bound
@@ -775,8 +778,20 @@ theorem word_of_slice_inside_right_excursion {pre middle post : List Run} {a b :
   have fromLast : word [last] = lettersOfMarks bBefore := by simp [word, lettersOfMarks, bKeep]
   have clip := slice_inside_right_excursion checked bounded aCross bCross apart goRight
   change slice full line bound = head :: (middle ++ [last]) at clip
+  have prefixLength : prefixWord.length = (pre.map (fun r => r.marks.length + 1)).sum := by
+    have long := word_length_from_run_sizes (runs := full) (by simp [full])
+    have short := word_length_from_run_sizes (runs := a :: (middle ++ b :: post)) (by simp)
+    have readLen := congrArg List.length readPre
+    simp only [List.length_append] at readLen
+    have split : (full.map (fun r => r.marks.length + 1)).sum =
+        (pre.map (fun r => r.marks.length + 1)).sum +
+          ((a :: (middle ++ b :: post)).map (fun r => r.marks.length + 1)).sum := by
+      simp only [full, List.map_append, List.sum_append]
+    rw [split, ← short] at long
+    change (word full).length = _ at readLen
+    omega
   refine ⟨prefixWord ++ lettersOfMarks aBefore, after, enter, leave,
-    by cases ac <;> rfl, by cases bc <;> rfl, ?_, ?_⟩
+    by cases ac <;> rfl, by cases bc <;> rfl, ?_, ?_, ?_⟩
   · change word full = _
     rw [readPre, fromA, readMid, fromB, clip, fromHead, readMidClip, fromLast]
     simp only [List.append_assoc, List.cons_append, List.nil_append]
@@ -784,20 +799,64 @@ theorem word_of_slice_inside_right_excursion {pre middle post : List Run} {a b :
     rcases exterior with preMore | postMore
     · left
       have prefixMore : prefixWord ≠ [] := by
-        intro empty
-        have grows : (word (a :: (middle ++ b :: post))).length < (word full).length := by
-          have size := word_length_from_run_sizes (runs := full) (by simp [full])
-          have suffixSize := word_length_from_run_sizes (runs := a :: (middle ++ b :: post)) (by simp)
-          have prefixSize : 0 < (pre.map (fun r => r.marks.length + 1)).sum := by
-            cases pre <;> simp_all
-          conv at size =>
-            rhs
-            simp only [full, List.map_append, List.sum_append]
-          omega
-        exact grows.ne' (by simpa [full, empty] using congrArg List.length readPre)
+        have positive : 0 < (pre.map (fun r => r.marks.length + 1)).sum := by
+          cases pre <;> simp_all
+        exact List.length_pos_iff.mp (prefixLength.symm ▸ positive)
       simp [prefixMore]
     · right
       cases post <;> simp_all [after]
+  · let columns (rs : List Run) := (Segment.all rs).map (fun s => (s.height, s.traversalEndpoints))
+    let data (r : Run) := (r.points.zip r.points.tail).map (r.height, ·)
+    have dataEq (rs : List Run) : columns rs = rs.flatMap data := Segment.all_traversalData rs
+    let firstPoints := a.start :: aBefore.map Prod.fst
+    let afterPoints := aAfter.map Prod.fst ++ [a.finish]
+    let lastPoints := b.start :: bBefore.map Prod.fst
+    let restPoints := bAfter.map Prod.fst ++ [b.finish]
+    let approach := ((firstPoints ++ [line]).zip (firstPoints ++ [line]).tail).map (a.height, ·)
+    let departure := ((line :: restPoints).zip restPoints).map (b.height, ·)
+    have aPoints : a.points = firstPoints ++ line :: afterPoints := by
+      simp [Run.points, readA, firstPoints, afterPoints, List.append_assoc]
+    have bPoints : b.points = lastPoints ++ line :: restPoints := by
+      simp [Run.points, readB, lastPoints, restPoints, List.append_assoc]
+    have headPoints : head.points = line :: afterPoints := by
+      have heading : a.start < a.finish := of_decide_eq_true goRight
+      have start : head.start = line := by simp [head, Run.clipped, goRight, max_eq_left aCross.1.le]
+      have finish : head.finish = a.finish := by
+        have endBound : a.finish ≤ bound := (le_max_right _ _).trans (bounded a am)
+        simp only [head, Run.clipped, goRight, ↓reduceIte, Run.right, max_eq_right heading.le,
+          min_eq_right endBound]
+      simp only [Run.points, start, aKeep, finish, afterPoints, List.cons_append]
+    have lastShape : last.points = lastPoints ++ [line] := by
+      have heading : b.finish ≤ b.start := Nat.le_of_not_gt (of_decide_eq_false returnLeft)
+      have start : last.start = b.start := by
+        have startBound : b.start ≤ bound := (le_max_left _ _).trans (bounded b bm)
+        simp only [last, Run.clipped, returnLeft, Bool.false_eq_true, ↓reduceIte, Run.right,
+          max_eq_left heading, min_eq_right startBound]
+      have finish : last.finish = line := by simp [last, Run.clipped, returnLeft, max_eq_left bCross.1.le]
+      simp only [Run.points, start, bKeep, finish, lastPoints, List.cons_append]
+    have splitA : data a = approach ++ data head := by
+      rw [show data a = ((a.points.zip a.points.tail).map (a.height, ·)) from rfl, aPoints, zip_tail_at_crossing]
+      simp only [data, List.map_append, approach, headPoints,
+        head, Run.clipped_height, List.tail_cons]
+    have splitB : data b = data last ++ departure := by
+      rw [show data b = ((b.points.zip b.points.tail).map (b.height, ·)) from rfl, bPoints, zip_tail_at_crossing]
+      simp only [data, List.map_append, lastShape, departure,
+        last, Run.clipped_height, List.tail_cons]
+    refine ⟨pre.flatMap data ++ approach, departure ++ post.flatMap data, ?_, ?_⟩
+    · change columns full = pre.flatMap data ++ approach ++ columns (slice full line bound) ++
+        (departure ++ post.flatMap data)
+      rw [clip, dataEq, dataEq]
+      simp only [full, List.flatMap_append, List.flatMap_cons, List.flatMap_nil, splitA, splitB,
+        List.append_assoc, List.append_nil]
+    · have size (rs : List Run) : (rs.flatMap data).length = (rs.map (fun r => r.marks.length + 1)).sum := by
+        simp only [List.length_flatMap, List.length_map, data, Run.points, List.length_zip,
+          List.length_tail, List.length_cons, List.length_append, List.length_nil, List.length_map, Nat.zero_add,
+          Nat.add_sub_cancel, min_eq_right (Nat.le_succ _)]
+      simp only [List.length_append, List.length_map, size, prefixLength, lettersOfMarks,
+        approach, List.length_zip, List.length_tail, List.length_append, List.length_nil, firstPoints, List.length_cons,
+        Nat.zero_add, min_eq_right (Nat.sub_le _ _)]
+      omega
+
 
 /-- If the original drawing has a complete run outside the excursion,
 the inside word with two added caps is strictly shorter. -/
@@ -811,7 +870,7 @@ theorem capped_word_of_slice_inside_right_excursion_shorter
     (goRight : a.forward = true) (exterior : pre ≠ [] ∨ post ≠ []) :
     let full := pre ++ a :: (middle ++ b :: post)
     (Junction.east :: word (slice full line bound) ++ [Junction.west]).length < (word full).length := by
-  obtain ⟨before, after, enter, leave, _, _, read, outer⟩ :=
+  obtain ⟨before, after, enter, leave, _, _, read, outer, _⟩ :=
     word_of_slice_inside_right_excursion checked bounded aCross bCross apart separate goRight
   dsimp only at read ⊢
   have more : 0 < before.length + after.length := by
