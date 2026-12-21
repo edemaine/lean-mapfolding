@@ -2080,6 +2080,95 @@ theorem east_west_east_matches_of_terminal_exposure_of_opening_suffix (first : B
   exact ⟨beforeB,left,before,under,beyond,readB,split,identical left,nested,by
     simpa only [readB] using upper⟩
 
+private theorem ray_match_prefix_of_constant_lower {l r : Int}
+    {upper lower : List RayMatching.Ray} (fit : RayMatching.Arrangable l r upper lower)
+    (ray : RayMatching.Ray) (zero : l = 0) (uniform : ∀ j ∈ lower, j = ray) : upper <+: lower := by
+  have uniformBalance (rays : List RayMatching.Ray) (same : ∀ j ∈ rays, j = ray) :
+      RayMatching.balance rays = rays.length * ray.turn := by
+    induction rays with
+    | nil => simp [RayMatching.balance]
+    | cons j tail ih =>
+      have tag := same j List.mem_cons_self
+      have rest := ih (fun r mem => same r (List.mem_cons_of_mem _ mem))
+      simp only [RayMatching.balance,tag,List.length_cons,Nat.cast_add,Nat.cast_one,rest,Int.add_mul,Int.one_mul]
+      omega
+  induction fit with
+  | done _ => exact List.nil_prefix
+  | @matchRay l r x top gap rest lead fit ih =>
+    have eq := uniformBalance gap (fun j mem => uniform j (List.mem_append_left _ mem))
+    have empty : gap = [] := by
+      apply List.length_eq_zero_iff.mp
+      rw [lead,zero] at eq
+      rcases mul_eq_zero.mp eq.symm with lengthZero | rayZero
+      · exact_mod_cast lengthZero
+      · cases ray <;> simp [RayMatching.Ray.turn] at rayZero
+    subst gap
+    have pre := ih rfl (fun j mem => uniform j (by simp [mem]))
+    obtain ⟨tail,same⟩ := List.prefix_iff_exists_eq_append.mp pre
+    exact List.prefix_iff_exists_eq_append.mpr ⟨tail,by simp [same]⟩
+
+/-- A constant first descent forces the opening match to be a literal
+suffix when read horizontally. Thus terminal exposure supplies all
+three compatible matches, even if the middle ascent has rays. -/
+theorem east_west_east_matches_of_terminal_exposure_of_constant_descent (first : Bool)
+    (left middle ascent right : List RayMatching.Ray) (starts : left ≠ []) (hasMiddle : middle ≠ [])
+    (ray : RayMatching.Ray) (uniform : ∀ j ∈ middle, j = ray) :
+    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
+      valleyLabels ascent ++ [.east] ++ valleyLabels right
+    (∃ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed) →
+    RayDiagram.EastWestEastMatches left middle ascent right := by
+  intro w exposed
+  obtain ⟨_,fit⟩ := east_west_east_left_match_of_terminal_exposure first left middle ascent right starts exposed
+  have initial := ray_match_prefix_of_constant_lower fit ray rfl uniform
+  have suffix : left <:+ middle.reverse := by
+    obtain ⟨rest,read⟩ := List.prefix_iff_exists_eq_append.mp initial
+    exact List.suffix_iff_exists_eq_append.mpr ⟨rest.reverse,
+      by simpa only [List.reverse_append,List.reverse_reverse] using congrArg List.reverse read⟩
+  exact east_west_east_matches_of_terminal_exposure_of_opening_suffix first left middle ascent right
+    hasMiddle suffix exposed
+
+private theorem ray_match_prefix_of_nearly_equal_lengths {l r : Int}
+    {upper lower : List RayMatching.Ray} (fit : RayMatching.Arrangable l r upper lower)
+    (zero : l = 0) (near : lower.length ≤ upper.length + 1) : upper <+: lower := by
+  induction fit with
+  | done _ => exact List.nil_prefix
+  | @matchRay l r x top gap rest lead fit ih =>
+    have used := ray_match_length_le fit
+    simp only [List.length_append,List.length_cons] at near
+    have empty : gap = [] := by
+      cases gap with
+      | nil => rfl
+      | cons ray tail =>
+        have noTail : tail = [] := List.length_eq_zero_iff.mp (by
+          simp only [List.length_cons] at near
+          omega)
+        subst tail
+        rw [zero] at lead
+        cases ray <;> simp [RayMatching.balance,RayMatching.Ray.turn] at lead
+    subst gap
+    have initial := ih rfl (by simp only [List.length_nil,Nat.zero_add] at near; omega)
+    obtain ⟨tail,same⟩ := List.prefix_iff_exists_eq_append.mp initial
+    exact List.prefix_iff_exists_eq_append.mpr ⟨tail,by simp [same]⟩
+
+/-- With room for at most one unmatched ray, the opening match cannot
+skip a nonempty balanced block. The opening rays are therefore a suffix
+of the first descent in horizontal order. -/
+theorem east_west_east_matches_of_terminal_exposure_of_nearly_equal_lengths (first : Bool)
+    (left middle ascent right : List RayMatching.Ray) (starts : left ≠ []) (hasMiddle : middle ≠ [])
+    (near : middle.length ≤ left.length + 1) :
+    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
+      valleyLabels ascent ++ [.east] ++ valleyLabels right
+    (∃ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed) →
+    RayDiagram.EastWestEastMatches left middle ascent right := by
+  intro w exposed
+  obtain ⟨_,fit⟩ := east_west_east_left_match_of_terminal_exposure first left middle ascent right starts exposed
+  have initial := ray_match_prefix_of_nearly_equal_lengths fit rfl (by simpa using near)
+  obtain ⟨rest,read⟩ := List.prefix_iff_exists_eq_append.mp initial
+  have suffix : left <:+ middle.reverse := List.suffix_iff_exists_eq_append.mpr ⟨rest.reverse,
+    by simpa only [List.reverse_append,List.reverse_reverse] using congrArg List.reverse read⟩
+  exact east_west_east_matches_of_terminal_exposure_of_opening_suffix first left middle ascent right
+    hasMiddle suffix exposed
+
 /-- Completeness follows from exposed splits of reduced ray-ended
 valleys and extreme finishes of reduced exposed factors with ray endpoints.
 The construction handles all exposed words with at most two turns,
@@ -2095,6 +2184,7 @@ theorem solveAssignment_complete_of_reduced_exposure
       FlatFoldable (Assignment.fromJunctions false w.get) → HasTerminalExposureSplit w)
     (markedAscentMatches : ∀ left middle ascent right : List RayMatching.Ray,
       left ≠ [] → middle ≠ [] → ascent ≠ [] → right ≠ [] → ¬ left <:+ middle.reverse →
+      .north ∈ middle → .south ∈ middle → left.length + 1 < middle.length →
       let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
         valleyLabels ascent ++ [.east] ++ valleyLabels right
       ¬ HasLongAlternatingRayRun w →
@@ -2265,7 +2355,28 @@ theorem solveAssignment_complete_of_reduced_exposure
           · obtain ⟨phase,layout,free⟩ := exposed
             exact east_west_east_matches_of_terminal_exposure_of_opening_suffix
               phase left middle ascent right hasMiddle opening ⟨layout,free⟩
-          · exact markedAscentMatches left middle ascent right starts hasMiddle empty ends opening long exposed
+          · by_cases north : RayMatching.Ray.north ∈ middle
+            · by_cases south : RayMatching.Ray.south ∈ middle
+              · by_cases near : middle.length ≤ left.length + 1
+                · obtain ⟨phase,layout,free⟩ := exposed
+                  exact east_west_east_matches_of_terminal_exposure_of_nearly_equal_lengths
+                    phase left middle ascent right starts hasMiddle near ⟨layout,free⟩
+                · exact markedAscentMatches left middle ascent right starts hasMiddle empty ends opening
+                    north south (Nat.lt_of_not_ge near) long exposed
+              · obtain ⟨phase,layout,free⟩ := exposed
+                apply east_west_east_matches_of_terminal_exposure_of_constant_descent
+                  phase left middle ascent right starts hasMiddle .north ?_ ⟨layout,free⟩
+                intro ray mem
+                cases ray with
+                | north => rfl
+                | south => exact (south mem).elim
+            · obtain ⟨phase,layout,free⟩ := exposed
+              apply east_west_east_matches_of_terminal_exposure_of_constant_descent
+                phase left middle ascent right starts hasMiddle .south ?_ ⟨layout,free⟩
+              intro ray mem
+              cases ray with
+              | north => exact (north mem).elim
+              | south => rfl
       exact finish w shape head lastRay hasEast noEW (by omega) long westEastWest eastWestEast exposed
   apply solveAssignment_complete_of_terminal_exposure_splits
     (flatFoldable_hasTerminalExposureSplit_iff_reduced_valleys.mpr split)

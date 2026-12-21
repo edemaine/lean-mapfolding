@@ -1135,8 +1135,10 @@ are compatible. The first descent matches a window of the final descent,
 the opening arm matches a suffix of the first descent in horizontal
 order, and the ascent matches the rays visible after those two placements.
 Terminal exposure supplies these matches if the opening ray word is
-already a suffix of the first descent in horizontal order. The remaining
-marked-ascent case needs the joint matching condition from a static stack.
+already a suffix of the first descent in horizontal order. Terminal
+exposure forces that suffix when the first descent is constant or has
+at most one more ray than the opening. The remaining marked-ascent case
+needs the joint matching condition from a static stack.
 [ValleyThirdTurn.lean](MapFolding/ValleyThirdTurn.lean)
 [CorrectnessReduction.lean](MapFolding/CorrectnessReduction.lean)
 A split exposed on the two folded sides of a static wall order induces
