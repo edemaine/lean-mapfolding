@@ -1102,8 +1102,10 @@ An equal pair of turns preserves terminal exposure in a static fold and
 can be restored in a checked drawing with an extreme finish. For the
 exposed-split construction, it suffices to consider words with at least
 three turns, ray endpoints, an east turn before a west turn, and no adjacent
-EE, WW, or EW. A matched arm exposes an endpoint of a ray-bounded two-turn
-valley.
+EE, WW, or EW. Long alternating ray runs can also be shortened for this
+construction. The joined stack of the shorter factors exposes their
+shared column, and restoring the two rays preserves that exposure.
+A matched arm exposes an endpoint of a ray-bounded two-turn valley.
 Alternating three-turn valleys with ray endpoints also admit exposed splits.
 An anchored left match exposes an interior split, and a nested right match
 exposes the initial page. Completing a nested suffix through a prefix of

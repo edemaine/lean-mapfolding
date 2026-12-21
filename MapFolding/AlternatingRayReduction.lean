@@ -167,6 +167,49 @@ theorem flatFoldable_expand_alternating_rays (first : Bool) (leading trailing : 
     exact id
   exact transfer len long.get expanded
 
+/-- A long alternating run can be restored while retaining an exposed
+split. The retained column representing the split need not be outside
+the alternating run. -/
+theorem exists_exposed_split_expand_alternating_rays (first : Bool) (leading trailing : List Junction)
+    (ray : Ray) (n : Nat) (many : 2 * (leading.length + trailing.length) < (n + 1) / 2)
+    (shortSplit : ∃ layout : TunnelWallOrder first (leading ++ alternatingRayWord ray n ++ trailing).get,
+      ∃ p, layout.SplitPageExposedAt p) :
+    ∃ layout : TunnelWallOrder first (leading ++ alternatingRayWord ray (n + 2) ++ trailing).get,
+      ∃ p, layout.SplitPageExposedAt p := by
+  let short := leading ++ alternatingRayWord ray n ++ trailing
+  let long := leading ++ alternatingRayWord ray (n + 2) ++ trailing
+  have shortLen : short.length = leading.length + n + trailing.length := by simp [short, Nat.add_assoc]
+  have len : short.length + 2 = long.length := by simp [short, long]; omega
+  change (∃ layout : TunnelWallOrder first short.get, ∃ p, layout.SplitPageExposedAt p) at shortSplit
+  obtain ⟨layout,split,free⟩ := shortSplit
+  have shortRun : AlternatingRun short.get leading.length n := factor_run leading trailing ray n rfl
+  have enough : 2 * (short.length - n) < n := by rw [shortLen]; omega
+  obtain ⟨j,lower,upper,clear⟩ := shortRun.exists_empty_tunnel layout enough
+  have upperLong : j.val + 3 ≤ leading.length + (n + 2) := by omega
+  have longRun := factor_run leading trailing ray (n + 2) len
+  have letters := factor_contract leading trailing ray n len j lower upperLong
+  have expanded {word : Fin (short.length+2) → Junction} {q : Fin short.length}
+      (read : contract word q = short.get) (alternating : IsAlternating word q)
+      (empty : TunnelHasEmptyInterior layout q.castSucc) :
+      ∃ result : TunnelWallOrder first word, ∃ p, result.SplitPageExposedAt p := by
+    have ready : ∃ old : TunnelWallOrder first (contract word q),
+        old.SplitPageExposedAt split ∧ FirstTunnelEmpty old := by
+      change ∃ old : TunnelWallOrder first (contract word q),
+        old.SplitPageExposedAt split ∧ TunnelHasEmptyInterior old q.castSucc
+      rw [read]
+      exact ⟨layout,free,empty⟩
+    obtain ⟨old,oldFree,oldEmpty⟩ := ready
+    obtain ⟨out,exposed⟩ := exists_wall_order_expand_with_split old alternating oldEmpty oldFree
+    exact ⟨out,keepColumn q split,exposed⟩
+  have ready := expanded letters (longRun.isAlternating j lower upperLong) clear
+  have transfer {k l : Nat} (eq : k = l) (labels : Fin l → Junction)
+      (result : ∃ order : TunnelWallOrder first (fun i => labels (i.cast eq)),
+        ∃ p, order.SplitPageExposedAt p) :
+      ∃ order : TunnelWallOrder first labels, ∃ p, order.SplitPageExposedAt p := by
+    subst l
+    exact result
+  exact transfer len long.get ready
+
 /-- A word contains an alternating factor with more disjoint internal
 tunnel pairs than there are walls outside the factor. -/
 def HasLongAlternatingRayRun (w : List Junction) : Prop :=

@@ -446,8 +446,9 @@ interval of the shared tunnel. The two orders can therefore be joined. -/
 private theorem exists_joined_at_exposed_pages
     (leftFree : left.TerminalPageExposed)
     (rightFree : right.InitialPageExposed) :
-    ∃ layout : TunnelWallOrder first word, 0 < n → ExposedColumn right (Fin.last n) →
-      ExposedColumn layout (Fin.last (m+n)) := by
+    ∃ layout : TunnelWallOrder first word,
+      layout.SplitPageExposedAt (leftCol n (Fin.last m)) ∧
+      (0 < n → ExposedColumn right (Fin.last n) → ExposedColumn layout (Fin.last (m+n))) := by
   let width := joinGap m n
   let pivot := Fin.last m
   let lRank := fun p => (left.wallRank p).val
@@ -557,7 +558,22 @@ private theorem exists_joined_at_exposed_pages
         (rNe (Fin.succ_ne_zero k) true) (rightFree k page false b) (rightFree k page true b)
   obtain ⟨layout,comparison⟩ := exists_joined_order left right coord cmpL cmpR mixed
     (fun hi _ => mixedWalls _ _ hi) mixedLinks
-  refine ⟨layout, fun positive extremal a => ?_⟩
+  have atSplit : leftCol n pivot = rightCol m (0 : Fin (n+1)) := Fin.ext (by simp [leftCol,rightCol,pivot])
+  have splitFree : layout.SplitPageExposedAt (leftCol n pivot) := by
+    intro k side a b
+    rcases cut_cases k with ⟨j,rfl⟩ | ⟨j,rfl⟩
+    · have prior : (leftCut n j).val < (leftCol n pivot).val := j.isLt
+      have page : j.val % 2 = m % 2 := (side.resolve_right (fun h => prior.not_ge h.1)).2
+      simpa only [link,← left_castSucc,← left_succ,BetweenWalls,← Fin.lt_def,comparison,cmpL]
+        using leftFree j page a b
+    · have later : (leftCol n pivot).val ≤ (rightCut m j).val := Nat.le_add_right _ _
+      have page := (side.resolve_left (fun h => later.not_gt h.1)).2
+      change (m+j.val) % 2 = (m+1) % 2 at page
+      have localPage : j.val % 2 = 1 := by omega
+      rw [atSplit]
+      simpa only [link,← right_castSucc,← right_succ,BetweenWalls,← Fin.lt_def,comparison,cmpR]
+        using rightFree j localPage a b
+  refine ⟨layout,splitFree,fun positive extremal a => ?_⟩
   have lastAt : rightCol m (Fin.last n) = Fin.last (m+n) := Fin.ext (by simp [rightCol])
   rw [← lastAt]
   have initial : (0 : Fin (n+1)) ≠ Fin.last n := fun eq => by
@@ -953,11 +969,12 @@ private theorem rightWord_appendLetters (u v : List Junction) (j : Fin v.length)
     List.getElem_append_right (Nat.le_add_right u.length j.val), Nat.add_sub_cancel_left]
 
 /-- Two exposed terminal orders can be joined along the common
-column when the right word is traversed in reverse. -/
-theorem flatFoldable_join_of_terminal_pages {u v : List Junction} {first seam : Bool}
+column when the right word is traversed in reverse. The joined
+stack still exposes that column on both required pages. -/
+theorem exists_layout_join_with_exposed_split {u v : List Junction} {first seam : Bool}
     (left : TunnelWallOrder first u.get) (right : TunnelWallOrder seam v.get)
     (leftFree : left.TerminalPageExposed) (rightFree : right.TerminalPageExposed) :
-    FlatFoldable (Assignment.fromJunctions first (u ++ reverseWord v).get) := by
+    ∃ layout : TunnelWallOrder first (u ++ reverseWord v).get, layout.SplitPageExposed := by
   let suffix := reverseWord v
   let word := appendLetters u suffix
   have l : ∃ layout : TunnelWallOrder first (leftWord word), layout.TerminalPageExposed := by
@@ -969,14 +986,21 @@ theorem flatFoldable_join_of_terminal_pages {u v : List Junction} {first seam : 
     exact right.exists_initialPageExposed_reverseWord rightFree _
   obtain ⟨l,lf⟩ := l
   obtain ⟨r,rf⟩ := r
-  obtain ⟨joined,_⟩ := exists_joined_at_exposed_pages l r lf rf
-  have folded := (flatFoldable_iff_tunnelWallOrder first word).mpr ⟨joined⟩
-  have castFoldable {k l : Nat} (eq : k = l) (labels : Fin l → Junction) :
-      FlatFoldable (Assignment.fromJunctions first (fun i => labels (Fin.cast eq i))) ↔
-        FlatFoldable (Assignment.fromJunctions first labels) := by
+  obtain ⟨joined,free,_⟩ := exists_joined_at_exposed_pages l r lf rf
+  have castSplit {k l : Nat} (eq : k = l) (labels : Fin l → Junction) (p : Fin (k+1))
+      (layout : TunnelWallOrder first (fun i => labels (i.cast eq))) (free : layout.SplitPageExposedAt p) :
+      ∃ out : TunnelWallOrder first labels, out.SplitPageExposedAt (p.cast (congrArg (·+1) eq)) := by
     subst l
-    rfl
-  exact (castFoldable _ _).mp folded
+    exact ⟨layout, free⟩
+  exact castSplit List.length_append.symm (u ++ suffix).get _ joined free
+
+/-- The exposed orders of the two factors give a static fold. -/
+theorem flatFoldable_join_of_terminal_pages {u v : List Junction} {first seam : Bool}
+    (left : TunnelWallOrder first u.get) (right : TunnelWallOrder seam v.get)
+    (leftFree : left.TerminalPageExposed) (rightFree : right.TerminalPageExposed) :
+    FlatFoldable (Assignment.fromJunctions first (u ++ reverseWord v).get) := by
+  obtain ⟨joined,_⟩ := exists_layout_join_with_exposed_split left right leftFree rightFree
+  exact (flatFoldable_iff_tunnelWallOrder _ _).mpr ⟨joined⟩
 
 private theorem exists_layout_append_no_east_of_enclosing_terminal {u v : List Junction} {first : Bool}
     (layout : TunnelWallOrder first u.get)
@@ -1220,7 +1244,7 @@ private theorem exists_exposed_last_append_junction {u : List Junction} {j : Jun
     have bound : k.val < 1 := k.isLt
     omega
   obtain ⟨left,leftFree⟩ := prepared
-  obtain ⟨joined,endFree⟩ := exists_joined_at_exposed_pages left right leftFree initial
+  obtain ⟨joined,_,endFree⟩ := exists_joined_at_exposed_pages left right leftFree initial
   have ready : ∃ layout : TunnelWallOrder first letters, ExposedColumn layout (Fin.last (u.length+1)) :=
     ⟨joined, endFree (by simp) extreme⟩
   have castLayout {k l : Nat} (eq : k = l) (labels : Fin l → Junction) :

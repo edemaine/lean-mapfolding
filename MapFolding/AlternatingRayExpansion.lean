@@ -1,4 +1,5 @@
 import MapFolding.AlternatingRayContraction
+import MapFolding.WordIntervalOrders
 
 /-! Insert two tunnels beside the first tunnel of a ray cut. Spacing the
 old ranks leaves four free ranks next to the wall facing the other
@@ -477,6 +478,58 @@ theorem exists_wall_order_expand (h : IsAlternating word pivot) (clear : FirstTu
   refine ⟨expanded, fun a b => ?_⟩
   rw [compare, coord_keep, coord_keep, wide_lt]
   rfl
+
+/-- Expanding an alternating block preserves exposure at any kept
+column. At the shortcut's first tunnel, only the middle new link is
+on the page tested by the split. -/
+theorem exists_wall_order_expand_with_split (h : IsAlternating word pivot)
+    (clear : FirstTunnelEmpty layout) {p : Fin (n+1)}
+    (free : layout.SplitPageExposedAt p) :
+    ∃ expanded : TunnelWallOrder first word, expanded.SplitPageExposedAt (keepColumn pivot p) := by
+  obtain ⟨expanded,cmp⟩ := exists_wall_order_of_coordinates _ (coord_injective layout)
+    (coord_ordered layout) (laminar layout) (step layout h) (links layout h clear)
+  refine ⟨expanded, fun j side a b => ?_⟩
+  let point : Wall n := (a,p)
+  suffices outside : ¬ BetweenWalls (coord layout (link word j b).1)
+      (coord layout (link word j b).2) (wide layout point) by
+    simpa only [BetweenWalls,← Fin.lt_def,cmp,coord_keep,point] using outside
+  rcases cut_cases pivot j with ⟨k,kept,rfl⟩ | ⟨i,rfl⟩
+  · have oldSide : (k.val < p.val ∧ k.val % 2 = p.val % 2) ∨
+        (p.val ≤ k.val ∧ k.val % 2 = (p.val+1) % 2) := by
+      simp only [keepCut,keepColumn,Fin.val_mk] at side
+      split_ifs at side <;> omega
+    obtain ⟨begin,finish⟩ := kept_link layout k kept b
+    rw [begin,finish]
+    exact fun crossed => free k oldSide a b ((wide_between layout _ _ _).mp crossed)
+  · have bridge := block_links layout h b
+    have notFirst (offset : Fin 3) (even : offset.val % 2 = 0)
+        (selected : ((blockCut pivot offset).val < (keepColumn pivot p).val ∧
+            (blockCut pivot offset).val % 2 = (keepColumn pivot p).val % 2) ∨
+          ((keepColumn pivot p).val ≤ (blockCut pivot offset).val ∧
+            (blockCut pivot offset).val % 2 = ((keepColumn pivot p).val+1) % 2)) :
+        p ≠ pivot.castSucc := by
+      rintro rfl
+      simp only [keepColumn,Fin.val_castSucc,le_refl,ite_true,blockCut,Fin.val_mk] at selected
+      omega
+    have offsets : i = 0 ∨ i = 1 ∨ i = 2 := by fin_cases i <;> decide
+    rcases offsets with rfl | rfl | rfl
+    · rw [bridge.1.1,bridge.1.2]
+      exact first_link_avoids layout clear point (notFirst 0 rfl side) b
+    · rw [bridge.2.1.1,bridge.2.1.2]
+      exact middle_link_avoids layout point b
+    · rw [bridge.2.2.1,bridge.2.2.2]
+      have oldSide : (pivot.val < p.val ∧ pivot.val % 2 = p.val % 2) ∨
+          (p.val ≤ pivot.val ∧ pivot.val % 2 = (p.val+1) % 2) := by
+        change (pivot.val+2 < (keepColumn pivot p).val ∧
+          (pivot.val+2) % 2 = (keepColumn pivot p).val % 2) ∨
+          ((keepColumn pivot p).val ≤ pivot.val+2 ∧
+            (pivot.val+2) % 2 = ((keepColumn pivot p).val+1) % 2) at side
+        simp only [keepColumn,Fin.val_mk] at side
+        split_ifs at side <;> omega
+      intro crossed
+      have old := (last_link_between layout clear point (notFirst 2 rfl side) b).mp crossed
+      exact free pivot oldSide a b (by
+        simpa only [link,h.switch,contract,Function.comp_apply,keep_pivot,Bool.xor_true,rank] using old)
 
 end Expansion
 

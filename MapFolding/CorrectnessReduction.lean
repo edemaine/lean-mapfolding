@@ -949,6 +949,34 @@ theorem HasTerminalExposureSplit.of_splitPageExposed
   obtain ⟨left,phase,right⟩ := layout.exists_exposed_factors free
   exact ⟨u,reverseWord v,first,phase,by rw [reverseWord_reverseWord],left,right⟩
 
+/-- An exposed column of a complete layout determines exposed factors
+by taking the prefix and suffix at that column. -/
+theorem HasTerminalExposureSplit.of_exposed_column {w : List Junction} {first : Bool}
+    (layout : TunnelWallOrder first w.get) (p : Fin (w.length+1))
+    (free : layout.SplitPageExposedAt p) : HasTerminalExposureSplit w := by
+  let u := w.take p.val
+  let v := w.drop p.val
+  have read : u ++ v = w := List.take_append_drop _ _
+  have atSplit : p.val = u.length := by
+    have bound : p.val ≤ w.length := Nat.le_of_lt_succ p.isLt
+    simp [u,min_eq_left bound]
+  have transfer (word : List Junction) (q : Fin (word.length+1)) (eq : u ++ v = word)
+      (seam : q.val = u.length) (order : TunnelWallOrder first word.get)
+      (exposed : order.SplitPageExposedAt q) : HasTerminalExposureSplit word := by
+    subst word
+    have same : q = ⟨u.length,by simp⟩ := Fin.ext seam
+    rw [same] at exposed
+    exact HasTerminalExposureSplit.of_splitPageExposed order exposed
+  exact transfer w p read atSplit layout free
+
+/-- The separately exposed factors can be joined into a single stack
+in which their shared column is exposed. -/
+theorem HasTerminalExposureSplit.exists_exposed_column {w : List Junction} (split : HasTerminalExposureSplit w) :
+    ∃ (first : Bool) (layout : TunnelWallOrder first w.get), ∃ p, layout.SplitPageExposedAt p := by
+  obtain ⟨u,v,leftPhase,rightPhase,rfl,⟨left,leftFree⟩,⟨right,rightFree⟩⟩ := split
+  obtain ⟨layout,free⟩ := exists_layout_join_with_exposed_split left right leftFree rightFree
+  exact ⟨leftPhase,layout,_,free⟩
+
 /-- The exposed orders of the factors assemble into a full static fold. -/
 theorem HasTerminalExposureSplit.flatFoldable {w : List Junction} (split : HasTerminalExposureSplit w)
     (first : Bool) : FlatFoldable (Assignment.fromJunctions first w.get) := by
@@ -1428,21 +1456,32 @@ theorem AlternatingThreeTurnValley.hasTerminalExposureSplit {w : List Junction}
 
 /-- To normalize a static fold to an exposed split, it suffices to
 consider reduced ray-ended valleys outside the anchored continuation,
-nested match, and alternating three-turn cases. -/
+nested match, and alternating three-turn cases and without long
+alternating ray runs. -/
 theorem flatFoldable_hasTerminalExposureSplit_iff_reduced_valleys :
     (∀ w : List Junction, FlatFoldable (Assignment.fromJunctions false w.get) → HasTerminalExposureSplit w) ↔
     (∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
       w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
       [.east,.west] <+ w → ¬ [.east,.west] <:+: w →
-      2 < (w.filter (fun j => !j.switchWalls)).length →
+      2 < (w.filter (fun j => !j.switchWalls)).length → ¬ HasLongAlternatingRayRun w →
       ¬ (ArrangedValleyContinuation w ∨ ArrangedValleySplice w ∨ ArrangedNestedValleyPrefix w ∨
         ArrangedRightValleyPrefix w ∨ AlternatingThreeTurnValley w) →
       FlatFoldable (Assignment.fromJunctions false w.get) → HasTerminalExposureSplit w) := by
   classical
-  refine ⟨fun all w _ _ _ _ _ _ _ => all w,fun critical w => ?_⟩
+  refine ⟨fun all w _ _ _ _ _ _ _ _ => all w,fun critical w => ?_⟩
   induction w using (measure (fun w : List Junction => w.length)).wf.induction with
   | h w ih =>
     intro folded
+    by_cases long : HasLongAlternatingRayRun w
+    · obtain ⟨leading,trailing,ray,n,rfl,many⟩ := long
+      let short := leading ++ RayDiagram.alternatingRayWord ray n ++ trailing
+      have smaller : short.length < (leading ++ RayDiagram.alternatingRayWord ray (n+2) ++ trailing).length := by
+        simp [short]
+      have contracted := flatFoldable_shorten_alternating_rays false leading trailing ray n many folded
+      obtain ⟨phase,order,p,free⟩ := (ih short smaller contracted).exists_exposed_column
+      obtain ⟨layout,atSplit,exposed⟩ := exists_exposed_split_expand_alternating_rays
+        phase leading trailing ray n many ⟨order,p,free⟩
+      exact HasTerminalExposureSplit.of_exposed_column layout atSplit exposed
     by_cases reduced : TurnContraction.NoEqualTurnPair w
     · by_cases valley : [.east,.west] <+ w
       swap
@@ -1468,7 +1507,7 @@ theorem flatFoldable_hasTerminalExposureSplit_iff_reduced_valleys :
               fun bad => bad.not_flatFoldable false folded
             exact critical (j :: tail) reduced first last valley
               (RayBoundedAlternatingValleys.not_infix_east_west noObstruction reduced (List.infix_refl _) first last)
-              (Nat.lt_of_not_ge few) known folded
+              (Nat.lt_of_not_ge few) long known folded
           · let pre := (j :: tail).dropLast
             let endLetter := (j :: tail).getLast (by simp)
             have read : pre ++ [endLetter] = j :: tail := List.dropLast_append_getLast _
@@ -1883,7 +1922,7 @@ theorem solveAssignment_complete_of_reduced_exposure
     (split : ∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
       w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
       [.east,.west] <+ w → ¬ [.east,.west] <:+: w →
-      2 < (w.filter (fun j => !j.switchWalls)).length →
+      2 < (w.filter (fun j => !j.switchWalls)).length → ¬ HasLongAlternatingRayRun w →
       ¬ (ArrangedValleyContinuation w ∨ ArrangedValleySplice w ∨ ArrangedNestedValleyPrefix w ∨
         ArrangedRightValleyPrefix w ∨ AlternatingThreeTurnValley w) →
       FlatFoldable (Assignment.fromJunctions false w.get) → HasTerminalExposureSplit w)
