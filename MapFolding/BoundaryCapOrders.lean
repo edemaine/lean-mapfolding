@@ -1,3 +1,4 @@
+import MapFolding.ValleyArrangement
 import MapFolding.ThreeRayOrders
 import MapFolding.BoundaryCapTraversal
 
@@ -988,5 +989,885 @@ theorem exists_capLeftSlice_exact_columnMatch {w v : List Junction}
   have newParity := capLeftSlice_retained_alternate checked (separator.isSeparator order injective) fresh noLeft bounded ord draw
   obtain ⟨shift,small,parity⟩ := parity_shift_of_retainedPositionEquiv e traversal oldParity newParity
   exact ⟨e,traversal,shift,small,fun g => ⟨parity g,geometry g⟩⟩
+
+end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+open GluingCandidate RayDiagram RayDiagram.Segment RayMatching
+
+private def runData (r : Run) : List (Nat × Nat × Nat) :=
+  (r.points.zip r.points.tail).map (r.height, ·)
+
+private theorem columnData_flatMap (runs : List Run) : columnData runs = runs.flatMap runData :=
+  Segment.all_traversalData runs
+
+private theorem runData_nonempty (r : Run) : runData r ≠ [] := by
+  have len : (runData r).length = r.marks.length + 1 := by
+    simp [runData, Run.points, List.length_zip]
+  exact List.ne_nil_of_length_pos (by omega)
+
+private theorem runData_head (r : Run) {d : Nat × Nat × Nat} (head : (runData r).head? = some d) :
+    d.1 = r.height ∧ d.2.1 = r.start := by
+  cases marks : r.marks with
+  | nil =>
+    rw [show runData r = [(r.height,r.start,r.finish)] by simp [runData, Run.points, marks]] at head
+    obtain rfl := Option.some.inj head
+    exact ⟨rfl,rfl⟩
+  | cons m ms =>
+    have data : (runData r).head? = some (r.height,r.start,m.1) := by simp [runData, Run.points, marks]
+    rw [data] at head
+    obtain rfl := Option.some.inj head
+    exact ⟨rfl,rfl⟩
+
+private theorem runData_last (r : Run) {d : Nat × Nat × Nat} (last : (runData r).getLast? = some d) :
+    d.1 = r.height ∧ d.2.2 = r.finish := by
+  let initial := r.start :: r.marks.map Prod.fst
+  have read : r.points = initial ++ [r.finish] := rfl
+  have nonempty : initial ≠ [] := List.cons_ne_nil _ _
+  have data : runData r = (initial.zip initial.tail).map (r.height, ·) ++
+      [(r.height, initial.getLast nonempty, r.finish)] := by
+    rw [runData, read, zip_adjacent_snoc initial r.finish nonempty, List.map_append]
+    rfl
+  rw [data, List.getLast?_append_of_ne_nil _ (by simp)] at last
+  obtain rfl := Option.some.inj last
+  exact ⟨rfl,rfl⟩
+
+private theorem runData_adjacent {r : Run} {a b : Nat × Nat × Nat}
+    (edge : (a,b) ∈ (runData r).zip (runData r).tail) :
+    a.1 = r.height ∧ b.1 = r.height ∧ ∃ m ∈ r.marks, a.2.2 = m.1 ∧ b.2.1 = m.1 := by
+  obtain ⟨i, hi, eq⟩ := List.mem_iff_getElem.mp edge
+  have iBound : i+1 < (runData r).length := by
+    simp only [List.length_zip, List.length_tail] at hi
+    omega
+  rw [List.getElem_zip, List.getElem_tail] at eq
+  let points := r.points
+  have len : (runData r).length = points.length - 1 := by simp [runData, points, List.length_zip]
+  have pointBound : i+2 < points.length := by omega
+  have first : (runData r)[i]'(by omega) = (r.height,points[i]'(by omega),points[i+1]'(by omega)) := by
+    unfold runData
+    rw [List.getElem_map, List.getElem_zip, List.getElem_tail]
+  have second : (runData r)[i+1]'iBound = (r.height,points[i+1]'(by omega),points[i+2]'pointBound) := by
+    have idx : i+1 < ((r.points.zip r.points.tail).map (r.height, ·)).length := iBound
+    change ((r.points.zip r.points.tail).map (r.height, ·))[i+1]'idx = _
+    rw [List.getElem_map, List.getElem_zip, List.getElem_tail]
+  rw [first, second] at eq
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+  have mBound : i < r.marks.length := by
+    change i + 2 < (r.start :: r.marks.map Prod.fst ++ [r.finish]).length at pointBound
+    simp only [List.length_cons, List.length_append, List.length_map, List.length_nil] at pointBound
+    omega
+  have middle : points[i+1]'(by omega) = (r.marks[i]'mBound).1 := by
+    have before : i < (r.marks.map Prod.fst).length := by simpa only [List.length_map] using mBound
+    have idx : i < (r.marks.map Prod.fst ++ [r.finish]).length := before.trans_le (by simp)
+    change (r.marks.map Prod.fst ++ [r.finish])[i]'idx = _
+    rw [List.getElem_append_left before, List.getElem_map]
+  exact ⟨rfl,rfl,r.marks[i],List.getElem_mem mBound,middle,middle⟩
+
+/-- Two consecutive data entries either meet at a ray marker on one run
+or are the last and first data entries of adjacent runs. -/
+theorem columnData_adjacent_cases {runs : List Run} {a b : Nat × Nat × Nat}
+    (edge : (a,b) ∈ (columnData runs).zip (columnData runs).tail) :
+    (∃ r ∈ runs, a.1 = r.height ∧ b.1 = r.height ∧ ∃ m ∈ r.marks, a.2.2 = m.1 ∧ b.2.1 = m.1)
+    ∨ ∃ r s, (r,s) ∈ runs.zip runs.tail ∧ a.1 = r.height ∧ b.1 = s.height ∧ a.2.2 = r.finish ∧ b.2.1 = s.start := by
+  rw [columnData_flatMap] at edge
+  rcases adjacent_flatMap runData (fun r _ => runData_nonempty r) edge with
+    ⟨r, rm, adjacent⟩ | ⟨r,s,rs,last,head⟩
+  · exact Or.inl ⟨r,rm,runData_adjacent adjacent⟩
+  · obtain ⟨rLevel, rFinish⟩ := runData_last r last
+    obtain ⟨sLevel, sStart⟩ := runData_head s head
+    exact Or.inr ⟨r,s,rs,rLevel,sLevel,rFinish,sStart⟩
+
+end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+open RayDiagram RayDiagram.Segment RayMatching
+
+set_option maxHeartbeats 650000 in
+/-- At a retained column a connector crosses to a cap precisely when
+its abscissa lies beyond the clipping line. -/
+theorem insertBoundaryCaps_column_adjacency {core : List Run} {line top : Nat} (far : Run → Nat)
+    (valid : RunConditions core) (within : ∀ r ∈ core, r.right ≤ line)
+    (levels : ∀ r ∈ core, r.height ≤ top)
+    (margin : ∀ r ∈ core, top + 1 + top < r.left) (farBound : ∀ r, far r ≤ top + 1 + top)
+    (path : RunConnections (insertBoundaryCaps line top far core)) :
+    let ds := columnData (insertBoundaryCaps line top far core)
+    ∀ a b, (a,b) ∈ ds.zip ds.tail →
+      a.2.2 = b.2.1 ∧
+      (a.1 ≤ top → (line < a.2.2 ↔ top < b.1)) ∧
+      (b.1 ≤ top → (line < b.2.1 ↔ top < a.1)) := by
+  let result := insertBoundaryCaps line top far core
+  let ds := columnData result
+  let site (r : Run) := boundaryPortX line top r
+  let move (r : Run) := r.moveRightBoundary line (site r)
+  let cap (r : Run) := boundaryCap line top (far r) r
+  let ports := core.filter fun r => r.right = line
+  have perm : (core.map move ++ ports.map cap).Perm result :=
+    insertBoundaryCaps_perm line top far core
+  have siteBeyond (r : Run) : line < site r := by unfold site boundaryPortX; omega
+  have data (r : Run) (rm : r ∈ core) :=
+    moveRightBoundary_data (List.all_eq_true.mp valid.ordered r rm) (within r rm) (siteBeyond r).le
+  have moveBeforeAfter (r : Run) (rm : r ∈ core) :
+      ((move r).start ≤ line ∨ (move r).start = site r) ∧
+      ((move r).finish ≤ line ∨ (move r).finish = site r) := by
+    have left : r.start ≤ line := (le_max_left _ _).trans (within r rm)
+    have right : r.finish ≤ line := (le_max_right _ _).trans (within r rm)
+    change ((if r.start = line then site r else r.start) ≤ line ∨
+        (if r.start = line then site r else r.start) = site r) ∧
+      ((if r.finish = line then site r else r.finish) ≤ line ∨
+        (if r.finish = line then site r else r.finish) = site r)
+    constructor <;> split <;> simp [left,right]
+  have capHeight (r : Run) : (cap r).height = boundaryCapHeight top r := by
+    unfold cap boundaryCap
+    split <;> rfl
+  have capHigh (r : Run) : top < (cap r).height := by
+    rw [capHeight]
+    unfold boundaryCapHeight
+    omega
+  have capBeforeAfter (r : Run) :
+      ((cap r).start ≤ top + 1 + top ∨ line < (cap r).start) ∧
+      ((cap r).finish ≤ top + 1 + top ∨ line < (cap r).finish) := by
+    unfold cap
+    rw [boundaryCap_start, boundaryCap_finish]
+    cases heading : r.forward <;> simp [farBound r, siteBeyond r, site]
+  have moveLeft (r : Run) (rm : r ∈ core) :
+      top + 1 + top < (move r).start ∧ top + 1 + top < (move r).finish := by
+    have left : top + 1 + top < (move r).left := (data r rm).1.symm ▸ margin r rm
+    exact ⟨left.trans_le (min_le_left _ _), left.trans_le (min_le_right _ _)⟩
+  have classify (r : Run) (rm : r ∈ result) : (∃ s ∈ core, r = move s) ∨ ∃ s ∈ ports, r = cap s := by
+    rcases List.mem_append.mp (perm.mem_iff.mpr rm) with inside | added
+    · obtain ⟨s,sm,rfl⟩ := List.mem_map.mp inside
+      exact Or.inl ⟨s,sm,rfl⟩
+    · obtain ⟨s,sm,rfl⟩ := List.mem_map.mp added
+      exact Or.inr ⟨s,sm,rfl⟩
+  change ∀ a b, (a,b) ∈ ds.zip ds.tail → _
+  intro a b edge
+  rcases columnData_adjacent_cases edge with ⟨r,rm,ah,bh,m,mm,af,bs⟩ | ⟨r,s,rs,ah,bh,af,bs⟩
+  · refine ⟨af.trans bs.symm, ?_⟩
+    rcases classify r rm with ⟨t,tm,rfl⟩ | ⟨t,_,rfl⟩
+    · have marks := (data t tm).2.2.1
+      have inOriginal : m ∈ t.marks := marks ▸ mm
+      have pos := t.mark_inside (List.all_eq_true.mp valid.ordered t tm) inOriginal
+      have before : m.1 < line := pos.2.trans_le (within t tm)
+      have low : (move t).height ≤ top := levels t tm
+      rw [ah,bh,af,bs]
+      exact ⟨fun _ => ⟨fun contrary => (lt_asymm before contrary).elim, fun high => (Nat.not_lt_of_ge low high).elim⟩,
+        fun _ => ⟨fun contrary => (lt_asymm before contrary).elim, fun high => (Nat.not_lt_of_ge low high).elim⟩⟩
+    · exact ⟨fun low => (Nat.not_lt_of_ge (ah ▸ low) (capHigh t)).elim,
+        fun low => (Nat.not_lt_of_ge (bh ▸ low) (capHigh t)).elim⟩
+  · have joined := path.connectors r s rs
+    simp only [joins, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at joined
+    obtain ⟨meet, opposite⟩ := joined.1
+    refine ⟨af.trans (meet.trans bs.symm), ?_⟩
+    rw [ah,bh,af,bs]
+    have rm := (List.of_mem_zip rs).1
+    have sm := List.mem_of_mem_tail (List.of_mem_zip rs).2
+    rcases classify r rm with ⟨R,RM,rfl⟩ | ⟨R,_,rfl⟩ <;>
+      rcases classify s sm with ⟨S,SM,rfl⟩ | ⟨S,_,rfl⟩
+    · have left := (moveBeforeAfter R RM).2
+      have right := (moveBeforeAfter S SM).1
+      have no : ¬ line < (move R).finish := by
+        intro after
+        obtain sAt := left.resolve_left (Nat.not_le_of_gt after)
+        obtain tAt := right.resolve_left (fun le => Nat.not_le_of_gt after (meet.symm ▸ le))
+        have sites := sAt.symm.trans (meet.trans tAt)
+        have hr := levels R RM
+        have hs := levels S SM
+        have eqHeight : R.height = S.height := by unfold site boundaryPortX at sites; omega
+        have equal := List.inj_on_of_nodup_map valid.heights RM SM eqHeight
+        exact opposite (congrArg (fun r => (move r).forward) equal)
+      have no' : ¬ line < (move S).start := meet ▸ no
+      have low : (move R).height ≤ top := levels R RM
+      have low' : (move S).height ≤ top := levels S SM
+      simp [no,no',low.not_gt,low'.not_gt]
+    · have endAbove := (capBeforeAfter S).1.resolve_left
+          (fun le => ((moveLeft R RM).2.not_ge (meet.symm ▸ le)))
+      have atAbove : line < (move R).finish := meet.symm ▸ endAbove
+      simp [atAbove, capHigh S, (capHigh S).not_ge]
+    · have endAbove := (capBeforeAfter R).2.resolve_left
+          (fun le => ((moveLeft S SM).1.not_ge (meet ▸ le)))
+      have atAbove : line < (move S).start := meet ▸ endAbove
+      simp [atAbove, capHigh R, (capHigh R).not_ge]
+    · simp [(capHigh R).not_ge, (capHigh S).not_ge]
+
+end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+open RayDiagram RayDiagram.Segment
+
+private theorem expand_nonempty (line top : Nat) (far : Run → Nat) (r : Run) :
+    expandBoundaryRun line top far r ≠ [] := by
+  unfold expandBoundaryRun
+  split
+  · split <;> simp
+  · simp
+
+private theorem insertBoundaryCaps_terminal_runs {core : List Run} {line top : Nat} (far : Run → Nat)
+    (ordered : core.all Run.wellOrdered = true) (within : ∀ r ∈ core, r.right ≤ line) :
+    (∀ r ∈ (insertBoundaryCaps line top far core).head?, r.height ≤ top → r.start ≤ line) ∧
+      ∀ r ∈ (insertBoundaryCaps line top far core).getLast?, r.height ≤ top → r.finish ≤ line := by
+  let result := insertBoundaryCaps line top far core
+  let site (r : Run) := boundaryPortX line top r
+  let move (r : Run) := r.moveRightBoundary line (site r)
+  let cap (r : Run) := boundaryCap line top (far r) r
+  have capHigh (r : Run) : top < (cap r).height := by
+    have eq : (cap r).height = boundaryCapHeight top r := by unfold cap boundaryCap; split <;> rfl
+    rw [eq]
+    unfold boundaryCapHeight
+    omega
+  change (∀ r ∈ result.head?, r.height ≤ top → r.start ≤ line) ∧
+    ∀ r ∈ result.getLast?, r.height ≤ top → r.finish ≤ line
+  by_cases empty : core = []
+  · simp [result, empty, insertBoundaryCaps]
+  have ord (r : Run) (rm : r ∈ core) := List.all_eq_true.mp ordered r rm
+  constructor
+  · intro s sh low
+    let r := core.head empty
+    have member : r ∈ core := List.head_mem empty
+    have read : core = r :: core.tail := (List.cons_head_tail empty).symm
+    have first : result.head? = (expandBoundaryRun line top far r).head? := by
+      unfold result insertBoundaryCaps
+      rw [read]
+      exact head_flatMap_of_nonempty (expand_nonempty line top far r)
+    rw [first] at sh
+    by_cases hit : r.right = line
+    · cases heading : r.forward
+      · have eq : expandBoundaryRun line top far r = [cap r, move r] := by simp [expandBoundaryRun, hit, heading, cap, move, site]
+        rw [eq, List.head?_cons] at sh
+        have eq : cap r = s := by simpa using sh
+        exact ((eq ▸ capHigh r).not_ge low).elim
+      · have eq : expandBoundaryRun line top far r = [move r, cap r] := by simp [expandBoundaryRun, hit, heading, cap, move, site]
+        rw [eq, List.head?_cons] at sh
+        have eq : move r = s := by simpa using sh
+        have right : r.start < r.finish := of_decide_eq_true heading
+        have before := right.trans_le ((le_max_right _ _).trans (within r member))
+        exact eq ▸ (show (move r).start ≤ line by simp [move,Run.moveRightBoundary,Run.reindex,before.ne,before.le])
+    · have eq : expandBoundaryRun line top far r = [move r] := by simp [expandBoundaryRun, hit, move, site]
+      rw [eq, List.head?_cons] at sh
+      have eq : move r = s := by simpa using sh
+      have before := (le_max_left _ _).trans_lt (lt_of_le_of_ne (within r member) hit)
+      exact eq ▸ (show (move r).start ≤ line by simp [move,Run.moveRightBoundary,Run.reindex,before.ne,before.le])
+  · intro s sh low
+    let r := core.getLast empty
+    have member : r ∈ core := List.getLast_mem empty
+    have read : core = core.dropLast ++ [r] := (List.dropLast_append_getLast empty).symm
+    have last : result.getLast? = (expandBoundaryRun line top far r).getLast? := by
+      unfold result insertBoundaryCaps
+      rw [read, List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+        List.getLast?_append_of_ne_nil _ (expand_nonempty line top far r)]
+    rw [last] at sh
+    by_cases hit : r.right = line
+    · cases heading : r.forward
+      · have eq : expandBoundaryRun line top far r = [cap r, move r] := by simp [expandBoundaryRun, hit, heading, cap, move, site]
+        rw [eq] at sh
+        have eq : move r = s := by simpa using sh
+        have le := Nat.le_of_not_gt (of_decide_eq_false heading)
+        have left : r.finish < r.start := lt_of_le_of_ne le (r.start_ne_finish (ord r member)).symm
+        have before := left.trans_le ((le_max_left _ _).trans (within r member))
+        exact eq ▸ (show (move r).finish ≤ line by simp [move,Run.moveRightBoundary,Run.reindex,before.ne,before.le])
+      · have eq : expandBoundaryRun line top far r = [move r, cap r] := by simp [expandBoundaryRun, hit, heading, cap, move, site]
+        rw [eq] at sh
+        have eq : cap r = s := by simpa using sh
+        exact ((eq ▸ capHigh r).not_ge low).elim
+    · have eq : expandBoundaryRun line top far r = [move r] := by simp [expandBoundaryRun, hit, move, site]
+      rw [eq] at sh
+      have eq : move r = s := by simpa using sh
+      have before := (le_max_right _ _).trans_lt (lt_of_le_of_ne (within r member) hit)
+      exact eq ▸ (show (move r).finish ≤ line by simp [move,Run.moveRightBoundary,Run.reindex,before.ne,before.le])
+
+end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+open RayDiagram RayDiagram.Segment
+
+private theorem columnData_head_run {runs : List Run} {d : Nat × Nat × Nat}
+    (head : (columnData runs).head? = some d) :
+    ∃ r ∈ runs.head?, d.1 = r.height ∧ d.2.1 = r.start := by
+  cases runs with
+  | nil => simp [columnData_flatMap] at head
+  | cons r rest =>
+    have atHead : (columnData (r :: rest)).head? = (runData r).head? := by
+      rw [columnData_flatMap]
+      exact head_flatMap_of_nonempty (runData_nonempty r)
+    exact ⟨r, by simp, runData_head r (atHead.symm.trans head)⟩
+
+private theorem columnData_last_run {runs : List Run} {d : Nat × Nat × Nat}
+    (last : (columnData runs).getLast? = some d) :
+    ∃ r ∈ runs.getLast?, d.1 = r.height ∧ d.2.2 = r.finish := by
+  have nonempty : runs ≠ [] := fun eq => by simp [eq,columnData_flatMap] at last
+  let r := runs.getLast nonempty
+  have atLast : (columnData runs).getLast? = (runData r).getLast? := by
+    rw [columnData_flatMap, ← List.dropLast_append_getLast nonempty, List.flatMap_append,
+      List.flatMap_cons, List.flatMap_nil, List.append_nil]
+    exact List.getLast?_append_of_ne_nil _ (runData_nonempty r)
+  exact ⟨r, by rw [List.getLast?_eq_some_getLast nonempty]; rfl, runData_last r (atLast.symm.trans last)⟩
+
+/-- A retained column at either end of the capped drawing still has
+its exposed terminal station on the retained side of the line. -/
+theorem insertBoundaryCaps_terminal_data {core : List Run} {line top : Nat} (far : Run → Nat)
+    (ordered : core.all Run.wellOrdered = true) (within : ∀ r ∈ core, r.right ≤ line) :
+    let data := columnData (insertBoundaryCaps line top far core)
+    (∀ d, data.head? = some d → d.1 ≤ top → d.2.1 ≤ line) ∧
+      ∀ d, data.getLast? = some d → d.1 ≤ top → d.2.2 ≤ line := by
+  obtain ⟨start, finish⟩ := insertBoundaryCaps_terminal_runs far ordered within
+  constructor
+  · intro d head ht
+    obtain ⟨r, head, level, endpoint⟩ := columnData_head_run head
+    exact endpoint.symm ▸ start r head (level ▸ ht)
+  · intro d last ht
+    obtain ⟨r, last, level, endpoint⟩ := columnData_last_run last
+    exact endpoint.symm ▸ finish r last (level ▸ ht)
+
+end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+open ComponentAssembly GluingCandidate RayDiagram RayDiagram.Segment
+
+/-- The normalized capped drawing still records which endpoints were
+extended beyond the original boundary and meet a cap. -/
+theorem capLeftSlice_indexed_connector_geometry {runs : List Run} {line top bound : Nat}
+    {v : List Junction} {xs : WordPoint v → Nat} {hs : RunIndex v → Nat}
+    (checked : check runs = true) (separator : IsSeparator runs line)
+    (fresh : line ∉ stationAbscissas runs) (noLeft : ∀ r ∈ runs, r.left ≠ line)
+    (bounded : ∀ r ∈ runs, r.height ≤ top) (margin : ∀ r ∈ slice runs 0 line, top + 1 + top < r.left)
+    (hasPort : ∃ r ∈ slice runs 0 line, r.right = line)
+    (order : WordDrawingOrder xs hs)
+    (draw : drawWord xs hs = orientRight (capLeftSlice runs line top) bound)
+    (within : ∀ r ∈ capLeftSlice runs line top, ∀ p ∈ r.points, p ≤ bound) :
+    let raw := capLeftSlice runs line top
+    let datum (c : Gap v) := normalizeDatum raw bound (gapDatum xs hs c)
+    (∀ j : Fin v.length,
+      (datum j.castSucc).2.2 = (datum j.succ).2.1 ∧
+      (hs (gapRun v j.castSucc) ≤ top → (line < (datum j.castSucc).2.2 ↔ top < hs (gapRun v j.succ))) ∧
+      (hs (gapRun v j.succ) ≤ top → (line < (datum j.succ).2.1 ↔ top < hs (gapRun v j.castSucc)))) ∧
+    (hs (gapRun v 0) ≤ top → (datum 0).2.1 ≤ line) ∧
+    (hs (gapRun v (Fin.last v.length)) ≤ top → (datum (Fin.last v.length)).2.2 ≤ line) := by
+  let core := slice runs 0 line
+  let pairs := (leftSlicePortEdges runs line).map
+    (fun (a,b) => (boundaryCapHeight top a,boundaryCapHeight top b))
+  let far (r : Run) := min (boundaryCapHeight top r) (portMate pairs (boundaryCapHeight top r))
+  let raw := capLeftSlice runs line top
+  let datum (c : Gap v) := normalizeDatum raw bound (gapDatum xs hs c)
+  let data := columnData raw
+  have zero : IsSeparator runs 0 := by intro r rm a b seg cross; omega
+  have valid : RunConditions core := (RunConditions.of_check checked).slice zero separator
+  obtain ⟨path, conditions⟩ := capLeftSlice_conditions checked separator fresh noLeft bounded margin hasPort
+  have limits (r : Run) (rm : r ∈ core) : r.right ≤ line := by
+    obtain ⟨s, _, positive, rfl⟩ := mem_slice.mp rm
+    exact (Run.clipped_bounds positive).2.1.trans_le (min_le_left _ _)
+  have levels (r : Run) (rm : r ∈ core) : r.height ≤ top := by
+    obtain ⟨s, sm, _, rfl⟩ := mem_slice.mp rm
+    simpa only [Run.clipped_height] using bounded s sm
+  have farBound (r : Run) : far r ≤ top + 1 + top := by dsimp [far,boundaryCapHeight]; omega
+  have checkAdj := insertBoundaryCaps_column_adjacency (top := top) far valid limits levels margin farBound path
+  have ⟨head, last⟩ := insertBoundaryCaps_terminal_data (top := top) far valid.ordered limits
+  have columns : data = (List.finRange (v.length+1)).map datum :=
+    columnData_before_normalize within order draw
+  have size : data.length = v.length+1 := by simp [columns]
+  have atIndex (c : Gap v) (h : c.val < data.length) : data[c.val]'h = datum c := by
+    have read := congrArg (fun list : List (Nat × Nat × Nat) => list[c.val]?) columns
+    rw [List.getElem?_eq_getElem h, List.getElem?_map, List.getElem?_eq_getElem (by simpa using c.isLt)] at read
+    have atC : (List.finRange (v.length+1))[c.val] = c := Fin.ext (by simp)
+    rw [atC] at read
+    exact Option.some.inj read
+  change (∀ j : Fin v.length, _) ∧ _
+  constructor
+  · intro j
+    have edgeBound : j.val < (data.zip data.tail).length := by
+      simp [List.length_zip, List.length_tail, size]
+    have member := List.getElem_mem edgeBound
+    rw [List.getElem_zip, List.getElem_tail] at member
+    change (data[j.castSucc.val], data[j.succ.val]) ∈ data.zip data.tail at member
+    rw [atIndex, atIndex] at member
+    have checked := checkAdj _ _ member
+    simpa only [datum, normalizeDatum_height, gapDatum] using checked
+  · have headAt : data.head? = some (datum 0) := by
+      rw [columns, List.head?_map, List.finRange_succ]
+      rfl
+    have lastAt : data.getLast? = some (datum (Fin.last v.length)) := by
+      have enough : data ≠ [] := List.ne_nil_of_length_pos (by omega)
+      rw [List.getLast?_eq_some_getLast enough, List.getLast_eq_getElem]
+      apply congrArg some
+      have idx : data.length - 1 = v.length := by omega
+      simp only [idx]
+      exact atIndex (Fin.last v.length) (by simp [size])
+    exact ⟨fun lo => head _ headAt (by simpa [datum,gapDatum] using lo),
+      fun lo => last _ lastAt (by simpa [datum,gapDatum] using lo)⟩
+
+end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+open ComponentAssembly GluingCandidate RayDiagram RayDiagram.Segment RayMatching
+
+private theorem turn_or_ray_of_levels {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (j : Fin w.length) :
+    (w.get j = .east ↔ h (gapRun w j.succ) < h (gapRun w j.castSucc)) ∧
+    (w.get j = .west ↔ h (gapRun w j.castSucc) < h (gapRun w j.succ)) ∧
+    ((w.get j).switchWalls = true ↔ h (gapRun w j.castSucc) = h (gapRun w j.succ)) := by
+  cases letter : w.get j
+  · have same := ray_same_run j (by simp only [letter]; rfl)
+    simp [Junction.switchWalls, same]
+  · have same := ray_same_run j (by simp only [letter]; rfl)
+    simp [Junction.switchWalls, same]
+  · have below := order.east j letter
+    simp [Junction.switchWalls, below, below.not_gt, below.ne.symm]
+  · have below := order.west j letter
+    simp [Junction.switchWalls, below, below.not_gt, below.ne]
+
+/-- If two retained neighboring gaps match neighboring gaps of the
+capped drawing, their junction keeps its compass label. -/
+theorem capLeftSlice_matched_letter {w v : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {line top bound : Nat}
+    {xs : WordPoint v → Nat} {hs : RunIndex v → Nat}
+    (order : WordDrawingOrder x h) (heightInj : Function.Injective h) (checked : check (drawWord x h) = true)
+    (ord : WordDrawingOrder xs hs)
+    (draw : drawWord xs hs = orientRight (capLeftSlice (drawWord x h) line top) bound)
+    (within : ∀ r ∈ capLeftSlice (drawWord x h) line top, ∀ t ∈ r.points, t ≤ bound)
+    (j : Fin w.length) (k : Fin v.length)
+    (prev : hs (gapRun v k.castSucc) = h (gapRun w j.castSucc))
+    (next : hs (gapRun v k.succ) = h (gapRun w j.succ))
+    (position : (normalizeDatum (capLeftSlice (drawWord x h) line top) bound (gapDatum xs hs k.castSucc)).2.2 =
+      x (markerPoint j)) : w.get j = v.get k := by
+  have geom := turn_or_ray_of_levels order j
+  have geomCap := turn_or_ray_of_levels ord k
+  rw [prev,next] at geomCap
+  let raw := capLeftSlice (drawWord x h) line top
+  have rayColor {color : Ray} (isRay : toRay (v.get k) = some color) : toRay (w.get j) = some color := by
+    have isRayK : (v.get k).switchWalls = true := by
+      rw [switchWalls_eq_isRay]
+      rw [isRay]
+      rfl
+    have isRayJ : (w.get j).switchWalls = true := geom.2.2.mpr (geomCap.2.2.mp isRayK)
+    obtain ⟨r, rm, ht, mark⟩ := drawWord_mark_of_order ord isRay
+    obtain ⟨s, sm, heightEq, datum, dm, eq⟩ := orientRight_mark_origin (draw ▸ rm) mark
+    obtain ⟨old, oldMem, oldHeight, source⟩ := capLeftSlice_mark_origin checked sm dm
+    obtain ⟨j', color', found, lifted, place⟩ := drawWord_mark_origin_of_order order oldMem source
+    have boundP : datum.1 ≤ bound := within s sm datum.1 (by simp [Run.points, List.mem_map_of_mem dm])
+    have actualColor : color = color' := (congrArg Prod.snd eq).trans (congrArg Prod.snd place)
+    have coordinate : datum.1 = x (markerPoint j) := by
+      have ext := congrArg Prod.fst eq
+      change xs (markerPoint k) = (if (raw.head?.map Run.forward).getD false then datum.1 else bound - datum.1) at ext
+      have port : xs (k.castSucc.succ) = xs (markerPoint k) := rfl
+      change (normalizeDatum raw bound (gapDatum xs hs k.castSucc)).2.2 = _ at position
+      unfold normalizeDatum at position
+      cases heading : (raw.head?.map Run.forward).getD false <;> simp [heading, gapDatum, port] at ext position
+      · omega
+      · exact ext.symm.trans position
+    have level : h (gapRun w j'.castSucc) = h (gapRun w j.castSucc) :=
+      lifted.symm.trans (oldHeight.symm.trans (heightEq.symm.trans (ht.trans prev)))
+    have oldRay : (w.get j').switchWalls = true := (switchWalls_eq_isRay j').trans (by simp [found])
+    have same := RayParity.ray_eq_of_same_height_and_x order.gaps heightInj oldRay isRayJ level
+      ((congrArg Prod.fst place).symm.trans coordinate)
+    exact same ▸ actualColor.symm ▸ found
+  cases letter : v.get k
+  · have color := rayColor (color := .north) (by rw [letter]; rfl)
+    cases old : w.get j <;> rw [old] at color <;> simp [toRay] at color ⊢
+  · have color := rayColor (color := .south) (by rw [letter]; rfl)
+    cases old : w.get j <;> rw [old] at color <;> simp [toRay] at color ⊢
+  · exact geom.1.mpr (geomCap.1.mp letter)
+  · exact geom.2.1.mpr (geomCap.2.1.mp letter)
+
+end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+open ComponentAssembly GluingCandidate RayDiagram RayDiagram.Segment
+
+/-- Each high column of the raw capped drawing spans from below the
+left margin to beyond the separator. -/
+theorem capLeftSlice_high_column_extent {runs : List Run} {line top : Nat}
+    (bounded : ∀ r ∈ runs, r.height ≤ top) (margin : ∀ r ∈ slice runs 0 line, top+1+top < r.left)
+    {d : Nat × Nat × Nat} (member : d ∈ columnData (capLeftSlice runs line top)) (high : top < d.1) :
+    min d.2.1 d.2.2 ≤ top+1+top ∧ line < max d.2.1 d.2.2 := by
+  let core := slice runs 0 line
+  let pairs := (leftSlicePortEdges runs line).map
+    (fun (a,b) => (boundaryCapHeight top a, boundaryCapHeight top b))
+  let far (r : Run) := min (boundaryCapHeight top r) (portMate pairs (boundaryCapHeight top r))
+  let move (r : Run) := r.moveRightBoundary line (boundaryPortX line top r)
+  let cap (r : Run) := boundaryCap line top (far r) r
+  have perm : (core.map move ++ (core.filter fun r => r.right = line).map cap).Perm
+      (capLeftSlice runs line top) := insertBoundaryCaps_perm line top far core
+  obtain ⟨s, inAll, rfl⟩ := List.mem_map.mp member
+  change top < s.run.height at high
+  have present := perm.mem_iff.mpr s.runMem
+  rcases List.mem_append.mp present with low | madeCap
+  · obtain ⟨r, rm, read⟩ := List.mem_map.mp low
+    obtain ⟨orig, origMem, _, rfl⟩ := mem_slice.mp rm
+    have height : s.run.height = orig.height := (congrArg Run.height read).symm.trans (Run.clipped_height ..)
+    exact ((height.symm ▸ bounded orig origMem).not_gt high).elim
+  · obtain ⟨r, rm, read⟩ := List.mem_map.mp madeCap
+    obtain ⟨inside, port⟩ := List.mem_filter.mp rm
+    have farLimit : far r ≤ top+1+top := by dsimp [far,boundaryCapHeight]; omega
+    have farSide : far r < line :=
+      farLimit.trans_lt ((margin r inside).trans_le ((min_le_max : r.left ≤ r.right).trans (of_decide_eq_true port).le))
+    have data := boundaryCap_bounds (top := top) r farSide
+    have go (r : Run) (empty : r.marks = []) {l u : Nat} (one : (l,u) ∈ r.segments) :
+        l = r.left ∧ u = r.right := by
+      cases dir : r.forward
+      · have down : r.finish ≤ r.start := Nat.le_of_not_gt (of_decide_eq_false dir)
+        simpa [Run.segments, Run.points, empty, dir, Run.left, Run.right, min_eq_right down, max_eq_left down] using one
+      · have up : r.start ≤ r.finish := (of_decide_eq_true dir).le
+        simpa [Run.segments, Run.points, empty, dir, Run.left, Run.right, min_eq_left up, max_eq_right up] using one
+    have segment : (s.left,s.right) ∈ (cap r).segments := read.symm ▸ s.segmentMem
+    have atEdges := go (cap r) (boundaryCap_marks line top (far r) r) segment
+    have capLeft : s.left ≤ top+1+top := atEdges.1.trans data.1 ▸ farLimit
+    have capRight : line < s.right := by
+      rw [atEdges.2, show (cap r).right = _ from data.2.1]
+      unfold boundaryPortX
+      omega
+    have mid : top+1+top < line := (margin r inside).trans_le ((min_le_max : r.left ≤ r.right).trans (of_decide_eq_true port).le)
+    have width : s.left ≤ s.right := capLeft.trans (mid.trans capRight).le
+    cases dir : s.run.forward <;>
+      simp [traversalEndpoints, dir, min_eq_right width, max_eq_left width,
+        min_eq_left width, max_eq_right width, capLeft, capRight]
+
+end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+open ComponentAssembly GluingCandidate RayDiagram RayDiagram.Segment
+
+private theorem normalize_columnData (raw : List Run) (bound : Nat) :
+    columnData (orientRight raw bound) = (columnData raw).map (normalizeDatum raw bound) := by
+  let coord := if (raw.head?.map Run.forward).getD false then id else (fun x => bound - x)
+  calc
+    _ = (columnData raw).map (fun (h,p,q) => (h,coord p,coord q)) := orientRight_traversalData raw bound
+    _ = _ := by
+      apply List.map_congr_left
+      rintro ⟨h,p,q⟩ _
+      by_cases heads : (raw.head?.map Run.forward).getD false = true <;> simp [coord, normalizeDatum, heads]
+
+private theorem columnData_bounded {raw : List Run} {bound : Nat}
+    (within : ∀ r ∈ raw, ∀ p ∈ r.points, p ≤ bound)
+    {d : Nat × Nat × Nat} (mem : d ∈ columnData raw) :
+    d.2.1 ≤ bound ∧ d.2.2 ≤ bound := by
+  obtain ⟨s, _, rfl⟩ := List.mem_map.mp mem
+  obtain ⟨lo, hi⟩ := s.run.segment_endpoints_mem s.segmentMem
+  have left := within s.run s.runMem s.left lo
+  have right := within s.run s.runMem s.right hi
+  cases h : s.run.forward <;> simp [traversalEndpoints,h,left,right]
+
+private theorem normalized_gapDatum_bounded {raw : List Run} {bound : Nat} {v : List Junction}
+    {xs : WordPoint v → Nat} {hs : RunIndex v → Nat} (order : WordDrawingOrder xs hs)
+    (draw : drawWord xs hs = orientRight raw bound)
+    (within : ∀ r ∈ raw, ∀ p ∈ r.points, p ≤ bound) (c : Gap v) :
+    (gapDatum xs hs c).2.1 ≤ bound ∧ (gapDatum xs hs c).2.2 ≤ bound := by
+  have member : gapDatum xs hs c ∈ columnData (drawWord xs hs) := by
+    rw [indexed_columnData order]
+    exact List.mem_map.mpr ⟨c, by simp, rfl⟩
+  rw [draw, normalize_columnData] at member
+  obtain ⟨d, dm, read⟩ := List.mem_map.mp member
+  obtain ⟨a,b⟩ := columnData_bounded within dm
+  rw [← read]
+  unfold normalizeDatum
+  split
+  · exact ⟨a,b⟩
+  · exact ⟨Nat.sub_le _ _, Nat.sub_le _ _⟩
+
+private def DatumOverlap (a b : Nat × Nat × Nat) : Prop :=
+  min a.2.1 a.2.2 < max b.2.1 b.2.2 ∧ min b.2.1 b.2.2 < max a.2.1 a.2.2
+
+private theorem normalizeDatum_overlap_iff {raw : List Run} {bound : Nat} {a b : Nat × Nat × Nat}
+    (aBound : a.2.1 ≤ bound ∧ a.2.2 ≤ bound) (bBound : b.2.1 ≤ bound ∧ b.2.2 ≤ bound) :
+    DatumOverlap (normalizeDatum raw bound a) (normalizeDatum raw bound b) ↔ DatumOverlap a b := by
+  unfold normalizeDatum DatumOverlap
+  split
+  · rfl
+  · dsimp only
+    omega
+
+private theorem gapDatum_overlap_iff {w : List Junction} {x : WordPoint w → Nat}
+    {h : RunIndex w → Nat} (order : WordDrawingOrder x h) (p q : Gap w) :
+    DatumOverlap (gapDatum x h p) (gapDatum x h q) ↔ GapOverlap x p q := by
+  unfold DatumOverlap GapOverlap
+  rw [datum_left_endpoint order, datum_left_endpoint order, datum_right_endpoint order, datum_right_endpoint order]
+
+private theorem gapDatum_heading {w : List Junction} {x : WordPoint w → Nat}
+    {h : RunIndex w → Nat} (order : WordDrawingOrder x h) (g : Gap w) :
+    (gapDatum x h g).2.1 < (gapDatum x h g).2.2 ↔ goingRight w g.val = true := by
+  have width := order.gaps g
+  cases heading : goingRight w g.val <;>
+    simp only [gapDatum, gapLeft, gapRight, heading, Bool.false_eq_true, ite_false, ite_true] at width ⊢
+  · simp [width.not_gt]
+  · simp [width]
+
+private theorem staggerDatum_relation {line top : Nat} {d : Nat × Nat × Nat}
+    (leP : d.2.1 ≤ line) (leQ : d.2.2 ≤ line) (different : d.2.1 ≠ d.2.2) :
+    StaggeredColumnData d (staggerDatum line top d) := by
+  obtain ⟨h,p,q⟩ := d
+  change p ≤ line at leP
+  change q ≤ line at leQ
+  change p ≠ q at different
+  by_cases atP : p = line <;> by_cases atQ : q = line <;>
+    simp [StaggeredColumnData, staggerDatum, atP, atQ] <;> omega
+
+
+private theorem low_datum_left_margin {runs : List Run} {line margin : Nat}
+    (checked : check runs = true) (separator : IsSeparator runs line)
+    (room : ∀ r ∈ slice runs 0 line, margin < r.left)
+    {d : Nat × Nat × Nat} (member : d ∈ columnData runs) (left : max d.2.1 d.2.2 ≤ line) :
+    margin < min d.2.1 d.2.2 := by
+  have inside : d ∈ columnData (slice runs 0 line) := by
+    rw [columnData_leftSlice (ordered_of_check checked) separator]
+    exact List.mem_filter.mpr ⟨member,decide_eq_true left⟩
+  obtain ⟨s, _, rfl⟩ := List.mem_map.mp inside
+  have zero : IsSeparator runs 0 := by intro r rm a b seg impossible; omega
+  have valid := (RunConditions.of_check checked).slice zero separator
+  have ord := List.all_eq_true.mp valid.ordered s.run s.runMem
+  have extrema := traversalEndpoints_extrema_of_ordered valid.ordered s
+  have point := s.run.segment_endpoints_mem s.segmentMem
+  change margin < min s.traversalEndpoints.1 s.traversalEndpoints.2
+  rw [extrema.1]
+  exact (room s.run s.runMem).trans_le (s.run.point_between_edges ord point.1).1
+
+end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+open ComponentAssembly GluingCandidate RayDiagram RayDiagram.Segment StackAssembly TunnelInsertion
+
+private theorem normalizeDatum_heading {raw : List Run} {bound : Nat} {d : Nat × Nat × Nat}
+    (bounded : d.2.1 ≤ bound ∧ d.2.2 ≤ bound) (different : d.2.1 ≠ d.2.2) :
+    (normalizeDatum raw bound d).2.1 < (normalizeDatum raw bound d).2.2 ↔
+      (decide (d.2.1 < d.2.2) ^^ !(raw.head?.map Run.forward).getD false) = true := by
+  obtain ⟨h,p,q⟩ := d
+  change p ≤ bound ∧ q ≤ bound at bounded
+  change p ≠ q at different
+  cases heading : (raw.head?.map Run.forward).getD false
+  · by_cases earlier : p < q <;> simp [normalizeDatum, heading, earlier] <;> omega
+  · simp [normalizeDatum, heading]
+
+
+set_option maxHeartbeats 950000 in
+/-- The normalized capped left slice has the correspondence needed
+to recover all original retained links and expose every ray port. -/
+theorem capLeftSlice_exists_correspondence {w v : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {line top bound : Nat}
+    {xs : WordPoint v → Nat} {hs : RunIndex v → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : RayDiagram.check (drawWord x h) = true) (separator : DiagramSeparator x line)
+    (fresh : line ∉ stationAbscissas (drawWord x h)) (noLeft : ∀ r ∈ drawWord x h, r.left ≠ line)
+    (bounded : ∀ r ∈ drawWord x h, r.height ≤ top)
+    (margin : ∀ r ∈ slice (drawWord x h) 0 line, top+1+top < r.left)
+    (hasPort : ∃ r ∈ slice (drawWord x h) 0 line, r.right = line)
+    (ord : WordDrawingOrder xs hs)
+    (draw : drawWord xs hs = orientRight (capLeftSlice (drawWord x h) line top) bound)
+    (within : ∀ r ∈ capLeftSlice (drawWord x h) line top, ∀ t ∈ r.points, t ≤ bound) :
+    Nonempty (CappedSideCorrespondence x h line false xs hs) := by
+  classical
+  let raw := capLeftSlice (drawWord x h) line top
+  let datum (p : Gap v) := normalizeDatum raw bound (gapDatum xs hs p)
+  obtain ⟨e,ordered,shift,_,reads⟩ :=
+    exists_capLeftSlice_exact_columnMatch order injective (fun {_ _} => stations) checked separator
+      fresh noLeft bounded ord draw within
+  obtain ⟨adj, head, last⟩ := capLeftSlice_indexed_connector_geometry checked (separator.isSeparator order injective)
+    fresh noLeft bounded margin hasPort ord draw within
+  let image (p : Gap w) : Gap v := if keep : !rightBlock x line p = true then (e ⟨p, keep⟩).val else 0
+  let columns : Finset (Gap v) := Finset.univ.filter (fun p => hs (gapRun v p) ≤ top)
+  have low (p : Gap v) : p ∈ columns ↔ hs (gapRun v p) ≤ top := by simp [columns]
+  have readLow (p : Gap w) (pm : p ∈ sideColumns x line false) : !rightBlock x line p = true := by
+    simp [mem_sideColumns.mp pm]
+  have mapped (p : Gap w) (pm : p ∈ sideColumns x line false) : image p = (e ⟨p, readLow p pm⟩).val := by
+    exact dite_eq_left (readLow p pm)
+  have inSide (p : Gap w) (pm : p ∈ sideColumns x line false) : image p ∈ columns := by
+    rw [mapped p pm, low]
+    exact of_decide_eq_true (e ⟨p, readLow p pm⟩).property
+  have orderImage (a b : Gap w) (am : a ∈ sideColumns x line false) (bm : b ∈ sideColumns x line false) :
+      image a < image b ↔ a < b := by rw [mapped a am, mapped b bm]; exact ordered _ _
+  have surjective {p : Gap v} (mem : p ∈ columns) : ∃ g ∈ sideColumns x line false, image g = p := by
+    obtain ⟨g, eq⟩ := e.surjective ⟨p,decide_eq_true ((low p).mp mem)⟩
+    have atLeft : g.val ∈ sideColumns x line false := by
+      apply mem_sideColumns.mpr
+      cases eq : rightBlock x line g.val
+      · rfl
+      · have property := g.property
+        simp [eq] at property
+    exact ⟨g.val,atLeft,(mapped g.val atLeft).trans (congrArg Subtype.val eq)⟩
+  have parity (g : Gap w) (gm : g ∈ sideColumns x line false) :
+      (g.val + shift)%2 = (image g).val%2 := by
+    rw [mapped g gm]
+    exact (reads ⟨g, readLow g gm⟩).1
+  have dataAt (g : Gap w) (gm : g ∈ sideColumns x line false) :
+      staggerDatum line top (gapDatum x h g) = datum (image g) := by
+    rw [mapped g gm]
+    exact (reads ⟨g,readLow g gm⟩).2
+  have height (g : Gap w) (gm : g ∈ sideColumns x line false) :
+      hs (gapRun v (image g)) = h (gapRun w g) := by
+    simpa only [staggerDatum, normalizeDatum_height, datum, gapDatum] using (congrArg Prod.fst (dataAt g gm)).symm
+  have before (g : Gap w) (gm : g ∈ sideColumns x line false) :
+      max (gapDatum x h g).2.1 (gapDatum x h g).2.2 ≤ line := by
+    rw [datum_right_endpoint order]
+    have notRight : ¬line ≤ x (gapLeft w g) := of_decide_eq_false (mem_sideColumns.mp gm)
+    exact (separator.separated g).resolve_right notRight
+  have distinctEnds {u : List Junction} {ys : WordPoint u → Nat} {ysH : RunIndex u → Nat}
+      (drawingOrder : WordDrawingOrder ys ysH) (g : Gap u) :
+      (gapDatum ys ysH g).2.1 ≠ (gapDatum ys ysH g).2.2 := by
+    intro eq
+    change ys g.castSucc = ys g.succ at eq
+    have width := drawingOrder.gaps g
+    cases dir : goingRight u g.val <;>
+      simp only [gapLeft,gapRight,dir,Bool.false_eq_true,ite_false,ite_true] at width <;> omega
+  have geom (g : Gap w) (gm : g ∈ sideColumns x line false) : StaggeredColumnData (gapDatum x h g) (datum (image g)) :=
+    dataAt g gm ▸ staggerDatum_relation ((le_max_left _ _).trans (before g gm))
+      ((le_max_right _ _).trans (before g gm)) (distinctEnds order g)
+  have capBound := normalized_gapDatum_bounded ord draw within
+  have direction (g : Gap w) (gm : g ∈ sideColumns x line false) :
+      goingRight w g.val = (goingRight v (image g).val ^^ !((raw.head?.map Run.forward).getD false)) := by
+    have same := (geom g gm).2.2.2
+    change (normalizeDatum raw bound (gapDatum xs hs (image g))).2.1 <
+      (normalizeDatum raw bound (gapDatum xs hs (image g))).2.2 ↔ _ at same
+    have flag : decide ((gapDatum xs hs (image g)).2.1 < (gapDatum xs hs (image g)).2.2) =
+        goingRight v (image g).val := Bool.eq_iff_iff.mpr
+      ((Iff.of_eq decide_eq_true_eq).trans (gapDatum_heading ord (image g)))
+    have target := normalizeDatum_heading (raw := raw) (capBound (image g)) (distinctEnds ord (image g))
+    rw [flag] at target
+    exact Bool.eq_iff_iff.mpr ((gapDatum_heading order g).symm.trans (same.symm.trans target))
+  have overlap (g k : Gap w) (gm : g ∈ sideColumns x line false) (km : k ∈ sideColumns x line false)
+      (cross : GapOverlap x g k) : GapOverlap xs (image g) (image k) := by
+    have bothG := geom g gm
+    have bothK := geom k km
+    have cross := (gapDatum_overlap_iff order g k).mpr cross
+    have rawOverlap : DatumOverlap (datum (image g)) (datum (image k)) :=
+      ⟨bothG.2.1 ▸ cross.1.trans_le bothK.2.2.1, bothK.2.1 ▸ cross.2.trans_le bothG.2.2.1⟩
+    exact (gapDatum_overlap_iff ord _ _).mp ((normalizeDatum_overlap_iff
+      (raw := raw) (capBound (image g)) (capBound (image k))).mp rawOverlap)
+  have markerBefore (j : Fin w.length) (kept : RetainedCut (sideColumns x line false) j) :
+      x (markerPoint j) < line := by
+    have le := (le_max_right (gapDatum x h j.castSucc).2.1 _).trans (before j.castSucc kept.1)
+    change x (markerPoint j) ≤ line at le
+    apply lt_of_le_of_ne le
+    intro atLine
+    cases ray : (w.get j).switchWalls
+    · have station : IsStation w (markerPoint j) := station_of_turn ray
+      apply fresh
+      rw [drawWord_stations]
+      exact List.mem_map.mpr ⟨markerPoint j,mem_stationIndices_iff.mpr station,atLine⟩
+    · have crosses := separator.joinsBlocks_iff.mpr ⟨ray,atLine⟩
+      exact crosses ((mem_sideColumns.mp kept.1).trans (mem_sideColumns.mp kept.2).symm)
+  have keptCut (j : Fin w.length) (kept : RetainedCut (sideColumns x line false) j) :
+      ∃ k : Fin v.length, image j.castSucc = k.castSucc ∧ image j.succ = k.succ ∧ w.get j = v.get k := by
+    have orderImage' : image j.castSucc < image j.succ :=
+      (orderImage j.castSucc j.succ kept.1 kept.2).mpr Fin.castSucc_lt_succ
+    let k : Fin v.length := ⟨(image j.castSucc).val, by
+      have upper := (image j.succ).isLt
+      change (image j.castSucc).val < (image j.succ).val at orderImage'
+      omega⟩
+    have leftEq : image j.castSucc = k.castSucc := Fin.ext rfl
+    have markerMoved : (datum k.castSucc).2.2 = x (markerPoint j) := by
+      rw [← leftEq, ← dataAt j.castSucc kept.1]
+      change (if x (markerPoint j) = line then line+1+(top-h (gapRun w j.castSucc)) else x (markerPoint j)) =
+        x (markerPoint j)
+      rw [ite_eq_right (markerBefore j kept).ne]
+    have nextKept : k.succ ∈ columns := by
+      apply (low k.succ).mpr
+      have earlier := (markerMoved.symm ▸ (markerBefore j kept).le)
+      have prior := (low (image j.castSucc)).mp (inSide j.castSucc kept.1)
+      rw [leftEq] at prior
+      exact le_of_not_gt fun high => Nat.not_lt_of_ge earlier ((adj k).2.1 prior |>.mpr high)
+    have rightEq : image j.succ = k.succ := by
+      by_contra different
+      have less : k.succ < image j.succ := by
+        have index : k.succ.val = (image j.castSucc).val + 1 := rfl
+        have ne : (image j.succ).val ≠ k.succ.val := fun eq => different (Fin.ext eq)
+        change (image j.castSucc).val < (image j.succ).val at orderImage'
+        change k.succ.val < (image j.succ).val
+        rw [index] at ne ⊢
+        exact lt_of_le_of_ne (Nat.succ_le_of_lt orderImage') ne.symm
+      obtain ⟨g,gm,eq⟩ := surjective nextKept
+      have afterOld : j.castSucc < g := (orderImage j.castSucc g kept.1 gm).mp
+        (by rw [leftEq,eq]; exact Fin.castSucc_lt_succ)
+      have beforeOld : g < j.succ := (orderImage g j.succ gm kept.2).mp (eq.symm ▸ less)
+      change j.val < g.val at afterOld
+      change g.val < j.val+1 at beforeOld
+      omega
+    have aHeight := height j.castSucc kept.1
+    have bHeight := height j.succ kept.2
+    rw [leftEq] at aHeight
+    rw [rightEq] at bHeight
+    exact ⟨k,leftEq,rightEq,capLeftSlice_matched_letter order injective checked ord draw within j k aHeight bHeight markerMoved⟩
+  have rawMem (q : Gap v) : datum q ∈ columnData raw := by
+    rw [columnData_before_normalize within ord draw]
+    exact List.mem_map.mpr ⟨q, by simp, rfl⟩
+  have capCover (cap : Gap v) (high : top < hs (gapRun v cap)) (q : Gap v) (qm : q ∈ columns) :
+      GapOverlap xs q cap ∧ hs (gapRun v q) < hs (gapRun v cap) := by
+    have above : top < (datum cap).1 := by simpa [datum, gapDatum] using high
+    obtain ⟨capLeft,capRight⟩ := capLeftSlice_high_column_extent bounded margin (rawMem cap) above
+    obtain ⟨g,gm,eq⟩ := surjective qm
+    have orderData := geom g gm
+    have oldMem : gapDatum x h g ∈ columnData (drawWord x h) := by
+      rw [indexed_columnData order]
+      exact List.mem_map.mpr ⟨g, by simp, rfl⟩
+    have space := low_datum_left_margin checked (separator.isSeparator order injective) margin oldMem (before g gm)
+    have leftG : min (gapDatum x h g).2.1 (gapDatum x h g).2.2 < line := by
+      have draws := mem_sideColumns.mp gm
+      rw [datum_left_endpoint order]
+      exact Nat.lt_of_not_ge (of_decide_eq_false draws)
+    have rawOverlap : DatumOverlap (datum q) (datum cap) := by
+      rw [← eq]
+      have span : min (gapDatum x h g).2.1 (gapDatum x h g).2.2 ≤
+          max (gapDatum x h g).2.1 (gapDatum x h g).2.2 := by omega
+      have farSide := (space.trans_le span).trans_le orderData.2.2.1
+      exact ⟨orderData.2.1 ▸ leftG.trans capRight, capLeft.trans_lt farSide⟩
+    exact ⟨(gapDatum_overlap_iff ord _ _).mp ((normalizeDatum_overlap_iff (raw := raw)
+        (capBound q) (capBound cap)).mp rawOverlap), ((low q).mp qm).trans_lt high⟩
+  refine ⟨⟨image,columns,inSide,?_,shift,!((raw.head?.map Run.forward).getD false),
+    parity,direction,overlap,height,keptCut,?_⟩⟩
+  · intro a am b bm eq
+    have comparison := orderImage a b am bm
+    have comparison' := orderImage b a bm am
+    rcases lt_trichotomy a b with earlier | equal | later
+    · exact (lt_irrefl _ (eq ▸ comparison.mpr earlier)).elim
+    · exact equal
+    · exact (lt_irrefl _ (eq.symm ▸ comparison'.mpr later)).elim
+  · intro j crosses p pm incident
+    have lineAt := (separator.joinsBlocks_iff.mp crosses).2
+    have oldParity := parity p pm
+    have member := inSide p pm
+    have lowHere := (low (image p)).mp member
+    rcases incident with rfl | rfl
+    · have portRight : line < (datum (image j.castSucc)).2.2 := by
+        rw [← dataAt j.castSucc pm]
+        change line < (if x (markerPoint j) = line then line+1+(top-h (gapRun w j.castSucc)) else x (markerPoint j))
+        rw [ite_eq_left lineAt]
+        omega
+      have beforeLast : (image j.castSucc).val < v.length := by
+        by_contra! atEnd
+        have same : image j.castSucc = Fin.last v.length := Fin.ext (by
+          change (image j.castSucc).val = v.length
+          exact Nat.le_antisymm (Nat.le_of_lt_succ (image j.castSucc).isLt) atEnd)
+        rw [same] at lowHere portRight
+        exact (last lowHere).not_gt portRight
+      let k : Fin v.length := ⟨(image j.castSucc).val,beforeLast⟩
+      have eq : image j.castSucc = k.castSucc := Fin.ext rfl
+      rw [eq] at lowHere portRight member oldParity
+      have above := ((adj k).2.1 lowHere).mp portRight
+      have notLeft : k.castSucc ≠ k.succ := Fin.ne_of_lt Fin.castSucc_lt_succ
+      refine ⟨k,k.succ,fun mem => (((low k.succ).mp mem).not_gt above),Or.inr ⟨rfl,member⟩,?_,?_,capCover _ above⟩
+      · simp only [portColumn, ite_eq_right notLeft, eq]
+      · exact oldParity
+    · have portLeft : line < (datum (image j.succ)).2.1 := by
+        rw [← dataAt j.succ pm]
+        change line < (if x (markerPoint j) = line then line+1+(top-h (gapRun w j.succ)) else x (markerPoint j))
+        rw [ite_eq_left lineAt]
+        omega
+      have afterFirst : 0 < (image j.succ).val := by
+        by_contra! atBeginning
+        have same : image j.succ = 0 := Fin.ext (by change (image j.succ).val = 0; exact Nat.eq_zero_of_le_zero atBeginning)
+        rw [same] at lowHere portLeft
+        exact (head lowHere).not_gt portLeft
+      let k : Fin v.length := ⟨(image j.succ).val - 1, by have hi := (image j.succ).isLt; omega⟩
+      have eq : image j.succ = k.succ := Fin.ext (by change _ = (image j.succ).val - 1 + 1; omega)
+      rw [eq] at lowHere portLeft member oldParity
+      have above := ((adj k).2.2 lowHere).mp portLeft
+      refine ⟨k,k.castSucc,fun mem => (((low k.castSucc).mp mem).not_gt above),Or.inl ⟨rfl,member⟩,?_,?_,capCover _ above⟩
+      · simp only [portColumn, ite_true, eq]
+      · change (j.val+1+shift)%2 = (k.val+1)%2 at oldParity
+        omega
 
 end MapFolding.DiagramSeparator

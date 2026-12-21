@@ -231,7 +231,8 @@ end MapFolding.RayDiagram
 
 namespace MapFolding.RayDiagram
 
-private theorem head_flatMap_of_nonempty {α β : Type} {f : α → List β} {a : α} {rest : List α}
+/-- Expanding a nonempty first element preserves its first entry. -/
+theorem head_flatMap_of_nonempty {α β : Type} {f : α → List β} {a : α} {rest : List α}
     (nonempty : f a ≠ []) : ((a :: rest).flatMap f).head? = (f a).head? := by
   rw [List.flatMap_cons]
   cases eq : f a with
@@ -240,7 +241,7 @@ private theorem head_flatMap_of_nonempty {α β : Type} {f : α → List β} {a 
 
 /-- Every adjacent pair after expanding elements lies either inside one
 expansion or between two adjacent original elements. -/
-private theorem adjacent_flatMap {α β : Type} (f : α → List β) {xs : List α}
+theorem adjacent_flatMap {α β : Type} (f : α → List β) {xs : List α}
     (nonempty : ∀ a ∈ xs, f a ≠ []) {u v : β}
     (edge : (u,v) ∈ (xs.flatMap f).zip (xs.flatMap f).tail) :
     (∃ a ∈ xs, (u,v) ∈ (f a).zip (f a).tail) ∨
@@ -845,5 +846,76 @@ theorem exists_checked_capLeftSlice {runs : List Run} {line top : Nat}
   refine ⟨bound, check_orientRight within path conditions nonempty, ?_⟩
   rw [word_orientRight]
   omega
+
+end MapFolding.RayDiagram
+
+namespace MapFolding.RayDiagram
+
+open RayMatching
+
+/-- Every mark of a capped left slice comes from a retained original
+run at the same height and with the same abscissa and color. -/
+theorem capLeftSlice_mark_origin {runs : List Run} {line top : Nat} (checked : check runs = true)
+    {r : Run} (member : r ∈ capLeftSlice runs line top) {m : Mark} (mark : m ∈ r.marks) :
+    ∃ old ∈ runs, r.height = old.height ∧ m ∈ old.marks := by
+  let core := slice runs 0 line
+  let pairs := (leftSlicePortEdges runs line).map (fun (a,b) => (boundaryCapHeight top a,boundaryCapHeight top b))
+  let far (r : Run) := min (boundaryCapHeight top r) (portMate pairs (boundaryCapHeight top r))
+  let move (r : Run) := r.moveRightBoundary line (boundaryPortX line top r)
+  let cap (r : Run) := boundaryCap line top (far r) r
+  have perm : (core.map move ++ (core.filter fun r => r.right = line).map cap).Perm (capLeftSlice runs line top) :=
+    insertBoundaryCaps_perm line top far core
+  rcases List.mem_append.mp (perm.mem_iff.mpr member) with left | screen
+  · obtain ⟨s, sm, rfl⟩ := List.mem_map.mp left
+    obtain ⟨old, orig, positive, rfl⟩ := mem_slice.mp sm
+    have order := Run.clipped_ordered (List.all_eq_true.mp (ordered_of_check checked) old orig) positive
+    have within := (Run.clipped_bounds positive).2.1.trans_le (min_le_left _ _)
+    have extend : line ≤ boundaryPortX line top (old.clipped 0 line) := by unfold boundaryPortX; omega
+    have read := (moveRightBoundary_data order within extend).2.2.1
+    exact ⟨old, orig, Run.clipped_height _ _ _, List.mem_of_mem_filter ((Run.clipped_marks old 0 line) ▸ (read ▸ mark))⟩
+  · obtain ⟨s, _, rfl⟩ := List.mem_map.mp screen
+    change m ∈ (boundaryCap line top (far s) s).marks at mark
+    simp at mark
+
+/-- Normalizing a capped traversal preserves the colors of its marks
+and reflects their coordinates when it reflects the drawing. -/
+theorem orientRight_mark_origin {runs : List Run} {bound : Nat} {r : Run}
+    (member : r ∈ orientRight runs bound) {m : Mark} (mark : m ∈ r.marks) :
+    let coord (p : Nat) := if (runs.head?.map Run.forward).getD false then p else bound - p
+    ∃ old ∈ runs, r.height = old.height ∧ ∃ a ∈ old.marks, m = (coord a.1, a.2) := by
+  by_cases heading : (runs.head?.map Run.forward).getD false = true
+  · have source : r ∈ runs := by simpa [orientRight, heading] using member
+    exact ⟨r, source, rfl, m, mark, by simp [heading]⟩
+  · obtain ⟨s, sm, rfl⟩ := List.mem_map.mp (by simpa [orientRight, heading] using member)
+    change m ∈ s.marks.map _ at mark
+    obtain ⟨a, am, rfl⟩ := List.mem_map.mp mark
+    exact ⟨s, sm, rfl, a, am, by simp only [heading]; rfl⟩
+
+end MapFolding.RayDiagram
+
+namespace MapFolding.RayDiagram
+
+/-- Each run crossing the line contributes exactly one left-slice port. -/
+theorem leftSlice_port_count {runs : List Run} {line : Nat}
+    (noRight : ∀ r ∈ runs, r.right ≠ line) :
+    ((slice runs 0 line).filter fun r => r.right = line).length =
+      (runs.filter fun r => r.left < line && line < r.right).length := by
+  unfold slice
+  rw [List.filter_map, List.length_map, List.filter_filter]
+  apply congrArg List.length
+  apply List.filter_congr
+  intro r mem
+  change (decide ((r.clipped 0 line).right = line) && decide (max 0 r.left < min line r.right)) =
+    (decide (r.left < line) && decide (line < r.right))
+  have no := noRight r mem
+  by_cases positive : max 0 r.left < min line r.right
+  · rw [(Run.clipped_bounds positive).2.1]
+    apply Bool.eq_iff_iff.mpr
+    simp only [Bool.and_eq_true, decide_eq_true_eq]
+    omega
+  · have rejected : ¬ (r.left < line ∧ line < r.right) := fun ⟨lo,hi⟩ =>
+      positive (by rw [Nat.zero_max]; exact lt_min lo (lo.trans hi))
+    apply Bool.eq_iff_iff.mpr
+    simp only [Bool.and_eq_true, decide_eq_true_eq, positive, and_false, rejected]
 
 end MapFolding.RayDiagram
