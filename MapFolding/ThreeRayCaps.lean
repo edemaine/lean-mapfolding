@@ -1332,7 +1332,8 @@ def StaggeredColumnData (old new : Nat × Nat × Nat) : Prop :=
     max old.2.1 old.2.2 ≤ max new.2.1 new.2.2 ∧
     (new.2.1 < new.2.2 ↔ old.2.1 < old.2.2)
 
-private theorem staggeredColumnData_of_move {runs : List Run} {line : Nat}
+/-- Moving boundary endpoints preserves the order of column data. -/
+theorem staggeredColumnData_of_move {runs : List Run} {line : Nat}
     (ordered : runs.all Run.wellOrdered = true) (right : ∀ r ∈ runs, r.right ≤ line)
     (new : Run → Nat) (outward : ∀ r ∈ runs, line ≤ new r) :
     List.Forall₂ StaggeredColumnData (DiagramSeparator.columnData runs)

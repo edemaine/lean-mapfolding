@@ -51,13 +51,14 @@ def sideWallOrderOfSeparatedLayout
         PartialWallOrder.restrict] using free (a ^^ (w.get j).switchWalls)
 
 /-- Copy a side order along an injective correspondence of its
-columns and cuts, preserving the crease phase and folded side. -/
-def transferSideWallOrder
+columns and cuts, preserving the crease phase and allowing a uniform shift of cut parity. -/
+def transferSideWallOrderWithParity
     {w short : List Junction} {x : WordPoint w → Nat}
     {atX : Nat} {height : RunIndex w → Nat}
-    {first side : Bool}
+    {first capFirst side : Bool}
     {retainedColumns : Finset (Gap short)}
-    (old : PartialWallOrder first short.get retainedColumns)
+    (old : PartialWallOrder capFirst short.get retainedColumns)
+    (shift : Nat)
     (image : Gap w → Gap short)
     (inSide : ∀ g ∈ sideColumns x atX side, image g ∈ retainedColumns)
     (injective : Set.InjOn image (sideColumns x atX side : Set (Gap w)))
@@ -67,10 +68,10 @@ def transferSideWallOrder
     (retained : ∀ j, RetainedCut (sideColumns x atX side) j →
       ∃ k : Fin short.length,
         image j.castSucc = k.castSucc ∧ image j.succ = k.succ ∧ w.get j = short.get k ∧
-        j.val % 2 = k.val % 2 ∧ tunnelPhase first w.get j.castSucc = tunnelPhase first short.get k.castSucc)
+        (j.val + shift) % 2 = k.val % 2 ∧ tunnelPhase first w.get j.castSucc = tunnelPhase capFirst short.get k.castSucc)
     (exposed : ∀ j, joinsBlocks (rightBlock x atX) j →
       ∀ p ∈ sideColumns x atX side, (p = j.castSucc ∨ p = j.succ) →
-        ∀ a, old.Exposed (j.val % 2) (a, image p)) :
+        ∀ a, old.Exposed ((j.val + shift) % 2) (a, image p)) :
     SideWallOrder x atX height first side := by
   let coord (p : Wall w.length) := old.coord (p.1, image p.2)
   have interval (g : Gap w) : coordinateInterval coord g = coordinateInterval old.coord (image g) := rfl
@@ -100,7 +101,7 @@ def transferSideWallOrder
       intro eq
       apply different
       exact Fin.castSucc_injective _ (injective jKept.1 lKept.1 (kl.trans (eq ▸ ml).symm))
-    have same : k.val % 2 = m.val % 2 := sameK.symm.trans (parity.trans sameM)
+    have same : k.val % 2 = m.val % 2 := by omega
     simpa only [linkCrosses, link, coord, kl, kr, ml, mr, readK, readM] using
       old.links k m (imageCut jKept kl kr) (imageCut lKept ml mr) ne same a b⟩
   refine ⟨copied, ?_, ?_⟩
@@ -108,9 +109,34 @@ def transferSideWallOrder
     exact nesting g k gMem kMem overlap below
   · intro j crosses p incident pMem a l lKept parity b
     obtain ⟨m, left, right, read, sameM, _⟩ := retained l lKept
-    have same : m.val % 2 = j.val % 2 := sameM.symm.trans parity
+    have same : m.val % 2 = (j.val + shift) % 2 := by omega
     have free := exposed j crosses p pMem incident a m (imageCut lKept left right) same b
     simpa only [copied, coord, link, left, right, read] using free
+
+/-- Copy a side order along an injective correspondence of its
+columns and cuts, preserving the crease phase and folded side. -/
+def transferSideWallOrder
+    {w short : List Junction} {x : WordPoint w → Nat}
+    {atX : Nat} {height : RunIndex w → Nat}
+    {first side : Bool}
+    {retainedColumns : Finset (Gap short)}
+    (old : PartialWallOrder first short.get retainedColumns)
+    (image : Gap w → Gap short)
+    (inSide : ∀ g ∈ sideColumns x atX side, image g ∈ retainedColumns)
+    (injective : Set.InjOn image (sideColumns x atX side : Set (Gap w)))
+    (nesting : ∀ g k, g ∈ sideColumns x atX side → k ∈ sideColumns x atX side →
+      GapOverlap x g k → height (gapRun w g) < height (gapRun w k) →
+      InsideTunnel (coordinateInterval old.coord (image g)) (coordinateInterval old.coord (image k)))
+    (retained : ∀ j, RetainedCut (sideColumns x atX side) j →
+      ∃ k : Fin short.length,
+        image j.castSucc = k.castSucc ∧ image j.succ = k.succ ∧ w.get j = short.get k ∧
+        j.val % 2 = k.val % 2 ∧ tunnelPhase first w.get j.castSucc = tunnelPhase first short.get k.castSucc)
+    (exposed : ∀ j, joinsBlocks (rightBlock x atX) j →
+      ∀ p ∈ sideColumns x atX side, (p = j.castSucc ∨ p = j.succ) →
+        ∀ a, old.Exposed (j.val % 2) (a, image p)) :
+    SideWallOrder x atX height first side := by
+  exact transferSideWallOrderWithParity old 0 image inSide injective nesting
+    (by simpa only [Nat.add_zero] using retained) (by simpa only [Nat.add_zero] using exposed)
 
 /-- Copy a side order along an injective correspondence of its
 columns and cuts, preserving the crease phase and folded side. -/

@@ -213,6 +213,7 @@ import MapFolding.ThreeRayOrders
 import MapFolding.ThreeRayInduction
 import MapFolding.ExcursionNonalternation
 import MapFolding.BoundaryCapTraversal
+import MapFolding.BoundaryCapOrders
 import MapFolding.CorrectnessReduction
 import MapFolding.TurnSubdivision
 import MapFolding.TurnContraction
