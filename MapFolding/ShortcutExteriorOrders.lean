@@ -327,3 +327,319 @@ def exteriorWallOrderOfShortcut
 end Shortcut
 
 end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+open ComponentAssembly GluingCandidate RayDiagram StackAssembly
+
+private abbrev ColumnDatum := Nat × Nat × Nat
+
+private def columns (rs : List Run) : List ColumnDatum :=
+  (Segment.all rs).map (fun s => (s.height, s.traversalEndpoints))
+
+private theorem columnAt {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (g : Gap w) :
+    (columns (drawWord x h))[g.val]? = some (h (gapRun w g), x g.castSucc, x g.succ) := by
+  have data := (Segment.all_traversalData (drawWord x h)).trans (drawWord_traversalData order)
+  change columns (drawWord x h) = _ at data
+  rw [data, List.getElem?_map, List.getElem?_eq_getElem (by simpa using g.isLt)]
+  have atG : (List.finRange (w.length + 1))[g.val] = g := Fin.ext (by simp)
+  rw [atG]
+  rfl
+
+private theorem split_columns_at_separator
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat} {line : Nat}
+    {front middle back : List ColumnDatum} (order : WordDrawingOrder x h)
+    (split : columns (drawWord x h) = front ++ middle ++ back)
+    (outside : ∀ c ∈ front ++ back, c.2.1 ≤ line ∧ c.2.2 ≤ line)
+    (inside : ∀ c ∈ middle, line ≤ c.2.1 ∧ line ≤ c.2.2) :
+    DiagramSeparator x line ∧ ∀ g : Gap w, rightBlock x line g = false ↔
+      g.val < front.length ∨ front.length + middle.length ≤ g.val := by
+  have membership (g : Gap w) :
+      let c : ColumnDatum := (h (gapRun w g), x g.castSucc, x g.succ)
+      if g.val < front.length ∨ front.length + middle.length ≤ g.val then c ∈ front ++ back else c ∈ middle := by
+    have atG := columnAt order g
+    rw [split, List.append_assoc] at atG
+    by_cases first : g.val < front.length
+    · rw [List.getElem?_append_left first] at atG
+      have included := List.getElem?_eq_some_iff.mp atG
+      simpa only [first, true_or, ↓reduceIte] using
+        List.mem_append_left back (included.2 ▸ List.getElem_mem included.1)
+    · rw [List.getElem?_append_right (Nat.le_of_not_gt first)] at atG
+      by_cases last : front.length + middle.length ≤ g.val
+      · rw [List.getElem?_append_right (by omega : middle.length ≤ g.val - front.length)] at atG
+        have included := List.getElem?_eq_some_iff.mp atG
+        simpa only [last, or_true, ↓reduceIte] using
+          List.mem_append_right front (included.2 ▸ List.getElem_mem included.1)
+      · rw [List.getElem?_append_left (by omega : g.val - front.length < middle.length)] at atG
+        have included := List.getElem?_eq_some_iff.mp atG
+        simpa only [first, last, or_self, ↓reduceIte] using
+          (included.2 ▸ List.getElem_mem included.1)
+  have leftBound (g : Gap w) (outer : g.val < front.length ∨ front.length + middle.length ≤ g.val) :
+      x (gapRight w g) ≤ line := by
+    have mem := membership g
+    simp only [outer, ↓reduceIte] at mem
+    have bounds := outside _ mem
+    cases dir : goingRight w g.val <;> simp [gapRight, dir, bounds.1, bounds.2]
+  have rightBound (g : Gap w) (inner : ¬ (g.val < front.length ∨ front.length + middle.length ≤ g.val)) :
+      line ≤ x (gapLeft w g) := by
+    have mem := membership g
+    simp only [inner, ↓reduceIte] at mem
+    have bounds := inside _ mem
+    cases dir : goingRight w g.val <;> simp [gapLeft, dir, bounds.1, bounds.2]
+  refine ⟨⟨order.gaps, fun g => ?_⟩, fun g => ?_⟩
+  · by_cases outer : g.val < front.length ∨ front.length + middle.length ≤ g.val
+    · exact Or.inl (leftBound g outer)
+    · exact Or.inr (rightBound g outer)
+  · by_cases outer : g.val < front.length ∨ front.length + middle.length ≤ g.val
+    · have less := (order.gaps g).trans_le (leftBound g outer)
+      simp [rightBlock, less.not_ge, outer]
+    · simp [rightBlock, rightBound g outer, outer]
+
+section ShortcutData
+
+variable {before inside after : List Junction} {enter turn leave : Junction}
+
+local notation "wholeWord" => before ++ enter :: (inside ++ leave :: after)
+local notation "shortWord" => before ++ enter :: turn :: leave :: after
+
+/-- When the checked shortcut has a compatible order separated at the
+same line, its exterior order transfers to the full drawing. -/
+theorem exists_exterior_order_of_shortcut_columns
+    {x : WordPoint wholeWord → Nat} {xs : WordPoint shortWord → Nat}
+    {h : RunIndex wholeWord → Nat} {hs : RunIndex shortWord → Nat} {line aHeight bHeight : Nat}
+    {front middle back : List ColumnDatum}
+    (order : WordDrawingOrder x h) (shortOrder : WordDrawingOrder xs hs)
+    (checked : check (drawWord x h) = true)
+    (fullData : columns (drawWord x h) = front ++ middle ++ back)
+    (shortData : columns (drawWord xs hs) =
+      front ++ [(aHeight, line, line + 1), (bHeight, line + 1, line)] ++ back)
+    (frontLength : front.length = before.length + 1)
+    (middleLength : middle.length = inside.length + 1)
+    (outside : ∀ c ∈ front ++ back, c.2.1 ≤ line ∧ c.2.2 ≤ line)
+    (rightSide : ∀ c ∈ middle, line ≤ c.2.1 ∧ line ≤ c.2.2)
+    (first : Bool)
+    (shortLayout : DiagramSeparator xs line →
+      ∃ layout : TunnelWallOrder first (shortWord).get, RespectsTunnelNesting layout xs hs ∧
+        ∀ g k, rightBlock xs line g = false → rightBlock xs line k = true →
+          BelowTunnel (wallInterval layout.wallRank g) (wallInterval layout.wallRank k)) :
+    Nonempty (SideWallOrder x line h first false) := by
+  obtain ⟨separator, originalOuter⟩ := split_columns_at_separator order fullData outside rightSide
+  obtain ⟨shortSeparator, shortOuter⟩ :=
+    split_columns_at_separator shortOrder shortData outside (by
+      intro p mem
+      rcases List.mem_cons.mp mem with rfl | last
+      · exact ⟨le_rfl, Nat.le_succ _⟩
+      · obtain rfl := List.mem_singleton.mp last
+        exact ⟨Nat.le_succ _, le_rfl⟩)
+  have originalSides (g : Gap wholeWord) : rightBlock x line g = false ↔
+      g.val ≤ before.length ∨ before.length + inside.length + 2 ≤ g.val := by
+    rw [originalOuter, frontLength, middleLength]
+    omega
+  have shortSides (g : Gap shortWord) : rightBlock xs line g = false ↔
+      g.val ≤ before.length ∨ before.length + 3 ≤ g.val := by
+    rw [shortOuter, frontLength]
+    simp only [List.length_cons, List.length_nil]
+    omega
+  let j : Fin (wholeWord).length := ⟨before.length, by simp⟩
+  let k : Fin (wholeWord).length := ⟨before.length + inside.length + 1, by simp; omega⟩
+  have joinJ : joinsBlocks (rightBlock x line) j := by
+    intro eq
+    have once : rightBlock x line j.castSucc = false := (originalSides _).mpr (Or.inl le_rfl)
+    have bad := (originalSides j.succ).mp (eq ▸ once)
+    simp only [Fin.val_succ, j] at bad
+    omega
+  have joinK : joinsBlocks (rightBlock x line) k := by
+    intro eq
+    have once : rightBlock x line k.succ = false := (originalSides _).mpr (Or.inr (by simp [k]))
+    have bad := (originalSides k.castSucc).mp (eq.symm ▸ once)
+    simp only [Fin.val_castSucc, k] at bad
+    omega
+  have aligned := (separator.joinsBlocks_iff.mp joinJ).2.trans (separator.joinsBlocks_iff.mp joinK).2.symm
+  have parity := RayStationStack.coincident_point_parity order (drawWord_height_injective_of_check checked)
+    (drawWord_stations_separate_of_check order checked) checked aligned
+  have odd : inside.length % 2 = 1 := by
+    change (before.length + 1) % 2 = (before.length + inside.length + 1 + 1) % 2 at parity
+    omega
+  obtain ⟨layout, nesting, separated⟩ := shortLayout shortSeparator
+  refine ⟨exteriorWallOrderOfShortcut order.gaps shortOrder.gaps odd originalSides shortSides ?_
+    (sideWallOrderOfSeparatedLayout layout nesting separated false)⟩
+  intro g side
+  let p := shortcutExteriorColumn before inside after enter turn leave g
+  change x g.castSucc = xs p.castSucc ∧ x g.succ = xs p.succ ∧ h (gapRun wholeWord g) = hs (gapRun shortWord p)
+  have originalIndex := columnAt order g
+  have shortIndex := columnAt shortOrder p
+  have dataSame : (h (gapRun wholeWord g), x g.castSucc, x g.succ) =
+      (hs (gapRun shortWord p), xs p.castSucc, xs p.succ) := by
+    rw [fullData, List.append_assoc] at originalIndex
+    rw [shortData, List.append_assoc] at shortIndex
+    rcases (originalSides g).mp side with lead | tail
+    · have index : p.val = g.val := ite_eq_left lead
+      rw [List.getElem?_append_left (by omega : g.val < front.length)] at originalIndex
+      rw [index, List.getElem?_append_left (by omega : g.val < front.length)] at shortIndex
+      exact Option.some.inj (originalIndex.symm.trans shortIndex)
+    · have index : p.val = g.val - (inside.length - 1) := ite_eq_right (by omega)
+      have atShort : front.length + 2 ≤ p.val := by rw [index]; omega
+      rw [List.getElem?_append_right (by omega : front.length ≤ g.val),
+        List.getElem?_append_right (by omega : middle.length ≤ g.val - front.length)] at originalIndex
+      rw [List.getElem?_append_right (by omega : front.length ≤ p.val),
+        List.getElem?_append_right (by simp; omega :
+          ([(aHeight, line, line + 1), (bHeight, line + 1, line)] : List ColumnDatum).length ≤ p.val - front.length)] at shortIndex
+      have offset : g.val - front.length - middle.length = p.val - front.length - 2 := by rw [index]; omega
+      simp only [List.length_cons, List.length_nil, Nat.zero_add] at shortIndex
+      rw [offset] at originalIndex
+      exact Option.some.inj (originalIndex.symm.trans shortIndex)
+  exact ⟨(Prod.mk.inj (Prod.mk.inj dataSame).2).1, (Prod.mk.inj (Prod.mk.inj dataSame).2).2,
+    (Prod.mk.inj dataSame).1⟩
+
+end ShortcutData
+
+end MapFolding.DiagramSeparator
+
+namespace MapFolding.RayDiagram
+
+open ComponentAssembly GluingCandidate RayMatching
+
+set_option maxHeartbeats 700000 in
+/-- A compatible order of the checked shortcut, separated at the
+aligned boundary rays, supplies the exterior order of the original
+excursion. -/
+theorem exists_exterior_wall_order_of_right_ray_shortcut
+    {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    {x : WordPoint (word (pre ++ a :: (middle ++ b :: post))) → Nat}
+    {h : RunIndex (word (pre ++ a :: (middle ++ b :: post))) → Nat}
+    (order : WordDrawingOrder x h) (drawn : drawWord x h = pre ++ a :: (middle ++ b :: post))
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
+    (evenPoints : ∀ r ∈ pre ++ a :: (middle ++ b :: post), ∀ p ∈ r.points, p % 2 = 0)
+    (evenLine : line % 2 = 0) (positive : 0 < line)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ r ∈ pre ++ middle ++ post, r.right < line ∨ line < r.left)
+    (separate : IsSeparator (pre ++ a :: (middle ++ b :: post)) line)
+    (goRight : a.forward = true) (nontrivial : middle ≠ []) (first : Bool)
+    (shortLayout :
+      let short := word (slice (pre ++ a :: (middle ++ b :: post)) 0 (line + 1))
+      ∀ (xs : WordPoint short → Nat) (hs : RunIndex short → Nat),
+        WordDrawingOrder xs hs → check (drawWord xs hs) = true → DiagramSeparator xs line →
+          ∃ layout : TunnelWallOrder first short.get, RespectsTunnelNesting layout xs hs ∧
+            ∀ g k, DiagramSeparator.rightBlock xs line g = false → DiagramSeparator.rightBlock xs line k = true →
+              BelowTunnel (wallInterval layout.wallRank g) (wallInterval layout.wallRank k)) :
+    Nonempty (DiagramSeparator.SideWallOrder x line h first false) := by
+  let full := pre ++ a :: (middle ++ b :: post)
+  let inside := slice full line bound
+  let stub := slice full 0 (line + 1)
+  let w := word full
+  let v := word inside
+  let short := word stub
+  obtain ⟨valid, _, before, after, enter, leave, front, back, _, _, read, shortRead, fullData, shortData, offset, low⟩ :=
+    checked_right_ray_shortcut checked bounded evenPoints evenLine positive aCross bCross apart separate goRight nontrivial
+  obtain ⟨xs, hs, ordShort, drawShort⟩ := exists_drawWord_of_check valid
+  have validOriginal : check (drawWord x h) = true := drawn.symm ▸ checked
+  have validShort : check (drawWord xs hs) = true := drawShort.symm ▸ valid
+  let dataInside := DiagramSeparator.columns inside
+  have shape : inside = a.clipped line bound :: (middle ++ [b.clipped line bound]) :=
+    slice_inside_right_excursion checked bounded aCross bCross apart goRight
+  have length : dataInside.length = v.length + 1 := by
+    have nonempty : inside ≠ [] := by rw [shape]; exact List.cons_ne_nil _ _
+    exact (List.length_map _).trans (Segment.all_length nonempty)
+  have high : ∀ c ∈ dataInside, line ≤ c.2.1 ∧ line ≤ c.2.2 := by
+    intro c mem
+    obtain ⟨s, _, rfl⟩ := List.mem_map.mp mem
+    obtain ⟨r, rMem, pos, clips⟩ := mem_slice.mp s.runMem
+    have ord := Run.clipped_ordered (List.all_eq_true.mp (ordered_of_check checked) r rMem) pos
+    obtain ⟨l, u⟩ := s.run.segment_endpoints_mem s.segmentMem
+    have orderRun : s.run.wellOrdered = true := clips ▸ ord
+    have leftBounds := (s.run.point_between_edges orderRun l).1
+    have rightBounds := (s.run.point_between_edges orderRun u).1
+    have minimum := (Run.clipped_bounds pos).1
+    rw [← clips, minimum] at leftBounds rightBounds
+    have left := (Nat.le_max_left _ _).trans leftBounds
+    have right := (Nat.le_max_left _ _).trans rightBounds
+    cases dir : s.run.forward
+    · simpa [Segment.traversalEndpoints, dir] using And.intro right left
+    · simpa [Segment.traversalEndpoints, dir] using And.intro left right
+  have fullColumns : DiagramSeparator.columns (drawWord x h) = front ++ dataInside ++ back := by
+    rw [drawn]
+    exact fullData
+  have shortColumns : DiagramSeparator.columns (drawWord xs hs) =
+      front ++ [(a.height, line, line + 1), (b.height, line + 1, line)] ++ back := by
+    rw [drawShort]
+    exact shortData
+  have existsShort (sep : DiagramSeparator xs line) :=
+    shortLayout xs hs ordShort validShort sep
+  change w = before ++ enter :: (v ++ leave :: after) at read
+  change short = before ++ enter :: (if a.height > b.height then .east else .west) :: leave :: after at shortRead
+  let join := if a.height > b.height then Junction.east else .west
+  have transfer {longWord stubWord : List Junction}
+      (longRead : longWord = before ++ enter :: (v ++ leave :: after))
+      (stubRead : stubWord = before ++ enter :: join :: leave :: after)
+      (xl : WordPoint longWord → Nat) (hl : RunIndex longWord → Nat)
+      (xt : WordPoint stubWord → Nat) (ht : RunIndex stubWord → Nat)
+      (ordL : WordDrawingOrder xl hl) (ordT : WordDrawingOrder xt ht)
+      (validL : check (drawWord xl hl) = true)
+      (longColumns : DiagramSeparator.columns (drawWord xl hl) = front ++ dataInside ++ back)
+      (stubColumns : DiagramSeparator.columns (drawWord xt ht) =
+        front ++ [(a.height, line, line + 1), (b.height, line + 1, line)] ++ back)
+      (separated : DiagramSeparator xt line →
+        ∃ layout : TunnelWallOrder first stubWord.get, RespectsTunnelNesting layout xt ht ∧
+          ∀ g k, DiagramSeparator.rightBlock xt line g = false → DiagramSeparator.rightBlock xt line k = true →
+            BelowTunnel (wallInterval layout.wallRank g) (wallInterval layout.wallRank k)) :
+      Nonempty (DiagramSeparator.SideWallOrder xl line hl first false) := by
+    subst longWord
+    subst stubWord
+    exact DiagramSeparator.exists_exterior_order_of_shortcut_columns (before := before) (inside := v) (after := after)
+      (enter := enter) (turn := join) (leave := leave) (x := xl) (xs := xt)
+      ordL ordT validL longColumns stubColumns offset length low high first separated
+  exact transfer read shortRead x h xs hs order ordShort validOriginal fullColumns shortColumns existsShort
+
+end MapFolding.RayDiagram
+
+namespace MapFolding.RayDiagram
+
+open ComponentAssembly GluingCandidate StackAssembly
+
+/-- A rightward rising excursion can replace the turn of its shorter
+ray shortcut. The original order is separated at the same interface. -/
+theorem exists_separated_layout_of_right_excursion
+    {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    {x : WordPoint (word (pre ++ a :: (middle ++ b :: post))) → Nat}
+    {height : RunIndex (word (pre ++ a :: (middle ++ b :: post))) → Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (drawn : drawWord x height = pre ++ a :: (middle ++ b :: post))
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (separator : DiagramSeparator x line) (two : (raysAt x line).card = 2)
+    (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
+    (evenPoints : ∀ r ∈ pre ++ a :: (middle ++ b :: post), ∀ p ∈ r.points, p % 2 = 0)
+    (evenLine : line % 2 = 0)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ r ∈ pre ++ middle ++ post, r.right < line ∨ line < r.left)
+    (separate : IsSeparator (pre ++ a :: (middle ++ b :: post)) line)
+    (fresh : line ∉ stationAbscissas (pre ++ a :: (middle ++ b :: post)))
+    (goRight : a.forward = true) (rise : a.height < b.height)
+    (nontrivial : middle ≠ []) (exterior : pre ≠ [] ∨ post ≠ [])
+    (smaller : ∀ short, short.length < (word (pre ++ a :: (middle ++ b :: post))).length →
+      CompatibleDrawingOrders short)
+    (first : Bool)
+    (direction : ∀ j, joinsBlocks (DiagramSeparator.rightBlock x line) j →
+      RayStationStack.leftBelow first (word (pre ++ a :: (middle ++ b :: post))) j = true)
+    (shortLayout :
+      let short := word (slice (pre ++ a :: (middle ++ b :: post)) 0 (line + 1))
+      ∀ (xs : WordPoint short → Nat) (hs : RunIndex short → Nat),
+        WordDrawingOrder xs hs → check (drawWord xs hs) = true → DiagramSeparator xs line →
+          ∃ layout : TunnelWallOrder first short.get, RespectsTunnelNesting layout xs hs ∧
+            ∀ g k, DiagramSeparator.rightBlock xs line g = false → DiagramSeparator.rightBlock xs line k = true →
+              BelowTunnel (wallInterval layout.wallRank g) (wallInterval layout.wallRank k)) :
+    ∃ layout : TunnelWallOrder first (word (pre ++ a :: (middle ++ b :: post))).get,
+      RespectsTunnelNesting layout x height ∧
+      ∀ g k, DiagramSeparator.rightBlock x line g = false → DiagramSeparator.rightBlock x line k = true →
+        BelowTunnel (wallInterval layout.wallRank g) (wallInterval layout.wallRank k) := by
+  obtain ⟨inside⟩ := exists_right_excursion_side_wall_order order injective drawn checked separator two bounded
+    aCross bCross apart separate fresh goRight rise exterior smaller first
+  obtain ⟨outside⟩ := exists_exterior_wall_order_of_right_ray_shortcut order drawn checked bounded evenPoints
+    evenLine aCross.1.pos aCross bCross apart separate goRight nontrivial first shortLayout
+  exact separator.exists_joined_layout_of_side_wall_orders injective (fun side => by
+    cases side
+    · exact outside
+    · exact inside) direction
+
+end MapFolding.RayDiagram
