@@ -1038,6 +1038,9 @@ run preserves both cached acceptance and static foldability.
   lower components without sufficient edge anchors. If the word has ray
   endpoints and no adjacent east-west valley, every gap has an anchor.
   In that case only uncovered lower components require this argument.
+  A covered ceiling with known span parity also determines one missing
+  interior child parity from the other children. An anchored edge then
+  recovers that child's visible phase from its lower components.
   [TerminalRayCeiling.lean](MapFolding/TerminalRayCeiling.lean)
   A covered decomposition with both word endpoints outside its maximal
   component also supplies a wall order. If those endpoints straddle
@@ -1078,6 +1081,8 @@ Both cases exclude ray-bounded valleys consisting of one descent chain and
 one ascent chain after trimming terminal turns. They also exclude words
 obtained by inserting equal turn pairs into accepted seeds that have at
 most six junctions or at most two turns.
+The cached solver is also correct for reduced ray-ended words with at
+most three turns given component orders for shorter words.
 The word avoids the patterns in `KnownValleyObstruction`. Two-turn valleys
 with nonempty outer ray runs are settled for all three run lengths.
 The cached search accepts exactly when a whole outer run matches the middle

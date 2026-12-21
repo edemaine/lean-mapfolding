@@ -3040,6 +3040,95 @@ theorem HasTerminalExposureSplit.of_double_descent_valley_family {w : List Junct
       (fun short less => smaller short (less.trans_eq (reverseWord_length w)))
     simpa only [reverseWord_reverseWord] using reversed.reverse
 
+open RayMatching in
+theorem DoubleDescentValleyTail.solver_correct_of_smaller_orders {w : List Junction}
+    (tail : DoubleDescentValleyTail w) (reduced : TurnContraction.NoEqualTurnPair w)
+    (lastRay : w.getLast?.any Junction.switchWalls = true) (first : Bool)
+    (smaller : ∀ short : List Junction, short.length < w.length → CheckedComponentOrders short) :
+    solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  refine ⟨?_,tail.complete reduced lastRay first⟩
+  obtain ⟨leading,left,middle,floor,right,noEast,marked,rfl⟩ := tail.ray_runs reduced
+  have ends : right ≠ [] := by
+    rintro rfl
+    simp [valleyLabels, ← List.append_assoc, List.getLast?_append, Junction.switchWalls] at lastRay
+  let descent := (leading ++ (valleyLabels left ++ [.east])) ++
+    (valleyLabels middle ++ [.east] ++ valleyLabels floor)
+  have eq : (leading ++ (valleyLabels left ++ [.east])) ++
+      (valleyLabels middle ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right) =
+      descent ++ ([.west] ++ valleyLabels right) := by simp only [descent, List.append_assoc]
+  let correct (v : List Junction) := solveWordCached v = true → FlatFoldable (Assignment.fromJunctions first v.get)
+  change correct _
+  have out := solveWordCached_sound_of_double_descent_valley_of_smaller_orders first leading noEast
+    left middle floor right marked ends
+  exact eq.symm ▸ (show correct _ from fun yes => out yes (eq ▸ smaller))
+
+private theorem reverseWord_filter_turns (w : List Junction) :
+    (reverseWord w).filter (fun j => !j.switchWalls) =
+      (w.filter (fun j => !j.switchWalls)).reverse.map Junction.reverseTurn := by
+  simp only [reverseWord, List.filter_map, Function.comp_def, Junction.switchWalls_reverseTurn, List.filter_reverse]
+
+/-- Ray-ended reduced words with at most three turns are correct once
+the component orders of shorter words are available. -/
+theorem solveWordCached_iff_flatFoldable_of_at_most_three_turns_of_smaller_orders
+    (first : Bool) (w : List Junction)
+    (reduced : TurnContraction.NoEqualTurnPair w)
+    (head : w.head?.any Junction.switchWalls = true)
+    (last : w.getLast?.any Junction.switchWalls = true)
+    (few : (w.filter (fun j => !j.switchWalls)).length ≤ 3)
+    (smaller : ∀ short : List Junction, short.length < w.length → CheckedComponentOrders short) :
+    solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  by_cases atMostTwo : (w.filter (fun j => !j.switchWalls)).length ≤ 2
+  · exact solveWordCached_iff_flatFoldable_of_at_most_two_turns first w atMostTwo
+  by_cases noValley : ¬ [Junction.east,Junction.west] <+ w
+  · exact solveWordCached_iff_flatFoldable_of_no_east_before_west first noValley
+  let turns := w.filter (fun j => !j.switchWalls)
+  have count : turns.length = 3 := by
+    change turns.length ≤ 3 at few
+    change ¬ turns.length ≤ 2 at atMostTwo
+    omega
+  obtain ⟨a,b,c,read⟩ : ∃ a b c, turns = [a,b,c] := by
+    match turns with
+    | a :: b :: c :: rest =>
+      have empty : rest = [] := List.length_eq_zero_iff.mp (by simpa using count)
+      exact ⟨a,b,c,by rw [empty]⟩
+    | [] | [_] | [_,_] => simp at count
+  have isTurn (j : Junction) (mem : j ∈ [a,b,c]) : j = .east ∨ j = .west := by
+    have present : j ∈ turns := read.symm ▸ mem
+    have kind := (List.mem_filter.mp present).2
+    cases j <;> simp_all [Junction.switchWalls]
+  have valley : [Junction.east,Junction.west] <+ turns := by
+    simpa [turns,Junction.switchWalls] using (not_not.mp noValley).filter (fun j => !j.switchWalls)
+  have pattern : turns = [.east,.east,.west] ∨ turns = [.east,.west,.west] ∨
+      turns = [.east,.west,.east] ∨ turns = [.west,.east,.west] := by
+    rcases isTurn a (by simp) with rfl | rfl <;>
+      rcases isTurn b (by simp) with rfl | rfl <;>
+      rcases isTurn c (by simp) with rfl | rfl <;>
+      rw [read] at valley ⊢ <;> first | decide | (exfalso; exact (by decide : ¬ _ <+ _) valley)
+  have reverseCorrect : ∀ (v : List Junction), reverseWord w = v →
+      (solveWordCached v = true ↔ FlatFoldable (Assignment.fromJunctions first v.get)) →
+      (solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get)) := by
+    intro v eq correct
+    rw [← solveWordCached_reverseWord w, flatFoldable_iff_reverseWord first w, eq]
+    exact correct
+  rcases pattern with eeW | eWW | ewE | weW
+  · have double : DoubleDescentValleyTail w := ⟨[],w,rfl,by simp,eeW⟩
+    exact double.solver_correct_of_smaller_orders reduced last first smaller
+  · have rev : (reverseWord w).filter (fun j => !j.switchWalls) = [.east,.east,.west] := by
+      rw [reverseWord_filter_turns, show w.filter (fun j => !j.switchWalls) = _ from eWW]
+      rfl
+    apply reverseCorrect _ rfl
+    have double : DoubleDescentValleyTail (reverseWord w) := ⟨[],_,rfl,by simp,rev⟩
+    exact double.solver_correct_of_smaller_orders (noEqualTurnPair_reverseWord reduced)
+        (reverseWord_ray_endpoints head last).2 first
+        (fun short len => smaller short (len.trans_eq (reverseWord_length w)))
+  · obtain ⟨left,middle,ascent,right,shape⟩ := exists_ray_runs_of_three_turns ewE
+    exact (show AlternatingThreeTurnValley w from ⟨left,middle,ascent,right,Or.inl shape⟩).solver_correct first
+  · have rev : (reverseWord w).filter (fun j => !j.switchWalls) = [.east,.west,.east] := by
+      rw [reverseWord_filter_turns, show w.filter (fun j => !j.switchWalls) = _ from weW]
+      rfl
+    obtain ⟨left,middle,ascent,right,shape⟩ := exists_ray_runs_of_three_turns rev
+    exact (show AlternatingThreeTurnValley w from ⟨left,middle,ascent,right,Or.inr shape⟩).solver_correct first
+
 /-- Both orientations of a double descent followed by one west turn
 are complete. The remaining north cases can exclude both. -/
 theorem solveAssignment_complete_iff_excluding_double_descent_valleys :
@@ -3314,6 +3403,20 @@ theorem solveAssignment_correct_of_remaining_ceiling_cases
     solveAssignment mv = true ↔ FlatFoldable mv :=
   ⟨solveAssignment_sound_of_remaining_ceiling_cases orders spans mv,
     solveAssignment_complete_iff_no_long_alternating_runs.mpr complete mv⟩
+
+/-- Correctness follows from the remaining wall orders, the visible
+phases of lower components without sufficient anchors, and the north
+completeness cases outside the double-descent valley family. -/
+theorem solveAssignment_correct_of_remaining_orders_lower_phases_and_north_cases
+    (orders : ∀ w, RemainingOrdersWithSpanSides w)
+    (phases : ∀ w, RemainingLowerVisiblePhases w)
+    (complete : RemainingNorthCompletenessWith (fun w =>
+      ¬ (DoubleDescentValleyTail w ∨ DoubleDescentValleyTail (reverseWord w)) →
+      FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true))
+    {n : Nat} (mv : Assignment (n + 1)) :
+    solveAssignment mv = true ↔ FlatFoldable mv :=
+  ⟨solveAssignment_sound_of_remaining_orders_and_lower_visible_phases orders phases mv,
+    solveAssignment_complete_iff_excluding_double_descent_valleys.mpr complete mv⟩
 
 /-- Full correctness reduces to correctness on words with no equal
 triple turn. Both cached acceptance and static foldability survive

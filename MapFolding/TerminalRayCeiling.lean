@@ -3182,6 +3182,201 @@ theorem checkedSpanSides_of_uncovered_lower_visible_phases
     exact coveredNotAnchored cover b anchor
   exact remaining x height order injective checked g notTop uncovered notBoth phase
 
+set_option maxHeartbeats 1000000 in
+/-- A known span parity can supply the phase at a missing edge
+when the other edge is anchored. -/
+theorem visibleGapsHaveSpanPhase_of_span_and_one_anchor
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (checked : check (drawWord x height) = true) {g : Gap word} {b : Bool}
+    (anchor : SpanEdgeAnchor order injective g b)
+    (span : (gapSegment order injective g).SpanSidesOpposite)
+    (phase : ∀ child : LowerComponent (gapSegment order injective g),
+      child.val.ofBelowHeight.Within (gapSegment order injective g) →
+        child.val.ofBelowHeight.VisibleGapsHaveSpanPhase order injective) :
+    (gapSegment order injective g).VisibleGapsHaveSpanPhase order injective := by
+  let seg := gapSegment order injective
+  let roof := seg g
+  have stations : ∀ {s t}, IsStation word s → x s = x t → s = t :=
+    drawWord_stations_separate_of_check order checked
+  obtain ⟨edge,_,atLeft⟩ := roof.spanLeft_attained
+  obtain ⟨p,rfl⟩ := (gapSegment_bijective order injective).2 edge
+  have atRoofLeft : x (gapLeft word p) = roof.spanLeft := atLeft
+  obtain ⟨r,atRoofRight⟩ := span_right_word_point order injective roof
+  have outerDiff := span (gapLeft word p) r atRoofLeft atRoofRight
+  have rightPhase : (r.val + 1) % 2 = rightEndParity word g := by
+    rcases anchor with aligned | ⟨child,inside,reaches,childPhase,atSpan⟩
+    · cases b
+      · have same := RayStationStack.coincident_point_parity order injective stations checked
+          (atRoofRight.trans aligned)
+        cases dir : goingRight word g.val <;> simp [gapRight, rightEndParity, dir] at same ⊢ <;> omega
+      · have same := RayStationStack.coincident_point_parity order injective stations checked
+          (atRoofLeft.trans aligned)
+        have point : (gapLeft word g).val % 2 = rightEndParity word g := by
+          cases dir : goingRight word g.val <;> simp [gapLeft, rightEndParity, dir]
+        have color := same.trans point
+        omega
+    · cases b
+      · exact atSpan r (atRoofRight.trans ((span_edges_of_reaching_child checked child inside).2 reaches))
+      · obtain ⟨q,right⟩ := span_right_word_point order injective child.val.ofBelowHeight
+        have aligned := (span_edges_of_reaching_child checked child inside).1 reaches
+        have atChild := atRoofLeft.trans (aligned.trans (spans_ofBelowHeight _).1.symm)
+        have diff := childPhase.spanSidesOpposite checked (gapLeft word p) q atChild right
+        have across := atSpan q (right.trans (spans_ofBelowHeight _).2)
+        omega
+  have leftPhase : (gapLeft word p).val % 2 = rightEndParity word g := by omega
+  have inside (child : LowerComponent roof) {q : Segment (drawWord x height)}
+      (own : q.Within child.val.ofBelowHeight) (within : q.Within roof) :
+      child.val.ofBelowHeight.Within roof := by
+    rcases own.containers_chain within with yes | above
+    · exact yes
+    · exact ((mem_belowHeight.mp child.val.runMem).2.not_ge above.height_le).elim
+  have left : SpanEdgeAnchor order injective g true := by
+    by_cases aligned : roof.spanLeft = roof.left
+    · exact Or.inl aligned
+    have low : roof.spanLeft < roof.left :=
+      lt_of_le_of_ne (span_bounds (Within.refl roof)).1 aligned
+    obtain ⟨q,within,atLeft⟩ := roof.spanLeft_attained
+    have ne : q ≠ roof := fun eq => aligned (eq ▸ atLeft.symm)
+    obtain ⟨child,own,meet⟩ := Segment.exists_lower_component_of_within checked within ne
+    have bounds := span_bounds own
+    have reaches : child.val.spanLeft ≤ roof.left ∧ roof.left < child.val.spanRight :=
+      ⟨((spans_ofBelowHeight _).1.symm.trans_le bounds.1).trans (atLeft.trans_le low.le),meet.2⟩
+    have contained := inside child own within
+    have childPhase := phase child contained
+    refine Or.inr ⟨child,contained,reaches,childPhase,?_⟩
+    intro s right
+    have edge := (span_edges_of_reaching_child checked child contained).1 reaches
+    have diff := childPhase.spanSidesOpposite checked (gapLeft word p) s
+      (atRoofLeft.trans (edge.trans (spans_ofBelowHeight _).1.symm))
+      (right.trans (spans_ofBelowHeight _).2.symm)
+    omega
+  have right : SpanEdgeAnchor order injective g false := by
+    by_cases aligned : roof.spanRight = roof.right
+    · exact Or.inl aligned
+    have high : roof.right < roof.spanRight :=
+      lt_of_le_of_ne (span_bounds (Within.refl roof)).2 (fun eq => aligned eq.symm)
+    obtain ⟨q,within,atRight⟩ := roof.spanRight_attained
+    have ne : q ≠ roof := fun eq => aligned (eq ▸ atRight.symm)
+    obtain ⟨child,own,meet⟩ := Segment.exists_lower_component_of_within checked within ne
+    have bounds := span_bounds own
+    have reaches : child.val.spanLeft < roof.right ∧ roof.right ≤ child.val.spanRight :=
+      ⟨meet.1, (high.le.trans_eq atRight.symm).trans (bounds.2.trans_eq (spans_ofBelowHeight _).2)⟩
+    have contained := inside child own within
+    refine Or.inr ⟨child,contained,reaches,phase child contained,?_⟩
+    intro s edge
+    have atRoof := (span_edges_of_reaching_child checked child contained).2 reaches
+    have same := RayStationStack.coincident_point_parity order injective stations checked
+      (edge.trans (atRoof.symm.trans atRoofRight.symm))
+    omega
+  exact visibleGapsHaveSpanPhase_of_edge_anchors checked left right
+
+private theorem alternating_parity_of_single_missing_step {m : Nat}
+    (value : Fin m → Nat) (even : m % 2 = 0) {middle : Fin m} (after : 0 < middle.val)
+    (ends : value ⟨0,Nat.zero_lt_of_lt middle.isLt⟩ % 2 ≠ value ⟨m-1,by have := middle.isLt; omega⟩ % 2)
+    (known : ∀ a b : Fin m, a.val + 1 = b.val → b ≠ middle → value a % 2 ≠ value b % 2) :
+    value ⟨middle.val-1,by have := middle.isLt; omega⟩ % 2 ≠ value middle % 2 := by
+  let first : Fin m := ⟨0,Nat.zero_lt_of_lt middle.isLt⟩
+  have before (a : Nat) (lt : a < middle.val) :
+      value ⟨a,lt.trans middle.isLt⟩ % 2 = (value first + a) % 2 := by
+    induction a with
+    | zero => simp [first]
+    | succ a ih =>
+      have old := ih (Nat.lt_of_succ_lt lt)
+      have next := known ⟨a,(Nat.lt_of_succ_lt lt).trans middle.isLt⟩ ⟨a+1,lt.trans middle.isLt⟩ rfl
+        (fun eq => lt.ne (congrArg Fin.val eq))
+      change value ⟨a+1,lt.trans middle.isLt⟩ % 2 = (value first + (a+1)) % 2
+      omega
+  have afterMiddle (d : Nat) (lt : middle.val + d < m) :
+      value ⟨middle.val + d,lt⟩ % 2 = (value middle + d) % 2 := by
+    induction d with
+    | zero => simp
+    | succ d ih =>
+      have old := ih (by omega)
+      have different : (⟨middle.val+(d+1),lt⟩ : Fin m) ≠ middle := by
+        intro eq
+        have values : middle.val+(d+1) = middle.val := congrArg Fin.val eq
+        omega
+      have next := known ⟨middle.val + d,by omega⟩ ⟨middle.val+(d+1),lt⟩
+        (by simp [Nat.add_assoc]) different
+      omega
+  have left := before (middle.val-1) (by omega)
+  let d := m-1-middle.val
+  have right := afterMiddle d (by dsimp [d]; have := middle.isLt; omega)
+  have index : (⟨middle.val+d,by dsimp [d]; have := middle.isLt; omega⟩ : Fin m) =
+      ⟨m-1,by have := middle.isLt; omega⟩ := Fin.ext (by dsimp [d]; have := middle.isLt; omega)
+  rw [index] at right
+  dsimp [d] at right
+  change value first % 2 ≠ _ at ends
+  have := middle.isLt
+  omega
+
+/-- A covered ceiling with known span parity and at most one unknown
+interior child parity determines that child's opposite span sides. -/
+theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.spanSidesOpposite_of_one_missing_child
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    {g : Gap word} {m : Nat} (chain : CoveredCeilingChain order injective g m)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (span : (gapSegment order injective g).SpanSidesOpposite)
+    {t : Fin (m + 1)} (after : 0 < t.val) (before : t.val < m)
+    (others : ∀ u, u ≠ t → (chain.component u).val.val.ofBelowHeight.SpanSidesOpposite) :
+    (chain.component t).val.val.ofBelowHeight.SpanSidesOpposite := by
+  let child (k : Fin (m + 1)) := (chain.component k).val.val.ofBelowHeight
+  let f (k : Fin m) := (chain.ray k).val.val
+  let first : Fin m := ⟨0,by omega⟩
+  let last : Fin m := ⟨m-1,by omega⟩
+  let middle : Fin m := ⟨t.val,before⟩
+  let previous : Fin m := ⟨t.val-1,by omega⟩
+  have atLast : last.succ = Fin.last m := Fin.ext (by change m-1+1=m; omega)
+  have atPrev : previous.succ = t := Fin.ext (by change t.val-1+1=t.val; omega)
+  have notFirst : (0 : Fin (m + 1)) ≠ t := fun eq => after.ne' (congrArg Fin.val eq.symm)
+  have notLast : Fin.last m ≠ t := fun eq => before.ne (congrArg Fin.val eq.symm)
+  obtain ⟨p,_,lo⟩ := (child 0).spanLeft_attained
+  obtain ⟨q,rfl⟩ := (gapSegment_bijective order injective).2 p
+  obtain ⟨s,hi⟩ := span_right_word_point order injective (child (Fin.last m))
+  obtain ⟨spanL,spanR⟩ := chain.span_eq_child_ends checked covered
+  have outer := span (gapLeft word q) s
+    (lo.trans ((spans_ofBelowHeight _).1.trans spanL.symm))
+    (hi.trans ((spans_ofBelowHeight _).2.trans spanR.symm))
+  have firstContact : x (markerPoint (chain.ray first).val) = (child 0).spanRight := by
+    exact ((spans_ofBelowHeight _).2.trans (chain.leftEnd first)).symm
+  have lastContact : x (markerPoint (chain.ray last).val) = (child (Fin.last m)).spanLeft := by
+    have edge := chain.rightStart last
+    rw [atLast] at edge
+    exact ((spans_ofBelowHeight _).1.trans edge).symm
+  have diffFirst := others 0 notFirst _ _ lo firstContact
+  have diffLast := others (Fin.last m) notLast _ _ lastContact hi
+  have ends : f first % 2 ≠ f last % 2 := by
+    change (gapLeft word q).val % 2 ≠ (f first + 1) % 2 at diffFirst
+    change (f last + 1) % 2 ≠ s.val % 2 at diffLast
+    omega
+  have known (a b : Fin m) (next : a.val + 1 = b.val) (different : b ≠ middle) :
+      f a % 2 ≠ f b % 2 := by
+    have middleEq : a.succ = b.castSucc := Fin.ext next
+    have ne : a.succ ≠ t := fun eq => different (Fin.ext (next.symm.trans (congrArg Fin.val eq)))
+    have right := chain.leftEnd b
+    rw [← middleEq] at right
+    have diff := others a.succ ne (markerPoint (chain.ray a).val) (markerPoint (chain.ray b).val)
+      (((spans_ofBelowHeight _).1.trans (chain.rightStart a)).symm)
+      (((spans_ofBelowHeight _).2.trans right).symm)
+    change (f a + 1) % 2 ≠ (f b + 1) % 2 at diff
+    omega
+  have different : f previous % 2 ≠ f middle % 2 :=
+    alternating_parity_of_single_missing_step f (chain.even_contacts checked covered) after ends known
+  have left := chain.rightStart previous
+  rw [atPrev] at left
+  have right := chain.leftEnd middle
+  intro a b lo hi
+  have stations : ∀ {s t}, IsStation word s → x s = x t → s = t :=
+    drawWord_stations_separate_of_check order checked
+  rw [RayStationStack.coincident_point_parity order injective stations checked
+      (lo.trans ((spans_ofBelowHeight _).1.trans left)),
+    RayStationStack.coincident_point_parity order injective stations checked
+      (hi.trans ((spans_ofBelowHeight _).2.trans right))]
+  change (f previous+1) % 2 ≠ (f middle+1) % 2
+  omega
+
 /-- A spanning gap or an anchored covered ceiling with certified
 lower components supplies a phase for the upper boundary. -/
 inductive SpanPhaseCertificate
