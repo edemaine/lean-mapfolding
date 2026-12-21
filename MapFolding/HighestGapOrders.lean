@@ -1,5 +1,6 @@
 import MapFolding.FinalCeilingOrders
 import MapFolding.CoveredCeilingSideCaps
+import MapFolding.PairedCeilingContraction
 
 /-! At the unique highest gap, a turn-only child can expose a wall for
 an attaching turn by sweeping the child together with the highest gap. -/
@@ -580,6 +581,93 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_left_cap
   exact ⟨⟨⟨PartialWallOrder.restrict layout _, fun _ _ overlap low => nested _ _ low overlap,
     fun {j} cross {_} _ _ _ => (cross (same j.castSucc j.succ)).elim⟩⟩,
     fun cross => (cross (same _ _)).elim⟩
+
+/-- A covered highest gap with no visible rays has one lower
+component. The remaining gaps are all below its highest gap. -/
+theorem single_lower_gap_of_covered_highest_without_visible_ray
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true) {g : Gap w} (covered : GapCovered x h g)
+    (within : ∀ p : Gap w, (gapSegment order injective p).Within (gapSegment order injective g))
+    (highest : ∀ p : Gap w, p ≠ g → h (gapRun w p) < h (gapRun w g))
+    (noRay : ∀ j, ¬ VisibleToGap x h j g) :
+    ∃ q : Gap w, h (gapRun w q) < h (gapRun w g) ∧
+      ∀ p : Gap w, p ≠ g → (gapSegment order injective p).Within (gapSegment order injective q) := by
+  obtain ⟨m, ⟨chain⟩⟩ := exists_covered_ceiling_chain order injective (fun {_ _} => stations) checked covered
+  have zero : m = 0 := by
+    by_contra ne
+    let i : Fin m := ⟨0, Nat.pos_of_ne_zero ne⟩
+    exact noRay (chain.ray i).val (chain.ray i).property
+  obtain ⟨q, read⟩ := (gapSegment_bijective order injective).surjective (chain.component 0).val.val.ofBelowHeight
+  have own : chain.Owns 0 q := by
+    unfold CoveredCeilingChain.Owns
+    rw [read]
+    exact Within.refl _
+  have qLow := ((chain.mem_lowerColumns_iff_within checked).mp (chain.mem_lowerColumns.mpr ⟨0, own⟩)).1
+  refine ⟨q, by simpa only [Segment.height, gapSegment_height] using qLow, ?_⟩
+  intro p ne
+  have pLow : (gapSegment order injective p).height < (gapSegment order injective g).height := by
+    simpa only [Segment.height, gapSegment_height] using highest p ne
+  obtain ⟨t, pt⟩ := chain.mem_lowerColumns.mp
+    ((chain.mem_lowerColumns_iff_within checked).mpr ⟨pLow, within p⟩)
+  have first : t = 0 := Fin.ext (by have bound := t.isLt; omega)
+  unfold CoveredCeilingChain.Owns at pt
+  rwa [first, ← read] at pt
+
+/-- The remaining highest-gap cases after the paired ceiling
+construction are uncovered endpoint ceilings and covered ceilings
+with one lower component and no visible rays. -/
+def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
+    ∀ (w : List Junction),
+      (∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) →
+      ∀ (first : Bool) (x : WordPoint w → Nat) (h : RunIndex w → Nat),
+      ∀ (order : WordDrawingOrder x h) (injective : Function.Injective h),
+      (∀ {s t}, IsStation w s → x s = x t → s = t) →
+      ∀ (_checked : check (drawWord x h) = true),
+      (∀ p : Gap w, 0 < p.val → p.val < w.length → ¬ Nonempty (CeilingCut x p)) →
+      (∀ line, DiagramSeparator x line → raysAt x line = ∅) →
+      ∀ g : Gap w,
+      (∀ p : Gap w, (gapSegment order injective p).Within (gapSegment order injective g)) →
+      (∀ p : Gap w, p ≠ g → h (gapRun w p) < h (gapRun w g)) →
+      (gapSegment order injective g).run.marks = [] →
+      (∀ a, ¬ CeilingDecomposition order injective g a) →
+      (g = Fin.last w.length → (gapSegment order injective g).run.forward = true →
+        ∀ j, ¬ VisibleToGap x h j g) →
+      ((¬ GapCovered x h g ∧ (g = 0 ∨ g = Fin.last w.length)) ∨
+        (GapCovered x h g ∧ (∀ j, ¬ VisibleToGap x h j g) ∧
+          ∃ q : Gap w, h (gapRun w q) < h (gapRun w g) ∧
+          ∀ p : Gap w, p ≠ g → (gapSegment order injective p).Within (gapSegment order injective q))) →
+      (∀ m (chain : CoveredCeilingChain order injective g m), GapCovered x h g →
+        ∃ t j, chain.Owns t j.castSucc ∧ chain.Owns t j.succ ∧ (w.get j).switchWalls = true ∧
+          ¬ (t = 0 ∧ 0 < m ∧ x (gapLeft w g) ≤ (chain.component 0).val.val.spanLeft)) →
+      ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h
+
+/-- The paired caps resolve every covered highest gap with a
+visible ray in the drawing-size induction. -/
+theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
+    (remaining : RemainingHighestGapOrdersAfterPairedCaps) :
+    ∀ w, CompatibleDrawingOrders w := by
+  classical
+  apply compatibleDrawingOrders_of_remaining_highest_gaps_after_left_cap
+  intro w smaller first x h order injective stations checked noCut noRays g within highest marks covered
+    noDecomposition noFinal noChildren
+  by_cases visible : GapCovered x h g ∧ ∃ j, VisibleToGap x h j g
+  · exact exists_layout_of_paired_highest_ceiling order injective checked visible.1 highest marks
+      visible.2 smaller first
+  · refine remaining w smaller first x h order injective (fun {_ _} => stations) checked noCut noRays
+      g within highest marks noDecomposition noFinal ?_ noChildren
+    by_cases relevant : GapCovered x h g
+    · have noVisible (j : Fin w.length) : ¬ VisibleToGap x h j g :=
+        fun ray => visible ⟨relevant, j, ray⟩
+      exact Or.inr ⟨relevant, noVisible, single_lower_gap_of_covered_highest_without_visible_ray
+        order injective (fun {_ _} => stations) checked relevant within highest noVisible⟩
+    · refine Or.inl ⟨relevant, ?_⟩
+      by_cases zero : g.val = 0
+      · exact Or.inl (Fin.ext zero)
+      · have final : w.length ≤ g.val := Nat.le_of_not_gt fun interior =>
+          relevant (covered (Nat.pos_of_ne_zero zero) interior)
+        exact Or.inr (Fin.ext (Nat.le_antisymm (Nat.le_of_lt_succ g.isLt) final))
 
 theorem compatibleDrawingOrders_of_remaining_highest_gaps
     (remaining : ∀ (w : List Junction),

@@ -661,3 +661,17 @@ theorem exists_merged_layout {n m : Nat} {first : Bool} {letters : Fin n → Jun
       (wallKeys k (b ^^ (letters k).switchWalls)).2] using safe
 
 end MapFolding.ComponentAssembly.RoofFrame
+
+namespace MapFolding.ComponentAssembly.RoofFrame
+
+theorem slot_eq_inside {α : Type} {frame : RoofFrame α} {a : α} :
+    frame.slot a = 2 ↔ frame.roofLow (frame.part a) < frame.rank a ∧
+      frame.rank a < frame.roofHigh (frame.part a) := roofSlot_two
+
+theorem slot_eq_lower_wall {α : Type} {frame : RoofFrame α} {a : α} :
+    frame.slot a = 1 ↔ frame.rank a = frame.roofLow (frame.part a) := roofSlot_one
+
+theorem slot_eq_upper_wall {α : Type} {frame : RoofFrame α} {a : α} :
+    frame.slot a = 3 ↔ frame.rank a = frame.roofHigh (frame.part a) := roofSlot_three (frame.good _)
+
+end MapFolding.ComponentAssembly.RoofFrame

@@ -222,6 +222,7 @@ import MapFolding.CoveredCeilingSideCaps
 import MapFolding.PairedCeilingOrders
 import MapFolding.PairedCeilingAssembly
 import MapFolding.RoofWallMerge
+import MapFolding.PairedCeilingContraction
 import MapFolding.CorrectnessReduction
 import MapFolding.TurnSubdivision
 import MapFolding.TurnContraction

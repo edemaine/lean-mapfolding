@@ -17,6 +17,7 @@ import MapFolding.TerminalRayCeiling
 import MapFolding.TerminalPruning
 import MapFolding.InitialRunCeiling
 import MapFolding.CapPrefix
+import MapFolding.HighestGapOrders
 
 namespace MapFolding.GluingCandidate
 
@@ -3978,6 +3979,20 @@ theorem solveAssignment_correct_of_remaining_orders_lower_phases_and_north_cases
     solveAssignment mv = true ↔ FlatFoldable mv :=
   ⟨solveAssignment_sound_of_remaining_orders_and_lower_visible_phases orders phases mv,
     solveAssignment_complete_iff_excluding_double_descent_valleys.mpr complete mv⟩
+
+/-- The paired ceiling induction and the reduced north-opening
+completeness cases suffice for correctness of the cached solver. -/
+theorem solveAssignment_correct_of_highest_gaps_after_paired_caps
+    (orders : RemainingHighestGapOrdersAfterPairedCaps)
+    (complete : RemainingNorthCompletenessWith (fun w =>
+      ¬ (DoubleDescentValleyTail w ∨ DoubleDescentValleyTail (reverseWord w)) →
+      3 < (w.filter (fun j => !j.switchWalls)).length →
+      FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true))
+    {n : Nat} (mv : Assignment (n + 1)) :
+    solveAssignment mv = true ↔ FlatFoldable mv :=
+  ⟨solveAssignment_sound_of_compatible_drawing_orders
+      (compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps orders) mv,
+    solveAssignment_complete_iff_excluding_three_turns_and_double_descent_valleys.mpr complete mv⟩
 
 /-- The remaining ceiling wall orders and north-opening completeness
 cases with at least four turns suffice for correctness of the cached solver. -/

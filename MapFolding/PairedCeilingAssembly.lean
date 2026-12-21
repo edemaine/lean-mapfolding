@@ -15,7 +15,8 @@ private theorem rightBlock_mono_cut {w : List Junction} {x : WordPoint w → Nat
   fun atRight => decide_eq_true (apart.le.trans (of_decide_eq_true atRight))
 
 set_option maxHeartbeats 950000 in
-private def twoSeparatorChain {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+/-- The two separator interfaces, indexed in geometric order. -/
+def twoSeparatorChain {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
     {left right : Nat} {first : Bool}
     (ord : WordDrawingOrder x h) (inj : Function.Injective h)
     (stations : ∀ {s t}, IsStation w s → x s = x t → s = t) (checked : check (drawWord x h) = true)
