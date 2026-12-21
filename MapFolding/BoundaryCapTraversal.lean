@@ -903,7 +903,8 @@ theorem exists_checked_capLeftSlice_of_valid_slice {runs : List Run} {line top :
     (bounded : ∀ r ∈ runs, r.height ≤ top)
     (margin : ∀ r ∈ slice runs 0 line, top + 1 + top < r.left)
     (hasPort : ∃ r ∈ slice runs 0 line, r.right = line) :
-    ∃ bound, check (orientRight (capLeftSlice runs line top) bound) = true := by
+    ∃ bound, check (orientRight (capLeftSlice runs line top) bound) = true ∧
+      ∀ r ∈ capLeftSlice runs line top, ∀ p ∈ r.points, p ≤ bound := by
   classical
   let raw := capLeftSlice runs line top
   let bound := (abscissas raw).toFinset.sup id
@@ -924,7 +925,7 @@ theorem exists_checked_capLeftSlice_of_valid_slice {runs : List Run} {line top :
     simp [empty] at present
   obtain ⟨path, conditions⟩ :=
     capLeftSlice_conditions_of_slice checked valid fresh noLeft bounded margin hasPort
-  exact ⟨bound, check_orientRight within path conditions nonempty⟩
+  exact ⟨bound, check_orientRight within path conditions nonempty, within⟩
 
 /-- The normalized cap traversal is checked and strictly smaller
 whenever at least one ray meets the clipping boundary. -/
@@ -940,7 +941,7 @@ theorem exists_checked_capLeftSlice {runs : List Run} {line top : Nat}
   have zero : IsSeparator runs 0 := by
     intro r mem a b segment impossible
     omega
-  obtain ⟨bound, valid⟩ := exists_checked_capLeftSlice_of_valid_slice checked
+  obtain ⟨bound, valid, _⟩ := exists_checked_capLeftSlice_of_valid_slice checked
     ((RunConditions.of_check checked).slice zero separator) fresh noLeft bounded margin hasPort
   have ⟨_, size⟩ := capLeftSlice_size (top := top) checked separator noRight hasPort
   have ports : (((slice runs 0 line).filter fun r => r.right = line).length) > 0 := by
