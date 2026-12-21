@@ -1127,6 +1127,9 @@ suffix gives an extreme start. The additional turn and ray run extend
 the drawing on the far side without covering that start.
 The west-east-west finish uses a long ray extension to force the nested
 match in reverse. Its positioned drawing starts beyond all lower runs.
+For east-west-east with an unmarked ascent, the opening arm can be
+inserted below the ascent in the reversed drawing. Its matched rays
+replace the rays it hides with the same total balance.
 [CorrectnessReduction.lean](MapFolding/CorrectnessReduction.lean)
 A split exposed on the two folded sides of a static wall order induces
 the required terminal exposure in each factor by restriction and reversal.
