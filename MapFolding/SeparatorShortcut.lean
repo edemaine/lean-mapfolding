@@ -56,7 +56,8 @@ private theorem first_of_prefix_edge {α : Type} {pre : List α} {a u v : α}
       · exact List.mem_cons.mpr (Or.inl (congrArg Prod.fst leading))
       · exact List.mem_cons_of_mem _ (ih later)
 
-private theorem markAt_of_separator_crossing {runs : List Run} {r : Run} {line : Nat}
+/-- A run crossing a separator has a marker at that separator. -/
+theorem markAt_of_separator_crossing {runs : List Run} {r : Run} {line : Nat}
     (separator : IsSeparator runs line) (mem : r ∈ runs)
     (cross : r.left < line ∧ line < r.right) : ∃ color, (line, color) ∈ r.marks := by
   obtain ⟨l, h, segment, lo, hi⟩ := r.segment_covering_unit cross.1.le cross.2
