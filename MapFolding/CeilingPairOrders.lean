@@ -83,6 +83,39 @@ def ExteriorPortsFit (cols : Finset (Gap word)) (g : Gap word)
     GapIncident p k → p ∈ cols → j.val % 2 = k.val % 2 →
     p = portColumn g j ∨ inside p (portColumn g j)
 
+/-- Enclose an assembled order by a ceiling. Gaps above the ceiling
+in the drawing may be enclosed when they do not overlap it. -/
+theorem SublevelWallOrder.enclose_ceiling
+    {g : Gap word} {root : Segment (drawWord x height)} {cols : Finset (Gap word)}
+    (wall : PartialWallOrder first word.get cols)
+    (absent : g ∉ cols) (turns : EnclosingTurns cols g word.get)
+    (overlapsBelow : ∀ {p}, p ∈ cols → GapOverlap x g p →
+      height (gapRun word p) ≤ height (gapRun word g))
+    (columns : insert g cols =
+      sublevelColumns (order := order) (injective := injective) root)
+    (nested : ∀ {p q}, p ∈ cols → q ∈ cols → GapOverlap x p q →
+      height (gapRun word p) < height (gapRun word q) →
+      InsideTunnel (coordinateInterval wall.coord p) (coordinateInterval wall.coord q))
+    (exposed : ∀ {j p}, ¬ RetainedCut cols j → GapIncident p j → p ∈ cols →
+      ∀ a, wall.Exposed (j.val % 2) (a, p))
+    (fits : ExteriorPortsFit cols g (fun p q =>
+      InsideTunnel (coordinateInterval wall.coord p) (coordinateInterval wall.coord q))) :
+    ∃ out : SublevelWallOrder order injective first root, out.Encloses g := by
+  obtain ⟨layout, compare, encloses, expose⟩ :=
+    insert_outermost_with_exterior_ports wall absent turns (fun {_ _} => exposed) (fun {_ _ _} => fits)
+  obtain ⟨out, coords⟩ := SublevelWallOrder.of_columns_eq columns layout (by
+    intro p q pm qm overlaps less
+    rcases Finset.mem_insert.mp pm with rfl | pb <;> rcases Finset.mem_insert.mp qm with rfl | qb
+    · exact ((lt_irrefl _) less).elim
+    · exact ((overlapsBelow qb overlaps).not_gt less).elim
+    · exact encloses p pb
+    · have inside := nested pb qb overlaps less
+      exact ⟨(compare qb pb).mpr inside.1, (compare pb qb).mpr inside.2⟩) (fun {_ _} => expose)
+  refine ⟨out, ⟨mem_sublevelColumns.mp (columns ▸ Finset.mem_insert_self g cols), ?_⟩⟩
+  intro p own ne
+  rw [coords]
+  exact encloses p ((Finset.mem_insert.mp (columns.symm ▸ mem_sublevelColumns.mpr own)).resolve_left ne)
+
 /-- The base order supplies a requested containment either by
 geometric nesting or by its distinguished enclosing tunnel. -/
 def FitsInBase (order : WordDrawingOrder x height) (injective : Function.Injective height)
@@ -179,8 +212,6 @@ theorem CeilingsWithCommonBase.assemble {g c base : Gap word} {enclosing : Gap w
   have cTurns : EnclosingTurns mid c word.get :=
     fun j turn => enclosing_turns_of_lower_gaps order (fun h => absentC (Finset.mem_insert_of_mem h))
       (fun {_} => low) j (oldC turn)
-  obtain ⟨wall, finalCompare, wrap, free⟩ := insert_outermost_with_exterior_ports
-    inner absentC cTurns (fun {_ _} => freeInner) (fun {_ _ _} => secondFit)
   have nestInner {p q} (pm : p ∈ mid) (qm : q ∈ mid) (ov : GapOverlap x p q)
       (below : height (gapRun word p) < height (gapRun word q)) :
       InsideTunnel (coordinateInterval inner.coord p) (coordinateInterval inner.coord q) := by
@@ -190,23 +221,12 @@ theorem CeilingsWithCommonBase.assemble {g c base : Gap word} {enclosing : Gap w
     · exact wrapInner p pb
     · have inside := lower.nested (mem_sublevelColumns.mp pb) (mem_sublevelColumns.mp qb) ov below
       exact ⟨(compare qb pb).mpr inside.1, (compare pb qb).mpr inside.2⟩
-  have nest {p q} (pm : p ∈ insert c mid) (qm : q ∈ insert c mid) (ov : GapOverlap x p q)
-      (below : height (gapRun word p) < height (gapRun word q)) :
-      InsideTunnel (coordinateInterval wall.coord p) (coordinateInterval wall.coord q) := by
-    rcases Finset.mem_insert.mp pm with rfl | keptP <;> rcases Finset.mem_insert.mp qm with rfl | keptQ
-    · exact ((lt_irrefl _) below).elim
-    · rcases Finset.mem_insert.mp keptQ with rfl | qb
-      · exact (shape.disjoint ov).elim
-      · exact ((low qb).not_gt below).elim
-    · exact wrap p keptP
-    · have inside := nestInner keptP keptQ ov below
-      exact ⟨(finalCompare keptQ keptP).mpr inside.1, (finalCompare keptP keptQ).mpr inside.2⟩
-  obtain ⟨out, coords⟩ := SublevelWallOrder.of_columns_eq shape.columns wall
-    (fun {_ _} => nest) (fun {_ _} => free)
-  refine ⟨out, ⟨mem_sublevelColumns.mp (shape.columns ▸ Finset.mem_insert_self c mid), ?_⟩⟩
-  intro p own ne
-  rw [coords]
-  exact wrap p ((Finset.mem_insert.mp (shape.columns.symm ▸ mem_sublevelColumns.mpr own)).resolve_left ne)
+  refine SublevelWallOrder.enclose_ceiling inner absentC cTurns ?_ shape.columns
+    (fun {_ _} => nestInner) (fun {_ _} => freeInner) (fun {_ _ _} => secondFit)
+  intro p pm ov
+  rcases Finset.mem_insert.mp pm with rfl | pb
+  · exact (shape.disjoint ov).elim
+  · exact (low pb).le
 
 /-- Add the highest gap to an assembled lower wall order. Every exterior
 port must avoid crossing the new turn links on its page. -/
@@ -225,21 +245,9 @@ private theorem SublevelWallOrder.enclose_lower
       InsideTunnel (coordinateInterval wall.coord p) (coordinateInterval wall.coord q))) :
     ∃ out : SublevelWallOrder order injective first (gapSegment order injective g), out.Encloses g := by
   have absent : g ∉ cols := fun gm => (lt_irrefl _) (lower gm)
-  obtain ⟨layout, compare, encloses, expose⟩ := insert_outermost_with_exterior_ports wall absent
+  exact SublevelWallOrder.enclose_ceiling wall absent
     (enclosing_turns_of_lower_gaps order absent (fun {_} => lower))
-    (fun {_ _} => exposed) (fun {_ _ _} => fits)
-  obtain ⟨out, coords⟩ := SublevelWallOrder.of_columns_eq columns layout (by
-    intro p q pm qm overlaps less
-    rcases Finset.mem_insert.mp pm with rfl | pb <;> rcases Finset.mem_insert.mp qm with rfl | qb
-    · exact ((lt_irrefl _) less).elim
-    · exact ((lower qb).not_gt less).elim
-    · exact encloses p pb
-    · have inside := nested pb qb overlaps less
-      exact ⟨(compare qb pb).mpr inside.1, (compare pb qb).mpr inside.2⟩) (fun {_ _} => expose)
-  refine ⟨out, ⟨Within.refl _, ?_⟩⟩
-  intro p own ne
-  rw [coords]
-  exact encloses p ((Finset.mem_insert.mp (columns.symm ▸ mem_sublevelColumns.mpr own)).resolve_left ne)
+    (fun pm _ => (lower pm).le) columns (fun {_ _} => nested) (fun {_ _} => exposed) fits
 
 /-- With one lower component, every exterior port already exposed by
 the child stays exposed if it fits in the tunnel of each new turn

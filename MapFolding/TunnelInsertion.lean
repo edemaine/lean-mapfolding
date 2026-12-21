@@ -666,6 +666,60 @@ private theorem slots_of_extension (old : PartialWallOrder first word columns)
       (reindexed.links j k (retained_of_incident incident)
         ⟨Finset.mem_insert_of_mem retained.1, Finset.mem_insert_of_mem retained.2⟩ different parity a b)
 
+/-- An enclosing turn can insert its new tunnel immediately outside
+a single attaching tunnel. The port can be inside links on the same
+page because the inserted walls stay within those same links. -/
+theorem InsertionSlots.tightAround (old : PartialWallOrder first word columns)
+    (absent : g ∉ columns) {q : Column n} (qm : q ∈ columns)
+    (onePort : ∀ j, IncidentCut columns g j → portColumn g j = q)
+    {required : Finset (Column n)}
+    (inside : ∀ i ∈ required, i = q ∨
+      InsideTunnel (coordinateInterval old.coord i) (coordinateInterval old.coord q)) :
+    InsertionSlots old g required (old.coord (false, q)) (old.coord (true, q) + 1) := by
+  have width := old.ordered q qm
+  refine ⟨by omega, ?_, ?_, ?_, ?_⟩
+  · intro i im
+    have iWidth := old.ordered i im
+    by_cases same : i = q
+    · subst i
+      unfold BetweenSlot
+      omega
+    · rcases old.laminar im qm same with apart | apart | nest | nest <;>
+        unfold BelowTunnel InsideTunnel coordinateInterval BetweenSlot at * <;> omega
+  · intro i im
+    rcases inside i im with rfl | nest
+    · exact ⟨le_rfl, Nat.lt_succ_self _⟩
+    · unfold InsideTunnel coordinateInterval at nest
+      omega
+  · intro j inc
+    rw [onePort j inc]
+    exact ⟨le_rfl, Nat.lt_succ_self _⟩
+  · intro j k inc kept side a b
+    have different : j ≠ k := by
+      rintro rfl
+      exact absent (inc.elim (fun h => h.1 ▸ kept.1) (fun h => h.1 ▸ kept.2))
+    obtain ⟨ll, lr, rl, rr⟩ := separated_cuts different side
+    have awayL : q ≠ k.castSucc := by
+      rw [← onePort j inc]
+      unfold portColumn
+      split <;> assumption
+    have awayR : q ≠ k.succ := by
+      rw [← onePort j inc]
+      unfold portColumn
+      split <;> assumption
+    have leftNe (a : Bool) : old.coord (b, k.castSucc) ≠ old.coord (a, q) := fun eq =>
+      awayL.symm (congrArg Prod.snd (old.distinct kept.1 qm eq))
+    have rightNe (a : Bool) : old.coord (b ^^ (word k).switchWalls, k.succ) ≠ old.coord (a, q) := fun eq =>
+      awayR.symm (congrArg Prod.snd (old.distinct kept.2 qm eq))
+    rw [onePort j inc]
+    cases a <;> simp only [link, Bool.false_eq_true, ↓reduceIte, BetweenSlot, BetweenWalls]
+    · have l := leftNe false
+      have r := rightNe false
+      omega
+    · have l := leftNe true
+      have r := rightNe true
+      omega
+
 /-- Inserting an enclosing tunnel in a fixed partial wall order is
 equivalent to finding two slots satisfying the seam, turn, and
 same-side link comparisons. -/

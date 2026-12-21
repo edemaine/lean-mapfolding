@@ -652,3 +652,129 @@ theorem flatFoldable : FlatFoldable (Assignment.fromJunctions false w.get) := by
   exact ⟨out⟩
 
 end MapFolding.UnusedStripPageExample
+
+namespace MapFolding.BlockedSublevelExample
+
+open GluingCandidate RayDiagram RayDiagram.Segment RayFaceAccounting
+  ComponentAssembly StackAssembly TunnelInsertion TunnelWallOrder
+
+private abbrev w : List Junction := [.east, .east, .west, .west]
+private def x : WordPoint w → Nat := ([0, 6, 5, 10, 8, 12] : List Nat).get
+private def h : RunIndex w → Nat := ([5, 3, 2, 4, 6] : List Nat).get
+private theorem order : WordDrawingOrder x h := ⟨by decide, by decide, by decide⟩
+private theorem injective : Function.Injective h := by unfold Function.Injective; decide
+private noncomputable abbrev segment := gapSegment order injective
+
+private theorem own2 : (segment 2).Within (segment 3) :=
+  Within.of_overlap (by simp only [segment, Segment.height, gapSegment_height]; decide)
+    (show GapOverlap x 2 3 by unfold GapOverlap; decide)
+
+private theorem own1 : (segment 1).Within (segment 3) := by
+  have low : (segment 1).height ≤ (segment 3).height := by
+    simp only [segment, Segment.height, gapSegment_height]
+    decide
+  have step : ConnectedBelow (segment 3).height (segment 1) (segment 2) :=
+    ConnectedBelow.of_overlap low own2.1 (show GapOverlap x 1 2 by unfold GapOverlap; decide)
+  exact step.trans own2
+
+private theorem excluded {p : Gap w}
+    (high : h (gapRun w 3) < h (gapRun w p)) : ¬ (segment p).Within (segment 3) := by
+  intro owns
+  exact high.not_ge (by simpa only [segment, Segment.height, gapSegment_height] using owns.height_le)
+
+/-- In this checked EEWW drawing the two exterior turns of the
+sublevel at gap 3 cannot both have exposed ports. -/
+theorem checked_and_no_sublevel_order (first : Bool) :
+    check (drawWord x h) = true ∧
+      ¬ Nonempty (SublevelWallOrder order injective first (segment 3)) := by
+  refine ⟨by decide, ?_⟩
+  rintro ⟨out⟩
+  have own3 : (segment 3).Within (segment 3) := Within.refl _
+  have m1 := mem_sublevelColumns.mpr own1
+  have m2 := mem_sublevelColumns.mpr own2
+  have m3 := mem_sublevelColumns.mpr own3
+  have not0 : ¬ RetainedCut (sublevelColumns (order := order) (injective := injective) (segment 3)) (0 : Fin w.length) :=
+    fun kept => excluded (by decide : h (gapRun w 3) < h (gapRun w 0)) (mem_sublevelColumns.mp kept.1)
+  have not3 : ¬ RetainedCut (sublevelColumns (order := order) (injective := injective) (segment 3)) (3 : Fin w.length) :=
+    fun kept => excluded (by decide : h (gapRun w 3) < h (gapRun w 4)) (mem_sublevelColumns.mp kept.2)
+  have turn1 : RetainedCut _ (1 : Fin w.length) := ⟨m1, m2⟩
+  have turn2 : RetainedCut _ (2 : Fin w.length) := ⟨m2, m3⟩
+  have in1 : InsideTunnel (coordinateInterval out.walls.coord 2) (coordinateInterval out.walls.coord 1) :=
+    out.walls.step 1 turn1
+  have in3 : InsideTunnel (coordinateInterval out.walls.coord 2) (coordinateInterval out.walls.coord 3) :=
+    out.walls.step 2 turn2
+  have laminar := out.walls.laminar m1 m3 (by decide : (1 : Gap w) ≠ 3)
+  have width := out.walls.ordered 2 m2
+  have free1 := out.exposed not0 (Or.inr rfl) own1 false 2 turn2 rfl false
+  have free3 := out.exposed not3 (Or.inl rfl) own3 false 1 turn1 rfl false
+  change ¬ BetweenWalls (out.walls.coord (false, 2)) (out.walls.coord (false, 3))
+    (out.walls.coord (false, 1)) at free1
+  change ¬ BetweenWalls (out.walls.coord (false, 1)) (out.walls.coord (false, 2))
+    (out.walls.coord (false, 3)) at free3
+  rcases laminar with apart | apart | nest | nest <;>
+    unfold BelowTunnel InsideTunnel coordinateInterval BetweenWalls at * <;> omega
+
+theorem sublevel_not_maximal : ¬ (segment 3).IsTop := by
+  intro maximal
+  have beneath : (segment 3).Within (segment 4) :=
+    Within.of_overlap (by simp only [segment, Segment.height, gapSegment_height]; decide)
+      (show GapOverlap x 3 4 by unfold GapOverlap; decide)
+  exact (by decide : (3 : Gap w) ≠ 4)
+    (gapSegment_injective order injective (maximal _ beneath))
+
+private abbrev core : Finset (Gap w) := {1, 2, 3}
+
+private def coreOrder (first : Bool) : PartialWallOrder first w.get core where
+  coord := fun (high, q) =>
+    if high then ([0, 5, 3, 4, 0] : List Nat).get q else ([0, 0, 2, 1, 0] : List Nat).get q
+  distinct := by
+    unfold Set.InjOn
+    decide
+  ordered := by decide
+  laminar := by unfold LaminarTunnels BelowTunnel InsideTunnel; decide
+  step := by
+    intro j
+    fin_cases j <;> unfold TunnelStep RetainedCut <;> dsimp [BelowTunnel, InsideTunnel] <;> decide
+  links := by unfold RetainedCut linkCrosses Alternates; decide
+
+/-- Both exterior turns can be inserted around their own attaching
+tunnels. The second insertion works inside links covering its port. -/
+theorem flatFoldable_by_tight_insertion (first : Bool) :
+    FlatFoldable (Assignment.fromJunctions first w.get) := by
+  let old := coreOrder first
+  have absent0 : (0 : Gap w) ∉ core := by decide
+  have turn0 : EnclosingTurns core 0 w.get := by unfold EnclosingTurns IncidentCut; decide
+  have port0 : ∀ j, IncidentCut core 0 j → portColumn 0 j = 1 := by
+    unfold IncidentCut portColumn
+    decide
+  have coreSubset : ({1, 2} : Finset (Gap w)) ⊆ core := by decide
+  have fit0 : ∀ p ∈ ({1, 2} : Finset (Gap w)), p = 1 ∨
+      InsideTunnel (coordinateInterval old.coord p) (coordinateInterval old.coord 1) := by
+    unfold InsideTunnel
+    cases first <;> decide
+  obtain ⟨left, compare, _⟩ := (exists_extension_iff_slots old absent0 turn0 coreSubset).mpr
+    ⟨_, _, InsertionSlots.tightAround old absent0 (by decide : (1 : Gap w) ∈ core) port0 fit0⟩
+
+  have absent4 : (4 : Gap w) ∉ insert 0 core := by decide
+  have turn4 : EnclosingTurns (insert 0 core) 4 w.get := by unfold EnclosingTurns IncidentCut; decide
+  have port4 : ∀ j, IncidentCut (insert 0 core) 4 j → portColumn 4 j = 3 := by
+    unfold IncidentCut portColumn
+    decide
+  have m2 : (2 : Gap w) ∈ core := by decide
+  have m3 : (3 : Gap w) ∈ core := by decide
+  have inside : InsideTunnel (coordinateInterval old.coord 2) (coordinateInterval old.coord 3) := by
+    unfold InsideTunnel
+    cases first <;> decide
+  have fit4 : ∀ p ∈ ({2, 3} : Finset (Gap w)), p = 3 ∨
+      InsideTunnel (coordinateInterval left.coord p) (coordinateInterval left.coord 3) := by
+    intro p pm
+    rcases (show ∀ p : Gap w, p ∈ ({2, 3} : Finset (Gap w)) → p = 2 ∨ p = 3 from by decide) p pm with rfl | rfl
+    · exact Or.inr ⟨(compare m3 m2).mpr inside.1, (compare m2 m3).mpr inside.2⟩
+    · exact Or.inl rfl
+  have leftSubset : ({2, 3} : Finset (Gap w)) ⊆ insert 0 core := by decide
+  obtain ⟨all, _, _⟩ := (exists_extension_iff_slots left absent4 turn4 leftSubset).mpr
+    ⟨_, _, InsertionSlots.tightAround left absent4 (Finset.mem_insert_of_mem m3) port4 fit4⟩
+  obtain ⟨layout, _⟩ := all.complete (show ∀ p : Gap w, p ∈ insert 4 (insert 0 core) by decide)
+  exact (flatFoldable_iff_tunnelWallOrder first w.get).mpr ⟨layout⟩
+
+end MapFolding.BlockedSublevelExample
