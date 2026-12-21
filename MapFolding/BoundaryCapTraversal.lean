@@ -507,8 +507,8 @@ private theorem capHeight_inj_on {core : List Run} {top : Nat}
 set_option maxHeartbeats 820000 in
 /-- Cap a left slice whose horizontal conditions already hold.
 The initial cap, when present, is unmatched. -/
-theorem capLeftSlice_conditions_of_slice {runs : List Run} {line top : Nat}
-    (checked : check runs = true) (valid : RunConditions (slice runs 0 line))
+theorem capLeftSlice_conditions_of_connections {runs : List Run} {line top : Nat}
+    (original : RunConnections runs) (conditions : RunConditions runs) (valid : RunConditions (slice runs 0 line))
     (fresh : line ∉ stationAbscissas runs) (noLeft : ∀ r ∈ runs, r.left ≠ line)
     (bounded : ∀ r ∈ runs, r.height ≤ top)
     (margin : ∀ r ∈ slice runs 0 line, top + 1 + top < r.left)
@@ -525,7 +525,6 @@ theorem capLeftSlice_conditions_of_slice {runs : List Run} {line top : Nat}
   let move (r : Run) := r.moveRightBoundary line (boundaryPortX line top r)
   let cap (r : Run) := boundaryCap line top (far r) r
   let result := insertBoundaryCaps line top far core
-  have original := RunConnections.of_check checked
   have within (r : Run) (mem : r ∈ core) : r.right ≤ line := by
     obtain ⟨s, _, h, rfl⟩ := mem_slice.mp mem
     rw [(Run.clipped_bounds h).2.1]
@@ -534,7 +533,7 @@ theorem capLeftSlice_conditions_of_slice {runs : List Run} {line top : Nat}
     obtain ⟨s, sm, _, rfl⟩ := mem_slice.mp mem
     rw [Run.clipped_height]
     exact bounded s sm
-  obtain ⟨pairDistinct, pairSeparate⟩ := leftSlice_port_pairs checked fresh noLeft valid bounded
+  obtain ⟨pairDistinct, pairSeparate⟩ := leftSlice_port_pairs_of_conditions original conditions fresh noLeft valid bounded
   change (pairs.flatMap (fun (a,b) => [a,b])).Nodup at pairDistinct
   change pairs.Pairwise (fun (a,b) (c,d) => ¬ Alternates a b c d) at pairSeparate
   have involutive : Function.Involutive mate := portMate_involutive pairDistinct
@@ -552,12 +551,12 @@ theorem capLeftSlice_conditions_of_slice {runs : List Run} {line top : Nat}
     have member : r ∈ ports := by simp [ports, core, rm, touch]
     simp [no] at member
   have perm : (core.map move ++ ports.map cap).Perm result := insertBoundaryCaps_perm line top far core
-  have conditions := valid.move_and_add_boundary_caps portSub portsPresent within levels far (fun p _ r rm => farMargin p r rm)
-  have validResult : RunConditions result := conditions.perm perm
+  have withCaps := valid.move_and_add_boundary_caps portSub portsPresent within levels far (fun p _ r rm => farMargin p r rm)
+  have validResult : RunConditions result := withCaps.perm perm
   have joined : ∀ u v, (u,v) ∈ result.zip result.tail → joins result u v = true := by
     apply insertBoundaryCaps_joins mate valid within levels margin involutive separate
     intro a b edge
-    rcases adjacent_left_slice checked fresh noLeft edge with inside | ⟨atA,atB,_⟩
+    rcases adjacent_left_slice_of_conditions original conditions.ordered fresh noLeft edge with inside | ⟨atA,atB,_⟩
     · exact Or.inl inside
     · have hit : (a,b) ∈ edges := List.mem_filter.mpr ⟨edge, by simp [atA, atB]⟩
       have pair : (height a, height b) ∈ pairs := List.mem_map.mpr ⟨(a,b), hit, rfl⟩
@@ -627,7 +626,7 @@ theorem capLeftSlice_conditions_of_slice {runs : List Run} {line top : Nat}
     exact distinct.1
   refine ⟨RunConnections.of_boundary_caps valid portSub (fun p pm => (portMem p pm).2) within levels
     interior marksClear far (fun p _ r rm => farMargin p r rm) farDistinct perm ?_ joined, validResult⟩
-  rcases head_leftSlice checked noLeft firstCore with ⟨a, aFirst, left, read⟩ | atCut
+  rcases head_leftSlice_of_conditions original conditions.ordered noLeft firstCore with ⟨a, aFirst, left, read⟩ | atCut
   · have startEq : start.start = a.start := by
       unfold Run.clipped at read
       rw [read]
@@ -674,6 +673,18 @@ theorem capLeftSlice_conditions_of_slice {runs : List Run} {line top : Nat}
     · exact Bool.false_ne_true (direction.symm.trans (same ▸ qDir))
     · exact Bool.false_ne_true (direction.symm.trans (port_edge_directions valid within before).1)
     · exact noTail (port_edge_directions valid within after).2.2
+
+/-- Cap a left slice whose horizontal conditions already hold.
+The initial cap, when present, is unmatched. -/
+theorem capLeftSlice_conditions_of_slice {runs : List Run} {line top : Nat}
+    (checked : check runs = true) (valid : RunConditions (slice runs 0 line))
+    (fresh : line ∉ stationAbscissas runs) (noLeft : ∀ r ∈ runs, r.left ≠ line)
+    (bounded : ∀ r ∈ runs, r.height ≤ top)
+    (margin : ∀ r ∈ slice runs 0 line, top + 1 + top < r.left)
+    (hasPort : ∃ r ∈ slice runs 0 line, r.right = line) :
+    RunConnections (capLeftSlice runs line top) ∧ RunConditions (capLeftSlice runs line top) := by
+  exact capLeftSlice_conditions_of_connections (RunConnections.of_check checked) (RunConditions.of_check checked)
+    valid fresh noLeft bounded margin hasPort
 
 end MapFolding.RayDiagram
 
@@ -776,8 +787,8 @@ private theorem left_slice_mark_savings {runs : List Run} {line : Nat}
 
 /-- Each added cap costs one junction. Each deleted mark saves one
 junction and four units of the drawing-size budget. -/
-theorem capLeftSlice_size_of_mark_savings {runs : List Run} {line top saved : Nat}
-    (checked : check runs = true) (fewer : markCount (slice runs 0 line) + saved ≤ markCount runs)
+theorem capLeftSlice_size_of_mark_savings_of_ordered {runs : List Run} {line top saved : Nat}
+    (ordered : runs.all Run.wellOrdered = true) (fewer : markCount (slice runs 0 line) + saved ≤ markCount runs)
     (hasPort : ∃ r ∈ slice runs 0 line, r.right = line) :
     let ports := ((slice runs 0 line).filter fun r => r.right = line).length
     (word (capLeftSlice runs line top)).length + saved ≤ (word runs).length + ports ∧
@@ -806,13 +817,16 @@ theorem capLeftSlice_size_of_mark_savings {runs : List Run} {line top saved : Na
     have positive := List.length_pos_of_mem rm
     rw [empty, List.length_nil] at count
     omega
-  have originalNonempty : runs ≠ [] := fun eq => by rw [eq] at checked; contradiction
+  have originalNonempty : runs ≠ [] := by
+    obtain ⟨r, rm, _⟩ := hasPort
+    obtain ⟨s, sm, _, _⟩ := mem_slice.mp rm
+    exact List.ne_nil_of_mem sm
   have movesKeep : (core.map move).map (·.marks.length) = core.map (·.marks.length) := by
     rw [List.map_map]
     apply List.map_congr_left
     intro r rm
     obtain ⟨s, sm, positive, rfl⟩ := mem_slice.mp rm
-    have ordered := Run.clipped_ordered (List.all_eq_true.mp (ordered_of_check checked) s
+    have ordered := Run.clipped_ordered (List.all_eq_true.mp ordered s
       sm) positive
     have within := (Run.clipped_bounds positive).2.1.trans_le (min_le_left _ _)
     have pos : line ≤ boundaryPortX line top (s.clipped 0 line) := by unfold boundaryPortX; omega
@@ -839,6 +853,62 @@ theorem capLeftSlice_size_of_mark_savings {runs : List Run} {line top saved : Na
     (word runs).length + 3 * markCount runs + ports.length
   rw [marks]
   omega
+
+/-- Each added cap costs one junction. Each deleted mark saves one
+junction and four units of the drawing-size budget. -/
+theorem capLeftSlice_size_of_mark_savings {runs : List Run} {line top saved : Nat}
+    (checked : check runs = true) (fewer : markCount (slice runs 0 line) + saved ≤ markCount runs)
+    (hasPort : ∃ r ∈ slice runs 0 line, r.right = line) :
+    let ports := ((slice runs 0 line).filter fun r => r.right = line).length
+    (word (capLeftSlice runs line top)).length + saved ≤ (word runs).length + ports ∧
+      drawingSize (word (capLeftSlice runs line top)) + 4 * saved ≤ drawingSize (word runs) + ports := by
+  exact capLeftSlice_size_of_mark_savings_of_ordered (ordered_of_check checked) fewer hasPort
+
+/-- Exceptional ports can be charged against the mark savings. -/
+theorem capLeftSlice_size_with_charged_ports {runs : List Run} {line top : Nat}
+    (ordered : runs.all Run.wellOrdered = true) (noRight : ∀ r ∈ runs, r.right ≠ line)
+    (hasPort : ∃ r ∈ slice runs 0 line, r.right = line) (charge : Run → Nat)
+    (pays : ∀ r ∈ runs, r.left < line ∧ line < r.right →
+      (r.clipped 0 line).marks.length + 1 ≤ r.marks.length + charge r) :
+    let ports := ((slice runs 0 line).filter fun r => r.right = line).length
+    drawingSize (word (capLeftSlice runs line top)) + 3 * ports ≤
+      drawingSize (word runs) + 4 * (runs.map charge).sum := by
+  let ports := ((slice runs 0 line).filter fun r => r.right = line).length
+  let credit := (runs.map charge).sum
+  have pay := left_slice_mark_savings_with_charge charge pays noRight
+  change markCount (slice runs 0 line) + ports ≤ markCount runs + credit at pay
+  by_cases enough : credit ≤ ports
+  · have fewer : markCount (slice runs 0 line) + (ports - credit) ≤ markCount runs := by omega
+    have ⟨_, size⟩ := capLeftSlice_size_of_mark_savings_of_ordered (top := top) ordered fewer hasPort
+    change drawingSize (word (capLeftSlice runs line top)) + 4 * (ports - credit) ≤
+      drawingSize (word runs) + ports at size
+    change drawingSize (word (capLeftSlice runs line top)) + 3 * ports ≤ drawingSize (word runs) + 4 * credit
+    omega
+  · have fewer : markCount (slice runs 0 line) + 0 ≤ markCount runs := by
+      have each : ∀ r : Run, (r.clipped 0 line).marks.length ≤ r.marks.length := by
+        intro r
+        rw [Run.clipped_marks]
+        exact List.length_filter_le _ _
+      have all (rs : List Run) : markCount (slice rs 0 line) ≤ markCount rs := by
+        induction rs with
+        | nil => simp [slice, markCount]
+        | cons r tail ih =>
+          have tailEq : slice (r :: tail) 0 line = slice [r] 0 line ++ slice tail 0 line := by
+            change slice ([r] ++ tail) 0 line = _
+            simp only [slice, List.filter_append, List.map_append]
+          rw [tailEq]
+          by_cases positive : max 0 r.left < min line r.right
+          · simp only [slice, List.filter_cons, positive, decide_true, ite_true, List.filter_nil,
+              List.map_cons, List.map_nil, List.cons_append, List.nil_append, markCount, List.sum_cons]
+            exact Nat.add_le_add (each r) ih
+          · simp only [slice, List.filter_cons, positive, decide_false, Bool.false_eq_true, ite_false,
+              List.filter_nil, List.map_nil, List.nil_append, markCount, List.map_cons, List.sum_cons]
+            exact ih.trans (Nat.le_add_left _ _)
+      simpa only [Nat.add_zero] using all runs
+    have ⟨_, size⟩ := capLeftSlice_size_of_mark_savings_of_ordered (top := top) ordered fewer hasPort
+    change drawingSize (word (capLeftSlice runs line top)) + 4 * 0 ≤ drawingSize (word runs) + ports at size
+    change drawingSize (word (capLeftSlice runs line top)) + 3 * ports ≤ drawingSize (word runs) + 4 * credit
+    omega
 
 /-- At a separator every capped port pays for itself with its removed
 boundary ray. The capped word saves three units per such port. -/
@@ -968,8 +1038,8 @@ namespace MapFolding.RayDiagram
 open ComponentAssembly
 
 /-- Normalize a capped traversal of a checked left slice. -/
-theorem exists_checked_capLeftSlice_of_valid_slice {runs : List Run} {line top : Nat}
-    (checked : check runs = true) (valid : RunConditions (slice runs 0 line))
+theorem exists_checked_capLeftSlice_of_connections {runs : List Run} {line top : Nat}
+    (original : RunConnections runs) (conditions : RunConditions runs) (valid : RunConditions (slice runs 0 line))
     (fresh : line ∉ stationAbscissas runs)
     (noLeft : ∀ r ∈ runs, r.left ≠ line)
     (bounded : ∀ r ∈ runs, r.height ≤ top)
@@ -996,8 +1066,21 @@ theorem exists_checked_capLeftSlice_of_valid_slice {runs : List Run} {line top :
     have present := perm.mem_iff.mp (List.mem_append_left _ moved)
     simp [empty] at present
   obtain ⟨path, conditions⟩ :=
-    capLeftSlice_conditions_of_slice checked valid fresh noLeft bounded margin hasPort
+    capLeftSlice_conditions_of_connections original conditions valid fresh noLeft bounded margin hasPort
   exact ⟨bound, check_orientRight within path conditions nonempty, within⟩
+
+/-- Normalize a capped traversal of a checked left slice. -/
+theorem exists_checked_capLeftSlice_of_valid_slice {runs : List Run} {line top : Nat}
+    (checked : check runs = true) (valid : RunConditions (slice runs 0 line))
+    (fresh : line ∉ stationAbscissas runs)
+    (noLeft : ∀ r ∈ runs, r.left ≠ line)
+    (bounded : ∀ r ∈ runs, r.height ≤ top)
+    (margin : ∀ r ∈ slice runs 0 line, top + 1 + top < r.left)
+    (hasPort : ∃ r ∈ slice runs 0 line, r.right = line) :
+    ∃ bound, check (orientRight (capLeftSlice runs line top) bound) = true ∧
+      ∀ r ∈ capLeftSlice runs line top, ∀ p ∈ r.points, p ≤ bound := by
+  exact exists_checked_capLeftSlice_of_connections (RunConnections.of_check checked) (RunConditions.of_check checked)
+    valid fresh noLeft bounded margin hasPort
 
 /-- The normalized cap traversal is checked and strictly smaller
 whenever at least one ray meets the clipping boundary. -/

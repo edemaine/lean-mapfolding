@@ -186,11 +186,10 @@ private theorem any_covers_slice {runs : List Run} (ordered : runs.all Run.wellO
 
 /-- A retained turn keeps its connector clearance when both incident
 runs meet the window and the turn lies within its boundaries. -/
-theorem joins_slice_of_positive {runs : List Run} (valid : check runs = true) {a b : Run}
-    (pair : (a, b) ∈ runs.zip runs.tail) {lo hi : Nat} (left : lo ≤ a.finish) (right : a.finish ≤ hi)
+theorem joins_slice_of_join {runs : List Run} {a b : Run}
+    (joinsOld : joins runs a b = true) {lo hi : Nat} (left : lo ≤ a.finish) (right : a.finish ≤ hi)
     (aPositive : max lo a.left < min hi a.right) (bPositive : max lo b.left < min hi b.right) :
     joins (slice runs lo hi) (a.clipped lo hi) (b.clipped lo hi) = true := by
-  have joinsOld := joins_of_check valid pair
   simp only [joins, Bool.and_eq_true, beq_iff_eq] at joinsOld
   obtain ⟨⟨same, reverse⟩, clear⟩ := joinsOld
   have finish : (a.clipped lo hi).finish = a.finish := by
@@ -217,6 +216,14 @@ theorem joins_slice_of_positive {runs : List Run} (valid : check runs = true) {a
   obtain ⟨r, old, positive, rfl⟩ := mem_slice.mp mem
   rw [Run.clipped_height, Run.clipped_covers positive left right]
   exact List.all_eq_true.mp clear r old
+
+/-- A retained turn keeps its connector clearance when both incident
+runs meet the window and the turn lies within its boundaries. -/
+theorem joins_slice_of_positive {runs : List Run} (valid : check runs = true) {a b : Run}
+    (pair : (a, b) ∈ runs.zip runs.tail) {lo hi : Nat} (left : lo ≤ a.finish) (right : a.finish ≤ hi)
+    (aPositive : max lo a.left < min hi a.right) (bPositive : max lo b.left < min hi b.right) :
+    joins (slice runs lo hi) (a.clipped lo hi) (b.clipped lo hi) = true := by
+  exact joins_slice_of_join (joins_of_check valid pair) left right aPositive bPositive
 
 /-- A turn strictly inside the window retains both incident pieces and
 the clearance of its vertical connector. -/

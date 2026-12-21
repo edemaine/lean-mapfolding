@@ -229,11 +229,11 @@ private theorem adjacent (ex : RightExcursion runs line) {s t : Run}
 private def clippedPath (ex : RightExcursion runs line) (bound : Nat) : List Run :=
   ex.path.map fun r => r.clipped line bound
 
-private theorem positive (ex : RightExcursion runs line) (valid : check runs = true)
+private theorem positive (ex : RightExcursion runs line) (ordered : runs.all Run.wellOrdered = true)
     {bound : Nat} (within : ∀ r ∈ runs, r.right ≤ bound) {r : Run} (mem : r ∈ ex.path) :
     max line r.left < min bound r.right := by
   have hi := within r (ex.path_subset mem)
-  have width := r.start_ne_finish (List.all_eq_true.mp (ordered_of_check valid) r (ex.path_subset mem))
+  have width := r.start_ne_finish (List.all_eq_true.mp ordered r (ex.path_subset mem))
   simp only [path, List.mem_cons, List.mem_append, List.not_mem_nil, or_false] at mem
   rcases mem with rfl | central | rfl
   · have forward := ex.entering
@@ -246,20 +246,20 @@ private theorem positive (ex : RightExcursion runs line) (valid : check runs = t
     unfold Run.left Run.right at *
     omega
 
-private theorem clippedPath_subset (ex : RightExcursion runs line) (valid : check runs = true)
+private theorem clippedPath_subset (ex : RightExcursion runs line) (ordered : runs.all Run.wellOrdered = true)
     {bound : Nat} (within : ∀ r ∈ runs, r.right ≤ bound) : ex.clippedPath bound ⊆ slice runs line bound := by
   intro r mem
   obtain ⟨s, sm, rfl⟩ := List.mem_map.mp mem
-  exact mem_slice.mpr ⟨s, ex.path_subset sm, ex.positive valid within sm, rfl⟩
+  exact mem_slice.mpr ⟨s, ex.path_subset sm, ex.positive ordered within sm, rfl⟩
 
-private theorem clipped_joins (ex : RightExcursion runs line) (valid : check runs = true)
+private theorem clipped_joins (ex : RightExcursion runs line) (path : RunConnections runs) (ordered : runs.all Run.wellOrdered = true)
     {bound : Nat} (within : ∀ r ∈ runs, r.right ≤ bound) {s t : Run}
     (edge : (s,t) ∈ (ex.clippedPath bound).zip (ex.clippedPath bound).tail) :
     joins (slice runs line bound) s t = true := by
   unfold clippedPath at edge
   rw [← List.map_tail, List.zip_map] at edge
   obtain ⟨⟨u,v⟩, source, eq⟩ := List.mem_map.mp edge
-  obtain ⟨equals, _⟩ := join_coordinates_and_clear (joins_of_check valid (ex.adjacent source))
+  obtain ⟨equals, _⟩ := join_coordinates_and_clear (path.connectors _ _ (ex.adjacent source))
   have um := (List.of_mem_zip source).1
   have vm := (List.of_mem_zip source).2
   have hi := within u (ex.path_subset um)
@@ -270,8 +270,8 @@ private theorem clipped_joins (ex : RightExcursion runs line) (valid : check run
     · exact (List.mem_singleton.mp last).symm ▸ ex.leaving.2.le
   change (u.clipped line bound, v.clipped line bound) = (s,t) at eq
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-  exact joins_slice_of_positive valid (ex.adjacent source) (equals.symm ▸ low) ((le_max_right _ _).trans hi)
-    (ex.positive valid within um) (ex.positive valid within (List.mem_of_mem_tail vm))
+  exact joins_slice_of_join (path.connectors _ _ (ex.adjacent source)) (equals.symm ▸ low) ((le_max_right _ _).trans hi)
+    (ex.positive ordered within um) (ex.positive ordered within (List.mem_of_mem_tail vm))
 
 private theorem clipped_endpoints (ex : RightExcursion runs line) {bound : Nat}
     (within : ∀ r ∈ runs, r.right ≤ bound) :
@@ -289,7 +289,7 @@ private theorem clipped_endpoints (ex : RightExcursion runs line) {bound : Nat}
 
 /-- Two disjoint right excursions in a checked drawing have
 nonalternating crossing heights. -/
-theorem nonalternating (ex other : RightExcursion runs line) (valid : check runs = true)
+theorem nonalternating_of_conditions (ex other : RightExcursion runs line) (connections : RunConnections runs) (valid : RunConditions runs)
     (disjoint : ∀ r ∈ ex.path, r ∉ other.path) :
     ¬ Alternates ex.enter.height ex.leave.height other.enter.height other.leave.height := by
   classical
@@ -306,25 +306,25 @@ theorem nonalternating (ex other : RightExcursion runs line) (valid : check runs
     obtain ⟨s₀, sMem, rfl⟩ := List.mem_map.mp sm
     simp only [Run.clipped_height]
     intro equal
-    have eq := List.inj_on_of_nodup_map (heights_nodup_of_check valid)
+    have eq := List.inj_on_of_nodup_map (valid.heights)
       (ex.path_subset rMem) (other.path_subset sMem) equal
     exact disjoint r₀ rMem (eq.symm ▸ sMem)
   have inside (r : Run) (mem : r ∈ ex.middle.map clip) : line < r.left := by
     obtain ⟨s, sm, rfl⟩ := List.mem_map.mp mem
     have inPath : s ∈ ex.path := by simp [path, sm]
     change line < (s.clipped line bound).left
-    rw [(Run.clipped_bounds (ex.positive valid within inPath)).1]
+    rw [(Run.clipped_bounds (ex.positive valid.ordered within inPath)).1]
     exact (ex.inside s sm).trans_le (le_max_right _ _)
   have right (s : Run) (mem : s ∈ other.clippedPath bound) : line ≤ s.left := by
     obtain ⟨r, rm, rfl⟩ := List.mem_map.mp mem
-    rw [(Run.clipped_bounds (other.positive valid within rm)).1]
+    rw [(Run.clipped_bounds (other.positive valid.ordered within rm)).1]
     exact le_max_left _ _
   have firstJoins (u v : Run) (edge : (u,v) ∈ (ex.clippedPath bound).zip (ex.clippedPath bound).tail) :
       joins (other.clippedPath bound) u v = true :=
-    joins_mono (other.clippedPath_subset valid within) (ex.clipped_joins valid within edge)
+    joins_mono (other.clippedPath_subset valid.ordered within) (ex.clipped_joins connections valid.ordered within edge)
   have secondJoins (u v : Run) (edge : (u,v) ∈ (other.clippedPath bound).zip (other.clippedPath bound).tail) :
       joins (ex.clippedPath bound) u v = true :=
-    joins_mono (ex.clippedPath_subset valid within) (other.clipped_joins valid within edge)
+    joins_mono (ex.clippedPath_subset valid.ordered within) (other.clipped_joins connections valid.ordered within edge)
   have ⟨aStart, aFinish, bStart, bFinish⟩ := ex.clipped_endpoints within
   have ⟨cStart, _, _, dFinish⟩ := other.clipped_endpoints within
   rw [clipPath ex, clipPath other] at distinct firstJoins secondJoins
@@ -332,6 +332,13 @@ theorem nonalternating (ex other : RightExcursion runs line) (valid : check runs
   have no := nonalternating_of_right_excursions aStart aFinish bStart bFinish inside cStart dFinish right
     distinct firstJoins secondJoins
   simpa only [clip, Run.clipped_height] using no
+
+/-- Two disjoint right excursions in a checked drawing have
+nonalternating crossing heights. -/
+theorem nonalternating (ex other : RightExcursion runs line) (valid : check runs = true)
+    (disjoint : ∀ r ∈ ex.path, r ∉ other.path) :
+    ¬ Alternates ex.enter.height ex.leave.height other.enter.height other.leave.height := by
+  exact ex.nonalternating_of_conditions other (RunConnections.of_check valid) (RunConditions.of_check valid) disjoint
 
 end RightExcursion
 
@@ -507,8 +514,8 @@ private theorem reversed_port_height_nonalternating {a b c d top : Nat}
 
 /-- The cap heights supplied by disjoint excursions in a checked
 drawing form disjoint and nonalternating pairs. -/
-theorem RightExcursion.cap_port_pairs {runs : List Run} {line top : Nat}
-    (valid : check runs = true) (bounded : ∀ r ∈ runs, r.height ≤ top)
+theorem RightExcursion.cap_port_pairs_of_conditions {runs : List Run} {line top : Nat}
+    (path : RunConnections runs) (valid : RunConditions runs) (bounded : ∀ r ∈ runs, r.height ≤ top)
     (excursions : List (RightExcursion runs line))
     (disjoint : excursions.Pairwise (fun e f => ∀ r ∈ e.path, r ∉ f.path)) :
     let level (h : Nat) := top + 1 + (top - h)
@@ -519,7 +526,7 @@ theorem RightExcursion.cap_port_pairs {runs : List Run} {line top : Nat}
   have enter (e : RightExcursion runs line) : e.enter ∈ e.path := by simp [RightExcursion.path]
   have leave (e : RightExcursion runs line) : e.leave ∈ e.path := by simp [RightExcursion.path]
   have injective {r s : Run} (rm : r ∈ runs) (sm : s ∈ runs) (equal : level r.height = level s.height) : r = s := by
-    apply List.inj_on_of_nodup_map (heights_nodup_of_check valid) rm sm
+    apply List.inj_on_of_nodup_map (valid.heights) rm sm
     have rBound := bounded r rm
     have sBound := bounded s sm
     dsimp [level] at equal
@@ -561,8 +568,20 @@ theorem RightExcursion.cap_port_pairs {runs : List Run} {line top : Nat}
     intro e f separate
     exact reversed_port_height_nonalternating (bounded _ (e.path_subset (enter e)))
       (bounded _ (e.path_subset (leave e))) (bounded _ (f.path_subset (enter f)))
-      (bounded _ (f.path_subset (leave f))) (e.nonalternating f valid separate)
+      (bounded _ (f.path_subset (leave f))) (e.nonalternating_of_conditions f path valid separate)
 
+
+/-- The cap heights supplied by disjoint excursions in a checked
+drawing form disjoint and nonalternating pairs. -/
+theorem RightExcursion.cap_port_pairs {runs : List Run} {line top : Nat}
+    (valid : check runs = true) (bounded : ∀ r ∈ runs, r.height ≤ top)
+    (excursions : List (RightExcursion runs line))
+    (disjoint : excursions.Pairwise (fun e f => ∀ r ∈ e.path, r ∉ f.path)) :
+    let level (h : Nat) := top + 1 + (top - h)
+    let pairs := excursions.map (fun e => (level e.enter.height, level e.leave.height))
+    (pairs.flatMap (fun (a,b) => [a,b])).Nodup ∧ pairs.Pairwise (fun (a,b) (c,d) => ¬ Alternates a b c d) := by
+  exact RightExcursion.cap_port_pairs_of_conditions (RunConnections.of_check valid)
+    (RunConditions.of_check valid) bounded excursions disjoint
 end MapFolding.RayDiagram
 
 namespace MapFolding.RayDiagram
@@ -769,24 +788,24 @@ end MapFolding.RayDiagram
 
 namespace MapFolding.RayDiagram
 
-private theorem meets_of_check {full : List Run} (checked : check full = true) {a b : Run}
+private theorem meets_of_connections {full : List Run} (path : RunConnections full) {a b : Run}
     (edge : (a,b) ∈ full.zip full.tail) : a.finish = b.start := by
-  have joined := joins_of_check checked edge
+  have joined := path.connectors _ _ edge
   simp only [joins, Bool.and_eq_true, beq_iff_eq] at joined
   exact joined.1.1
 
-private theorem removed_left_side {full : List Run} {line : Nat} (checked : check full = true)
+private theorem removed_left_side {full : List Run} {line : Nat} (ordered : full.all Run.wellOrdered = true)
     (noEndpoint : ∀ r ∈ full, r.left ≠ line) {r : Run} (mem : r ∈ full)
     (removed : (decide (max 0 r.left < min line r.right)) = false) :
     line < r.left := by
-  have width := r.start_ne_finish (List.all_eq_true.mp (ordered_of_check checked) r mem)
+  have width := r.start_ne_finish (List.all_eq_true.mp ordered r mem)
   have no := noEndpoint r mem
   have missing : ¬ max 0 r.left < min line r.right := of_decide_eq_false removed
   unfold Run.left Run.right at *
   omega
 
 private theorem source_adjacent_left {pre between post : List Run} {a b : Run} {line : Nat}
-    (checked : check (pre ++ a :: (between ++ b :: post)) = true)
+    (path : RunConnections (pre ++ a :: (between ++ b :: post)))
     (leftA : a.left < line) (leftB : b.left < line)
     (far : ∀ r ∈ between, line < r.left) (fresh : a.finish ≠ line) :
     let full := pre ++ a :: (between ++ b :: post)
@@ -807,7 +826,7 @@ private theorem source_adjacent_left {pre between post : List Run} {a b : Run} {
   cases shape : between with
   | nil =>
     have pair : (a,b) ∈ full.zip full.tail := by simpa [full, shape] using adjacent_original pre post a b
-    have meeting := meets_of_check checked pair
+    have meeting := meets_of_connections path pair
     rcases lt_or_gt_of_ne fresh with before | after
     · exact Or.inl ⟨pair, before⟩
     · exact Or.inr ⟨after, meeting ▸ after⟩
@@ -818,11 +837,11 @@ private theorem source_adjacent_left {pre between post : List Run} {a b : Run} {
     have leaving : (last,b) ∈ full.zip full.tail := last_adjacent pre between post a b nonempty
     have rightFirst := (far r (shape.symm ▸ List.mem_cons_self)).trans_le (min_le_left _ _)
     have rightLast := (far last (List.getLast_mem nonempty)).trans_le (min_le_right _ _)
-    exact Or.inr ⟨(meets_of_check checked entering).symm ▸ rightFirst, (meets_of_check checked leaving) ▸ rightLast⟩
+    exact Or.inr ⟨(meets_of_connections path entering).symm ▸ rightFirst, (meets_of_connections path leaving) ▸ rightLast⟩
 
 /-- Consecutive runs in a left slice either retain their old connector,
 or end at two ports of a right excursion of the original drawing. -/
-theorem adjacent_left_slice {runs : List Run} {line : Nat} (checked : check runs = true)
+theorem adjacent_left_slice_of_conditions {runs : List Run} {line : Nat} (path : RunConnections runs) (ordered : runs.all Run.wellOrdered = true)
     (fresh : line ∉ stationAbscissas runs) (noLeft : ∀ r ∈ runs, r.left ≠ line)
     {r s : Run} (edge : (r,s) ∈ (slice runs 0 line).zip (slice runs 0 line).tail) :
     (r.finish < line ∧ s.start < line ∧ joins (slice runs 0 line) r s = true) ∨
@@ -845,12 +864,12 @@ theorem adjacent_left_slice {runs : List Run} {line : Nat} (checked : check runs
     apply fresh
     exact List.mem_append_right _ (List.mem_map.mpr ⟨a,by rw [pieces]; simp,atLine⟩)
   have otherSide (t : Run) (tm : t ∈ between) : line < t.left :=
-    removed_left_side checked noLeft (by rw [pieces]; simp [tm]) (discarded t tm)
+    removed_left_side ordered noLeft (by rw [pieces]; simp [tm]) (discarded t tm)
   have facts := source_adjacent_left (pre := pre) (post := post)
-    (pieces ▸ checked) aLeft bLeft otherSide absentA
+    (pieces ▸ path) aLeft bLeft otherSide absentA
   rcases facts with ⟨pair, inside⟩ | ⟨e, en, le⟩
   · have connected : (a,b) ∈ runs.zip runs.tail := pieces.symm ▸ pair
-    have joined := joins_slice_of_positive checked connected (Nat.zero_le a.finish) inside.le aWidth bWidth
+    have joined := joins_slice_of_join (path.connectors _ _ connected) (Nat.zero_le a.finish) inside.le aWidth bWidth
     have aBefore : (clip a).finish < line := by
       unfold clip Run.clipped
       cases go : a.forward
@@ -887,6 +906,17 @@ end MapFolding.RayDiagram
 
 namespace MapFolding.RayDiagram
 
+/-- Consecutive runs in a left slice either retain their old connector,
+or end at two ports of a right excursion of the original drawing. -/
+theorem adjacent_left_slice {runs : List Run} {line : Nat} (checked : check runs = true)
+    (fresh : line ∉ stationAbscissas runs) (noLeft : ∀ r ∈ runs, r.left ≠ line)
+    {r s : Run} (edge : (r,s) ∈ (slice runs 0 line).zip (slice runs 0 line).tail) :
+    (r.finish < line ∧ s.start < line ∧ joins (slice runs 0 line) r s = true) ∨
+      (r.finish = line ∧ s.start = line ∧
+        ∃ e : RightExcursion runs line, e.enter.height = r.height ∧ e.leave.height = s.height) := by
+  exact adjacent_left_slice_of_conditions (RunConnections.of_check checked) (ordered_of_check checked)
+    fresh noLeft edge
+
 private theorem zip_tail_fst_sublist {α : Type} (xs : List α) :
     ((xs.zip xs.tail).map Prod.fst).Sublist xs := by
   induction xs with
@@ -903,8 +933,8 @@ def leftSlicePortEdges (runs : List Run) (line : Nat) : List (Run × Run) :=
 
 /-- The cap pairing is read directly from the adjacency list of the
 left slice. Opposite-side excursions give its nonalternating pairs. -/
-theorem leftSlice_port_pairs {runs : List Run} {line top : Nat}
-    (checked : check runs = true) (fresh : line ∉ stationAbscissas runs)
+theorem leftSlice_port_pairs_of_conditions {runs : List Run} {line top : Nat}
+    (path : RunConnections runs) (original : RunConditions runs) (fresh : line ∉ stationAbscissas runs)
     (noLeft : ∀ r ∈ runs, r.left ≠ line) (valid : RunConditions (slice runs 0 line))
     (bounded : ∀ r ∈ runs, r.height ≤ top) :
     let level (h : Nat) := top + 1 + (top - h)
@@ -920,7 +950,7 @@ theorem leftSlice_port_pairs {runs : List Run} {line top : Nat}
     have mem := List.mem_filter.mp p.property
     obtain ⟨hitA, _⟩ := Bool.and_eq_true_iff.mp mem.2
     have cut : p.val.1.finish = line := of_decide_eq_true hitA
-    rcases adjacent_left_slice checked fresh noLeft mem.1 with ⟨before, _, _⟩ | ⟨_, _, ex⟩
+    rcases adjacent_left_slice_of_conditions path original.ordered fresh noLeft mem.1 with ⟨before, _, _⟩ | ⟨_, _, ex⟩
     · exact (before.ne cut).elim
     · exact ex
   choose excursion labels using existence
@@ -935,7 +965,7 @@ theorem leftSlice_port_pairs {runs : List Run} {line top : Nat}
   have disjoint : all.Pairwise (fun e f => ∀ r ∈ e.path, r ∉ f.path) := by
     apply List.pairwise_map.mpr
     refine different.imp (fun {p q} distinct => ?_)
-    apply RightExcursion.disjoint_of_enter_ne _ _ (heights_nodup_of_check checked).of_map
+    apply RightExcursion.disjoint_of_enter_ne _ _ (original.heights).of_map
     intro same
     apply distinct
     have pm := (List.of_mem_zip (List.mem_filter.mp p.property).1).1
@@ -948,11 +978,23 @@ theorem leftSlice_port_pairs {runs : List Run} {line top : Nat}
     apply List.map_congr_left
     intro p _
     exact Prod.ext (congrArg level (labels p).1) (congrArg level (labels p).2)
-  have out := RightExcursion.cap_port_pairs checked bounded all disjoint
+  have out := RightExcursion.cap_port_pairs_of_conditions path original bounded all disjoint
   change (((all.map fun e => (level e.enter.height, level e.leave.height)).flatMap (fun (a,b) => [a,b])).Nodup) ∧
     (all.map fun e => (level e.enter.height, level e.leave.height)).Pairwise (fun (a,b) (c,d) => ¬ Alternates a b c d) at out
   rw [samePairs] at out
   exact out
+
+/-- The cap pairing is read directly from the adjacency list of the
+left slice. Opposite-side excursions give its nonalternating pairs. -/
+theorem leftSlice_port_pairs {runs : List Run} {line top : Nat}
+    (checked : check runs = true) (fresh : line ∉ stationAbscissas runs)
+    (noLeft : ∀ r ∈ runs, r.left ≠ line) (valid : RunConditions (slice runs 0 line))
+    (bounded : ∀ r ∈ runs, r.height ≤ top) :
+    let level (h : Nat) := top + 1 + (top - h)
+    let pairs := (leftSlicePortEdges runs line).map (fun (a,b) => (level a.height, level b.height))
+    (pairs.flatMap (fun (a,b) => [a,b])).Nodup ∧ pairs.Pairwise (fun (a,b) (c,d) => ¬ Alternates a b c d) := by
+  exact leftSlice_port_pairs_of_conditions (RunConnections.of_check checked) (RunConditions.of_check checked)
+    fresh noLeft valid bounded
 
 end MapFolding.RayDiagram
 
@@ -974,7 +1016,7 @@ theorem clipped_left_endpoints {r : Run} {line : Nat}
 
 /-- The first left-slice run starts either at the original starting
 station or at a cut port, where the original traversal enters from the right. -/
-theorem head_leftSlice {runs : List Run} {line : Nat} (checked : check runs = true)
+theorem head_leftSlice_of_conditions {runs : List Run} {line : Nat} (path : RunConnections runs) (ordered : runs.all Run.wellOrdered = true)
     (noLeft : ∀ r ∈ runs, r.left ≠ line) {r : Run} (head : (slice runs 0 line).head? = some r) :
     (∃ a, runs.head? = some a ∧ a.start < line ∧ r = a.clipped 0 line) ∨ r.start = line := by
   let keep (s : Run) : Bool := max 0 s.left < min line s.right
@@ -1006,8 +1048,15 @@ theorem head_leftSlice {runs : List Run} {line : Nat} (checked : check runs = tr
         simp [List.append_assoc]
       have lastMem : last ∈ prior := List.getLast_mem nonempty
       have retained : last ∈ runs := by rw [parts]; exact List.mem_append_left _ lastMem
-      have right := removed_left_side checked noLeft retained (discarded last lastMem)
-      have joins : last.finish = a.start := meets_of_check checked (source.symm ▸ adjacent_original _ _ _ _)
+      have right := removed_left_side ordered noLeft retained (discarded last lastMem)
+      have joins : last.finish = a.start := meets_of_connections path (source.symm ▸ adjacent_original _ _ _ _)
       exact (lt_asymm ((right.trans_le (min_le_right _ _)).trans_eq joins) before).elim
+
+/-- The first left-slice run starts either at the original starting
+station or at a cut port, where the original traversal enters from the right. -/
+theorem head_leftSlice {runs : List Run} {line : Nat} (checked : check runs = true)
+    (noLeft : ∀ r ∈ runs, r.left ≠ line) {r : Run} (head : (slice runs 0 line).head? = some r) :
+    (∃ a, runs.head? = some a ∧ a.start < line ∧ r = a.clipped 0 line) ∨ r.start = line := by
+  exact head_leftSlice_of_conditions (RunConnections.of_check checked) (ordered_of_check checked) noLeft head
 
 end MapFolding.RayDiagram
