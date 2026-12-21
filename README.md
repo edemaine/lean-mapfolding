@@ -1018,8 +1018,12 @@ run preserves both cached acceptance and static foldability.
   exterior exposure. The chains assemble independently, and a
   turn and an exterior port on the same page use the same lower
   component. This also applies to ceilings inside other components.
-  A leaf with no retained cuts can expose every gap and still
-  enclose the lower gaps inside its root.
+  In either construction, a turn can attach below its child's root
+  on a page without retained links if the exterior ports on that
+  page are enclosed by the attaching tunnel. Turn-only leaves can
+  enclose their lower tunnels inside the root. Their other ports need
+  to meet the span ends only on pages with retained links. A leaf
+  with no retained cuts exposes every gap.
   On a maximal final run, a covered gap after the first marker inherits
   its child orders from the shorter prefix. The final run's entering
   turn attaches to a different component.

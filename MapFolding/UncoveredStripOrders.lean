@@ -21,6 +21,7 @@ theorem exists_lower_order_of_uncovered_strips
       SublevelWallOrder order injective first A.val.val.ofBelowHeight)
     (portSide : ∀ i {j p t}, ¬ RetainedCut (strictLowerColumns order injective g) j →
       GapIncident p j → (strips.chain i).Owns t p →
+      UsesPage (strictLowerColumns order injective g) (j.val % 2) →
       ((strips.chain i).NeedsStart ∧ t = 0 ∧ j.val % 2 = ((strips.chain i).phase + 1) % 2) ∨
       ((strips.chain i).NeedsFinish ∧ t = Fin.last (strips.contacts i) ∧
         j.val % 2 = ((strips.chain i).phase + strips.contacts i) % 2)) :
@@ -59,6 +60,10 @@ theorem exists_lower_order_of_uncovered_strips
         (chain.exists_order_of_uncovered first uncovered) opposite orderAt
     refine ⟨layout, nested, ?_, ?_⟩
     · intro j p leaves inc pm a
+      by_cases used : UsesPage lower (j.val % 2)
+      swap
+      · exact layout.exposed_of_unused_page
+          (fun h => used (h.of_subset (fun _ hp => ((member i _).mp hp).1))) _
       have indexP := (member i p).mp pm
       have globalLeaves : ¬ RetainedCut lower j := by
         intro kept
@@ -73,7 +78,7 @@ theorem exists_lower_order_of_uncovered_strips
         (orderAt u).exposed j
           (fun kept => leaves ⟨(partition.mem_part.mp kept.1).1, (partition.mem_part.mp kept.2).1⟩)
           ((chain.mem_partition_part stations checked opposite).mpr own) inc a
-      rcases portSide i globalLeaves inc owns with ⟨need, rfl, side⟩ | ⟨need, rfl, side⟩
+      rcases portSide i globalLeaves inc owns used with ⟨need, rfl, side⟩ | ⟨need, rfl, side⟩
       · rw [side]
         exact left need owns (side ▸ exposed 0 owns)
       · rw [side]

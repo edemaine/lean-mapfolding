@@ -17,6 +17,20 @@ noncomputable def sublevelColumns (root : Segment (drawWord x height)) : Finset 
   classical
   simp [sublevelColumns]
 
+/-- A page is used if it carries a retained link. -/
+def UsesPage (cols : Finset (Gap word)) (page : Nat) : Prop :=
+  ∃ j, RetainedCut cols j ∧ j.val % 2 = page
+
+theorem UsesPage.of_subset {cols larger : Finset (Gap word)} {page : Nat}
+    (used : UsesPage cols page) (subset : cols ⊆ larger) : UsesPage larger page := by
+  obtain ⟨j, kept, side⟩ := used
+  exact ⟨j, ⟨subset kept.1, subset kept.2⟩, side⟩
+
+theorem _root_.MapFolding.TunnelInsertion.PartialWallOrder.exposed_of_unused_page
+    {cols : Finset (Gap word)} (walls : PartialWallOrder first word.get cols)
+    {page : Nat} (unused : ¬ UsesPage cols page) (p : Wall word.length) : walls.Exposed page p :=
+  fun j kept side _ => (unused ⟨j, kept, side⟩).elim
+
 /-- A partial wall order on an overlap component, retaining the
 nesting in the drawing and exposing all incident exterior ports. -/
 structure SublevelWallOrder (order : WordDrawingOrder x height) (injective : Function.Injective height)
