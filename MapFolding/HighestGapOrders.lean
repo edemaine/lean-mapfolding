@@ -1,0 +1,436 @@
+import MapFolding.RaySeparatorInduction
+import MapFolding.TerminalRayCeiling
+
+/-! At the unique highest gap, a turn-only child can expose a wall for
+an attaching turn by sweeping the child together with the highest gap. -/
+
+namespace MapFolding.RayFaceAccounting.CoveredCeilingChain
+
+open GluingCandidate RayDiagram RayDiagram.Segment ComponentAssembly
+  TunnelInsertion StackAssembly TunnelWallOrder RayParity RayStationStack
+
+variable {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+variable {order : WordDrawingOrder x h} {injective : Function.Injective h}
+variable {g : Gap w} {m : Nat} {first : Bool}
+variable (chain : CoveredCeilingChain order injective g m)
+variable (checked : check (drawWord x h) = true)
+variable (highest : ∀ p : Gap w, p ≠ g → h (gapRun w p) < h (gapRun w g))
+
+private theorem owned_bounds {t : Fin (m + 1)} {p : Gap w} (own : chain.Owns t p) :
+    (chain.component t).val.val.spanLeft ≤ x (gapLeft w p) ∧
+      x (gapRight w p) ≤ (chain.component t).val.val.spanRight := by
+  have bounds := span_bounds own
+  rw [spans_ofBelowHeight _ |>.1, spans_ofBelowHeight _ |>.2] at bounds
+  exact bounds
+
+include checked highest in
+private theorem leaving_turn_reaches_highest {t : Fin (m + 1)} {j : Fin w.length}
+    (leaves : chain.Leaves t j) (turn : (w.get j).switchWalls = false) :
+    GapIncident g j := by
+  have owns {p q : Gap w} (own : chain.Owns t p)
+      (low : h (gapRun w q) < h (gapRun w g)) (overlap : GapOverlap x p q) : chain.Owns t q := by
+    have bounds := chain.owned_bounds own
+    exact (chain.owns_iff_span_overlap checked).mpr
+      ⟨low, bounds.1.trans_lt overlap.1, overlap.2.trans_le bounds.2⟩
+  have overlap := incident_gaps_overlap_of_turn order turn
+  rcases leaves with ⟨before, after⟩ | ⟨after, before⟩
+  · refine Or.inr ?_
+    by_contra ne
+    exact after (owns before (highest _ (Ne.symm ne)) overlap)
+  · refine Or.inl ?_
+    by_contra ne
+    exact before (owns after (highest _ (Ne.symm ne)) overlap.symm)
+
+private theorem ray_inside_highest_span
+    (within : ∀ p : Gap w, (gapSegment order injective p).Within (gapSegment order injective g))
+    {j : Fin w.length} (ray : (w.get j).switchWalls = true) :
+    (gapSegment order injective g).spanLeft < x (markerPoint j) ∧
+      x (markerPoint j) < (gapSegment order injective g).spanRight := by
+  obtain ⟨left, right⟩ := adjacent_ray_gaps j ray
+  have lo := (span_bounds (within (leftTunnelColumn w j))).1
+  have hi := (span_bounds (within (rightTunnelColumn w j))).2
+  change (gapSegment order injective g).spanLeft ≤ x (gapLeft w (leftTunnelColumn w j)) at lo
+  change x (gapRight w (rightTunnelColumn w j)) ≤ (gapSegment order injective g).spanRight at hi
+  exact ⟨lo.trans_lt ((order.gaps _).trans_eq (congrArg x left)),
+    (congrArg x right).symm.trans_lt ((order.gaps _).trans_le hi)⟩
+
+include checked in
+private theorem leaving_ray_opposite_highest_turn
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (covered : GapCovered x h g)
+    (within : ∀ p : Gap w, (gapSegment order injective p).Within (gapSegment order injective g))
+    {t : Fin (m + 1)} {p : Gap w} {j k : Fin w.length}
+    (ray : (w.get j).switchWalls = true) (leaves : chain.Leaves t j)
+    (own : chain.Owns t p) (port : GapIncident p j)
+    (attach : IncidentCut chain.lowerColumns g k) (attachOwn : chain.Owns t (portColumn g k))
+    (phase : rightEndParity w p = rightEndParity w (portColumn g k)) :
+    j.val % 2 ≠ k.val % 2 := by
+  have atPort : GapIncident (portColumn g k) k := by
+    rcases attach with ⟨atLeft, _⟩ | ⟨atRight, _⟩
+    · exact Or.inr (by simp [portColumn, atLeft])
+    · have ne : k.castSucc ≠ g := atRight ▸ (Fin.castSucc_lt_succ (i := k)).ne
+      exact Or.inl (by simp [portColumn, ne])
+  have ends := chain.owned_gap_end_at_leaving_ray checked own ray leaves
+  have inside := ray_inside_highest_span (order := order) (injective := injective) within ray
+  have span := chain.span_eq_child_ends checked covered
+  obtain ⟨side, atGap, atEnd⟩ | ⟨side, atGap, atEnd⟩ :=
+    chain.incident_turn_port_at_end stations checked attach
+  · have same := chain.owns_unique checked attachOwn side
+    intro parity
+    have hit := same_end_of_equal_right_end_parity port atPort parity phase
+    rcases hit with ⟨left, _⟩ | ⟨_, right⟩
+    · have eq := (congrArg x left).symm.trans (ends.1 (congrArg x left))
+      rw [same, ← span.1] at eq
+      exact inside.1.ne eq.symm
+    · have narrow := order.gaps (portColumn g k)
+      rw [atEnd, right] at narrow
+      exact (Nat.lt_irrefl _ narrow)
+  · have same := chain.owns_unique checked attachOwn side
+    intro parity
+    have hit := same_end_of_equal_right_end_parity port atPort parity phase
+    rcases hit with ⟨_, left⟩ | ⟨right, _⟩
+    · have narrow := order.gaps (portColumn g k)
+      rw [atEnd, left] at narrow
+      exact (Nat.lt_irrefl _ narrow)
+    · have eq := (congrArg x right).symm.trans (ends.2 (congrArg x right))
+      rw [same, ← span.2] at eq
+      exact inside.2.ne eq
+
+private theorem extend_kept_cases {columns : Finset (Gap w)} {root : Gap w}
+    {j : Fin w.length} (kept : RetainedCut (insert root columns) j) :
+    RetainedCut columns j ∨ IncidentCut columns root j := by
+  rcases Finset.mem_insert.mp kept.1 with left | left <;>
+    rcases Finset.mem_insert.mp kept.2 with right | right
+  · exact ((Fin.castSucc_lt_succ (i := j)).ne (left.trans right.symm)).elim
+  · exact Or.inr (Or.inl ⟨left, right⟩)
+  · exact Or.inr (Or.inr ⟨right, left⟩)
+  · exact Or.inl ⟨left, right⟩
+
+private theorem exposed_of_enclosing_partial_wall_order
+    {columns : Finset (Gap w)} {root : Gap w} (absent : root ∉ columns)
+    (walls : PartialWallOrder first w.get (insert root columns))
+    (encloses : ∀ p ∈ columns, InsideTunnel (coordinateInterval walls.coord p)
+      (coordinateInterval walls.coord root))
+    {j k : Fin w.length} (attach : IncidentCut columns root j)
+    (kept : RetainedCut columns k) (face : k.val % 2 = j.val % 2) (a b : Bool) :
+    let e := link w.get k b
+    ¬ BetweenWalls (walls.coord e.1) (walls.coord e.2) (walls.coord (a, portColumn root j)) := by
+  have jKept : RetainedCut (insert root columns) j := by
+    rcases attach with ⟨left, right⟩ | ⟨right, left⟩
+    · exact ⟨left ▸ Finset.mem_insert_self _ _, Finset.mem_insert_of_mem right⟩
+    · exact ⟨Finset.mem_insert_of_mem left, right ▸ Finset.mem_insert_self _ _⟩
+  have kKept : RetainedCut (insert root columns) k :=
+    ⟨Finset.mem_insert_of_mem kept.1, Finset.mem_insert_of_mem kept.2⟩
+  have distinct : k ≠ j := by
+    rintro rfl
+    exact absent (attach.elim (fun p => p.1 ▸ kept.1) (fun p => p.1 ▸ kept.2))
+  let c := walls.coord
+  have outside (u : Bool) : ¬ BetweenWalls (c (link w.get k b).1)
+      (c (link w.get k b).2) (c (u, root)) := by
+    have lo := encloses _ kept.1
+    have hi := encloses _ kept.2
+    have ordLo := walls.ordered _ kKept.1
+    have ordHi := walls.ordered _ kKept.2
+    change c (false, k.castSucc) < c (true, k.castSucc) at ordLo
+    change c (false, k.succ) < c (true, k.succ) at ordHi
+    change InsideTunnel (coordinateInterval c k.castSucc) (coordinateInterval c root) at lo
+    change InsideTunnel (coordinateInterval c k.succ) (coordinateInterval c root) at hi
+    cases u <;> cases b <;> cases label : (w.get k).switchWalls <;>
+      simp only [InsideTunnel, coordinateInterval] at lo hi <;>
+      simp only [BetweenWalls, link, label, Bool.false_xor, Bool.true_xor, Bool.not_true, Bool.not_false] <;> omega
+  obtain ⟨ac, ad, bc, bd⟩ := separated_cuts distinct face
+  have unequal {u v : Wall w.length} (hu : u.2 ∈ insert root columns)
+      (hv : v.2 ∈ insert root columns) (ne : u.2 ≠ v.2) : c u ≠ c v :=
+    fun eq => ne (congrArg Prod.snd (walls.distinct hu hv eq))
+  have sameFace (v : Bool) :
+      BetweenWalls (c (link w.get k b).1) (c (link w.get k b).2) (c (v, j.castSucc)) ↔
+      BetweenWalls (c (link w.get k b).1) (c (link w.get k b).2)
+        (c (v ^^ (w.get j).switchWalls, j.succ)) := by
+    exact (not_alternates_iff_between_walls
+      (unequal kKept.1 jKept.1 ac) (unequal kKept.1 jKept.2 ad)
+      (unequal kKept.2 jKept.1 bc) (unequal kKept.2 jKept.2 bd)).mp
+      (walls.links k j kKept jKept distinct face b v)
+  change ¬ BetweenWalls (c (link w.get k b).1) (c (link w.get k b).2) (c (a, portColumn root j))
+  rcases attach with ⟨left, _⟩ | ⟨right, _⟩
+  · have port : portColumn root j = j.succ := by simp [portColumn, left]
+    have free := sameFace (a ^^ (w.get j).switchWalls)
+    rw [left, Bool.xor_assoc, Bool.xor_self, Bool.xor_false] at free
+    exact fun hit => outside _ (free.mpr (port ▸ hit))
+  · have ne : j.castSucc ≠ root := fun eq => (Fin.castSucc_lt_succ (i := j)).ne (eq.trans right.symm)
+    have port : portColumn root j = j.castSucc := by simp [portColumn, ne]
+    have free := sameFace a
+    rw [right] at free
+    exact fun hit => outside _ (free.mp (port ▸ hit))
+
+include highest in
+/-- A turn-only lower child of a spanning highest gap can expose all
+its joining walls. The temporary enclosing gap protects an attaching
+turn even when it meets the interior of the child's horizontal span. -/
+theorem exists_turn_child_order_of_highest
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (covered : GapCovered x h g)
+    (within : ∀ p : Gap w, (gapSegment order injective p).Within (gapSegment order injective g))
+    (opposite : ∀ j k : Fin m, j.val + 1 = k.val →
+      (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2)
+    (t : Fin (m + 1)) (turns : ∀ j : Fin w.length, chain.Owns t j.castSucc →
+      chain.Owns t j.succ → (w.get j).switchWalls = false) :
+    Nonempty ((chain.partition first stations checked opposite).ChildOrder h t) := by
+  classical
+  let part := (chain.partition first stations checked opposite).part t
+  have mem {p : Gap w} : p ∈ part ↔ chain.Owns t p := chain.mem_partition_part stations checked opposite
+  have absent : g ∉ part := fun own => (lt_irrefl _) ((chain.owns_iff_span_overlap checked).mp (mem.mp own)).1
+  have lower {p : Gap w} (own : p ∈ part) : p ∈ chain.lowerColumns :=
+    chain.mem_lowerColumns.mpr ⟨t, mem.mp own⟩
+  have inc {j : Fin w.length} (attach : IncidentCut part g j) : IncidentCut chain.lowerColumns g j :=
+    attach.imp (fun e => ⟨e.1, lower e.2⟩) (fun e => ⟨e.1, lower e.2⟩)
+  have turn {j : Fin w.length} (attach : IncidentCut part g j) : (w.get j).switchWalls = false := by
+    obtain ⟨inbound, outbound⟩ := highest_column_incident_turns order highest
+    rcases attach with ⟨left, _⟩ | ⟨right, _⟩
+    · rw [outbound j left]
+      rfl
+    · rw [inbound j right]
+      rfl
+  have keptTurn (j : Fin w.length) (kept : RetainedCut part j) : (w.get j).switchWalls = false :=
+    turns j (mem.mp kept.1) (mem.mp kept.2)
+  have incident {j : Fin w.length} (leaving : chain.Leaves t j)
+      (heading : (w.get j).switchWalls = false) : IncidentCut part g j := by
+    have atRoof := chain.leaving_turn_reaches_highest checked highest leaving heading
+    rcases atRoof with atLeft | atRight
+    · rcases leaving with ⟨left, _⟩ | ⟨right, _⟩
+      · exact (absent (atLeft.symm ▸ mem.mpr left)).elim
+      · exact Or.inl ⟨atLeft.symm, mem.mpr right⟩
+    · rcases leaving with ⟨left, _⟩ | ⟨right, _⟩
+      · exact Or.inr ⟨atRight.symm, mem.mpr left⟩
+      · exact (absent (atRight.symm ▸ mem.mpr right)).elim
+  by_cases attaches : ∃ j, IncidentCut part g j
+  swap
+  · refine chain.exists_turn_child_order_of_span_sides stations checked opposite t ?_ turns ?_
+    · obtain ⟨q, read⟩ := (gapSegment_bijective order injective).surjective (chain.component t).val.val.ofBelowHeight
+      exact read ▸ spanSidesOpposite_of_check order injective checked q
+    · intro j p leaving _ _ heading
+      exact (attaches ⟨j, incident leaving heading⟩).elim
+  obtain ⟨j₀, attach⟩ := attaches
+  let child := (chain.component t).val.val.ofBelowHeight
+  have none : raysWithin order injective child = ∅ := by
+    apply Finset.eq_empty_iff_forall_notMem.mpr
+    intro j hit
+    obtain ⟨ray, left, right⟩ := mem_raysWithin.mp hit
+    exact Bool.noConfusion (ray.symm.trans (turns j left right))
+  obtain ⟨v, phase⟩ := exists_rightEndParity_of_no_internal_rays order injective checked child none
+  have phasePart (p : Gap w) (own : p ∈ part) : rightEndParity w p = v :=
+    phase p (mem.mp own)
+  have rootPhase : rightEndParity w g = v := by
+    have same := rightEndParity_eq_of_turn (turn attach)
+    rcases attach with ⟨left, right⟩ | ⟨right, left⟩
+    · exact (left ▸ same).trans (phasePart _ right)
+    · exact (right ▸ same.symm).trans (phasePart _ left)
+  have fullPhase (p : Gap w) (own : p ∈ insert g part) : rightEndParity w p = v :=
+    (Finset.mem_insert.mp own).elim (fun eq => eq ▸ rootPhase) (phasePart p)
+  have fullTurn (j : Fin w.length) (kept : RetainedCut (insert g part) j) :
+      (w.get j).switchWalls = false :=
+    (extend_kept_cases kept).elim (keptTurn j) turn
+  let leaves (j : Fin w.length) := chain.Leaves t j ∧ (w.get j).switchWalls = true
+  have rayNotKept (j : Fin w.length) (exit : leaves j) : ¬ RetainedCut (insert g part) j :=
+    fun kept => Bool.noConfusion (exit.2.symm.trans (fullTurn j kept))
+  obtain ⟨_, forest, outermost⟩ := exists_turn_forest_of_ports_clear_of_same_page_turns
+    (columns := insert g part) (leaves := leaves) order injective stations checked
+    fullTurn rayNotKept fullPhase (some g) (by
+      intro p eq q _ ne
+      obtain rfl := (Option.some.inj eq).symm
+      exact highest q ne) (by
+      intro j p k exit own port kept parity
+      have pMem : p ∈ part := by
+        refine (Finset.mem_insert.mp own).resolve_left ?_
+        intro eq
+        subst p
+        have distinct : j.castSucc ≠ j.succ := (Fin.castSucc_lt_succ (i := j)).ne
+        have same := congrArg h (ray_same_run j exit.2)
+        rcases port with atLeft | atRight
+        · exact (highest j.succ (fun eq => distinct (atLeft.symm.trans eq.symm))).ne
+            (atLeft ▸ same.symm)
+        · exact (highest j.castSucc (fun eq => distinct (eq.trans atRight))).ne
+            (atRight ▸ same)
+      rcases extend_kept_cases kept with both | ceiling
+      · have edges := chain.owned_gap_end_at_leaving_ray checked (mem.mp pMem) exit.2 exit.1
+        have bounds := chain.owned_bounds (mem.mp both.1)
+        have ends := marker_at_end_of_incident_gap (x := x)
+          (show GapIncident k.castSucc k from Or.inl rfl)
+        have wide := order.gaps k.castSucc
+        refine ⟨?_, ?_⟩
+        · intro atLeft
+          have edge := (congrArg x atLeft).symm.trans (edges.1 (congrArg x atLeft))
+          rcases ends with lo | hi <;> omega
+        · intro atRight
+          have edge := (congrArg x atRight).symm.trans (edges.2 (congrArg x atRight))
+          rcases ends with lo | hi <;> omega
+      · exact (chain.leaving_ray_opposite_highest_turn checked stations covered within exit.2 exit.1
+          (mem.mp pMem) port (inc ceiling) (mem.mp (port_mem ceiling))
+          ((phasePart _ pMem).trans (phasePart _ (port_mem ceiling)).symm) parity).elim)
+  obtain ⟨walls, nested, free, preserves⟩ :=
+    forest.exists_wall_order_preserving_forest (first := first) fullTurn rayNotKept
+  have enclosed (p : Gap w) (own : p ∈ part) :
+      InsideTunnel (coordinateInterval walls.coord p) (coordinateInterval walls.coord g) :=
+    preserves (outermost rfl (Finset.mem_insert_self _ _) (Finset.mem_insert_of_mem own)
+      (fun eq => absent (eq ▸ own)))
+  have subset : part ⊆ insert g part := fun _ hm => Finset.mem_insert_of_mem hm
+  let out : PartialWallOrder first w.get part :=
+    ⟨walls.coord, fun _ ha _ hb => walls.distinct (subset ha) (subset hb),
+      fun i hi => walls.ordered i (subset hi),
+      fun hi hj different => walls.laminar (subset hi) (subset hj) different,
+      fun j kept => walls.step j ⟨subset kept.1, subset kept.2⟩,
+      fun j k hj hk => walls.links j k ⟨subset hj.1, subset hj.2⟩ ⟨subset hk.1, subset hk.2⟩⟩
+  refine ⟨⟨out, ?_, ?_⟩⟩
+  · intro p q hp hq overlap low
+    exact nested (subset hp) (subset hq) overlap low
+  · intro j notKept p hp port a
+    have leaving := chain.leaves_of_incident_no_cut (mem.mp hp) port
+      (fun both => notKept ⟨mem.mpr both.1, mem.mpr both.2⟩)
+    cases lab : (w.get j).switchWalls
+    · have attach := incident leaving lab
+      have same : p = portColumn g j := by
+        have gne : p ≠ g := fun eq => absent (eq ▸ hp)
+        rcases attach with ⟨left, _⟩ | ⟨right, _⟩
+        · exact (port.resolve_left (fun eq => gne (eq.trans left))).trans (by simp [portColumn, left])
+        · have notLeft : j.castSucc ≠ g := by rw [← right]; exact (Fin.castSucc_lt_succ (i := j)).ne
+          exact (port.resolve_right (fun eq => gne (eq.trans right))).trans (by simp [portColumn, notLeft])
+      subst p
+      exact fun k kept side b => exposed_of_enclosing_partial_wall_order absent walls enclosed attach kept side a b
+    · exact fun k kept side b => free j ⟨leaving, lab⟩ port (subset hp) a k ⟨subset kept.1, subset kept.2⟩ side b
+
+end MapFolding.RayFaceAccounting.CoveredCeilingChain
+
+namespace MapFolding.ComponentAssembly
+
+open GluingCandidate RayDiagram RayDiagram.Segment RayFaceAccounting TunnelInsertion
+
+variable {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+variable {order : WordDrawingOrder x h} {injective : Function.Injective h}
+variable {g : Gap w} {m : Nat} {first : Bool}
+
+/-- If there is one top component, every gap lies in the sublevel of its
+highest gap. -/
+theorem highest_owns_all_gaps
+    (checked : check (drawWord x h) = true)
+    (single : Subsingleton (TopComponent (drawWord x h)))
+    (highest : ∀ p : Gap w, p ≠ g → h (gapRun w p) < h (gapRun w g)) :
+    ∀ p : Gap w, (gapSegment order injective p).Within (gapSegment order injective g) := by
+  let seg := gapSegment order injective
+  let root := topComponent checked (seg g)
+  have own := within_topComponent checked (seg g)
+  obtain ⟨q, atRoot⟩ := (gapSegment_bijective order injective).surjective root.val
+  have same : q = g := by
+    by_contra ne
+    change (seg g).Within root.val at own
+    rw [← atRoot] at own
+    have weak := own.height_le
+    change (gapSegment order injective g).run.height ≤ (gapSegment order injective q).run.height at weak
+    rw [gapSegment_height, gapSegment_height] at weak
+    exact (highest q ne).not_ge weak
+  intro p
+  have child := within_topComponent checked (seg p)
+  change (seg p).Within (topComponent checked (seg p)).val at child
+  have eq := single.elim (topComponent checked (seg p)) root
+  rw [eq, ← atRoot, same] at child
+  exact child
+
+/-- The unique covered highest gap can be assembled whenever each of
+its lower components retains only turns. Its joins may attach below
+the highest gap of a child. -/
+theorem Blocks.hasLocalOrderWithOppositeInterfaces_of_turn_only_highest_children
+    (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true)
+    (top : ∀ a b : Gap w, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (single : Subsingleton (TopComponent (drawWord x h))) (gm : g ∈ blocks.columns i)
+    (highest : ∀ p : Gap w, p ≠ g → h (gapRun w p) < h (gapRun w g))
+    (covered : GapCovered x h g)
+    (turns : ∀ t (j : Fin w.length), chain.Owns t j.castSucc → chain.Owns t j.succ →
+      (w.get j).switchWalls = false) :
+    blocks.HasLocalOrderWithOppositeInterfaces h i := by
+  have same (p q : Gap w) : blocks.index p = blocks.index q := (top p q).mpr (single.elim _ _)
+  have within := highest_owns_all_gaps (order := order) (injective := injective) checked single highest
+  have columns := blocks.columns_eq_insert_lowerColumns chain checked top gm (fun _ ne => highest _ ne)
+  have parity (t : Fin (m + 1)) : (chain.component t).val.val.ofBelowHeight.SpanSidesOpposite := by
+    obtain ⟨q, atRoot⟩ := (gapSegment_bijective order injective).surjective (chain.component t).val.val.ofBelowHeight
+    exact atRoot ▸ spanSidesOpposite_of_check order injective checked q
+  let opposite := chain.opposite_contacts_of_child_span_parity parity
+  have children t : Nonempty ((chain.partition first stations checked opposite).ChildOrder h t) :=
+    chain.exists_turn_child_order_of_highest checked highest stations covered within opposite t (turns t)
+  classical
+  obtain ⟨layout, _, _⟩ := blocks.hasCheckedComponentOrder_of_covered_ceiling_with_compatible_ports
+    stations checked top chain columns covered parity (fun t => Classical.choice (children t))
+    (fun _ _ _ _ cross => (cross (same _ _)).elim)
+  exact ⟨⟨layout⟩, fun cross => (cross (same _ _)).elim⟩
+
+end MapFolding.ComponentAssembly
+
+namespace MapFolding.ComponentAssembly
+
+open GluingCandidate RayDiagram RayDiagram.Segment RayFaceAccounting TunnelInsertion
+
+/-- The drawing-size induction reaches its remaining step at the
+unique highest gap of a cut-free drawing. Covered highest gaps over
+turn-only children and certified recursive ceiling decompositions
+already supply the required order. -/
+theorem compatibleDrawingOrders_of_remaining_highest_gaps
+    (remaining : ∀ (w : List Junction),
+      (∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) →
+      ∀ (first : Bool) (x : WordPoint w → Nat) (h : RunIndex w → Nat),
+      ∀ (order : WordDrawingOrder x h) (injective : Function.Injective h),
+      (∀ {s t}, IsStation w s → x s = x t → s = t) →
+      ∀ (_checked : check (drawWord x h) = true),
+      (∀ p : Gap w, 0 < p.val → p.val < w.length → ¬ Nonempty (CeilingCut x p)) →
+      (∀ line, DiagramSeparator x line → raysAt x line = ∅) →
+      ∀ g : Gap w,
+      (∀ p : Gap w, (gapSegment order injective p).Within (gapSegment order injective g)) →
+      (∀ p : Gap w, p ≠ g → h (gapRun w p) < h (gapRun w g)) →
+      (gapSegment order injective g).run.marks = [] →
+      (0 < g.val → g.val < w.length → GapCovered x h g) →
+      (∀ a, ¬ CeilingDecomposition order injective g a) →
+      (∀ m (chain : CoveredCeilingChain order injective g m), GapCovered x h g →
+        ∃ t j, chain.Owns t j.castSucc ∧ chain.Owns t j.succ ∧ (w.get j).switchWalls = true) →
+      ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h) :
+    ∀ w, CompatibleDrawingOrders w := by
+  classical
+  apply compatibleDrawingOrders_of_unseparated_components
+  intro w smaller first x h order injective stations checked noCut noRays blocks top i large _ _ coveredAtInterior
+  have noSeparator (j : Fin w.length) (ray : (w.get j).switchWalls = true) :
+      ¬ DiagramSeparator x (x (markerPoint j)) := by
+    intro sep
+    have present := (mem_raysAt (x := x)).mpr ⟨ray, rfl⟩
+    rw [noRays _ sep] at present
+    exact Finset.notMem_empty _ present
+  have single := single_top_component_of_no_separator order injective (fun {_ _} => stations) checked noSeparator
+  have same (p q : Gap w) : blocks.index p = blocks.index q := (top p q).mpr (single.elim _ _)
+  obtain ⟨anchor, hm⟩ := Finset.card_pos.mp (Nat.zero_lt_of_lt large)
+  have all (p : Gap w) : p ∈ blocks.columns i := by
+    have eq : blocks.index p = blocks.index anchor := same p anchor
+    exact blocks.mem_columns.mpr ((blocks.mem_columns.mp hm).trans eq.symm)
+  obtain ⟨g, marks, highest, _, _⟩ :=
+    highest_gap_decomposition order injective (fun {_ _} => stations) checked noSeparator
+  have within := highest_owns_all_gaps (order := order) (injective := injective) checked single highest
+  have coveredRoot := coveredAtInterior g (all g) (fun p _ ne => highest p ne)
+  by_cases certificate : ∃ a, CeilingDecomposition order injective g a
+  · obtain ⟨_, shape⟩ := certificate
+    obtain ⟨layout, _, _, _⟩ :=
+      shape.assembleWithAnchor (fun {_ _} => stations) checked top (all g) (fun _ ne => highest _ ne)
+    exact ⟨⟨layout⟩, fun cross => (cross (same _ _)).elim⟩
+  by_cases children : ∃ (m : Nat) (chain : CoveredCeilingChain order injective g m), GapCovered x h g ∧
+      ∀ t j, chain.Owns t j.castSucc → chain.Owns t j.succ → (w.get j).switchWalls = false
+  · obtain ⟨_, chain, covered, turns⟩ := children
+    exact blocks.hasLocalOrderWithOppositeInterfaces_of_turn_only_highest_children chain
+      (fun {_ _} => stations) checked top single (all g) highest covered turns
+  obtain ⟨layout, nested⟩ := remaining w smaller first x h order injective (fun {_ _} => stations) checked
+    noCut noRays g within highest marks coveredRoot (fun a shape => certificate ⟨a, shape⟩)
+    (by
+      intro m chain covered
+      by_contra! none
+      exact children ⟨m, chain, covered, fun t j left right =>
+        Bool.eq_false_iff.mpr (none t j left right)⟩)
+  exact ⟨⟨⟨PartialWallOrder.restrict layout _, fun _ _ overlap low => nested _ _ low overlap,
+    fun {j} cross {_} _ _ _ => (cross (same j.castSucc j.succ)).elim⟩⟩,
+    fun cross => (cross (same _ _)).elim⟩
+
+end MapFolding.ComponentAssembly

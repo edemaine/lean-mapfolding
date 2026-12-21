@@ -215,6 +215,7 @@ import MapFolding.ExcursionNonalternation
 import MapFolding.BoundaryCapTraversal
 import MapFolding.BoundaryCapOrders
 import MapFolding.RaySeparatorInduction
+import MapFolding.HighestGapOrders
 import MapFolding.CorrectnessReduction
 import MapFolding.TurnSubdivision
 import MapFolding.TurnContraction

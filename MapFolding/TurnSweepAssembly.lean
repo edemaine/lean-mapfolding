@@ -118,9 +118,9 @@ private theorem ray_port_on_left (order : WordDrawingOrder x height) {j : Fin wo
   rw [here, same, rightEnd] at wide
   exact Nat.lt_irrefl _ wide
 
-/-- A sweep gives a containment forest for turn-only columns with
-uniform folded sides and ports at the ends of their combined span. -/
-theorem exists_turn_forest_of_ports_at_span_ends_with_maximum
+/-- A sweep exposes each port if it lies beyond the retained turns on
+the same folded side and at the same end of its gap. -/
+theorem exists_turn_forest_of_ports_clear_of_same_page_turns
     {columns : Finset (Gap word)} {leaves : Fin word.length → Prop}
     (order : WordDrawingOrder x height) (injective : Function.Injective height)
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
@@ -131,9 +131,10 @@ theorem exists_turn_forest_of_ports_at_span_ends_with_maximum
     (maximum : Option (Gap word))
     (maxHeight : ∀ {g}, maximum = some g → ∀ a ∈ columns, a ≠ g →
       height (gapRun word a) < height (gapRun word g))
-    (ports : ∀ {j p}, leaves j → p ∈ columns → GapIncident p j →
-      (gapLeft word p = markerPoint j → ∀ q ∈ columns, x (markerPoint j) ≤ x (gapLeft word q)) ∧
-      (gapRight word p = markerPoint j → ∀ q ∈ columns, x (gapRight word q) ≤ x (markerPoint j))) :
+    (ports : ∀ {j p k}, leaves j → p ∈ columns → GapIncident p j →
+      RetainedCut columns k → j.val % 2 = k.val % 2 →
+      (gapLeft word p = markerPoint j → x (markerPoint j) ≤ x (markerPoint k)) ∧
+      (gapRight word p = markerPoint j → x (markerPoint k) ≤ x (markerPoint j))) :
     ∃ forest : TunnelForest (Gap word), TurnContainments x height columns leaves forest.inside ∧
       ∀ {g}, maximum = some g → g ∈ columns → ∀ {a}, a ∈ columns → a ≠ g → forest.inside a g := by
   have turnEndMem {k : Fin word.length} {p : Gap word}
@@ -273,10 +274,9 @@ theorem exists_turn_forest_of_ports_at_span_ends_with_maximum
       ((phase _ hp).trans (phase _ xo).symm)
     have different : x (markerPoint j) ≠ x (markerPoint k) := fun eq =>
       belongs (markerPoint_injective (stations (station_of_turn turn) eq.symm)).symm
-    have boundaries := ports leaving hp port
+    have boundaries := ports leaving hp port hk side
     rcases ends with ⟨pEnd, kEnd⟩ | ⟨pEnd, kEnd⟩
-    · have before := boundaries.1 pEnd _ xo
-      rw [kEnd] at before
+    · have before := boundaries.1 pEnd
       have earlier : left p < left (turnInner word.get k) := by
         dsimp [left]
         rw [pEnd, inner_end_of_outer_left order turn kEnd]
@@ -286,8 +286,7 @@ theorem exists_turn_forest_of_ports_at_span_ends_with_maximum
       have free := leftLinks _ _ _ xi xo hp pairK earlier
       unfold TurnSweep.Outside at free
       omega
-    · have after := boundaries.2 pEnd _ xo
-      rw [kEnd] at after
+    · have after := boundaries.2 pEnd
       have later : right (turnInner word.get k) < right p := by
         dsimp [right]
         rw [pEnd, inner_end_of_outer_right order turn kEnd]
@@ -295,6 +294,37 @@ theorem exists_turn_forest_of_ports_at_span_ends_with_maximum
       have free := rightLinks _ _ _ xi xo hp (mkClosing hk kEnd) later
       unfold TurnSweep.Outside at free
       omega
+
+/-- Span endpoints place the ports beyond every retained turn on their page. -/
+theorem exists_turn_forest_of_ports_at_span_ends_with_maximum
+    {columns : Finset (Gap word)} {leaves : Fin word.length → Prop}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (onlyTurns : ∀ k, RetainedCut columns k → (word.get k).switchWalls = false)
+    (notRetained : ∀ j, leaves j → ¬ RetainedCut columns j)
+    {v : Nat} (phase : ∀ p ∈ columns, rightEndParity word p = v)
+    (maximum : Option (Gap word))
+    (maxHeight : ∀ {g}, maximum = some g → ∀ a ∈ columns, a ≠ g →
+      height (gapRun word a) < height (gapRun word g))
+    (ports : ∀ {j p}, leaves j → p ∈ columns → GapIncident p j →
+      (gapLeft word p = markerPoint j → ∀ q ∈ columns, x (markerPoint j) ≤ x (gapLeft word q)) ∧
+      (gapRight word p = markerPoint j → ∀ q ∈ columns, x (gapRight word q) ≤ x (markerPoint j))) :
+    ∃ forest : TunnelForest (Gap word), TurnContainments x height columns leaves forest.inside ∧
+      ∀ {g}, maximum = some g → g ∈ columns → ∀ {a}, a ∈ columns → a ≠ g → forest.inside a g := by
+  apply exists_turn_forest_of_ports_clear_of_same_page_turns order injective stations checked
+    onlyTurns notRetained phase maximum maxHeight
+  intro j p k leaving hp port kept _
+  have endpoints := marker_at_end_of_incident_gap (x := x) (show GapIncident k.castSucc k from Or.inl rfl)
+  have across := order.gaps k.castSucc
+  obtain ⟨pLeft, pRight⟩ := ports leaving hp port
+  constructor
+  · intro atLeft
+    have before := pLeft atLeft _ kept.1
+    rcases endpoints with lo | hi <;> omega
+  · intro atRight
+    have after := pRight atRight _ kept.1
+    rcases endpoints with lo | hi <;> omega
 
 /-- A sweep gives a containment forest for turn-only columns with
 uniform folded sides and ports at the ends of their combined span. -/
