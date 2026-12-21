@@ -1010,9 +1010,9 @@ run preserves both cached acceptance and static foldability.
   when its lower children retain only turns. The span places the
   attaching turns at child boundaries and aligns the exterior rays.
   A recursive covered decomposition can use covered children at
-  either end. At each level, its attaching turns must meet a span
-  endpoint. The wall orders pass their exposed ports upward from
-  the turn-only leaves.
+  either end. At each level, an attaching turn can meet a span
+  endpoint or the root of a covered child that encloses its lower
+  gaps. Wall orders pass their exposed ports up from the leaves.
   On a maximal final run, a covered gap after the first marker inherits
   its child orders from the shorter prefix. The final run's entering
   turn attaches to a different component.
