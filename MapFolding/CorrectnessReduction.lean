@@ -2440,11 +2440,162 @@ theorem east_west_east_matches_of_terminal_exposure_of_nearly_equal_lengths (fir
   exact east_west_east_matches_of_terminal_exposure_of_opening_suffix first left middle ascent right
     hasMiddle suffix exposed
 
+/-- A marked, terminally exposed east-west-east word supplies all three
+matches required for an extreme finish. -/
+theorem east_west_east_matches_of_terminal_exposure (first : Bool)
+    (left middle ascent right : List RayMatching.Ray) (starts : left ≠ []) (hasMiddle : middle ≠ [])
+    (marked : ascent ≠ []) :
+    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
+      valleyLabels ascent ++ [.east] ++ valleyLabels right
+    (∃ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed) →
+      RayDiagram.EastWestEastMatches left middle ascent right := by
+  intro w exposed
+  obtain ⟨layout, free⟩ := exposed
+  have ascentMarked := List.length_pos_of_ne_nil marked
+  obtain ⟨c, b, cStart, bStart, high, highEnd⟩ :=
+    east_west_east_ascent_hosts_descent_of_terminal_exposure first left middle ascent right
+      ascentMarked hasMiddle layout free
+  have originalInside := east_west_east_ascent_hosts_opening_of_terminal_exposure first left middle
+    ascent right ascentMarked layout free c b cStart bStart high highEnd
+  let extra := List.replicate (right.length + 1) RayMatching.Ray.north
+  let suffix := .west :: valleyLabels extra
+  have noEast : .east ∉ suffix := by
+    intro mem
+    rcases List.mem_cons.mp mem with eq | mem
+    · cases eq
+    have read : reverseWord (valleyLabels extra.reverse) = valleyLabels extra.reverse.reverse :=
+      reverseWord_ray_labels extra.reverse
+    rw [List.reverse_reverse] at read
+    exact no_east_in_reverseWord (no_west_in_ray_labels extra.reverse) (read.symm ▸ mem)
+  obtain ⟨phase, extended, _, compares⟩ := layout.reverse_extension_preserving free noEast
+  let big := reverseWord suffix ++ reverseWord w
+  let interval : JunctionInterval big.length w.length := ⟨(reverseWord suffix).length, by simp [big]⟩
+  let arms := valleyLabels extra.reverse ++ [.east] ++ valleyLabels right.reverse ++ [.west] ++
+    valleyLabels ascent.reverse ++ [.east] ++ valleyLabels middle.reverse
+  have rayLabels (rays : List RayMatching.Ray) :
+      reverseWord (valleyLabels rays) = valleyLabels rays.reverse := reverseWord_ray_labels rays
+  have east : reverseWord [Junction.east] = [.west] := rfl
+  have west : reverseWord [Junction.west] = [.east] := rfl
+  have front : reverseWord suffix = valleyLabels extra.reverse ++ [.east] := by
+    rw [show suffix = [Junction.west] ++ valleyLabels extra from rfl, reverseWord_append, rayLabels, west]
+  have shape : big = arms ++ ([.west] ++ valleyLabels left.reverse) := by
+    simp only [big, front, arms, w, reverseWord_append, rayLabels, east, west, List.append_assoc]
+  obtain ⟨pos⟩ := three_turn_ray_positions extra.reverse right.reverse ascent.reverse middle.reverse
+    (by simpa only [arms, List.append_assoc] using shape)
+  rcases three_turn_projection_or_nested_crossings pos extended
+    (by simpa only [List.length_reverse] using ascentMarked) with openingFit | nested
+  · obtain ⟨_, _, openingFit⟩ := openingFit
+    have bad := ray_match_length_le openingFit
+    simp only [List.reverse_reverse, extra, List.length_replicate, List.length_reverse] at bad
+    omega
+  obtain ⟨nested⟩ := nested
+  obtain ⟨lastWest, westAt, westKind⟩ := turn_at_append (w := big) (pre := arms)
+    (turn := .west) (post := valleyLabels left.reverse) shape
+  obtain ⟨opening, openingAt, readOpening⟩ := ray_interval_of_append
+    (w := big) (pre := arms ++ [.west]) (rays := left.reverse) (post := [])
+    (by simpa only [List.append_nil, List.append_assoc] using shape)
+  have lastWestPos : lastWest.val = extra.length + right.length + ascent.length + middle.length + 3 := by
+    simp only [westAt, arms, valleyLabels, List.length_append, List.length_map, List.length_reverse,
+      List.length_cons, List.length_nil]
+    omega
+  have openingStart : opening.start = lastWest.val + 1 := by simp [openingAt, westAt]
+  have cBegin₀ : pos.c.start = extra.length + right.length + 2 := by
+    have := pos.aEnd
+    have := pos.aStart
+    have := pos.bBeg
+    have := pos.bEnd
+    have := pos.cBeg
+    simp only [List.length_reverse] at *
+    omega
+  have bBegin₀ : pos.d.start = extra.length + right.length + ascent.length + 3 := by
+    have := pos.cEnd
+    have := pos.dBeg
+    simp only [List.length_reverse] at *
+    omega
+  have bEnd : pos.d.start + middle.reverse.length = lastWest.val := by
+    simp only [bBegin₀, lastWestPos, List.length_reverse]
+    omega
+  have cBegin : pos.c.start = interval.start + c.reversed.start := by
+    have bound := c.fits
+    simp only [interval, reverseWord_length, JunctionInterval.reversed, suffix, valleyLabels,
+      List.length_cons, List.length_append, List.length_nil, List.length_map]
+    omega
+  have bBegin : pos.d.start = interval.start + b.reversed.start := by
+    have bound := b.fits
+    simp only [interval, reverseWord_length, JunctionInterval.reversed, suffix, valleyLabels,
+      List.length_cons, List.length_append, List.length_nil, List.length_map]
+    omega
+  have preserves (p q : StackAssembly.Wall w.length) :
+      (extended.wallRank (interval.wall p)).val < (extended.wallRank (interval.wall q)).val ↔
+        (layout.reverse.wallRank p).val < (layout.reverse.wallRank q).val := by
+    simpa only [Fin.rev_rev, TunnelWallOrder.reverse] using compares (p.1, p.2.rev) (q.1, q.2.rev)
+  have hostAtEnd {cLen bLen : Nat} (cLenEq : cLen = ascent.length) (bLenEq : bLen = middle.length)
+      (ci : JunctionInterval big.length cLen) (bi : JunctionInterval big.length bLen)
+      (cAt : ci.start = interval.start + c.reversed.start) (bAt : bi.start = interval.start + b.reversed.start)
+      (path : ci.RayProjection bi extended) (pathStart : path.host 0 = Fin.last cLen)
+      (rays : ∀ j, (big.get (ci.junction j)).switchWalls = true) :
+      (path.host (Fin.last bLen)).val = (high.host 0).rev.val := by
+    subst cLen
+    subst bLen
+    have sameC : ci = c.reversed.shiftedInto interval := by
+      cases ci
+      exact (JunctionInterval.mk.injEq _ _ _ _).mpr cAt
+    have sameB : bi = b.reversed.shiftedInto interval := by
+      cases bi
+      exact (JunctionInterval.mk.injEq _ _ _ _).mpr bAt
+    subst ci
+    subst bi
+    let shifted := JunctionInterval.RayProjection.to_shift c.reversed interval preserves high.reverse_traversal
+    have sameStart : path.host 0 = shifted.host 0 := by
+      rw [pathStart]
+      change _ = (high.host (0 : Fin (middle.length + 1)).rev).rev
+      rw [Fin.rev_zero, highEnd, Fin.rev_zero]
+    have eq := path.host_eq_of_start shifted rays sameStart (Fin.last middle.length)
+    have same := congrArg Fin.val eq
+    change (path.host (Fin.last middle.length)).val = (high.host (Fin.last middle.length).rev).rev.val at same
+    rwa [Fin.rev_last] at same
+  have ascentRays (j : Fin ascent.reverse.length) : (big.get (pos.c.junction j)).switchWalls = true := by
+    rw [pos.readC]
+    cases ascent.reverse.get j <;> rfl
+  have sameValue := hostAtEnd List.length_reverse List.length_reverse pos.c pos.d cBegin bBegin
+    nested.crossings.descentHosts nested.crossings.descentBegins ascentRays
+  let oldGap : Fin (w.length + 1) := ⟨left.length, by simp [w, valleyLabels]⟩
+  have sameOpening : interval.gap oldGap.rev = lastWest.succ := by
+    apply Fin.ext
+    simp only [interval, JunctionInterval.gap, oldGap, Fin.val_rev, Fin.val_succ, reverseWord_length,
+      lastWestPos, suffix, w, valleyLabels, List.length_cons, List.length_append, List.length_map, List.length_nil]
+    omega
+  have sameHost : interval.gap (c.gap (high.host 0)).rev =
+      pos.c.gap (nested.crossings.descentHosts.host (Fin.last middle.reverse.length)) := by
+    apply Fin.ext
+    change interval.start + (c.gap (high.host 0)).rev.val =
+      pos.c.start + (nested.crossings.descentHosts.host (Fin.last middle.reverse.length)).val
+    rw [cBegin, sameValue]
+    have highBound := (high.host 0).isLt
+    have cFits := c.fits
+    simp only [Fin.val_rev, JunctionInterval.gap, JunctionInterval.reversed]
+    omega
+  have inside : pos.c.ContainsGap extended (nested.crossings.descentHosts.host (Fin.last middle.reverse.length))
+      lastWest.succ := by
+    change InsideTunnel (wallInterval extended.wallRank lastWest.succ)
+      (wallInterval extended.wallRank (pos.c.gap (nested.crossings.descentHosts.host (Fin.last middle.reverse.length))))
+    rw [← sameOpening, ← sameHost]
+    exact ⟨(compares (false, c.gap (high.host 0)) (false, oldGap)).mpr originalInside.1,
+      (compares (true, oldGap) (true, c.gap (high.host 0))).mpr originalInside.2⟩
+  obtain ⟨beforeB, underA, underB, beyondD, firstRead, finalRead, openFit, descentFit, ascentFit⟩ :=
+    JunctionInterval.arrangable_of_nested_valley_of_opening_inside opening nested.crossings readOpening pos.readD
+      ascentRays (by simpa using List.length_pos_of_ne_nil starts)
+      (by simpa using List.length_pos_of_ne_nil hasMiddle) pos.vKind westKind pos.cEnd pos.dBeg bEnd
+      openingStart inside
+  exact ⟨beforeB, underA, nested.before, underB, beyondD, firstRead,
+    nested.split.trans (congrArg (nested.before ++ ·) finalRead),
+    by simpa only [List.reverse_reverse] using openFit, descentFit,
+    by simpa only [List.reverse_reverse] using ascentFit⟩
+
 /-- Completeness follows from exposed splits of reduced ray-ended
 valleys and extreme finishes of reduced exposed factors with ray endpoints.
-The construction handles all exposed words with at most two turns,
-and west-east-west words. In the east-west-east case it reduces a
-marked ascent to compatible matches and handles the unmarked ascent. -/
+The construction handles all exposed words with at most two turns
+and both types of exposed three-turn words with alternating turns. -/
 theorem solveAssignment_complete_of_reduced_exposure
     (split : ∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
       w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
@@ -2453,14 +2604,6 @@ theorem solveAssignment_complete_of_reduced_exposure
       ¬ (ArrangedValleyContinuation w ∨ ArrangedValleySplice w ∨ ArrangedNestedValleyPrefix w ∨
         ArrangedRightValleyPrefix w ∨ AlternatingThreeTurnValley w) →
       FlatFoldable (Assignment.fromJunctions false w.get) → HasTerminalExposureSplit w)
-    (markedAscentMatches : ∀ left middle ascent right : List RayMatching.Ray,
-      left ≠ [] → middle ≠ [] → ascent ≠ [] → right ≠ [] → ¬ left <:+ middle.reverse →
-      .north ∈ middle → .south ∈ middle → left.length + 1 < middle.length →
-      let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
-        valleyLabels ascent ++ [.east] ++ valleyLabels right
-      ¬ HasLongAlternatingRayRun w →
-      (∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) →
-      RayDiagram.EastWestEastMatches left middle ascent right)
     (finish : ∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
       w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
       .east ∈ w → ¬ [.east,.west] <:+: w →
@@ -2606,12 +2749,6 @@ theorem solveAssignment_complete_of_reduced_exposure
           apply noEW
           exact ⟨valleyLabels left, valleyLabels ascent ++ .east :: valleyLabels right,
             by simp [valleyLabels,List.append_assoc]⟩
-        have ends : right ≠ [] := by
-          rintro rfl
-          apply lastEast
-          apply List.singleton_suffix_iff_getLast?_eq_some.mp
-          exact ⟨valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels ascent,
-            by simp [valleyLabels]⟩
         by_cases empty : ascent = []
         · subst ascent
           have same : valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west,.east] ++ valleyLabels right =
@@ -2622,32 +2759,9 @@ theorem solveAssignment_complete_of_reduced_exposure
           exact east_west_east_unmarked_extreme_finish_of_terminal_exposure
             phase left middle right starts hasMiddle ⟨layout,free⟩
         · apply (RayDiagram.east_west_east_extreme_finish_iff_matches left middle ascent right starts).mpr
-          by_cases opening : left <:+ middle.reverse
-          · obtain ⟨phase,layout,free⟩ := exposed
-            exact east_west_east_matches_of_terminal_exposure_of_opening_suffix
-              phase left middle ascent right hasMiddle opening ⟨layout,free⟩
-          · by_cases north : RayMatching.Ray.north ∈ middle
-            · by_cases south : RayMatching.Ray.south ∈ middle
-              · by_cases near : middle.length ≤ left.length + 1
-                · obtain ⟨phase,layout,free⟩ := exposed
-                  exact east_west_east_matches_of_terminal_exposure_of_nearly_equal_lengths
-                    phase left middle ascent right starts hasMiddle near ⟨layout,free⟩
-                · exact markedAscentMatches left middle ascent right starts hasMiddle empty ends opening
-                    north south (Nat.lt_of_not_ge near) long exposed
-              · obtain ⟨phase,layout,free⟩ := exposed
-                apply east_west_east_matches_of_terminal_exposure_of_constant_descent
-                  phase left middle ascent right starts hasMiddle .north ?_ ⟨layout,free⟩
-                intro ray mem
-                cases ray with
-                | north => rfl
-                | south => exact (south mem).elim
-            · obtain ⟨phase,layout,free⟩ := exposed
-              apply east_west_east_matches_of_terminal_exposure_of_constant_descent
-                phase left middle ascent right starts hasMiddle .south ?_ ⟨layout,free⟩
-              intro ray mem
-              cases ray with
-              | north => exact (north mem).elim
-              | south => rfl
+          obtain ⟨phase, layout, free⟩ := exposed
+          exact east_west_east_matches_of_terminal_exposure phase left middle ascent right
+            starts hasMiddle empty ⟨layout, free⟩
       exact finish w shape head lastRay hasEast noEW (by omega) long westEastWest eastWestEast exposed
   apply solveAssignment_complete_of_terminal_exposure_splits
     (flatFoldable_hasTerminalExposureSplit_iff_reduced_valleys.mpr split)

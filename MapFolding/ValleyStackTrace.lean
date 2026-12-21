@@ -52,38 +52,30 @@ theorem arrangable_of_equal_prefix_balances {top bottom : List Ray}
   rw [check, Bool.and_eq_true, List.isSublist_iff_sublist, decide_eq_true_eq]
   exact ⟨sub, by omega⟩
 
-/-- Replace a matched prefix by its selected rays. A second match
-survives when it uses only selected rays in the replaced prefix. -/
-theorem arrangable_of_compressed_prefix {d c floor : List Ray}
+/-- Compress a balanced prefix at a specified cut. The resulting match
+records the original position of each retained ray used by the outer match. -/
+theorem annotated_match_of_compressed_prefix {d c floor : List Ray} (k : Nat)
     (dMatch : Fin d.length ↪o Fin floor.length) (cMatch : Fin c.length ↪o Fin floor.length)
     (dLabels : ∀ i, d.get i = floor.get (dMatch i))
     (cLabels : ∀ i, c.get i = floor.get (cMatch i))
     (dLevels : ∀ i, balance (d.take i.val) = balance (floor.take (dMatch i).val))
     (cLevels : ∀ i, balance (c.take i.val) = balance (floor.take (cMatch i).val))
-    (marked : 0 < d.length) (full : balance floor = balance c)
-    (selected : ∀ i, (cMatch i).val ≤ (dMatch ⟨d.length-1,by omega⟩).val →
-      ∃ j, dMatch j = cMatch i) :
-    ∃ u v, floor = u ++ v ∧ Arrangable 0 0 d u ∧ Arrangable 0 0 c (d ++ v) := by
+    (fits : k ≤ floor.length) (dInside : ∀ i, (dMatch i).val < k)
+    (equalPrefix : balance (floor.take k) = balance d) (full : balance floor = balance c)
+    (selected : ∀ i, (cMatch i).val < k → ∃ j, dMatch j = cMatch i) :
+    Arrangable 0 0 d (floor.take k) ∧
+      ∃ matching : Fin c.length ↪o Fin (d ++ floor.drop k).length,
+        (∀ i, c.get i = (d ++ floor.drop k).get (matching i)) ∧
+        (∀ i, balance (c.take i.val) = balance ((d ++ floor.drop k).take (matching i).val)) ∧
+        balance (d ++ floor.drop k) = balance c ∧
+        ∀ i, (matching i).val < d.length → ∃ j, (matching i).val = j.val ∧ dMatch j = cMatch i := by
   classical
-  let last : Fin d.length := ⟨d.length-1,by omega⟩
-  let k := (dMatch last).val+1
   let u := floor.take k
   let v := floor.drop k
-  have fits : k ≤ floor.length := (dMatch last).isLt
-  have lenU : u.length = k := by simp [u,List.length_take,Nat.min_eq_left fits]
-  have lenV : v.length = floor.length-k := by simp [v]
+  have lenU : u.length = k := by simp [u, List.length_take, Nat.min_eq_left fits]
+  have lenV : v.length = floor.length - k := by simp [v]
   have split : u ++ v = floor := List.take_append_drop _ _
-  have dInside (i : Fin d.length) : (dMatch i).val < k := by
-    have far : i ≤ last := by change i.val ≤ d.length-1; have := i.isLt; omega
-    exact Nat.lt_succ_of_le (dMatch.monotone far)
-  have equalU : balance u = balance d := by
-    have size : last.val+1 = d.length := by dsimp [last]; omega
-    have expands : d = d.take last.val ++ [d.get last] := by
-      simpa only [size,List.take_length,List.get_eq_getElem] using
-        (List.take_succ_eq_append_getElem last.isLt)
-    change balance (floor.take ((dMatch last).val+1)) = balance d
-    rw [List.take_succ_eq_append_getElem (dMatch last).isLt,balance_append,← List.get_eq_getElem,
-      ← dLabels last,← dLevels last,← balance_append,← expands]
+  have equalU : balance u = balance d := equalPrefix
   let insideMatch : Fin d.length ↪o Fin u.length := OrderEmbedding.ofStrictMono
     (fun i => ⟨(dMatch i).val,lenU.symm ▸ dInside i⟩) (fun _ _ h => dMatch.strictMono h)
   have inner := arrangable_of_equal_prefix_balances insideMatch (fun i => by
@@ -96,7 +88,7 @@ theorem arrangable_of_compressed_prefix {d c floor : List Ray}
     exact dLevels i)
   rw [equalU,sub_self] at inner
   have inRange (i : Fin c.length) (h : (cMatch i).val < k) : ∃ j, dMatch j = cMatch i :=
-    selected i (Nat.le_of_lt_succ h)
+    selected i h
   let replace (i : Fin c.length) : Fin (d ++ v).length :=
     if h : (cMatch i).val < k then
       ⟨(inRange i h).choose.val,by simp only [List.length_append]; have := (inRange i h).choose.isLt; omega⟩
@@ -154,26 +146,74 @@ theorem arrangable_of_compressed_prefix {d c floor : List Ray}
         _ = balance ((d ++ v).take (replace i).val) := by
           rw [atRest,List.take_append,List.take_of_length_le (Nat.le_add_right _ _),Nat.add_sub_cancel_left,
             balance_append,equalU]
-  have outer := arrangable_of_equal_prefix_balances matching labels levels
   have equalTotal : balance (d ++ v) = balance c := by
-    rw [← full,← split,balance_append,balance_append,equalU]
-  rw [equalTotal,sub_self] at outer
-  exact ⟨u,v,split.symm,inner,outer⟩
+    rw [← full, ← split, balance_append, balance_append, equalU]
+  refine ⟨inner, matching, labels, levels, equalTotal, ?_⟩
+  intro i inside
+  change (replace i).val < d.length at inside
+  by_cases used : (cMatch i).val < k
+  · exact ⟨(inRange i used).choose, by simp [matching, replace, used], (inRange i used).choose_spec⟩
+  · simp only [replace, dite_eq_right used] at inside
+    omega
 
-/-- Compress a matched block immediately after a prefix. An overlapping
-match survives if every ray it uses in the block is retained. -/
-theorem arrangable_of_compressed_block {before d c floor : List Ray}
+/-- The prefix ending at the last selected ray has the balanced match total. -/
+theorem balance_through_last_match {d floor : List Ray}
+    (dMatch : Fin d.length ↪o Fin floor.length)
+    (labels : ∀ i, d.get i = floor.get (dMatch i))
+    (levels : ∀ i, balance (d.take i.val) = balance (floor.take (dMatch i).val))
+    (marked : 0 < d.length) :
+    balance (floor.take ((dMatch ⟨d.length - 1, by omega⟩).val + 1)) = balance d := by
+  let last : Fin d.length := ⟨d.length - 1, by omega⟩
+  have size : last.val+1 = d.length := by dsimp [last]; omega
+  have expands : d = d.take last.val ++ [d.get last] := by
+    simpa only [size,List.take_length,List.get_eq_getElem] using
+      (List.take_succ_eq_append_getElem last.isLt)
+  change balance (floor.take ((dMatch last).val+1)) = balance d
+  rw [List.take_succ_eq_append_getElem (dMatch last).isLt,balance_append,← List.get_eq_getElem,
+    ← labels last,← levels last,← balance_append,← expands]
+
+
+/-- Replace a matched prefix by its selected rays. A second match
+survives when it uses only selected rays in the replaced prefix. -/
+theorem arrangable_of_compressed_prefix {d c floor : List Ray}
+    (dMatch : Fin d.length ↪o Fin floor.length) (cMatch : Fin c.length ↪o Fin floor.length)
+    (dLabels : ∀ i, d.get i = floor.get (dMatch i))
+    (cLabels : ∀ i, c.get i = floor.get (cMatch i))
+    (dLevels : ∀ i, balance (d.take i.val) = balance (floor.take (dMatch i).val))
+    (cLevels : ∀ i, balance (c.take i.val) = balance (floor.take (cMatch i).val))
+    (marked : 0 < d.length) (full : balance floor = balance c)
+    (selected : ∀ i, (cMatch i).val ≤ (dMatch ⟨d.length-1,by omega⟩).val →
+      ∃ j, dMatch j = cMatch i) :
+    ∃ u v, floor = u ++ v ∧ Arrangable 0 0 d u ∧ Arrangable 0 0 c (d ++ v) := by
+  classical
+  let last : Fin d.length := ⟨d.length-1,by omega⟩
+  let k := (dMatch last).val+1
+  have fits : k ≤ floor.length := (dMatch last).isLt
+  have dInside (i : Fin d.length) : (dMatch i).val < k := by
+    have far : i ≤ last := by change i.val ≤ d.length-1; have := i.isLt; omega
+    exact Nat.lt_succ_of_le (dMatch.monotone far)
+  have equalU : balance (floor.take k) = balance d := balance_through_last_match dMatch dLabels dLevels marked
+  obtain ⟨inner, matching, labels, levels, total, _⟩ :=
+    annotated_match_of_compressed_prefix k dMatch cMatch dLabels cLabels dLevels cLevels
+      fits dInside equalU full (fun i hi => selected i (Nat.le_of_lt_succ hi))
+  have outer := arrangable_of_equal_prefix_balances matching labels levels
+  rw [total, sub_self] at outer
+  exact ⟨floor.take k, floor.drop k, (List.take_append_drop _ _).symm, inner, outer⟩
+
+/-- Compress a balanced block after an unchanged prefix. An overlapping
+match survives when all its rays in that block are retained. -/
+theorem arrangable_of_compressed_block_at {before d c floor : List Ray} (k : Nat)
     (dMatch : Fin d.length ↪o Fin floor.length)
     (cMatch : Fin c.length ↪o Fin (before ++ floor).length)
     (dLabels : ∀ i, d.get i = floor.get (dMatch i))
     (cLabels : ∀ i, c.get i = (before ++ floor).get (cMatch i))
     (dLevels : ∀ i, balance (d.take i.val) = balance (floor.take (dMatch i).val))
     (cLevels : ∀ i, balance (c.take i.val) = balance ((before ++ floor).take (cMatch i).val))
-    (marked : 0 < d.length) (full : balance (before ++ floor) = balance c)
-    (selected : ∀ i, before.length ≤ (cMatch i).val →
-      (cMatch i).val ≤ before.length + (dMatch ⟨d.length - 1, by omega⟩).val →
+    (marked : 0 < d.length) (fits : k ≤ floor.length) (dInside : ∀ i, (dMatch i).val < k)
+    (equalPrefix : balance (floor.take k) = balance d) (full : balance (before ++ floor) = balance c)
+    (selected : ∀ i, before.length ≤ (cMatch i).val → (cMatch i).val < before.length + k →
       ∃ j, before.length + (dMatch j).val = (cMatch i).val) :
-    ∃ u v, floor = u ++ v ∧ Arrangable 0 0 d u ∧ Arrangable 0 0 c (before ++ d ++ v) := by
+    Arrangable 0 0 d (floor.take k) ∧ Arrangable 0 0 c (before ++ d ++ floor.drop k) := by
   let index (i : Fin (before ++ d).length) : Fin d.length :=
     ⟨i.val - before.length, by have := i.isLt; simp only [List.length_append] at this; omega⟩
   let place (i : Fin (before ++ d).length) : Fin (before ++ floor).length :=
@@ -227,24 +267,8 @@ theorem arrangable_of_compressed_block {before d c floor : List Ray}
       List.take_of_length_le (Nat.le_add_right _ _), Nat.add_sub_cancel_left, balance_append,
       balance_append]
     exact congrArg (balance before + ·) (dLevels (index i))
-  have markedPadded : 0 < (before ++ d).length := by
-    simp only [List.length_append]
-    omega
-  let last : Fin (before ++ d).length := ⟨(before ++ d).length - 1, by omega⟩
-  have lastValue : last.val = before.length + (d.length - 1) := by
-    simp only [last, List.length_append]
-    omega
-  have lastPlace : (padded last).val = before.length + (dMatch ⟨d.length - 1, by omega⟩).val := by
-    change (place last).val = _
-    rw [atBlock last (by rw [lastValue]; omega)]
-    have idx : index last = (⟨d.length - 1, by omega⟩ : Fin d.length) := by
-      apply Fin.ext
-      change last.val - before.length = _
-      rw [lastValue, Nat.add_sub_cancel_left]
-    rw [idx]
-  have chosen (i : Fin c.length) (hi : (cMatch i).val ≤ (padded last).val) :
+  have chosen (i : Fin c.length) (hi : (cMatch i).val < before.length + k) :
       ∃ j, padded j = cMatch i := by
-    rw [lastPlace] at hi
     by_cases h : (cMatch i).val < before.length
     · let j : Fin (before ++ d).length := ⟨(cMatch i).val, by simp only [List.length_append]; omega⟩
       exact ⟨j, Fin.ext (atPrefix j h)⟩
@@ -254,25 +278,52 @@ theorem arrangable_of_compressed_block {before d c floor : List Ray}
       exact Nat.add_lt_add_left j.isLt _⟩
     have idx : index k = j := Fin.ext (Nat.add_sub_cancel_left _ _)
     exact ⟨k, Fin.ext ((atBlock k (Nat.le_add_right _ _)).trans (by rw [idx, hj]))⟩
-  obtain ⟨p, v, split, inner, outer⟩ :=
-    arrangable_of_compressed_prefix padded cMatch labels cLabels levels cLevels markedPadded full chosen
-  have checked := (check_iff _ _ _ _).mpr inner
-  simp only [check, Bool.and_eq_true, List.isSublist_iff_sublist, decide_eq_true_eq] at checked
-  have matching := checked.1
-  have len := matching.length_le
-  simp only [annotate_length', List.length_append] at len
-  have beforeP : p.take before.length = before := by
-    have eq := congrArg (List.take before.length) split
-    rw [List.take_append_of_le_length (Nat.le_refl _), List.take_length,
-      List.take_append_of_le_length (by omega)] at eq
-    exact eq.symm
-  let u := p.drop before.length
-  have pRead : before ++ u = p := by
-    exact (congrArg (· ++ u) beforeP.symm).trans (List.take_append_drop _ _)
-  rw [← pRead, List.append_assoc] at split
-  have block : Arrangable 0 0 (before ++ d) (before ++ u) := by rwa [pRead]
-  exact ⟨u, v, List.append_cancel_left split, block.cancel_common_prefix,
-    by simpa only [List.append_assoc] using outer⟩
+  have bound : before.length + k ≤ (before ++ floor).length := by
+    simpa only [List.length_append] using Nat.add_le_add_left fits before.length
+  have retained (i : Fin (before ++ d).length) : (padded i).val < before.length + k := by
+    change (place i).val < before.length + k
+    by_cases h : i.val < before.length
+    · rw [atPrefix i h]
+      omega
+    · rw [atBlock i (Nat.le_of_not_gt h)]
+      exact Nat.add_lt_add_left (dInside (index i)) _
+  have take : (before ++ floor).take (before.length + k) = before ++ floor.take k := by
+    rw [List.take_append, List.take_of_length_le (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
+  have drop : (before ++ floor).drop (before.length + k) = floor.drop k := by
+    rw [List.drop_append, List.drop_of_length_le (Nat.le_add_right _ _), List.nil_append, Nat.add_sub_cancel_left]
+  have equalPadded : balance ((before ++ floor).take (before.length + k)) = balance (before ++ d) := by
+    rw [take, balance_append, balance_append, equalPrefix]
+  obtain ⟨inner, matching, upperLabels, upperLevels, total, _⟩ := annotated_match_of_compressed_prefix
+    (before.length + k) padded cMatch labels cLabels levels cLevels bound retained equalPadded full chosen
+  rw [take] at inner
+  have outer := arrangable_of_equal_prefix_balances matching upperLabels upperLevels
+  rw [total, sub_self, drop] at outer
+  exact ⟨inner.cancel_common_prefix, by simpa only [List.append_assoc] using outer⟩
+
+/-- Compress a matched block immediately after a prefix. An overlapping
+match survives if every ray it uses in the block is retained. -/
+theorem arrangable_of_compressed_block {before d c floor : List Ray}
+    (dMatch : Fin d.length ↪o Fin floor.length)
+    (cMatch : Fin c.length ↪o Fin (before ++ floor).length)
+    (dLabels : ∀ i, d.get i = floor.get (dMatch i))
+    (cLabels : ∀ i, c.get i = (before ++ floor).get (cMatch i))
+    (dLevels : ∀ i, balance (d.take i.val) = balance (floor.take (dMatch i).val))
+    (cLevels : ∀ i, balance (c.take i.val) = balance ((before ++ floor).take (cMatch i).val))
+    (marked : 0 < d.length) (full : balance (before ++ floor) = balance c)
+    (selected : ∀ i, before.length ≤ (cMatch i).val →
+      (cMatch i).val ≤ before.length + (dMatch ⟨d.length - 1, by omega⟩).val →
+      ∃ j, before.length + (dMatch j).val = (cMatch i).val) :
+    ∃ u v, floor = u ++ v ∧ Arrangable 0 0 d u ∧ Arrangable 0 0 c (before ++ d ++ v) := by
+  let last : Fin d.length := ⟨d.length - 1, by omega⟩
+  let k := (dMatch last).val + 1
+  have fits : k ≤ floor.length := (dMatch last).isLt
+  have retained (i : Fin d.length) : (dMatch i).val < k := by
+    have far : i ≤ last := by change i.val ≤ d.length - 1; have := i.isLt; omega
+    exact Nat.lt_succ_of_le (dMatch.monotone far)
+  obtain ⟨inner, outer⟩ := arrangable_of_compressed_block_at k dMatch cMatch dLabels cLabels dLevels cLevels
+    marked fits retained (balance_through_last_match dMatch dLabels dLevels marked) full
+    (fun i before after => selected i before (by dsimp [k, last] at after; omega))
+  exact ⟨floor.take k, floor.drop k, (List.take_append_drop _ _).symm, inner, outer⟩
 
 end MapFolding.RayMatching
 
