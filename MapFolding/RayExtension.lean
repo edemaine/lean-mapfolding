@@ -1363,11 +1363,12 @@ theorem check_append_west_of_clear_finish {past : List Run} {r : Run}
 
 /-- A final endpoint beyond all earlier spans can start a new west
 run that spans the whole drawing, with no markers on that run. -/
-theorem check_append_spanning_west_of_extreme_finish {past : List Run} {r : Run}
+theorem check_append_spanning_west_preserving_prefix {past : List Run} {r : Run}
     (valid : check (past ++ [r]) = true)
     (extreme : ∀ s ∈ past, if r.forward then s.right < r.finish else r.finish < s.left) :
     ∃ before last, check (before ++ [last]) = true ∧
       word (before ++ [last]) = word (past ++ [r]) ++ [.west] ∧ last.marks = [] ∧
+      before = (past ++ [r]).map (Run.reindex (fun x => 3 * x + 1) (fun h => 2 * h + 1)) ∧
       ∀ s ∈ before, s.height < last.height ∧ last.left ≤ s.left ∧ s.right ≤ last.right := by
   have clear (s : Run) (sm : s ∈ past) (_ : r.height < s.height) : s.covers r.finish = false := by
     have bound := extreme s sm
@@ -1393,7 +1394,11 @@ theorem check_append_spanning_west_of_extreme_finish {past : List Run} {r : Run}
   let front := before.map shiftRight
   let cap := shiftRight tip
   let last := cap.withFinish (exposedFinish front cap)
-  refine ⟨front,last,repaired,(word_repairFinish before tip).trans reads,rfl,fun s sm => ?_⟩
+  have mapped : front = (past ++ [r]).map (Run.reindex (fun x => 3 * x + 1) (fun h => 2 * h + 1)) := by
+    simp only [front, before, List.map_append, List.map_cons, List.map_nil, List.map_map]
+    congr 1 <;> simp [shiftRight, terminalScale, Function.comp_def, Run.reindex, List.map_map, Nat.succ_eq_add_one] <;>
+      intros <;> rfl
+  refine ⟨front,last,repaired,(word_repairFinish before tip).trans reads,rfl,mapped,fun s sm => ?_⟩
   obtain ⟨q, qm, rfl⟩ := List.mem_map.mp sm
   refine ⟨highest q qm, ?_⟩
   have qOld : q ∈ (past ++ [r]).map terminalScale := by simpa only [before, List.map_append, List.map_cons, List.map_nil] using qm
@@ -1440,6 +1445,18 @@ theorem check_append_spanning_west_of_extreme_finish {past : List Run} {r : Run}
       change max t.start t.finish ≤ r.finish at rightBound
       omega
     exact ⟨(min_le_right _ _).trans (by rw [finish]; omega), startGe.trans (le_max_left _ _)⟩
+
+/-- A final endpoint beyond all earlier spans can start a new west
+run that spans the whole drawing, with no markers on that run. -/
+theorem check_append_spanning_west_of_extreme_finish {past : List Run} {r : Run}
+    (valid : check (past ++ [r]) = true)
+    (extreme : ∀ s ∈ past, if r.forward then s.right < r.finish else r.finish < s.left) :
+    ∃ before last, check (before ++ [last]) = true ∧
+      word (before ++ [last]) = word (past ++ [r]) ++ [.west] ∧ last.marks = [] ∧
+      ∀ s ∈ before, s.height < last.height ∧ last.left ≤ s.left ∧ s.right ≤ last.right := by
+  obtain ⟨before, last, valid, read, marks, _, span⟩ :=
+    check_append_spanning_west_preserving_prefix valid extreme
+  exact ⟨before, last, valid, read, marks, span⟩
 
 /-- A word ending in west has a checked drawing with highest final
 run exactly when its prefix has a checked drawing with clear space

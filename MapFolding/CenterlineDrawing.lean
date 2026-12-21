@@ -1108,6 +1108,42 @@ theorem drawWord_run_endpoints {w : List Junction} {x : WordPoint w → Nat} {he
       at startAt finishAt heightAt
   exact ⟨g, heightAt, by simpa only [first] using startAt, last.symm ▸ finishAt⟩
 
+/-- At a horizontally extreme final station, all earlier runs lie strictly
+on the approach side of the final run's endpoint. -/
+theorem drawWord_earlier_runs_of_extreme_finish {w : List Junction} {x : WordPoint w → Nat}
+    {height : RunIndex w → Nat} {past : List Run} {r : Run}
+    (drawing : drawWord x height = past ++ [r])
+    (extreme : (∀ p : WordPoint w, p ≠ Fin.last (w.length + 1) → x p < x (Fin.last (w.length + 1))) ∨
+      (∀ p : WordPoint w, p ≠ Fin.last (w.length + 1) → x (Fin.last (w.length + 1)) < x p)) :
+    ∀ s ∈ past, if r.forward then s.right < r.finish else r.finish < s.left := by
+  let endpoint : WordPoint w := Fin.last (w.length + 1)
+  have finishes : past.map Run.finish ++ [r.finish] =
+      (turnIndices w).map (fun j => x (markerPoint j)) ++ [x endpoint] := by
+    simpa [drawing, stationIndices, endpoint, List.map_map, Function.comp_def] using
+      drawWord_finishes_of_stations x height
+  obtain ⟨earlier, endEq⟩ := List.append_inj' finishes (by simp [congrArg List.length finishes])
+  have finish : r.finish = x endpoint := List.singleton_inj.mp endEq
+  have starts (s : Run) (mem : s ∈ drawWord x height) : ∃ p, p ≠ endpoint ∧ s.start = x p := by
+    obtain ⟨g, _, start, _⟩ := drawWord_run_endpoints mem
+    exact ⟨(firstRunGap g).castSucc, Fin.ne_of_lt (by
+      change (firstRunGap g).val < w.length + 1
+      exact (firstRunGap g).isLt), start⟩
+  obtain ⟨p, hp, start⟩ := starts r (by simp [drawing])
+  intro s sm
+  obtain ⟨a, ha, startS⟩ := starts s (by simp [drawing, sm])
+  have member : s.finish ∈ (turnIndices w).map (fun j => x (markerPoint j)) :=
+    earlier ▸ List.mem_map_of_mem sm
+  obtain ⟨j, _, hj⟩ := List.mem_map.mp member
+  have hj' : markerPoint j ≠ endpoint := Fin.ne_of_lt (Nat.succ_lt_succ j.isLt)
+  rcases extreme with upper | lower
+  · have dir : r.forward = true := decide_eq_true (by rw [start, finish]; exact upper p hp)
+    simpa [dir, Run.right, startS, ← hj, finish] using
+      (max_lt_iff.mpr ⟨upper a ha, upper (markerPoint j) hj'⟩)
+  · have dir : r.forward = false :=
+      decide_eq_false (by rw [start, finish]; exact (lower p hp).asymm)
+    simpa [dir, Run.left, startS, ← hj, finish] using
+      (lt_min_iff.mpr ⟨lower a ha, lower (markerPoint j) hj'⟩)
+
 /-- Under the horizontal inequalities a drawn run's physical span
 is the interval between the corresponding left and right stations. -/
 theorem drawWord_run_span_of_gaps {w : List Junction}

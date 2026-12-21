@@ -304,16 +304,17 @@ theorem exists_partial_wall_order_of_flatFoldable {first : Bool} {word : Fin n �
 
 /-- Restrict an order to a subword whose final walls are exposed
 among the retained links on the page of its next cut. -/
-theorem exists_layout_with_terminal_page
+theorem exists_layout_with_terminal_page_preserving_order
     {first : Bool} {word : Fin n → Junction}
     (old : PartialWallOrder first word interval.columns)
     (free : ∀ a : Bool, old.Exposed ((interval.start + length) % 2)
       (interval.wall (a, Fin.last length))) :
     ∃ p : TunnelWallOrder (tunnelPhase first word (interval.gap 0)) (interval.letters word),
-      p.TerminalPageExposed := by
+      p.TerminalPageExposed ∧
+        ∀ a b : Wall length, p.wallRank a < p.wallRank b ↔ old.coord (interval.wall a) < old.coord (interval.wall b) := by
   let reduced := interval.restrictPartialWallOrder old
   obtain ⟨p,compare⟩ := reduced.complete (fun q => Finset.mem_univ q)
-  refine ⟨p,fun k side a b => ?_⟩
+  refine ⟨p, (fun k side a b => ?_), ?_⟩
   let full := PartialWallOrder.restrict p Finset.univ
   have same : SameComparisons Finset.univ full.coord reduced.coord := compare
   have incoming : old.Exposed ((interval.start + length % 2) % 2)
@@ -323,16 +324,32 @@ theorem exists_layout_with_terminal_page
   have shown := (same.exposed_iff (Finset.mem_univ (Fin.last length)) (length % 2)).mpr
     (interval.restrictPartialWallOrder_exposed old incoming)
   exact shown k ⟨Finset.mem_univ _,Finset.mem_univ _⟩ side b
+  intro a b
+  exact compare (Finset.mem_univ _) (Finset.mem_univ _)
+
+/-- Restrict an order to a subword whose final walls are exposed
+among the retained links on the page of its next cut. -/
+theorem exists_layout_with_terminal_page
+    {first : Bool} {word : Fin n → Junction}
+    (old : PartialWallOrder first word interval.columns)
+    (free : ∀ a : Bool, old.Exposed ((interval.start + length) % 2)
+      (interval.wall (a, Fin.last length))) :
+    ∃ p : TunnelWallOrder (tunnelPhase first word (interval.gap 0)) (interval.letters word),
+      p.TerminalPageExposed := by
+  obtain ⟨layout, exposed, _⟩ := interval.exists_layout_with_terminal_page_preserving_order old free
+  exact ⟨layout, exposed⟩
 
 /-- If the next tunnel encloses an entire interval, the interval has
 a layout whose terminal walls are exposed to the next folded side. -/
-theorem exists_layout_with_terminal_page_of_enclosing_next
+theorem exists_layout_with_terminal_page_of_enclosing_next_preserving_order
     {first : Bool} {word : Fin n → Junction} (layout : TunnelWallOrder first word)
     (j : Fin n) (atEnd : interval.start + length = j.val)
     (encloses : ∀ q ∈ interval.columns,
       InsideTunnel (wallInterval layout.wallRank q) (wallInterval layout.wallRank j.succ)) :
     ∃ p : TunnelWallOrder (tunnelPhase first word (interval.gap 0)) (interval.letters word),
-      p.TerminalPageExposed := by
+      p.TerminalPageExposed ∧
+        ∀ a b : Wall length, p.wallRank a < p.wallRank b ↔
+          layout.wallRank (interval.wall a) < layout.wallRank (interval.wall b) := by
   let old := PartialWallOrder.restrict layout interval.columns
   have endGap : interval.gap (Fin.last length) = j.castSucc := Fin.ext atEnd
   have page (a : Bool) : old.Exposed ((interval.start + length) % 2)
@@ -363,7 +380,20 @@ theorem exists_layout_with_terminal_page_of_enclosing_next
     cases a ^^ (word j).switchWalls
     · exact fun h => h.elim (fun p => left.1.not_gt p.1) (fun p => right.1.not_gt p.1)
     · exact fun h => h.elim (fun p => right.2.not_gt p.2) (fun p => left.2.not_gt p.2)
-  exact interval.exists_layout_with_terminal_page old page
+  exact interval.exists_layout_with_terminal_page_preserving_order old page
+
+/-- If the next tunnel encloses an entire interval, the interval has
+a layout whose terminal walls are exposed to the next folded side. -/
+theorem exists_layout_with_terminal_page_of_enclosing_next
+    {first : Bool} {word : Fin n → Junction} (layout : TunnelWallOrder first word)
+    (j : Fin n) (atEnd : interval.start + length = j.val)
+    (encloses : ∀ q ∈ interval.columns,
+      InsideTunnel (wallInterval layout.wallRank q) (wallInterval layout.wallRank j.succ)) :
+    ∃ p : TunnelWallOrder (tunnelPhase first word (interval.gap 0)) (interval.letters word),
+      p.TerminalPageExposed := by
+  obtain ⟨prefixOrder, exposed, _⟩ :=
+    interval.exists_layout_with_terminal_page_of_enclosing_next_preserving_order layout j atEnd encloses
+  exact ⟨prefixOrder, exposed⟩
 
 /-- A prefix enclosed by the next tunnel can be extracted with both
 terminal walls exposed on the next folded side. -/
@@ -538,12 +568,24 @@ theorem TunnelWallOrder.InitialPageExposed.flip {n : Nat} {word : Fin n → Junc
   have := (layout.wallRank (!a,0)).isLt
   omega
 
-/-- Reversing the traversal turns terminal exposure into initial
-exposure. Turning the stack over gives either starting seam phase. -/
-theorem TunnelWallOrder.exists_initialPageExposed_reverseWord
-    {w : List Junction} {first : Bool} (layout : TunnelWallOrder first w.get)
-    (free : layout.TerminalPageExposed) (phase : Bool) :
-    ∃ result : TunnelWallOrder phase (reverseWord w).get, result.InitialPageExposed := by
+/-- Turning over a wall order preserves tunnel nesting. -/
+theorem TunnelWallOrder.inside_flip_iff {n : Nat} {word : Fin n → Junction} {first : Bool}
+    (layout : TunnelWallOrder first word) (p q : Fin (n + 1)) :
+    InsideTunnel (wallInterval layout.flip.wallRank p) (wallInterval layout.flip.wallRank q) ↔
+      InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank q) := by
+  simp only [TunnelWallOrder.flip, InsideTunnel, wallInterval, flipWallRanks, Bool.not_false,
+    Bool.not_true, ← Fin.lt_def, Fin.rev_lt_rev, and_comm]
+
+/-- Reversing the traversal preserves the ranks and turns terminal
+exposure into initial exposure. -/
+theorem TunnelWallOrder.exists_initialPageExposed_reverseWord_with_ranks
+    {w v : List Junction} {first : Bool} (layout : TunnelWallOrder first w.get)
+    (free : layout.TerminalPageExposed) (reversed : reverseWord w = v) :
+    ∃ result : TunnelWallOrder (tunnelPhase first w.get (Fin.last w.length)) v.get,
+      result.InitialPageExposed ∧ ∀ (a : Bool) (i : Fin (w.length + 1)),
+        (result.wallRank (a, i.rev.cast (congrArg (· + 1) (reversed ▸ reverseWord_length w).symm))).val =
+          (layout.wallRank (a, i)).val := by
+  subst v
   let initial := tunnelPhase first w.get (Fin.last w.length)
   have exposed : layout.reverse.InitialPageExposed := by
     intro j side a b
@@ -572,10 +614,24 @@ theorem TunnelWallOrder.exists_initialPageExposed_reverseWord
     omega
   have transport {m : Nat} (len : m = w.length) (labels : Fin m → Junction)
       (source : ∃ r : TunnelWallOrder initial (fun j : Fin w.length => labels (j.cast len.symm)),
-        r.InitialPageExposed) : ∃ r : TunnelWallOrder initial labels, r.InitialPageExposed := by
+        r.InitialPageExposed ∧ ∀ (a : Bool) (i : Fin (w.length + 1)),
+          (r.wallRank (a, i.rev)).val = (layout.wallRank (a, i)).val) :
+      ∃ r : TunnelWallOrder initial labels, r.InitialPageExposed ∧ ∀ (a : Bool) (i : Fin (w.length + 1)),
+        (r.wallRank (a, i.rev.cast (congrArg (· + 1) len.symm))).val = (layout.wallRank (a, i)).val := by
     subst m
     exact source
-  obtain ⟨result,free'⟩ := transport length v.get (read.symm ▸ ⟨layout.reverse,exposed⟩)
+  apply transport length v.get
+  rw [read]
+  exact ⟨layout.reverse, exposed, fun a i => by simp [TunnelWallOrder.reverse]⟩
+
+/-- Reversing the traversal turns terminal exposure into initial
+exposure. Turning the stack over gives either starting seam phase. -/
+theorem TunnelWallOrder.exists_initialPageExposed_reverseWord
+    {w : List Junction} {first : Bool} (layout : TunnelWallOrder first w.get)
+    (free : layout.TerminalPageExposed) (phase : Bool) :
+    ∃ result : TunnelWallOrder phase (reverseWord w).get, result.InitialPageExposed := by
+  let initial := tunnelPhase first w.get (Fin.last w.length)
+  obtain ⟨result, free', _⟩ := layout.exists_initialPageExposed_reverseWord_with_ranks free rfl
   by_cases eq : phase = initial
   · subst phase
     exact ⟨result,free'⟩
