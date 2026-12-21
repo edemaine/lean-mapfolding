@@ -1130,10 +1130,13 @@ match in reverse. Its positioned drawing starts beyond all lower runs.
 For east-west-east with an unmarked ascent, the opening arm can be
 inserted below the ascent in the reversed drawing. Its matched rays
 replace the rays it hides with the same total balance.
-With a marked ascent, every extreme finish forces three compatible
-matches. The first descent matches a window of the final descent, the
-opening arm matches a suffix of the first descent in horizontal order,
-and the ascent matches the rays visible after those two placements.
+An east-west-east extreme finish exists exactly when three matches
+are compatible. The first descent matches a window of the final descent,
+the opening arm matches a suffix of the first descent in horizontal
+order, and the ascent matches the rays visible after those two placements.
+Terminal exposure supplies these matches if the opening ray word is
+already a suffix of the first descent in horizontal order. The remaining
+marked-ascent case needs the joint matching condition from a static stack.
 [ValleyThirdTurn.lean](MapFolding/ValleyThirdTurn.lean)
 [CorrectnessReduction.lean](MapFolding/CorrectnessReduction.lean)
 A split exposed on the two folded sides of a static wall order induces

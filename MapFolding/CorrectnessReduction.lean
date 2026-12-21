@@ -2056,10 +2056,35 @@ theorem east_west_east_unmarked_extreme_finish_of_terminal_exposure (first : Boo
   rw [← split,List.reverse_reverse,List.reverse_reverse] at read
   exact ⟨pre,last,valid,read,extreme⟩
 
+/-- When the opening arm is a suffix of the first descent in horizontal
+order, inserting it leaves the ray word seen by the ascent unchanged. -/
+theorem east_west_east_matches_of_terminal_exposure_of_opening_suffix (first : Bool)
+    (left middle ascent right : List RayMatching.Ray) (hasMiddle : middle ≠ [])
+    (opening : left <:+ middle.reverse) :
+    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
+      valleyLabels ascent ++ [.east] ++ valleyLabels right
+    (∃ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed) →
+    RayDiagram.EastWestEastMatches left middle ascent right := by
+  intro w exposed
+  let suffix := valleyLabels middle ++ [.west] ++ valleyLabels ascent ++ [.east] ++ valleyLabels right
+  have parts : w = (valleyLabels left ++ [.east]) ++ suffix := by simp [w,suffix,List.append_assoc]
+  obtain ⟨phase,layout,free⟩ := terminalExposure_of_suffix
+    (u := valleyLabels left ++ [.east]) (v := suffix) ⟨first,parts ▸ exposed⟩
+  obtain ⟨before,under,beyond,split,nested,upper⟩ := peak_nested_match_of_terminal_exposure
+    phase middle ascent right hasMiddle ⟨layout,free⟩
+  obtain ⟨beforeB,readB⟩ := List.suffix_iff_exists_eq_append.mp opening
+  have identical (rays : List RayMatching.Ray) : RayMatching.Arrangable 0 0 rays rays := by
+    induction rays with
+    | nil => exact .done rfl
+    | cons ray rest ih => exact .matchRay (gap := []) rfl ih
+  exact ⟨beforeB,left,before,under,beyond,readB,split,identical left,nested,by
+    simpa only [readB] using upper⟩
+
 /-- Completeness follows from exposed splits of reduced ray-ended
 valleys and extreme finishes of reduced exposed factors with ray endpoints.
 The construction handles all exposed words with at most two turns,
-west-east-west words, and east-west-east words with an unmarked ascent. -/
+and west-east-west words. In the east-west-east case it reduces a
+marked ascent to compatible matches and handles the unmarked ascent. -/
 theorem solveAssignment_complete_of_reduced_exposure
     (split : ∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
       w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
@@ -2068,13 +2093,19 @@ theorem solveAssignment_complete_of_reduced_exposure
       ¬ (ArrangedValleyContinuation w ∨ ArrangedValleySplice w ∨ ArrangedNestedValleyPrefix w ∨
         ArrangedRightValleyPrefix w ∨ AlternatingThreeTurnValley w) →
       FlatFoldable (Assignment.fromJunctions false w.get) → HasTerminalExposureSplit w)
+    (markedAscentMatches : ∀ left middle ascent right : List RayMatching.Ray,
+      left ≠ [] → middle ≠ [] → ascent ≠ [] → right ≠ [] → ¬ left <:+ middle.reverse →
+      let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
+        valleyLabels ascent ++ [.east] ++ valleyLabels right
+      ¬ HasLongAlternatingRayRun w →
+      (∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) →
+      RayDiagram.EastWestEastMatches left middle ascent right)
     (finish : ∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
       w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
       .east ∈ w → ¬ [.east,.west] <:+: w →
       2 < (w.filter (fun j => !j.switchWalls)).length → ¬ HasLongAlternatingRayRun w →
       w.filter (fun j => !j.switchWalls) ≠ [.west,.east,.west] →
-      (¬ ∃ left middle right : List RayMatching.Ray,
-        w = valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west,.east] ++ valleyLabels right) →
+      w.filter (fun j => !j.switchWalls) ≠ [.east,.west,.east] →
       (∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) →
       ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
         RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = w ∧
@@ -2196,20 +2227,6 @@ theorem solveAssignment_complete_of_reduced_exposure
         obtain ⟨phase,layout,free⟩ := exposed
         exact west_east_west_extreme_finish_of_terminal_exposure phase left ascent floor right starts
           ⟨layout,free⟩
-      by_cases emptyAscent : ∃ left middle right : List RayMatching.Ray,
-          w = valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west,.east] ++ valleyLabels right
-      · obtain ⟨left,middle,right,rfl⟩ := emptyAscent
-        have starts : left ≠ [] := by
-          rintro rfl
-          simp [valleyLabels,Junction.switchWalls,List.append_assoc] at head
-        have hasMiddle : middle ≠ [] := by
-          rintro rfl
-          apply terminalExposure_not_infix_east_west shape head exposed
-          exact ⟨valleyLabels left, .east :: valleyLabels right,
-            by simp [valleyLabels,List.append_assoc]⟩
-        obtain ⟨phase,layout,free⟩ := exposed
-        exact east_west_east_unmarked_extreme_finish_of_terminal_exposure
-          phase left middle right starts hasMiddle ⟨layout,free⟩
       have lastEast := terminalExposure_not_last_east shape head exposed
       have lastRay : w.getLast?.any Junction.switchWalls = true := by
         have someLast := List.getLast?_eq_some_getLast nonempty
@@ -2217,8 +2234,39 @@ theorem solveAssignment_complete_of_reduced_exposure
         | north | south => rw [someLast,letter]; rfl
         | east => exact (lastEast (someLast.trans (congrArg some letter))).elim
         | west => exact (lastWest (someLast.trans (congrArg some letter))).elim
-      exact finish w shape head lastRay hasEast
-        (terminalExposure_not_infix_east_west shape head exposed) (by omega) long westEastWest emptyAscent exposed
+      have noEW := terminalExposure_not_infix_east_west shape head exposed
+      by_cases eastWestEast : w.filter (fun j => !j.switchWalls) = [.east,.west,.east]
+      · obtain ⟨left,middle,ascent,right,rfl⟩ := exists_ray_runs_of_three_turns eastWestEast
+        have starts : left ≠ [] := by
+          rintro rfl
+          simp [valleyLabels,Junction.switchWalls,List.append_assoc] at head
+        have hasMiddle : middle ≠ [] := by
+          rintro rfl
+          apply noEW
+          exact ⟨valleyLabels left, valleyLabels ascent ++ .east :: valleyLabels right,
+            by simp [valleyLabels,List.append_assoc]⟩
+        have ends : right ≠ [] := by
+          rintro rfl
+          apply lastEast
+          apply List.singleton_suffix_iff_getLast?_eq_some.mp
+          exact ⟨valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels ascent,
+            by simp [valleyLabels]⟩
+        by_cases empty : ascent = []
+        · subst ascent
+          have same : valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west,.east] ++ valleyLabels right =
+              valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels [] ++
+                [.east] ++ valleyLabels right := by simp [valleyLabels,List.append_assoc]
+          rw [← same] at exposed ⊢
+          obtain ⟨phase,layout,free⟩ := exposed
+          exact east_west_east_unmarked_extreme_finish_of_terminal_exposure
+            phase left middle right starts hasMiddle ⟨layout,free⟩
+        · apply (RayDiagram.east_west_east_extreme_finish_iff_matches left middle ascent right starts).mpr
+          by_cases opening : left <:+ middle.reverse
+          · obtain ⟨phase,layout,free⟩ := exposed
+            exact east_west_east_matches_of_terminal_exposure_of_opening_suffix
+              phase left middle ascent right hasMiddle opening ⟨layout,free⟩
+          · exact markedAscentMatches left middle ascent right starts hasMiddle empty ends opening long exposed
+      exact finish w shape head lastRay hasEast noEW (by omega) long westEastWest eastWestEast exposed
   apply solveAssignment_complete_of_terminal_exposure_splits
     (flatFoldable_hasTerminalExposureSplit_iff_reduced_valleys.mpr split)
   intro w first exposed
