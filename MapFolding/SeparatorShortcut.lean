@@ -733,6 +733,7 @@ theorem word_of_slice_inside_right_excursion {pre middle post : List Run} {a b :
       word full = before ++ entering :: (word inside ++ leaving :: after) ∧
       (pre ≠ [] ∨ post ≠ [] → before ≠ [] ∨ after ≠ []) ∧
       ∃ front back, columns full = front ++ columns inside ++ back ∧ front.length = before.length + 1 ∧
+        (∀ c ∈ front ++ back, c.2.1 ≤ line ∧ c.2.2 ≤ line) ∧
         ∀ cut : Nat,
           (∀ m ∈ a.marks, line < m.1 → cut ≤ m.1) →
           (∀ m ∈ b.marks, line < m.1 → cut ≤ m.1) →
@@ -849,7 +850,7 @@ theorem word_of_slice_inside_right_excursion {pre middle post : List Run} {a b :
       rw [show data b = ((b.points.zip b.points.tail).map (b.height, ·)) from rfl, bPoints, zip_tail_at_crossing]
       simp only [data, List.map_append, lastShape, departure,
         last, Run.clipped_height, List.tail_cons]
-    refine ⟨pre.flatMap data ++ approach, departure ++ post.flatMap data, ?_, ?_, ?_⟩
+    refine ⟨pre.flatMap data ++ approach, departure ++ post.flatMap data, ?_, ?_, ?_, ?_⟩
     · change columns full = pre.flatMap data ++ approach ++ columns (slice full line bound) ++
         (departure ++ post.flatMap data)
       rw [clip, dataEq, dataEq]
@@ -863,6 +864,50 @@ theorem word_of_slice_inside_right_excursion {pre middle post : List Run} {a b :
         approach, List.length_zip, List.length_tail, List.length_append, List.length_nil, firstPoints, List.length_cons,
         Nat.zero_add, min_eq_right (Nat.sub_le _ _)]
       omega
+    · intro col mem
+      obtain ⟨_, outside, _⟩ := runs_on_sides_of_two_crossings checked aCross bCross apart
+      have near (rs : List Run) (within : ∀ r ∈ rs, r ∈ pre ++ post)
+          {c : Nat × Nat × Nat} (inRs : c ∈ rs.flatMap data) : c.2.1 ≤ line ∧ c.2.2 ≤ line := by
+        obtain ⟨r, rm, found⟩ := List.mem_flatMap.mp inRs
+        obtain ⟨p, pair, rfl⟩ := List.mem_map.mp found
+        have rMem : r ∈ full := by
+          rcases List.mem_append.mp (within r rm) with hm | hm <;> simp [full, hm]
+        have rOrder := List.all_eq_true.mp ord r rMem
+        have maxR : r.right < line := by simpa only [goRight, ↓reduceIte] using outside r (within r rm)
+        have ⟨l, h⟩ := List.of_mem_zip pair
+        exact ⟨((r.point_between_edges rOrder l).2.trans maxR.le),
+          ((r.point_between_edges rOrder (List.mem_of_mem_tail h)).2.trans maxR.le)⟩
+      have beforeLine (p : Nat) (h : p ∈ firstPoints ++ [line]) : p ≤ line := by
+        have ⟨earlier, _⟩ := ordered_marks_at_crossing aOrder readA
+        rcases List.mem_append.mp h with hm | hm
+        · rcases List.mem_cons.mp hm with rfl | atMark
+          · have dir : a.start < a.finish := of_decide_eq_true goRight
+            exact (show a.left = a.start from min_eq_left dir.le) ▸ aCross.1.le
+          · obtain ⟨m, mm, rfl⟩ := List.mem_map.mp atMark
+            have less : m.1 < line := by simpa only [goRight, ↓reduceIte] using earlier m mm
+            exact less.le
+        · obtain rfl := List.mem_singleton.mp hm
+          rfl
+      have afterLine (p : Nat) (h : p ∈ line :: restPoints) : p ≤ line := by
+        have ⟨_, later⟩ := ordered_marks_at_crossing bOrder readB
+        rcases List.mem_cons.mp h with rfl | hm
+        · rfl
+        · rcases List.mem_append.mp hm with atMark | atFinish
+          · obtain ⟨m, mm, rfl⟩ := List.mem_map.mp atMark
+            have less : m.1 < line := by simpa only [returnLeft, Bool.false_eq_true, ↓reduceIte] using later m mm
+            exact less.le
+          · obtain rfl := List.mem_singleton.mp atFinish
+            have dir : b.finish ≤ b.start := Nat.le_of_not_gt (of_decide_eq_false returnLeft)
+            exact (show b.left = b.finish from min_eq_right dir) ▸ bCross.1.le
+      rcases List.mem_append.mp mem with leading | trailing
+      · rcases List.mem_append.mp leading with starts | approaching
+        · exact near pre (fun r rm => List.mem_append_left _ rm) starts
+        · obtain ⟨p, pm, rfl⟩ := List.mem_map.mp approaching
+          exact ⟨beforeLine _ (List.of_mem_zip pm).1, beforeLine _ (List.mem_of_mem_tail (List.of_mem_zip pm).2)⟩
+      · rcases List.mem_append.mp trailing with departing | ends
+        · obtain ⟨p, pm, rfl⟩ := List.mem_map.mp departing
+          exact ⟨afterLine _ (List.of_mem_zip pm).1, afterLine _ (List.mem_cons_of_mem _ (List.of_mem_zip pm).2)⟩
+        · exact near post (fun r rm => List.mem_append_right _ rm) ends
     · intro cut pastA pastB beyond aReaches bReaches
       have keptMark (r : Run) (valid : r.wellOrdered = true) (m : Mark)
           (mem : m ∈ r.marks) (before : m.1 ≤ line) :
@@ -989,18 +1034,19 @@ theorem checked_right_ray_shortcut
       word short = before ++ enter :: (if a.height > b.height then .east else .west) :: leave :: after ∧
       columns full = front ++ columns inside ++ back ∧
       columns short = front ++ [(a.height, line, line + 1), (b.height, line + 1, line)] ++ back ∧
-      front.length = before.length + 1 := by
+      front.length = before.length + 1 ∧
+      (∀ c ∈ front ++ back, c.2.1 ≤ line ∧ c.2.2 ≤ line) := by
   obtain ⟨valid, shorter, shape, _, _⟩ := check_slice_replacing_excursion_by_turn checked bounded evenPoints evenLine
     positive aCross bCross apart separate nontrivial
   simp only [goRight, ↓reduceIte] at valid shorter shape
-  obtain ⟨before, after, enter, leave, entering, leaving, read, _, front, back, columns, offset, shortcut⟩ :=
+  obtain ⟨before, after, enter, leave, entering, leaving, read, _, front, back, columns, offset, bounds, shortcut⟩ :=
     word_of_slice_inside_right_excursion checked bounded aCross bCross apart separate goRight
   obtain ⟨shortRead, shortData⟩ := shortcut (line + 1) (fun _ _ h => Nat.succ_le_of_lt h)
     (fun _ _ h => Nat.succ_le_of_lt h)
     (by omega) (by omega) (by omega)
   rw [← shape] at shortRead shortData
   exact ⟨valid, shorter, before, after, enter, leave, front, back, entering, leaving,
-    read, shortRead, columns, shortData, offset⟩
+    read, shortRead, columns, shortData, offset, bounds⟩
 
 end MapFolding.RayDiagram
 

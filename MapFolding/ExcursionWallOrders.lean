@@ -243,7 +243,7 @@ theorem exists_exposed_interval_order_of_shorter_right_excursion
   let inside := slice full line bound
   let w := word full
   let v := word inside
-  obtain ⟨before, after, enter, leave, entering, leaving, read, _, front, back, columns, offset, _⟩ :=
+  obtain ⟨before, after, enter, leave, entering, leaving, read, _, front, back, columns, offset, _, _⟩ :=
     word_of_slice_inside_right_excursion checked bounded aCross bCross apart separate goRight
   change w = before ++ enter :: (v ++ leave :: after) at read
   let interval : JunctionInterval w.length v.length := ⟨before.length + 1, by
