@@ -3992,6 +3992,60 @@ theorem solveAssignment_correct_of_remaining_orders_and_north_cases
   ⟨solveAssignment_sound_of_remaining_orders orders mv,
     solveAssignment_complete_iff_excluding_three_turns_and_double_descent_valleys.mpr complete mv⟩
 
+/-- The soundness induction only needs maximal component orders for
+words that survive turn and ray contraction, terminal pruning, and
+the known few-turn and no-valley cases. The witness drawing only
+needs exposed interfaces at its maximal components. -/
+theorem solveAssignment_sound_of_reduced_maximal_sublevels
+    (drawings : ∀ w, 7 < w.length → 3 < (w.filter (fun j => !j.switchWalls)).length →
+      TurnContraction.NoEqualTurnPair w → ¬ HasLongAlternatingRayRun w →
+      ¬ PrunableTerminalTurn w → [.east, .west] <+ w →
+      solveWordCached w = true → HasMaximalSublevelOrderDrawing w) :
+    ∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true → FlatFoldable mv := by
+  apply solveAssignment_sound_iff_word.mpr
+  intro w
+  induction w using (measure (fun w : List Junction => w.length)).wf.induction with
+  | h w ih =>
+    intro accepted
+    by_cases small : w.length ≤ 7
+    · exact (solveWordCached_iff_flatFoldable_of_length_le_seven w small).mp accepted
+    by_cases few : (w.filter (fun j => !j.switchWalls)).length ≤ 3
+    · exact (solveWordCached_iff_flatFoldable_of_at_most_three_turns false w few).mp accepted
+    by_cases prune : PrunableTerminalTurn w
+    · obtain ⟨short, smaller, solver, stack⟩ := prune.exists_shorter false
+      exact stack (ih short smaller solver)
+    by_cases valley : [.east, .west] <+ w
+    swap
+    · exact (solveWordCached_iff_flatFoldable_of_no_east_before_west false valley).mp accepted
+    by_cases reduced : TurnContraction.NoEqualTurnPair w
+    · by_cases long : HasLongAlternatingRayRun w
+      · obtain ⟨short, smaller, solver, stack⟩ := long.exists_shorter_equivalent false
+        exact stack.mpr (ih short smaller (solver.mp accepted))
+      · obtain ⟨x, height, order, injective, stations, valid, orders⟩ :=
+          drawings w (Nat.lt_of_not_ge small) (Nat.lt_of_not_ge few) reduced long prune valley accepted
+        exact flatFoldable_of_maximal_sublevel_orders order injective stations valid orders
+    · obtain ⟨leading, trailing, east, rfl⟩ := not_not.mp reduced
+      have smaller : (leading ++ trailing).length <
+          (leading ++ (if east then Junction.east else .west) ::
+            (if east then Junction.east else .west) :: trailing).length := by simp
+      exact (TurnContraction.flatFoldable_turn_pair_iff false leading trailing east).mpr
+        (ih _ smaller ((solveWordCached_turn_pair_iff leading trailing east).mp accepted))
+
+/-- Correctness reduces to maximal orders for the surviving soundness
+cases and the remaining north-opening static folds. -/
+theorem solveAssignment_correct_of_reduced_maximal_sublevels_and_north_cases
+    (drawings : ∀ w, 7 < w.length → 3 < (w.filter (fun j => !j.switchWalls)).length →
+      TurnContraction.NoEqualTurnPair w → ¬ HasLongAlternatingRayRun w →
+      ¬ PrunableTerminalTurn w → [.east, .west] <+ w →
+      solveWordCached w = true → HasMaximalSublevelOrderDrawing w)
+    (complete : RemainingNorthCompletenessWith (fun w =>
+      ¬ (DoubleDescentValleyTail w ∨ DoubleDescentValleyTail (reverseWord w)) →
+      3 < (w.filter (fun j => !j.switchWalls)).length →
+      FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true))
+    {n : Nat} (mv : Assignment (n + 1)) : solveAssignment mv = true ↔ FlatFoldable mv :=
+  ⟨solveAssignment_sound_of_reduced_maximal_sublevels drawings mv,
+    solveAssignment_complete_iff_excluding_three_turns_and_double_descent_valleys.mpr complete mv⟩
+
 /-- Maximal sublevel orders for accepted drawings and the remaining
 north-opening cases suffice for correctness. -/
 theorem solveAssignment_correct_of_maximal_sublevels_and_north_cases

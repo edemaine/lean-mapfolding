@@ -1,4 +1,5 @@
 import MapFolding.TerminalRayCeiling
+import MapFolding.TurnContraction
 
 /-! A checked drawing can force component containments that no stack
 can realize simultaneously. Direct overlap nesting and enclosure by
@@ -778,3 +779,74 @@ theorem flatFoldable_by_tight_insertion (first : Bool) :
   exact (flatFoldable_iff_tunnelWallOrder first w.get).mpr ⟨layout⟩
 
 end MapFolding.BlockedSublevelExample
+
+namespace MapFolding.ReducedReversedCeilingExample
+
+open GluingCandidate RayDiagram RayDiagram.Segment RayFaceAccounting
+  ComponentAssembly StackAssembly TunnelInsertion TunnelWallOrder
+
+private abbrev w : List Junction := [.west, .east, .south, .north, .west, .east]
+private def x : WordPoint w → Nat := ([3, 7, 0, 1, 2, 16, 8, 10] : List Nat).get
+private def h : RunIndex w → Nat := ([1, 3, 0, 4, 2] : List Nat).get
+private theorem order : WordDrawingOrder x h := ⟨by decide, by decide, by decide⟩
+private theorem injective : Function.Injective h := by unfold Function.Injective; decide
+private noncomputable abbrev segment := gapSegment order injective
+private noncomputable abbrev retained := sublevelColumns (order := order) (injective := injective) (segment 1)
+
+private theorem compared {p q : Gap w} (low : h (gapRun w p) ≤ h (gapRun w q))
+    (ov : GapOverlap x p q) : (segment p).Within (segment q) :=
+  Within.of_overlap (by simpa only [segment, Segment.height, gapSegment_height] using low) ov
+
+/-- Even after contracting equal turn pairs, a sublevel can have an
+exterior port that prevents the highest gap from enclosing the order. -/
+theorem checked_and_no_root_enclosure :
+    check (drawWord x h) = true ∧ TurnContraction.NoEqualTurnPair w ∧
+      ¬ (∃ out : SublevelWallOrder order injective false (segment 1), out.Encloses 1) := by
+  refine ⟨by decide, ?_, ?_⟩
+  · intro ⟨left, right, east, eq⟩
+    have absent : ∀ i : Fin 5, w[i.val]? ≠ w[i.val+1]? := by decide
+    have atLeft : left.length < 5 := by
+      have := congrArg List.length eq
+      simp [w] at this
+      omega
+    apply absent ⟨left.length, atLeft⟩
+    have same := congrArg (fun l : List Junction => (l[left.length]?, l[left.length + 1]?)) eq
+    simp at same
+    exact same.1.trans same.2.symm
+  · rintro ⟨out, root⟩
+    have own2 : (segment 2).Within (segment 1) := compared (by decide) (by unfold GapOverlap; decide)
+    have own3 : (segment 3).Within (segment 1) := compared (by decide) (by unfold GapOverlap; decide)
+    have own4 : (segment 4).Within (segment 1) := compared (by decide) (by unfold GapOverlap; decide)
+    have ov46 : GapOverlap x 4 6 := by unfold GapOverlap; decide
+    have own46 : (segment 4).Within (segment 6) := compared (by decide) ov46
+    have own6 : (segment 6).Within (segment 1) :=
+      (own46.symm.mono (by simp only [segment, Segment.height, gapSegment_height]; decide)).trans own4
+    have m1 : (1 : Gap w) ∈ retained := mem_sublevelColumns.mpr (Within.refl _)
+    have m2 : (2 : Gap w) ∈ retained := mem_sublevelColumns.mpr own2
+    have m3 : (3 : Gap w) ∈ retained := mem_sublevelColumns.mpr own3
+    have m4 : (4 : Gap w) ∈ retained := mem_sublevelColumns.mpr own4
+    have turn : InsideTunnel (coordinateInterval out.walls.coord 2) (coordinateInterval out.walls.coord 1) :=
+      out.walls.step 1 ⟨m1, m2⟩
+    have outside : ¬ RetainedCut retained (5 : Fin w.length) := by
+      intro kept
+      have below := (mem_sublevelColumns.mp kept.1).height_le
+      simp only [segment, Segment.height, gapSegment_height] at below
+      exact (by decide : ¬ h (gapRun w 5) ≤ h (gapRun w 1)) below
+    have inside := root.inside own6 (by decide)
+    have nested := out.nested own4 own6 ov46 (by decide)
+    have freeLow := out.exposed outside (Or.inr rfl) own6 false 1 ⟨m1, m2⟩ rfl false
+    have freeHigh := out.exposed outside (Or.inr rfl) own6 true 1 ⟨m1, m2⟩ rfl true
+    change ¬ BetweenWalls (out.walls.coord (false, 1)) (out.walls.coord (false, 2))
+      (out.walls.coord (false, 6)) at freeLow
+    change ¬ BetweenWalls (out.walls.coord (true, 1)) (out.walls.coord (true, 2))
+      (out.walls.coord (true, 6)) at freeHigh
+    have ray2 := out.walls.step 2 ⟨m2, m3⟩
+    have ray3 := out.walls.step 3 ⟨m3, m4⟩
+    have width3 := out.walls.ordered 3 m3
+    have width4 := out.walls.ordered 4 m4
+    change BelowTunnel (coordinateInterval out.walls.coord 3) (coordinateInterval out.walls.coord 2) at ray2
+    change BelowTunnel (coordinateInterval out.walls.coord 4) (coordinateInterval out.walls.coord 3) at ray3
+    unfold InsideTunnel BelowTunnel coordinateInterval BetweenWalls at *
+    omega
+
+end MapFolding.ReducedReversedCeilingExample
