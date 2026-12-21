@@ -50,6 +50,76 @@ def sideWallOrderOfSeparatedLayout
       simpa only [ite_eq_right other, link, Bool.xor_assoc, Bool.xor_self, Bool.xor_false,
         PartialWallOrder.restrict] using free (a ^^ (w.get j).switchWalls)
 
+/-- Copy a partial wall order along a correspondence preserving
+letters, phases and the relative parity of retained junctions. -/
+def pullbackPartialWallOrder
+    {w short : List Junction} {first capFirst : Bool}
+    {columns : Finset (Gap w)} {retainedColumns : Finset (Gap short)}
+    (old : PartialWallOrder capFirst short.get retainedColumns)
+    (shift : Nat) (image : Gap w → Gap short)
+    (kept : ∀ g ∈ columns, image g ∈ retainedColumns)
+    (injective : Set.InjOn image (columns : Set (Gap w)))
+    (retained : ∀ j, RetainedCut columns j →
+      ∃ k : Fin short.length,
+        image j.castSucc = k.castSucc ∧ image j.succ = k.succ ∧ w.get j = short.get k ∧
+        (j.val + shift) % 2 = k.val % 2 ∧
+        tunnelPhase first w.get j.castSucc = tunnelPhase capFirst short.get k.castSucc)
+    : PartialWallOrder first w.get columns := by
+  let coord (p : Wall w.length) := old.coord (p.1, image p.2)
+  have interval (g : Gap w) : coordinateInterval coord g = coordinateInterval old.coord (image g) := rfl
+  have imageCut {j : Fin w.length} {k : Fin short.length}
+      (both : RetainedCut columns j)
+      (left : image j.castSucc = k.castSucc) (right : image j.succ = k.succ) :
+      RetainedCut (retainedColumns) k :=
+    ⟨left ▸ kept _ both.1, right ▸ kept _ both.2⟩
+  exact ⟨coord, by
+    intro p hp q hq eq
+    have eq' := old.distinct (kept _ hp) (kept _ hq) eq
+    have both := Prod.mk.inj eq'
+    exact Prod.ext both.1 (injective hp hq both.2),
+    fun p mem => old.ordered (image p) (kept _ mem), by
+    intro g k gMem kMem different
+    rw [interval, interval]
+    exact old.laminar (kept _ gMem) (kept _ kMem)
+      (fun eq => different (injective gMem kMem eq)), by
+    intro j kept
+    obtain ⟨k, left, right, read, _, phase⟩ := retained j kept
+    rw [interval, interval, left, right, read, phase]
+    exact old.step k (imageCut kept left right), by
+    intro j l jKept lKept different parity a b
+    obtain ⟨k, kl, kr, readK, sameK, _⟩ := retained j jKept
+    obtain ⟨m, ml, mr, readM, sameM, _⟩ := retained l lKept
+    have ne : k ≠ m := by
+      intro eq
+      apply different
+      exact Fin.castSucc_injective _ (injective jKept.1 lKept.1 (kl.trans (eq ▸ ml).symm))
+    have same : k.val % 2 = m.val % 2 := by omega
+    simpa only [linkCrosses, link, coord, kl, kr, ml, mr, readK, readM] using
+      old.links k m (imageCut jKept kl kr) (imageCut lKept ml mr) ne same a b⟩
+
+/-- Exposure of a wall at a page is preserved under the same
+correspondence of retained junctions. -/
+theorem pullbackPartialWallOrder_exposed
+    {w short : List Junction} {first capFirst : Bool}
+    {columns : Finset (Gap w)} {retainedColumns : Finset (Gap short)}
+    (old : PartialWallOrder capFirst short.get retainedColumns)
+    (shift : Nat) (image : Gap w → Gap short)
+    (kept : ∀ g ∈ columns, image g ∈ retainedColumns)
+    (injective : Set.InjOn image (columns : Set (Gap w)))
+    (retained : ∀ j, RetainedCut columns j →
+      ∃ k : Fin short.length,
+        image j.castSucc = k.castSucc ∧ image j.succ = k.succ ∧ w.get j = short.get k ∧
+        (j.val + shift) % 2 = k.val % 2 ∧
+        tunnelPhase first w.get j.castSucc = tunnelPhase capFirst short.get k.castSucc)
+    {p : Gap w} {a : Bool} {page : Nat}
+    (exposed : old.Exposed ((page + shift) % 2) (a, image p)) :
+    (pullbackPartialWallOrder old shift image kept injective retained).Exposed (page % 2) (a, p) := by
+  intro l lKept parity b
+  obtain ⟨m, left, right, read, sameM, _⟩ := retained l lKept
+  have same : m.val % 2 = (page + shift) % 2 := by omega
+  have both : RetainedCut retainedColumns m := ⟨left ▸ kept _ lKept.1, right ▸ kept _ lKept.2⟩
+  simpa only [pullbackPartialWallOrder, link, left, right, read] using exposed m both same b
+
 /-- Copy a side order along an injective correspondence of its
 columns and cuts, preserving the crease phase and allowing a uniform shift of cut parity. -/
 def transferSideWallOrderWithParity
@@ -73,45 +143,10 @@ def transferSideWallOrderWithParity
       ∀ p ∈ sideColumns x atX side, (p = j.castSucc ∨ p = j.succ) →
         ∀ a, old.Exposed ((j.val + shift) % 2) (a, image p)) :
     SideWallOrder x atX height first side := by
-  let coord (p : Wall w.length) := old.coord (p.1, image p.2)
-  have interval (g : Gap w) : coordinateInterval coord g = coordinateInterval old.coord (image g) := rfl
-  have imageCut {j : Fin w.length} {k : Fin short.length}
-      (kept : RetainedCut (sideColumns x atX side) j)
-      (left : image j.castSucc = k.castSucc) (right : image j.succ = k.succ) :
-      RetainedCut (retainedColumns) k :=
-    ⟨left ▸ inSide _ kept.1, right ▸ inSide _ kept.2⟩
-  let copied : PartialWallOrder first w.get (sideColumns x atX side) := ⟨coord, by
-    intro p hp q hq eq
-    have eq' := old.distinct (inSide _ hp) (inSide _ hq) eq
-    have both := Prod.mk.inj eq'
-    exact Prod.ext both.1 (injective hp hq both.2),
-    fun p mem => old.ordered (image p) (inSide _ mem), by
-    intro g k gMem kMem different
-    rw [interval, interval]
-    exact old.laminar (inSide _ gMem) (inSide _ kMem)
-      (fun eq => different (injective gMem kMem eq)), by
-    intro j kept
-    obtain ⟨k, left, right, read, _, phase⟩ := retained j kept
-    rw [interval, interval, left, right, read, phase]
-    exact old.step k (imageCut kept left right), by
-    intro j l jKept lKept different parity a b
-    obtain ⟨k, kl, kr, readK, sameK, _⟩ := retained j jKept
-    obtain ⟨m, ml, mr, readM, sameM, _⟩ := retained l lKept
-    have ne : k ≠ m := by
-      intro eq
-      apply different
-      exact Fin.castSucc_injective _ (injective jKept.1 lKept.1 (kl.trans (eq ▸ ml).symm))
-    have same : k.val % 2 = m.val % 2 := by omega
-    simpa only [linkCrosses, link, coord, kl, kr, ml, mr, readK, readM] using
-      old.links k m (imageCut jKept kl kr) (imageCut lKept ml mr) ne same a b⟩
-  refine ⟨copied, ?_, ?_⟩
-  · intro g k gMem kMem overlap below
-    exact nesting g k gMem kMem overlap below
-  · intro j crosses p incident pMem a l lKept parity b
-    obtain ⟨m, left, right, read, sameM, _⟩ := retained l lKept
-    have same : m.val % 2 = (j.val + shift) % 2 := by omega
-    have free := exposed j crosses p pMem incident a m (imageCut lKept left right) same b
-    simpa only [copied, coord, link, left, right, read] using free
+  refine ⟨pullbackPartialWallOrder old shift image inSide injective retained, fun {g k} => nesting g k, ?_⟩
+  intro j crosses p incident pMem a
+  exact pullbackPartialWallOrder_exposed old shift image inSide injective retained
+    (exposed j crosses p pMem incident a)
 
 /-- Copy a side order along an injective correspondence of its
 columns and cuts, preserving the crease phase and folded side. -/

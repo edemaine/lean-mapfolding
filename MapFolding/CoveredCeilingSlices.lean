@@ -958,10 +958,17 @@ theorem exists_checked_reflected_middle_cap {runs : List Run} {left right bound 
       (Run.clipped_bounds part).2.1.trans (min_eq_left mirrorsRight.le)⟩
   exact exists_checked_capLeftSlice_of_valid_slice reflectedCheck sliceValid fresh' noLeft levels margin port
 
-/-- The middle piece admits the second cap traversal independently
-of its initial direction. Every endpoint of the first capped
-traversal stays away from the second cut. -/
-theorem exists_checked_reflected_middle_cap_of_connections {runs : List Run} {left right bound top top' : Nat}
+private structure ReflectedMiddleSlice (runs : List Run) (cut top : Nat) : Prop where
+  path : RunConnections runs
+  conditions : RunConditions runs
+  sliceValid : RunConditions (slice runs 0 cut)
+  fresh : cut ∉ stationAbscissas runs
+  noLeft : ∀ r ∈ runs, r.left ≠ cut
+  levels : ∀ r ∈ runs, r.height ≤ top
+  margin : ∀ r ∈ slice runs 0 cut, top + 1 + top < r.left
+  hasPort : ∃ r ∈ slice runs 0 cut, r.right = cut
+
+private theorem reflectedMiddleSlice_of_connections {runs : List Run} {left right bound top top' : Nat}
     (checked : check runs = true) (first : IsSeparator runs left) (second : IsSeparator runs right)
     (apart : left < right) (bounded : ∀ r ∈ runs, r.height ≤ top)
     (fresh : left ∉ stationAbscissas runs) (room : top + 1 + top < left)
@@ -974,8 +981,7 @@ theorem exists_checked_reflected_middle_cap_of_connections {runs : List Run} {le
     (bound' : ∀ r ∈ capLeftSlice runs right top, r.height ≤ top')
     (space : ∀ r ∈ capLeftSlice runs right top, top' + 1 + top' < bound - r.right) :
     let reflected := (capLeftSlice runs right top).map (Run.reindex (bound - ·) id)
-    ∃ bound', check (orientRight (capLeftSlice reflected (bound - left) top') bound') = true ∧
-      ∀ r ∈ capLeftSlice reflected (bound - left) top', ∀ p ∈ r.points, p ≤ bound' := by
+    ReflectedMiddleSlice reflected (bound - left) top' := by
   let capped := capLeftSlice runs right top
   let cut := bound - left
   let mirror := Run.reindex (bound - ·) id
@@ -1047,7 +1053,30 @@ theorem exists_checked_reflected_middle_cap_of_connections {runs : List Run} {le
     ⟨(mirror screen).clipped 0 cut, mem_slice.mpr ⟨mirror screen, inReflected, part, rfl⟩,
       (Run.clipped_bounds part).2.1.trans (min_eq_left mirrorsRight.le)⟩
   obtain ⟨reflectionPath, reflectionConditions⟩ := reflect_horizontal_conditions within path valid
-  exact exists_checked_capLeftSlice_of_connections reflectionPath reflectionConditions sliceValid fresh' noLeft levels margin port
+  exact ⟨reflectionPath, reflectionConditions, sliceValid, fresh', noLeft, levels, margin, port⟩
+
+/-- The middle piece admits the second cap traversal independently
+of its initial direction. Every endpoint of the first capped
+traversal stays away from the second cut. -/
+theorem exists_checked_reflected_middle_cap_of_connections {runs : List Run} {left right bound top top' : Nat}
+    (checked : check runs = true) (first : IsSeparator runs left) (second : IsSeparator runs right)
+    (apart : left < right) (bounded : ∀ r ∈ runs, r.height ≤ top)
+    (fresh : left ∉ stationAbscissas runs) (room : top + 1 + top < left)
+    {roof : Run} (roofMem : roof ∈ runs) (span : roof.left < left ∧ right < roof.right)
+    (highest : ∀ r ∈ runs, r ≠ roof → r.height < roof.height)
+    (clear : ∀ m ∈ roof.marks, ¬(left < m.1 ∧ m.1 < right))
+    (valid : RunConditions (capLeftSlice runs right top)) (leftBound : left ≤ bound)
+    (within : ∀ r ∈ capLeftSlice runs right top, ∀ p ∈ r.points, p ≤ bound)
+    (path : RunConnections (capLeftSlice runs right top))
+    (bound' : ∀ r ∈ capLeftSlice runs right top, r.height ≤ top')
+    (space : ∀ r ∈ capLeftSlice runs right top, top' + 1 + top' < bound - r.right) :
+    let reflected := (capLeftSlice runs right top).map (Run.reindex (bound - ·) id)
+    ∃ bound', check (orientRight (capLeftSlice reflected (bound - left) top') bound') = true ∧
+      ∀ r ∈ capLeftSlice reflected (bound - left) top', ∀ p ∈ r.points, p ≤ bound' := by
+  have prep := reflectedMiddleSlice_of_connections checked first second apart bounded fresh room
+    roofMem span highest clear valid leftBound within path bound' space
+  exact exists_checked_capLeftSlice_of_connections prep.path prep.conditions prep.sliceValid
+    prep.fresh prep.noLeft prep.levels prep.margin prep.hasPort
 
 end MapFolding.RayDiagram
 
@@ -1241,6 +1270,73 @@ namespace MapFolding.RayDiagram
 
 open ComponentAssembly
 
+private structure MiddleCapPreparation (runs : List Run) (left right top : Nat)
+    (bound capTop finalBound : Nat) : Prop where
+  firstPath : RunConnections (capLeftSlice runs right top)
+  firstValid : RunConditions (capLeftSlice runs right top)
+  firstWithin : ∀ r ∈ capLeftSlice runs right top, ∀ p ∈ r.points, p ≤ bound
+  capTop_ge : top ≤ capTop
+  firstBound : ∀ r ∈ capLeftSlice runs right top, r.height ≤ capTop
+  rightBound : right ≤ bound
+  wide : capTop + 1 + capTop < bound - right
+  reflected : ReflectedMiddleSlice ((capLeftSlice runs right top).map (Run.reindex (bound - ·) id))
+    (bound - left) capTop
+  checked : check (orientRight (capLeftSlice ((capLeftSlice runs right top).map
+    (Run.reindex (bound - ·) id)) (bound - left) capTop) finalBound) = true
+  saving : drawingSize (word (orientRight (capLeftSlice ((capLeftSlice runs right top).map
+    (Run.reindex (bound - ·) id)) (bound - left) capTop) finalBound)) + 10 ≤ drawingSize (word runs)
+  secondWithin : ∀ r ∈ capLeftSlice ((capLeftSlice runs right top).map (Run.reindex (bound - ·) id))
+    (bound - left) capTop, ∀ p ∈ r.points, p ≤ finalBound
+
+private theorem exists_prepared_middle_cap_of_paired_separators {runs : List Run} {left right top : Nat}
+    (checked : check runs = true) (first : IsSeparator runs left) (second : IsSeparator runs right)
+    (apart : left < right) (bounded : ∀ r ∈ runs, r.height ≤ top)
+    (freshLeft : left ∉ stationAbscissas runs) (freshRight : right ∉ stationAbscissas runs)
+    (rightNoLeft : ∀ r ∈ runs, r.left ≠ right)
+    (leftNoRight : ∀ r ∈ runs, r.right ≠ left) (rightNoRight : ∀ r ∈ runs, r.right ≠ right)
+    (room : top + 1 + top < left) (margin : ∀ r ∈ slice runs 0 right, top + 1 + top < r.left)
+    {roof : Run} (roofMem : roof ∈ runs) (span : roof.left < left ∧ right < roof.right)
+    (highest : ∀ r ∈ runs, r ≠ roof → r.height < roof.height)
+    (clear : ∀ m ∈ roof.marks, ¬(left < m.1 ∧ m.1 < right))
+    (leftMany : 2 ≤ ((slice runs 0 left).filter fun r => r.right = left).length)
+    (rightMany : 2 ≤ ((slice runs 0 right).filter fun r => r.right = right).length) :
+    ∃ bound capTop finalBound, MiddleCapPreparation runs left right top bound capTop finalBound := by
+  classical
+  let capped := capLeftSlice runs right top
+  have width : max 0 roof.left < min right roof.right := by omega
+  have there : ∃ r ∈ slice runs 0 right, r.right = right :=
+    ⟨roof.clipped 0 right, mem_slice.mpr ⟨roof, roofMem, width, rfl⟩,
+      (Run.clipped_bounds width).2.1.trans (min_eq_left span.2.le)⟩
+  obtain ⟨path, conditions⟩ := capLeftSlice_conditions checked second freshRight rightNoLeft bounded margin there
+  let top' := max top ((capped.map Run.height).toFinset.sup id)
+  let furthest := max right ((abscissas capped).toFinset.sup id)
+  let bound := furthest + (top' + 1 + top' + 1)
+  have rightBound : right ≤ bound := (le_max_left _ _).trans (Nat.le_add_right _ _)
+  have leftBound := apart.le.trans rightBound
+  have wide : top' + 1 + top' < bound - right := by
+    have rhs : right ≤ furthest := le_max_left _ _
+    dsimp only [bound]
+    omega
+  have heights (r : Run) (rm : r ∈ capped) : r.height ≤ top' :=
+    (Finset.le_sup (f := id) (List.mem_toFinset.mpr (List.mem_map_of_mem rm))).trans (le_max_right _ _)
+  have withinBase (r : Run) (rm : r ∈ capped) (p : Nat) (pm : p ∈ r.points) : p ≤ furthest :=
+    (Finset.le_sup (f := id) (List.mem_toFinset.mpr (List.mem_flatMap.mpr ⟨r, rm, pm⟩))).trans (le_max_right _ _)
+  have within (r : Run) (rm : r ∈ capped) (p : Nat) (pm : p ∈ r.points) : p ≤ bound :=
+    (withinBase r rm p pm).trans (Nat.le_add_right _ _)
+  have space (r : Run) (rm : r ∈ capped) : top' + 1 + top' < bound - r.right := by
+    have right := withinBase r rm r.right r.edge_points.2
+    dsimp only [bound]
+    omega
+  have prep := reflectedMiddleSlice_of_connections checked first second apart bounded freshLeft room
+    roofMem span highest clear conditions leftBound within path heights space
+  obtain ⟨bound', good, inside⟩ := exists_checked_capLeftSlice_of_connections prep.path prep.conditions
+    prep.sliceValid prep.fresh prep.noLeft prep.levels prep.margin prep.hasPort
+  refine ⟨bound, top', bound', path, conditions, within, le_max_left _ _, heights, rightBound,
+    wide, prep, good, ?_, inside⟩
+  rw [word_orientRight]
+  exact size_of_reflected_middle_cap checked first second apart bounded freshLeft room leftNoRight rightNoRight
+    conditions leftBound within leftMany rightMany
+
 /-- The middle piece between two auxiliary separators admits a
 checked double cap whose drawing size saves at least ten units.
 The auxiliary pair only costs eight. -/
@@ -1262,32 +1358,9 @@ theorem exists_smaller_middle_cap_of_paired_separators {runs : List Run} {left r
       let middle := orientRight (capLeftSlice reflected (bound - left) top') bound'
       check middle = true ∧ drawingSize (word middle) + 10 ≤ drawingSize (word runs) ∧
         ∀ r ∈ capLeftSlice reflected (bound - left) top', ∀ p ∈ r.points, p ≤ bound' := by
-  classical
-  let capped := capLeftSlice runs right top
-  have width : max 0 roof.left < min right roof.right := by omega
-  have there : ∃ r ∈ slice runs 0 right, r.right = right :=
-    ⟨roof.clipped 0 right, mem_slice.mpr ⟨roof, roofMem, width, rfl⟩,
-      (Run.clipped_bounds width).2.1.trans (min_eq_left span.2.le)⟩
-  obtain ⟨path, conditions⟩ := capLeftSlice_conditions checked second freshRight rightNoLeft bounded margin there
-  let top' := (capped.map Run.height).toFinset.sup id
-  let furthest := max left ((abscissas capped).toFinset.sup id)
-  let bound := furthest + (top' + 1 + top' + 1)
-  have leftBound : left ≤ bound := (le_max_left _ _).trans (Nat.le_add_right _ _)
-  have heights (r : Run) (rm : r ∈ capped) : r.height ≤ top' :=
-    Finset.le_sup (f := id) (List.mem_toFinset.mpr (List.mem_map_of_mem rm))
-  have withinBase (r : Run) (rm : r ∈ capped) (p : Nat) (pm : p ∈ r.points) : p ≤ furthest :=
-    (Finset.le_sup (f := id) (List.mem_toFinset.mpr (List.mem_flatMap.mpr ⟨r, rm, pm⟩))).trans (le_max_right _ _)
-  have within (r : Run) (rm : r ∈ capped) (p : Nat) (pm : p ∈ r.points) : p ≤ bound :=
-    (withinBase r rm p pm).trans (Nat.le_add_right _ _)
-  have space (r : Run) (rm : r ∈ capped) : top' + 1 + top' < bound - r.right := by
-    have right := withinBase r rm r.right r.edge_points.2
-    dsimp only [bound]
-    omega
-  obtain ⟨bound', good, inside⟩ := exists_checked_reflected_middle_cap_of_connections checked first second apart
-    bounded freshLeft room roofMem span highest clear conditions leftBound within path heights space
-  refine ⟨bound, top', bound', good, ?_, inside⟩
-  rw [word_orientRight]
-  exact size_of_reflected_middle_cap checked first second apart bounded freshLeft room leftNoRight rightNoRight
-    conditions leftBound within leftMany rightMany
+  obtain ⟨bound, capTop, finalBound, prep⟩ := exists_prepared_middle_cap_of_paired_separators
+    checked first second apart bounded freshLeft freshRight rightNoLeft leftNoRight rightNoRight
+    room margin roofMem span highest clear leftMany rightMany
+  exact ⟨bound, capTop, finalBound, prep.checked, prep.saving, prep.secondWithin⟩
 
 end MapFolding.RayDiagram

@@ -1114,7 +1114,8 @@ open RayMatching
 
 /-- Every mark of a capped left slice comes from a retained original
 run at the same height and with the same abscissa and color. -/
-theorem capLeftSlice_mark_origin {runs : List Run} {line top : Nat} (checked : check runs = true)
+theorem capLeftSlice_mark_origin_of_ordered {runs : List Run} {line top : Nat}
+    (ordered : runs.all Run.wellOrdered = true)
     {r : Run} (member : r ∈ capLeftSlice runs line top) {m : Mark} (mark : m ∈ r.marks) :
     ∃ old ∈ runs, r.height = old.height ∧ m ∈ old.marks := by
   let core := slice runs 0 line
@@ -1127,7 +1128,7 @@ theorem capLeftSlice_mark_origin {runs : List Run} {line top : Nat} (checked : c
   rcases List.mem_append.mp (perm.mem_iff.mpr member) with left | screen
   · obtain ⟨s, sm, rfl⟩ := List.mem_map.mp left
     obtain ⟨old, orig, positive, rfl⟩ := mem_slice.mp sm
-    have order := Run.clipped_ordered (List.all_eq_true.mp (ordered_of_check checked) old orig) positive
+    have order := Run.clipped_ordered (List.all_eq_true.mp ordered old orig) positive
     have within := (Run.clipped_bounds positive).2.1.trans_le (min_le_left _ _)
     have extend : line ≤ boundaryPortX line top (old.clipped 0 line) := by unfold boundaryPortX; omega
     have read := (moveRightBoundary_data order within extend).2.2.1
@@ -1135,6 +1136,11 @@ theorem capLeftSlice_mark_origin {runs : List Run} {line top : Nat} (checked : c
   · obtain ⟨s, _, rfl⟩ := List.mem_map.mp screen
     change m ∈ (boundaryCap line top (far s) s).marks at mark
     simp at mark
+
+theorem capLeftSlice_mark_origin {runs : List Run} {line top : Nat} (checked : check runs = true)
+    {r : Run} (member : r ∈ capLeftSlice runs line top) {m : Mark} (mark : m ∈ r.marks) :
+    ∃ old ∈ runs, r.height = old.height ∧ m ∈ old.marks :=
+  capLeftSlice_mark_origin_of_ordered (ordered_of_check checked) member mark
 
 /-- Normalizing a capped traversal preserves the colors of its marks
 and reflects their coordinates when it reflects the drawing. -/
