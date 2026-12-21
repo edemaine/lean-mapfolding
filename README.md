@@ -1027,6 +1027,12 @@ run preserves both cached acceptance and static foldability.
   at each depth. The decomposition then requires spanning interior
   gaps at the opposite depths.
   [RecursiveCeilingAssembly.lean](MapFolding/RecursiveCeilingAssembly.lean)
+  A covered ceiling with alternating contact sides can also retain turns
+  in its end children. When the ceiling turn ports and exterior ports span
+  their children, a spanning gap or one-sided exits determine each end
+  child's span parity. This supplies the local wall order and the span
+  parity of the ceiling.
+  [TurnSweepAssembly.lean](MapFolding/TurnSweepAssembly.lean)
   Components away from the clipped ray inherit their full wall order,
   including exposure and comparisons at exterior ports.
   A new exterior port is also exposed if it lies on the enclosing gap
@@ -1086,6 +1092,9 @@ The factor construction is verified for ascending cones, a single east
 turn with a nonempty opening ray run, and ray-bounded two-turn valleys.
 An extreme endpoint can be extended through any sequence of rays and
 west turns and still end beyond the earlier spans.
+Static terminal exposure also survives those extensions. In either model,
+the longest suffix with an exposed finish when read in reverse starts at
+the beginning of the word or immediately after a west turn.
 A split exposed on the two folded sides of a static wall order induces
 the required terminal exposure in each factor by restriction and reversal.
 The word **NNNNENW** has one valid wall order with every split blocked
