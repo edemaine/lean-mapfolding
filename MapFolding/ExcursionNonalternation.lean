@@ -391,3 +391,175 @@ theorem joins_of_nonalternating_caps {core caps : List Run} {mate : Nat → Nat}
   · simp only [between, decide_false, Bool.false_and, Bool.not_false]
 
 end MapFolding.RayDiagram
+
+namespace MapFolding.RayDiagram
+
+/-- A finite pairing of port heights. An omitted height is fixed, so
+a terminal cap does not need a partner. -/
+def portMate : List (Nat × Nat) → Nat → Nat
+  | [], a => a
+  | (a,b) :: pairs, p => if p = a then b else if p = b then a else portMate pairs p
+
+private theorem portMate_eq_of_unused {pairs : List (Nat × Nat)} {p : Nat}
+    (unused : p ∉ pairs.flatMap (fun (a,b) => [a,b])) : portMate pairs p = p := by
+  induction pairs with
+  | nil => rfl
+  | cons pair pairs ih =>
+    obtain ⟨a,b⟩ := pair
+    have left : p ≠ a := fun equal => unused (by simp [equal])
+    have right : p ≠ b := fun equal => unused (by simp [equal])
+    simp [portMate, left, right, ih (fun member => unused (by simp [member]))]
+
+theorem portMate_at_pair {pairs : List (Nat × Nat)}
+    (distinct : (pairs.flatMap (fun (a,b) => [a,b])).Nodup) {a b : Nat} (mem : (a,b) ∈ pairs) :
+    portMate pairs a = b ∧ portMate pairs b = a := by
+  induction pairs with
+  | nil => simp at mem
+  | cons pair pairs ih =>
+    obtain ⟨c,d⟩ := pair
+    simp only [List.flatMap_cons, List.cons_append, List.nil_append, List.nodup_cons] at distinct
+    rcases List.mem_cons.mp mem with same | old
+    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
+      have ne : a ≠ b := fun eq => distinct.1 (by simp [eq])
+      simp [portMate, ne.symm]
+    · have atA : a ∈ pairs.flatMap (fun (a,b) => [a,b]) := List.mem_flatMap.mpr ⟨(a,b),old,by simp⟩
+      have atB : b ∈ pairs.flatMap (fun (a,b) => [a,b]) := List.mem_flatMap.mpr ⟨(a,b),old,by simp⟩
+      have ac : a ≠ c := fun eq => distinct.1 (List.mem_cons_of_mem _ (eq ▸ atA))
+      have ad : a ≠ d := fun eq => distinct.2.1 (eq ▸ atA)
+      have bc : b ≠ c := fun eq => distinct.1 (List.mem_cons_of_mem _ (eq ▸ atB))
+      have bd : b ≠ d := fun eq => distinct.2.1 (eq ▸ atB)
+      simpa [portMate, ac, ad, bc, bd] using ih distinct.2.2 old
+
+private theorem portMate_pair_or_fixed {pairs : List (Nat × Nat)}
+    (distinct : (pairs.flatMap (fun (a,b) => [a,b])).Nodup) (p : Nat) :
+    portMate pairs p = p ∨ (p, portMate pairs p) ∈ pairs ∨ (portMate pairs p, p) ∈ pairs := by
+  by_cases member : p ∈ pairs.flatMap (fun (a,b) => [a,b])
+  · obtain ⟨⟨a,b⟩, mem, endpoint⟩ := List.mem_flatMap.mp member
+    obtain ⟨ab, ba⟩ := portMate_at_pair distinct mem
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at endpoint
+    rcases endpoint with rfl | rfl
+    · exact Or.inr (Or.inl (ab.symm ▸ mem))
+    · exact Or.inr (Or.inr (ba.symm ▸ mem))
+  · exact Or.inl (portMate_eq_of_unused member)
+
+theorem portMate_involutive {pairs : List (Nat × Nat)}
+    (distinct : (pairs.flatMap (fun (a,b) => [a,b])).Nodup) :
+    Function.Involutive (portMate pairs) := by
+  intro p
+  rcases portMate_pair_or_fixed distinct p with fixed | left | right
+  · rw [fixed, fixed]
+  · exact (portMate_at_pair distinct left).2
+  · exact (portMate_at_pair distinct right).1
+
+private theorem nonalternating_pair_members {pairs : List (Nat × Nat)}
+    (separate : pairs.Pairwise (fun (a,b) (c,d) => ¬ Alternates a b c d))
+    {p q : Nat × Nat} (pm : p ∈ pairs) (qm : q ∈ pairs) : ¬ Alternates p.1 p.2 q.1 q.2 := by
+  induction pairs with
+  | nil => simp at pm
+  | cons k tail ih =>
+    rw [List.pairwise_cons] at separate
+    rcases List.mem_cons.mp pm with atP | pm
+    · subst p
+      rcases List.mem_cons.mp qm with atQ | qm
+      · subst q
+        unfold Alternates
+        omega
+      · exact separate.1 q qm
+    · rcases List.mem_cons.mp qm with atQ | qm
+      · subst q
+        intro interleaved
+        exact separate.1 p pm (by simpa only [Alternates, or_comm] using interleaved)
+      · exact ih separate.2 pm qm
+
+
+/-- A list of disjoint, nonalternating pairs induces a nonalternating
+pairing function on all heights. -/
+theorem portMate_nonalternating {pairs : List (Nat × Nat)}
+    (distinct : (pairs.flatMap (fun (a,b) => [a,b])).Nodup)
+    (separate : pairs.Pairwise (fun (a,b) (c,d) => ¬ Alternates a b c d)) :
+    ∀ a b, ¬ Alternates a (portMate pairs a) b (portMate pairs b) := by
+  intro a b interleaved
+  rcases portMate_pair_or_fixed distinct a with fixed | left | right <;>
+    rcases portMate_pair_or_fixed distinct b with fixed' | left' | right'
+  all_goals try (simp only [fixed, fixed', Alternates, min_self, max_self] at interleaved; omega)
+  all_goals try (simp only [fixed, Alternates, min_self, max_self] at interleaved; omega)
+  all_goals try (simp only [fixed', Alternates, min_self, max_self] at interleaved; omega)
+  · exact nonalternating_pair_members separate left left' interleaved
+  · exact nonalternating_pair_members separate left right'
+      (by simpa only [Alternates, min_comm b, max_comm b] using interleaved)
+  · exact nonalternating_pair_members separate right left'
+      (by simpa only [Alternates, min_comm a, max_comm a] using interleaved)
+  · exact nonalternating_pair_members separate right right'
+      (by simpa only [Alternates, min_comm a, max_comm a, min_comm b, max_comm b] using interleaved)
+
+end MapFolding.RayDiagram
+
+namespace MapFolding.RayDiagram
+
+private theorem reversed_port_height_nonalternating {a b c d top : Nat}
+    (aBound : a ≤ top) (bBound : b ≤ top) (cBound : c ≤ top) (dBound : d ≤ top)
+    (apart : ¬ Alternates a b c d) :
+    ¬ Alternates (top + 1 + (top - a)) (top + 1 + (top - b))
+      (top + 1 + (top - c)) (top + 1 + (top - d)) := by
+  unfold Alternates at apart ⊢
+  omega
+
+/-- The cap heights supplied by disjoint excursions in a checked
+drawing form disjoint and nonalternating pairs. -/
+theorem RightExcursion.cap_port_pairs {runs : List Run} {line top : Nat}
+    (valid : check runs = true) (bounded : ∀ r ∈ runs, r.height ≤ top)
+    (excursions : List (RightExcursion runs line))
+    (disjoint : excursions.Pairwise (fun e f => ∀ r ∈ e.path, r ∉ f.path)) :
+    let level (h : Nat) := top + 1 + (top - h)
+    let pairs := excursions.map (fun e => (level e.enter.height, level e.leave.height))
+    (pairs.flatMap (fun (a,b) => [a,b])).Nodup ∧ pairs.Pairwise (fun (a,b) (c,d) => ¬ Alternates a b c d) := by
+  let level (h : Nat) := top + 1 + (top - h)
+  let pair (e : RightExcursion runs line) := (level e.enter.height, level e.leave.height)
+  have enter (e : RightExcursion runs line) : e.enter ∈ e.path := by simp [RightExcursion.path]
+  have leave (e : RightExcursion runs line) : e.leave ∈ e.path := by simp [RightExcursion.path]
+  have injective {r s : Run} (rm : r ∈ runs) (sm : s ∈ runs) (equal : level r.height = level s.height) : r = s := by
+    apply List.inj_on_of_nodup_map (heights_nodup_of_check valid) rm sm
+    have rBound := bounded r rm
+    have sBound := bounded s sm
+    dsimp [level] at equal
+    omega
+  change (((excursions.map pair).flatMap fun (a,b) => [a,b]).Nodup) ∧ _
+  constructor
+  · induction excursions with
+    | nil => simp
+    | cons e rest ih =>
+      rw [List.pairwise_cons] at disjoint
+      simp only [List.map_cons, List.flatMap_cons, List.cons_append, List.nil_append, List.nodup_cons]
+      have atLeft (r : Run) (mem : r ∈ e.path) :
+          level r.height ∉ (rest.map pair).flatMap (fun (a,b) => [a,b]) := by
+        intro old
+        obtain ⟨_, edge, eq⟩ := List.mem_flatMap.mp old
+        obtain ⟨f, fm, rfl⟩ := List.mem_map.mp edge
+        change level r.height ∈ [level f.enter.height, level f.leave.height] at eq
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at eq
+        have own := e.path_subset mem
+        rcases eq with atEnter | atLeave
+        · have same := injective own (f.path_subset (enter f)) atEnter
+          exact disjoint.1 f fm r mem (same.symm ▸ enter f)
+        · have same := injective own (f.path_subset (leave f)) atLeave
+          exact disjoint.1 f fm r mem (same.symm ▸ leave f)
+      have different : level e.enter.height ≠ level e.leave.height := by
+        intro eq
+        have same := injective (e.path_subset (enter e)) (e.path_subset (leave e)) eq
+        have begins := e.entering.1
+        have ends := e.leaving.2
+        rw [same] at begins
+        exact (lt_asymm begins ends)
+      change (level e.enter.height ∉ level e.leave.height :: _) ∧
+        (level e.leave.height ∉ _) ∧ _
+      exact ⟨fun mem => (List.mem_cons.mp mem).elim different (atLeft _ (enter e)),
+        atLeft _ (leave e), ih disjoint.2⟩
+  · change (excursions.map pair).Pairwise _
+    apply List.pairwise_map.mpr
+    apply disjoint.imp
+    intro e f separate
+    exact reversed_port_height_nonalternating (bounded _ (e.path_subset (enter e)))
+      (bounded _ (e.path_subset (leave e))) (bounded _ (f.path_subset (enter f)))
+      (bounded _ (f.path_subset (leave f))) (e.nonalternating f valid separate)
+
+end MapFolding.RayDiagram

@@ -285,10 +285,12 @@ theorem RunConditions.append_unmarked_caps {core caps : List Run} {screen : Run}
       simp [balanceWhere, empty, balance]
     · simp [balanceWhere, unmarked s cap, balance]
 
-private def boundaryPortX (line top : Nat) (r : Run) : Nat :=
+/-- The right endpoint of a staggered port. -/
+def boundaryPortX (line top : Nat) (r : Run) : Nat :=
   line + 1 + (top - r.height)
 
-private def boundaryCapHeight (top : Nat) (r : Run) : Nat :=
+/-- The height of the cap attached to a staggered port. -/
+def boundaryCapHeight (top : Nat) (r : Run) : Nat :=
   top + 1 + (top - r.height)
 
 /-- At a staggered boundary port, no run strictly between the port and its
@@ -337,6 +339,117 @@ private def capTowardLeft (line top far : Nat) (r : Run) : Run :=
 private def capTowardRight (line top far : Nat) (r : Run) : Run :=
   ⟨far, boundaryPortX line top r, boundaryCapHeight top r, []⟩
 
+/-- An unmarked run connecting a staggered port to a far endpoint. -/
+def boundaryCap (line top far : Nat) (r : Run) : Run :=
+  if r.forward then capTowardLeft line top far r else capTowardRight line top far r
+
+theorem boundaryCap_bounds {line top far : Nat} (r : Run) (below : far < line) :
+    (boundaryCap line top far r).left = far ∧
+      (boundaryCap line top far r).right = boundaryPortX line top r ∧
+      (boundaryCap line top far r).height = boundaryCapHeight top r ∧
+      (boundaryCap line top far r).forward = !r.forward ∧
+      (boundaryCap line top far r).marks = [] := by
+  have width : far < boundaryPortX line top r := by unfold boundaryPortX; omega
+  cases heading : r.forward
+  · simp only [boundaryCap, heading, Bool.false_eq_true, ite_false]
+    simp [capTowardRight, Run.left, Run.right, Run.forward, min_eq_left width.le, max_eq_right width.le, width]
+  · simp only [boundaryCap, heading, ite_true]
+    simp [capTowardLeft, Run.left, Run.right, Run.forward, min_eq_right width.le, max_eq_left width.le, width.not_gt]
+
+
+/-- Capping any nonempty collection of staggered boundary ports
+preserves the horizontal run conditions. The cap endpoints on the far
+side must all be beyond the original runs. -/
+theorem RunConditions.move_and_add_boundary_caps {core ports : List Run} {line top : Nat}
+    (valid : RunConditions core) (portRuns : ports.Sublist core) (nonempty : ports ≠ [])
+    (within : ∀ r ∈ core, r.right ≤ line) (heights : ∀ r ∈ core, r.height ≤ top)
+    (far : Run → Nat) (overhang : ∀ p ∈ ports, ∀ r ∈ core, far p < r.left) :
+    RunConditions (core.map (fun r => r.moveRightBoundary line (boundaryPortX line top r)) ++
+      ports.map (fun r => boundaryCap line top (far r) r)) := by
+  classical
+  let cut (r : Run) := boundaryPortX line top r
+  let move (r : Run) := r.moveRightBoundary line (cut r)
+  let cap (r : Run) := boundaryCap line top (far r) r
+  let moved := core.map move
+  let caps := ports.map cap
+  have pastLine (r : Run) : line < cut r := by unfold cut boundaryPortX; omega
+  have farSide (p : Run) (pm : p ∈ ports) : far p < line := by
+    have upper := within p (portRuns.subset pm)
+    have w : p.left ≤ p.right := by unfold Run.left Run.right; omega
+    exact (overhang p pm p (portRuns.subset pm)).trans_le (w.trans upper)
+  have data (r : Run) (rm : r ∈ core) :=
+    moveRightBoundary_data (List.all_eq_true.mp valid.ordered r rm) (within r rm) (pastLine r).le
+  have capData (p : Run) (pm : p ∈ ports) := boundaryCap_bounds (top := top) p (farSide p pm)
+  have portValid : RunConditions moved := valid.moveRightBoundary _ within (fun r _ => (pastLine r).le)
+  have portDistinct : (ports.map Run.height).Nodup := (portRuns.map _).nodup valid.heights
+  have capDistinct : (caps.map Run.height).Nodup := by
+    change ((ports.map cap).map Run.height).Nodup
+    rw [List.map_map]
+    apply (List.nodup_map_iff_inj_on portDistinct.of_map).mpr
+    intro p pp q qp equal
+    change (boundaryCap line top (far p) p).height = (boundaryCap line top (far q) q).height at equal
+    rw [(capData p pp).2.2.1, (capData q qp).2.2.1] at equal
+    apply List.inj_on_of_nodup_map portDistinct pp qp
+    have hp := heights p (portRuns.subset pp)
+    have hq := heights q (portRuns.subset qp)
+    unfold boundaryCapHeight at equal
+    omega
+  have high (r : Run) (rm : r ∈ moved) (s : Run) (sm : s ∈ caps) : r.height < s.height := by
+    obtain ⟨R, Rm, rfl⟩ := List.mem_map.mp rm
+    obtain ⟨S, Sm, rfl⟩ := List.mem_map.mp sm
+    have bound := heights R Rm
+    change R.height < (boundaryCap line top (far S) S).height
+    rw [(capData S Sm).2.2.1]
+    unfold boundaryCapHeight
+    omega
+  have distinct : ((moved ++ caps).map Run.height).Nodup := by
+    rw [List.map_append, List.nodup_append]
+    refine ⟨portValid.heights, capDistinct, ?_⟩
+    intro x xm y ym
+    obtain ⟨r, rm, rfl⟩ := List.mem_map.mp xm
+    obtain ⟨s, sm, rfl⟩ := List.mem_map.mp ym
+    exact (high r rm s sm).ne
+  have capsNonempty : caps.toFinset.Nonempty := by
+    obtain ⟨p, pm⟩ := List.exists_mem_of_ne_nil ports nonempty
+    exact ⟨cap p, List.mem_toFinset.mpr (List.mem_map.mpr ⟨p,pm,rfl⟩)⟩
+  obtain ⟨screen, inSet, lowest⟩ := Finset.exists_min_image caps.toFinset Run.height capsNonempty
+  have screenMem : screen ∈ caps := List.mem_toFinset.mp inSet
+  obtain ⟨p, pm, rfl⟩ := List.mem_map.mp screenMem
+  have outer (r : Run) (mem : r ∈ moved) : (cap p).left < r.left := by
+    obtain ⟨s, sm, rfl⟩ := List.mem_map.mp mem
+    change (boundaryCap line top (far p) p).left < (move s).left
+    rw [(capData p pm).1, (data s sm).1]
+    exact overhang p pm s sm
+  have screens (r : Run) (mem : r ∈ moved) (m : Mark) (mark : m ∈ r.marks) :
+      (cap p).covers m.1 = true := by
+    have left := outer r mem
+    obtain ⟨s, sm, rfl⟩ := List.mem_map.mp mem
+    have ms : m ∈ s.marks := (data s sm).2.2.1 ▸ mark
+    obtain ⟨lo, hi⟩ := s.mark_inside (List.all_eq_true.mp valid.ordered s sm) ms
+    have capLeft : (cap p).left ≤ m.1 := (left.trans ((data s sm).1 ▸ lo)).le
+    have capRight : m.1 ≤ (cap p).right := by
+      change m.1 ≤ (boundaryCap line top (far p) p).right
+      rw [(capData p pm).2.1]
+      exact (hi.trans_le (within s sm)).le.trans (pastLine p).le
+    simp [Run.covers, capLeft, capRight]
+  refine portValid.append_unmarked_caps screenMem distinct high ?_ ?_ ?_ outer screens
+  · intro s sm notLowest
+    exact lt_of_le_of_ne (lowest s (List.mem_toFinset.mpr sm))
+      (fun eq => notLowest (List.inj_on_of_nodup_map capDistinct sm screenMem eq.symm))
+  · intro s sm
+    obtain ⟨t, tm, rfl⟩ := List.mem_map.mp sm
+    have width : far t < boundaryPortX line top t := (farSide t tm).trans (pastLine t)
+    change (boundaryCap line top (far t) t).wellOrdered = true
+    cases heading : t.forward
+    · simp only [boundaryCap, heading, Bool.false_eq_true, ite_false]
+      simp [capTowardRight, Run.wellOrdered, Run.points, Run.forward, width]
+    · simp only [boundaryCap, heading, ite_true]
+      simp [capTowardLeft, Run.wellOrdered, Run.points, Run.forward, width, width.not_gt]
+  · intro s sm
+    obtain ⟨t, tm, rfl⟩ := List.mem_map.mp sm
+    exact (capData t tm).2.2.2.2
+
+
 /-- Cap the two pieces of the left slice at a three-ray separator. -/
 def leftThreePortCap (pre middle : List Run) (a b c : Run) (line top : Nat) : List Run :=
   let move (r : Run) := r.moveRightBoundary line (boundaryPortX line top r)
@@ -362,94 +475,27 @@ private theorem leftThreePortCap_data {pre middle : List Run} {a b c : Run} {lin
     (within : ∀ r ∈ pre ++ a :: b :: (middle ++ [c]), r.right ≤ line)
     (below : ∀ r ∈ pre ++ a :: b :: (middle ++ [c]), r.height ≤ top)
     (positive : ∀ r ∈ pre ++ a :: b :: (middle ++ [c]), 1 < r.left)
-    (positiveLine : 0 < line) :
+    (heads : a.forward = true ∧ b.forward = false ∧ c.forward = true) :
     RunConditions (leftThreePortCap pre middle a b c line top) := by
-  classical
   let core := pre ++ a :: b :: (middle ++ [c])
   let move (r : Run) := r.moveRightBoundary line (boundaryPortX line top r)
-  let ports := core.map move
-  let A := capTowardLeft line top 0 a
-  let B := capTowardRight line top 0 b
-  let C := capTowardLeft line top 1 c
-  let caps := [A, B, C]
-  have am : a ∈ core := by simp [core]
-  have bm : b ∈ core := by simp [core]
-  have cm : c ∈ core := by simp [core]
-  have pos (r : Run) : line < boundaryPortX line top r := by unfold boundaryPortX; omega
-  have portValid : RunConditions ports := valid.moveRightBoundary _ within (fun r _ => (pos r).le)
-  have portHeights : [a.height, b.height, c.height].Nodup := by
-    have sub : [a, b, c].Sublist core := by
-      exact ((List.sublist_append_right middle [c]).cons_cons b |>.cons_cons a).trans
-        (List.sublist_append_right pre _)
-    exact (sub.map Run.height).nodup valid.heights
-  have data (r : Run) (mem : r ∈ core) :=
-    moveRightBoundary_data (List.all_eq_true.mp valid.ordered r mem) (within r mem) (pos r).le
-  have capsMem {t : Run} (mem : t ∈ caps) : t = A ∨ t = B ∨ t = C := by simpa [caps] using mem
-  have rank (t : Run) (tm : t ∈ caps) : ∃ r ∈ core, t.height = boundaryCapHeight top r := by
-    rcases capsMem tm with rfl | rfl | rfl
-    · exact ⟨a, am, rfl⟩
-    · exact ⟨b, bm, rfl⟩
-    · exact ⟨c, cm, rfl⟩
-  have high (s : Run) (sm : s ∈ ports) (cap : Run) (mem : cap ∈ caps) : s.height < cap.height := by
-    obtain ⟨r, rm, rfl⟩ := List.mem_map.mp sm
-    obtain ⟨t, _, eq⟩ := rank cap mem
-    have max := below r rm
-    change r.height < cap.height
-    rw [eq]
-    unfold boundaryCapHeight
-    omega
-  have capsDistinct : (caps.map Run.height).Nodup := by
-    have aBound := below a am
-    have bBound := below b bm
-    have cBound := below c cm
-    have eq (p q : Nat) (hp : p ≤ top) (hq : q ≤ top) :
-        top - p = top - q ↔ p = q := by omega
-    simpa [caps, A, B, C, capTowardLeft, capTowardRight, boundaryCapHeight,
-      eq a.height b.height aBound bBound, eq a.height c.height aBound cBound,
-      eq b.height c.height bBound cBound] using portHeights
-  have distinct : ((ports ++ caps).map Run.height).Nodup := by
-    rw [List.map_append, List.nodup_append]
-    refine ⟨portValid.heights, capsDistinct, ?_⟩
-    intro x xm y ym
-    obtain ⟨r, rm, rfl⟩ := List.mem_map.mp xm
-    obtain ⟨t, tm, rfl⟩ := List.mem_map.mp ym
-    exact (high r rm t tm).ne
-  have capsNonempty : caps.toFinset.Nonempty := ⟨A, List.mem_toFinset.mpr (by simp [caps])⟩
-  obtain ⟨screen, sm, lowest⟩ := Finset.exists_min_image caps.toFinset Run.height capsNonempty
-  have screenMem : screen ∈ caps := List.mem_toFinset.mp sm
-  have aboveScreen (cap : Run) (mem : cap ∈ caps) (other : cap ≠ screen) : screen.height < cap.height := by
-    have le := lowest cap (List.mem_toFinset.mpr mem)
-    exact lt_of_le_of_ne le (fun eq =>
-      other ((List.inj_on_of_nodup_map capsDistinct mem screenMem eq.symm)))
-  have capBounds (r : Run) (mem : r ∈ caps) : r.left ≤ 1 ∧ line < r.right := by
-    rcases capsMem mem with rfl | rfl | rfl
-    · simp [A, capTowardLeft, Run.left, Run.right, pos a]
-    · simp [B, capTowardRight, Run.left, Run.right, pos b]
-    · have right : 1 ≤ boundaryPortX line top c := by have lt := pos c; omega
-      simp [C, capTowardLeft, Run.left, Run.right, min_eq_right right, max_eq_left right, pos c]
-  have capOrder (r : Run) (mem : r ∈ caps) : r.wellOrdered = true := by
-    have aPos : 0 < boundaryPortX line top a := positiveLine.trans (pos a)
-    have bPos : 0 < boundaryPortX line top b := positiveLine.trans (pos b)
-    have cPos : 1 < boundaryPortX line top c := by have lt := pos c; omega
-    rcases capsMem mem with rfl | rfl | rfl <;>
-      simp [A, B, C, capTowardLeft, capTowardRight, Run.wellOrdered, Run.points, Run.forward, aPos, bPos, cPos, cPos.not_gt]
-  have unmarked (r : Run) (mem : r ∈ caps) : r.marks = [] := by
-    rcases capsMem mem with rfl | rfl | rfl <;> rfl
-  have overhang (r : Run) (mem : r ∈ ports) : screen.left < r.left := by
-    obtain ⟨s, sm, rfl⟩ := List.mem_map.mp mem
-    exact (capBounds screen screenMem).1.trans_lt ((data s sm).1 ▸ positive s sm)
-  have screens (r : Run) (mem : r ∈ ports) (m : Mark) (mark : m ∈ r.marks) :
-      screen.covers m.1 = true := by
-    obtain ⟨s, sm, rfl⟩ := List.mem_map.mp mem
-    have ms : m ∈ s.marks := (data s sm).2.2.1 ▸ mark
-    obtain ⟨lo, hi⟩ := s.mark_inside (List.all_eq_true.mp valid.ordered s sm) ms
-    have left := (capBounds screen screenMem).1.trans ((positive s sm).trans lo).le
-    have right := ((hi.trans_le (within s sm)).trans (capBounds screen screenMem).2).le
-    simp [Run.covers, left, right]
-  have conditions := portValid.append_unmarked_caps screenMem distinct high aboveScreen capOrder unmarked overhang screens
-  have perm : (ports ++ caps).Perm (leftThreePortCap pre middle a b c line top) :=
-    leftThreePortCap_perm pre middle a b c line top
-  exact conditions.perm perm
+  let far (r : Run) := if r = c then 1 else 0
+  have sub : [a,b,c].Sublist core :=
+    ((List.sublist_append_right middle [c]).cons_cons b |>.cons_cons a).trans
+      (List.sublist_append_right pre _)
+  have heights := (sub.map Run.height).nodup valid.heights
+  simp only [List.map_cons, List.map_nil, List.nodup_cons] at heights
+  have ac : a ≠ c := fun eq => heights.1 (by simp [eq])
+  have bc : b ≠ c := fun eq => heights.2.1 (by simp [eq])
+  have margin (p : Run) (_ : p ∈ [a,b,c]) (r : Run) (rm : r ∈ core) : far p < r.left := by
+    have bound : far p ≤ 1 := by simp [far]; split <;> omega
+    exact bound.trans_lt (positive r rm)
+  have conditions := valid.move_and_add_boundary_caps sub (by simp) within below far margin
+  have caps : ([a,b,c].map (fun r => boundaryCap line top (far r) r)) =
+      [capTowardLeft line top 0 a, capTowardRight line top 0 b, capTowardLeft line top 1 c] := by
+    simp [far, ac, bc, boundaryCap, heads.1, heads.2.1, heads.2.2]
+  rw [caps] at conditions
+  exact conditions.perm (leftThreePortCap_perm pre middle a b c line top)
 
 private theorem joins_of_clear {runs : List Run} {a b : Run}
     (meet : a.finish = b.start) (changes : a.forward ≠ b.forward)
@@ -809,7 +855,7 @@ private theorem check_leftThreePortCap {pre middle : List Run} {a b c : Run} {li
           simp only [caps, List.mem_cons, List.not_mem_nil, or_false] at cap
           rcases cap with rfl | rfl | rfl <;> rfl
         simp [noMarks] at mark
-  apply path.check (leftThreePortCap_data valid within below positive positiveLine)
+  apply path.check (leftThreePortCap_data valid within below positive heads)
   rw [resultRun]
   cases pre
   · change (move a).forward = true
@@ -1413,5 +1459,72 @@ theorem columnData_leftThreePortCap_with_extent
   · exact ⟨(min_le_right _ _).trans (Nat.zero_le _), (wide a).trans_le (le_max_left _ _), high a⟩
   · exact ⟨(min_le_left _ _).trans (Nat.zero_le _), (wide b).trans_le (le_max_right _ _), high b⟩
   · exact ⟨min_le_right _ _, (wide c).trans_le (le_max_left _ _), high c⟩
+
+end MapFolding.RayDiagram
+
+namespace MapFolding.RayDiagram
+
+/-- At a staggered port the added cap always joins the incident run,
+in the order specified by the run's traversal direction. -/
+theorem joins_incident_boundaryCap {core ports : List Run} {line top : Nat}
+    (valid : RunConditions core) (portRuns : ports.Sublist core)
+    (within : ∀ r ∈ core, r.right ≤ line) (heights : ∀ r ∈ core, r.height ≤ top)
+    (far : Run → Nat) (farSide : ∀ r ∈ ports, far r < line)
+    {r : Run} (mem : r ∈ ports) (touches : r.right = line) :
+    let move (s : Run) := s.moveRightBoundary line (boundaryPortX line top s)
+    let cap (s : Run) := boundaryCap line top (far s) s
+    let all := core.map move ++ ports.map cap
+    if r.forward then joins all (move r) (cap r) = true else joins all (cap r) (move r) = true := by
+  let move (s : Run) := s.moveRightBoundary line (boundaryPortX line top s)
+  let cap (s : Run) := boundaryCap line top (far s) s
+  let all := core.map move ++ ports.map cap
+  change if r.forward then joins all (move r) (cap r) = true else joins all (cap r) (move r) = true
+  have rMem := portRuns.subset mem
+  have high : r.height < boundaryCapHeight top r := by
+    have topR := heights r rMem
+    unfold boundaryCapHeight
+    omega
+  have pos : line ≤ boundaryPortX line top r := by unfold boundaryPortX; omega
+  have rData := moveRightBoundary_data (List.all_eq_true.mp valid.ordered r rMem) (within r rMem) pos
+  have capData (s : Run) (sm : s ∈ ports) := boundaryCap_bounds (top := top) s (farSide s sm)
+  have geometry (s : Run) (sm : s ∈ ports.map cap) :
+      ∃ u ∈ core, s.height = boundaryCapHeight top u ∧ s.right = boundaryPortX line top u := by
+    obtain ⟨u, um, rfl⟩ := List.mem_map.mp sm
+    exact ⟨u, portRuns.subset um, (capData u um).2.2.1, (capData u um).2.1⟩
+  have clear (s : Run) (sm : s ∈ all) (lower : r.height < s.height) (upper : s.height < boundaryCapHeight top r) :
+      s.covers (boundaryPortX line top r) = false :=
+    clear_between_port_and_cap valid within heights geometry rMem s sm lower upper
+  have rDir : (move r).forward = r.forward := rData.2.2.2
+  have capDir : (cap r).forward = !r.forward := (capData r mem).2.2.2.1
+  have capHeight : (cap r).height = boundaryCapHeight top r := (capData r mem).2.2.1
+  cases heading : r.forward
+  · have d : r.finish ≤ r.start := Nat.le_of_not_gt (of_decide_eq_false heading)
+    have hit : r.start = line := (max_eq_left d).symm.trans touches
+    have atMove : (move r).start = boundaryPortX line top r := by
+      simp [move, Run.moveRightBoundary, Run.reindex, hit]
+    have atCap : (cap r).finish = boundaryPortX line top r := by
+      simp [cap, boundaryCap, heading, capTowardRight]
+    simp only [Bool.false_eq_true, ite_false]
+    apply joins_of_clear (atCap.trans atMove.symm) (by simp [rDir, capDir, heading])
+    intro s sm lower upper
+    change min (cap r).height r.height < s.height at lower
+    change s.height < max (cap r).height r.height at upper
+    rw [capHeight, min_eq_right high.le] at lower
+    rw [capHeight, max_eq_left high.le] at upper
+    exact atCap ▸ clear s sm lower upper
+  · have d : r.start < r.finish := of_decide_eq_true heading
+    have hit : r.finish = line := (max_eq_right d.le).symm.trans touches
+    have atMove : (move r).finish = boundaryPortX line top r := by
+      simp [move, Run.moveRightBoundary, Run.reindex, hit]
+    have atCap : (cap r).start = boundaryPortX line top r := by
+      simp [cap, boundaryCap, heading, capTowardLeft]
+    simp only [ite_true]
+    apply joins_of_clear (atMove.trans atCap.symm) (by simp [rDir, capDir, heading])
+    intro s sm lower upper
+    change min r.height (cap r).height < s.height at lower
+    change s.height < max r.height (cap r).height at upper
+    rw [capHeight, min_eq_left high.le] at lower
+    rw [capHeight, max_eq_right high.le] at upper
+    exact atMove ▸ clear s sm lower upper
 
 end MapFolding.RayDiagram
