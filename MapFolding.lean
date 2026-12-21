@@ -202,6 +202,7 @@ import MapFolding.ValleyTwoMiddle
 import MapFolding.SeparatorExcursion
 import MapFolding.SeparatorShortcut
 import MapFolding.CeilingCapOrders
+import MapFolding.DoubleCapOrders
 import MapFolding.CorrectnessReduction
 import MapFolding.TurnSubdivision
 import MapFolding.TurnContraction
