@@ -5581,10 +5581,20 @@ theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.final_turn_port_
     have index : contact.val = 0 := congrArg Fin.val loc
     exact Or.inl ⟨atEnd ▸ own,by omega⟩
 
+/-- A component order can expose the walls of an attaching gap when
+the gap is the root or no retained cut uses the attaching side. -/
+def AttachingGapCanBeExposed
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (p : Gap word) (root : Segment (drawWord x height)) (side : Nat) : Prop :=
+  gapSegment order injective p = root ∨ ∀ j : Fin word.length,
+    (gapSegment order injective j.castSucc).Within root →
+    (gapSegment order injective j.succ).Within root → j.val % 2 ≠ side
+
 set_option maxHeartbeats 1500000 in
-/-- Reattach a covered final turn whose attaching port is its
-child's root. The shorter prefix supplies the child orders. -/
-theorem Blocks.hasCheckedComponentOrder_of_covered_final_turn_at_child_root
+/-- Reattach a covered final turn whose attaching port can be exposed.
+A nonroot port needs direct overlap with the exterior ports it encloses. -/
+theorem Blocks.hasCheckedComponentOrder_of_covered_final_turn_with_exposed_port
     {pre : List Run} {r : Run} {first : Bool}
     {x : WordPoint (RayDiagram.word (pre ++ [r])) → Nat}
     {height : RunIndex (RayDiagram.word (pre ++ [r])) → Nat}
@@ -5602,7 +5612,14 @@ theorem Blocks.hasCheckedComponentOrder_of_covered_final_turn_at_child_root
     (turn : ((RayDiagram.word (pre ++ [r])).get j).switchWalls = false)
     (lower : LowerComponent (gapSegment order injective (Fin.last _)))
     (underRoof : lower.val.ofBelowHeight.Within (gapSegment order injective (Fin.last _)))
-    (attachment : gapSegment order injective j.castSucc = lower.val.ofBelowHeight)
+    (attachment : (gapSegment order injective j.castSucc).Within lower.val.ofBelowHeight)
+    (exposable : AttachingGapCanBeExposed order injective j.castSucc lower.val.ofBelowHeight (j.val % 2))
+    (fits : gapSegment order injective j.castSucc = lower.val.ofBelowHeight ∨
+      ∀ (k : Fin (RayDiagram.word (pre ++ [r])).length) (p : Gap (RayDiagram.word (pre ++ [r]))),
+        blocks.index k.castSucc ≠ blocks.index k.succ → GapIncident p k →
+        (gapSegment order injective p).Within lower.val.ofBelowHeight →
+        k.val % 2 = j.val % 2 → p ≠ j.castSucc → GapOverlap x p j.castSucc ∧
+          height (gapRun _ p) < height (gapRun _ j.castSucc))
     (orders : CheckedComponentOrders (RayDiagram.word pre)) :
     blocks.HasCheckedComponentOrder order injective i := by
   let word := RayDiagram.word (pre ++ [r])
@@ -5623,16 +5640,19 @@ theorem Blocks.hasCheckedComponentOrder_of_covered_final_turn_at_child_root
     rw [wordRead,List.length_append,List.length_singleton]
   have run := (Segment.ofColumn_first_of_final_run nonempty whole g length).1
   have lastIndex : j.val + 1 = word.length := congrArg Fin.val last
-  have attachesLow : (seg j.castSucc).height < (seg g).height := by
-    rw [show seg j.castSucc = lower.val.ofBelowHeight from attachment]
-    exact (mem_belowHeight.mp lower.val.runMem).2
+  have attachesLow : (seg j.castSucc).height < (seg g).height :=
+    attachment.height_le.trans_lt (mem_belowHeight.mp lower.val.runMem).2
   obtain ⟨child,attachOwn⟩ := chain.mem_lowerColumns.mp
-    ((chain.mem_lowerColumns_iff_within checked).mpr ⟨attachesLow,attachment.symm ▸ underRoof⟩)
-  have attachRoot {t : Fin (m + 1)} (own : chain.Owns t j.castSucc) :
-      seg j.castSucc = (chain.component t).val.val.ofBelowHeight := by
-    have old : lower.val.ofBelowHeight.Within (chain.component t).val.val.ofBelowHeight := attachment ▸ own
-    exact attachment.trans (congrArg Segment.ofBelowHeight
-      (lower.property _ (within_ofBelowHeight_iff.mp old)))
+    ((chain.mem_lowerColumns_iff_within checked).mpr ⟨attachesLow,attachment.trans underRoof⟩)
+  have attachChild {t : Fin (m + 1)} (own : chain.Owns t j.castSucc) :
+      chain.component t = lower := by
+    by_contra ne
+    have disjoint := below_top_spans_separated checked ne
+    have a := span_bounds own
+    have b := span_bounds attachment
+    rw [(spans_ofBelowHeight _).1, (spans_ofBelowHeight _).2] at a b
+    have width := (gapSegment order injective j.castSucc).nonempty checked
+    rcases disjoint with before | after <;> omega
   have childUnder (t : Fin (m + 1)) : (chain.component t).val.val.ofBelowHeight.Within (seg g) := by
     obtain ⟨q,atQ⟩ := (gapSegment_bijective order injective).2 (chain.component t).val.val.ofBelowHeight
     have own : chain.Owns t q := by
@@ -5656,14 +5676,27 @@ theorem Blocks.hasCheckedComponentOrder_of_covered_final_turn_at_child_root
       (chain.component t).val (childUnder t) (owns t)
     refine partition.exists_child_order_of_maximal_final_run_with_enclosure order injective
       drawn whole nonempty _ run (CeilingCut.maximal_unmarked_final_run unmarked _ run maximal)
-      p inRoof low component (fun a am al => Or.inl ?_) orders
+      p inRoof low component (fun a am al => ?_) orders
     have atAttach : a = j.castSucc := Fin.ext (al.trans (Nat.succ.inj (lastIndex.trans length)).symm)
     subst a
-    intro q qm ne
-    have under : (seg q).Within (seg j.castSucc) := (attachRoot ((owns t _).mp am)).symm ▸ (owns t q).mp qm
-    have strict := lt_of_le_of_ne under.height_le
-      (fun eq => ne (gapSegment_injective order injective (under.eq_of_height_eq checked eq)))
-    simpa only [seg,Segment.height,gapSegment_height] using strict
+    have atChild := attachChild ((owns t _).mp am)
+    have index : (RayDiagram.word pre).length = j.val := Nat.succ.inj (length.symm.trans lastIndex.symm)
+    rcases exposable with root | unused
+    · left
+      intro q qm ne
+      have within : (seg q).Within (seg j.castSucc) := by
+        have own : (seg q).Within (chain.component t).val.val.ofBelowHeight := (owns t q).mp qm
+        rwa [atChild, ← root] at own
+      have strict := lt_of_le_of_ne within.height_le
+        (fun eq => ne (gapSegment_injective order injective (within.eq_of_height_eq checked eq)))
+      simpa only [seg,Segment.height,gapSegment_height] using strict
+    · right
+      intro k kept
+      rw [index]
+      have left : (seg k.castSucc).Within (chain.component t).val.val.ofBelowHeight := (owns t _).mp kept.1
+      have right : (seg k.succ).Within (chain.component t).val.val.ofBelowHeight := (owns t _).mp kept.2
+      rw [atChild] at left right
+      exact unused k left right
   choose children enclosesChild using data
   let ports : Set (Nat × Wall word.length) := {w | ∃ c : Fin word.length,
     blocks.index c.castSucc ≠ blocks.index c.succ ∧ GapIncident w.2.2 c ∧
@@ -5773,16 +5806,10 @@ theorem Blocks.hasCheckedComponentOrder_of_covered_final_turn_at_child_root
     have bounds (t : Fin (m + 1)) (own : chain.Owns t p.2) (attach : chain.Owns t (portColumn g c)) :
         (children t).order.coord (false,portColumn g c) ≤ (children t).order.coord p ∧
           (children t).order.coord p ≤ (children t).order.coord (true,portColumn g c) := by
-      obtain ⟨_,atPort⟩ := tag inc
+      obtain ⟨atCut,atPort⟩ := tag inc
       have pMem := (owns _ _).mpr own
       have attachMem := (owns _ _).mpr attach
-      have high (u : Gap word) (um : u ∈ partition.part t) (ne : u ≠ portColumn g c) :
-          height (gapRun word u) < height (gapRun word (portColumn g c)) := by
-        rw [atPort] at attach ne ⊢
-        have under : (seg u).Within (seg j.castSucc) := (attachRoot attach).symm ▸ (owns _ _).mp um
-        have low := lt_of_le_of_ne under.height_le
-          (fun eq => ne (gapSegment_injective order injective (under.eq_of_height_eq checked eq)))
-        simpa only [seg,Segment.height,gapSegment_height] using low
+      have childEq := attachChild (atPort ▸ attach)
       by_cases eq : p.2 = portColumn g c
       · rcases p with ⟨a,q⟩
         change q = _ at eq
@@ -5791,7 +5818,21 @@ theorem Blocks.hasCheckedComponentOrder_of_covered_final_turn_at_child_root
         cases a
         · exact ⟨le_rfl,ordered.le⟩
         · exact ⟨ordered.le,le_rfl⟩
-      · have inside := enclosesChild t _ attachMem high _ pMem eq
+      · have inside : InsideTunnel (coordinateInterval (children t).order.coord p.2)
+            (coordinateInterval (children t).order.coord (portColumn g c)) := by
+          rcases fits with root | direct
+          · apply enclosesChild t _ attachMem _ _ pMem eq
+            intro u um ne
+            have within : (seg u).Within (chain.component t).val.val.ofBelowHeight := (owns _ _).mp um
+            rw [childEq, ← root, ← atPort] at within
+            have strict := lt_of_le_of_ne within.height_le
+              (fun eq => ne (gapSegment_injective order injective (within.eq_of_height_eq checked eq)))
+            simpa only [seg,Segment.height,gapSegment_height] using strict
+          · obtain ⟨k,cross,port,_,pageEq⟩ := req
+            have within : (seg p.2).Within lower.val.ofBelowHeight := childEq ▸ own
+            have page : k.val % 2 = j.val % 2 := pageEq.trans (atCut ▸ same).symm
+            obtain ⟨overlap, below⟩ := direct k p.2 cross port within page (atPort ▸ eq)
+            exact (children t).contains pMem attachMem (atPort.symm ▸ overlap) (atPort.symm ▸ below)
         have ordered := (children t).order.ordered _ pMem
         rcases p with ⟨a,q⟩
         cases a
@@ -5833,6 +5874,31 @@ theorem Blocks.hasCheckedComponentOrder_of_covered_final_turn_at_child_root
       (((blocks.span_edges_at_interfaces checked top gm highest cb).2 exit).symm)
     change (a.val + 1) % 2 ≠ (b.val + 1) % 2 at span
     omega
+
+theorem Blocks.hasCheckedComponentOrder_of_covered_final_turn_at_child_root
+    {pre : List Run} {r : Run} {first : Bool}
+    {x : WordPoint (RayDiagram.word (pre ++ [r])) → Nat}
+    {height : RunIndex (RayDiagram.word (pre ++ [r])) → Nat}
+    (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (stations : ∀ {s t}, IsStation (RayDiagram.word (pre ++ [r])) s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap (RayDiagram.word (pre ++ [r])), blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (drawn : drawWord x height = pre ++ [r]) (nonempty : pre ≠ []) (unmarked : r.marks = [])
+    {m : Nat} (chain : CoveredCeilingChain order injective (Fin.last _) m)
+    (columns : blocks.columns i = insert (Fin.last _) chain.lowerColumns)
+    (covered : GapCovered x height (Fin.last _))
+    {j : Fin (RayDiagram.word (pre ++ [r])).length} (last : j.succ = Fin.last _)
+    (turn : ((RayDiagram.word (pre ++ [r])).get j).switchWalls = false)
+    (lower : LowerComponent (gapSegment order injective (Fin.last _)))
+    (underRoof : lower.val.ofBelowHeight.Within (gapSegment order injective (Fin.last _)))
+    (attachment : gapSegment order injective j.castSucc = lower.val.ofBelowHeight)
+    (orders : CheckedComponentOrders (RayDiagram.word pre)) :
+    blocks.HasCheckedComponentOrder order injective i :=
+  blocks.hasCheckedComponentOrder_of_covered_final_turn_with_exposed_port stations checked top drawn nonempty
+    unmarked chain columns covered last turn lower underRoof
+    (attachment.symm ▸ Within.refl _) (Or.inl attachment) (Or.inl attachment) orders
 
 theorem Blocks.hasCheckedComponentOrder_of_covered_final_turn_after_ray
     {pre : List Run} {r : Run} {first : Bool}
@@ -6084,6 +6150,71 @@ theorem CoveredFinalTurnWithOneChild.assemble
   have low := (chain.mem_lowerColumns_iff_within checked).mp (chain.mem_lowerColumns.mpr ⟨0,own⟩)
   exact attach p before q ne low.2 low.1
 
+/-- An unmarked covered final turn with an exposed attaching gap. -/
+structure CoveredFinalTurnWithExposedChild {word : List Junction} {x : WordPoint word → Nat}
+    {height : RunIndex word → Nat} (order : WordDrawingOrder x height)
+    (injective : Function.Injective height) where
+  prefixRuns : List Run
+  lastRun : Run
+  drawing : drawWord x height = prefixRuns ++ [lastRun]
+  nonempty : prefixRuns ≠ []
+  unmarked : lastRun.marks = []
+  covered : GapCovered x height (Fin.last word.length)
+  turn : Fin word.length
+  atEnd : turn.succ = Fin.last word.length
+  isTurn : (word.get turn).switchWalls = false
+  lower : LowerComponent (gapSegment order injective (Fin.last word.length))
+  inside : lower.val.ofBelowHeight.Within (gapSegment order injective (Fin.last word.length))
+  attaches : (gapSegment order injective turn.castSucc).Within lower.val.ofBelowHeight
+  exposable : AttachingGapCanBeExposed order injective turn.castSucc
+    lower.val.ofBelowHeight (turn.val % 2)
+
+/-- A nonroot attaching gap uses the child's overlap comparisons to
+enclose any same-side exterior port of that child. -/
+def CoveredFinalTurnWithExposedChild.PortsCompatible
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    {first : Bool} (shape : CoveredFinalTurnWithExposedChild order injective) (blocks : Blocks first x) : Prop :=
+  gapSegment order injective shape.turn.castSucc = shape.lower.val.ofBelowHeight ∨
+    ∀ (k : Fin word.length) (p : Gap word),
+      blocks.index k.castSucc ≠ blocks.index k.succ → GapIncident p k →
+      (gapSegment order injective p).Within shape.lower.val.ofBelowHeight →
+      k.val % 2 = shape.turn.val % 2 → p ≠ shape.turn.castSucc →
+      GapOverlap x p shape.turn.castSucc ∧ height (gapRun word p) < height (gapRun word shape.turn.castSucc)
+
+theorem CoveredFinalTurnWithExposedChild.assemble
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {first : Bool} {blocks : Blocks first x} {i : Fin (blocks.boundaries + 1)}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (shape : CoveredFinalTurnWithExposedChild order injective)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (gm : Fin.last word.length ∈ blocks.columns i)
+    (highest : ∀ {p}, p ∈ blocks.columns i → p ≠ Fin.last word.length →
+      height (gapRun word p) < height (gapRun word (Fin.last word.length)))
+    (fits : shape.PortsCompatible blocks)
+    (smaller : ∀ w : List Junction, w.length < word.length → CheckedComponentOrders w) :
+    blocks.HasCheckedComponentOrder order injective i := by
+  obtain ⟨pre,r,drawn,nonempty,unmarked,covered,j,last,turn,lower,inside,attaches,exposable⟩ := shape
+  have read := (word_drawWord_of_order order).symm.trans (congrArg RayDiagram.word drawn)
+  subst word
+  let word := RayDiagram.word (pre ++ [r])
+  let g := Fin.last word.length
+  let p := j.castSucc
+  let seg := gapSegment order injective
+  have length : (RayDiagram.word pre).length < word.length := by
+    have letters := word_snoc_unmarked pre.dropLast (pre.getLast nonempty) r unmarked
+    rw [List.dropLast_append_getLast nonempty] at letters
+    change _ < (RayDiagram.word (pre ++ [r])).length
+    rw [letters,List.length_append,List.length_singleton]
+    exact Nat.lt_succ_self _
+  obtain ⟨m,⟨chain⟩⟩ := exists_covered_ceiling_chain order injective stations checked covered
+  have columns := blocks.columns_eq_insert_lowerColumns chain checked top gm (@highest)
+  exact blocks.hasCheckedComponentOrder_of_covered_final_turn_with_exposed_port stations checked top
+    drawn nonempty unmarked chain columns covered last turn lower inside attaches exposable fits (smaller _ length)
+
 /-- A covered final turn at its attaching child root. -/
 structure CoveredFinalTurnAtChildRoot {word : List Junction} {x : WordPoint word → Nat}
     {height : RunIndex word → Nat} (order : WordDrawingOrder x height)
@@ -6116,33 +6247,11 @@ theorem CoveredFinalTurnAtChildRoot.assemble
     (smaller : ∀ w : List Junction, w.length < word.length → CheckedComponentOrders w)
     (_smallerParity : ∀ w : List Junction, w.length < word.length → CheckedSpanSides w) :
     blocks.HasCheckedComponentOrder order injective i := by
-  obtain ⟨pre,r,drawn,nonempty,unmarked,covered,j,last,turn,lower,inside,root⟩ := shape
-  have read := (word_drawWord_of_order order).symm.trans (congrArg RayDiagram.word drawn)
-  subst word
-  let word := RayDiagram.word (pre ++ [r])
-  let g := Fin.last word.length
-  let p := j.castSucc
-  let seg := gapSegment order injective
-  have length : (RayDiagram.word pre).length < word.length := by
-    have letters := word_snoc_unmarked pre.dropLast (pre.getLast nonempty) r unmarked
-    rw [List.dropLast_append_getLast nonempty] at letters
-    change _ < (RayDiagram.word (pre ++ [r])).length
-    rw [letters,List.length_append,List.length_singleton]
-    exact Nat.lt_succ_self _
-  obtain ⟨m,⟨chain⟩⟩ := exists_covered_ceiling_chain order injective stations checked covered
-  have columns := blocks.columns_eq_insert_lowerColumns chain checked top gm (@highest)
-  exact blocks.hasCheckedComponentOrder_of_covered_final_turn_at_child_root stations checked top
-    drawn nonempty unmarked chain columns covered last turn lower inside root (smaller _ length)
-
-/-- A component order can expose the walls of an attaching gap when
-the gap is the root or no retained cut uses the attaching side. -/
-def AttachingGapCanBeExposed
-    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
-    (order : WordDrawingOrder x height) (injective : Function.Injective height)
-    (p : Gap word) (root : Segment (drawWord x height)) (side : Nat) : Prop :=
-  gapSegment order injective p = root ∨ ∀ j : Fin word.length,
-    (gapSegment order injective j.castSucc).Within root →
-    (gapSegment order injective j.succ).Within root → j.val % 2 ≠ side
+  let exposed : CoveredFinalTurnWithExposedChild order injective :=
+    ⟨shape.prefixRuns,shape.lastRun,shape.drawing,shape.nonempty,shape.unmarked,shape.covered,
+      shape.turn,shape.atEnd,shape.isTurn,shape.lower,shape.inside,
+      shape.attaches.symm ▸ Within.refl _,Or.inl shape.attaches⟩
+  exact exposed.assemble stations checked top gm highest (Or.inl shape.attaches) smaller
 
 private theorem lower_component_eq_of_common_port
     {runs : List Run} (checked : check runs = true) {roof p : Segment runs}
@@ -7238,7 +7347,8 @@ def RemainingOrdersWithSpanSides (word : List Junction) : Prop :=
       (g = Fin.last word.length →
         ¬ ∃ shape : FinalTurnWithExposedChildPhase order injective, shape.PortsCompatible blocks i) →
       (g = Fin.last word.length → ¬ Nonempty (CoveredFinalTurnWithOneChild order injective)) →
-      (g = Fin.last word.length → ¬ Nonempty (CoveredFinalTurnAtChildRoot order injective)) →
+      (g = Fin.last word.length →
+        ¬ ∃ shape : CoveredFinalTurnWithExposedChild order injective, shape.PortsCompatible blocks) →
       (g = 0 → ¬ UncoveredInitialGapWithEndpointSpan order injective) →
       (g = 0 → ¬ CoveredInitialTurnWithOneChild order injective) →
       (g = 0 → ¬ Nonempty (CoveredInitialTurnAtChildRoot order injective)) →
@@ -7322,12 +7432,13 @@ theorem checkedComponentOrders_and_spanSides_of_remaining
     have notCoveredFinal (atEnd : g = Fin.last word.length)
         (shape : Nonempty (CoveredFinalTurnWithOneChild order injective)) : False :=
       coveredFinal ⟨atEnd,shape⟩
-    by_cases coveredRay : g = Fin.last word.length ∧ Nonempty (CoveredFinalTurnAtChildRoot order injective)
-    · obtain ⟨rfl,⟨shape⟩⟩ := coveredRay
-      exact shape.assemble stations checked top gm (@highest) smaller smallerParity
-    have notCoveredRay (atEnd : g = Fin.last word.length)
-        (shape : Nonempty (CoveredFinalTurnAtChildRoot order injective)) : False :=
-      coveredRay ⟨atEnd,shape⟩
+    by_cases coveredPort : g = Fin.last word.length ∧
+        ∃ shape : CoveredFinalTurnWithExposedChild order injective, shape.PortsCompatible blocks
+    · obtain ⟨rfl,shape,compatible⟩ := coveredPort
+      exact shape.assemble stations checked top gm (@highest) compatible smaller
+    have notCoveredPort (atEnd : g = Fin.last word.length)
+        (shape : ∃ shape : CoveredFinalTurnWithExposedChild order injective, shape.PortsCompatible blocks) : False :=
+      coveredPort ⟨atEnd,shape⟩
     by_cases alignedInitial : g = 0 ∧ UncoveredInitialGapWithEndpointSpan order injective
     · obtain ⟨rfl,shape⟩ := alignedInitial
       exact shape.assemble checked top gm (@highest) smaller smallerParity
@@ -7352,7 +7463,7 @@ theorem checkedComponentOrders_and_spanSides_of_remaining
     swap
     · by_cases covered : GapCovered x height g
       · exact orders word first x height order injective stations checked blocks top i g gm (@highest)
-          turns noCertificate notMarked notInitial notUnmarkedFinal notAnchoredFinal notCertifiedFinal notCoveredFinal notCoveredRay notAlignedInitial notCoveredInitial notCoveredInitialRoot notAnchoredInitial (fun h => (h covered).elim) smaller smallerParity
+          turns noCertificate notMarked notInitial notUnmarkedFinal notAnchoredFinal notCertifiedFinal notCoveredFinal notCoveredPort notAlignedInitial notCoveredInitial notCoveredInitialRoot notAnchoredInitial (fun h => (h covered).elim) smaller smallerParity
       · have inside : 0 < g.val ∧ g.val < word.length := by
           have lo : g.val ≠ 0 := fun eq => endGap (Or.inl (Fin.ext eq))
           have hi : g.val ≠ word.length := fun eq => endGap (Or.inr (Fin.ext eq))
@@ -7361,7 +7472,7 @@ theorem checkedComponentOrders_and_spanSides_of_remaining
         exact blocks.hasCheckedComponentOrder_of_uncovered_nonterminal_of_smaller_span_parities
           stations checked top gm (@highest) inside covered smaller smallerParity
     exact orders word first x height order injective stations checked blocks top i g gm (@highest)
-      turns noCertificate notMarked notInitial notUnmarkedFinal notAnchoredFinal notCertifiedFinal notCoveredFinal notCoveredRay notAlignedInitial notCoveredInitial notCoveredInitialRoot notAnchoredInitial (fun _ => endGap) smaller smallerParity
+      turns noCertificate notMarked notInitial notUnmarkedFinal notAnchoredFinal notCertifiedFinal notCoveredFinal notCoveredPort notAlignedInitial notCoveredInitial notCoveredInitialRoot notAnchoredInitial (fun _ => endGap) smaller smallerParity
 
 /-- The two residual ceiling obligations suffice for soundness of the
 cached solver. -/

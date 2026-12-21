@@ -997,7 +997,10 @@ run preserves both cached acceptance and static foldability.
   at that child's root. Every covered endpoint turn attaching at a child
   root inherits its lower wall orders from the shorter word. The child
   span phases locate the attaching port in the contact chain, and the
-  root enclosure preserves the exterior port comparisons.
+  root enclosure preserves the exterior port comparisons. A covered
+  final turn can also attach below its child root if no retained cut
+  uses the attaching side and the attaching gap lies above and overlaps
+  each exterior port it must enclose.
   The joint induction makes both properties available for each
   shorter word. Its remaining wall-order cases have covered ceilings
   or uncovered endpoint ceilings whose construction is still needed.
@@ -1152,8 +1155,11 @@ anchors a reversed valley followed by a cone. Completeness therefore
 also holds for the reversed family, with arbitrarily many trailing
 east turns. Both families are excluded by
 `solveAssignment_complete_iff_excluding_double_descent_valleys`.
-An exposed split and the soundness direction for this family follow from
-component orders on the shorter double descent with one west cap.
+A double descent followed by a double ascent is also complete, with
+any leading west turns and trailing east turns. Either match of the
+middle valley yields a highest-finish splice in one traversal direction.
+For a double descent with a single west turn, an exposed split and
+soundness follow from component orders on the shorter capped descent.
 The west-east-west finish uses a long ray extension to force the nested
 match in reverse. Its positioned drawing starts beyond all lower runs.
 For east-west-east with an unmarked ascent, the opening arm can be

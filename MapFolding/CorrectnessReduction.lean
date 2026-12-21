@@ -2824,6 +2824,112 @@ theorem solveWordCached_complete_of_double_descent_valley (first : Bool)
   · exact (arranged.accepted_and_folded first).1
 
 open RayDiagram RayMatching in
+private theorem highest_finish_cap_of_double_descent_match
+    (leading : List Junction) (noEast : .east ∉ leading)
+    (left middle floor : List Ray) (marked : middle ≠ [])
+    {net : Int} (fit : Arrangable 0 net middle.reverse floor) :
+    ∃ pre last, check (pre ++ [last]) = true ∧
+      word (pre ++ [last]) = ((leading ++ (valleyLabels left ++ [.east])) ++
+        (valleyLabels middle ++ [.east] ++ valleyLabels floor)) ++ [.west] ∧
+      ∀ s ∈ pre, s.height < last.height := by
+  obtain ⟨pre,last,checked,read,extreme⟩ :=
+    double_descent_extreme_finish_of_left_match leading noEast left middle floor marked fit
+  let descent := (leading ++ (valleyLabels left ++ [.east])) ++
+    (valleyLabels middle ++ [.east] ++ valleyLabels floor)
+  change word (pre ++ [last]) = descent at read
+  have clear : ∀ s ∈ pre, last.height < s.height → s.covers last.finish = false := by
+    intro s mem _
+    have beyond := extreme s mem
+    cases direction : last.forward
+    · have lt : last.finish < s.left := by simpa only [direction, Bool.false_eq_true, ite_false] using beyond
+      simp [Run.covers, lt.not_ge]
+    · have lt : s.right < last.finish := by simpa only [direction, ite_true] using beyond
+      simp [Run.covers, lt.not_ge]
+  exact (exists_check_highest_finish_west_iff descent).mpr ⟨pre,last,checked,read,clear⟩
+
+private theorem no_valley_append_of_no_east_of_no_west
+    {u v : List Junction} (noEast : .east ∉ u) (noWest : .west ∉ v) :
+    ¬ [Junction.east,Junction.west] <+ u ++ v := by
+  intro valley
+  obtain ⟨left,right,eq,before,after⟩ := List.sublist_append_iff.mp valley
+  cases left with
+  | nil =>
+    have same : [Junction.east,Junction.west] = right := eq
+    exact noWest (after.subset (same ▸ (by simp : Junction.west ∈ [.east,.west])))
+  | cons a rest =>
+    have same : a = Junction.east := by simpa using congrArg List.head? eq.symm
+    exact noEast (same ▸ before.subset (List.mem_cons_self : a ∈ a :: rest))
+
+open RayMatching in
+/-- A double descent followed by a double ascent can use either match
+of its middle valley, with west turns before the descent and east
+turns after the ascent. -/
+theorem highestFinishSplice_of_double_descent_double_ascent (first : Bool)
+    (leading trailing : List Junction) (noEast : .east ∉ leading) (noWest : .west ∉ trailing)
+    (left down floor up right : List Ray) (hasDown : down ≠ []) (hasUp : up ≠ []) :
+    let w := (leading ++ valleyLabels left ++ [.east]) ++
+      (valleyLabels down ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels up) ++
+      ([.west] ++ valleyLabels right ++ trailing)
+    FlatFoldable (Assignment.fromJunctions first w.get) → HighestFinishSplice w := by
+  intro w folded
+  let valley := valleyLabels down ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels up
+  let start := leading ++ valleyLabels left ++ [Junction.east]
+  let finish := [.west] ++ valleyLabels right ++ trailing
+  have wRead : w = start ++ (valley ++ finish) := by simp only [w,start,valley,finish,List.append_assoc]
+  have small := flatFoldable_of_factor first start valley finish (wRead ▸ folded)
+  have accepted := solveWordCached_complete_of_valley first down floor up hasDown hasUp small
+  have fits := (solveWordCached_iff_arrangable_valley down floor up hasDown hasUp).mp accepted
+  have raysNoEast (rays : List Ray) : .east ∉ valleyLabels rays := by
+    intro mem
+    obtain ⟨r,_,eq⟩ := List.mem_map.mp mem
+    cases r <;> cases eq
+  have reverseNoEast : .east ∉ reverseWord trailing := no_east_in_reverseWord noWest
+  have reverseNoWest : .west ∉ reverseWord leading := by
+    intro mem
+    obtain ⟨j,hj,eq⟩ := List.mem_map.mp mem
+    have east : j = .east := by cases j <;> simp_all [Junction.reverseTurn]
+    exact noEast (east ▸ List.mem_reverse.mp hj)
+  rcases fits with ⟨net,fit⟩ | ⟨net,fit⟩
+  · have restNoEast : .east ∉ valleyLabels up ++ [.west] ++ valleyLabels right := by simp [raysNoEast]
+    have tail : ¬ [Junction.east,Junction.west] <+
+        ((valleyLabels up ++ [.west] ++ valleyLabels right) ++ trailing) :=
+      no_valley_append_of_no_east_of_no_west restNoEast noWest
+    obtain ⟨pre,last,valid,read,highest⟩ :=
+      highest_finish_cap_of_double_descent_match leading noEast left down floor hasDown fit
+    exact (show HighestFinishContinuation w from
+      ⟨pre,last,_,valid,highest,tail,Or.inl (by simp only [w,read,List.append_assoc])⟩).splice
+  · have restNoEast : .east ∉ valleyLabels down.reverse ++ [.west] ++ valleyLabels left.reverse := by
+      simp [raysNoEast]
+    have tail : ¬ [Junction.east,Junction.west] <+
+        ((valleyLabels down.reverse ++ [.west] ++ valleyLabels left.reverse) ++ reverseWord leading) :=
+      no_valley_append_of_no_east_of_no_west restNoEast reverseNoWest
+    obtain ⟨pre,last,valid,read,highest⟩ :=
+      highest_finish_cap_of_double_descent_match (reverseWord trailing) reverseNoEast
+        right.reverse up.reverse floor.reverse (by simpa using hasUp)
+        (by simpa only [List.reverse_reverse] using fit)
+    have labels (rays : List Ray) : reverseWord (valleyLabels rays) = valleyLabels rays.reverse :=
+      reverseWord_ray_labels rays
+    have backwards : reverseWord w = RayDiagram.word (pre ++ [last]) ++
+        ((valleyLabels down.reverse ++ [.west] ++ valleyLabels left.reverse) ++ reverseWord leading) := by
+      simp only [w,read,reverseWord_append,labels,
+        show reverseWord [.east] = [.west] from rfl, show reverseWord [.west] = [.east] from rfl,
+        List.append_assoc]
+    exact (show HighestFinishContinuation w from
+      ⟨pre,last,_,valid,highest,tail,Or.inr backwards⟩).splice
+
+open RayMatching in
+theorem solveWordCached_complete_of_double_descent_double_ascent (first : Bool)
+    (leading trailing : List Junction) (noEast : .east ∉ leading) (noWest : .west ∉ trailing)
+    (left down floor up right : List Ray) (hasDown : down ≠ []) (hasUp : up ≠ []) :
+    let w := (leading ++ valleyLabels left ++ [.east]) ++
+      (valleyLabels down ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels up) ++
+      ([.west] ++ valleyLabels right ++ trailing)
+    FlatFoldable (Assignment.fromJunctions first w.get) → solveWordCached w = true := by
+  intro w folded
+  exact (highestFinishSplice_of_double_descent_double_ascent first leading trailing noEast noWest
+    left down floor up right hasDown hasUp folded).accepted
+
+open RayDiagram RayMatching in
 private theorem double_descent_valley_split_of_cases
     (leading : List Junction) (noEast : .east ∉ leading)
     (left middle floor right : List Ray) (marked : middle ≠ []) (ends : right ≠ []) :
