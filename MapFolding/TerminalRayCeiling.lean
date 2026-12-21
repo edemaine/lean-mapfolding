@@ -8452,99 +8452,56 @@ private theorem uncovered_order_with_separated_strips
     (children : ∀ A : CeilingContact (gapSegment order injective g),
       ∃ out : SublevelWallOrder order injective first A.val.val.ofBelowHeight,
         out.Encloses (enclosing A)) :
-    ∃ layout : PartialWallOrder first word.get (insert g (strictLowerColumns order injective g)),
-      (∀ {p q}, p ∈ insert g (strictLowerColumns order injective g) →
-        q ∈ insert g (strictLowerColumns order injective g) →
-        GapOverlap x p q → height (gapRun word p) < height (gapRun word q) →
-        InsideTunnel (coordinateInterval layout.coord p) (coordinateInterval layout.coord q)) ∧
-      (∀ {j p}, ¬ RetainedCut (insert g (strictLowerColumns order injective g)) j →
-        GapIncident p j → p ∈ insert g (strictLowerColumns order injective g) →
-        ∀ a, layout.Exposed (j.val % 2) (a, p)) ∧
-      ∀ p ∈ strictLowerColumns order injective g,
-        InsideTunnel (coordinateInterval layout.coord p) (coordinateInterval layout.coord g) := by
+    ∃ out : SublevelWallOrder order injective first (gapSegment order injective g), out.Encloses g := by
   let lower := strictLowerColumns order injective g
   let columns := insert g lower
-  have low {p} (mem : p ∈ lower) : height (gapRun word p) < height (gapRun word g) := by
-    simpa only [Segment.height, gapSegment_height] using (mem_strictLowerColumns.mp mem).1
-  have absent : g ∉ lower := fun mem => (lt_irrefl _) (low mem)
+  have absent : g ∉ lower := fun mem => (lt_irrefl _) (mem_strictLowerColumns.mp mem).1
   have higher {p} (mem : p ∈ lower) : p ≠ g := fun eq => absent (eq ▸ mem)
   have parity (A : CeilingContact (gapSegment order injective g)) : A.val.val.ofBelowHeight.SpanSidesOpposite := by
     obtain ⟨q, eq⟩ := (gapSegment_bijective order injective).2 A.val.val.ofBelowHeight
     exact eq ▸ spanSidesOpposite_of_check order injective checked q
   obtain ⟨n, ⟨strips⟩⟩ := exists_separated_ceiling_strips stations checked nonempty
   choose child encloses using children
-  obtain ⟨old, inside, free, compare⟩ :=
-    exists_lower_order_of_uncovered_strips stations checked uncovered strips parity child (by
-      intro i j p t leaves inc owns used
-      let A := (strips.chain i).component t
-      have own : (gapSegment order injective p).Within A.val.val.ofBelowHeight := owns
-      have pm := strict_lower_of_contact checked own
-      have location : (x (markerPoint j) = (gapSegment order injective g).spanLeft ∨
-          x (markerPoint j) = (gapSegment order injective g).spanRight) ∨ GapIncident g j := by
-        by_cases kept : RetainedCut columns j
-        · obtain ⟨atRoof, _⟩ := incidence_of_lower_port_at_retained_cut leaves kept pm inc
-          exact Or.inr ((atRoof.imp And.left And.left).imp Eq.symm Eq.symm)
-        · exact Or.inl (boundary kept inc (Finset.mem_insert_of_mem pm) (higher pm)
-            (used.of_subset (fun _ hp => Finset.mem_insert_of_mem hp)))
-      exact uncovered_lower_port_uses_exposed_end (strips.chain i) checked uncovered
-        (fun k => parity ((strips.chain i).component k)) (uncovered_port_side checked uncovered A own inc location))
-  let ports : Set (Nat × Wall word.length) := {tag | ∃ j : Fin word.length,
-    ¬ RetainedCut columns j ∧ GapIncident tag.2.2 j ∧ tag.2.2 ∈ columns ∧
-      j.val % 2 = tag.1 ∧ UsesPage columns (j.val % 2)}
-  have active {side p} (tag : (side, p) ∈ ports) : p.2 ∈ columns := tag.choose_spec.2.2.1
-  have retained {j} (inc : IncidentCut lower g j) : ¬ RetainedCut lower j := by
-    intro kept
-    rcases inc with ⟨eq, _⟩ | ⟨eq, _⟩
-    · exact absent (eq ▸ kept.1)
-    · exact absent (eq ▸ kept.2)
-  have portAt (j : Fin word.length) : GapIncident (portColumn g j) j := by
-    unfold portColumn
-    split
-    · exact Or.inr rfl
-    · exact Or.inl rfl
-  have ready : OutermostExposure old g ports := by
-    refine ⟨fun j atRoof a => free (retained atRoof) (portAt j) (port_mem atRoof) a, ?_⟩
-    intro side p seen pm
-    obtain ⟨j, outside, inc, _, rfl, used⟩ := seen
-    have ex := boundary outside inc (Finset.mem_insert_of_mem pm) (higher pm) used
-    have notKept : ¬ RetainedCut lower j := fun both =>
-      outside ⟨Finset.mem_insert_of_mem both.1, Finset.mem_insert_of_mem both.2⟩
-    refine ⟨free notKept inc pm p.1, ?_⟩
-    intro k turn side
+  apply SublevelWallOrder.enclose_uncovered_strips stations checked uncovered strips parity child
+  · intro i j p t leaves inc owns used
+    let A := (strips.chain i).component t
+    have own : (gapSegment order injective p).Within A.val.val.ofBelowHeight := owns
+    have pm := strict_lower_of_contact checked own
+    have location : (x (markerPoint j) = (gapSegment order injective g).spanLeft ∨
+        x (markerPoint j) = (gapSegment order injective g).spanRight) ∨ GapIncident g j := by
+      by_cases kept : RetainedCut columns j
+      · obtain ⟨atRoof, _⟩ := incidence_of_lower_port_at_retained_cut leaves kept pm inc
+        exact Or.inr ((atRoof.imp And.left And.left).imp Eq.symm Eq.symm)
+      · exact Or.inl (boundary kept inc (Finset.mem_insert_of_mem pm) (higher pm)
+          (used.of_subset (fun p hp => by
+            obtain ⟨u, owns⟩ := (strips.chain i).mem_lowerColumns.mp hp
+            exact Finset.mem_insert_of_mem (strict_lower_of_contact checked
+              (A := (strips.chain i).component u) owns))))
+    exact uncovered_lower_port_uses_exposed_end (strips.chain i) checked uncovered
+      (fun k => parity ((strips.chain i).component k)) (uncovered_port_side checked uncovered A own inc location)
+  · intro k j p turn outside inc pm side
+    have kept : RetainedCut columns k := by
+      rcases turn with ⟨eq, other⟩ | ⟨eq, other⟩
+      · exact ⟨eq.symm ▸ Finset.mem_insert_self g lower, Finset.mem_insert_of_mem other⟩
+      · exact ⟨Finset.mem_insert_of_mem other, eq.symm ▸ Finset.mem_insert_self g lower⟩
+    have ex := boundary outside inc (Finset.mem_insert_of_mem pm) (higher pm) ⟨k, kept, side⟩
     rcases attaching turn with atSpan | ⟨A, atPort, own⟩ | ⟨_, _, _, fit⟩
     · exact (no_same_page_boundary_attachment stations checked outside turn ex atSpan side.symm).elim
     · obtain ⟨B, whereP⟩ := exists_contact_of_mem_strictLowerColumns checked pm
-      have aligned : B = A := lower_child_of_same_page_ports checked uncovered whereP own inc (portAt k) ex
+      have portAt : GapIncident (portColumn g k) k := by
+        unfold portColumn
+        split
+        · exact Or.inr rfl
+        · exact Or.inl rfl
+      have aligned : B = A := lower_child_of_same_page_ports checked uncovered whereP own inc portAt ex
         ((turn.imp And.left And.left).imp Eq.symm Eq.symm) side.symm
       rw [aligned] at whereP
-      apply wall_inside_closed_tunnel old pm _ p.1
-      by_cases eq : p.2 = portColumn g k
+      by_cases eq : p = portColumn g k
       · exact Or.inl eq
-      · have contains := (encloses A).inside whereP (fun same => eq (same.trans atPort))
-        rw [atPort] at contains
-        have pIn := mem_sublevelColumns.mpr whereP
-        have kIn := mem_sublevelColumns.mpr own
-        exact Or.inr
-          ⟨(compare A (p := (false, portColumn g k)) (q := (false, p.2)) kIn pIn).mpr contains.1,
-            (compare A (p := (true, p.2)) (q := (true, portColumn g k)) pIn kIn).mpr contains.2⟩
-    · apply wall_inside_closed_tunnel old pm _ p.1
-      exact (fit outside inc pm side).imp_right (fun h => inside pm (port_mem turn) h.1 h.2)
-  obtain ⟨layout, keep, enclosed, expose⟩ :=
-    (outermost_extension_with_exposure_iff old absent
-      (enclosing_turns_of_lower_gaps order absent (fun {_} => low)) ports (fun {_ _} => active)).mpr ready
-  refine ⟨layout, ?_, ?_, enclosed⟩
-  swap
-  · intro j p leaves inc mem a
-    by_cases used : UsesPage columns (j.val % 2)
-    · exact expose _ _ ⟨j, leaves, inc, mem, rfl, used⟩
-    · exact layout.exposed_of_unused_page used _
-  intro p q pm qm ov below
-  rcases Finset.mem_insert.mp pm with rfl | pm <;> rcases Finset.mem_insert.mp qm with rfl | qm
-  · exact (lt_irrefl _ below).elim
-  · exact ((low qm).not_gt below).elim
-  · exact enclosed p pm
-  · have nest := inside pm qm ov below
-    exact ⟨(keep qm pm).mpr nest.1, (keep pm qm).mpr nest.2⟩
+      · have inside := (encloses A).inside whereP (fun same => eq (same.trans atPort))
+        rw [atPort] at inside
+        exact Or.inr (Or.inr ⟨A, whereP, own, inside⟩)
+    · exact (fit outside inc pm side).imp_right Or.inl
 
 private theorem covered_order_with_compatible_attaching_ports
     (chain : CoveredCeilingChain order injective g m)
@@ -8882,19 +8839,6 @@ theorem CeilingDecomposition.of_touching_lower_contacts
   · obtain ⟨t, rfl⟩ := chain.component.surjective A
     exact Or.inr (Or.inr ⟨t, own, unused, same.symm ▸ fit⟩)
 
-private theorem sublevelColumns_eq_insert_strictLowerColumns (checked : check (drawWord x height) = true) :
-    insert g (strictLowerColumns order injective g) =
-      sublevelColumns (order := order) (injective := injective) (gapSegment order injective g) := by
-  ext p
-  rw [Finset.mem_insert, mem_strictLowerColumns, mem_sublevelColumns]
-  refine ⟨?_, fun within => ?_⟩
-  · rintro (rfl | ⟨_, h⟩)
-    · exact Within.refl _
-    · exact h
-  · rcases lt_or_eq_of_le within.height_le with low | eq
-    · exact Or.inr ⟨low, within⟩
-    · exact Or.inl (gapSegment_injective order injective (within.eq_of_height_eq checked eq))
-
 private theorem sublevelColumns_eq_insert_chain (chain : CoveredCeilingChain order injective g m)
     (checked : check (drawWord x height) = true) :
     insert g chain.lowerColumns =
@@ -8993,13 +8937,7 @@ theorem CeilingDecomposition.sublevelOrder
           with edge | eq
         · exact Or.inl (by simpa only [atQ] using edge)
         · exact Or.inr eq
-      obtain ⟨layout, inside, exposed, enclosed⟩ :=
-        uncovered_order_with_separated_strips stations checked uncovered nonempty attaching boundary children
-      obtain ⟨out, coords⟩ := SublevelWallOrder.of_columns_eq same layout inside exposed
-      refine ⟨out, ⟨Within.refl _, ?_⟩⟩
-      intro p own ne
-      rw [coords]
-      exact enclosed p ((Finset.mem_insert.mp (same.symm ▸ mem_sublevelColumns.mpr own)).resolve_left ne)
+      exact uncovered_order_with_separated_strips stations checked uncovered nonempty attaching boundary children
     | @pair _ _ base anchor shape child =>
       have low : (gapSegment order injective base).height < (gapSegment order injective g).height := by
         have low := (shape.lowerBase base (Within.refl _)).trans shape.lowerCeiling

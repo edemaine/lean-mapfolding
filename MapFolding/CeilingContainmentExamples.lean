@@ -414,3 +414,238 @@ theorem flatFoldable : FlatFoldable (Assignment.fromJunctions false w.get) := by
   exact ⟨out⟩
 
 end MapFolding.OverlappingCeilingExample
+
+namespace MapFolding.UnusedStripPageExample
+
+open GluingCandidate RayDiagram RayDiagram.Segment RayFaceAccounting
+  ComponentAssembly TunnelInsertion
+
+private abbrev w : List Junction := [.west, .west, .east, .east, .east, .south]
+private def x : WordPoint w → Nat := ([4, 8, 5, 13, 7, 16, 14, 12] : List Nat).get
+private def h : RunIndex w → Nat := ([0, 1, 5, 4, 3, 2] : List Nat).get
+private theorem order : WordDrawingOrder x h := ⟨by decide, by decide, by decide⟩
+private theorem inj : Function.Injective h := by unfold Function.Injective; decide
+private noncomputable abbrev seg := gapSegment order inj
+private theorem checked : check (drawWord x h) = true := by decide
+private theorem stations : ∀ {s t}, IsStation w s → x s = x t → s = t :=
+  drawWord_stations_separate_of_check order checked
+private theorem heights (p : Gap w) : (seg p).height = h (gapRun w p) := gapSegment_height order inj p
+
+private theorem compared {p q : Gap w} (low : h (gapRun w p) ≤ h (gapRun w q))
+    (ov : GapOverlap x p q) : (seg p).Within (seg q) :=
+  Within.of_overlap (by simpa only [heights] using low) ov
+
+private theorem own4 (p : Gap w) (low : h (gapRun w p) ≤ h (gapRun w 4)) : (seg p).Within (seg 4) := by
+  have which : ∀ p : Gap w, h (gapRun w p) ≤ h (gapRun w 4) → p = 4 ∨ p = 0 ∨ p = 1 ∨ p = 5 ∨ p = 6 := by decide
+  rcases which p low with rfl | rfl | rfl | rfl | rfl
+  all_goals first | exact Within.refl _ | exact compared (by decide) (by unfold GapOverlap; decide)
+
+private theorem own3 (p : Gap w) (low : h (gapRun w p) ≤ h (gapRun w 3)) : (seg p).Within (seg 3) := by
+  have which : ∀ p : Gap w, h (gapRun w p) ≤ h (gapRun w 3) → p = 3 ∨ h (gapRun w p) ≤ h (gapRun w 4) := by decide
+  rcases which p low with rfl | before
+  · exact Within.refl _
+  · exact (own4 p before).trans (compared (by decide) (by unfold GapOverlap; decide))
+
+private theorem own2 (p : Gap w) : (seg p).Within (seg 2) := by
+  have which : ∀ p : Gap w, p = 2 ∨ h (gapRun w p) ≤ h (gapRun w 3) := by decide
+  rcases which p with rfl | before
+  · exact Within.refl _
+  · exact (own3 p before).trans (compared (by decide) (by unfold GapOverlap; decide))
+
+private abbrev lower : Finset (Gap w) := {0, 1, 5, 6}
+private noncomputable abbrev sub (g : Gap w) := sublevelColumns (order := order) (injective := inj) (seg g)
+
+private theorem lower4 : strictLowerColumns order inj 4 = lower := by
+  have which : ∀ p : Gap w, h (gapRun w p) < h (gapRun w 4) ↔ p ∈ lower := by decide
+  ext p
+  rw [mem_strictLowerColumns, heights, heights, ← which p]
+  exact ⟨And.left, fun low => ⟨low, own4 p low.le⟩⟩
+
+private theorem cols4 : sub 4 = insert 4 lower := by
+  exact (congrArg (insert (4 : Gap w)) lower4.symm).trans
+    (sublevelColumns_eq_insert_strictLowerColumns checked) |>.symm
+
+private theorem cols3 : sub 3 = insert 3 (insert 4 lower) := by
+  have which : ∀ p : Gap w, h (gapRun w p) ≤ h (gapRun w 3) ↔ p ∈ insert 3 (insert 4 lower) := by decide
+  ext p
+  rw [mem_sublevelColumns, ← which p]
+  exact ⟨fun own => by simpa only [heights] using own.height_le, own3 p⟩
+
+private theorem allCols2 : sub 2 = insert 2 (insert 3 (insert 4 lower)) := by
+  have all : ∀ p : Gap w, p ∈ insert 2 (insert 3 (insert 4 lower)) := by decide
+  ext p
+  rw [mem_sublevelColumns]
+  exact ⟨fun _ => all p, fun _ => own2 p⟩
+
+private theorem cols1 : sub 1 = ({0, 1} : Finset (Gap w)) := by
+  have which : ∀ p : Gap w, h (gapRun w p) ≤ h (gapRun w 1) ↔ p ∈ ({0, 1} : Finset (Gap w)) := by decide
+  ext p
+  rw [mem_sublevelColumns, ← which p]
+  refine ⟨fun own => by simpa only [heights] using own.height_le, ?_⟩
+  intro low
+  rcases (show ∀ t : Gap w, h (gapRun w t) ≤ h (gapRun w 1) → t = 0 ∨ t = 1 from by decide) p low with rfl | rfl
+  · exact compared (by decide) (by unfold GapOverlap; decide)
+  · exact Within.refl _
+
+private theorem small_order {first : Bool} {g : Gap w}
+    (onlyTurns : ∀ j, RetainedCut (sub g) j → (w.get j).switchWalls = false)
+    (noOtherPort : ∀ j p, ¬ RetainedCut (sub g) j → GapIncident p j → p ∈ sub g → p ≠ g → False) :
+    Nonempty (SublevelWallOrder order inj first (seg g)) := by
+  obtain ⟨out, _⟩ := SublevelWallOrder.exists_of_internal_turns_enclosing_root stations checked onlyTurns
+    (fun {j p} leaves inc own ne _ => (noOtherPort j p leaves inc (mem_sublevelColumns.mpr own) ne).elim)
+  exact ⟨out⟩
+
+private theorem child1 (first : Bool) : Nonempty (SublevelWallOrder order inj first (seg 1)) := by
+  apply small_order <;> rw [cols1]
+  · unfold RetainedCut
+    decide
+  · unfold RetainedCut GapIncident
+    decide
+
+private theorem right_singleton {q p : Gap w} (right : q = 5 ∨ q = 6) (owns : (seg p).Within (seg q)) : p = q := by
+  have hq : (seg q).height = 2 := by
+    rw [heights]
+    rcases right with rfl | rfl <;> decide
+  have low : h (gapRun w p) ≤ 2 := by rw [← heights, ← hq]; exact owns.height_le
+  have atHeight : ∀ t : Gap w, h (gapRun w t) ≤ 2 → h (gapRun w t) = 2 ∨ x (gapRight w t) ≤ 10 := by decide
+  rcases atHeight p low with same | left
+  · exact gapSegment_injective order inj (owns.eq_of_height_eq checked ((heights p).trans (same.trans hq.symm)))
+  · have empty : ∀ t : Gap w, h (gapRun w t) ≤ 2 → ¬ (x (gapLeft w t) < 10 ∧ 10 < x (gapRight w t)) := by decide
+    have impossible := owns.stays_left_of (x := 10) left (fun s before => by
+      obtain ⟨t, rfl⟩ := (gapSegment_bijective order inj).2 s
+      rw [heights, hq] at before
+      exact empty t before)
+    have far : ¬ x (gapRight w q) ≤ 10 := by rcases right with rfl | rfl <;> decide
+    exact (far impossible).elim
+
+private theorem rightChild (first : Bool) {q : Gap w} (right : q = 5 ∨ q = 6) :
+    Nonempty (SublevelWallOrder order inj first (seg q)) := by
+  have cols : sub q = {q} := by
+    ext p
+    rw [mem_sublevelColumns, Finset.mem_singleton]
+    exact ⟨right_singleton right, fun eq => eq ▸ Within.refl _⟩
+  apply small_order <;> rw [cols]
+  · intro j kept
+    have left := Finset.mem_singleton.mp kept.1
+    have right := Finset.mem_singleton.mp kept.2
+    exact ((Fin.castSucc_lt_succ (i := j)).ne (left.trans right.symm)).elim
+  · exact fun _ _ _ _ pm ne => ne (Finset.mem_singleton.mp pm)
+
+private theorem childOrder (first : Bool) (A : CeilingContact (seg 4)) :
+    Nonempty (SublevelWallOrder order inj first A.val.val.ofBelowHeight) := by
+  obtain ⟨q, eq⟩ := (gapSegment_bijective order inj).2 A.val.val.ofBelowHeight
+  rw [← eq]
+  have low : (seg q).height < (seg 4).height := by
+    change (gapSegment order inj q).height < _
+    rw [eq]
+    exact (mem_belowHeight.mp A.val.val.runMem).2
+  have owns : (seg q).Within (seg 4) := by
+    change (gapSegment order inj q).Within _
+    rw [eq]
+    exact contact_within_ceiling checked A
+  have pm : q ∈ lower := lower4 ▸ mem_strictLowerColumns.mpr ⟨low, owns⟩
+  have which : ∀ p : Gap w, p ∈ lower → p = 0 ∨ p = 1 ∨ p = 5 ∨ p = 6 := by decide
+  rcases which q pm with rfl | rfl | rfl | rfl
+  · have low1 : (seg 1).height < (seg 4).height := by rw [heights, heights]; decide
+    let s := (seg 1).toBelowHeight low1
+    have eq1 : s.ofBelowHeight = seg 1 := ofBelowHeight_toBelowHeight _ low1
+    have under : A.val.val.Within s := within_ofBelowHeight_iff.mp
+      (eq ▸ (eq1.symm ▸ compared (p := 0) (q := 1) (by decide) (by unfold GapOverlap; decide)))
+    exact ((by decide : (0 : Gap w) ≠ 1)
+      (gapSegment_injective order inj (eq.trans ((congrArg ofBelowHeight (A.val.property s under)).trans eq1)))).elim
+  · exact child1 first
+  · exact rightChild first (Or.inl rfl)
+  · exact rightChild first (Or.inr rfl)
+
+private theorem stripOrder (first : Bool) :
+    ∃ out : SublevelWallOrder order inj first (seg 4), out.Encloses 4 := by
+  have uncovered : ¬ GapCovered x h (4 : Gap w) := by decide
+  have lower0 : (0 : Gap w) ∈ strictLowerColumns order inj 4 := lower4.symm ▸ (by decide : (0 : Gap w) ∈ lower)
+  obtain ⟨A, _⟩ := exists_contact_of_mem_strictLowerColumns checked lower0
+  obtain ⟨n, ⟨strips⟩⟩ := exists_separated_ceiling_strips stations checked ⟨A⟩
+  have parity (B : CeilingContact (seg 4)) : B.val.val.ofBelowHeight.SpanSidesOpposite := by
+    obtain ⟨q, eq⟩ := (gapSegment_bijective order inj).2 B.val.val.ofBelowHeight
+    exact eq ▸ spanSidesOpposite_of_check order inj checked q
+  classical
+  let children (B : CeilingContact (seg 4)) := Classical.choice (childOrder first B)
+  obtain ⟨index, member, _, _⟩ := strips.partition checked
+  have belongs {i p} (pm : p ∈ (strips.chain i).lowerColumns) : p ∈ lower :=
+    lower4 ▸ ((member i p).mp pm).1
+  have outside : ∀ (j : Fin w.length) (p : Gap w),
+      ¬ RetainedCut lower j → GapIncident p j → p ∈ lower → (j = 1 ∧ p = 1) ∨ (j = 4 ∧ p = 5) := by
+    unfold RetainedCut GapIncident
+    decide
+  refine SublevelWallOrder.enclose_uncovered_strips stations checked uncovered strips parity children ?_ ?_
+  · intro i j p t leaves inc owns used
+    have inStrip := (strips.chain i).mem_lowerColumns.mpr ⟨t, owns⟩
+    obtain ⟨k, kept, side⟩ := used
+    have active : k = 0 ∨ k = 5 :=
+      (show ∀ k : Fin w.length, RetainedCut lower k → k = 0 ∨ k = 5 by unfold RetainedCut; decide)
+        k ⟨belongs kept.1, belongs kept.2⟩
+    have empty : ∀ q ∈ (strips.chain i).lowerColumns,
+        ¬ (x (gapLeft w q) ≤ 10 ∧ 10 < x (gapRight w q)) :=
+      fun q pm => (show ∀ q ∈ lower, ¬ (x (gapLeft w q) ≤ 10 ∧ 10 < x (gapRight w q)) by decide) q (belongs pm)
+    have sideOfCut := (strips.chain i).one_side_of_empty_unit checked empty
+    rcases outside j p (lower4 ▸ leaves) inc (belongs inStrip) with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · have atK : k = 5 := active.resolve_left (fun eq => by subst k; exact (by decide : ¬ (0 % 2 = 1 % 2)) side)
+      subst k
+      exact sideOfCut.elim
+        (fun all => (by decide : ¬ x (gapRight w (5 : Fin w.length).castSucc) ≤ 10) (all _ kept.1) |>.elim)
+        (fun all => (by decide : ¬ 10 ≤ x (gapLeft w 1)) (all _ inStrip) |>.elim)
+    · have atK : k = 0 := active.resolve_right (fun eq => by subst k; exact (by decide : ¬ (5 % 2 = 4 % 2)) side)
+      subst k
+      exact sideOfCut.elim
+        (fun all => (by decide : ¬ x (gapRight w 5) ≤ 10) (all _ inStrip) |>.elim)
+        (fun all => (by decide : ¬ 10 ≤ x (gapLeft w (0 : Fin w.length).castSucc)) (all _ kept.1) |>.elim)
+  · intro j k p turn leaves inc pm side
+    have no : ∀ (j k : Fin w.length) (p : Gap w), IncidentCut lower 4 j →
+        ¬ RetainedCut (insert 4 lower) k → GapIncident p k → p ∈ lower → j.val % 2 = k.val % 2 → False := by
+      unfold IncidentCut RetainedCut GapIncident
+      decide
+    exact (no j k p (lower4 ▸ turn) (lower4 ▸ leaves) inc (lower4 ▸ pm) side).elim
+
+private theorem overStripOrder (first : Bool) :
+    ∃ out : SublevelWallOrder order inj first (seg 3), out.Encloses 3 := by
+  obtain ⟨old, anchor⟩ := stripOrder first
+  refine old.enclose_single_child anchor (by simp only [heights]; decide) ?_ ?_
+  · change insert 3 (sub 4) = sub 3
+    rw [cols4, cols3]
+  · change ExteriorPortsFit (sub 4) 3 (FitsInBase order inj 4 4)
+    rw [cols4]
+    intro j k p turn leaves inc pm side
+    have which : ∀ (j k : Fin w.length) (p : Gap w), IncidentCut (insert 4 lower) 3 j →
+        ¬ RetainedCut (insert 3 (insert 4 lower)) k → GapIncident p k → p ∈ insert 4 lower →
+        j.val % 2 = k.val % 2 → j = 3 ∧ p = 1 := by
+      unfold IncidentCut RetainedCut GapIncident
+      decide
+    obtain ⟨rfl, rfl⟩ := which j k p turn leaves inc pm side
+    exact Or.inr ⟨own4 1 (by decide), Or.inr (by decide)⟩
+
+/-- The exterior port at junction 1 is interior to the sublevel span, and
+its page carries a retained ray in the other strip. -/
+theorem interior_port : (seg 4).spanLeft < x (markerPoint (1 : Fin w.length)) ∧
+    x (markerPoint (1 : Fin w.length)) < (seg 4).spanRight ∧
+    UsesPage (strictLowerColumns order inj 4) (1 % 2) := by
+  refine ⟨(span_bounds (own4 0 (by decide))).1.trans_lt (by decide : x (gapLeft w 0) < x (markerPoint (1 : Fin w.length))),
+    (by decide : x (markerPoint (1 : Fin w.length)) < x (gapRight w 5)).trans_le
+      (span_bounds (own4 5 (by decide))).2, ?_⟩
+  rw [lower4]
+  exact ⟨5, by unfold RetainedCut; decide, by decide⟩
+
+theorem flatFoldable : FlatFoldable (Assignment.fromJunctions false w.get) := by
+  apply flatFoldable_of_maximal_sublevel_orders order inj stations checked
+  intro g maximal
+  have eq : g = 2 := gapSegment_injective order inj (maximal _ (own2 g))
+  subst g
+  obtain ⟨old, anchor⟩ := overStripOrder false
+  obtain ⟨out, _⟩ := old.enclose_single_child (g := 2) anchor (by simp only [heights]; decide)
+    (show insert 2 (sub 3) = sub 2 by rw [cols3, allCols2]) (by
+      change ExteriorPortsFit (sub 3) 2 (FitsInBase order inj 3 3)
+      rw [cols3]
+      have kept : ∀ k : Fin w.length, RetainedCut (insert 2 (insert 3 (insert 4 lower))) k := by
+        unfold RetainedCut
+        decide
+      exact fun {_ k _} _ leaves => (leaves (kept k)).elim)
+  exact ⟨out⟩
+
+end MapFolding.UnusedStripPageExample

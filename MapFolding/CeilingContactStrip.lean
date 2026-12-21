@@ -277,6 +277,55 @@ theorem exists_child_covering_of_between_ends {t : Nat}
     exact endLe
   exact ⟨⟨i, bound⟩, left, right⟩
 
+/-- A strip covers its full span. At any point inside it, a lower gap
+in one of the strip's components covers the next unit interval. -/
+theorem exists_lower_gap_at_of_between_ends {t : Nat}
+    (left : (chain.component 0).val.val.spanLeft ≤ t)
+    (right : t < (chain.component (Fin.last m)).val.val.spanRight) :
+    ∃ q ∈ chain.lowerColumns, x (gapLeft word q) ≤ t ∧ t < x (gapRight word q) := by
+  obtain ⟨k, leftK, rightK⟩ := chain.exists_child_covering_of_between_ends left right
+  obtain ⟨s, within, lo, hi⟩ := (chain.component k).val.val.spans_are_covered leftK rightK
+  obtain ⟨q, eq⟩ := (gapSegment_bijective order injective).2 s.ofBelowHeight
+  have owns : chain.Owns k q := by
+    change (gapSegment order injective q).Within (chain.component k).val.val.ofBelowHeight
+    rw [eq]
+    exact within_ofBelowHeight_iff.mpr within
+  exact ⟨q, chain.mem_lowerColumns.mpr ⟨k, owns⟩,
+    (congrArg Segment.left eq).trans_le lo, hi.trans_eq (congrArg Segment.right eq).symm⟩
+
+/-- An open interval that is clear below the ceiling separates strips.
+All gaps retained in one strip lie on the same side of the cut. -/
+theorem one_side_of_empty_unit
+    (checked : check (drawWord x height) = true) {t : Nat}
+    (empty : ∀ p ∈ chain.lowerColumns, ¬ (x (gapLeft word p) ≤ t ∧ t < x (gapRight word p))) :
+    (∀ p ∈ chain.lowerColumns, x (gapRight word p) ≤ t) ∨
+    (∀ p ∈ chain.lowerColumns, t ≤ x (gapLeft word p)) := by
+  by_cases atStart : t ≤ (chain.component 0).val.val.spanLeft
+  · right
+    intro p pm
+    obtain ⟨k, owns⟩ := chain.mem_lowerColumns.mp pm
+    have lo := (chain.bounds_of_owns owns).1
+    exact atStart.trans ((chain.ordered.monotone (Fin.zero_le k)).trans lo)
+  by_cases atEnd : (chain.component (Fin.last m)).val.val.spanRight ≤ t
+  · left
+    intro p pm
+    obtain ⟨k, owns⟩ := chain.mem_lowerColumns.mp pm
+    have hi := (chain.bounds_of_owns owns).2
+    by_cases endK : k = Fin.last m
+    · rw [endK] at hi
+      exact hi.trans atEnd
+    · have before : k < Fin.last m := lt_of_le_of_ne (Fin.le_last k) endK
+      have different : (chain.component k).val ≠ (chain.component (Fin.last m)).val :=
+        fun eq => endK (chain.ordered.injective (congrArg (fun a => a.val.spanLeft) eq))
+      have apart := below_top_spans_separated checked different
+      have wide := (chain.component (Fin.last m)).val.val.ofBelowHeight.span_nonempty checked
+      rw [(spans_ofBelowHeight _).1, (spans_ofBelowHeight _).2] at wide
+      have early := chain.ordered before
+      exact hi.trans ((apart.resolve_right ((early.trans wide).not_ge)).trans (wide.le.trans atEnd))
+  · obtain ⟨p, pm, hit⟩ := chain.exists_lower_gap_at_of_between_ends
+      (lt_of_not_ge atStart).le (lt_of_not_ge atEnd)
+    exact (empty p pm hit).elim
+
 /-- An uncovered ceiling with one chain of lower components overhangs
 that chain at one or both of its ends. -/
 theorem gapCovered_of_inside_chain_ends

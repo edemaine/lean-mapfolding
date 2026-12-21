@@ -1,8 +1,8 @@
 import MapFolding.UncoveredStripOrders
 import MapFolding.CoveredRunCeiling
 
-/-! Disjoint ceilings over one lower component can be added in either
-height order when the exterior ports fit the new attaching tunnels. -/
+/-! Assemble ceilings above lower wall orders, preserving the exterior
+ports when they fit the new attaching tunnels. -/
 
 namespace MapFolding.ComponentAssembly
 
@@ -208,6 +208,39 @@ theorem CeilingsWithCommonBase.assemble {g c base : Gap word} {enclosing : Gap w
   rw [coords]
   exact wrap p ((Finset.mem_insert.mp (shape.columns.symm ▸ mem_sublevelColumns.mpr own)).resolve_left ne)
 
+/-- Add the highest gap to an assembled lower wall order. Every exterior
+port must avoid crossing the new turn links on its page. -/
+private theorem SublevelWallOrder.enclose_lower
+    {g : Gap word} {cols : Finset (Gap word)}
+    (wall : PartialWallOrder first word.get cols)
+    (lower : ∀ {p}, p ∈ cols → height (gapRun word p) < height (gapRun word g))
+    (columns : insert g cols =
+      sublevelColumns (order := order) (injective := injective) (gapSegment order injective g))
+    (nested : ∀ {p q}, p ∈ cols → q ∈ cols → GapOverlap x p q →
+      height (gapRun word p) < height (gapRun word q) →
+      InsideTunnel (coordinateInterval wall.coord p) (coordinateInterval wall.coord q))
+    (exposed : ∀ {j p}, ¬ RetainedCut cols j → GapIncident p j → p ∈ cols →
+      ∀ a, wall.Exposed (j.val % 2) (a, p))
+    (fits : ExteriorPortsFit cols g (fun p q =>
+      InsideTunnel (coordinateInterval wall.coord p) (coordinateInterval wall.coord q))) :
+    ∃ out : SublevelWallOrder order injective first (gapSegment order injective g), out.Encloses g := by
+  have absent : g ∉ cols := fun gm => (lt_irrefl _) (lower gm)
+  obtain ⟨layout, compare, encloses, expose⟩ := insert_outermost_with_exterior_ports wall absent
+    (enclosing_turns_of_lower_gaps order absent (fun {_} => lower))
+    (fun {_ _} => exposed) (fun {_ _ _} => fits)
+  obtain ⟨out, coords⟩ := SublevelWallOrder.of_columns_eq columns layout (by
+    intro p q pm qm overlaps less
+    rcases Finset.mem_insert.mp pm with rfl | pb <;> rcases Finset.mem_insert.mp qm with rfl | qb
+    · exact ((lt_irrefl _) less).elim
+    · exact ((lower qb).not_gt less).elim
+    · exact encloses p pb
+    · have inside := nested pb qb overlaps less
+      exact ⟨(compare qb pb).mpr inside.1, (compare pb qb).mpr inside.2⟩) (fun {_ _} => expose)
+  refine ⟨out, ⟨Within.refl _, ?_⟩⟩
+  intro p own ne
+  rw [coords]
+  exact encloses p ((Finset.mem_insert.mp (columns.symm ▸ mem_sublevelColumns.mpr own)).resolve_left ne)
+
 /-- With one lower component, every exterior port already exposed by
 the child stays exposed if it fits in the tunnel of each new turn
 on its page. Port abscissas inside the child's span are allowed. -/
@@ -226,28 +259,66 @@ theorem SublevelWallOrder.enclose_single_child
   have low {p : Gap word} (pm : p ∈ cols) : height (gapRun word p) < height (gapRun word g) := by
     have less := (mem_sublevelColumns.mp pm).height_le.trans_lt below
     simpa only [Segment.height, gapSegment_height] using less
-  have absent : g ∉ cols := fun gm => (lt_irrefl _) (low gm)
-  obtain ⟨wall, compare, encloses, expose⟩ :=
-    insert_outermost_with_exterior_ports lower.walls absent (enclosing_turns_of_lower_gaps order absent (fun {_} => low))
-      (fun {_ _} leaves inc pm => lower.exposed leaves inc (mem_sublevelColumns.mp pm)) (by
-        intro j k p cut leaves inc pm side
-        by_cases atPort : p = portColumn g j
-        · exact Or.inl atPort
-        · obtain ⟨owns, ⟨overlap, less⟩ | eq⟩ :=
-            (portsFit cut leaves inc pm side).resolve_left atPort
-          · exact Or.inr (lower.nested owns (mem_sublevelColumns.mp (port_mem cut)) overlap less)
-          · exact Or.inr ((eq ▸ anchor).inside owns atPort))
-  obtain ⟨out, coords⟩ := SublevelWallOrder.of_columns_eq columns wall (by
-    intro p q pm qm overlaps less
-    rcases Finset.mem_insert.mp pm with rfl | pb <;> rcases Finset.mem_insert.mp qm with rfl | qb
-    · exact ((lt_irrefl _) less).elim
-    · exact ((low qb).not_gt less).elim
-    · exact encloses p pb
-    · have inside := lower.nested (mem_sublevelColumns.mp pb) (mem_sublevelColumns.mp qb) overlaps less
-      exact ⟨(compare qb pb).mpr inside.1, (compare pb qb).mpr inside.2⟩) (fun {_ _} => expose)
-  refine ⟨out, ⟨Within.refl _, ?_⟩⟩
-  intro p own ne
-  rw [coords]
-  exact encloses p ((Finset.mem_insert.mp (columns.symm ▸ mem_sublevelColumns.mpr own)).resolve_left ne)
+  apply SublevelWallOrder.enclose_lower lower.walls (fun {_} => low) columns
+    (fun {_ _} pm qm => lower.nested (mem_sublevelColumns.mp pm) (mem_sublevelColumns.mp qm))
+    (fun {_ _} leaves inc pm => lower.exposed leaves inc (mem_sublevelColumns.mp pm))
+  intro j k p cut leaves inc pm side
+  by_cases atPort : p = portColumn g j
+  · exact Or.inl atPort
+  · obtain ⟨owns, ⟨overlap, less⟩ | eq⟩ := (portsFit cut leaves inc pm side).resolve_left atPort
+    · exact Or.inr (lower.nested owns (mem_sublevelColumns.mp (port_mem cut)) overlap less)
+    · exact Or.inr ((eq ▸ anchor).inside owns atPort)
+
+theorem sublevelColumns_eq_insert_strictLowerColumns {g : Gap word}
+    (checked : check (drawWord x height) = true) :
+    insert g (strictLowerColumns order injective g) =
+      sublevelColumns (order := order) (injective := injective) (gapSegment order injective g) := by
+  ext p
+  rw [Finset.mem_insert, mem_strictLowerColumns, mem_sublevelColumns]
+  refine ⟨?_, fun within => ?_⟩
+  · rintro (rfl | ⟨_, h⟩)
+    · exact Within.refl _
+    · exact h
+  · rcases lt_or_eq_of_le within.height_le with low | eq
+    · exact Or.inr ⟨low, within⟩
+    · exact Or.inl (gapSegment_injective order injective (within.eq_of_height_eq checked eq))
+
+/-- Assemble distinct strips under an uncovered ceiling. An exterior
+port needs a strip-end exposure only when that strip uses its page. -/
+theorem SublevelWallOrder.enclose_uncovered_strips
+    {g : Gap word} {n : Nat}
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) (uncovered : ¬ GapCovered x height g)
+    (strips : SeparatedCeilingStrips order injective g n)
+    (parity : ∀ A : CeilingContact (gapSegment order injective g), A.val.val.ofBelowHeight.SpanSidesOpposite)
+    (children : ∀ A : CeilingContact (gapSegment order injective g),
+      SublevelWallOrder order injective first A.val.val.ofBelowHeight)
+    (portSide : ∀ i {j p t}, ¬ RetainedCut (strictLowerColumns order injective g) j →
+      GapIncident p j → (strips.chain i).Owns t p →
+      UsesPage (strips.chain i).lowerColumns (j.val % 2) →
+      ((strips.chain i).NeedsStart ∧ t = 0 ∧ j.val % 2 = ((strips.chain i).phase + 1) % 2) ∨
+      ((strips.chain i).NeedsFinish ∧ t = Fin.last (strips.contacts i) ∧
+        j.val % 2 = ((strips.chain i).phase + strips.contacts i) % 2))
+    (fits : ExteriorPortsFit (strictLowerColumns order injective g) g (fun p q =>
+      (GapOverlap x p q ∧ height (gapRun word p) < height (gapRun word q)) ∨
+      ∃ A, (gapSegment order injective p).Within A.val.val.ofBelowHeight ∧
+        (gapSegment order injective q).Within A.val.val.ofBelowHeight ∧
+        InsideTunnel (coordinateInterval (children A).walls.coord p)
+          (coordinateInterval (children A).walls.coord q))) :
+    ∃ out : SublevelWallOrder order injective first (gapSegment order injective g), out.Encloses g := by
+  obtain ⟨wall, nested, exposed, compare⟩ :=
+    exists_lower_order_of_uncovered_strips stations checked uncovered strips parity children portSide
+  apply SublevelWallOrder.enclose_lower wall (columns := sublevelColumns_eq_insert_strictLowerColumns checked)
+  · intro p pm
+    simpa only [Segment.height, gapSegment_height] using (mem_strictLowerColumns.mp pm).1
+  · exact nested
+  · exact exposed
+  · intro j k p turn leaves inc pm side
+    rcases fits turn leaves inc pm side with same | ⟨ov, low⟩ | ⟨A, ownsP, ownsQ, inside⟩
+    · exact Or.inl same
+    · exact Or.inr (nested pm (port_mem turn) ov low)
+    · have inP := mem_sublevelColumns.mpr ownsP
+      have inQ := mem_sublevelColumns.mpr ownsQ
+      exact Or.inr ⟨(compare A inQ inP).mpr inside.1, (compare A inP inQ).mpr inside.2⟩
 
 end MapFolding.ComponentAssembly
