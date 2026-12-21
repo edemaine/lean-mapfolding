@@ -584,3 +584,409 @@ theorem exists_sideWallOrder (c : CappedSideCorrespondence x h line side xs hs) 
 end CappedSideCorrespondence
 
 end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+open RayDiagram RayDiagram.Segment
+
+private def selectedIndices (start : Nat) : List Bool → List Nat
+  | [] => []
+  | bit :: more => if bit then start :: selectedIndices (start + 1) more else selectedIndices (start + 1) more
+
+private theorem selectedIndices_append (start : Nat) (as bs : List Bool) :
+    selectedIndices start (as ++ bs) =
+      selectedIndices start as ++ selectedIndices (start + as.length) bs := by
+  induction as generalizing start with
+  | nil => simp [selectedIndices]
+  | cons a as ih =>
+    cases a <;> simp [selectedIndices, ih, Nat.add_left_comm, Nat.add_comm]
+
+private theorem selectedIndices_replicate (start n : Nat) (value : Bool) :
+    selectedIndices start (List.replicate n value) = if value then List.range' start n else [] := by
+  induction n generalizing start with
+  | zero => cases value <;> rfl
+  | succ n ih =>
+    cases value <;> simp [List.replicate_succ, selectedIndices, ih, List.range'_succ]
+
+private theorem selectedIndices_head_range' (start n : Nat) :
+    (List.range' start (n+1)).head? = some start := by simp [List.range'_succ]
+
+private theorem selectedIndices_last_range' (start n : Nat) :
+    (List.range' start (n+1)).getLast? = some (start+n) := by
+  induction n generalizing start with
+  | zero => simp [List.range'_succ]
+  | succ n ih =>
+    rw [List.range'_succ]
+    have mem : (start + 1) + n ∈ (List.range' (start+1) (n+1)).getLast? := by simp [ih]
+    have last := List.mem_getLast?_cons (y := start) mem
+    rw [show start + (n+1) = (start+1) + n by omega]
+    simpa using last
+
+/-- A positive block of retained columns and its optional cap columns. -/
+private structure CapBlock where
+  leading : Bool
+  marks : Nat
+  trailing : Bool
+
+private def CapBlock.mask (b : CapBlock) : List Bool :=
+  List.replicate b.leading.toNat false ++ List.replicate (b.marks + 1) true ++ List.replicate b.trailing.toNat false
+
+private theorem selectedIndices_capBlock (base : Nat) (b : CapBlock) :
+    selectedIndices base b.mask = List.range' (base + b.leading.toNat) (b.marks + 1) := by
+  simp [CapBlock.mask, selectedIndices_append, selectedIndices_replicate]
+
+private theorem capBlock_selected_head (base : Nat) (b : CapBlock) (rest : List CapBlock) :
+    (selectedIndices base ((b :: rest).flatMap CapBlock.mask)).head? = some (base + b.leading.toNat) := by
+  rw [List.flatMap_cons, selectedIndices_append, selectedIndices_capBlock, List.range'_succ]
+  rfl
+
+private theorem capBlock_mask_parity (blocks : List CapBlock)
+    (connects : blocks.IsChain (fun a b => a.trailing = b.leading)) (base : Nat) :
+    (selectedIndices base (blocks.flatMap CapBlock.mask)).IsChain (fun a b => a % 2 ≠ b % 2) := by
+  induction blocks generalizing base with
+  | nil => simp [selectedIndices]
+  | cons b rest ih =>
+    have tail := ih connects.tail (base + b.mask.length)
+    rw [List.flatMap_cons, selectedIndices_append, selectedIndices_capBlock]
+    refine List.IsChain.append ?_ tail ?_
+    · apply List.isChain_iff_getElem.mpr
+      intro i valid
+      simp only [List.getElem_range'_1]
+      omega
+    · intro x xm y ym
+      rw [selectedIndices_last_range'] at xm
+      have firstEnd : x = base + b.leading.toNat + b.marks := by simpa [eq_comm] using xm
+      cases rest with
+      | nil => simp [selectedIndices] at ym
+      | cons c tail =>
+        rw [capBlock_selected_head] at ym
+        have secondStart : y = (base + b.mask.length) + c.leading.toNat := by simpa [eq_comm] using ym
+        have same := (List.isChain_cons_cons.mp connects).1
+        have size : b.mask.length = b.leading.toNat + b.marks + 1 + b.trailing.toNat := by
+          simp [CapBlock.mask, Nat.add_assoc]
+        rw [firstEnd,secondStart,size, ← same]
+        omega
+
+end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+open RayDiagram RayDiagram.Segment
+
+private theorem selectedIndices_finRange {n : Nat} (keep : Fin n → Bool) (offset : Nat) :
+    selectedIndices offset ((List.finRange n).map keep) =
+      ((List.finRange n).filter keep).map (fun g => offset + g.val) := by
+  induction n generalizing offset with
+  | zero => rfl
+  | succ n ih =>
+    rw [List.finRange_succ]
+    have tail := ih (keep ∘ Fin.succ) (offset + 1)
+    have same :
+        (((List.finRange n).map Fin.succ).filter keep).map (fun g => offset + g.val) =
+          ((List.finRange n).filter (keep ∘ Fin.succ)).map (fun g => offset + 1 + g.val) := by
+      rw [List.filter_map, List.map_map]
+      apply List.map_congr_left
+      intro g _
+      change offset + (g.val + 1) = offset + 1 + g.val
+      omega
+    cases head : keep 0 <;>
+      simp only [List.map_cons, List.map_map, selectedIndices, head, List.filter_cons,
+        Bool.false_eq_true, ite_false, ite_true, same, Fin.val_zero, Nat.add_zero, tail]
+
+private theorem mask_singleton {r : Run} (top : Nat) :
+    (columnData [r]).map (fun d => decide (d.1 ≤ top)) =
+      List.replicate (r.marks.length + 1) (decide (r.height ≤ top)) := by
+  simp only [columnData, Segment.height, all_traversalData, List.flatMap_cons, List.flatMap_nil,
+    List.append_nil, List.map_map]
+  show ((r.points.zip r.points.tail).map (Function.const _ (decide (r.height ≤ top)))) = _
+  rw [List.map_const, List.length_zip]
+  simp [Run.points]
+
+private def boundaryBlock (line : Nat) (r : Run) : CapBlock :=
+  ⟨decide (r.start = line), r.marks.length, decide (r.finish = line)⟩
+
+/-- The high and low column pattern consists of the original positive
+blocks with the cap columns added at the ports. -/
+private theorem capMask_of_core {core : List Run} {line top : Nat}
+    (ord : core.all Run.wellOrdered = true) (levels : ∀ r ∈ core, r.height ≤ top)
+    (within : ∀ r ∈ core, r.right ≤ line) (far : Run → Nat) :
+    (columnData (insertBoundaryCaps line top far core)).map (fun d => decide (d.1 ≤ top)) =
+      (core.map (boundaryBlock line)).flatMap CapBlock.mask := by
+  let low (d : Nat × Nat × Nat) := decide (d.1 ≤ top)
+  let move (r : Run) := r.moveRightBoundary line (boundaryPortX line top r)
+  let cap (r : Run) := boundaryCap line top (far r) r
+  change (columnData (insertBoundaryCaps line top far core)).map low = _
+  have caps (r : Run) : (columnData [cap r]).map low = [false] := by
+    rw [mask_singleton]
+    have ht : (cap r).height = boundaryCapHeight top r := by unfold cap boundaryCap; split <;> rfl
+    have high : top < (cap r).height := by rw [ht]; unfold boundaryCapHeight; omega
+    simp [cap, high.not_ge]
+  induction core with
+  | nil => rfl
+  | cons r rest ih =>
+    have sorted := List.all_eq_true.mp ord r List.mem_cons_self
+    have tail := ih (List.all_eq_true.mpr fun s sm => List.all_eq_true.mp ord s (List.mem_cons_of_mem _ sm))
+      (fun r rm => levels r (List.mem_cons_of_mem _ rm)) (fun r rm => within r (List.mem_cons_of_mem _ rm))
+    have rPos : line ≤ boundaryPortX line top r := by unfold boundaryPortX; omega
+    have marks := (moveRightBoundary_data sorted (within r List.mem_cons_self) rPos).2.2.1
+    have lowMark : (columnData [move r]).map low = List.replicate (r.marks.length+1) true := by
+      change (columnData [r.moveRightBoundary line (boundaryPortX line top r)]).map _ = _
+      rw [mask_singleton, marks]
+      exact congrArg (List.replicate (r.marks.length+1)) (decide_eq_true (levels r List.mem_cons_self))
+    have expand : insertBoundaryCaps line top far (r :: rest) =
+        expandBoundaryRun line top far r ++ insertBoundaryCaps line top far rest := rfl
+    rw [expand, columnData_append, List.map_append, tail, List.map_cons, List.flatMap_cons]
+    congr 1
+    have distinct := r.start_ne_finish sorted
+    by_cases hit : r.right = line
+    · cases dir : r.forward
+      · have before : r.finish < r.start := lt_of_le_of_ne (Nat.le_of_not_gt (of_decide_eq_false dir)) distinct.symm
+        have start : r.start = line := (max_eq_left before.le).symm.trans hit
+        have finish := before.trans_eq start
+        have read : expandBoundaryRun line top far r = [cap r] ++ [move r] := by
+          simp [expandBoundaryRun, hit, dir, cap, move]
+        rw [read, columnData_append, List.map_append, caps, lowMark]
+        simp [boundaryBlock, CapBlock.mask, start, finish.ne]
+      · have before : r.start < r.finish := of_decide_eq_true dir
+        have finish : r.finish = line := (max_eq_right before.le).symm.trans hit
+        have start := before.trans_eq finish
+        have read : expandBoundaryRun line top far r = [move r] ++ [cap r] := by
+          simp [expandBoundaryRun, hit, dir, cap, move]
+        rw [read, columnData_append, List.map_append, caps, lowMark]
+        simp [boundaryBlock, CapBlock.mask, finish, start.ne]
+    · have right := lt_of_le_of_ne (within r List.mem_cons_self) hit
+      have start := (le_max_left _ _).trans_lt right
+      have finish := (le_max_right _ _).trans_lt right
+      have read : expandBoundaryRun line top far r = [move r] := by simp [expandBoundaryRun, hit, move]
+      rw [read, lowMark]
+      simp [boundaryBlock, CapBlock.mask, start.ne, finish.ne]
+
+end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+open GluingCandidate RayDiagram RayDiagram.Segment
+
+/-- Matched boundary caps occur in pairs between retained blocks.
+Thus the retained gaps of the normalized capped slice alternate parity. -/
+theorem capLeftSlice_retained_alternate {runs : List Run} {line top bound : Nat}
+    (checked : check runs = true) (separator : IsSeparator runs line) (fresh : line ∉ stationAbscissas runs)
+    (noLeft : ∀ r ∈ runs, r.left ≠ line) (levels : ∀ r ∈ runs, r.height ≤ top)
+    {v : List Junction} {xs : WordPoint v → Nat} {hs : RunIndex v → Nat}
+    (ord : WordDrawingOrder xs hs) (draw : drawWord xs hs = orientRight (capLeftSlice runs line top) bound) :
+    (retainedPositions (fun g => decide (hs (gapRun v g) ≤ top))).IsChain
+      (fun a b => a.val % 2 ≠ b.val % 2) := by
+  let core := slice runs 0 line
+  let block := boundaryBlock line
+  have ordCore : core.all Run.wellOrdered = true := by
+    have zero : IsSeparator runs 0 := by intro r rm a b seg cross; omega
+    exact ((RunConditions.of_check checked).slice zero separator).ordered
+  have heights (r : Run) (rm : r ∈ core) : r.height ≤ top := by
+    obtain ⟨s, sm, _, rfl⟩ := mem_slice.mp rm
+    simpa only [Run.clipped_height] using levels s sm
+  have within (r : Run) (rm : r ∈ core) : r.right ≤ line := by
+    obtain ⟨s, _, positive, rfl⟩ := mem_slice.mp rm
+    exact (Run.clipped_bounds positive).2.1.trans_le (min_le_left _ _)
+  have connects : (core.map block).IsChain (fun a b => a.trailing = b.leading) := by
+    apply List.isChain_iff_getElem.mpr
+    intro i hi
+    have hiCore : i+1 < core.length := by simpa only [List.length_map] using hi
+    have zipIdx : i < (core.zip core.tail).length := by simp [List.length_zip, List.length_tail]; omega
+    have edge : (core[i], core[i+1]) ∈ core.zip core.tail := by
+      have mem := List.getElem_mem zipIdx
+      rwa [List.getElem_zip, List.getElem_tail] at mem
+    rw [List.getElem_map, List.getElem_map]
+    rcases adjacent_left_slice checked fresh noLeft edge with ⟨left,right,_⟩ | ⟨left,right,_⟩
+    · simp [block, boundaryBlock, left.ne, right.ne]
+    · simp [block, boundaryBlock, left, right]
+  have parity := capBlock_mask_parity (core.map block) connects 0
+  have mask : (columnData (capLeftSlice runs line top)).map (fun d => decide (d.1 ≤ top)) =
+      (core.map block).flatMap CapBlock.mask :=
+    capMask_of_core ordCore heights within _
+  have data : columnData (drawWord xs hs) =
+      (columnData (capLeftSlice runs line top)).map (normalizeDatum (capLeftSlice runs line top) bound) := by
+    rw [draw]
+    let raw := capLeftSlice runs line top
+    let coord := if (raw.head?.map Run.forward).getD false then id else (fun x => bound - x)
+    calc
+      _ = (columnData raw).map (fun (h,p,q) => (h,coord p,coord q)) := orientRight_traversalData raw bound
+      _ = _ := by
+        apply List.map_congr_left
+        rintro ⟨h,p,q⟩ _
+        change (h,coord p,coord q) = normalizeDatum raw bound (h,p,q)
+        by_cases heads : (raw.head?.map Run.forward).getD false = true <;> simp [coord, normalizeDatum, heads]
+  have targetMask : (columnData (drawWord xs hs)).map (fun d => decide (d.1 ≤ top)) =
+      (core.map block).flatMap CapBlock.mask := by
+    rw [data, List.map_map]
+    change List.map (fun d => decide ((normalizeDatum (capLeftSlice runs line top) bound d).1 ≤ top)) _ = _
+    simpa only [normalizeDatum_height] using mask
+  have enumerated := selectedIndices_finRange (fun g => decide (hs (gapRun v g) ≤ top)) 0
+  change selectedIndices 0 _ = (retainedPositions _).map (fun g => 0+g.val) at enumerated
+  have same : ((List.finRange (v.length+1)).map fun g => decide (hs (gapRun v g) ≤ top)) =
+      (columnData (drawWord xs hs)).map (fun d => decide (d.1 ≤ top)) := by
+    rw [indexed_columnData ord, List.map_map]
+    rfl
+  rw [same, targetMask] at enumerated
+  have odd := enumerated ▸ parity
+  apply List.isChain_iff_getElem.mpr
+  intro i hi
+  have bound' : i+1 < ((retainedPositions (fun g => decide (hs (gapRun v g) ≤ top))).map
+      (fun g => 0 + g.val)).length := by simpa only [List.length_map] using hi
+  simpa only [List.getElem_map, Nat.zero_add] using (List.isChain_iff_getElem.mp odd i bound')
+
+end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+private theorem strictMono_fin_index_le {n m : Nat} (f : Fin n → Fin m) (monotone : StrictMono f)
+    (i : Fin n) : i.val ≤ (f i).val := by
+  have solve (k : Nat) (bound : k < n) : k ≤ (f ⟨k,bound⟩).val := by
+    induction k with
+    | zero => omega
+    | succ k ih =>
+      have early : k < n := by omega
+      have increases := monotone (show (⟨k,early⟩ : Fin n) < ⟨k+1,bound⟩ from Nat.lt_succ_self k)
+      change (f ⟨k,early⟩).val < (f ⟨k+1,bound⟩).val at increases
+      have prev := ih early
+      omega
+  exact solve i.val i.isLt
+
+/-- Any traversal-order bijection of two retained sets with alternating
+parity has a constant parity shift. -/
+theorem parity_shift_of_retainedPositionEquiv {n m : Nat}
+    {keep : Fin (n + 1) → Bool} {kept : Fin (m + 1) → Bool}
+    (e : {i : Fin (n + 1) // keep i = true} ≃ {j : Fin (m + 1) // kept j = true})
+    (ordered : ∀ i j, (e i).val < (e j).val ↔ i.val < j.val)
+    (old : (retainedPositions keep).IsChain (fun a b => a.val % 2 ≠ b.val % 2))
+    (new : (retainedPositions kept).IsChain (fun a b => a.val % 2 ≠ b.val % 2)) :
+    ∃ shift ≤ 1, ∀ i, (i.val.val + shift) % 2 = (e i).val.val % 2 := by
+  let orig := positionEnum keep
+  let cap := positionEnum kept
+  let ranks := (orig.trans e).trans cap.symm
+  have increasing : StrictMono ranks := by
+    intro i j lt
+    have before := (positionEnum_comparison keep i j).mpr lt
+    have target := (ordered (orig i) (orig j)).mpr before
+    have forward := (positionEnum_comparison kept (ranks i) (ranks j)).mp (by simpa [ranks, cap] using target)
+    exact forward
+  have inverse : StrictMono ranks.symm := by
+    intro a b lt
+    by_contra! le
+    have violates := increasing.monotone le
+    simp only [Equiv.apply_symm_apply] at violates
+    exact (not_le_of_gt lt) violates
+  have index (i : Fin (retainedPositions keep).length) : (ranks i).val = i.val := by
+    exact Nat.le_antisymm (by simpa using strictMono_fin_index_le ranks.symm inverse (ranks i))
+      (strictMono_fin_index_le ranks increasing i)
+  have length : (retainedPositions keep).length = (retainedPositions kept).length := by
+    simpa using Fintype.card_congr ranks
+  obtain ⟨shift, small, agrees⟩ := parity_shift_of_matching_retained_positions old new length
+  refine ⟨shift,small,?_⟩
+  intro i
+  obtain ⟨k,rfl⟩ := orig.surjective i
+  have atNew : cap (ranks k) = e (orig k) := by simp [cap, ranks]
+  rw [← atNew]
+  change (((retainedPositions keep)[k.val]'k.isLt).val + shift) % 2 =
+    ((retainedPositions kept)[(ranks k).val]'(ranks k).isLt).val % 2
+  simpa only [index] using (agrees k.val k.isLt (length ▸ k.isLt))
+
+end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+open RayDiagram RayDiagram.Segment
+
+private def staggerDatum (line top : Nat) (d : Nat × Nat × Nat) : Nat × Nat × Nat :=
+  let move (x : Nat) := if x = line then line + 1 + (top - d.1) else x
+  (d.1, move d.2.1, move d.2.2)
+
+private theorem columnData_moveRightBoundary (line top : Nat) (runs : List Run) :
+    columnData (runs.map (fun r => r.moveRightBoundary line (boundaryPortX line top r))) =
+      (columnData runs).map (staggerDatum line top) := by
+  let move (r : Run) := r.moveRightBoundary line (boundaryPortX line top r)
+  let f (r : Run) (p : Nat) := if p = line then line + 1 + (top - r.height) else p
+  simp only [columnData, Segment.height, all_traversalData, List.flatMap_map, List.map_flatMap]
+  congr 1
+  funext r
+  change ((move r).points.zip (move r).points.tail).map ((move r).height, ·) =
+    ((r.points.zip r.points.tail).map (r.height, ·)).map (staggerDatum line top)
+  have coords : (move r).points = r.points.map (f r) := by
+    simp [move, f, Run.moveRightBoundary, Run.reindex, boundaryPortX, Run.points, List.map_map, Function.comp_def]
+    intros
+    rfl
+  rw [coords, ← List.map_tail, List.zip_map, List.map_map, List.map_map]
+  rfl
+
+/-- The exact coordinates of each retained column in the capped left
+slice are obtained by moving only its endpoints on the separator. -/
+theorem columnData_capLeftSlice_exact {runs : List Run} {line top : Nat}
+    (checked : check runs = true) (separator : IsSeparator runs line)
+    (bounded : ∀ r ∈ runs, r.height ≤ top) :
+    ((columnData (capLeftSlice runs line top)).filter fun d => d.1 ≤ top) =
+      ((columnData runs).filter fun d => max d.2.1 d.2.2 ≤ line).map (staggerDatum line top) := by
+  have heights (r : Run) (rm : r ∈ slice runs 0 line) : r.height ≤ top := by
+    obtain ⟨s, sm, _, rfl⟩ := mem_slice.mp rm
+    simpa only [Run.clipped_height] using bounded s sm
+  unfold capLeftSlice
+  rw [columnData_insertBoundaryCaps_filter heights, columnData_moveRightBoundary,
+    columnData_leftSlice (ordered_of_check checked) separator]
+
+end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+open ComponentAssembly GluingCandidate RayDiagram
+
+/-- The indexed capped geometry has an order-preserving bijection of
+retained columns, an exact endpoint map, and a uniform parity shift. -/
+theorem exists_capLeftSlice_exact_columnMatch {w v : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {line top bound : Nat}
+    {xs : WordPoint v → Nat} {hs : RunIndex v → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true) (separator : DiagramSeparator x line)
+    (fresh : line ∉ stationAbscissas (drawWord x h)) (noLeft : ∀ r ∈ drawWord x h, r.left ≠ line)
+    (bounded : ∀ r ∈ drawWord x h, r.height ≤ top)
+    (ord : WordDrawingOrder xs hs)
+    (draw : drawWord xs hs = orientRight (capLeftSlice (drawWord x h) line top) bound)
+    (within : ∀ r ∈ capLeftSlice (drawWord x h) line top, ∀ t ∈ r.points, t ≤ bound) :
+    let raw := capLeftSlice (drawWord x h) line top
+    ∃ e : {g : Gap w // !rightBlock x line g = true} ≃ {g : Gap v // decide (hs (gapRun v g) ≤ top) = true},
+      (∀ g k, (e g).val < (e k).val ↔ g.val < k.val) ∧
+      ∃ shift ≤ 1, ∀ g,
+        (g.val.val + shift) % 2 = (e g).val.val % 2 ∧
+        staggerDatum line top (gapDatum x h g.val) = normalizeDatum raw bound (gapDatum xs hs (e g).val) := by
+  let raw := capLeftSlice (drawWord x h) line top
+  let keep (g : Gap w) := !rightBlock x line g
+  let kept (g : Gap v) := decide (hs (gapRun v g) ≤ top)
+  let old (g : Gap w) := gapDatum x h g
+  let new (g : Gap v) := normalizeDatum raw bound (gapDatum xs hs g)
+  have data := columnData_capLeftSlice_exact checked (separator.isSeparator order injective) bounded
+  rw [retained_columnData order separator, columnData_before_normalize within ord draw, List.filter_map] at data
+  have target : ((List.finRange (v.length+1)).filter ((fun d : Nat × Nat × Nat => decide (d.1 ≤ top)) ∘ new)) =
+      retainedPositions kept := by
+    unfold retainedPositions
+    apply List.filter_congr
+    intro g _
+    simp [kept, new, Function.comp_apply, gapDatum]
+  change (((List.finRange (v.length+1)).filter ((fun d : Nat × Nat × Nat => decide (d.1 ≤ top)) ∘ new)).map new) =
+    ((retainedPositions keep).map old).map (staggerDatum line top) at data
+  rw [target] at data
+  have mapped (L : List (Nat × Nat × Nat)) :
+      List.Forall₂ (fun a b => staggerDatum line top a = b) L (L.map (staggerDatum line top)) := by
+    induction L with
+    | nil => exact List.Forall₂.nil
+    | cons a tail ih => exact List.Forall₂.cons rfl ih
+  have relation : List.Forall₂ (fun a b => staggerDatum line top a = b)
+      ((retainedPositions keep).map old) ((retainedPositions kept).map new) := data.symm ▸ mapped _
+  obtain ⟨e, traversal, geometry⟩ := exists_retainedPositionEquiv relation
+  have test : (fun g => rightBlock x line g == false) = keep := by
+    funext g
+    cases value : rightBlock x line g <;> simp [keep,value]
+  have oldParity := retainedPositions_separator_alternate separator order injective (fun {_ _} => stations) checked false
+  rw [test] at oldParity
+  have newParity := capLeftSlice_retained_alternate checked (separator.isSeparator order injective) fresh noLeft bounded ord draw
+  obtain ⟨shift,small,parity⟩ := parity_shift_of_retainedPositionEquiv e traversal oldParity newParity
+  exact ⟨e,traversal,shift,small,fun g => ⟨parity g,geometry g⟩⟩
+
+end MapFolding.DiagramSeparator
