@@ -1001,6 +1001,11 @@ run preserves both cached acceptance and static foldability.
   endpoint turn can also attach below its child root if no retained cut
   uses the attaching side and the attaching gap lies above and overlaps
   each exterior port it must enclose.
+  For any covered ceiling, child span parity puts both turn ports on
+  exposed ends of the child chain. Child orders assemble when a lower
+  exterior port on the same page as an attaching turn fits inside
+  that turn's port. Exterior rays aligned with the ceiling edges
+  satisfy this condition without further comparisons.
   The joint induction makes both properties available for each
   shorter word. Its remaining wall-order cases have covered ceilings
   or uncovered endpoint ceilings whose construction is still needed.
@@ -1078,7 +1083,7 @@ Both cases exclude ray-bounded valleys consisting of one descent chain and
 one ascent chain after trimming terminal turns. They also exclude words
 obtained by inserting equal turn pairs into accepted seeds that have at
 most six junctions or at most two turns.
-The cached solver is correct for reduced ray-ended words with at most
+The cached solver is correct for all words with at most
 three turns.
 The word avoids the patterns in `KnownValleyObstruction`. Two-turn valleys
 with nonempty outer ray runs are settled for all three run lengths.
