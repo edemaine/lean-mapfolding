@@ -1057,17 +1057,26 @@ theorem exists_layout_of_initial_gap_with_visible_ray {w : List Junction}
   exact exists_layout_of_reversed_nesting read e idx level
     (fun a b ov => (preserves a b).1.mpr ov) layout nesting first
 
-/-- A highest final turn can be reinserted when every gap it overlaps
-already has to nest inside its attaching gap in the shorter drawing. -/
-theorem exists_layout_of_final_gap_with_rising_paths_to_attachment {w : List Junction}
+/-- Geometric conditions ensuring neither wall of a gap lies between
+the endpoints of either junction link in a compatible layout. -/
+def GapExposesLink {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (p : Gap w) (k : Fin w.length) : Prop :=
+  InGap x (markerPoint k) p ∨
+  (Rising x h k.castSucc p ∧ Rising x h k.succ p) ∨
+  (Rising x h p k.castSucc ∧ Rising x h p k.succ)
+
+/-- A highest final turn extends an exposed prefix or attaches beside its terminal walls. -/
+theorem exists_layout_of_final_gap_of_attachment {w : List Junction}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat}
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
     (checked : check (drawWord x h) = true) {turn : Fin w.length}
     (terminal : turn.succ = Fin.last w.length)
     (highest : ∀ p : Gap w, p ≠ Fin.last w.length → h (gapRun w p) < h (gapRun w (Fin.last w.length)))
     (unmarked : (gapSegment order injective (Fin.last w.length)).run.marks = [])
-    (paths : ∀ p : Gap w, p ≠ turn.succ → p ≠ turn.castSucc → GapOverlap x p turn.succ →
-      Rising x h p turn.castSucc)
+    (attach : (∀ p : Gap w, p ≠ turn.succ → p ≠ turn.castSucc → GapOverlap x p turn.succ →
+      Rising x h p turn.castSucc) ∨
+      ∀ k : Fin w.length, k ≠ turn → k.val % 2 = turn.val % 2 →
+        GapExposesLink x h turn.castSucc k)
     (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
     (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
@@ -1129,31 +1138,31 @@ theorem exists_layout_of_final_gap_with_rising_paths_to_attachment {w : List Jun
     exact ⟨⟨p.val, by omega⟩, Fin.ext rfl⟩
   have prefixGeometry (p : Gap v) :
       hs (gapRun v p) = h (gapRun w (embed p)) ∧
-      xs (gapLeft v p) = x (gapLeft w (embed p)) ∧ xs (gapRight v p) = x (gapRight w (embed p)) := by
+      xs (gapLeft v p) = x (gapLeft w (embed p)) ∧ xs (gapRight v p) = x (gapRight w (embed p)) ∧
+      xs p.succ = x (embed p).succ := by
     let q := (embed p).cast (congrArg (fun u : List Junction => u.length + 1) readWhole)
     have carry := (CeilingCut.cast_gapSegment_eq_ofColumn order injective valid drawn (embed p)).symm
     change Segment.ofColumn valid q = _ at carry
     have data := (geom p q rfl).trans carry
+    let attrs {rs : List Run} (s : Segment rs) :=
+      (s.height, s.left, s.right, s.traversalEndpoints.2)
     have castPreserves {rs ts : List Run} (eq : rs = ts) (s : Segment rs) :
-        ((cast (congrArg Segment eq) s).height, (cast (congrArg Segment eq) s).left,
-          (cast (congrArg Segment eq) s).right) = (s.height, s.left, s.right) := by cases eq; rfl
-    have attributes := congrArg (fun s : Segment (past ++ [last]) => (s.height, s.left, s.right)) data
-    change ((cast (congrArg Segment drawing) (gapSegment ord inj p)).height,
-        (cast (congrArg Segment drawing) (gapSegment ord inj p)).left,
-        (cast (congrArg Segment drawing) (gapSegment ord inj p)).right) =
-      ((cast (congrArg Segment drawn) (gapSegment order injective (embed p))).height,
-        (cast (congrArg Segment drawn) (gapSegment order injective (embed p))).left,
-        (cast (congrArg Segment drawn) (gapSegment order injective (embed p))).right) at attributes
+        attrs (cast (congrArg Segment eq) s) = attrs s := by cases eq; rfl
+    have attributes := congrArg (fun s : Segment (past ++ [last]) => attrs s) data
+    change attrs (cast (congrArg Segment drawing) (gapSegment ord inj p)) =
+      attrs (cast (congrArg Segment drawn) (gapSegment order injective (embed p))) at attributes
     rw [castPreserves drawing, castPreserves drawn] at attributes
-    exact ⟨by simpa only [Segment.height, gapSegment_height] using congrArg Prod.fst attributes,
-      Prod.mk.inj (congrArg Prod.snd attributes)⟩
+    exact ⟨by simpa only [attrs, Segment.height, gapSegment_height] using congrArg Prod.fst attributes,
+      congrArg (fun t => t.2.1) attributes, congrArg (fun t => t.2.2.1) attributes,
+      by simpa only [attrs, gapSegment_traversalEndpoints ord inj validPrefix,
+        gapSegment_traversalEndpoints order injective checked] using congrArg (fun t => t.2.2.2) attributes⟩
   obtain ⟨before, nested⟩ := smaller v size xs hs ord inj (fun {_ _} => stations) validPrefix first
   have orderPreserved {a b : Gap v} (lt : h (gapRun w (embed a)) < h (gapRun w (embed b)))
       (ov : GapOverlap x (embed a) (embed b)) :
       InsideTunnel (wallInterval before.wallRank a) (wallInterval before.wallRank b) := by
     apply nested a b (by rwa [(prefixGeometry a).1, (prefixGeometry b).1])
     unfold GapOverlap
-    rwa [(prefixGeometry a).2.1, (prefixGeometry a).2.2, (prefixGeometry b).2.1, (prefixGeometry b).2.2]
+    rwa [(prefixGeometry a).2.1, (prefixGeometry a).2.2.1, (prefixGeometry b).2.1, (prefixGeometry b).2.2.1]
   have nestAlong {p q : Gap w} (path : Rising x h p q) : ∀ a b : Gap v, embed a = p → embed b = q →
       InsideTunnel (wallInterval before.wallRank a) (wallInterval before.wallRank b) := by
     induction path with
@@ -1172,6 +1181,65 @@ theorem exists_layout_of_final_gap_with_rising_paths_to_attachment {w : List Jun
       have firstBox := ih a c atA atC
       have secondBox := orderPreserved (atC.symm ▸ atB.symm ▸ edge.2) (atC.symm ▸ atB.symm ▸ edge.1)
       exact ⟨secondBox.1.trans firstBox.1, firstBox.2.trans secondBox.2⟩
+  let needs (p : Gap v) := GapOverlap x (embed p) g
+  have attachPrefix : before.TerminalPageExposed ∨
+      ∀ i : Gap v, needs i → i ≠ Fin.last v.length →
+        InsideTunnel (wallInterval before.wallRank i) (wallInterval before.wallRank (Fin.last v.length)) := by
+    rcases attach with paths | exposure
+    · refine Or.inr fun i overlaps notPort => ?_
+      have different : embed i ≠ turn.castSucc := by
+        intro eq
+        have val := congrArg Fin.val (eq.trans embedLast.symm)
+        exact notPort (Fin.ext (by simpa only [embedVal] using val))
+      have path := paths _ ((embedNe i).trans_eq terminal.symm) different (terminal.symm ▸ overlaps)
+      exact nestAlong path i (Fin.last v.length) rfl embedLast
+    · refine Or.inl fun k side a b => ?_
+      let j := k.castSucc.cast length
+      let port := Fin.last v.length
+      have endVal : turn.val = v.length := by
+        have ends := congrArg Fin.val embedLast
+        simpa only [embedVal, Fin.val_last, Fin.val_castSucc] using ends.symm
+      have oldCut : j ≠ turn := by
+        intro eq
+        have val := congrArg Fin.val eq
+        change k.val = turn.val at val
+        rw [endVal] at val
+        exact k.isLt.ne val
+      have free := exposure j oldCut (by simpa only [j, Fin.val_cast, Fin.val_castSucc, endVal] using side)
+      have left : embed k.castSucc = j.castSucc := Fin.ext rfl
+      have right : embed k.succ = j.succ := Fin.ext rfl
+      rcases free with pass | ⟨l, r⟩ | ⟨l, r⟩
+      · have marker : (embed k.castSucc).succ = markerPoint j := Fin.ext rfl
+        have original : InGap xs (markerPoint k) port := by
+          unfold InGap at pass ⊢
+          rw [(prefixGeometry _).2.1, (prefixGeometry _).2.2.1, embedLast]
+          have atMarker := (prefixGeometry k.castSucc).2.2.2
+          rw [marker] at atMarker
+          rw [show markerPoint k = k.castSucc.succ from rfl, atMarker]
+          exact pass
+        exact RayStationStack.through_gap_exposed ord inj (fun {_ _} => stations) validPrefix
+          (fun p => (before.wallRank p).val) before.ordered (fun ov lt => nested _ _ lt ov) original b a
+      · have insideLeft := nestAlong l k.castSucc port left embedLast
+        have insideRight := nestAlong r k.succ port right embedLast
+        have leftOrder := before.ordered k.castSucc
+        have rightOrder := before.ordered k.succ
+        change ¬ TunnelWallOrder.BetweenWalls _ _ (before.wallRank (a, port)).val
+        cases a <;> cases b <;> cases isRay : (v.get k).switchWalls <;>
+          simp only [link, isRay, Bool.xor_false, Bool.xor_true, Bool.not_true, Bool.not_false,
+            InsideTunnel, wallInterval, TunnelWallOrder.BetweenWalls] at insideLeft insideRight ⊢ <;> omega
+      · have insideLeft := nestAlong l port k.castSucc embedLast left
+        have insideRight := nestAlong r port k.succ embedLast right
+        have portOrder := before.ordered port
+        change ¬ TunnelWallOrder.BetweenWalls _ _ (before.wallRank (a, port)).val
+        cases isRay : (v.get k).switchWalls
+        · cases a <;> cases b <;>
+            simp only [link, isRay, Bool.xor_false, InsideTunnel, wallInterval, TunnelWallOrder.BetweenWalls]
+              at insideLeft insideRight ⊢ <;> omega
+        · have separated := before.disjoint_ray_columns k isRay
+          cases dir : goingRight v k.val <;>
+            simp only [leftTunnelColumn, rightTunnelColumn, dir, Bool.false_eq_true, ite_true, ite_false,
+              BelowTunnel, InsideTunnel, wallInterval] at separated insideLeft insideRight <;>
+            rcases separated with sep | sep <;> omega
   have wordBefore {m : Nat} (len : v.length + 1 = m) (letters : Fin m → Junction)
       (readPrefix : (fun i : Fin v.length => letters (i.castSucc.cast len)) = v.get)
       (west : letters ((Fin.last v.length).cast len) = .west) :
@@ -1179,9 +1247,8 @@ theorem exists_layout_of_final_gap_with_rising_paths_to_attachment {w : List Jun
       ∃ full : TunnelWallOrder first letters,
         (∀ p q : Wall v.length, full.wallRank (p.1, e p.2) < full.wallRank (q.1, e q.2) ↔
           before.wallRank p < before.wallRank q) ∧
-        ∀ i : Gap v, i ≠ Fin.last v.length →
-          (InsideTunnel (wallInterval full.wallRank (e i)) (wallInterval full.wallRank (Fin.last m)) ↔
-            InsideTunnel (wallInterval before.wallRank i) (wallInterval before.wallRank (Fin.last v.length))) := by
+        ∀ i : Gap v, needs i →
+          InsideTunnel (wallInterval full.wallRank (e i)) (wallInterval full.wallRank (Fin.last m)) := by
     subst m
     simp only [Fin.cast_eq_self] at readPrefix west ⊢
     change letters ∘ Fin.castSucc = v.get at readPrefix
@@ -1192,7 +1259,21 @@ theorem exists_layout_of_final_gap_with_rising_paths_to_attachment {w : List Jun
     let base : TunnelWallOrder first (letters ∘ Fin.castSucc) :=
       cast (congrArg (TunnelWallOrder first) readPrefix.symm) before
     have same : base.wallRank = before.wallRank := castRanks readPrefix.symm before
-    simpa only [same] using base.exists_layout_after_terminal_turn false west
+    rcases attachPrefix with exposed | paths
+    · have free : base.TerminalPageExposed := by
+        unfold TunnelWallOrder.TerminalPageExposed at exposed ⊢
+        simpa only [same, readPrefix] using exposed
+      obtain ⟨full, compare, encloses⟩ := TunnelWallOrder.exists_enclosing_terminal_west_preserving_order west base free
+      exact ⟨full, by simpa only [same] using compare, fun i _ => encloses _ (Fin.castSucc_ne_last i)⟩
+    · obtain ⟨full, compare, preserves⟩ := base.exists_layout_after_terminal_turn false west
+      refine ⟨full, by simpa only [same] using compare, ?_⟩
+      intro i overlap
+      by_cases near : i = Fin.last v.length
+      · subst i
+        have step := full.step (Fin.last v.length)
+        rw [west] at step
+        exact step
+      · exact (preserves i near).mpr (by simpa only [same] using paths i overlap near)
   have letters : (fun i : Fin v.length => w.get (i.castSucc.cast length)) = v.get := by
     funext j
     simp only [List.get_eq_getElem, Fin.val_cast, Fin.val_castSucc]
@@ -1202,11 +1283,6 @@ theorem exists_layout_of_final_gap_with_rising_paths_to_attachment {w : List Jun
     have both := congrArg Fin.val embedLast
     simpa only [embedVal, Fin.val_last, Fin.val_castSucc, Fin.val_cast] using both)
   obtain ⟨full, compare, preserves⟩ := wordBefore length w.get letters (terminalLetter.symm ▸ west)
-  have terminalBox : InsideTunnel (wallInterval full.wallRank turn.castSucc)
-      (wallInterval full.wallRank g) := by
-    have step := full.step turn
-    rw [west, terminal] at step
-    exact step
   refine ⟨full, fun p q low ov => ?_⟩
   have pOld : p ≠ g := by
     intro eq
@@ -1219,29 +1295,41 @@ theorem exists_layout_of_final_gap_with_rising_paths_to_attachment {w : List Jun
   obtain ⟨a, rfl⟩ := isPrefix p pOld
   by_cases qRoot : q = g
   · subst q
-    by_cases near : a = Fin.last v.length
-    · exact (near.symm ▸ (embedLast.symm ▸ terminalBox))
-    · have different : embed a ≠ turn.castSucc := by
-        intro eq
-        have val := congrArg Fin.val (eq.trans embedLast.symm)
-        exact near (Fin.ext (by simpa only [embedVal] using val))
-      have path := paths _ ((embedNe a).trans_eq terminal.symm) different (terminal.symm ▸ ov)
-      exact (preserves a near).mpr (nestAlong path a (Fin.last v.length) rfl embedLast)
+    exact preserves a ov
   · obtain ⟨b, rfl⟩ := isPrefix q qRoot
     have inside := orderPreserved low ov
     exact ⟨(compare (false, b) (false, a)).mpr inside.1,
       (compare (true, a) (true, b)).mpr inside.2⟩
 
-/-- Reversing the drawing transports the rising paths to its initial attachment. -/
-theorem exists_layout_of_initial_gap_with_rising_paths_to_attachment {w : List Junction}
+/-- A highest final turn can be reinserted when every gap it overlaps
+already has to nest inside its attaching gap in the shorter drawing. -/
+theorem exists_layout_of_final_gap_with_rising_paths_to_attachment {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true) {turn : Fin w.length}
+    (terminal : turn.succ = Fin.last w.length)
+    (highest : ∀ p : Gap w, p ≠ Fin.last w.length → h (gapRun w p) < h (gapRun w (Fin.last w.length)))
+    (unmarked : (gapSegment order injective (Fin.last w.length)).run.marks = [])
+    (paths : ∀ p : Gap w, p ≠ turn.succ → p ≠ turn.castSucc → GapOverlap x p turn.succ →
+      Rising x h p turn.castSucc)
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h :=
+  exists_layout_of_final_gap_of_attachment order injective checked terminal highest unmarked
+    (Or.inl paths) smaller first
+
+/-- The initial ceiling uses the same attachment constructions after reversal. -/
+theorem exists_layout_of_initial_gap_of_attachment {w : List Junction}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat}
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
     (checked : check (drawWord x h) = true) {turn : Fin w.length}
     (initial : turn.castSucc = 0)
     (highest : ∀ p : Gap w, p ≠ 0 → h (gapRun w p) < h (gapRun w 0))
     (within : ∀ p : Gap w, (gapSegment order injective p).Within (gapSegment order injective 0))
-    (paths : ∀ p : Gap w, p ≠ turn.castSucc → p ≠ turn.succ → GapOverlap x p turn.castSucc →
-      Rising x h p turn.succ)
+    (attachCases : (∀ p : Gap w, p ≠ turn.castSucc → p ≠ turn.succ → GapOverlap x p turn.castSucc →
+      Rising x h p turn.succ) ∨
+      ∀ k : Fin w.length, k ≠ turn → k.val % 2 = turn.val % 2 →
+        GapExposesLink x h turn.succ k)
     (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
     (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
@@ -1279,18 +1367,69 @@ theorem exists_layout_of_initial_gap_with_rising_paths_to_attachment {w : List J
     induction path with
     | single edge => exact .single ⟨(crosses _ _).mpr edge.1, by rw [level, level]; exact edge.2⟩
     | tail _ edge ih => exact .tail ih ⟨(crosses _ _).mpr edge.1, by rw [level, level]; exact edge.2⟩
-  have reversePaths (p : Gap v) (notRoof : p ≠ j.succ) (notPort : p ≠ j.castSucc)
-      (overlap : GapOverlap xs p j.succ) : Rising xs hs p j.castSucc := by
-    obtain ⟨q, rfl⟩ := e.surjective p
-    rw [attach] at notPort ⊢
-    rw [roof] at notRoof overlap
-    exact pathReverse (paths q (fun eq => notRoof (congrArg e eq)) (fun eq => notPort (congrArg e eq))
-      ((crosses _ _).mp overlap))
+  have reverseAttachment :
+      (∀ p : Gap v, p ≠ j.succ → p ≠ j.castSucc → GapOverlap xs p j.succ →
+        Rising xs hs p j.castSucc) ∨
+      ∀ k : Fin v.length, k ≠ j → k.val % 2 = j.val % 2 →
+        GapExposesLink xs hs j.castSucc k := by
+    rcases attachCases with paths | exposure
+    · refine Or.inl fun p notRoof notPort overlap => ?_
+      obtain ⟨q, rfl⟩ := e.surjective p
+      rw [attach] at notPort ⊢
+      rw [roof] at notRoof overlap
+      exact pathReverse (paths q (fun eq => notRoof (congrArg e eq)) (fun eq => notPort (congrArg e eq))
+        ((crosses _ _).mp overlap))
+    · refine Or.inr fun k different side => ?_
+      obtain ⟨u, rfl⟩ := (reverseIndex length).surjective k
+      have originalSide : u.val % 2 = turn.val % 2 := by
+        simp only [j, reverseIndex_val] at side
+        have := u.isLt
+        have := turn.isLt
+        omega
+      have free := exposure u (fun eq => different (congrArg (reverseIndex length) eq)) originalSide
+      have left : (reverseIndex length u).castSucc = e u.succ := Fin.ext (by
+        simp only [reverseIndex_val, idx, Fin.val_castSucc, Fin.val_succ])
+      have right : (reverseIndex length u).succ = e u.castSucc := Fin.ext (by
+        simp only [reverseIndex_val, idx, Fin.val_castSucc, Fin.val_succ]
+        have := u.isLt
+        omega)
+      unfold GapExposesLink at free ⊢
+      rw [attach, left, right]
+      rcases free with pass | ⟨l, r⟩ | ⟨l, r⟩
+      · refine Or.inl ?_
+        have marker : markerPoint (reverseIndex length u) = points (markerPoint u) := by
+          apply Fin.ext
+          simp only [reverseIndex, Equiv.trans_apply, Fin.revPerm_apply, finCongr_apply,
+            Fin.val_cast, Fin.val_rev, markerPoint, Fin.val_castSucc, Fin.val_succ, (pointData _).1]
+          have := u.isLt
+          omega
+        have markerBound : x (markerPoint u) ≤ bound := pass.2.le.trans (geometry turn.succ).2.2.1
+        rw [marker]
+        exact (inGap_iff_of_reversal_geometry order injective ord inj e bound mirror geometry
+          (pointData (markerPoint u)).2 markerBound turn.succ).mpr pass
+      · exact Or.inr (Or.inl ⟨pathReverse r, pathReverse l⟩)
+      · exact Or.inr (Or.inr ⟨pathReverse r, pathReverse l⟩)
   have size : drawingSize v = drawingSize w := by
     rw [show v = reverseWord w from read]
     simp [drawingSize, reverseWord, List.countP_map, Function.comp_def]
-  obtain ⟨layout, nesting⟩ := exists_layout_of_final_gap_with_rising_paths_to_attachment
-    ord inj valid turnLast topHeight unmarked reversePaths (fun u lt => smaller u (lt.trans_eq size)) first
+  obtain ⟨layout, nesting⟩ := exists_layout_of_final_gap_of_attachment
+    ord inj valid turnLast topHeight unmarked reverseAttachment (fun u lt => smaller u (lt.trans_eq size)) first
   exact exists_layout_of_reversed_nesting read e idx level (fun p q => (crosses p q).mpr) layout nesting first
+
+/-- Reversing the drawing transports the rising paths to its initial attachment. -/
+theorem exists_layout_of_initial_gap_with_rising_paths_to_attachment {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true) {turn : Fin w.length}
+    (initial : turn.castSucc = 0)
+    (highest : ∀ p : Gap w, p ≠ 0 → h (gapRun w p) < h (gapRun w 0))
+    (within : ∀ p : Gap w, (gapSegment order injective p).Within (gapSegment order injective 0))
+    (paths : ∀ p : Gap w, p ≠ turn.castSucc → p ≠ turn.succ → GapOverlap x p turn.castSucc →
+      Rising x h p turn.succ)
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h :=
+  exists_layout_of_initial_gap_of_attachment order injective checked initial highest within
+    (Or.inl paths) smaller first
 
 end MapFolding.ComponentAssembly

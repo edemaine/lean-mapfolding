@@ -797,6 +797,15 @@ def EndpointAttachmentHasRisingPaths {w : List Junction}
   (∃ j : Fin w.length, g = Fin.last w.length ∧ j.succ = g ∧
     ∀ p : Gap w, p ≠ g → p ≠ j.castSucc → GapOverlap x p g → Rising x h p j.castSucc)
 
+/-- The drawing forces the attaching gap of an endpoint turn to be
+exposed to every other junction on the same folded side. -/
+def EndpointAttachmentExposed {w : List Junction}
+    (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g : Gap w) : Prop :=
+  (∃ j : Fin w.length, g = 0 ∧ j.castSucc = g ∧
+    ∀ k : Fin w.length, k ≠ j → k.val % 2 = j.val % 2 → GapExposesLink x h j.succ k) ∨
+  (∃ j : Fin w.length, g = Fin.last w.length ∧ j.succ = g ∧
+    ∀ k : Fin w.length, k ≠ j → k.val % 2 = j.val % 2 → GapExposesLink x h j.castSucc k)
+
 /-- In the remaining cases the highest gap sees no ray and all other
 gaps belong to a single lower component. -/
 def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
@@ -814,6 +823,7 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
       (gapSegment order injective g).run.marks = [] →
       (∀ a, ¬ CeilingDecomposition order injective g a) →
       (∀ j, ¬ VisibleToGap x h j g) →
+      ¬ EndpointAttachmentExposed x h g →
       ¬ EndpointAttachmentHasRisingPaths x h g →
       (GapCovered x h g ∨ g = 0 ∨ g = Fin.last w.length) →
       (∃ q : Gap w, h (gapRun w q) < h (gapRun w g) ∧
@@ -838,6 +848,12 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
         atStart highest within (by simpa only [atStart] using paths) smaller first
     · exact exists_layout_of_final_gap_with_rising_paths_to_attachment order injective checked
         atEnd highest marks (by simpa only [atEnd] using paths) smaller first
+  by_cases exposed : EndpointAttachmentExposed x h g
+  · rcases exposed with ⟨j, rfl, atStart, exposure⟩ | ⟨j, rfl, atEnd, exposure⟩
+    · exact exists_layout_of_initial_gap_of_attachment order injective checked
+        atStart highest within (Or.inr exposure) smaller first
+    · exact exists_layout_of_final_gap_of_attachment order injective checked
+        atEnd highest marks (Or.inr exposure) smaller first
   by_cases visible : GapCovered x h g ∧ ∃ j, VisibleToGap x h j g
   · exact exists_layout_of_paired_highest_ceiling order injective checked visible.1 highest marks
       visible.2 smaller first
@@ -846,7 +862,7 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
     by_cases relevant : GapCovered x h g
     · have noVisible (j : Fin w.length) : ¬ VisibleToGap x h j g :=
         fun ray => visible ⟨relevant, j, ray⟩
-      exact finish noVisible attachment (Or.inl relevant)
+      exact finish noVisible exposed attachment (Or.inl relevant)
         (single_lower_gap_of_covered_highest_without_visible_ray order injective
           (fun {_ _} => stations) checked relevant within highest noVisible) noChildren
     · have endpoint : g = 0 ∨ g = Fin.last w.length := by
@@ -878,7 +894,7 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
           rcases endpoint with rfl | rfl
           · exact ⟨Fin.last w.length, fun eq => small (congrArg Fin.val eq)⟩
           · exact ⟨0, fun eq => small (congrArg Fin.val eq.symm)⟩
-        exact finish (noEndpoint endpoint) attachment (Or.inr endpoint)
+        exact finish (noEndpoint endpoint) exposed attachment (Or.inr endpoint)
           (single_lower_gap_of_highest_endpoint_without_visible_ray order injective
             (fun {_ _} => stations) noRays highest endpoint (noEndpoint endpoint) other) noChildren
 
