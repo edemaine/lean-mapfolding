@@ -105,6 +105,7 @@ import MapFolding.StripStack
 import MapFolding.SingleRun
 import MapFolding.TurnStripDiagram
 import MapFolding.TerminalTurn
+import MapFolding.TerminalAnchor
 import MapFolding.ConeStack
 import MapFolding.ConeDiagram
 import MapFolding.EndpointReduction

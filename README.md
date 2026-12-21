@@ -852,10 +852,12 @@ the remaining obligations in `solveAssignment_correct_iff_no_long_alternating_ru
 ceiling obligations for soundness with the remaining completeness case.
 The stronger reduction `solveAssignment_correct_of_highest_gaps_after_paired_caps`
 raises any locally highest run with a visible ray or an endpoint
-attachment. The redraw preserves all checks and all overlap nesting
-requirements. The remaining soundness cases have a highest gap with
-a single lower component and no locally highest run with either
-certificate.
+attachment. An enclosing tunnel can supply the slots for an endpoint
+attachment when its outer slots and the attaching port agree on which
+links enclose them. The redraw preserves the checks and all overlap
+nesting requirements. The remaining soundness cases have a highest gap
+with a single lower component and no locally highest run with any of
+these attachments.
 The remaining north-opening completeness cases have at least five ray
 letters and four turns. They exclude both double-descent valley orientations
 and the turn sequences EEWE, EEWW, and WEWW.
