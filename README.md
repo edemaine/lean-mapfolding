@@ -1023,9 +1023,17 @@ run preserves both cached acceptance and static foldability.
   page are enclosed by the attaching tunnel. Turn-only leaves can
   enclose their lower tunnels inside the root. Their other ports need
   to meet the span ends only on pages with retained links. A leaf
-  with no retained cuts exposes every gap. If a component lacks a
-  recursive certificate, some sublevel has an interior attachment
-  below the child root. Its page is used in the child or a same-page
+  with no retained cuts exposes every gap.
+
+  When two disjoint ceilings share a lower component, their wall order can put the
+  geometrically lower ceiling outside the higher one. The recursive
+  decomposition tracks that enclosing gap separately so a parent
+  can attach to it. Lean verifies this construction for **WESNWW**.
+  [CeilingPairOrders.lean](MapFolding/CeilingPairOrders.lean)
+  [CeilingContainmentExamples.lean](MapFolding/CeilingContainmentExamples.lean)
+
+  If a component lacks a recursive certificate, some sublevel has an
+  interior attachment below the child root. Its page is used in the child or a same-page
   exterior port fails the geometric containment condition.
   On a maximal final run, a covered gap after the first marker inherits
   its child orders from the shorter prefix. The final run's entering

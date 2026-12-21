@@ -1,5 +1,5 @@
 import MapFolding.CeilingReversal
-import MapFolding.UncoveredStripOrders
+import MapFolding.CeilingPairOrders
 import MapFolding.RayPairInsertion
 
 /-! A marked final ceiling can use the component orders of the diagram
@@ -8041,16 +8041,6 @@ private theorem boundary_port_uses_end_child
     exact Or.inr ⟨need, ownLast, by omega⟩
 
 
-/-- A ceiling turn attaches at an exterior boundary or at the root of
-a child whose order encloses all its columns in that root. -/
-def AttachingPortsAtBoundaryOrRoot (chain : CoveredCeilingChain order injective g m)
-    (enclosing : Fin (m + 1) → Bool) : Prop :=
-  ∀ {j}, IncidentCut chain.lowerColumns g j →
-    (x (markerPoint j) = (gapSegment order injective g).spanLeft ∨
-      x (markerPoint j) = (gapSegment order injective g).spanRight) ∨
-    ∃ t, enclosing t = true ∧
-      gapSegment order injective (portColumn g j) = (chain.component t).val.val.ofBelowHeight
-
 /-- Ports on an attaching turn's page fit in its lower tunnel if
 their gaps are that tunnel's gap or overlap it at a lower height. -/
 def AttachingTurnFits (lower : Finset (Gap word)) (g : Gap word) (j : Fin word.length) : Prop :=
@@ -8060,38 +8050,26 @@ def AttachingTurnFits (lower : Finset (Gap word)) (g : Gap word) (j : Fin word.l
       height (gapRun word p) < height (gapRun word (portColumn g j))
 
 /-- A ceiling can attach at a span endpoint, at an enclosing child
-root, or on an unused child page when its exterior ports fit. -/
+tunnel of a child, or on an unused child page when its exterior ports fit. -/
 def AttachingPortsCompatible {α : Type} (order : WordDrawingOrder x height)
     (injective : Function.Injective height) (g : Gap word) (lower : Finset (Gap word))
-    (childRoot : α → Segment (drawWord x height)) (enclosing : α → Bool) : Prop :=
+    (childRoot : α → Segment (drawWord x height)) (enclosing : α → Gap word) : Prop :=
   ∀ {j}, IncidentCut lower g j →
     (x (markerPoint j) = (gapSegment order injective g).spanLeft ∨
       x (markerPoint j) = (gapSegment order injective g).spanRight) ∨
-    (∃ a, enclosing a = true ∧ gapSegment order injective (portColumn g j) = childRoot a) ∨
+    (∃ a, enclosing a = portColumn g j ∧ (gapSegment order injective (portColumn g j)).Within (childRoot a)) ∨
     ∃ a, (gapSegment order injective (portColumn g j)).Within (childRoot a) ∧
       ¬ UsesPage (sublevelColumns (order := order) (injective := injective) (childRoot a)) (j.val % 2) ∧
       AttachingTurnFits (x := x) (height := height) lower g j
-
-private theorem wall_inside_closed_tunnel {cols : Finset (Gap word)}
-    (layout : PartialWallOrder first word.get cols) {p q : Gap word} (pm : p ∈ cols)
-    (nested : p = q ∨ InsideTunnel (coordinateInterval layout.coord p) (coordinateInterval layout.coord q))
-    (a : Bool) :
-    layout.coord (false, q) ≤ layout.coord (a, p) ∧ layout.coord (a, p) ≤ layout.coord (true, q) := by
-  have ordered := layout.ordered p pm
-  rcases nested with rfl | ⟨lo, hi⟩ <;> cases a
-  · exact ⟨le_rfl, ordered.le⟩
-  · exact ⟨ordered.le, le_rfl⟩
-  · exact ⟨lo.le, (ordered.trans hi).le⟩
-  · exact ⟨(lo.trans ordered).le, hi.le⟩
 
 private theorem ne_roof_of_lower (chain : CoveredCeilingChain order injective g m)
     (checked : check (drawWord x height) = true) {p : Gap word} (mem : p ∈ chain.lowerColumns) :
     p ≠ g := fun eq => (lt_irrefl _) (eq ▸ ((chain.mem_lowerColumns_iff_within checked).mp mem).1)
 
-private theorem child_ports_at_span_ends_or_root
+private theorem child_ports_at_span_ends_or_enclosure
     (chain : CoveredCeilingChain order injective g m)
     (checked : check (drawWord x height) = true)
-    {enclosing : Fin (m + 1) → Bool}
+    {enclosing : Fin (m + 1) → Gap word}
     (attaching : AttachingPortsCompatible order injective g chain.lowerColumns
       (fun t => (chain.component t).val.val.ofBelowHeight) enclosing)
     (ports : LowerPortsAtSpanEnds (x := x) (insert g chain.lowerColumns) g
@@ -8102,9 +8080,9 @@ private theorem child_ports_at_span_ends_or_root
       (chain.component t).val.val.ofBelowHeight) (j.val % 2)) :
     (x (markerPoint j) = (chain.component t).val.val.spanLeft ∨
       x (markerPoint j) = (chain.component t).val.val.spanRight) ∨
-      (enclosing t = true ∧ gapSegment order injective p = (chain.component t).val.val.ofBelowHeight) := by
-  by_cases useRoot : enclosing t = true ∧ gapSegment order injective p = (chain.component t).val.val.ofBelowHeight
-  · exact Or.inr useRoot
+      enclosing t = p := by
+  by_cases atEnclosure : enclosing t = p
+  · exact Or.inr atEnclosure
   left
   have ends := marker_at_end_of_incident_gap (x := x) incident
   cases kind : (word.get j).switchWalls
@@ -8116,15 +8094,10 @@ private theorem child_ports_at_span_ends_or_root
       · have noCut : ¬ (chain.Owns t j.castSucc ∧ chain.Owns t j.succ) := fun h =>
           leaving.elim (fun l => l.2 h.2) (fun r => r.2 h.1)
         obtain ⟨atRoof, atPort⟩ := chain.turn_incident_to_cut_free_child checked own incident kind kept noCut
-        rcases attaching atRoof with edge | ⟨u, canEnclose, root⟩ | ⟨u, owns, unused, _⟩
+        rcases attaching atRoof with edge | ⟨u, atQ, owns⟩ | ⟨u, owns, unused, _⟩
         · exact edge
-        · rw [atPort] at root
-          have owns : chain.Owns u p := by
-            change (gapSegment order injective p).Within (chain.component u).val.val.ofBelowHeight
-            rw [root]
-            exact Within.refl _
-          have location := chain.owns_unique checked own owns
-          exact (useRoot ⟨location.symm ▸ canEnclose, location.symm ▸ root⟩).elim
+        · have location := chain.owns_unique checked own (atPort ▸ owns)
+          exact (atEnclosure (location.symm ▸ atQ.trans atPort)).elim
         · have location := chain.owns_unique checked own (atPort ▸ owns)
           exact (unused (location ▸ used)).elim
       · exact ports kept incident mem (ne_roof_of_lower chain checked low) (used.of_subset (fun _ hp =>
@@ -8145,11 +8118,6 @@ private theorem child_ports_at_span_ends_or_root
   · have limits := chain.owned_gap_end_at_leaving_ray checked own kind leaving
     exact ends.imp (fun left => left.trans (limits.1 left.symm))
       (fun right => right.trans (limits.2 right.symm))
-
-private def RootEnclosed {columns : Finset (Gap word)} (layout : PartialWallOrder first word.get columns)
-    (root : Segment (drawWord x height)) : Prop :=
-  ∀ {q p : Gap word}, gapSegment order injective q = root → p ∈ columns → p ≠ q →
-    InsideTunnel (coordinateInterval layout.coord p) (coordinateInterval layout.coord q)
 
 private theorem uncovered_port_side
     (checked : check (drawWord x height) = true) (uncovered : ¬ GapCovered x height g)
@@ -8265,16 +8233,6 @@ private theorem uncovered_lower_port_uses_exposed_end
     change ((chain.ray k).val.val + 1) % 2 ≠ s.val % 2 at sides
     change (chain.ray k).val.val % 2 = (chain.phase + (m - 1)) % 2 at contact
     exact Or.inr ⟨Or.inr right, rfl, by omega⟩
-
-/-- A turn into separated lower strips attaches at the component's
-exterior boundary or at a child root that encloses its gaps. -/
-def AttachingPortsAtContactRoot (order : WordDrawingOrder x height) (injective : Function.Injective height)
-    (g : Gap word) (enclosing : CeilingContact (gapSegment order injective g) → Bool) : Prop :=
-  ∀ {j}, IncidentCut (strictLowerColumns order injective g) g j →
-    (x (markerPoint j) = (gapSegment order injective g).spanLeft ∨
-      x (markerPoint j) = (gapSegment order injective g).spanRight) ∨
-    ∃ A : CeilingContact (gapSegment order injective g), enclosing A = true ∧
-      gapSegment order injective (portColumn g j) = A.val.val.ofBelowHeight
 
 private theorem strict_lower_of_contact (checked : check (drawWord x height) = true)
     {A : CeilingContact (gapSegment order injective g)} {p : Gap word}
@@ -8427,9 +8385,9 @@ private theorem ray_at_edge_of_contact_component
           ((congrArg x atRight).symm.trans_lt (wide.trans_le childRight)))
     exact notBoth ⟨outside, own⟩
 
-private theorem separated_child_ports_at_span_or_root
+private theorem separated_child_ports_at_span_or_enclosure
     (checked : check (drawWord x height) = true)
-    {enclosing : CeilingContact (gapSegment order injective g) → Bool}
+    {enclosing : CeilingContact (gapSegment order injective g) → Gap word}
     (attaching : AttachingPortsCompatible order injective g (strictLowerColumns order injective g)
       (fun A : CeilingContact (gapSegment order injective g) => A.val.val.ofBelowHeight) enclosing)
     (boundary : LowerPortsAtSpanEnds (x := x) (insert g (strictLowerColumns order injective g)) g
@@ -8440,9 +8398,9 @@ private theorem separated_child_ports_at_span_or_root
     (leaves : ¬ RetainedCut (sublevelColumns (order := order) (injective := injective) A.val.val.ofBelowHeight) j)
     (used : UsesPage (sublevelColumns (order := order) (injective := injective) A.val.val.ofBelowHeight) (j.val % 2)) :
     (x (markerPoint j) = A.val.val.ofBelowHeight.spanLeft ∨ x (markerPoint j) = A.val.val.ofBelowHeight.spanRight) ∨
-      (enclosing A = true ∧ gapSegment order injective p = A.val.val.ofBelowHeight) := by
-  by_cases useRoot : enclosing A = true ∧ gapSegment order injective p = A.val.val.ofBelowHeight
-  · exact Or.inr useRoot
+      enclosing A = p := by
+  by_cases atEnclosure : enclosing A = p
+  · exact Or.inr atEnclosure
   left
   cases kind : (word.get j).switchWalls
   · have pm := strict_lower_of_contact checked own
@@ -8461,14 +8419,10 @@ private theorem separated_child_ports_at_span_or_root
             have eq := same_contact_of_overlapping_gaps checked own atB ov.symm
             exact ⟨mem_sublevelColumns.mpr (eq.symm ▸ atB), mem_sublevelColumns.mpr own⟩
         obtain ⟨cut, atP⟩ := incidence_of_lower_port_at_retained_cut notLower kept pm inc
-        rcases attaching cut with boundary | ⟨B, tag, atRoot⟩ | ⟨B, owns, unused, _⟩
+        rcases attaching cut with boundary | ⟨B, tag, owns⟩ | ⟨B, owns, unused, _⟩
         · exact boundary
-        · rw [atP] at atRoot
-          have ownB : (gapSegment order injective p).Within B.val.val.ofBelowHeight := by
-            rw [atRoot]
-            exact Within.refl _
-          have eq := same_contact_of_overlapping_gaps checked own ownB ⟨order.gaps p, order.gaps p⟩
-          exact (useRoot ⟨eq.symm ▸ tag, eq.symm ▸ atRoot⟩).elim
+        · have eq := same_contact_of_overlapping_gaps checked own (atP ▸ owns) ⟨order.gaps p, order.gaps p⟩
+          exact (atEnclosure (eq.symm ▸ tag.trans atP)).elim
         · have eq := same_contact_of_overlapping_gaps checked own (atP ▸ owns) ⟨order.gaps p, order.gaps p⟩
           exact (unused (eq ▸ used)).elim
       · have ne : p ≠ g := fun eq => (lt_irrefl _) (eq ▸ (mem_strictLowerColumns.mp pm).1)
@@ -8490,14 +8444,14 @@ private theorem uncovered_order_with_separated_strips
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
     (checked : check (drawWord x height) = true) (uncovered : ¬ GapCovered x height g)
     (nonempty : Nonempty (CeilingContact (gapSegment order injective g)))
-    {enclosing : CeilingContact (gapSegment order injective g) → Bool}
+    {enclosing : CeilingContact (gapSegment order injective g) → Gap word}
     (attaching : AttachingPortsCompatible order injective g (strictLowerColumns order injective g)
       (fun A : CeilingContact (gapSegment order injective g) => A.val.val.ofBelowHeight) enclosing)
     (boundary : LowerPortsAtSpanEnds (x := x) (insert g (strictLowerColumns order injective g)) g
       (gapSegment order injective g).spanLeft (gapSegment order injective g).spanRight)
     (children : ∀ A : CeilingContact (gapSegment order injective g),
       ∃ out : SublevelWallOrder order injective first A.val.val.ofBelowHeight,
-        enclosing A = true → out.RootEnclosed) :
+        out.Encloses (enclosing A)) :
     ∃ layout : PartialWallOrder first word.get (insert g (strictLowerColumns order injective g)),
       (∀ {p q}, p ∈ insert g (strictLowerColumns order injective g) →
         q ∈ insert g (strictLowerColumns order injective g) →
@@ -8557,19 +8511,17 @@ private theorem uncovered_order_with_separated_strips
       outside ⟨Finset.mem_insert_of_mem both.1, Finset.mem_insert_of_mem both.2⟩
     refine ⟨free notKept inc pm p.1, ?_⟩
     intro k turn side
-    rcases attaching turn with atSpan | ⟨A, yes, root⟩ | ⟨_, _, _, fit⟩
+    rcases attaching turn with atSpan | ⟨A, atPort, own⟩ | ⟨_, _, _, fit⟩
     · exact (no_same_page_boundary_attachment stations checked outside turn ex atSpan side.symm).elim
-    · have own : (gapSegment order injective (portColumn g k)).Within A.val.val.ofBelowHeight := by
-        rw [root]
-        exact Within.refl _
-      obtain ⟨B, whereP⟩ := exists_contact_of_mem_strictLowerColumns checked pm
+    · obtain ⟨B, whereP⟩ := exists_contact_of_mem_strictLowerColumns checked pm
       have aligned : B = A := lower_child_of_same_page_ports checked uncovered whereP own inc (portAt k) ex
         ((turn.imp And.left And.left).imp Eq.symm Eq.symm) side.symm
       rw [aligned] at whereP
       apply wall_inside_closed_tunnel old pm _ p.1
       by_cases eq : p.2 = portColumn g k
       · exact Or.inl eq
-      · have contains := encloses A yes root whereP eq
+      · have contains := (encloses A).inside whereP (fun same => eq (same.trans atPort))
+        rw [atPort] at contains
         have pIn := mem_sublevelColumns.mpr whereP
         have kIn := mem_sublevelColumns.mpr own
         exact Or.inr
@@ -8598,16 +8550,19 @@ private theorem covered_order_with_compatible_attaching_ports
     (chain : CoveredCeilingChain order injective g m)
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
     (checked : check (drawWord x height) = true)
-    {enclosing : Fin (m + 1) → Bool}
+    {enclosing : Fin (m + 1) → Gap word}
     (attaching : AttachingPortsCompatible order injective g chain.lowerColumns
       (fun t => (chain.component t).val.val.ofBelowHeight) enclosing)
     (atEnds : LowerPortsAtSpanEnds (x := x) (insert g chain.lowerColumns) g
       (gapSegment order injective g).spanLeft (gapSegment order injective g).spanRight)
     (children : ∀ t, (chain.partition first stations checked
       (chain.opposite_contacts_of_child_span_parity (child_span_sides chain checked))).ChildOrder height t)
-    (rootOrders : ∀ t, enclosing t = true →
-      RootEnclosed (order := order) (injective := injective)
-        (children t).order (chain.component t).val.val.ofBelowHeight) :
+    (enclosures : ∀ t {p},
+      p ∈ (chain.partition first stations checked
+        (chain.opposite_contacts_of_child_span_parity (child_span_sides chain checked))).part t →
+      p ≠ enclosing t →
+      InsideTunnel (coordinateInterval (children t).order.coord p)
+        (coordinateInterval (children t).order.coord (enclosing t))) :
     ∃ layout : PartialWallOrder first word.get (insert g chain.lowerColumns),
       (∀ {p q}, p ∈ insert g chain.lowerColumns → q ∈ insert g chain.lowerColumns →
         GapOverlap x p q → height (gapRun word p) < height (gapRun word q) →
@@ -8692,17 +8647,15 @@ private theorem covered_order_with_compatible_attaching_ports
       · exact (chain.owns_unique checked right portOwn) ▸ r
     have member {t p} (own : chain.Owns t p) : p ∈ part.part t :=
       (chain.mem_partition_part stations checked opposite).mpr own
-    rcases attaching inc with atRoof | ⟨u, encloses, root⟩ | ⟨u, portOwn, _, fit⟩
+    rcases attaching inc with atRoof | ⟨u, atPort, portOwn⟩ | ⟨u, portOwn, _, fit⟩
     · exact (differentPage tag mem inc atRoof samePage).elim
-    · have portOwn : chain.Owns u (portColumn g k) := by
-        change (gapSegment order injective (portColumn g k)).Within (chain.component u).val.val.ofBelowHeight
-        rw [root]
-        exact Within.refl _
-      have owns := location portOwn
+    · have owns := location portOwn
       refine ⟨u, owns, portOwn, wall_inside_closed_tunnel (children u).order (member owns) ?_ p.1⟩
       by_cases eq : p.2 = portColumn g k
       · exact Or.inl eq
-      · exact Or.inr (rootOrders u encloses root (member owns) eq)
+      · have contains := enclosures u (member owns) (fun same => eq (same.trans atPort))
+        rw [atPort] at contains
+        exact Or.inr contains
     · have owns := location portOwn
       refine ⟨u, owns, portOwn, wall_inside_closed_tunnel (children u).order (member owns) ?_ p.1⟩
       obtain ⟨j, leaves, incident, _, rfl, _⟩ := tag
@@ -8824,76 +8777,48 @@ theorem SublevelWallOrder.exists_of_internal_turns_enclosing_root
     subst q
     exact enclosure p (member.mpr pm) ne
 
-/-- A recursive decomposition records which children can expose their roots
-on both pages. A ceiling encloses its lower gaps. A chain under a
-covered ceiling exposes both ends. An overhanging ceiling can use
-a chain with exposure at just one end. An attaching turn can use a
-child's unused page when every exterior port on that page fits in its
-attaching tunnel.
-A turn-only leaf can enclose its lower gaps to expose its root. Its
-other ports need span alignment only on used pages. A leaf with no
-retained cuts exposes all its gaps and encloses them in its root. -/
-inductive CoveredDecompositionWithRootPorts (order : WordDrawingOrder x height) (injective : Function.Injective height) :
-    Gap word → Bool → Prop where
-  | turns {g : Gap word} {encloses : Bool}
+/-- A geometric sublevel is indexed by its highest gap and by the
+gap that encloses its wall order. In the disjoint-ceiling case those
+indices can differ. -/
+inductive CeilingDecomposition (order : WordDrawingOrder x height) (injective : Function.Injective height) :
+    Gap word → Gap word → Prop where
+  | turns {g : Gap word}
       (retained : ∀ j : Fin word.length,
         (gapSegment order injective j.castSucc).Within (gapSegment order injective g) →
         (gapSegment order injective j.succ).Within (gapSegment order injective g) →
         (word.get j).switchWalls = false) :
-      CoveredDecompositionWithRootPorts order injective g encloses
+      CeilingDecomposition order injective g g
   | cutFree {g : Gap word}
       (noCut : ∀ j : Fin word.length, (gapSegment order injective j.castSucc).Within (gapSegment order injective g) →
         (gapSegment order injective j.succ).Within (gapSegment order injective g) → False) :
-      CoveredDecompositionWithRootPorts order injective g true
+      CeilingDecomposition order injective g g
   | ceiling {g : Gap word} {m : Nat} (chain : CoveredCeilingChain order injective g m)
-      (enclosing : Fin (m + 1) → Bool)
+      (enclosing : Fin (m + 1) → Gap word)
       (attaching : AttachingPortsCompatible order injective g chain.lowerColumns
-      (fun t => (chain.component t).val.val.ofBelowHeight) enclosing)
+        (fun t => (chain.component t).val.val.ofBelowHeight) enclosing)
       (children : ∀ (t : Fin (m + 1)) (q : Gap word),
         gapSegment order injective q = (chain.component t).val.val.ofBelowHeight →
-        CoveredDecompositionWithRootPorts order injective q (enclosing t)) :
-      CoveredDecompositionWithRootPorts order injective g true
+        CeilingDecomposition order injective q (enclosing t)) :
+      CeilingDecomposition order injective g g
   | separated {g : Gap word}
       (uncovered : ¬ GapCovered x height g)
       (nonempty : Nonempty (CeilingContact (gapSegment order injective g)))
-      (enclosing : CeilingContact (gapSegment order injective g) → Bool)
+      (enclosing : CeilingContact (gapSegment order injective g) → Gap word)
       (attaching : AttachingPortsCompatible order injective g (strictLowerColumns order injective g)
-      (fun A : CeilingContact (gapSegment order injective g) => A.val.val.ofBelowHeight) enclosing)
+        (fun A : CeilingContact (gapSegment order injective g) => A.val.val.ofBelowHeight) enclosing)
       (children : ∀ (A : CeilingContact (gapSegment order injective g)) (q : Gap word),
         gapSegment order injective q = A.val.val.ofBelowHeight →
-        CoveredDecompositionWithRootPorts order injective q (enclosing A)) :
-      CoveredDecompositionWithRootPorts order injective g true
+        CeilingDecomposition order injective q (enclosing A)) :
+      CeilingDecomposition order injective g g
+  | pair {g c base enclosing : Gap word}
+      (shape : CeilingsWithCommonBase order injective g c base enclosing)
+      (lower : CeilingDecomposition order injective base enclosing) :
+      CeilingDecomposition order injective g c
 
-/-- A covered ceiling supplies the balance condition for its child chain. -/
-theorem CoveredDecompositionWithRootPorts.covered
-    (chain : CoveredCeilingChain order injective g m) (_cover : GapCovered x height g)
-    (enclosing : Fin (m + 1) → Bool)
-    (attaching : AttachingPortsAtBoundaryOrRoot chain enclosing)
-    (children : ∀ (t : Fin (m + 1)) (q : Gap word),
-      gapSegment order injective q = (chain.component t).val.val.ofBelowHeight →
-      CoveredDecompositionWithRootPorts order injective q (enclosing t)) :
-    CoveredDecompositionWithRootPorts order injective g true :=
-  .ceiling chain enclosing (fun incident =>
-    (attaching incident).elim Or.inl (fun root => Or.inr (Or.inl root))) children
-
-/-- An uncovered ceiling can assemble separated strips using only
-span endpoints and enclosing roots as its attaching ports. -/
-theorem CoveredDecompositionWithRootPorts.separated_with_root_ports
-    (uncovered : ¬ GapCovered x height g)
-    (nonempty : Nonempty (CeilingContact (gapSegment order injective g)))
-    (enclosing : CeilingContact (gapSegment order injective g) → Bool)
-    (attaching : AttachingPortsAtContactRoot order injective g enclosing)
-    (children : ∀ (A : CeilingContact (gapSegment order injective g)) (q : Gap word),
-      gapSegment order injective q = A.val.val.ofBelowHeight →
-      CoveredDecompositionWithRootPorts order injective q (enclosing A)) :
-    CoveredDecompositionWithRootPorts order injective g true :=
-  .separated uncovered nonempty enclosing (fun incident =>
-    (attaching incident).elim Or.inl (fun root => Or.inr (Or.inl root))) children
-
-/-- Attach a ceiling to its sole child through a span endpoint or
-through the child's exposed root. -/
-theorem CoveredDecompositionWithRootPorts.of_single_lower_component
-    (checked : check (drawWord x height) = true) {q : Gap word} {encloses : Bool}
+/-- Attach a ceiling to its sole child at a span endpoint or at
+the child's enclosing tunnel. -/
+theorem CeilingDecomposition.of_single_lower_component
+    (checked : check (drawWord x height) = true) {q enclosing : Gap word}
     (low : (gapSegment order injective q).height < (gapSegment order injective g).height)
     (under : (gapSegment order injective q).Within (gapSegment order injective g))
     (only : ∀ p : Gap word, (gapSegment order injective p).Within (gapSegment order injective g) →
@@ -8903,17 +8828,21 @@ theorem CoveredDecompositionWithRootPorts.of_single_lower_component
       (gapSegment order injective (portColumn g j)).Within (gapSegment order injective q) →
       (x (markerPoint j) = (gapSegment order injective g).spanLeft ∨
         x (markerPoint j) = (gapSegment order injective g).spanRight) ∨
-      (encloses = true ∧ portColumn g j = q))
-    (child : CoveredDecompositionWithRootPorts order injective q encloses) :
-    CoveredDecompositionWithRootPorts order injective g true := by
+      enclosing = portColumn g j)
+    (child : CeilingDecomposition order injective q enclosing) :
+    CeilingDecomposition order injective g g := by
   obtain ⟨chain, childRoot⟩ := exists_ceiling_chain_of_single_lower_component checked low under only
-  refine .ceiling chain (fun _ => encloses) ?_ ?_
+  refine .ceiling chain (fun _ => enclosing) ?_ ?_
   · intro j incident
     have below := (chain.mem_lowerColumns_iff_within checked).mp (port_mem incident)
     have atRoof : GapIncident g j := (incident.imp And.left And.left).imp Eq.symm Eq.symm
-    rcases attaching atRoof (only _ below.2 below.1) with boundary | ⟨h, rfl⟩
+    have own := only _ below.2 below.1
+    rcases attaching atRoof own with boundary | atPort
     · exact Or.inl boundary
-    · exact Or.inr (Or.inl ⟨0, h, childRoot⟩)
+    · refine Or.inr (Or.inl ⟨0, atPort, ?_⟩)
+      change (gapSegment order injective (portColumn g j)).Within (chain.component 0).val.val.ofBelowHeight
+      rw [← childRoot]
+      exact own
   · intro t p root
     have zero : t = 0 := Fin.ext (by have := t.isLt; omega)
     subst t
@@ -8923,7 +8852,7 @@ theorem CoveredDecompositionWithRootPorts.of_single_lower_component
 
 /-- Recursively assemble one chain of touching lower components using
 only the exposed pages at the ends the ceiling reaches. -/
-theorem CoveredDecompositionWithRootPorts.of_touching_lower_contacts
+theorem CeilingDecomposition.of_touching_lower_contacts
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
     (checked : check (drawWord x height) = true)
     (nonempty : Nonempty (CeilingContact (gapSegment order injective g)))
@@ -8932,28 +8861,26 @@ theorem CoveredDecompositionWithRootPorts.of_touching_lower_contacts
       (∀ C : CeilingContact (gapSegment order injective g),
         ¬ (A.val.val.spanLeft < C.val.val.spanLeft ∧ C.val.val.spanLeft < B.val.val.spanLeft)) →
       A.val.val.spanRight = B.val.val.spanLeft)
-    (enclosing : CeilingContact (gapSegment order injective g) → Bool)
-    (attaching : ∀ {j}, GapIncident g j →
-      (gapSegment order injective (portColumn g j)).Within (gapSegment order injective g) →
-      (x (markerPoint j) = (gapSegment order injective g).spanLeft ∨
-        x (markerPoint j) = (gapSegment order injective g).spanRight) ∨
-      ∃ A : CeilingContact (gapSegment order injective g), enclosing A = true ∧
-        gapSegment order injective (portColumn g j) = A.val.val.ofBelowHeight)
+    (enclosing : CeilingContact (gapSegment order injective g) → Gap word)
+    (attaching : AttachingPortsCompatible order injective g (strictLowerColumns order injective g)
+      (fun A : CeilingContact (gapSegment order injective g) => A.val.val.ofBelowHeight) enclosing)
     (children : ∀ (A : CeilingContact (gapSegment order injective g)) (q : Gap word),
       gapSegment order injective q = A.val.val.ofBelowHeight →
-      CoveredDecompositionWithRootPorts order injective q (enclosing A)) :
-    CoveredDecompositionWithRootPorts order injective g true := by
+      CeilingDecomposition order injective q (enclosing A)) :
+    CeilingDecomposition order injective g g := by
   obtain ⟨m, ⟨chain⟩⟩ := exists_ceiling_chain_of_consecutive_contacts_touch order injective
     stations checked nonempty touch
+  have same : chain.lowerColumns = strictLowerColumns order injective g :=
+    Finset.ext fun _ => (chain.mem_lowerColumns_iff_within checked).trans mem_strictLowerColumns.symm
   refine .ceiling chain (fun t => enclosing (chain.component t)) ?_
     (fun t q root => children (chain.component t) q root)
   intro j incident
-  have atRoof : GapIncident g j := (incident.imp And.left And.left).imp Eq.symm Eq.symm
-  have under := ((chain.mem_lowerColumns_iff_within checked).mp (port_mem incident)).2
-  rcases attaching atRoof under with boundary | ⟨A, atRoot, root⟩
+  rcases attaching (same ▸ incident) with boundary | ⟨A, atPort, own⟩ | ⟨A, own, unused, fit⟩
   · exact Or.inl boundary
   · obtain ⟨t, rfl⟩ := chain.component.surjective A
-    exact Or.inr (Or.inl ⟨t, atRoot, root⟩)
+    exact Or.inr (Or.inl ⟨t, atPort, own⟩)
+  · obtain ⟨t, rfl⟩ := chain.component.surjective A
+    exact Or.inr (Or.inr ⟨t, own, unused, same.symm ▸ fit⟩)
 
 private theorem sublevelColumns_eq_insert_strictLowerColumns (checked : check (drawWord x height) = true) :
     insert g (strictLowerColumns order injective g) =
@@ -8976,33 +8903,33 @@ private theorem sublevelColumns_eq_insert_chain (chain : CoveredCeilingChain ord
   congr 1
   exact Finset.ext fun _ => (chain.mem_lowerColumns_iff_within checked).trans mem_strictLowerColumns.symm
 
-private theorem order_of_covered_root_decomposition
+theorem CeilingDecomposition.sublevelOrder
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
     (checked : check (drawWord x height) = true) (g : Gap word) :
-    ∀ {encloses : Bool}, CoveredDecompositionWithRootPorts order injective g encloses →
+    ∀ {enclosing : Gap word}, CeilingDecomposition order injective g enclosing →
       (∀ {j p}, ¬ RetainedCut (sublevelColumns (order := order) (injective := injective)
           (gapSegment order injective g)) j →
         GapIncident p j → (gapSegment order injective p).Within (gapSegment order injective g) →
         UsesPage (sublevelColumns (order := order) (injective := injective)
           (gapSegment order injective g)) (j.val % 2) →
         (x (markerPoint j) = (gapSegment order injective g).spanLeft ∨
-          x (markerPoint j) = (gapSegment order injective g).spanRight) ∨ (encloses = true ∧ p = g)) →
+          x (markerPoint j) = (gapSegment order injective g).spanRight) ∨ enclosing = p) →
       ∃ out : SublevelWallOrder order injective first (gapSegment order injective g),
-        encloses = true → out.RootEnclosed := by
+        out.Encloses enclosing := by
   induction g using (measure fun g : Gap word => (gapSegment order injective g).height).wf.induction with
   | h g ih =>
-    intro encloses shape ports
+    intro enclosing shape ports
     cases shape with
     | turns onlyTurns =>
       obtain ⟨out, inside⟩ :=
         SublevelWallOrder.exists_of_internal_turns_enclosing_root (first := first) stations checked
           (fun j kept => onlyTurns j (mem_sublevelColumns.mp kept.1) (mem_sublevelColumns.mp kept.2))
-          (fun outside inc own ne used => (ports outside inc own used).resolve_right (fun h => ne h.2))
-      exact ⟨out, fun _ => inside⟩
+          (fun outside inc own ne used => (ports outside inc own used).resolve_right (fun eq => ne eq.symm))
+      exact ⟨out, inside.encloses⟩
     | cutFree noCut =>
       obtain ⟨out, inside⟩ := SublevelWallOrder.exists_of_no_retained_cuts (first := first) checked
         (fun j kept => noCut j (mem_sublevelColumns.mp kept.1) (mem_sublevelColumns.mp kept.2))
-      exact ⟨out, fun _ => inside⟩
+      exact ⟨out, inside.encloses⟩
     | ceiling chain enclosing attaching lower =>
       let opposite := chain.opposite_contacts_of_child_span_parity (child_span_sides chain checked)
       let partition := chain.partition first stations checked opposite
@@ -9011,10 +8938,10 @@ private theorem order_of_covered_root_decomposition
           (gapSegment order injective g).spanLeft (gapSegment order injective g).spanRight := by
         intro j p leaves inc mem ne used
         exact (ports (same ▸ leaves) inc (mem_sublevelColumns.mp (same ▸ mem)) (same ▸ used)).resolve_right
-          (fun h => ne h.2)
+          (fun eq => ne eq.symm)
       have children (t) : ∃ out : partition.ChildOrder height t,
-          enclosing t = true → RootEnclosed (order := order) (injective := injective)
-            out.order (chain.component t).val.val.ofBelowHeight := by
+          ∀ {p}, p ∈ partition.part t → p ≠ enclosing t →
+            InsideTunnel (coordinateInterval out.order.coord p) (coordinateInterval out.order.coord (enclosing t)) := by
         obtain ⟨q, atQ⟩ := (gapSegment_bijective order injective).2 (chain.component t).val.val.ofBelowHeight
         have low : (gapSegment order injective q).height < (gapSegment order injective g).height := by
           rw [atQ]
@@ -9028,24 +8955,21 @@ private theorem order_of_covered_root_decomposition
           have leaves' := chain.leaves_of_incident_no_cut own' inc
             (fun both => leaves ⟨mem_sublevelColumns.mpr (atQ.symm ▸ both.1),
               mem_sublevelColumns.mpr (atQ.symm ▸ both.2)⟩)
-          rcases child_ports_at_span_ends_or_root chain checked attaching boundary own' inc leaves' (atQ ▸ used) with edge | ⟨h, eq⟩
+          rcases child_ports_at_span_ends_or_enclosure chain checked attaching boundary own' inc leaves' (atQ ▸ used) with edge | eq
           · exact Or.inl (by simpa only [atQ, spans_ofBelowHeight] using edge)
-          · exact Or.inr ⟨h, gapSegment_injective order injective (eq.trans atQ.symm)⟩)
+          · exact Or.inr eq)
         obtain ⟨child, coords⟩ := out.toChildOrder partition t (fun p =>
           (chain.mem_partition_part stations checked opposite).trans (atQ ▸ Iff.rfl))
-        refine ⟨child, fun flag => ?_⟩
-        intro u p eq mem distinct
+        refine ⟨child, ?_⟩
+        intro p mem distinct
         rw [coords]
-        exact enclosesRoot flag (eq.trans atQ.symm)
-          (atQ.symm ▸ (chain.mem_partition_part stations checked opposite).mp mem) distinct
+        exact enclosesRoot.inside (atQ.symm ▸ (chain.mem_partition_part stations checked opposite).mp mem) distinct
       choose child childRoot using children
       obtain ⟨layout, inside, exposed, enclosed⟩ :=
         covered_order_with_compatible_attaching_ports chain stations checked attaching boundary child childRoot
       obtain ⟨out, coords⟩ := SublevelWallOrder.of_columns_eq same layout inside exposed
-      refine ⟨out, fun _ => ?_⟩
-      intro q p eq own ne
-      have qg := gapSegment_injective order injective eq
-      subst q
+      refine ⟨out, ⟨Within.refl _, ?_⟩⟩
+      intro p own ne
       rw [coords]
       exact enclosed p ((Finset.mem_insert.mp (same.symm ▸ mem_sublevelColumns.mpr own)).resolve_left ne)
     | separated uncovered nonempty enclosing attaching lower =>
@@ -9054,10 +8978,10 @@ private theorem order_of_covered_root_decomposition
           (gapSegment order injective g).spanLeft (gapSegment order injective g).spanRight := by
         intro j p leaves inc mem ne used
         exact (ports (same ▸ leaves) inc (mem_sublevelColumns.mp (same ▸ mem)) (same ▸ used)).resolve_right
-          (fun h => ne h.2)
+          (fun eq => ne eq.symm)
       have children (A : CeilingContact (gapSegment order injective g)) :
           ∃ out : SublevelWallOrder order injective first A.val.val.ofBelowHeight,
-            enclosing A = true → out.RootEnclosed := by
+            out.Encloses (enclosing A) := by
         obtain ⟨q, atQ⟩ := (gapSegment_bijective order injective).2 A.val.val.ofBelowHeight
         have low : (gapSegment order injective q).height < (gapSegment order injective g).height := by
           rw [atQ]
@@ -9065,24 +8989,27 @@ private theorem order_of_covered_root_decomposition
         rw [← atQ]
         apply ih q low (lower A q atQ)
         intro j p leaves inc own used
-        rcases separated_child_ports_at_span_or_root checked attaching boundary (atQ ▸ own) inc (atQ ▸ leaves) (atQ ▸ used)
-          with edge | ⟨h, eq⟩
+        rcases separated_child_ports_at_span_or_enclosure checked attaching boundary (atQ ▸ own) inc (atQ ▸ leaves) (atQ ▸ used)
+          with edge | eq
         · exact Or.inl (by simpa only [atQ] using edge)
-        · exact Or.inr ⟨h, gapSegment_injective order injective (eq.trans atQ.symm)⟩
+        · exact Or.inr eq
       obtain ⟨layout, inside, exposed, enclosed⟩ :=
         uncovered_order_with_separated_strips stations checked uncovered nonempty attaching boundary children
       obtain ⟨out, coords⟩ := SublevelWallOrder.of_columns_eq same layout inside exposed
-      refine ⟨out, fun _ => ?_⟩
-      intro q p eq own ne
-      have qg := gapSegment_injective order injective eq
-      subst q
+      refine ⟨out, ⟨Within.refl _, ?_⟩⟩
+      intro p own ne
       rw [coords]
       exact enclosed p ((Finset.mem_insert.mp (same.symm ▸ mem_sublevelColumns.mpr own)).resolve_left ne)
+    | @pair _ _ base anchor shape child =>
+      have low : (gapSegment order injective base).height < (gapSegment order injective g).height := by
+        have low := (shape.lowerBase base (Within.refl _)).trans shape.lowerCeiling
+        simpa only [Segment.height, gapSegment_height] using low
+      obtain ⟨out, enclosing⟩ := ih base low child (fun {_ _} => shape.basePorts)
+      exact shape.assemble out enclosing
 
-
-/-- Assemble a maximal component with boundary or enclosed root attachments. -/
-theorem CoveredDecompositionWithRootPorts.assemble
-    {encloses : Bool} (shape : CoveredDecompositionWithRootPorts order injective g encloses)
+/-- Assemble a maximal component whose highest gap supplies the enclosing tunnel. -/
+theorem CeilingDecomposition.assemble
+    (shape : CeilingDecomposition order injective g g)
     {blocks : Blocks first x} {i : Fin (blocks.boundaries + 1)}
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
     (checked : check (drawWord x height) = true)
@@ -9099,14 +9026,6 @@ theorem CoveredDecompositionWithRootPorts.assemble
     change (gapSegment order injective p).Within (topComponent checked (gapSegment order injective p)).val at inner
     rw [same, ← root] at inner
     exact inner
-  by_cases cap : encloses = true
-  swap
-  · have h : encloses = false := Bool.eq_false_iff.mpr cap
-    subst encloses
-    cases shape with
-    | turns onlyTurns =>
-      apply blocks.hasCheckedComponentOrder_of_internal_turns order injective stations checked top
-      exact fun j kept => onlyTurns j (included kept.1) (included kept.2)
   let cols := sublevelColumns (order := order) (injective := injective) (gapSegment order injective g)
   have same : cols = blocks.columns i := Finset.ext fun p => by
     rw [mem_sublevelColumns]
@@ -9134,7 +9053,7 @@ theorem CoveredDecompositionWithRootPorts.assemble
     rcases sides with rfl | rfl
     · exact Or.inl (left iMem.symm).symm
     · exact Or.inr (right iMem.symm).symm
-  obtain ⟨out, enclosing⟩ := order_of_covered_root_decomposition (first := first) stations checked g
+  obtain ⟨out, enclosing⟩ := CeilingDecomposition.sublevelOrder (first := first) stations checked g
     shape (fun {_ _} leaves inc own _ => Or.inl (ends leaves inc own))
   let walls : PartialWallOrder first word.get (blocks.columns i) := same ▸ out.walls
   have coords : walls.coord = out.walls.coord := by
@@ -9157,7 +9076,7 @@ theorem CoveredDecompositionWithRootPorts.assemble
   · intro p pm ne
     change InsideTunnel (coordinateInterval walls.coord p) (coordinateInterval walls.coord g)
     rw [coords]
-    exact enclosing cap rfl (included pm) ne
+    exact enclosing.inside (included pm) ne
   · intro j k cj ck enters exits h
     have span := spanSidesOpposite_of_check order injective checked g (markerPoint j) (markerPoint k)
       (((blocks.span_edges_at_interfaces checked top gm highest cj).1 enters).symm)
@@ -9165,25 +9084,23 @@ theorem CoveredDecompositionWithRootPorts.assemble
     change (j.val + 1) % 2 ≠ (k.val + 1) % 2 at span
     omega
 
-/-- A decomposition with span-aligned attaching turns uses no root-port
-exceptions. -/
-theorem CoveredDecompositionWithBoundaryTurns.toRootPorts
+/-- A decomposition with span-aligned attaching turns is an enclosing
+ceiling decomposition. -/
+theorem CoveredDecompositionWithBoundaryTurns.toCeilingDecomposition
     (shape : CoveredDecompositionWithBoundaryTurns order injective g) :
-    ∃ encloses, CoveredDecompositionWithRootPorts order injective g encloses := by
+    CeilingDecomposition order injective g g := by
   induction shape with
-  | turns onlyTurns => exact ⟨false, .turns onlyTurns⟩
-  | covered chain cover attaching _ ih =>
+  | turns onlyTurns => exact .turns onlyTurns
+  | covered chain _ attaching _ ih =>
     let root (t) := Classical.choose ((gapSegment_bijective order injective).2
       (chain.component t).val.val.ofBelowHeight)
     have atRoot (t) := Classical.choose_spec ((gapSegment_bijective order injective).2
       (chain.component t).val.val.ofBelowHeight)
-    have branches (t) := ih t (root t) (atRoot t)
-    choose enclosing lower using branches
-    refine ⟨true, .covered chain cover enclosing (fun incident => Or.inl (attaching incident)) ?_⟩
+    refine .ceiling chain root (fun incident => Or.inl (attaching incident)) ?_
     intro t q atQ
     have eq := gapSegment_injective order injective (atQ.trans (atRoot t).symm)
     subst q
-    exact lower t
+    exact ih t _ (atRoot t)
 
 /-- Assemble a maximal component whose attaching turns meet its span
 boundaries at every recursive level. -/
@@ -9197,35 +9114,68 @@ theorem CoveredDecompositionWithBoundaryTurns.assemble
     (gm : g ∈ blocks.columns i)
     (highest : ∀ {p}, p ∈ blocks.columns i → p ≠ g → height (gapRun word p) < height (gapRun word g)) :
     blocks.HasCheckedComponentOrder order injective i := by
-  obtain ⟨_, rootShape⟩ := CoveredDecompositionWithBoundaryTurns.toRootPorts shape
-  exact rootShape.assemble stations checked top gm highest
+  exact shape.toCeilingDecomposition.assemble stations checked top gm highest
+
+private noncomputable def contactRootGap (order : WordDrawingOrder x height)
+    (injective : Function.Injective height) {g : Gap word}
+    (A : CeilingContact (gapSegment order injective g)) : Gap word :=
+  Classical.choose ((gapSegment_bijective order injective).2 A.val.val.ofBelowHeight)
+
+private theorem gapSegment_contactRootGap (order : WordDrawingOrder x height)
+    (injective : Function.Injective height) {g : Gap word}
+    (A : CeilingContact (gapSegment order injective g)) :
+    gapSegment order injective (contactRootGap order injective A) = A.val.val.ofBelowHeight :=
+  Classical.choose_spec ((gapSegment_bijective order injective).2 A.val.val.ofBelowHeight)
 
 /-- The local attaching condition for a ceiling when its children's
 orders may enclose their roots. -/
 def CeilingAttachingTurnsCompatible (order : WordDrawingOrder x height)
     (injective : Function.Injective height) (g : Gap word) : Prop :=
   AttachingPortsCompatible order injective g (strictLowerColumns order injective g)
-    (fun A : CeilingContact (gapSegment order injective g) => A.val.val.ofBelowHeight) (fun _ => true)
+    (fun A : CeilingContact (gapSegment order injective g) => A.val.val.ofBelowHeight) (contactRootGap order injective)
 
-/-- A component has a recursive assembly whenever each of its
-sublevels has compatible attaching turns. -/
-theorem CoveredDecompositionWithRootPorts.of_compatible_attaching_turns
+/-- An enclosure choice at one level is supported either by the
+usual attachment conditions or by two disjoint ceilings over a base. -/
+def LocalCeilingChoice (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (anchor : Gap word → Gap word) (g : Gap word) : Prop :=
+  (anchor g = g ∧ AttachingPortsCompatible order injective g (strictLowerColumns order injective g)
+    (fun A : CeilingContact (gapSegment order injective g) => A.val.val.ofBelowHeight)
+    (fun A => anchor (contactRootGap order injective A))) ∨
+  ∃ base, CeilingsWithCommonBase order injective g (anchor g) base (anchor base)
+
+/-- Local enclosure choices at all sublevels give a recursive
+decomposition with those enclosing tunnels. -/
+theorem CeilingDecomposition.of_local_choices
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
-    (checked : check (drawWord x height) = true)
+    (checked : check (drawWord x height) = true) (anchor : Gap word → Gap word)
     (fits : ∀ p : Gap word, (gapSegment order injective p).Within (gapSegment order injective g) →
-      CeilingAttachingTurnsCompatible order injective p) :
-    CoveredDecompositionWithRootPorts order injective g true := by
+      LocalCeilingChoice order injective anchor p) :
+    CeilingDecomposition order injective g (anchor g) := by
   classical
   induction g using (measure fun p : Gap word => (gapSegment order injective p).height).wf.induction with
   | h g ih =>
     let seg := gapSegment order injective
-    have atRoof : CeilingAttachingTurnsCompatible order injective g := fits g (Within.refl _)
+    rcases fits g (Within.refl _) with ⟨atG, atRoof⟩ | ⟨base, pair⟩
+    swap
+    · apply CeilingDecomposition.pair pair
+      have low : (seg base).height < (seg g).height := by
+        simpa only [seg, Segment.height, gapSegment_height] using
+          (pair.lowerBase base (Within.refl _)).trans pair.lowerCeiling
+      have pm : base ∈ sublevelColumns (order := order) (injective := injective) (seg base) :=
+        mem_sublevelColumns.mpr (Within.refl _)
+      have own : (seg base).Within (seg g) :=
+        mem_sublevelColumns.mp (pair.columns ▸ Finset.mem_insert_of_mem (Finset.mem_insert_of_mem pm))
+      exact ih base low (fun p inside => fits p (inside.trans own))
+    rw [atG]
     by_cases turns : ∀ j : Fin word.length, (seg j.castSucc).Within (seg g) →
       (seg j.succ).Within (seg g) → (word.get j).switchWalls = false
     · exact .turns turns
     have children (A : CeilingContact (seg g)) (q : Gap word)
         (eq : seg q = A.val.val.ofBelowHeight) :
-        CoveredDecompositionWithRootPorts order injective q true := by
+        CeilingDecomposition order injective q (anchor (contactRootGap order injective A)) := by
+      have eqQ : contactRootGap order injective A = q :=
+        gapSegment_injective order injective ((gapSegment_contactRootGap order injective A).trans eq.symm)
+      rw [eqQ]
       have less : (seg q).height < (seg g).height := by
         rw [eq]
         exact (mem_belowHeight.mp A.val.val.runMem).2
@@ -9237,7 +9187,8 @@ theorem CoveredDecompositionWithRootPorts.of_compatible_attaching_turns
     · obtain ⟨m, ⟨chain⟩⟩ := exists_covered_ceiling_chain order injective stations checked covered
       have same : chain.lowerColumns = strictLowerColumns order injective g :=
         Finset.ext fun _ => (chain.mem_lowerColumns_iff_within checked).trans mem_strictLowerColumns.symm
-      refine .ceiling chain (fun _ => true) ?_ (fun t => children (chain.component t))
+      refine .ceiling chain (fun t => anchor (contactRootGap order injective (chain.component t))) ?_
+        (fun t => children (chain.component t))
       intro j incident
       have root : IncidentCut (strictLowerColumns order injective g) g j := same ▸ incident
       rcases atRoof root with edge | ⟨A, tag, atRoot⟩ | ⟨A, own, unused, sides⟩
@@ -9261,7 +9212,17 @@ theorem CoveredDecompositionWithRootPorts.of_compatible_attaching_turns
           exact ⟨A⟩
         · obtain ⟨A, _⟩ := exists_contact_of_mem_strictLowerColumns checked (strict same before)
           exact ⟨A⟩
-      exact .separated covered contact (fun _ => true) atRoof children
+      exact .separated covered contact (fun A => anchor (contactRootGap order injective A)) atRoof children
+
+/-- A component has a recursive assembly whenever each of its
+sublevels has compatible attaching turns using their geometric roots. -/
+theorem CeilingDecomposition.of_compatible_attaching_turns
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (fits : ∀ p : Gap word, (gapSegment order injective p).Within (gapSegment order injective g) →
+      CeilingAttachingTurnsCompatible order injective p) :
+    CeilingDecomposition order injective g g :=
+  .of_local_choices stations checked id (fun p own => Or.inl ⟨rfl, fits p own⟩)
 
 /-- A location where the recursive ceiling construction needs a
 different wall placement. The turn is interior, attaches below the
@@ -9283,19 +9244,20 @@ attachment requiring a new placement at some sublevel. -/
 theorem exists_incompatible_interior_attachment
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
     (checked : check (drawWord x height) = true)
-    (missing : ¬ ∃ encloses, CoveredDecompositionWithRootPorts order injective g encloses) :
+    (missing : ¬ CeilingDecomposition order injective g g) :
     HasIncompatibleInteriorAttachment order injective g := by
   classical
   by_contra none
   apply missing
-  refine ⟨true, CoveredDecompositionWithRootPorts.of_compatible_attaching_turns stations checked ?_⟩
+  refine CeilingDecomposition.of_compatible_attaching_turns stations checked ?_
   intro p own j turn
   let seg := gapSegment order injective
   by_cases edge : x (markerPoint j) = (seg p).spanLeft ∨ x (markerPoint j) = (seg p).spanRight
   · exact Or.inl edge
   obtain ⟨A, owns⟩ := exists_contact_of_mem_strictLowerColumns checked (port_mem turn)
   by_cases atRoot : seg (portColumn p j) = A.val.val.ofBelowHeight
-  · exact Or.inr (Or.inl ⟨A, rfl, atRoot⟩)
+  · exact Or.inr (Or.inl ⟨A, gapSegment_injective order injective
+      ((gapSegment_contactRootGap order injective A).trans atRoot.symm), owns⟩)
   have works : ¬ UsesPage (sublevelColumns (order := order) (injective := injective)
       A.val.val.ofBelowHeight) (j.val % 2) ∧
       AttachingTurnFits (x := x) (height := height) (strictLowerColumns order injective p) p j := by
@@ -9324,7 +9286,7 @@ def RemainingOrdersWithSpanSides (word : List Junction) : Prop :=
       (∀ {p}, p ∈ blocks.columns i → p ≠ g → height (gapRun word p) < height (gapRun word g)) →
       ¬ blocks.InternalTurns i →
       blocks.NoCeilingAssemblyCertificate i order injective _stations checked →
-      (¬ ∃ encloses, CoveredDecompositionWithRootPorts order injective g encloses) →
+      (¬ CeilingDecomposition order injective g g) →
       HasIncompatibleInteriorAttachment order injective g →
       ¬ Nonempty (CoveredLaterGapOnMaximalFinalRun order injective g) →
       (∀ pre r keep m, drawWord x height = pre ++ [r] → r.marks = keep ++ [m] → g ≠ Fin.last _) →
@@ -9381,9 +9343,8 @@ theorem checkedComponentOrders_and_spanSides_of_remaining
       have low := lt_of_le_of_ne under.height_le
         (fun eq => ne (gapSegment_injective order injective (under.eq_of_height_eq checked eq)))
       simpa only [seg,Segment.height,gapSegment_height] using low
-    by_cases recursive : ∃ encloses, CoveredDecompositionWithRootPorts order injective g encloses
-    · obtain ⟨_, shape⟩ := recursive
-      exact shape.assemble stations checked top gm (@highest)
+    by_cases recursive : CeilingDecomposition order injective g g
+    · exact recursive.assemble stations checked top gm (@highest)
     have incompatible := exists_incompatible_interior_attachment stations checked recursive
     by_cases coveredLater : Nonempty (CoveredLaterGapOnMaximalFinalRun order injective g)
     · obtain ⟨shape⟩ := coveredLater

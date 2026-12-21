@@ -165,6 +165,7 @@ import MapFolding.CeilingCutPorts
 import MapFolding.CeilingCutRestriction
 import MapFolding.CeilingHalfOrders
 import MapFolding.CeilingCutInduction
+import MapFolding.CeilingPairOrders
 import MapFolding.TerminalRayCeiling
 import MapFolding.RetainedComponent
 import MapFolding.InitialRunCeiling

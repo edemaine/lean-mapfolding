@@ -1,0 +1,211 @@
+import MapFolding.UncoveredStripOrders
+import MapFolding.CoveredRunCeiling
+
+/-! Disjoint ceilings over one lower component can be added in either
+height order when the exterior ports fit the new attaching tunnels. -/
+
+namespace MapFolding.ComponentAssembly
+
+open GluingCandidate RayDiagram RayDiagram.Segment RayFaceAccounting
+  StackAssembly TunnelInsertion
+
+variable {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+variable {order : WordDrawingOrder x height} {injective : Function.Injective height}
+variable {first : Bool}
+
+/-- The indicated gap provides the enclosing tunnel of a sublevel
+order. Its abscissa and height need not identify the geometric root. -/
+structure SublevelWallOrder.Encloses {root : Segment (drawWord x height)}
+    (out : SublevelWallOrder order injective first root) (c : Gap word) : Prop where
+  owned : (gapSegment order injective c).Within root
+  inside : ∀ {p}, (gapSegment order injective p).Within root → p ≠ c →
+    InsideTunnel (coordinateInterval out.walls.coord p) (coordinateInterval out.walls.coord c)
+
+theorem SublevelWallOrder.RootEnclosed.encloses {g : Gap word}
+    {out : SublevelWallOrder order injective first (gapSegment order injective g)}
+    (root : out.RootEnclosed) : out.Encloses g :=
+  ⟨Within.refl _, fun own ne => root rfl own ne⟩
+
+theorem wall_inside_closed_tunnel {cols : Finset (Gap word)}
+    (wall : PartialWallOrder first word.get cols) {p q : Gap word} (pm : p ∈ cols)
+    (inside : p = q ∨ InsideTunnel (coordinateInterval wall.coord p) (coordinateInterval wall.coord q))
+    (a : Bool) :
+    wall.coord (false, q) ≤ wall.coord (a, p) ∧ wall.coord (a, p) ≤ wall.coord (true, q) := by
+  have width := wall.ordered p pm
+  rcases inside with rfl | ⟨low, high⟩ <;> cases a
+  · exact ⟨le_rfl, width.le⟩
+  · exact ⟨width.le, le_rfl⟩
+  · exact ⟨low.le, (width.trans high).le⟩
+  · exact ⟨(low.trans width).le, high.le⟩
+
+private theorem insert_outermost_with_exterior_ports
+    {cols : Finset (Gap word)} {g : Gap word}
+    (old : PartialWallOrder first word.get cols)
+    (absent : g ∉ cols) (turns : EnclosingTurns cols g word.get)
+    (free : ∀ {k p}, ¬ RetainedCut cols k → GapIncident p k → p ∈ cols →
+      ∀ a, old.Exposed (k.val % 2) (a, p))
+    (fits : ∀ {j k p}, IncidentCut cols g j → ¬ RetainedCut (insert g cols) k →
+      GapIncident p k → p ∈ cols → j.val % 2 = k.val % 2 →
+      p = portColumn g j ∨ InsideTunnel (coordinateInterval old.coord p)
+        (coordinateInterval old.coord (portColumn g j))) :
+    ∃ out : PartialWallOrder first word.get (insert g cols),
+      SameComparisons cols out.coord old.coord ∧
+      (∀ p ∈ cols, InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord g)) ∧
+      ∀ {k p}, ¬ RetainedCut (insert g cols) k → GapIncident p k → p ∈ insert g cols →
+        ∀ a, out.Exposed (k.val % 2) (a, p) := by
+  let ports : Set (Nat × Wall word.length) := {tag | ∃ k : Fin word.length,
+    ¬ RetainedCut (insert g cols) k ∧ GapIncident tag.2.2 k ∧ tag.2.2 ∈ insert g cols ∧ k.val % 2 = tag.1}
+  have active {side p} (tag : (side, p) ∈ ports) : p.2 ∈ insert g cols := tag.choose_spec.2.2.1
+  have ready : OutermostExposure old g ports := by
+    constructor
+    · intro j turn
+      have leaves : ¬ RetainedCut cols j := fun kept =>
+        absent (turn.elim (fun h => h.1 ▸ kept.1) (fun h => h.1 ▸ kept.2))
+      have inc : GapIncident (portColumn g j) j := by
+        unfold portColumn
+        split
+        · exact Or.inr rfl
+        · exact Or.inl rfl
+      exact free leaves inc (port_mem turn)
+    · intro side p tag mem
+      obtain ⟨k, leaves, inc, _, rfl⟩ := tag
+      exact ⟨free (fun kept => leaves ⟨Finset.mem_insert_of_mem kept.1, Finset.mem_insert_of_mem kept.2⟩)
+        inc mem p.1, fun j turn same => wall_inside_closed_tunnel old mem (fits turn leaves inc mem same) p.1⟩
+  obtain ⟨layout, keep, enclosed, exposed⟩ :=
+    (outermost_extension_with_exposure_iff old absent turns ports (fun {_ _} => active)).mpr ready
+  exact ⟨layout, keep, enclosed, fun {k p} leaves inc mem a => exposed _ _ ⟨k, leaves, inc, mem, rfl⟩⟩
+
+/-- Each exterior port on a new turn's page fits in the turn's
+attaching tunnel according to the given containment relation. -/
+def ExteriorPortsFit (cols : Finset (Gap word)) (g : Gap word)
+    (inside : Gap word → Gap word → Prop) : Prop :=
+  ∀ {j k p}, IncidentCut cols g j → ¬ RetainedCut (insert g cols) k →
+    GapIncident p k → p ∈ cols → j.val % 2 = k.val % 2 →
+    p = portColumn g j ∨ inside p (portColumn g j)
+
+/-- The base order supplies a requested containment either by
+geometric nesting or by its distinguished enclosing tunnel. -/
+def FitsInBase (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (base : Gap word) (enclosing : Gap word) (p q : Gap word) : Prop :=
+  (gapSegment order injective p).Within (gapSegment order injective base) ∧
+    ((GapOverlap x p q ∧ height (gapRun word p) < height (gapRun word q)) ∨ enclosing = q)
+
+/-- The sublevel at `g` consists of a lower component and two
+horizontally disjoint ceilings. The wall order can place `c`
+outside `g` while preserving all actual overlap nestings. -/
+structure CeilingsWithCommonBase (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (g c base : Gap word) (enclosing : Gap word) : Prop where
+  lowerCeiling : height (gapRun word c) < height (gapRun word g)
+  disjoint : ¬ GapOverlap x c g
+  lowerBase : ∀ p, (gapSegment order injective p).Within (gapSegment order injective base) →
+    height (gapRun word p) < height (gapRun word c)
+  columns : insert c (insert g (sublevelColumns (order := order) (injective := injective)
+    (gapSegment order injective base))) =
+    sublevelColumns (order := order) (injective := injective) (gapSegment order injective g)
+  basePorts : ∀ {j p}, ¬ RetainedCut (sublevelColumns (order := order) (injective := injective)
+      (gapSegment order injective base)) j →
+    GapIncident p j → (gapSegment order injective p).Within (gapSegment order injective base) →
+    UsesPage (sublevelColumns (order := order) (injective := injective) (gapSegment order injective base)) (j.val % 2) →
+    (x (markerPoint j) = (gapSegment order injective base).spanLeft ∨
+      x (markerPoint j) = (gapSegment order injective base).spanRight) ∨ enclosing = p
+  innerFits : ExteriorPortsFit (sublevelColumns (order := order) (injective := injective)
+    (gapSegment order injective base)) g (FitsInBase order injective base enclosing)
+  outerFits : ExteriorPortsFit (insert g (sublevelColumns (order := order) (injective := injective)
+    (gapSegment order injective base))) c (FitsInBase order injective base enclosing)
+
+/-- First enclose the base by `g`, then put `c` around both.
+The two placements preserve the base comparisons and exterior ports. -/
+theorem CeilingsWithCommonBase.assemble {g c base : Gap word} {enclosing : Gap word}
+    (shape : CeilingsWithCommonBase order injective g c base enclosing)
+    (lower : SublevelWallOrder order injective first (gapSegment order injective base))
+    (anchor : lower.Encloses enclosing) :
+    ∃ out : SublevelWallOrder order injective first (gapSegment order injective g), out.Encloses c := by
+  let cols := sublevelColumns (order := order) (injective := injective) (gapSegment order injective base)
+  let mid := insert g cols
+  have low {p} (pm : p ∈ cols) := shape.lowerBase p (mem_sublevelColumns.mp pm)
+  have absentG : g ∉ cols := fun gm => (shape.lowerCeiling.trans (low gm)).false
+  have apartGC : g ≠ c := fun eq => (lt_irrefl _) (eq ▸ shape.lowerCeiling)
+  have absentC : c ∉ mid := fun cm =>
+    (Finset.mem_insert.mp cm).elim apartGC.symm (fun bm => (lt_irrefl _) (low bm))
+  have oldC {j} (turn : IncidentCut mid c j) : IncidentCut cols c j := by
+    have noShared : ¬ IncidentCut ({c} : Finset (Gap word)) g j := by
+      intro link
+      have absent : g ∉ ({c} : Finset (Gap word)) := by simpa only [Finset.mem_singleton] using apartGC
+      have kind := enclosing_turns_of_lower_gaps order absent (fun {p} pm => by
+        rw [Finset.mem_singleton.mp pm]
+        exact shape.lowerCeiling) j link
+      have isTurn : (word.get j).switchWalls = false := by
+        split at kind <;> rw [kind] <;> rfl
+      have ov := RayStationStack.incident_gaps_overlap_of_turn order isTurn
+      apply shape.disjoint
+      rcases link with ⟨one, two⟩ | ⟨one, two⟩
+      · rw [← one, ← Finset.mem_singleton.mp two]
+        exact ov.symm
+      · rw [← one, ← Finset.mem_singleton.mp two]
+        exact ov
+    rcases turn with ⟨left, right⟩ | ⟨right, left⟩
+    · exact Or.inl ⟨left, (Finset.mem_insert.mp right).resolve_left (fun atG =>
+        noShared (Or.inr ⟨atG, Finset.mem_singleton.mpr left⟩))⟩
+    · exact Or.inr ⟨right, (Finset.mem_insert.mp left).resolve_left (fun atG =>
+        noShared (Or.inl ⟨atG, Finset.mem_singleton.mpr right⟩))⟩
+  have fromBase {p q} (qm : q ∈ cols) (ne : p ≠ q)
+      (fit : FitsInBase order injective base enclosing p q) :
+      InsideTunnel (coordinateInterval lower.walls.coord p) (coordinateInterval lower.walls.coord q) := by
+    rcases fit.2 with ⟨ov, low⟩ | eq
+    · exact lower.nested fit.1 (mem_sublevelColumns.mp qm) ov low
+    · exact (eq ▸ anchor).inside fit.1 ne
+  have firstFit {j k p} (turn : IncidentCut cols g j) (leaves : ¬ RetainedCut mid k)
+      (atP : GapIncident p k) (pm : p ∈ cols) (side : j.val % 2 = k.val % 2) :
+      p = portColumn g j ∨ InsideTunnel (coordinateInterval lower.walls.coord p)
+        (coordinateInterval lower.walls.coord (portColumn g j)) := by
+    by_cases eq : p = portColumn g j
+    · exact Or.inl eq
+    · exact Or.inr (fromBase (port_mem turn) eq ((shape.innerFits turn leaves atP pm side).resolve_left eq))
+  obtain ⟨inner, compare, wrapInner, freeInner⟩ := insert_outermost_with_exterior_ports lower.walls absentG
+    (enclosing_turns_of_lower_gaps order absentG (fun {_} pm => (low pm).trans shape.lowerCeiling))
+    (fun {_ _} leaves inc pm => lower.exposed leaves inc (mem_sublevelColumns.mp pm))
+    (fun {_ _ _} => firstFit)
+  have secondFit {j k p} (turn : IncidentCut mid c j) (leaves : ¬ RetainedCut (insert c mid) k)
+      (atP : GapIncident p k) (pm : p ∈ mid) (side : j.val % 2 = k.val % 2) :
+      p = portColumn c j ∨ InsideTunnel (coordinateInterval inner.coord p)
+        (coordinateInterval inner.coord (portColumn c j)) := by
+    by_cases eq : p = portColumn c j
+    · exact Or.inl eq
+    · have fit := (shape.outerFits turn leaves atP pm side).resolve_left eq
+      have oldP := mem_sublevelColumns.mpr fit.1
+      have oldPort := port_mem (oldC turn)
+      have nest := fromBase oldPort eq fit
+      exact Or.inr ⟨(compare oldPort oldP).mpr nest.1, (compare oldP oldPort).mpr nest.2⟩
+  have cTurns : EnclosingTurns mid c word.get :=
+    fun j turn => enclosing_turns_of_lower_gaps order (fun h => absentC (Finset.mem_insert_of_mem h))
+      (fun {_} => low) j (oldC turn)
+  obtain ⟨wall, finalCompare, wrap, free⟩ := insert_outermost_with_exterior_ports
+    inner absentC cTurns (fun {_ _} => freeInner) (fun {_ _ _} => secondFit)
+  have nestInner {p q} (pm : p ∈ mid) (qm : q ∈ mid) (ov : GapOverlap x p q)
+      (below : height (gapRun word p) < height (gapRun word q)) :
+      InsideTunnel (coordinateInterval inner.coord p) (coordinateInterval inner.coord q) := by
+    rcases Finset.mem_insert.mp pm with rfl | pb <;> rcases Finset.mem_insert.mp qm with rfl | qb
+    · exact ((lt_irrefl _) below).elim
+    · exact (((low qb).trans shape.lowerCeiling).not_gt below).elim
+    · exact wrapInner p pb
+    · have inside := lower.nested (mem_sublevelColumns.mp pb) (mem_sublevelColumns.mp qb) ov below
+      exact ⟨(compare qb pb).mpr inside.1, (compare pb qb).mpr inside.2⟩
+  have nest {p q} (pm : p ∈ insert c mid) (qm : q ∈ insert c mid) (ov : GapOverlap x p q)
+      (below : height (gapRun word p) < height (gapRun word q)) :
+      InsideTunnel (coordinateInterval wall.coord p) (coordinateInterval wall.coord q) := by
+    rcases Finset.mem_insert.mp pm with rfl | keptP <;> rcases Finset.mem_insert.mp qm with rfl | keptQ
+    · exact ((lt_irrefl _) below).elim
+    · rcases Finset.mem_insert.mp keptQ with rfl | qb
+      · exact (shape.disjoint ov).elim
+      · exact ((low qb).not_gt below).elim
+    · exact wrap p keptP
+    · have inside := nestInner keptP keptQ ov below
+      exact ⟨(finalCompare keptQ keptP).mpr inside.1, (finalCompare keptP keptQ).mpr inside.2⟩
+  obtain ⟨out, coords⟩ := SublevelWallOrder.of_columns_eq shape.columns wall
+    (fun {_ _} => nest) (fun {_ _} => free)
+  refine ⟨out, ⟨mem_sublevelColumns.mp (shape.columns ▸ Finset.mem_insert_self c mid), ?_⟩⟩
+  intro p own ne
+  rw [coords]
+  exact wrap p ((Finset.mem_insert.mp (shape.columns.symm ▸ mem_sublevelColumns.mpr own)).resolve_left ne)
+
+end MapFolding.ComponentAssembly
