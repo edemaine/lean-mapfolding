@@ -229,18 +229,23 @@ private theorem enclosing_extension_of_east (j : Fin n)
   exact ⟨prepend_columns j ▸ walls,fun a => (transfer (prepend_columns j) walls _ _).mpr (freeNew a)⟩
 
 /-- If a suffix exposes its starting walls, prepending rays or east
-turns produces a full wall order. A ray puts the new gap on one side
-of the suffix and an east turn encloses the suffix. -/
-theorem PartialWallOrder.complete_of_no_west_before {start : Nat}
+turns produces a full wall order with exposed initial walls. A ray puts
+the new gap on one side of the suffix and an east turn encloses it. -/
+theorem PartialWallOrder.complete_with_initial_page_of_no_west_before {start : Nat}
     (bound : start ≤ n)
     (old : PartialWallOrder first word (suffixColumns n start))
     (free : ∀ a, old.Exposed ((start+1)%2) (a,⟨start,Nat.lt_succ_of_le bound⟩))
     (noWest : ∀ j : Fin n, j.val < start → word j ≠ .west) :
-    Nonempty (TunnelWallOrder first word) := by
+    ∃ layout : TunnelWallOrder first word, layout.InitialPageExposed := by
   induction start with
   | zero =>
-    obtain ⟨layout,_⟩ := old.complete (fun p => mem_suffixColumns.mpr (Nat.zero_le _))
-    exact ⟨layout⟩
+    have all (p : Column n) : p ∈ suffixColumns n 0 := mem_suffixColumns.mpr (Nat.zero_le _)
+    obtain ⟨layout,compare⟩ := old.complete all
+    let full := PartialWallOrder.restrict layout (suffixColumns n 0)
+    have same : SameComparisons (suffixColumns n 0) full.coord old.coord := compare
+    refine ⟨layout,fun k side a b => ?_⟩
+    have clear := (same.exposed_iff (p := (a,0)) (all 0) 1).mpr (free a)
+    exact clear k ⟨all _,all _⟩ side b
   | succ k ih =>
     let j : Fin n := ⟨k,bound⟩
     have oldFree (a : Bool) : old.Exposed (j.val%2) (a,j.succ) := by
@@ -256,6 +261,16 @@ theorem PartialWallOrder.complete_of_no_west_before {start : Nat}
     obtain ⟨walls,newFree⟩ := ready
     exact ih (Nat.le_of_succ_le bound) walls newFree (fun cut early => noWest cut (early.trans (Nat.lt_succ_self _)))
 
+/-- Extend an exposed suffix through a prefix of rays and east turns. -/
+theorem PartialWallOrder.complete_of_no_west_before {start : Nat}
+    (bound : start ≤ n)
+    (old : PartialWallOrder first word (suffixColumns n start))
+    (free : ∀ a, old.Exposed ((start+1)%2) (a,⟨start,Nat.lt_succ_of_le bound⟩))
+    (noWest : ∀ j : Fin n, j.val < start → word j ≠ .west) :
+    Nonempty (TunnelWallOrder first word) := by
+  obtain ⟨layout,_⟩ := old.complete_with_initial_page_of_no_west_before bound free noWest
+  exact ⟨layout⟩
+
 /-- A suffix wall order exposing both walls at the first
 column on the side of the junction immediately before the suffix. -/
 structure ExposedSuffixOrder (first : Bool) (word : Fin n → Junction) where
@@ -264,19 +279,27 @@ structure ExposedSuffixOrder (first : Bool) (word : Fin n → Junction) where
   order : PartialWallOrder first word (suffixColumns n start)
   exposed : ∀ a, order.Exposed ((start+1)%2) (a,⟨start,Nat.lt_succ_of_le bound⟩)
 
+/-- Extending an exposed suffix through rays and east turns leaves
+both initial walls exposed. -/
+theorem ExposedSuffixOrder.complete_with_initial_page (suffix : ExposedSuffixOrder first word)
+    (noWest : ∀ j : Fin n, j.val < suffix.start → word j ≠ .west) :
+    ∃ layout : TunnelWallOrder first word, layout.InitialPageExposed :=
+  suffix.order.complete_with_initial_page_of_no_west_before suffix.bound suffix.exposed noWest
+
 /-- Extend an exposed suffix if its preceding junctions are rays or east turns. -/
 theorem ExposedSuffixOrder.complete (suffix : ExposedSuffixOrder first word)
     (noWest : ∀ j : Fin n, j.val < suffix.start → word j ≠ .west) :
-    Nonempty (TunnelWallOrder first word) :=
-  suffix.order.complete_of_no_west_before suffix.bound suffix.exposed noWest
+    Nonempty (TunnelWallOrder first word) := by
+  obtain ⟨layout,_⟩ := suffix.complete_with_initial_page noWest
+  exact ⟨layout⟩
 
 open JunctionInterval in
-private theorem ExposedSuffixOrder.foldable_of_prepend_no_west_at_phase (first : Bool)
+private theorem ExposedSuffixOrder.initially_exposed_of_prepend_no_west_at_phase (first : Bool)
     (leading core : List Junction) (noWest : .west ∉ leading)
     (ready : ∃ suffix : ExposedSuffixOrder
         (tunnelPhase first (leading ++ core).get ⟨leading.length, by simp⟩) core.get,
       ∀ j : Fin core.length, j.val < suffix.start → core.get j ≠ .west) :
-    FlatFoldable (Assignment.fromJunctions first (leading ++ core).get) := by
+    ∃ layout : TunnelWallOrder first (leading ++ core).get, layout.InitialPageExposed := by
   let long := leading ++ core
   let interval : JunctionInterval long.length core.length := ⟨leading.length,List.length_append.ge⟩
   let phase := tunnelPhase first long.get (interval.gap 0)
@@ -344,8 +367,17 @@ private theorem ExposedSuffixOrder.foldable_of_prepend_no_west_at_phase (first :
       change interval.letters long.get k ≠ .west
       rw [reads]
       exact shortBefore k short
-  exact (flatFoldable_iff_tunnelWallOrder _ _).mpr
-    (walls.complete_of_no_west_before fits movedFree before)
+  exact walls.complete_with_initial_page_of_no_west_before fits movedFree before
+
+/-- Prepending rays and east turns to a word represented by an exposed
+suffix keeps the initial walls exposed, with the phase transported
+from the prefix to the suffix. -/
+theorem ExposedSuffixOrder.initially_exposed_of_prepend_no_west (first : Bool)
+    (leading core : List Junction) (noWest : .west ∉ leading)
+    (ready : ∀ phase, ∃ suffix : ExposedSuffixOrder phase core.get,
+      ∀ j : Fin core.length, j.val < suffix.start → core.get j ≠ .west) :
+    ∃ layout : TunnelWallOrder first (leading ++ core).get, layout.InitialPageExposed :=
+  initially_exposed_of_prepend_no_west_at_phase first leading core noWest (ready _)
 
 /-- Prepending a word shifts the suffix and its folded side. The
 constraint on the preceding letters applies to both parts of the word. -/
@@ -353,8 +385,9 @@ theorem ExposedSuffixOrder.foldable_of_prepend_no_west (first : Bool)
     (leading core : List Junction) (noWest : .west ∉ leading)
     (ready : ∀ phase, ∃ suffix : ExposedSuffixOrder phase core.get,
       ∀ j : Fin core.length, j.val < suffix.start → core.get j ≠ .west) :
-    FlatFoldable (Assignment.fromJunctions first (leading ++ core).get) :=
-  foldable_of_prepend_no_west_at_phase first leading core noWest (ready _)
+    FlatFoldable (Assignment.fromJunctions first (leading ++ core).get) := by
+  obtain ⟨layout,_⟩ := initially_exposed_of_prepend_no_west first leading core noWest ready
+  exact (flatFoldable_iff_tunnelWallOrder _ _).mpr ⟨layout⟩
 
 private theorem exposed_initial_order_of_terminal_page
     (layout : TunnelWallOrder first word) (free : layout.TerminalPageExposed) :
@@ -424,7 +457,9 @@ theorem _root_.MapFolding.TunnelWallOrder.flatFoldable_append_no_east_of_termina
       ∀ j : Fin core.length, j.val < start.start → core.get j ≠ .west := by
     rw [matching]
     exact ⟨start,fun j early => by rw [zero] at early; omega⟩
-  have folded := ExposedSuffixOrder.foldable_of_prepend_no_west_at_phase seam leading core noWest ready
+  obtain ⟨extended,_⟩ := ExposedSuffixOrder.initially_exposed_of_prepend_no_west_at_phase
+    seam leading core noWest ready
+  have folded := (flatFoldable_iff_tunnelWallOrder _ _).mpr ⟨extended⟩
   have normalized : FlatFoldable (Assignment.fromJunctions first long.get) :=
     (flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode first long.get)).mpr
       ((flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode seam long.get)).mp folded)

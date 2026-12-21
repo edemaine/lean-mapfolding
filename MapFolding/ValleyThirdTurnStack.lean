@@ -2028,7 +2028,9 @@ namespace MapFolding.GluingCandidate
 
 open RayDiagram RayMatching
 
-private theorem exposed_suffix_of_three_turn_rays_nested_match (first : Bool)
+/-- A nested valley match supplies a suffix exposed on its initial folded
+side. All preceding junctions are rays or east turns. -/
+theorem exposed_suffix_of_three_turn_rays_nested_match (first : Bool)
     (left pre underLast beyondLast ascent right : List Ray) (marked : right ≠ [])
     (fitLast : Arrangable 0 0 right underLast) (fitAscent : Arrangable 0 0 ascent.reverse (right ++ beyondLast)) :
     let w := valleyLabels left ++ [.east] ++ valleyLabels (pre ++ (underLast ++ beyondLast)) ++
@@ -2091,7 +2093,9 @@ theorem ThreeTurnValleyWithMarkedEnds.sound {w : List Junction}
   · rw [← solveWordCached_reverseWord w,flatFoldable_iff_reverseWord first w,reads]
     exact solveWordCached_sound_of_three_turn_rays first left middle ascent right firstMarked lastMarked
 
-private theorem exposed_suffix_of_three_turn_valley_right_match (first : Bool)
+/-- A balanced right-arm match supplies an exposed suffix when the ascent
+has no marks. -/
+theorem exposed_suffix_of_three_turn_valley_right_match (first : Bool)
     (left pre suffix right : List Ray) (marked : right ≠ [])
     (zero : balance suffix = 0) {v : Int} (fits : Arrangable 0 v right suffix) :
     let w : List Junction :=

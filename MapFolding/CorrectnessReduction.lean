@@ -1182,19 +1182,108 @@ theorem HasTerminalExposureSplit.of_no_east_before_west {w : List Junction}
     exact ⟨u ++ [.west],reverseWord v,false,false,by simp [List.append_assoc],
       by simpa only [List.nil_append] using left,right⟩
 
-private theorem valley_hasTerminalExposureSplit_of_match {left middle : List RayMatching.Ray}
-    (right : List RayMatching.Ray) (starts : left ≠ []) {net : Int}
-    (fit : RayMatching.Arrangable 0 net left.reverse middle) :
-    HasTerminalExposureSplit (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels right) := by
-  obtain ⟨⟨pre,last,read,checked,highest⟩,_⟩ := valley_arrangement_has_diagram_and_stack right starts fit
-  have ending := (valley_terminal_exposure_iff_highest_finish false left middle right starts).mpr
-    ⟨pre,last,checked,read,highest⟩
-  exact ⟨_,[],false,false,by simp [reverseWord],ending,empty_terminalExposure⟩
-
 private theorem HasTerminalExposureSplit.reverse {w : List Junction} (split : HasTerminalExposureSplit w) :
     HasTerminalExposureSplit (reverseWord w) := by
   obtain ⟨u,v,leftPhase,rightPhase,rfl,left,right⟩ := split
   exact ⟨v,u,rightPhase,leftPhase,by rw [reverseWord_append,reverseWord_reverseWord],right,left⟩
+
+/-- Initial exposure supplies an exposed split at the first column. -/
+theorem HasTerminalExposureSplit.of_initial_page {w : List Junction} {first : Bool}
+    (layout : TunnelWallOrder first w.get) (free : layout.InitialPageExposed) :
+    HasTerminalExposureSplit w := by
+  let order : TunnelWallOrder first (([] : List Junction) ++ w).get := layout
+  refine HasTerminalExposureSplit.of_splitPageExposed order (fun k side a b => ?_)
+  rcases side with ⟨earlier,_⟩ | ⟨_,later⟩
+  · exact (Nat.not_lt_zero _ earlier).elim
+  · have zero : (⟨([] : List Junction).length, by simp⟩ :
+        Fin ((([] : List Junction) ++ w).length + 1)) = 0 := Fin.ext (by simp)
+    have label : (([] : List Junction) ++ w).get k = w.get k := by
+      cases w <;> rfl
+    have linkEq : StackAssembly.link (([] : List Junction) ++ w).get k b =
+        StackAssembly.link w.get k b := by
+      unfold StackAssembly.link
+      rw [label]
+    simpa only [zero,order,linkEq] using free k later a b
+
+private theorem no_east_in_reverseWord {w : List Junction} (noWest : .west ∉ w) :
+    .east ∉ reverseWord w := by
+  intro present
+  obtain ⟨j,hj,eq⟩ := List.mem_map.mp present
+  have west : j = .west := by
+    simpa only [Junction.reverseTurn_reverseTurn,show Junction.east.reverseTurn = .west from rfl]
+      using congrArg Junction.reverseTurn eq
+  exact noWest (west ▸ List.mem_reverse.mp hj)
+
+/-- Two exposed factors can absorb a word whose west turns precede its
+east turns. The two factors are read toward the resulting split. -/
+theorem HasTerminalExposureSplit.of_exposed_peak {u middle v : List Junction}
+    {leftPhase rightPhase : Bool}
+    (left : ∃ layout : TunnelWallOrder leftPhase u.get, layout.TerminalPageExposed)
+    (right : ∃ layout : TunnelWallOrder rightPhase v.get, layout.TerminalPageExposed)
+    (noValley : ¬ [.east,.west] <+ middle) :
+    HasTerminalExposureSplit ((u ++ middle) ++ reverseWord v) := by
+  obtain ⟨up,down,rfl,noEast,noWest⟩ := split_west_then_east noValley
+  obtain ⟨left,freeLeft⟩ := left
+  obtain ⟨right,freeRight⟩ := right
+  refine ⟨u ++ up,v ++ reverseWord down,leftPhase,rightPhase,?_,
+    left.exists_layout_append_no_east_of_terminal_page freeLeft noEast,
+    right.exists_layout_append_no_east_of_terminal_page freeRight (no_east_in_reverseWord noWest)⟩
+  simp only [reverseWord_append,reverseWord_reverseWord,List.append_assoc]
+
+private theorem terminalExposure_of_no_east {w : List Junction} (noEast : .east ∉ w) :
+    ∃ layout : TunnelWallOrder false w.get, layout.TerminalPageExposed := by
+  obtain ⟨base,free⟩ := empty_terminalExposure
+  exact base.exists_layout_append_no_east_of_terminal_page free noEast
+
+private theorem terminalExposure_of_matched_valley {left middle : List RayMatching.Ray}
+    (right : List RayMatching.Ray) (starts : left ≠ []) {net : Int}
+    (fit : RayMatching.Arrangable 0 net left.reverse middle) :
+    ∃ layout : TunnelWallOrder false
+      (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels right).get,
+      layout.TerminalPageExposed := by
+  obtain ⟨⟨pre,last,read,checked,highest⟩,_⟩ := valley_arrangement_has_diagram_and_stack right starts fit
+  exact (valley_terminal_exposure_iff_highest_finish false left middle right starts).mpr
+    ⟨pre,last,checked,read,highest⟩
+
+private theorem terminalExposure_of_matched_valley_at_west {left middle : List RayMatching.Ray}
+    (starts : left ≠ []) {net : Int} (fit : RayMatching.Arrangable 0 net left.reverse middle) :
+    ∃ layout : TunnelWallOrder false (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west]).get,
+      layout.TerminalPageExposed := by
+  have result := terminalExposure_of_matched_valley [] starts fit
+  change ∃ layout : TunnelWallOrder false
+    ((valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west]) ++ []).get,
+    layout.TerminalPageExposed at result
+  rwa [List.append_nil] at result
+
+private theorem no_west_in_ray_labels (rays : List RayMatching.Ray) : .west ∉ valleyLabels rays := by
+  intro present
+  obtain ⟨r,_,eq⟩ := List.mem_map.mp present
+  cases r <;> cases eq
+
+theorem ArrangedValleyContinuation.hasTerminalExposureSplit {w : List Junction}
+    (shape : ArrangedValleyContinuation w) : HasTerminalExposureSplit w := by
+  obtain ⟨left,middle,tail,_,starts,fit,noValley,read | read⟩ := shape
+  · rw [read]
+    have split := HasTerminalExposureSplit.of_exposed_peak (v := [])
+      (terminalExposure_of_matched_valley_at_west starts fit) empty_terminalExposure noValley
+    rwa [show reverseWord [] = [] from rfl,List.append_nil] at split
+  · have split := HasTerminalExposureSplit.of_exposed_peak (v := [])
+      (terminalExposure_of_matched_valley_at_west starts fit) empty_terminalExposure noValley
+    rw [show reverseWord [] = [] from rfl,List.append_nil,← read] at split
+    simpa only [reverseWord_reverseWord] using split.reverse
+
+theorem ArrangedValleySplice.hasTerminalExposureSplit {w : List Junction}
+    (shape : ArrangedValleySplice w) : HasTerminalExposureSplit w := by
+  obtain ⟨left,leftMiddle,right,rightMiddle,middle,_,_,starts,ends,l,r,noValley,rfl⟩ := shape
+  exact HasTerminalExposureSplit.of_exposed_peak
+    (terminalExposure_of_matched_valley_at_west starts l) (terminalExposure_of_matched_valley_at_west ends r) noValley
+
+private theorem valley_hasTerminalExposureSplit_of_match {left middle : List RayMatching.Ray}
+    (right : List RayMatching.Ray) (starts : left ≠ []) {net : Int}
+    (fit : RayMatching.Arrangable 0 net left.reverse middle) :
+    HasTerminalExposureSplit (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels right) := by
+  have ending := terminalExposure_of_matched_valley right starts fit
+  exact ⟨_,[],false,false,by simp [reverseWord],ending,empty_terminalExposure⟩
 
 /-- A ray-bounded two-turn valley has a terminally exposed order in at
 least one traversal direction. The full match on one arm supplies it. -/
@@ -1233,18 +1322,123 @@ private theorem HasTerminalExposureSplit.of_few_turns_and_ray_ends {w : List Jun
     cases lastRay
   exact HasTerminalExposureSplit.of_ray_bounded_valley left middle right starts ends folded
 
+/-- An anchored left match splits the word at its last east turn.
+A nested right match instead exposes the initial walls. -/
+theorem HasTerminalExposureSplit.of_three_alternating_turns
+    (left middle ascent right : List RayMatching.Ray) (starts : left ≠ []) (ends : right ≠ [])
+    (folded : FlatFoldable (Assignment.fromJunctions false
+      (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels ascent ++
+        [Junction.east] ++ valleyLabels right).get)) :
+    HasTerminalExposureSplit (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+      valleyLabels ascent ++ [Junction.east] ++ valleyLabels right) := by
+  rcases three_turn_rays_matches_of_flatFoldable false left middle ascent right starts ends folded with
+    ⟨_,leftFit⟩ | ⟨pre,underLast,beyondLast,rfl,fitLast,fitAscent⟩
+  · have noValley : ¬ [.east,.west] <+ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right := by
+      intro bad
+      have mem := bad.subset (by simp : Junction.west ∈ [.east,.west])
+      simp [List.mem_append,no_west_in_ray_labels] at mem
+    exact ArrangedValleyContinuation.hasTerminalExposureSplit
+      ⟨left,middle,_,_,starts,leftFit,noValley,Or.inl (by simp only [List.append_assoc])⟩
+  · obtain ⟨suffix,clear⟩ := exposed_suffix_of_three_turn_rays_nested_match false
+      left pre underLast beyondLast ascent right ends fitLast fitAscent
+    obtain ⟨layout,free⟩ := suffix.complete_with_initial_page clear
+    exact HasTerminalExposureSplit.of_initial_page layout free
+
+theorem ArrangedNestedValleyPrefix.hasTerminalExposureSplit {w : List Junction}
+    (shape : ArrangedNestedValleyPrefix w) : HasTerminalExposureSplit w := by
+  obtain ⟨leading,pre,underLast,beyondLast,ascent,right,clear,marked,fitLast,fitAscent,read⟩ := shape
+  let core : List Junction := [Junction.east] ++ valleyLabels (pre ++ (underLast ++ beyondLast)) ++
+    [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
+  have orders (phase : Bool) : ∃ suffix : TunnelInsertion.ExposedSuffixOrder phase core.get,
+      ∀ j : Fin core.length, j.val < suffix.start → core.get j ≠ .west :=
+    exposed_suffix_of_three_turn_rays_nested_match phase [] pre underLast beyondLast ascent right
+      marked fitLast fitAscent
+  obtain ⟨layout,exposed⟩ :=
+    TunnelInsertion.ExposedSuffixOrder.initially_exposed_of_prepend_no_west false leading core clear orders
+  have split := HasTerminalExposureSplit.of_initial_page layout exposed
+  rcases read with read | read
+  · have eq : w = leading ++ core := by simpa only [core,List.append_assoc] using read
+    exact eq.symm ▸ split
+  · have eq : reverseWord w = leading ++ core := by simpa only [core,List.append_assoc] using read
+    rw [← eq] at split
+    simpa only [reverseWord_reverseWord] using split.reverse
+
+theorem ArrangedRightValleyPrefix.hasTerminalExposureSplit {w : List Junction}
+    (shape : ArrangedRightValleyPrefix w) : HasTerminalExposureSplit w := by
+  obtain ⟨leading,pre,suffix,right,_,clear,marked,zero,fit,read⟩ := shape
+  let core : List Junction := [Junction.east] ++ valleyLabels (pre ++ suffix) ++ [Junction.west,Junction.east] ++ valleyLabels right
+  have orders (phase : Bool) : ∃ order : TunnelInsertion.ExposedSuffixOrder phase core.get,
+      ∀ j : Fin core.length, j.val < order.start → core.get j ≠ .west :=
+    exposed_suffix_of_three_turn_valley_right_match phase [] pre suffix right marked zero fit
+  obtain ⟨layout,exposed⟩ :=
+    TunnelInsertion.ExposedSuffixOrder.initially_exposed_of_prepend_no_west false leading core clear orders
+  have split := HasTerminalExposureSplit.of_initial_page layout exposed
+  rcases read with read | read
+  · have eq : w = leading ++ core := by simpa only [core,List.append_assoc] using read
+    exact eq.symm ▸ split
+  · have eq : reverseWord w = leading ++ core := by simpa only [core,List.append_assoc] using read
+    rw [← eq] at split
+    simpa only [reverseWord_reverseWord] using split.reverse
+
+private theorem reverseWord_ray_endpoints {w : List Junction}
+    (first : w.head?.any Junction.switchWalls = true)
+    (last : w.getLast?.any Junction.switchWalls = true) :
+    (reverseWord w).head?.any Junction.switchWalls = true ∧
+      (reverseWord w).getLast?.any Junction.switchWalls = true := by
+  constructor
+  · rw [reverseWord,List.head?_map,List.head?_reverse]
+    simpa only [Option.any_map,Function.comp_def,Junction.switchWalls_reverseTurn] using last
+  · rw [reverseWord,List.getLast?_map,List.getLast?_reverse]
+    simpa only [Option.any_map,Function.comp_def,Junction.switchWalls_reverseTurn] using first
+
+/-- Three alternating turns with marked ends are covered by the split
+construction, in either traversal direction. -/
+theorem AlternatingThreeTurnValley.hasTerminalExposureSplit {w : List Junction}
+    (shape : AlternatingThreeTurnValley w) (first : w.head?.any Junction.switchWalls = true)
+    (last : w.getLast?.any Junction.switchWalls = true)
+    (folded : FlatFoldable (Assignment.fromJunctions false w.get)) :
+    HasTerminalExposureSplit w := by
+  obtain ⟨left,middle,ascent,right,read⟩ := shape
+  let target : List Junction := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+    valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
+  have construct (first : target.head?.any Junction.switchWalls = true)
+      (last : target.getLast?.any Junction.switchWalls = true)
+      (valid : FlatFoldable (Assignment.fromJunctions false target.get)) :
+      HasTerminalExposureSplit target := by
+    have starts : left ≠ [] := by
+      rintro rfl
+      simp [target,valleyLabels,Junction.switchWalls] at first
+    have ends : right ≠ [] := by
+      rintro rfl
+      change ((valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+        valleyLabels ascent ++ [Junction.east]) ++ []).getLast?.any Junction.switchWalls = true at last
+      rw [List.append_nil,List.getLast?_append_of_ne_nil _ (by simp : [Junction.east] ≠ [])] at last
+      cases last
+    exact HasTerminalExposureSplit.of_three_alternating_turns left middle ascent right starts ends valid
+  change w = target ∨ reverseWord w = target at read
+  rcases read with eq | eq
+  · subst w
+    exact construct first last folded
+  · have ends := reverseWord_ray_endpoints first last
+    have valid := (flatFoldable_iff_reverseWord false w).mp folded
+    have split := construct (eq ▸ ends.1) (eq ▸ ends.2) (eq ▸ valid)
+    rw [← eq] at split
+    simpa only [reverseWord_reverseWord] using split.reverse
+
 /-- To normalize a static fold to an exposed split, it suffices to
-consider reduced ray-ended words with at least three turns, an east turn
-before a west turn, and no adjacent east-west pair. -/
+consider reduced ray-ended valleys outside the anchored continuation,
+nested match, and alternating three-turn cases. -/
 theorem flatFoldable_hasTerminalExposureSplit_iff_reduced_valleys :
     (∀ w : List Junction, FlatFoldable (Assignment.fromJunctions false w.get) → HasTerminalExposureSplit w) ↔
     (∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
       w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
       [.east,.west] <+ w → ¬ [.east,.west] <:+: w →
       2 < (w.filter (fun j => !j.switchWalls)).length →
+      ¬ (ArrangedValleyContinuation w ∨ ArrangedValleySplice w ∨ ArrangedNestedValleyPrefix w ∨
+        ArrangedRightValleyPrefix w ∨ AlternatingThreeTurnValley w) →
       FlatFoldable (Assignment.fromJunctions false w.get) → HasTerminalExposureSplit w) := by
   classical
-  refine ⟨fun all w _ _ _ _ _ _ => all w,fun critical w => ?_⟩
+  refine ⟨fun all w _ _ _ _ _ _ _ => all w,fun critical w => ?_⟩
   induction w using (measure (fun w : List Junction => w.length)).wf.induction with
   | h w ih =>
     intro folded
@@ -1260,11 +1454,20 @@ theorem flatFoldable_hasTerminalExposureSplit_iff_reduced_valleys :
           · have first : (j :: tail).head?.any Junction.switchWalls = true := head
             by_cases few : ((j :: tail).filter (fun j => !j.switchWalls)).length ≤ 2
             · exact HasTerminalExposureSplit.of_few_turns_and_ray_ends few first last valley folded
+            by_cases known : ArrangedValleyContinuation (j :: tail) ∨ ArrangedValleySplice (j :: tail) ∨
+                ArrangedNestedValleyPrefix (j :: tail) ∨ ArrangedRightValleyPrefix (j :: tail) ∨
+                AlternatingThreeTurnValley (j :: tail)
+            · rcases known with continuation | splice | nested | right | alternating
+              · exact continuation.hasTerminalExposureSplit
+              · exact splice.hasTerminalExposureSplit
+              · exact nested.hasTerminalExposureSplit
+              · exact right.hasTerminalExposureSplit
+              · exact alternating.hasTerminalExposureSplit first last folded
             have noObstruction : ¬ RayBoundedAlternatingValleys (j :: tail) :=
               fun bad => bad.not_flatFoldable false folded
             exact critical (j :: tail) reduced first last valley
               (RayBoundedAlternatingValleys.not_infix_east_west noObstruction reduced (List.infix_refl _) first last)
-              (Nat.lt_of_not_ge few) folded
+              (Nat.lt_of_not_ge few) known folded
           · let pre := (j :: tail).dropLast
             let endLetter := (j :: tail).getLast (by simp)
             have read : pre ++ [endLetter] = j :: tail := List.dropLast_append_getLast _
@@ -1300,6 +1503,8 @@ theorem solveAssignment_complete_of_reduced_exposure
       w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
       [.east,.west] <+ w → ¬ [.east,.west] <:+: w →
       2 < (w.filter (fun j => !j.switchWalls)).length →
+      ¬ (ArrangedValleyContinuation w ∨ ArrangedValleySplice w ∨ ArrangedNestedValleyPrefix w ∨
+        ArrangedRightValleyPrefix w ∨ AlternatingThreeTurnValley w) →
       FlatFoldable (Assignment.fromJunctions false w.get) → HasTerminalExposureSplit w)
     (finish : ∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
       .east ∈ w → w.getLast? ≠ some .west →

@@ -1101,6 +1101,10 @@ exposed-split construction, it suffices to consider words with at least
 three turns, ray endpoints, an east turn before a west turn, and no adjacent
 EE, WW, or EW. A matched arm exposes an endpoint of a ray-bounded two-turn
 valley.
+Alternating three-turn valleys with ray endpoints also admit exposed splits.
+An anchored left match exposes an interior split, and a nested right match
+exposes the initial page. Completing a nested suffix through a prefix of
+rays and east turns preserves its initial exposure.
 For the construction of an extreme finish from an exposed order, it
 suffices to consider words containing an east turn, with no adjacent EE
 or WW and no terminal west turn.
