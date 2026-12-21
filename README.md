@@ -1013,6 +1013,10 @@ run preserves both cached acceptance and static foldability.
   either end. At each level, an attaching turn can meet a span
   endpoint or the root of a covered child that encloses its lower
   gaps. Wall orders pass their exposed ports up from the leaves.
+  An uncovered ceiling with a single lower component can use the
+  same construction. Its child chain has no joining rays. A leaf
+  with no retained cuts can expose every gap and still enclose
+  the lower gaps inside its root.
   On a maximal final run, a covered gap after the first marker inherits
   its child orders from the shorter prefix. The final run's entering
   turn attaches to a different component.

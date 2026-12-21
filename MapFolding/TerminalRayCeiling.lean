@@ -5583,13 +5583,13 @@ theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.final_turn_port_
 
 /-- Child span parities locate both attaching turns of a covered
 ceiling on the exposed pages of its end children. -/
-theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.turn_ports_use_exposed_ends_of_child_span_parity
+theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.turn_ports_use_exposed_ends_of_child_span_parity_of_covered_or_no_contacts
     {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
     {order : WordDrawingOrder x height} {injective : Function.Injective height} {g : Gap word} {m : Nat}
     (chain : CoveredCeilingChain order injective g m)
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
     (checked : check (drawWord x height) = true)
-    (covered : GapCovered x height g)
+    (coverOrEmpty : GapCovered x height g ∨ m = 0)
     (parity : ∀ t, (chain.component t).val.val.ofBelowHeight.SpanSidesOpposite)
     {j : Fin word.length} (incident : IncidentCut chain.lowerColumns g j) :
     (chain.Owns 0 (portColumn g j) ∧ j.val % 2 = (chain.phase + 1) % 2) ∨
@@ -5602,6 +5602,7 @@ theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.turn_ports_use_e
     by_cases page : j.val % 2 = (chain.phase + 1) % 2
     · exact Or.inl ⟨owner 0 ▸ own,page⟩
     · exact Or.inr ⟨owner (Fin.last m) ▸ own,by simp only [empty,Nat.add_zero]; omega⟩
+  have covered := coverOrEmpty.resolve_right empty
   let pos := Nat.pos_of_ne_zero empty
   let first : Fin m := ⟨0,pos⟩
   let last : Fin m := ⟨m - 1,by omega⟩
@@ -5648,6 +5649,20 @@ theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.turn_ports_use_e
     change ((chain.ray last).val.val + 1) % 2 ≠ s.val % 2 at different
     have jSide := (right_end_iff_parity atG).mp rightPoint
     exact Or.inr ⟨owner, by omega⟩
+
+theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.turn_ports_use_exposed_ends_of_child_span_parity
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height} {g : Gap word} {m : Nat}
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (covered : GapCovered x height g)
+    (parity : ∀ t, (chain.component t).val.val.ofBelowHeight.SpanSidesOpposite)
+    {j : Fin word.length} (incident : IncidentCut chain.lowerColumns g j) :
+    (chain.Owns 0 (portColumn g j) ∧ j.val % 2 = (chain.phase + 1) % 2) ∨
+    (chain.Owns (Fin.last m) (portColumn g j) ∧ j.val % 2 = (chain.phase + m) % 2) :=
+  chain.turn_ports_use_exposed_ends_of_child_span_parity_of_covered_or_no_contacts
+    stations checked (.inl covered) parity incident
 
 /-- A component order can expose the walls of an attaching gap when
 the gap is the root or no retained cut uses the attaching side. -/
@@ -7751,6 +7766,66 @@ variable {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex 
 variable {order : WordDrawingOrder x height} {injective : Function.Injective height}
 variable {first : Bool} {g : Gap word} {m : Nat}
 
+/-- A ceiling with exactly one strict lower component has an empty
+chain of joining rays, even if some of its span is uncovered. -/
+theorem exists_ceiling_chain_of_single_lower_component
+    (checked : check (drawWord x height) = true) {q : Gap word}
+    (low : (gapSegment order injective q).height < (gapSegment order injective g).height)
+    (under : (gapSegment order injective q).Within (gapSegment order injective g))
+    (only : ∀ p : Gap word, (gapSegment order injective p).Within (gapSegment order injective g) →
+      (gapSegment order injective p).height < (gapSegment order injective g).height →
+      (gapSegment order injective p).Within (gapSegment order injective q)) :
+    ∃ chain : CoveredCeilingChain order injective g 0,
+      (gapSegment order injective q) = (chain.component 0).val.val.ofBelowHeight := by
+  classical
+  let seg := gapSegment order injective
+  let ceiling := seg g
+  let root := (seg q).toBelowHeight low
+  have rootFull : root.ofBelowHeight = seg q := ofBelowHeight_toBelowHeight _ low
+  have rootTop : root.IsTop := by
+    intro b reaches
+    have below : b.ofBelowHeight.height < ceiling.height := (mem_belowHeight.mp b.runMem).2
+    have reachesFull : (seg q).Within b.ofBelowHeight :=
+      rootFull ▸ within_ofBelowHeight_iff.mpr reaches
+    have inside : b.ofBelowHeight.Within ceiling := by
+      rcases reachesFull.containers_chain under with bg | gb
+      · exact bg
+      · exact (below.not_ge gb.height_le).elim
+    obtain ⟨p, atP⟩ := (gapSegment_bijective order injective).2 b.ofBelowHeight
+    have back : b.ofBelowHeight.Within (seg q) := atP ▸ only p (atP.symm ▸ inside) (atP.symm ▸ below)
+    exact ofBelowHeight_injective ((within_ofBelowHeight_iff.mpr reaches).eq_of_height_eq checked
+      (le_antisymm reachesFull.height_le back.height_le))
+  let lower : LowerComponent ceiling := ⟨root, rootTop⟩
+  have reachesCeiling : root.ofBelowHeight.Within ceiling := rootFull.symm ▸ under
+  have meet : MeetsCeiling ceiling lower := by
+    obtain ⟨p, path, overlap⟩ := (connects_to_highest_iff_contact checked).mp reachesCeiling
+    exact (contact_iff_span_overlap checked lower.val).mp
+      ⟨p, lower.property.contains_connected path, overlap⟩
+  let contact : CeilingContact ceiling := ⟨lower, meet⟩
+  have unique (other : CeilingContact ceiling) : other = contact := by
+    obtain ⟨p, pWithin, overlap⟩ := (contact_iff_span_overlap checked other.val.val).mpr other.property
+    let b := other.val.val
+    have bLow : b.ofBelowHeight.height < ceiling.height := (mem_belowHeight.mp b.runMem).2
+    have bWithin : b.ofBelowHeight.Within ceiling :=
+      (connects_to_highest_iff_contact checked).mpr
+        ⟨p, pWithin.symm.mono (Nat.le_pred_of_lt bLow), overlap⟩
+    obtain ⟨r, atR⟩ := (gapSegment_bijective order injective).2 b.ofBelowHeight
+    have below : b.ofBelowHeight.Within (seg q) :=
+      atR ▸ only r (atR.symm ▸ bWithin) (atR.symm ▸ bLow)
+    exact Subtype.ext (Subtype.ext (other.val.property _ (within_ofBelowHeight_iff.mp (rootFull.symm ▸ below))))
+  let noRays : IsEmpty {j : Fin word.length // VisibleToGap x height j g} :=
+    ⟨fun j => no_visible_ray_of_single_lower_component checked low only j.val j.property⟩
+  have one (i j : Fin (0 + 1)) : i = j := Fin.ext (by
+    have := i.isLt
+    have := j.isLt
+    omega)
+  let component : Fin (0 + 1) ≃ CeilingContact ceiling :=
+    Equiv.ofBijective (fun _ => contact) ⟨fun i j _ => one i j, fun a => ⟨0, (unique a).symm⟩⟩
+  let chain : CoveredCeilingChain order injective g 0 :=
+    ⟨component, @Equiv.equivOfIsEmpty _ _ inferInstance noRays, fun i j lt => (lt.ne (one i j)).elim,
+      fun i => Fin.elim0 i, fun i => Fin.elim0 i, fun i => Fin.elim0 i, fun i => Fin.elim0 i⟩
+  exact ⟨chain, rootFull.symm⟩
+
 /-- Exterior cuts incident to lower gaps meet the span at either end. -/
 private def LowerPortsAtSpanEnds (columns : Finset (Gap word)) (g : Gap word) (left right : Nat) : Prop :=
   ∀ {j : Fin word.length} {p : Gap word}, ¬ RetainedCut columns j → GapIncident p j →
@@ -7767,7 +7842,7 @@ page of the corresponding end child. Both rays and turns may leave
 a lower component. -/
 private theorem boundary_port_uses_end_child
     (chain : CoveredCeilingChain order injective g m)
-    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (checked : check (drawWord x height) = true) (coverOrEmpty : GapCovered x height g ∨ m = 0)
     {j : Fin word.length} {p : Gap word} (incident : GapIncident p j) (mem : p ∈ chain.lowerColumns)
     (boundary : x (markerPoint j) = (gapSegment order injective g).spanLeft ∨
       x (markerPoint j) = (gapSegment order injective g).spanRight) :
@@ -7779,6 +7854,7 @@ private theorem boundary_port_uses_end_child
     by_cases page : j.val % 2 = (chain.phase + 1) % 2
     · exact Or.inl ⟨only 0 ▸ own, page⟩
     · exact Or.inr ⟨only (Fin.last m) ▸ own, by simp only [empty, Nat.add_zero]; omega⟩
+  have covered := coverOrEmpty.resolve_right empty
   let parity := child_span_sides chain checked
   let opposite := chain.opposite_contacts_of_child_span_parity parity
   obtain ⟨leftSpan, rightSpan⟩ := chain.span_eq_child_ends checked covered
@@ -7897,7 +7973,7 @@ private def RootEnclosed {columns : Finset (Gap word)} (layout : PartialWallOrde
 private theorem covered_order_with_boundary_or_root_ports
     (chain : CoveredCeilingChain order injective g m)
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
-    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (checked : check (drawWord x height) = true) (coverOrEmpty : GapCovered x height g ∨ m = 0)
     {enclosing : Fin (m + 1) → Bool}
     (attaching : AttachingPortsAtBoundaryOrRoot chain enclosing)
     (atEnds : LowerPortsAtSpanEnds (x := x) (insert g chain.lowerColumns) g
@@ -7933,7 +8009,7 @@ private theorem covered_order_with_boundary_or_root_ports
       intro kept
       exact leaves ⟨Finset.mem_insert_of_mem (part.mem_part.mp kept.1).1,
         Finset.mem_insert_of_mem (part.mem_part.mp kept.2).1⟩
-    rcases boundary_port_uses_end_child chain checked covered incident mem
+    rcases boundary_port_uses_end_child chain checked coverOrEmpty incident mem
       (atEnds leaves incident col (ne_roof_of_lower chain checked mem))
       with ⟨own, side⟩ | ⟨own, side⟩
     · exact Or.inl ⟨own, side, exposed own⟩
@@ -7974,8 +8050,8 @@ private theorem covered_order_with_boundary_or_root_ports
       omega
     · exact separate (r.trans finish.symm)
   have turnEnds (k) (inc : IncidentCut chain.lowerColumns g k) :=
-    chain.turn_ports_use_exposed_ends_of_child_span_parity
-      stations checked covered (child_span_sides chain checked) inc
+    chain.turn_ports_use_exposed_ends_of_child_span_parity_of_covered_or_no_contacts
+      stations checked coverOrEmpty (child_span_sides chain checked) inc
   have compatible {side p} (tag : (side, p) ∈ ports) (mem : p.2 ∈ chain.lowerColumns)
       (k) (inc : IncidentCut chain.lowerColumns g k) (samePage : k.val % 2 = side) :
       ∃ t, chain.Owns t p.2 ∧ chain.Owns t (portColumn g k) ∧
@@ -8003,7 +8079,7 @@ private theorem covered_order_with_boundary_or_root_ports
         cases a
         · exact ⟨outside.1.le, (ordered.trans outside.2).le⟩
         · exact ⟨(outside.1.trans ordered).le, outside.2.le⟩
-    have even := chain.even_contacts checked covered
+    have even : m % 2 = 0 := coverOrEmpty.elim (chain.even_contacts checked) (fun h => by rw [h])
     have location : chain.Owns u p.2 := by
       rcases turnEnds k inc with ⟨left, lp⟩ | ⟨right, rp⟩ <;>
         rcases portEnds tag mem with ⟨l, pageL, _⟩ | ⟨r, pageR, _⟩
@@ -8012,8 +8088,9 @@ private theorem covered_order_with_boundary_or_root_ports
       · omega
       · exact (chain.owns_unique checked right rootOwn) ▸ r
     exact ⟨u, location, rootOwn, bounds location⟩
-  obtain ⟨layout, contains, exposed, enclosed⟩ := chain.exists_wall_order_with_outermost_ceiling
-    stations checked covered opposite children
+  have strip := coverOrEmpty.elim (chain.exists_order first checked) (chain.exists_order_of_no_contacts first)
+  obtain ⟨layout, contains, exposed, enclosed⟩ := chain.exists_wall_order_with_outermost_ceiling_of_order
+    stations checked strip opposite children
     turnEnds ports (fun {_ _} => active) (fun {_ _} => portEnds) (fun {_ _} => compatible)
   exact ⟨layout, contains, fun {j p} leaves incident mem a =>
     exposed (j.val % 2) (a, p) ⟨j, leaves, incident, mem, rfl⟩, enclosed⟩
@@ -8038,9 +8115,11 @@ inductive CoveredDecompositionWithBoundaryTurns (order : WordDrawingOrder x heig
         CoveredDecompositionWithBoundaryTurns order injective q) :
       CoveredDecompositionWithBoundaryTurns order injective g
 
-/-- A covered decomposition records which children can expose their roots
-on both pages. A covered node encloses all its lower gaps, while a
-turn-only leaf needs its requested ports at its span endpoints. -/
+/-- A recursive decomposition records which children can expose their roots
+on both pages. A ceiling encloses all its lower gaps. A ceiling with one
+child has no joining rays and therefore needs no coverage condition.
+A turn-only leaf takes its ports at its span endpoints. A leaf with
+no retained cuts exposes all its gaps and encloses them in its root. -/
 inductive CoveredDecompositionWithRootPorts (order : WordDrawingOrder x height) (injective : Function.Injective height) :
     Gap word → Bool → Prop where
   | turns {g : Gap word}
@@ -8049,14 +8128,60 @@ inductive CoveredDecompositionWithRootPorts (order : WordDrawingOrder x height) 
         (gapSegment order injective j.succ).Within (gapSegment order injective g) →
         (word.get j).switchWalls = false) :
       CoveredDecompositionWithRootPorts order injective g false
-  | covered {g : Gap word} {m : Nat} (chain : CoveredCeilingChain order injective g m)
-      (cover : GapCovered x height g)
+  | cutFree {g : Gap word}
+      (noCut : ∀ j : Fin word.length, (gapSegment order injective j.castSucc).Within (gapSegment order injective g) →
+        (gapSegment order injective j.succ).Within (gapSegment order injective g) → False) :
+      CoveredDecompositionWithRootPorts order injective g true
+  | ceiling {g : Gap word} {m : Nat} (chain : CoveredCeilingChain order injective g m)
+      (coverOrEmpty : GapCovered x height g ∨ m = 0)
       (enclosing : Fin (m + 1) → Bool)
       (attaching : AttachingPortsAtBoundaryOrRoot chain enclosing)
       (children : ∀ (t : Fin (m + 1)) (q : Gap word),
         gapSegment order injective q = (chain.component t).val.val.ofBelowHeight →
         CoveredDecompositionWithRootPorts order injective q (enclosing t)) :
       CoveredDecompositionWithRootPorts order injective g true
+
+/-- A covered ceiling supplies the balance condition for its child chain. -/
+theorem CoveredDecompositionWithRootPorts.covered
+    (chain : CoveredCeilingChain order injective g m) (cover : GapCovered x height g)
+    (enclosing : Fin (m + 1) → Bool)
+    (attaching : AttachingPortsAtBoundaryOrRoot chain enclosing)
+    (children : ∀ (t : Fin (m + 1)) (q : Gap word),
+      gapSegment order injective q = (chain.component t).val.val.ofBelowHeight →
+      CoveredDecompositionWithRootPorts order injective q (enclosing t)) :
+    CoveredDecompositionWithRootPorts order injective g true :=
+  .ceiling chain (.inl cover) enclosing attaching children
+
+/-- Attach a ceiling to its sole child through a span endpoint or
+through the child's exposed root. -/
+theorem CoveredDecompositionWithRootPorts.of_single_lower_component
+    (checked : check (drawWord x height) = true) {q : Gap word} {encloses : Bool}
+    (low : (gapSegment order injective q).height < (gapSegment order injective g).height)
+    (under : (gapSegment order injective q).Within (gapSegment order injective g))
+    (only : ∀ p : Gap word, (gapSegment order injective p).Within (gapSegment order injective g) →
+      (gapSegment order injective p).height < (gapSegment order injective g).height →
+      (gapSegment order injective p).Within (gapSegment order injective q))
+    (attaching : ∀ {j}, GapIncident g j →
+      (gapSegment order injective (portColumn g j)).Within (gapSegment order injective q) →
+      (x (markerPoint j) = (gapSegment order injective g).spanLeft ∨
+        x (markerPoint j) = (gapSegment order injective g).spanRight) ∨
+      (encloses = true ∧ portColumn g j = q))
+    (child : CoveredDecompositionWithRootPorts order injective q encloses) :
+    CoveredDecompositionWithRootPorts order injective g true := by
+  obtain ⟨chain, childRoot⟩ := exists_ceiling_chain_of_single_lower_component checked low under only
+  refine .ceiling chain (.inr rfl) (fun _ => encloses) ?_ ?_
+  · intro j incident
+    have below := (chain.mem_lowerColumns_iff_within checked).mp (port_mem incident)
+    have atRoof : GapIncident g j := (incident.imp And.left And.left).imp Eq.symm Eq.symm
+    rcases attaching atRoof (only _ below.2 below.1) with boundary | ⟨h, rfl⟩
+    · exact Or.inl boundary
+    · exact Or.inr ⟨0, h, childRoot⟩
+  · intro t p root
+    have zero : t = 0 := Fin.ext (by have := t.isLt; omega)
+    subst t
+    have equal := gapSegment_injective order injective (root.trans childRoot.symm)
+    subst p
+    exact child
 
 private theorem transport_child_order
     {columns : Finset (Gap word)} (partition : RayChainPartition first x columns m) (t : Fin (m + 1))
@@ -8106,7 +8231,19 @@ private theorem child_order_of_covered_root_decomposition
           · exact ⟨fun atQ => by omega, fun atQ => atQ.trans atRight⟩
           · exact (Bool.false_ne_true impossible.1).elim)
       exact ⟨out, fun h => (Bool.false_ne_true h).elim⟩
-    | covered chain cover enclosing attaching lower =>
+    | cutFree noCut =>
+      obtain ⟨out, nest⟩ := parent.child_order_of_no_retained_cuts_with_containment first
+        stations checked opposite t (by
+          intro j kept
+          apply noCut j <;> rw [root]
+          · exact kept.1
+          · exact kept.2)
+      refine ⟨out, fun _ => ?_⟩
+      intro q p atQ mem ne
+      apply nest _ ne
+      rw [atQ]
+      exact (parent.mem_partition_part stations checked opposite).mp mem
+    | ceiling chain coverOrEmpty enclosing attaching lower =>
       have same : insert g chain.lowerColumns = partition.part t := Finset.ext fun q =>
         (parent.owns_iff_insert_lowerColumns chain checked root q).symm.trans
           (parent.mem_partition_part stations checked opposite).symm
@@ -8137,7 +8274,7 @@ private theorem child_order_of_covered_root_decomposition
           id (fun ⟨h, sameRoot⟩ => ⟨h, gapSegment_injective order injective (sameRoot.trans atQ.symm)⟩)
       choose orders enclosesRoot using children
       obtain ⟨layout, inside, exposed, enclosed⟩ :=
-        covered_order_with_boundary_or_root_ports chain stations checked cover attaching boundary orders enclosesRoot
+        covered_order_with_boundary_or_root_ports chain stations checked coverOrEmpty attaching boundary orders enclosesRoot
       obtain ⟨out, coords⟩ := transport_child_order partition t same layout inside exposed
       refine ⟨out, fun _ => ?_⟩
       intro q p eq mem distinct
@@ -8170,7 +8307,18 @@ theorem CoveredDecompositionWithRootPorts.assemble
       rw [same, ← root] at inner
       exact inner
     exact fun j kept => onlyTurns j (included kept.1) (included kept.2)
-  | covered chain covered enclosing attaching lower =>
+  | cutFree noCut =>
+    apply blocks.hasCheckedComponentOrder_of_no_retained_cuts order injective stations checked top
+    have root := blocks.highest_gap_eq_top_root checked top gm highest
+    have included {p : Gap word} (pm : p ∈ blocks.columns i) :
+        (gapSegment order injective p).Within (gapSegment order injective g) := by
+      have same := (top p g).mp ((blocks.mem_columns.mp pm).symm.trans (blocks.mem_columns.mp gm))
+      have inner := within_topComponent checked (gapSegment order injective p)
+      change (gapSegment order injective p).Within (topComponent checked (gapSegment order injective p)).val at inner
+      rw [same, ← root] at inner
+      exact inner
+    exact fun j kept => noCut j (included kept.1) (included kept.2)
+  | ceiling chain coverOrEmpty enclosing attaching lower =>
     have columns := blocks.columns_eq_insert_lowerColumns chain checked top gm highest
     have exterior {j : Fin word.length} {p : Gap word}
         (cross : blocks.index j.castSucc ≠ blocks.index j.succ) (port : GapIncident p j)
@@ -8207,7 +8355,7 @@ theorem CoveredDecompositionWithRootPorts.assemble
         id (fun ⟨h, sameRoot⟩ => ⟨h, gapSegment_injective order injective (sameRoot.trans root.symm)⟩)
     choose orders enclosesRoot using children
     obtain ⟨layout, nested, exposed, enclosed⟩ :=
-      covered_order_with_boundary_or_root_ports chain stations checked covered attaching ends orders enclosesRoot
+      covered_order_with_boundary_or_root_ports chain stations checked coverOrEmpty attaching ends orders enclosesRoot
     let walls : PartialWallOrder first word.get (blocks.columns i) := columns.symm ▸ layout
     have coords : walls.coord = layout.coord := by
       generalize blocks.columns i = dest at columns walls

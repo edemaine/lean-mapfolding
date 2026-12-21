@@ -97,6 +97,14 @@ theorem exists_order (first : Bool) (checked : check (drawWord x height) = true)
     (chain.colors_balanced checked covered)
   simpa only [List.length_ofFn, advance] using result
 
+/-- A single child needs no balance condition. -/
+theorem exists_order_of_no_contacts (first : Bool) (empty : m = 0) :
+    Nonempty (RayChain.Order m (chain.advance first)) := by
+  subst m
+  have result := RayChain.exists_order_of_balance (first ^^ decide (chain.phase % 2 = 1))
+    (List.ofFn chain.color) (by simp [balance])
+  simpa only [List.length_ofFn, advance] using result
+
 /-- The gaps in the lower component at a chain index. -/
 def Owns (i : Fin (m + 1)) (p : Gap word) : Prop :=
   (gapSegment order injective p).Within (chain.component i).val.val.ofBelowHeight
@@ -795,6 +803,48 @@ noncomputable def partition (first : Bool)
   exact ⟨fun h => h.2 ▸ chain.index_owns h.1,
     fun own => ⟨chain.mem_lowerColumns.mpr ⟨i, own⟩, chain.index_eq_of_owns checked own⟩⟩
 
+/-- Without retained cuts the overlap forest determines a local order
+that preserves every ancestor containment. -/
+theorem child_order_of_no_retained_cuts_with_containment (first : Bool)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (opposite : ∀ j k : Fin m, j.val + 1 = k.val → (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2)
+    (t : Fin (m + 1))
+    (noCut : ∀ j : Fin word.length, ¬ (chain.Owns t j.castSucc ∧ chain.Owns t j.succ)) :
+    ∃ out : (chain.partition first stations checked opposite).ChildOrder height t,
+      ∀ {p q : Gap word}, (gapSegment order injective p).Within (gapSegment order injective q) →
+        p ≠ q →
+        InsideTunnel (coordinateInterval out.order.coord p) (coordinateInterval out.order.coord q) := by
+  obtain ⟨wall, injectWalls, ordered, nest, apart, _⟩ :=
+    Segment.exists_ordered_component_walls checked (fun _ => false)
+  let seg := gapSegment order injective
+  let coord (p : Wall word.length) := wall (p.1, seg p.2)
+  let part := chain.partition first stations checked opposite
+  have inj := gapSegment_injective order injective
+  have distinct : Function.Injective coord := by
+    intro p q eq
+    obtain ⟨side, column⟩ := Prod.mk.inj (injectWalls eq)
+    exact Prod.ext side (inj column)
+  have laminar {p q : Gap word} (different : p ≠ q) :
+      LaminarTunnels (coordinateInterval coord p) (coordinateInterval coord q) := by
+    by_cases pq : (seg p).Within (seg q)
+    · exact Or.inr (Or.inr (Or.inl (nest pq (inj.ne different))))
+    by_cases qp : (seg q).Within (seg p)
+    · exact Or.inr (Or.inr (Or.inr (nest qp (inj.ne different.symm))))
+    exact (apart pq qp).elim Or.inl (fun h => Or.inr (Or.inl h))
+  have empty (j : Fin word.length) (kept : RetainedCut (part.part t) j) : False :=
+    noCut j ⟨(chain.mem_partition_part stations checked opposite).mp kept.1,
+      (chain.mem_partition_part stations checked opposite).mp kept.2⟩
+  let layout : PartialWallOrder first word.get (part.part t) :=
+    ⟨coord, distinct.injOn, fun p _ => ordered (seg p), fun _ _ ne => laminar ne,
+      fun j kept => (empty j kept).elim, fun j _ kept => (empty j kept).elim⟩
+  refine ⟨⟨layout, ?_, fun j _ p _ _ a k kept => (empty k kept).elim⟩, ?_⟩
+  · intro p q _ _ overlap low
+    have h : (seg p).height < (seg q).height := by simpa only [seg, Segment.height, gapSegment_height] using low
+    exact nest (Within.of_overlap h.le overlap) (fun eq => h.ne (congrArg Segment.height eq))
+  · intro p q within ne
+    exact nest within (inj.ne ne)
+
 /-- With no retained cut in a child, overlap nesting supplies its order
 and every incident wall is exposed. -/
 theorem child_order_of_no_retained_cuts (first : Bool)
@@ -804,19 +854,8 @@ theorem child_order_of_no_retained_cuts (first : Bool)
     (i : Fin (m + 1))
     (noCut : ∀ j : Fin word.length, ¬ (chain.Owns i j.castSucc ∧ chain.Owns i j.succ)) :
     Nonempty ((chain.partition first stations checked opposite).ChildOrder height i) := by
-  obtain ⟨coord, distinct, ordered, laminar, contains, step, _⟩ :=
-    RayStationStack.exists_laminar_coordinates first order injective stations checked
-  constructor
-  have empty (j : Fin word.length) :
-      ¬ RetainedCut ((chain.partition first stations checked opposite).part i) j := by
-    intro keep
-    rw [RetainedCut, chain.mem_partition_part, chain.mem_partition_part] at keep
-    exact noCut j keep
-  refine ⟨⟨coord, distinct.injOn, fun p _ => ordered p, fun _ _ ne => laminar ne,
-    fun j _ => step j, fun j _ kept => (empty j kept).elim⟩,
-    fun _ _ overlap low => contains overlap low, ?_⟩
-  intro j leaves p mem port a k kept
-  exact (empty k kept).elim
+  obtain ⟨order, _⟩ := chain.child_order_of_no_retained_cuts_with_containment first stations checked opposite i noCut
+  exact ⟨order⟩
 
 /-- The no-cut order applies independently to every child. -/
 theorem child_orders_of_no_retained_cuts (first : Bool)
@@ -830,6 +869,30 @@ theorem child_orders_of_no_retained_cuts (first : Bool)
 /-- Once the children have local orders exposing their ports and
 opposite interface sides, balance assembles all gaps below the ceiling.
 The resulting order retains exposure on the exterior side at each end. -/
+theorem exists_lower_wall_order_of_order {first : Bool}
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) (strip : Nonempty (RayChain.Order m (chain.advance first)))
+    (opposite : ∀ j k : Fin m, j.val + 1 = k.val → (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2)
+    (children : ∀ i, (chain.partition first stations checked opposite).ChildOrder height i) :
+    ∃ lower : TunnelInsertion.PartialWallOrder first word.get chain.lowerColumns,
+      (∀ {p q}, p ∈ chain.lowerColumns → q ∈ chain.lowerColumns → GapOverlap x p q →
+        height (gapRun word p) < height (gapRun word q) →
+        InsideTunnel (coordinateInterval lower.coord p) (coordinateInterval lower.coord q)) ∧
+      (∀ i, SameComparisons ((chain.partition first stations checked opposite).part i)
+        lower.coord (children i).order.coord) ∧
+      (∀ {p : Wall word.length}, chain.Owns 0 p.2 →
+        (children 0).order.Exposed ((chain.phase + 1) % 2) p →
+        lower.Exposed ((chain.phase + 1) % 2) p) ∧
+      (∀ {p : Wall word.length}, chain.Owns (Fin.last m) p.2 →
+        (children (Fin.last m)).order.Exposed ((chain.phase + m) % 2) p →
+        lower.Exposed ((chain.phase + m) % 2) p) := by
+  obtain ⟨strip⟩ := strip
+  obtain ⟨lower, contains, compare, start, finish⟩ := (chain.partition first stations checked opposite).assemble
+    order injective children (strip.withEndRequirements True True)
+  exact ⟨lower, contains, compare,
+    fun mem free => start ((chain.mem_partition_part stations checked opposite).mpr mem) trivial free,
+    fun mem free => finish ((chain.mem_partition_part stations checked opposite).mpr mem) trivial free⟩
+
 theorem exists_lower_wall_order {first : Bool}
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
     (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
@@ -846,13 +909,9 @@ theorem exists_lower_wall_order {first : Bool}
         lower.Exposed ((chain.phase + 1) % 2) p) ∧
       (∀ {p : Wall word.length}, chain.Owns (Fin.last m) p.2 →
         (children (Fin.last m)).order.Exposed ((chain.phase + m) % 2) p →
-        lower.Exposed ((chain.phase + m) % 2) p) := by
-  obtain ⟨strip⟩ := chain.exists_order first checked covered
-  obtain ⟨lower, contains, compare, start, finish⟩ := (chain.partition first stations checked opposite).assemble
-    order injective children (strip.withEndRequirements True True)
-  exact ⟨lower, contains, compare,
-    fun mem free => start ((chain.mem_partition_part stations checked opposite).mpr mem) trivial free,
-    fun mem free => finish ((chain.mem_partition_part stations checked opposite).mpr mem) trivial free⟩
+        lower.Exposed ((chain.phase + m) % 2) p) :=
+  chain.exists_lower_wall_order_of_order stations checked (chain.exists_order first checked covered)
+    opposite children
 
 /-- The partition includes exactly the strict descendants of the ceiling
 in the overlap forest. -/
@@ -1413,9 +1472,9 @@ theorem even_contacts (checked : check (drawWord x height) = true) (covered : Ga
 /-- Insert the covered ceiling around the lower components. An exterior
 port stays exposed when each same-side turn uses a tunnel enclosing that
 port within its child order. -/
-theorem exists_wall_order_with_outermost_ceiling {first : Bool}
+theorem exists_wall_order_with_outermost_ceiling_of_order {first : Bool}
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
-    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (checked : check (drawWord x height) = true) (strip : Nonempty (RayChain.Order m (chain.advance first)))
     (opposite : ∀ j k : Fin m, j.val + 1 = k.val → (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2)
     (children : ∀ i, (chain.partition first stations checked opposite).ChildOrder height i)
     (atEnd : ∀ j, IncidentCut chain.lowerColumns g j →
@@ -1440,7 +1499,7 @@ theorem exists_wall_order_with_outermost_ceiling {first : Bool}
       ∀ p ∈ chain.lowerColumns,
         InsideTunnel (coordinateInterval combined.coord p) (coordinateInterval combined.coord g) := by
   obtain ⟨lower, contains, compare, atStart, atFinish⟩ :=
-    chain.exists_lower_wall_order stations checked covered opposite children
+    chain.exists_lower_wall_order_of_order stations checked strip opposite children
   have absent : g ∉ chain.lowerColumns := fun mem => (lt_irrefl _) (chain.mem_lowerColumns_height_lt mem)
   have oldPort (j : Fin word.length) :
       (portColumn g j = j.castSucc ∨ portColumn g j = j.succ) := by
@@ -1488,6 +1547,36 @@ theorem exists_wall_order_with_outermost_ceiling {first : Bool}
     · exact encloses p pm
     · have nest := contains pm qm ov low
       exact ⟨(keep qm pm).mpr nest.1, (keep pm qm).mpr nest.2⟩
+
+theorem exists_wall_order_with_outermost_ceiling {first : Bool}
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (opposite : ∀ j k : Fin m, j.val + 1 = k.val → (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2)
+    (children : ∀ i, (chain.partition first stations checked opposite).ChildOrder height i)
+    (atEnd : ∀ j, IncidentCut chain.lowerColumns g j →
+      (chain.Owns 0 (portColumn g j) ∧ j.val % 2 = (chain.phase + 1) % 2) ∨
+      (chain.Owns (Fin.last m) (portColumn g j) ∧ j.val % 2 = (chain.phase + m) % 2))
+    (ports : Set (Nat × Wall word.length))
+    (active : ∀ {parity p}, (parity, p) ∈ ports → p.2 ∈ insert g chain.lowerColumns)
+    (portEnds : ∀ {parity p}, (parity, p) ∈ ports → p.2 ∈ chain.lowerColumns →
+      (chain.Owns 0 p.2 ∧ parity = (chain.phase + 1) % 2 ∧ (children 0).order.Exposed parity p) ∨
+      (chain.Owns (Fin.last m) p.2 ∧ parity = (chain.phase + m) % 2 ∧
+        (children (Fin.last m)).order.Exposed parity p))
+    (compatible : ∀ {parity p}, (parity, p) ∈ ports → p.2 ∈ chain.lowerColumns →
+      ∀ j, IncidentCut chain.lowerColumns g j → j.val % 2 = parity →
+        ∃ i, chain.Owns i p.2 ∧ chain.Owns i (portColumn g j) ∧
+          (children i).order.coord (false, portColumn g j) ≤ (children i).order.coord p ∧
+          (children i).order.coord p ≤ (children i).order.coord (true, portColumn g j)) :
+    ∃ combined : PartialWallOrder first word.get (insert g chain.lowerColumns),
+      (∀ {p q}, p ∈ insert g chain.lowerColumns → q ∈ insert g chain.lowerColumns →
+        GapOverlap x p q → height (gapRun word p) < height (gapRun word q) →
+        InsideTunnel (coordinateInterval combined.coord p) (coordinateInterval combined.coord q)) ∧
+      (∀ parity p, (parity, p) ∈ ports → combined.Exposed parity p) ∧
+      ∀ p ∈ chain.lowerColumns,
+        InsideTunnel (coordinateInterval combined.coord p) (coordinateInterval combined.coord g) :=
+  chain.exists_wall_order_with_outermost_ceiling_of_order stations checked
+    (chain.exists_order first checked covered) opposite children atEnd ports
+    (fun {_ _} => active) (fun {_ _} => portEnds) (fun {_ _} => compatible)
 
 /-- Enclosing a lower wall order preserves its local nesting and the
 exposure of requested port walls if the ceiling joins no lower cut. -/
