@@ -1334,6 +1334,379 @@ private theorem conditions_insert_below_unmarked
       rw [hidden,same,zero_add]
       exact gaps u v gap
 
+/-- If an east-west-east diagram finishes at an extreme, the last
+descent is lower than the first descent. The middle ascent is higher
+than the opening arm, which lies inside the span of the first descent. -/
+theorem east_west_east_extreme_finish_heights {a b c d : Run}
+    (checked : check [a,b,c,d] = true)
+    (firstEast : b.height < a.height) (west : b.height < c.height)
+    (lastEast : d.height < c.height)
+    (extreme : ∀ s ∈ [a,b,c], if d.forward then s.right < d.finish else d.finish < s.left) :
+    d.height < b.height ∧ a.height < c.height ∧ b.start < c.finish ∧ b.finish < a.start := by
+  let runs := [a,b,c,d]
+  have path := RunConnections.of_check checked
+  have joinAB := path.connectors a b (by simp)
+  have joinBC := path.connectors b c (by simp)
+  have joinCD := path.connectors c d (by simp)
+  simp only [joins,Bool.and_eq_true,beq_iff_eq,bne_iff_ne] at joinAB joinBC joinCD
+  have forwardA : a.forward = true := by
+    have simple := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).1
+    simp only [simpleCenterline,Bool.and_eq_true,List.head?_cons,Option.map_some,Option.getD_some] at simple
+    exact simple.1.1.1.1.1.2
+  have forwardB : b.forward = false := by cases dir : b.forward <;> simp_all
+  have forwardC : c.forward = true := by cases dir : c.forward <;> simp_all
+  have forwardD : d.forward = false := by cases dir : d.forward <;> simp_all
+  have ordered := ordered_of_check checked
+  have leftB : b.left = b.finish := min_eq_right (Nat.le_of_not_gt (of_decide_eq_false forwardB))
+  have rightB : b.right = b.start := max_eq_left (Nat.le_of_not_gt (of_decide_eq_false forwardB))
+  have leftC : c.left = c.start := min_eq_left (of_decide_eq_true forwardC).le
+  have rightC : c.right = c.finish := max_eq_right (of_decide_eq_true forwardC).le
+  have leftD : d.left = d.finish := min_eq_right (Nat.le_of_not_gt (of_decide_eq_false forwardD))
+  have rightD : d.right = d.start := max_eq_left (Nat.le_of_not_gt (of_decide_eq_false forwardD))
+  have cWide : c.start < c.finish := of_decide_eq_true forwardC
+  have bWide : b.finish < b.start := lt_of_le_of_ne
+    (Nat.le_of_not_gt (of_decide_eq_false forwardB))
+    (b.start_ne_finish (List.all_eq_true.mp ordered b (by simp))).symm
+  have dFar : d.finish < b.finish := by simpa [forwardD,leftB] using extreme b (by simp)
+  have dCovers : d.covers b.finish = true := by
+    have near : d.finish ≤ c.start := joinBC.1.1 ▸ dFar.le
+    simp [Run.covers,leftD,rightD,← joinCD.1.1,joinBC.1.1,cWide.le,near]
+  have distinct := (RunConditions.of_check checked).heights
+  simp only [List.map_cons,List.map_nil,List.nodup_cons,List.mem_cons,List.not_mem_nil,
+    or_false,not_or,List.nodup_nil,and_true] at distinct
+  have low : d.height < b.height := by
+    by_contra! high
+    have bridge := List.all_eq_true.mp joinBC.2 d (by simp [runs] : d ∈ runs)
+    have between : b.height < d.height := lt_of_le_of_ne high distinct.2.1.2
+    simp [min_eq_left west.le,max_eq_right west.le,between,lastEast,dCovers] at bridge
+  have wide : b.start < c.finish := by
+    by_contra! small
+    have bCovers : b.covers c.finish = true := by
+      simp [Run.covers,leftB,rightB,joinBC.1.1,cWide.le,small]
+    have bridge := List.all_eq_true.mp joinCD.2 b (by simp [runs] : b ∈ runs)
+    simp [min_eq_right lastEast.le,max_eq_left lastEast.le,low,west,bCovers] at bridge
+  have cCovers : c.covers a.finish = true := by
+    simp [Run.covers,leftC,rightC,joinAB.1.1,← joinBC.1.1,bWide.le,wide.le]
+  have high : a.height < c.height := by
+    by_contra! lowA
+    have bridge := List.all_eq_true.mp joinAB.2 c (by simp [runs] : c ∈ runs)
+    have between : c.height < a.height := lt_of_le_of_ne lowA (Ne.symm distinct.1.2.1)
+    simp [min_eq_right firstEast.le,max_eq_left firstEast.le,west,between,cCovers] at bridge
+  have contained : b.finish < a.start := by
+    by_contra! outside
+    have aCovers : a.covers b.finish = true := by
+      have heading : a.start < a.finish := of_decide_eq_true forwardA
+      have left : a.left = a.start := min_eq_left heading.le
+      have right : a.right = a.finish := max_eq_right heading.le
+      simp [Run.covers,left,right,outside,joinAB.1.1,bWide.le]
+    have bridge := List.all_eq_true.mp joinBC.2 a (by simp [runs] : a ∈ runs)
+    simp [min_eq_left west.le,max_eq_right west.le,firstEast,high,aCovers] at bridge
+  exact ⟨low,high,wide,contained⟩
+
+/-- The ascent of an east-west-east extreme finish matches the rays on
+the opening arm, the uncovered part of the first descent, and the
+part of the last descent beyond the first turn. -/
+theorem east_west_east_extreme_finish_visible_match {a b c d : Run}
+    (checked : check [a,b,c,d] = true)
+    (firstEast : b.height < a.height) (west : b.height < c.height)
+    (lastEast : d.height < c.height)
+    (extreme : ∀ s ∈ [a,b,c], if d.forward then s.right < d.finish else d.finish < s.left) :
+    Arrangable 0 0 (c.marksLeftToRight.map Prod.snd)
+      (((b.marksLeftToRight.filter (fun m => m.1 < a.left)) ++ a.marksLeftToRight ++
+        (d.marksLeftToRight.filter (fun m => b.right < m.1))).map Prod.snd) := by
+  let runs := [a,b,c,d]
+  obtain ⟨low,high,wide,contained⟩ := east_west_east_extreme_finish_heights checked firstEast west lastEast extreme
+  have path := RunConnections.of_check checked
+  have ab := path.connectors a b (by simp)
+  have bc := path.connectors b c (by simp)
+  have cd := path.connectors c d (by simp)
+  simp only [joins,Bool.and_eq_true,beq_iff_eq,bne_iff_ne] at ab bc cd
+  have forwardA : a.forward = true := by
+    have simple := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).1
+    simp only [simpleCenterline,Bool.and_eq_true,List.head?_cons,Option.map_some,Option.getD_some] at simple
+    exact simple.1.1.1.1.1.2
+  have forwardB : b.forward = false := by cases face : b.forward <;> simp_all
+  have forwardC : c.forward = true := by cases face : c.forward <;> simp_all
+  have forwardD : d.forward = false := by cases face : d.forward <;> simp_all
+  have aLeft : a.left = a.start := min_eq_left (of_decide_eq_true forwardA).le
+  have aRight : a.right = a.finish := max_eq_right (of_decide_eq_true forwardA).le
+  have bLeft : b.left = b.finish := min_eq_right (Nat.le_of_not_gt (of_decide_eq_false forwardB))
+  have bRight : b.right = b.start := max_eq_left (Nat.le_of_not_gt (of_decide_eq_false forwardB))
+  have cLeft : c.left = c.start := min_eq_left (of_decide_eq_true forwardC).le
+  have cRight : c.right = c.finish := max_eq_right (of_decide_eq_true forwardC).le
+  have dLeft : d.left = d.finish := min_eq_right (Nat.le_of_not_gt (of_decide_eq_false forwardD))
+  have dRight : d.right = d.start := max_eq_left (Nat.le_of_not_gt (of_decide_eq_false forwardD))
+  have leftEq : b.left = c.left := by rw [bLeft,cLeft,bc.1.1]
+  have rightEq : a.right = b.right := by rw [aRight,bRight,ab.1.1]
+  have rightEnd : d.right = c.right := by rw [dRight,cRight,cd.1.1]
+  have bBeforeA : b.left < a.left := by simpa only [bLeft,aLeft] using contained
+  have bBeforeC : b.right < c.right := by simpa only [bRight,cRight] using wide
+  have dBefore : d.left < c.left := by
+    rw [← leftEq,dLeft]
+    simpa [forwardD] using extreme b (by simp)
+  have allOrdered (r : Run) (mem : r ∈ runs) : r.wellOrdered = true :=
+    List.all_eq_true.mp (ordered_of_check checked) r mem
+  have aMem : a ∈ runs := by simp [runs]
+  have bMem : b ∈ runs := by simp [runs]
+  have cMem : c ∈ runs := by simp [runs]
+  have dMem : d ∈ runs := by simp [runs]
+  have memMark (r : Run) (m : Mark) : m ∈ r.marksLeftToRight ↔ m ∈ r.marks := by
+    cases dir : r.forward <;> simp [Run.marksLeftToRight,dir]
+  have bounds (r : Run) (mem : r ∈ runs) {m : Mark} (mark : m ∈ r.marksLeftToRight) :
+      r.left < m.1 ∧ m.1 < r.right :=
+    r.mark_inside (allOrdered r mem) ((memMark r m).mp mark)
+  let left := b.marksLeftToRight.filter (fun m => m.1 < a.left)
+  let right := d.marksLeftToRight.filter (fun m => b.right < m.1)
+  let seen := left ++ a.marksLeftToRight ++ right
+  have leftSpan (m : Mark) (mem : m ∈ left) : c.left < m.1 ∧ m.1 < a.left := by
+    exact ⟨leftEq ▸ (bounds b bMem (List.mem_filter.mp mem).1).1,of_decide_eq_true (List.mem_filter.mp mem).2⟩
+  have rightSpan (m : Mark) (mem : m ∈ right) : b.right < m.1 ∧ m.1 < c.right := by
+    exact ⟨of_decide_eq_true (List.mem_filter.mp mem).2,rightEnd ▸ (bounds d dMem (List.mem_filter.mp mem).1).2⟩
+  have aWidth : a.left < a.right := by simpa [aLeft,aRight] using of_decide_eq_true forwardA
+  have seenSpan (m : Mark) (mem : m ∈ seen) : c.left < m.1 ∧ m.1 < c.right := by
+    rcases List.mem_append.mp mem with inner | outer
+    · rcases List.mem_append.mp inner with before | inside
+      · obtain ⟨lo,hi⟩ := leftSpan m before
+        exact ⟨lo,hi.trans (aWidth.trans (rightEq ▸ bBeforeC))⟩
+      · obtain ⟨lo,hi⟩ := bounds a aMem inside
+        exact ⟨(leftEq ▸ bBeforeA).trans lo,(rightEq ▸ hi).trans bBeforeC⟩
+    · obtain ⟨lo,hi⟩ := rightSpan m outer
+      have bw : b.left < b.right := bBeforeA.trans (rightEq ▸ aWidth)
+      exact ⟨(leftEq ▸ bw).trans lo,hi⟩
+  have seenSorted : seen.Pairwise (fun p q => p.1 < q.1) := by
+    refine List.pairwise_append.mpr ⟨List.pairwise_append.mpr
+      ⟨(b.marks_increasing (allOrdered b bMem)).sublist List.filter_sublist,
+        a.marks_increasing (allOrdered a aMem),?_⟩,
+      (d.marks_increasing (allOrdered d dMem)).sublist List.filter_sublist,?_⟩
+    · intro p hp q hq
+      exact (leftSpan p hp).2.trans (bounds a aMem hq).1
+    · intro p hp q hq
+      have hi : p.1 < a.right := (List.mem_append.mp hp).elim
+        (fun m => (leftSpan p m).2.trans aWidth) (fun m => (bounds a aMem m).2)
+      exact (rightEq ▸ hi).trans (rightSpan q hq).1
+  have matching : c.marksLeftToRight.Sublist seen := by
+    let _ : Std.Irrefl (fun p q : Mark => p.1 < q.1) := ⟨fun p => Nat.lt_irrefl p.1⟩
+    let _ : Std.Antisymm (fun p q : Mark => p.1 < q.1) := ⟨fun _ _ p q => (Nat.lt_asymm p q).elim⟩
+    let sorted := c.marks_increasing (allOrdered c cMem)
+    apply List.sublist_of_subperm_of_pairwise (List.subperm_of_subset sorted.nodup ?_) sorted seenSorted
+    intro m mem
+    have mark := (memMark c m).mp mem
+    obtain ⟨lo,hi⟩ := bounds c cMem mem
+    by_cases before : m.1 < a.left
+    · have covered : b.covers m.1 = true := by
+        simp [Run.covers,leftEq,lo.le,before.le.trans (rightEq ▸ aWidth.le)]
+      exact List.mem_append_left _ (List.mem_append_left _ (List.mem_filter.mpr
+        ⟨(memMark b m).mpr (match_of_check checked cMem bMem mark west covered),decide_eq_true before⟩))
+    · by_cases after : b.right < m.1
+      · have covered : d.covers m.1 = true := by simp [Run.covers,rightEnd,dBefore.le.trans lo.le,hi.le]
+        exact List.mem_append_right _ (List.mem_filter.mpr
+          ⟨(memMark d m).mpr (match_of_check checked cMem dMem mark lastEast covered),decide_eq_true after⟩)
+      · have covered : a.covers m.1 = true := by
+          simp [Run.covers,rightEq,Nat.le_of_not_gt before,Nat.le_of_not_gt after]
+        exact List.mem_append_left _ (List.mem_append_right _
+          ((memMark a m).mpr (match_of_check checked cMem aMem mark high covered)))
+  have zero {lo hi : Nat} (seg : (lo,hi) ∈ c.segments) : gapBalance lo hi seen = 0 := by
+    obtain ⟨p,q⟩ := c.segment_endpoints_mem seg
+    have loBound := (c.point_between_edges (allOrdered c cMem) p).1
+    have hiBound := (c.point_between_edges (allOrdered c cMem) q).2
+    have covered : constrained runs c lo hi = true := (constrained_iff _ _ _ _).mpr fun x hx hx' =>
+      ⟨d,dMem,lastEast,dBefore.le.trans (loBound.trans hx),hx'.trans_le (hiBound.trans_eq rightEnd.symm)⟩
+    have checkGap := balance_of_check checked cMem seg covered
+    have coversC (x : Nat) (lx : lo < x) (rx : x < hi) : c.covers x = true := by
+      simp [Run.covers,loBound.trans lx.le,rx.le.trans hiBound]
+    have visA (x : Nat) : visible runs a c x = c.covers x := by
+      simp [visible,runs,high,firstEast.not_gt,(low.trans firstEast).not_gt]
+    have visB (x : Nat) : visible runs b c x = (c.covers x && !a.covers x) := by
+      simp [visible,runs,firstEast,high,west,low.not_gt]
+    have visD (x : Nat) : visible runs d c x = (c.covers x && !(a.covers x || b.covers x)) := by
+      simp [visible,runs,low,low.trans firstEast,high,west,lastEast]
+    let inGap : Mark → Bool := fun m => lo < m.1 && m.1 < hi
+    have swap (r : Run) (test : Mark → Bool) :
+        balanceWhere test r.marksLeftToRight = balanceWhere test r.marks := by
+      cases dir : r.forward <;> simp [Run.marksLeftToRight,dir,balanceWhere,
+        List.filter_reverse,List.map_reverse,balance_reverse]
+    have aEq : balanceWhere (fun m => inGap m && visible runs a c m.1) a.marks =
+        balanceWhere inGap a.marksLeftToRight := by
+      rw [swap]
+      unfold balanceWhere
+      congr 2
+      apply List.filter_congr
+      intro m _
+      by_cases lx : lo < m.1 <;> by_cases rx : m.1 < hi
+      · simp [inGap,lx,rx,visA,coversC m.1 lx rx]
+      all_goals simp [inGap,lx,rx]
+    have bEq : balanceWhere (fun m => inGap m && visible runs b c m.1) b.marks =
+        balanceWhere inGap left := by
+      unfold left
+      simp only [balanceWhere,List.filter_filter]
+      change _ = balanceWhere (fun m => inGap m && m.1 < a.left) b.marksLeftToRight
+      rw [swap]
+      unfold balanceWhere
+      congr 2
+      apply List.filter_congr
+      intro m mem
+      have before := (b.mark_inside (allOrdered b bMem) mem).2
+      by_cases lx : lo < m.1 <;> by_cases rx : m.1 < hi
+      · simp [inGap,lx,rx,visB,Run.covers,loBound.trans lx.le,rx.le.trans hiBound,rightEq,before.le]
+        by_cases side : m.1 < a.left
+        · simp [side,side.not_ge]
+        · simp [side,Nat.le_of_not_gt side]
+      all_goals simp [inGap,lx,rx]
+    have dEq : balanceWhere (fun m => inGap m && visible runs d c m.1) d.marks =
+        balanceWhere inGap right := by
+      unfold right
+      simp only [balanceWhere,List.filter_filter]
+      change _ = balanceWhere (fun m => inGap m && b.right < m.1) d.marksLeftToRight
+      rw [swap]
+      unfold balanceWhere
+      congr 2
+      apply List.filter_congr
+      intro m _
+      by_cases lx : lo < m.1 <;> by_cases rx : m.1 < hi
+      · have inB := loBound.trans lx.le
+        rw [← leftEq] at inB
+        by_cases outside : b.right < m.1
+        · simp [inGap,lx,rx,visD,Run.covers,loBound.trans lx.le,rx.le.trans hiBound,rightEq,outside.not_ge,outside]
+        · simp [inGap,lx,rx,visD,Run.covers,loBound.trans lx.le,rx.le.trans hiBound,inB,Nat.le_of_not_gt outside,outside]
+      all_goals simp [inGap,lx,rx]
+    have cEq : balanceWhere (fun m => inGap m && visible runs c c m.1) c.marks = 0 := by
+      simp [balanceWhere,visible,balance]
+    change visibleBalance runs c lo hi = 0 at checkGap
+    simp only [visibleBalance,runs,List.map_cons,List.map_nil,List.sum_cons,List.sum_nil,Int.add_zero] at checkGap
+    change balanceWhere (fun m => inGap m && visible runs a c m.1) a.marks +
+      (balanceWhere (fun m => inGap m && visible runs b c m.1) b.marks +
+        (balanceWhere (fun m => inGap m && visible runs c c m.1) c.marks +
+          balanceWhere (fun m => inGap m && visible runs d c m.1) d.marks)) = 0 at checkGap
+    rw [aEq,bEq,cEq,zero_add] at checkGap
+    simp only [gapBalance,seen,balanceWhere,List.filter_append,List.map_append,balance_append]
+    change balanceWhere inGap left + balanceWhere inGap a.marksLeftToRight + balanceWhere inGap right = 0
+    omega
+  exact Run.arrangable_of_positioned_gaps (allOrdered c cMem) matching seenSorted seenSpan
+    (fun {_ _} seg => zero seg)
+
+private theorem split_sorted_marks_at (t : Nat) (xs : List Mark)
+    (sorted : xs.Pairwise (fun m n => m.1 < n.1)) (away : ∀ m ∈ xs, m.1 ≠ t) :
+    xs = xs.filter (fun m => m.1 < t) ++ xs.filter (fun m => t < m.1) := by
+  induction xs with
+  | nil => rfl
+  | cons m rest ih =>
+    obtain ⟨ahead,tail⟩ := List.pairwise_cons.mp sorted
+    have tailAway := fun n mem => away n (List.mem_cons_of_mem _ mem)
+    by_cases earlier : m.1 < t
+    · simp only [List.filter_cons,earlier,decide_true,lt_asymm earlier,decide_false,
+        Bool.false_eq_true,ite_true,ite_false,List.cons_append]
+      simpa only [Bool.false_eq_true,ite_false] using congrArg (List.cons m) (ih tail tailAway)
+    · have later : t < m.1 := lt_of_le_of_ne (Nat.le_of_not_gt earlier)
+        (Ne.symm (away m List.mem_cons_self))
+      have all : ∀ n ∈ rest, t < n.1 := fun n mem => later.trans (ahead n mem)
+      have noLeft : rest.filter (fun n => n.1 < t) = [] :=
+        List.filter_eq_nil_iff.mpr (fun n mem => by simp [(all n mem).not_gt])
+      have allRight : rest.filter (fun n => t < n.1) = rest :=
+        List.filter_eq_self.mpr (fun n mem => decide_eq_true (all n mem))
+      simp [earlier,later,noLeft,allRight]
+
+/-- An extreme endpoint forces three compatible matches in the
+east-west-east diagram. The two lower matches use nested windows,
+and the ascent matches the rays visible after inserting the opening arm. -/
+theorem east_west_east_extreme_finish_compatible_matches {a b c d : Run}
+    (checked : check [a,b,c,d] = true)
+    (firstEast : b.height < a.height) (west : b.height < c.height)
+    (lastEast : d.height < c.height)
+    (extreme : ∀ s ∈ [a,b,c], if d.forward then s.right < d.finish else d.finish < s.left) :
+    ∃ (beforeB underA beforeD underB beyondD : List Ray),
+      b.marksLeftToRight.map Prod.snd = beforeB ++ underA ∧
+      d.marksLeftToRight.map Prod.snd = beforeD ++ (underB ++ beyondD) ∧
+      Arrangable 0 0 (a.marksLeftToRight.map Prod.snd) underA ∧
+      Arrangable 0 0 (b.marksLeftToRight.map Prod.snd) underB ∧
+      Arrangable 0 0 (c.marksLeftToRight.map Prod.snd) (beforeB ++ a.marksLeftToRight.map Prod.snd ++ beyondD) := by
+  let runs := [a,b,c,d]
+  obtain ⟨low,high,wide,contained⟩ := east_west_east_extreme_finish_heights checked firstEast west lastEast extreme
+  have path := RunConnections.of_check checked
+  have ab := path.connectors a b (by simp)
+  have bc := path.connectors b c (by simp)
+  have cd := path.connectors c d (by simp)
+  simp only [joins,Bool.and_eq_true,beq_iff_eq,bne_iff_ne] at ab bc cd
+  have forwardA : a.forward = true := by
+    have simple := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).1
+    simp only [simpleCenterline,Bool.and_eq_true,List.head?_cons,Option.map_some,Option.getD_some] at simple
+    exact simple.1.1.1.1.1.2
+  have forwardB : b.forward = false := by cases face : b.forward <;> simp_all
+  have forwardD : d.forward = false := by
+    have forwardC : c.forward = true := by cases face : c.forward <;> simp_all
+    cases face : d.forward <;> simp_all
+  have aLeft : a.left = a.start := min_eq_left (of_decide_eq_true forwardA).le
+  have aRight : a.right = a.finish := max_eq_right (of_decide_eq_true forwardA).le
+  have bLeft : b.left = b.finish := min_eq_right (Nat.le_of_not_gt (of_decide_eq_false forwardB))
+  have bRight : b.right = b.start := max_eq_left (Nat.le_of_not_gt (of_decide_eq_false forwardB))
+  have dLeft : d.left = d.finish := min_eq_right (Nat.le_of_not_gt (of_decide_eq_false forwardD))
+  have dRight : d.right = d.start := max_eq_left (Nat.le_of_not_gt (of_decide_eq_false forwardD))
+  have rightEq : a.right = b.right := by rw [aRight,bRight,ab.1.1]
+  have bLeftD : d.left < b.left := by simpa [dLeft,forwardD] using extreme b (by simp)
+  have bRightD : b.right < d.right := by simpa only [bRight,dRight,← cd.1.1] using wide
+  have aBefore : b.left < a.left := by simpa only [bLeft,aLeft] using contained
+  have bFacing : Facing runs b d b.left b.right := by
+    refine ⟨by simp [runs],by simp [runs],low,le_rfl,le_rfl,bLeftD.le,bRightD.le,?_⟩
+    intro s mem above below _ _ _
+    simp only [runs,List.mem_cons,List.not_mem_nil,or_false] at mem
+    rcases mem with rfl | rfl | rfl | rfl <;> omega
+  have aFacing : Facing runs a b a.left a.right := by
+    refine ⟨by simp [runs],by simp [runs],firstEast,le_rfl,le_rfl,aBefore.le,rightEq.le,?_⟩
+    intro s mem above below _ _ _
+    simp only [runs,List.mem_cons,List.not_mem_nil,or_false] at mem
+    rcases mem with rfl | rfl | rfl | rfl <;> omega
+  let beforeB := b.marksLeftToRight.filter (fun m => m.1 < a.left)
+  let underA := b.marksLeftToRight.filter (fun m => a.left < m.1)
+  let beforeD := d.marksLeftToRight.filter (fun m => m.1 < b.left)
+  let underB := d.marksLeftToRight.filter (fun m => b.left < m.1 && m.1 < b.right)
+  let beyondD := d.marksLeftToRight.filter (fun m => b.right < m.1)
+  have bSorted := b.marks_increasing (List.all_eq_true.mp (ordered_of_check checked) b (by simp))
+  have dSorted := d.marks_increasing (List.all_eq_true.mp (ordered_of_check checked) d (by simp))
+  have away (r : Run) (mem : r ∈ runs) (m : Mark) (mark : m ∈ r.marksLeftToRight) :
+      m.1 ∉ [a.start,a.finish,b.finish,c.finish,d.finish] := by
+    have present : m ∈ r.marks := by cases forward : r.forward <;> simpa [Run.marksLeftToRight,forward] using mark
+    exact path.marks r mem m present
+  have bSplit : b.marksLeftToRight = beforeB ++ underA := by
+    apply split_sorted_marks_at _ _ bSorted
+    intro m mem same
+    exact away b (by simp [runs]) m mem (by simp [aLeft] at same; simp [same])
+  have dSplit : d.marksLeftToRight = beforeD ++ (underB ++ beyondD) := by
+    have left : d.marksLeftToRight = beforeD ++
+        d.marksLeftToRight.filter (fun m => b.left < m.1) := by
+      apply split_sorted_marks_at _ _ dSorted
+      intro m mem same
+      exact away d (by simp [runs]) m mem (by simp [bLeft] at same; simp [same])
+    have right : d.marksLeftToRight.filter (fun m => b.left < m.1) = underB ++ beyondD := by
+      have aw : a.left < a.right := by
+        simpa only [aLeft,aRight] using (of_decide_eq_true forwardA : a.start < a.finish)
+      have bw : b.left < b.right := aBefore.trans (rightEq ▸ aw)
+      obtain split := split_sorted_marks_at b.right (d.marksLeftToRight.filter (fun m => b.left < m.1))
+        (dSorted.sublist List.filter_sublist) fun m mem same =>
+          away d (by simp [runs]) m (List.mem_filter.mp mem).1 (by rw [same,bRight,← ab.1.1]; simp)
+      rw [List.filter_filter,List.filter_filter] at split
+      have fade : d.marksLeftToRight.filter (fun m => b.right < m.1 && b.left < m.1) = beyondD := by
+        apply List.filter_congr
+        intro m _
+        by_cases after : b.right < m.1 <;> simp [after,bw.trans]
+      have same : d.marksLeftToRight.filter (fun m => m.1 < b.right && b.left < m.1) = underB := by
+        apply List.filter_congr
+        intro m _
+        exact Bool.and_comm _ _
+      rwa [same,fade] at split
+    exact left.trans (congrArg (beforeD ++ ·) right)
+  have aMatch := aFacing.arrangable_full_span checked
+  have filterA : b.marksLeftToRight.filter (fun m => a.left < m.1 && m.1 < a.right) = underA := by
+    apply List.filter_congr
+    intro m mem
+    have present : m ∈ b.marks := by simpa [Run.marksLeftToRight,forwardB] using mem
+    have hi := (b.mark_inside (List.all_eq_true.mp (ordered_of_check checked) b (by simp)) present).2
+    simp [rightEq,hi]
+  rw [filterA] at aMatch
+  exact ⟨beforeB.map Prod.snd,underA.map Prod.snd,beforeD.map Prod.snd,underB.map Prod.snd,beyondD.map Prod.snd,
+    by simpa only [List.map_append] using congrArg (List.map Prod.snd) bSplit,
+    by simpa only [List.map_append] using congrArg (List.map Prod.snd) dSplit,
+    aMatch,bFacing.arrangable_full_span checked,
+    by simpa only [List.map_append] using east_west_east_extreme_finish_visible_match checked firstEast west lastEast extreme⟩
+
 /-- Add the opening arm of a valley below an unmarked ascent in the
 reversed drawing. The matched arm stays within the span of the descent
 it joins, so the other endpoint remains extreme. -/
