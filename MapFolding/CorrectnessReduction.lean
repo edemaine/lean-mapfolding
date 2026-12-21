@@ -891,6 +891,34 @@ theorem HasTerminalExposureSplit.accepted {w : List Junction} (split : HasTermin
   obtain ⟨runs,checked,read⟩ := RayDiagram.exists_check_splice_at_extreme_finish validA validB extremeA extremeB
   exact (AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨runs, by rwa [readA, readB] at read, checked⟩
 
+/-- An empty ceiling cut with at least two junctions on either side
+reduces static foldability to capped drawings of strictly shorter words. -/
+theorem _root_.MapFolding.ComponentAssembly.CeilingCut.flatFoldable_of_shorter_capped_orders
+    {w : List Junction} {x : WordPoint w → Nat} {height : RunIndex w → Nat}
+    {g : Gap w} (cut : CeilingCut x g)
+    (order : RayDiagram.WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : RayDiagram.check (RayDiagram.drawWord x height) = true)
+    (leftSize : 2 ≤ g.val) (rightSize : g.val + 2 ≤ w.length)
+    (smaller : ∀ short : List Junction, short.length < w.length → CheckedComponentOrders short)
+    (first : Bool) : FlatFoldable (Assignment.fromJunctions first w.get) := by
+  obtain ⟨left,right⟩ := cut.exists_extreme_finishes order injective checked
+  have expose (u : List Junction) (small : u.length + 1 < w.length)
+      (drawing : ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
+        RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = u ∧
+        ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left) :
+      ∃ layout : TunnelWallOrder first u.get, layout.TerminalPageExposed := by
+    obtain ⟨pre,last,valid,read,extreme⟩ := drawing
+    have cap := smaller (RayDiagram.word (pre ++ [last]) ++ [.west]) (by simpa [read] using small)
+    exact read ▸ ComponentAssembly.terminal_page_exposed_of_extreme_finish first valid extreme cap
+  have sizeLeft : (w.take g.val).length + 1 < w.length := by rw [List.length_take]; omega
+  have sizeRight : (reverseWord (w.drop g.val)).length + 1 < w.length := by
+    rw [reverseWord_length,List.length_drop]
+    omega
+  exact HasTerminalExposureSplit.flatFoldable
+    ⟨w.take g.val,reverseWord (w.drop g.val),first,first,
+      by rw [reverseWord_reverseWord,List.take_append_drop],
+      expose _ sizeLeft left,expose _ sizeRight right⟩ first
+
 /-- A static split with exposed ports and the construction of an
 extreme checked endpoint for each exposed factor suffice for
 completeness of the gluing search. -/
@@ -955,6 +983,33 @@ theorem solveAssignment_complete_of_exposed_splits_and_spanning_west_layouts
   refine ⟨pre,last,valid,read,fun s mem => ?_⟩
   have h := extreme s mem
   cases dir : last.forward <;> simp [dir] at h ⊢ <;> exact h.le
+
+/-- Soundness follows from the corresponding diagram decomposition
+and static realizability of drawings with spanning west caps. -/
+theorem solveAssignment_sound_of_extreme_splits_and_spanning_west_layouts
+    (splits : ∀ w : List Junction, solveWordCached w = true →
+      ∃ u v : List Junction, w = u ++ reverseWord v ∧
+        ∀ factor ∈ [u,v], ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
+          RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = factor ∧
+            ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left)
+    (foldCap : ∀ w : List Junction,
+      (∃ (pre : List RayDiagram.Run) (cap : RayDiagram.Run),
+        RayDiagram.check (pre ++ [cap]) = true ∧ RayDiagram.word (pre ++ [cap]) = w ++ [Junction.west] ∧
+          cap.marks = [] ∧ ∀ s ∈ pre, s.height < cap.height ∧ cap.left ≤ s.left ∧ s.right ≤ cap.right) →
+      ∃ layout : TunnelWallOrder false (w ++ [Junction.west]).get,
+        ∀ p ≠ Fin.last (w ++ [Junction.west]).length,
+          InsideTunnel (wallInterval layout.wallRank p)
+            (wallInterval layout.wallRank (Fin.last (w ++ [Junction.west]).length))) :
+    ∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true → FlatFoldable mv := by
+  apply solveAssignment_sound_iff_word.mpr
+  intro w accepted
+  obtain ⟨u,v,read,extreme⟩ := splits w accepted
+  have expose (factor : List Junction) (mem : factor ∈ [u,v]) :
+      ∃ layout : TunnelWallOrder false factor.get, layout.TerminalPageExposed :=
+    (exists_layout_spanning_west_finish_iff false factor).mp
+      (foldCap factor ((RayDiagram.exists_check_spanning_west_finish_iff factor).mpr (extreme factor mem)))
+  exact HasTerminalExposureSplit.flatFoldable
+    ⟨u,v,false,false,read,expose u (by simp),expose v (by simp)⟩ false
 
 /-- The joint ceiling induction discharges soundness once its two
 component obligations hold. Only the residual north cases are needed

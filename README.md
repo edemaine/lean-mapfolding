@@ -1098,6 +1098,14 @@ order of the factor blocks above the shared tunnel to preserve nesting.
 The construction of an extreme endpoint is equivalent to making the
 run of an appended west turn highest and spanning. The corresponding
 static extension has its last tunnel enclosing every other tunnel.
+Both directions of the correctness proof therefore reduce to the
+correspondence for these west extensions once the respective
+decompositions into factors are established.
+An empty ceiling cut splits the drawing into two extreme finishes when
+both factors are read towards the cut. If each side has at least two
+junctions, component orders for the shorter capped drawings certify the
+original static fold.
+[CeilingCutRestriction.lean](MapFolding/CeilingCutRestriction.lean)
 [WordIntervalOrders.lean](MapFolding/WordIntervalOrders.lean)
 [RayExtension.lean](MapFolding/RayExtension.lean)
 [AnchoredValleySplice.lean](MapFolding/AnchoredValleySplice.lean)

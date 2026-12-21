@@ -485,6 +485,98 @@ theorem CeilingCut.solveWordCached_take_drop (cut : CeilingCut x g)
   · exact ⟨(by simpa [dir] using reads.1) ▸ accept false, (by simpa [dir] using reads.2) ▸ accept true⟩
   · exact ⟨(by simpa [dir] using reads.1) ▸ accept true, (by simpa [dir] using reads.2) ▸ accept false⟩
 
+/-- An empty ceiling cut yields checked drawings of the two factors
+read towards the cut, both ending at horizontal extremes. -/
+theorem CeilingCut.exists_extreme_finishes (cut : CeilingCut x g)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true) :
+    (∃ (pre : List Run) (last : Run), check (pre ++ [last]) = true ∧
+      RayDiagram.word (pre ++ [last]) = word.take g.val ∧
+      ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left) ∧
+    (∃ (pre : List Run) (last : Run), check (pre ++ [last]) = true ∧
+      RayDiagram.word (pre ++ [last]) = reverseWord (word.drop g.val) ∧
+      ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left) := by
+  classical
+  let bound := Finset.univ.sup x
+  have within (p : WordPoint word) : x p ≤ bound := Finset.le_sup (Finset.mem_univ p)
+  let runs := drawWord (fun p => 2 * x p) height
+  let line := 2 * cut.left + 1
+  obtain ⟨before,after,r,split,level,lo,hi,apart⟩ := cut.doubled_run_split order injective checked
+  change runs = before ++ r :: after at split
+  have full : check (before ++ r :: after) = true := split ▸ doubled_drawing_checked checked
+  have rm : r ∈ runs := split.symm ▸ List.mem_append_right _ List.mem_cons_self
+  have bounds := doubled_run_bounds order within
+  have sides := runs_on_sides_of_single_crossing full apart
+  have direction := doubled_run_start_side cut order injective rm level lo hi
+  let first := if r.start < line then (0,line) else (line,2 * bound)
+  let second := if r.start < line then (line,2 * bound) else (0,line)
+  let a := r.clipped first.1 first.2
+  let b := r.clipped second.1 second.2
+  have slices : slice runs first.1 first.2 = before ++ [a] ∧
+      slice runs second.1 second.2 = b :: after := by
+    rw [split]
+    exact slice_eq_of_single_crossing full ⟨lo,hi⟩ (split ▸ bounds) apart
+  have conditions := cut.doubled_slice_conditions order injective checked within
+  have reads := cut.doubled_words order injective checked within
+  have data :
+      (RunConnections (before ++ [a]) ∧ RunConditions (before ++ [a]) ∧
+        RayDiagram.word (before ++ [a]) = word.take g.val) ∧
+      (RunConnections (b :: after) ∧ RunConditions (b :: after) ∧
+        RayDiagram.word (b :: after) = word.drop g.val) := by
+    rw [← slices.1, ← slices.2]
+    by_cases start : r.start < line
+    · simp only [first,second,start,↓reduceIte]
+      have dir : goingRight word g.val = true := by simpa [line,start] using direction.symm
+      simp only [dir,↓reduceIte] at reads
+      exact ⟨⟨conditions.1.1,conditions.1.2,reads.1⟩,⟨conditions.2.1,conditions.2.2,reads.2⟩⟩
+    · simp only [first,second,start,↓reduceIte]
+      have dir : goingRight word g.val = false := by simpa [line,start] using direction.symm
+      simp only [dir,Bool.false_eq_true,↓reduceIte] at reads
+      exact ⟨⟨conditions.2.1,conditions.2.2,reads.1⟩,⟨conditions.1.1,conditions.1.2,reads.2⟩⟩
+  have endpoints : a.finish = line ∧ b.start = line ∧ a.forward = r.forward ∧ b.forward = r.forward := by
+    have extent := (bounds r rm).2
+    simp only [Run.left,Run.right] at lo hi extent
+    by_cases dir : r.start < r.finish
+    · have start : r.start < line := by omega
+      simp [a,b,first,second,start,Run.clipped,Run.forward,dir,Run.left,Run.right,
+        min_eq_left dir.le,max_eq_right dir.le,
+        min_eq_left (show line ≤ r.finish by omega),
+        min_eq_right (show r.finish ≤ 2 * bound by omega),
+        max_eq_left start.le,show line < r.finish by omega]
+    · have start : ¬ r.start < line := by omega
+      simp [a,b,first,second,start,Run.clipped,Run.forward,dir,Run.left,Run.right,
+        min_eq_right (Nat.le_of_not_gt dir),max_eq_left (Nat.le_of_not_gt dir),
+        min_eq_left (show line ≤ r.start by omega), max_eq_left (show r.finish ≤ line by omega),
+        min_eq_right (show r.start ≤ 2 * bound by omega),
+        show ¬ line < r.finish by omega]
+  have head : ((before ++ [a]).head?.map Run.forward).getD false = true := by
+    have simple := (geometryValid_of_check full).1
+    simp only [simpleCenterline,Bool.and_eq_true] at simple
+    have original := simple.1.1.1.1.1.2
+    cases before <;> simpa [endpoints.2.2.1] using original
+  have leftExtreme (s : Run) (sm : s ∈ before) :
+      if a.forward then s.right < a.finish else a.finish < s.left := by
+    have h := sides.1 s sm
+    change (if r.start < line then s.right < line else line < s.left) at h
+    rw [endpoints.1,endpoints.2.2.1]
+    simp only [Run.left,Run.right] at lo hi
+    by_cases dir : r.start < r.finish
+    · simpa only [Run.forward,dir,decide_true,decide_false,Bool.false_eq_true,↓reduceIte,show r.start < line by omega] using h
+    · simpa only [Run.forward,dir,decide_true,decide_false,Bool.false_eq_true,↓reduceIte,show ¬ r.start < line by omega] using h
+  have rightExtreme (s : Run) (sm : s ∈ after) :
+      if b.forward then b.start < s.left else s.right < b.start := by
+    have h := sides.2 s sm
+    change (if r.finish < line then s.right < line else line < s.left) at h
+    rw [endpoints.2.1,endpoints.2.2.2]
+    simp only [Run.left,Run.right] at lo hi
+    by_cases dir : r.start < r.finish
+    · simpa only [Run.forward,dir,decide_true,decide_false,Bool.false_eq_true,↓reduceIte,show ¬ r.finish < line by omega] using h
+    · simpa only [Run.forward,dir,decide_true,decide_false,Bool.false_eq_true,↓reduceIte,show r.finish < line by omega] using h
+  obtain ⟨pre,last,valid,read,extreme⟩ :=
+    exists_check_reverseWord_of_extreme_start data.2.1 data.2.2.1 rightExtreme
+  exact ⟨⟨before,a,data.1.1.check data.1.2.1 head,data.1.2.2,leftExtreme⟩,
+    ⟨pre,last,valid,read.trans (congrArg reverseWord data.2.2.2),extreme⟩⟩
+
 /-- The clipped segment lists use the original prefix and suffix gap
 indices. Their common ceiling gap is split at the doubled cut. -/
 theorem CeilingCut.doubled_slice_traversalData (cut : CeilingCut x g)
