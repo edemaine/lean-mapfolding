@@ -7,7 +7,7 @@ noncrossing rules by how it introduces and closes interval pairs. -/
 
 namespace MapFolding.ComponentAssembly
 
-open GluingCandidate RayDiagram RayFaceAccounting RayParity RayStationStack TunnelForest TunnelInsertion TunnelWallOrder
+open GluingCandidate RayDiagram RayDiagram.Segment RayFaceAccounting RayParity RayStationStack TunnelForest TunnelInsertion TunnelWallOrder
 
 variable {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
 variable {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
@@ -358,6 +358,44 @@ theorem Blocks.exists_turn_forest_of_internal_turns
     order injective stations checked onlyTurns none (by intro g h; contradiction)
   exact ⟨forest, containment⟩
 
+/-- Turn-only children can expose their ports when the ports bound
+the span and all right endpoints have the same folded side. -/
+theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.exists_turn_child_order_of_port_bounds
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    {g : Gap word} {m : Nat} (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (opposite : ∀ l r : Fin m, l.val + 1 = r.val → (chain.ray l).val.val % 2 ≠ (chain.ray r).val.val % 2)
+    (t : Fin (m + 1)) {parity : Nat}
+    (phase : ∀ p, chain.Owns t p → rightEndParity word p = parity)
+    (bounds : ∀ {j p}, chain.Leaves t j → chain.Owns t p → GapIncident p j →
+      (gapLeft word p = markerPoint j → ∀ q, chain.Owns t q → x (markerPoint j) ≤ x (gapLeft word q)) ∧
+      (gapRight word p = markerPoint j → ∀ q, chain.Owns t q → x (gapRight word q) ≤ x (markerPoint j)))
+    (onlyTurns : ∀ j : Fin word.length, chain.Owns t j.castSucc → chain.Owns t j.succ →
+      (word.get j).switchWalls = false) :
+    Nonempty ((chain.partition first stations checked opposite).ChildOrder height t) := by
+  let part := (chain.partition first stations checked opposite).part t
+  have mem {p : Gap word} : p ∈ part ↔ chain.Owns t p :=
+    chain.mem_partition_part stations checked opposite
+  have turns (j : Fin word.length) (kept : RetainedCut part j) : (word.get j).switchWalls = false :=
+    onlyTurns j (mem.mp kept.1) (mem.mp kept.2)
+  have notRetained (j : Fin word.length) (leaving : chain.Leaves t j) (kept : RetainedCut part j) : False :=
+    leaving.elim (fun h => h.2 (mem.mp kept.2)) (fun h => h.2 (mem.mp kept.1))
+  obtain ⟨forest, h⟩ := exists_turn_forest_of_ports_at_span_ends order injective stations checked
+    turns notRetained (fun p member => phase p (mem.mp member)) (by
+      intro j p leaving member incident
+      have ends := bounds leaving (mem.mp member) incident
+      exact ⟨fun atPort q hq => ends.1 atPort q (mem.mp hq),
+        fun atPort q hq => ends.2 atPort q (mem.mp hq)⟩)
+  obtain ⟨walls, contains, exposed⟩ := h.exists_wall_order (first := first) turns notRetained
+  refine ⟨⟨walls, contains, ?_⟩⟩
+  intro j out p member incident a
+  have leaving : chain.Leaves t j := by
+    rcases incident with rfl | rfl
+    · exact Or.inl ⟨mem.mp member, fun h => out ⟨member, mem.mpr h⟩⟩
+    · exact Or.inr ⟨mem.mp member, fun h => out ⟨mem.mpr h, member⟩⟩
+  exact exposed j leaving incident member a
+
 /-- A turn-only interior child with opposite facing contacts has a
 local order exposing all its joining walls. -/
 theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.exists_interior_child_order_of_internal_turns
@@ -370,33 +408,89 @@ theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.exists_interior_
     (onlyTurns : ∀ j : Fin word.length, chain.Owns l.succ j.castSucc → chain.Owns l.succ j.succ →
       (word.get j).switchWalls = false) :
     Nonempty ((chain.partition first stations checked opposite).ChildOrder height l.succ) := by
-  let part := (chain.partition first stations checked opposite).part l.succ
-  have mem {p : Gap word} : p ∈ part ↔ chain.Owns l.succ p :=
-    chain.mem_partition_part stations checked opposite
-  have turns (j : Fin word.length) (kept : RetainedCut part j) : (word.get j).switchWalls = false :=
-    onlyTurns j (mem.mp kept.1) (mem.mp kept.2)
-  have notRetained (j : Fin word.length) (leaving : chain.Leaves l.succ j) (kept : RetainedCut part j) : False :=
-    leaving.elim (fun h => h.2 (mem.mp kept.2)) (fun h => h.2 (mem.mp kept.1))
-  have phase (p : Gap word) (member : p ∈ part) : rightEndParity word p = (chain.ray r).val.val % 2 :=
-    CoveredCeilingChain.right_end_parity_of_turn_only_interior_child chain stations checked l r (Fin.ext next)
-      onlyTurns (opposite l r next) p (mem.mp member)
   have after : 0 < l.succ.val := Nat.zero_lt_succ _
   have before : l.succ.val < m := by change l.val + 1 < m; rw [next]; exact r.isLt
-  obtain ⟨forest, h⟩ := exists_turn_forest_of_ports_at_span_ends order injective stations checked
-    turns notRetained phase (by
-      intro j p leaving member _
+  exact chain.exists_turn_child_order_of_port_bounds stations checked opposite l.succ
+    (CoveredCeilingChain.right_end_parity_of_turn_only_interior_child chain stations checked l r (Fin.ext next)
+      onlyTurns (opposite l r next))
+    (fun leaving own _ => by
       obtain ⟨_, ray, _, _⟩ := chain.interior_exit_at_contact stations checked after before leaving
-      have bounds := chain.port_bounds_of_leaving_ray checked (mem.mp member) ray leaving
-      exact ⟨fun atPort q hq => bounds.1 atPort q (mem.mp hq),
-        fun atPort q hq => bounds.2 atPort q (mem.mp hq)⟩)
-  obtain ⟨walls, contains, exposed⟩ := h.exists_wall_order (first := first) turns notRetained
-  refine ⟨⟨walls, contains, ?_⟩⟩
-  intro j out p member incident a
-  have leaving : chain.Leaves l.succ j := by
-    rcases incident with rfl | rfl
-    · exact Or.inl ⟨mem.mp member, fun h => out ⟨member, mem.mpr h⟩⟩
-    · exact Or.inr ⟨mem.mp member, fun h => out ⟨mem.mpr h, member⟩⟩
-  exact exposed j leaving incident member a
+      exact chain.port_bounds_of_leaving_ray checked own ray leaving)
+    onlyTurns
+
+/-- A turn-only child with opposite span sides has an exposed order if
+its leaving turns attach at the span endpoints. Leaving rays already
+attach at those endpoints. -/
+theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.exists_turn_child_order_of_span_sides
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    {g : Gap word} {m : Nat} (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (opposite : ∀ l r : Fin m, l.val + 1 = r.val → (chain.ray l).val.val % 2 ≠ (chain.ray r).val.val % 2)
+    (t : Fin (m + 1)) (sides : (chain.component t).val.val.ofBelowHeight.SpanSidesOpposite)
+    (onlyTurns : ∀ j : Fin word.length, chain.Owns t j.castSucc → chain.Owns t j.succ →
+      (word.get j).switchWalls = false)
+    (turnPorts : ∀ {j p}, chain.Leaves t j → chain.Owns t p → GapIncident p j →
+      (word.get j).switchWalls = false →
+      (x (gapLeft word p) = x (markerPoint j) →
+        x (gapLeft word p) = (chain.component t).val.val.spanLeft) ∧
+      (x (gapRight word p) = x (markerPoint j) →
+        x (gapRight word p) = (chain.component t).val.val.spanRight)) :
+    Nonempty ((chain.partition first stations checked opposite).ChildOrder height t) := by
+  let child := (chain.component t).val.val.ofBelowHeight
+  obtain ⟨s, under, edge⟩ := child.spanRight_attained
+  obtain ⟨r, rfl⟩ := (gapSegment_bijective order injective).2 s
+  change x (gapRight word r) = child.spanRight at edge
+  let phase := rightEndParity word r
+  have parity (p : Gap word) :
+      (gapLeft word p).val % 2 = rightEndParity word p ∧
+      (gapRight word p).val % 2 ≠ rightEndParity word p ∧ rightEndParity word p < 2 := by
+    cases dir : goingRight word p.val <;> simp [rightEndParity,gapLeft,gapRight,dir] <;> omega
+  have portEnds {j p} (leaving : chain.Leaves t j) (own : chain.Owns t p)
+      (incident : GapIncident p j) :
+      (x (gapLeft word p) = x (markerPoint j) → x (gapLeft word p) = child.spanLeft) ∧
+      (x (gapRight word p) = x (markerPoint j) → x (gapRight word p) = child.spanRight) := by
+    simp only [child, (spans_ofBelowHeight _).1, (spans_ofBelowHeight _).2]
+    cases lab : (word.get j).switchWalls
+    · exact turnPorts leaving own incident lab
+    · exact chain.owned_gap_end_at_leaving_ray checked own lab leaving
+  have atPort {j p} (leaving : chain.Leaves t j) (own : chain.Owns t p)
+      (incident : GapIncident p j) : rightEndParity word p = phase := by
+    have edges := portEnds leaving own incident
+    rcases incident_end incident with left | right
+    · have distinct := sides _ _ (edges.1 (congrArg x left)) edge
+      have pp := parity p
+      have rp := parity r
+      dsimp [phase]
+      omega
+    · have equal := RayStationStack.coincident_point_parity order injective stations checked
+        ((edges.2 (congrArg x right)).trans edge.symm)
+      have pp := parity p
+      have rp := parity r
+      dsimp [phase]
+      omega
+  classical
+  let state (p : Gap word) := if chain.Owns t p then rightEndParity word p else phase
+  have step (j : Fin word.length) : state j.castSucc = state j.succ := by
+    by_cases before : chain.Owns t j.castSucc <;> by_cases after : chain.Owns t j.succ
+    · simpa only [state, ite_eq_left before, ite_eq_left after] using rightEndParity_eq_of_turn (onlyTurns j before after)
+    · simpa only [state, ite_eq_left before, ite_eq_right after] using atPort (Or.inl ⟨before,after⟩) before (Or.inl rfl)
+    · simpa only [state, ite_eq_right before, ite_eq_left after] using (atPort (Or.inr ⟨after,before⟩) after (Or.inr rfl)).symm
+    · simp [state,before,after]
+  have same (p : Gap word) : state 0 = state p := by
+    induction p using Fin.induction with
+    | zero => rfl
+    | succ j ih => exact ih.trans (step j)
+  have anchor : chain.Owns t r := under
+  have all (p : Gap word) (own : chain.Owns t p) : rightEndParity word p = phase := by
+    simpa [state, own, anchor, phase] using (same p).symm.trans (same r)
+  refine chain.exists_turn_child_order_of_port_bounds stations checked opposite t all ?_ onlyTurns
+  intro j p leaving own incident
+  have edges := portEnds leaving own incident
+  exact ⟨fun left q hq => (congrArg x left).symm.trans_le
+      ((edges.1 (congrArg x left)).trans_le (span_bounds hq).1),
+    fun right q hq => (span_bounds hq).2.trans_eq
+      ((edges.2 (congrArg x right)).symm.trans (congrArg x right))⟩
 
 /-- A covered ceiling with turn-only interior children and no
 retained cuts in its end children has a spanning-port certificate
@@ -456,6 +550,69 @@ noncomputable def Blocks.SpanningCoveredCeiling.of_nonterminal_ports_and_turn_on
       (turnPorts j inc).1 (turnPorts j inc).2)
     (blocks.lowerPortsSpan_of_no_retained_end_cuts chain stations checked columns nonempty noEndCuts exterior)
     onlyTurns noEndCuts start finish
+
+/-- A covered ceiling can have retained turns in any child when the
+ceiling's turn ports span their children and the end children have
+opposite span sides. -/
+noncomputable def Blocks.SpanningCoveredCeiling.of_turn_only_children
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    {g : Gap word} {m : Nat} (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (columns : blocks.columns i = insert g chain.lowerColumns)
+    (turnSpans : ∀ j, IncidentCut chain.lowerColumns g j → ∃ t, chain.Spans t (portColumn g j))
+    (exterior : blocks.LowerPortsSpan chain i)
+    (onlyTurns : ∀ t (j : Fin word.length), chain.Owns t j.castSucc → chain.Owns t j.succ →
+      (word.get j).switchWalls = false)
+    (endSides : ∀ t : Fin (m + 1), (t = 0 ∨ t = Fin.last m) →
+      (chain.component t).val.val.ofBelowHeight.SpanSidesOpposite)
+    {u : Fin (m + 1)} (start : chain.Owns u 0) (finish : chain.Owns u (Fin.last word.length)) :
+    blocks.SpanningCoveredCeiling i order injective stations checked := by
+  have opposite := blocks.opposite_contacts_of_turn_only_children_with_word_ends_in_child
+    chain stations checked covered columns onlyTurns start finish
+  have turns (j) (incident : IncidentCut chain.lowerColumns g j) :
+      (x (markerPoint j) = x (gapLeft word g) →
+        x (gapRight word (portColumn g j)) = (chain.component 0).val.val.spanRight) ∧
+      (x (markerPoint j) = x (gapRight word g) →
+        x (gapLeft word (portColumn g j)) = (chain.component (Fin.last m)).val.val.spanLeft) := by
+    obtain ⟨t, own, left, right⟩ := turnSpans j incident
+    have diff := (order.gaps g).ne
+    rcases chain.incident_turn_port_at_end stations checked incident with
+      ⟨near, marker, _⟩ | ⟨near, marker, _⟩
+    · exact ⟨fun _ => chain.owns_unique checked own near ▸ right,
+        fun h => (diff (marker.symm.trans h)).elim⟩
+    · exact ⟨fun h => (diff (h.symm.trans marker)).elim,
+        fun _ => chain.owns_unique checked own near ▸ left⟩
+  refine ⟨g, m, chain, covered, columns, opposite, fun j inc _ => turns j inc, exterior,
+    fun t => Classical.choice ?_⟩
+  by_cases atEnd : t = 0 ∨ t = Fin.last m
+  · refine chain.exists_turn_child_order_of_span_sides stations checked opposite t (endSides t atEnd)
+      (onlyTurns t) ?_
+    intro j p leaving own incident turn
+    have inside : p ∈ blocks.columns i :=
+      columns.symm ▸ Finset.mem_insert_of_mem (chain.mem_lowerColumns.mpr ⟨t, own⟩)
+    have same := blocks.overlaps (RayStationStack.incident_gaps_overlap_of_turn order turn)
+    have kept : RetainedCut (blocks.columns i) j := by
+      rcases incident with rfl | rfl
+      · exact ⟨inside, blocks.mem_columns.mpr ((blocks.mem_columns.mp inside).trans same)⟩
+      · exact ⟨blocks.mem_columns.mpr ((blocks.mem_columns.mp inside).trans same.symm), inside⟩
+    have leavesTurn : ¬ (chain.Owns t j.castSucc ∧ chain.Owns t j.succ) :=
+      fun both => leaving.elim (fun h => h.2 both.2) (fun h => h.2 both.1)
+    obtain ⟨atCeiling, port⟩ := chain.turn_incident_to_cut_free_child checked own incident turn
+      (columns ▸ kept) leavesTurn
+    obtain ⟨v, owner, left, right⟩ := turnSpans j atCeiling
+    rw [port] at owner left right
+    rw [chain.owns_unique checked owner own] at left right
+    exact ⟨fun _ => left, fun _ => right⟩
+  · push Not at atEnd
+    have after : 0 < t.val := Nat.pos_of_ne_zero (fun eq => atEnd.1 (Fin.ext eq))
+    have before : t.val < m := lt_of_le_of_ne (Nat.le_of_lt_succ t.isLt) (fun eq => atEnd.2 (Fin.ext eq))
+    let l : Fin m := ⟨t.val - 1, by omega⟩
+    let r : Fin m := ⟨t.val, before⟩
+    have index : l.succ = t := Fin.ext (by change t.val - 1 + 1 = t.val; omega)
+    have next : l.val + 1 = r.val := congrArg Fin.val index
+    rw [← index]
+    exact chain.exists_interior_child_order_of_internal_turns stations checked opposite l r next (onlyTurns l.succ)
 
 /-- A child topped by a covered ceiling whose lower children retain no
 cuts. The root identifies the whole child in the parent partition. -/
