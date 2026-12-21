@@ -470,6 +470,119 @@ def TunnelWallOrder.SplitPageExposed {u v : List Junction} {first : Bool}
     (layout : TunnelWallOrder first (u ++ v).get) : Prop :=
   layout.SplitPageExposedAt ⟨u.length, by simp⟩
 
+/-- The initial walls are free on the page opposite the first cut. -/
+def TunnelWallOrder.InitialPageExposed {n : Nat} {word : Fin n → Junction} {first : Bool}
+    (layout : TunnelWallOrder first word) : Prop :=
+  ∀ k : Fin n, k.val % 2 = 1 → ∀ a b,
+    let e := link word k b
+    ¬ BetweenWalls (layout.wallRank e.1).val (layout.wallRank e.2).val (layout.wallRank (a,0)).val
+
+private theorem flip_wall_phase {n : Nat} (first : Bool) (word : Fin n → Junction) (i : Fin (n + 1)) :
+    tunnelPhase (!first) word i = !(tunnelPhase first word i) := by
+  induction i using Fin.induction with
+  | zero => rfl
+  | succ j ih =>
+    rw [tunnelPhase_succ,tunnelPhase_succ,ih]
+    cases tunnelPhase first word j.castSucc <;> cases (word j).switchWalls <;> rfl
+
+private def flipWallRanks {n : Nat} (rank : Wall n → Fin (2 * (n + 1))) (p : Wall n) :
+    Fin (2 * (n + 1)) :=
+  (rank (!p.1,p.2)).rev
+
+/-- Turning a wall order over preserves tunnel containment and exchanges
+the two wall names at each column. -/
+def TunnelWallOrder.flip {n : Nat} {word : Fin n → Junction} {first : Bool}
+    (layout : TunnelWallOrder first word) : TunnelWallOrder (!first) word where
+  wallRank := flipWallRanks layout.wallRank
+  distinct := by
+    rintro ⟨a,i⟩ ⟨b,j⟩ eq
+    have same := layout.distinct (Fin.rev_injective eq)
+    simpa using same
+  ordered i := Fin.rev_lt_rev.mpr (layout.ordered i)
+  laminar ne := by
+    have h := layout.laminar ne
+    simp only [BelowTunnel,InsideTunnel,wallInterval,flipWallRanks,Bool.not_false,Bool.not_true,
+      ← Fin.lt_def,Fin.rev_lt_rev] at h ⊢
+    tauto
+  step j := by
+    have h := layout.step j
+    rw [flip_wall_phase]
+    cases label : word j <;> cases phase : tunnelPhase first word j.castSucc <;>
+      simpa only [label,phase,TunnelStep,Bool.not_false,Bool.not_true,Bool.false_eq_true,↓reduceIte,
+        BelowTunnel,InsideTunnel,wallInterval,flipWallRanks,← Fin.lt_def,Fin.rev_lt_rev,and_comm] using h
+  links j k ne parity a b := by
+    have h := layout.links j k ne parity (!a) (!b)
+    have xorNot (a b : Bool) : ((!a) ^^ b) = !(a ^^ b) := by cases a <;> cases b <;> rfl
+    rw [xorNot a (word j).switchWalls, xorNot b (word k).switchWalls] at h
+    simp only [flipWallRanks,Alternates,Fin.val_rev] at h ⊢
+    have bound (p : Wall n) := (layout.wallRank p).isLt
+    have := bound (!a,j.castSucc)
+    have := bound (!(a ^^ (word j).switchWalls),j.succ)
+    have := bound (!b,k.castSucc)
+    have := bound (!(b ^^ (word k).switchWalls),k.succ)
+    omega
+
+theorem TunnelWallOrder.InitialPageExposed.flip {n : Nat} {word : Fin n → Junction} {first : Bool}
+    {layout : TunnelWallOrder first word} (free : layout.InitialPageExposed) : layout.flip.InitialPageExposed := by
+  intro k parity a b
+  have h := free k parity (!a) (!b)
+  have xorNot (a b : Bool) : ((!a) ^^ b) = !(a ^^ b) := by cases a <;> cases b <;> rfl
+  change ¬ BetweenWalls (layout.flip.wallRank (b,k.castSucc)).val
+    (layout.flip.wallRank (b ^^ (word k).switchWalls,k.succ)).val (layout.flip.wallRank (a,0)).val
+  change ¬ BetweenWalls (layout.wallRank (!b,k.castSucc)).val
+    (layout.wallRank ((!b) ^^ (word k).switchWalls,k.succ)).val (layout.wallRank (!a,0)).val at h
+  rw [xorNot b (word k).switchWalls] at h
+  simp only [TunnelWallOrder.flip, flipWallRanks, Fin.val_rev, BetweenWalls] at h ⊢
+  have := (layout.wallRank (!b,k.castSucc)).isLt
+  have := (layout.wallRank (!(b ^^ (word k).switchWalls),k.succ)).isLt
+  have := (layout.wallRank (!a,0)).isLt
+  omega
+
+/-- Reversing the traversal turns terminal exposure into initial
+exposure. Turning the stack over gives either starting seam phase. -/
+theorem TunnelWallOrder.exists_initialPageExposed_reverseWord
+    {w : List Junction} {first : Bool} (layout : TunnelWallOrder first w.get)
+    (free : layout.TerminalPageExposed) (phase : Bool) :
+    ∃ result : TunnelWallOrder phase (reverseWord w).get, result.InitialPageExposed := by
+  let initial := tunnelPhase first w.get (Fin.last w.length)
+  have exposed : layout.reverse.InitialPageExposed := by
+    intro j side a b
+    have parity : j.rev.val % 2 = w.length % 2 := by
+      simp only [Fin.val_rev]
+      have valid := j.isLt
+      omega
+    have old := free j.rev parity a (b ^^ (w.get j.rev).switchWalls)
+    change ¬ BetweenWalls (layout.wallRank (b,j.castSucc.rev)).val
+      (layout.wallRank (b ^^ (w.get j.rev).reverseTurn.switchWalls,j.succ.rev)).val
+      (layout.wallRank (a,(0 : Fin (w.length + 1)).rev)).val
+    change ¬ BetweenWalls (layout.wallRank (b ^^ (w.get j.rev).switchWalls,j.rev.castSucc)).val
+      (layout.wallRank ((b ^^ (w.get j.rev).switchWalls) ^^ (w.get j.rev).switchWalls,j.rev.succ)).val
+      (layout.wallRank (a,Fin.last w.length)).val at old
+    rw [Fin.rev_castSucc,Fin.rev_succ,Fin.rev_zero,Junction.switchWalls_reverseTurn]
+    rw [Bool.xor_assoc,Bool.xor_self,Bool.xor_false] at old
+    exact fun h => old (Or.symm h)
+  let v := reverseWord w
+  have length : v.length = w.length := reverseWord_length w
+  have read : (fun j : Fin w.length => v.get (j.cast length.symm)) =
+      fun j => (w.get j.rev).reverseTurn := by
+    funext j
+    simp only [v,reverseWord,List.get_eq_getElem,List.getElem_map,List.getElem_reverse,Fin.val_rev]
+    congr 2
+    change w.length - 1 - j.val = w.length - (j.val + 1)
+    omega
+  have transport {m : Nat} (len : m = w.length) (labels : Fin m → Junction)
+      (source : ∃ r : TunnelWallOrder initial (fun j : Fin w.length => labels (j.cast len.symm)),
+        r.InitialPageExposed) : ∃ r : TunnelWallOrder initial labels, r.InitialPageExposed := by
+    subst m
+    exact source
+  obtain ⟨result,free'⟩ := transport length v.get (read.symm ▸ ⟨layout.reverse,exposed⟩)
+  by_cases eq : phase = initial
+  · subst phase
+    exact ⟨result,free'⟩
+  · have flipPhase : phase = !initial := by cases phase <;> cases h : initial <;> simp_all
+    subst phase
+    exact ⟨result.flip,free'.flip⟩
+
 /-- A split exposed on the two folded sides gives terminally
 exposed wall orders for both factors traversed towards the split. -/
 theorem TunnelWallOrder.exists_exposed_factors

@@ -870,6 +870,14 @@ theorem HasTerminalExposureSplit.of_splitPageExposed
   obtain ⟨left,phase,right⟩ := layout.exists_exposed_factors free
   exact ⟨u,reverseWord v,first,phase,by rw [reverseWord_reverseWord],left,right⟩
 
+/-- The exposed orders of the factors assemble into a full static fold. -/
+theorem HasTerminalExposureSplit.flatFoldable {w : List Junction} (split : HasTerminalExposureSplit w)
+    (first : Bool) : FlatFoldable (Assignment.fromJunctions first w.get) := by
+  obtain ⟨u,v,leftPhase,rightPhase,rfl,⟨left,leftFree⟩,⟨right,rightFree⟩⟩ := split
+  have folded := flatFoldable_join_of_terminal_pages left right leftFree rightFree
+  exact (flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode first _)).mpr
+    ((flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode leftPhase _)).mp folded)
+
 theorem HasTerminalExposureSplit.accepted {w : List Junction} (split : HasTerminalExposureSplit w)
     (finish : ∀ (u : List Junction) (phase : Bool),
       (∃ layout : TunnelWallOrder phase u.get, layout.TerminalPageExposed) →
@@ -898,6 +906,55 @@ theorem solveAssignment_complete_of_terminal_exposure_splits
   apply solveAssignment_complete_iff_ray_endpoints.mpr
   intro w _ _ _ _ folded
   exact (splits w folded).accepted finish
+
+/-- Appending a west turn allows the new tunnel to enclose all other
+tunnels exactly when the old terminal walls are exposed on that page. -/
+theorem exists_layout_spanning_west_finish_iff (first : Bool) (w : List Junction) :
+    (∃ layout : TunnelWallOrder first (w ++ [Junction.west]).get,
+      ∀ p ≠ Fin.last (w ++ [Junction.west]).length,
+        InsideTunnel (wallInterval layout.wallRank p)
+          (wallInterval layout.wallRank (Fin.last (w ++ [Junction.west]).length))) ↔
+    (∃ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed) := by
+  let long := w ++ [Junction.west]
+  have length : w.length + 1 = long.length := by simp [long]
+  let labels (i : Fin (w.length + 1)) := long.get (i.cast length)
+  have west : labels (Fin.last w.length) = .west := by
+    simp [labels,long,List.get_eq_getElem,List.getElem_append_right]
+  have read : labels ∘ Fin.castSucc = w.get := by
+    funext i
+    simpa only [labels, long, Function.comp_apply, List.get_eq_getElem, Fin.val_cast, Fin.val_castSucc] using
+      (List.getElem_append_left (as := w) (bs := [Junction.west]) i.isLt)
+  have transport {m n : Nat} (length : m = n) (word : Fin n → Junction) :
+      (∃ layout : TunnelWallOrder first word, ∀ p ≠ Fin.last n,
+        InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank (Fin.last n))) ↔
+      (∃ layout : TunnelWallOrder first (fun j : Fin m => word (j.cast length)), ∀ p ≠ Fin.last m,
+        InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank (Fin.last m))) := by
+    subst n
+    exact Iff.rfl
+  exact (transport length long.get).trans (read ▸ exists_enclosing_terminal_west_iff west)
+
+/-- It suffices to construct drawings of stacks with a final west turn
+enclosing every tunnel, provided plain static folds have exposed splits. -/
+theorem solveAssignment_complete_of_exposed_splits_and_spanning_west_layouts
+    (splits : ∀ w : List Junction, FlatFoldable (Assignment.fromJunctions false w.get) →
+      HasTerminalExposureSplit w)
+    (drawCap : ∀ (w : List Junction) (first : Bool),
+      (∃ layout : TunnelWallOrder first (w ++ [Junction.west]).get,
+        ∀ p ≠ Fin.last (w ++ [Junction.west]).length,
+          InsideTunnel (wallInterval layout.wallRank p)
+            (wallInterval layout.wallRank (Fin.last (w ++ [Junction.west]).length))) →
+      ∃ (pre : List RayDiagram.Run) (cap : RayDiagram.Run),
+        RayDiagram.check (pre ++ [cap]) = true ∧ RayDiagram.word (pre ++ [cap]) = w ++ [Junction.west] ∧
+          cap.marks = [] ∧ ∀ s ∈ pre, s.height < cap.height ∧ cap.left ≤ s.left ∧ s.right ≤ cap.right) :
+    ∀ {n : Nat} (mv : Assignment (n + 1)), FlatFoldable mv → solveAssignment mv = true := by
+  apply solveAssignment_complete_of_terminal_exposure_splits splits
+  intro w first exposed
+  have cap := (exists_layout_spanning_west_finish_iff first w).mpr exposed
+  obtain ⟨pre,last,valid,read,extreme⟩ :=
+    (RayDiagram.exists_check_spanning_west_finish_iff w).mp (drawCap w first cap)
+  refine ⟨pre,last,valid,read,fun s mem => ?_⟩
+  have h := extreme s mem
+  cases dir : last.forward <;> simp [dir] at h ⊢ <;> exact h.le
 
 /-- The joint ceiling induction discharges soundness once its two
 component obligations hold. Only the residual north cases are needed

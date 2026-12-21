@@ -1,5 +1,5 @@
 import MapFolding.PeakDiagram
-import MapFolding.StackAssembly
+import MapFolding.WordIntervalOrders
 import MapFolding.WordReversal
 
 /-! Glue two stacks with exposed terminal walls along a common column. -/
@@ -86,7 +86,90 @@ private theorem arm_compare {n : Nat} {first : Bool} {word : Fin n → Junction}
     exact (by simpa only [armCoord, ite_true] using forward a b i hi)
   · simp [armCoord, hi, hj]
 
-open StackAssembly GluingCandidate List
+open StackAssembly GluingCandidate List TunnelWallOrder
+
+/-- The two arms occupy separate intervals below, inside and above the
+shared tunnel. Their order above the tunnel is reversed so two tunnels
+enclosing the shared one are still nested. -/
+private def splitSlot (right : Bool) (lo hi x : Nat) : Nat :=
+  if x < lo then (if right then 1 else 0)
+  else if x = lo then 2
+  else if x < hi then (if right then 4 else 3)
+  else if x = hi then 5
+  else if right then 6 else 7
+
+private def splitPlace (width : Nat) (right : Bool) (lo hi x : Nat) : Nat :=
+  splitSlot right lo hi x * width + if x = lo ∨ x = hi then 0 else x
+
+private theorem splitPlace_pivot (width : Nat) (right : Bool) {lo hi : Nat}
+    (order : lo < hi) (a : Bool) :
+    splitPlace width right lo hi (if a then hi else lo) = (if a then 5 else 2) * width := by
+  cases a <;> simp [splitPlace,splitSlot,order.not_gt,order.ne.symm]
+
+private theorem slot_bounds {width x : Nat} (fits : x < width) (right : Bool) (lo hi : Nat) :
+    splitPlace width right lo hi x ∈ Set.Ico (splitSlot right lo hi x * width)
+      ((splitSlot right lo hi x + 1) * width) := by
+  simp only [splitPlace, Set.mem_Ico, Nat.add_mul, Nat.one_mul]
+  split <;> omega
+
+private theorem blocks_order {width a b x y : Nat}
+    (hx : x ∈ Set.Ico (a * width) ((a + 1) * width))
+    (hy : y ∈ Set.Ico (b * width) ((b + 1) * width)) (before : a < b) : x < y :=
+  hx.2.trans_le ((Nat.mul_le_mul_right _ before).trans hy.1)
+
+private theorem splitPlace_lt_iff {width lo hi x y : Nat} (pivot : lo < hi)
+    (hx : x < width) (hy : y < width) (right : Bool) :
+    splitPlace width right lo hi x < splitPlace width right lo hi y ↔ x < y := by
+  suffices mono : ∀ (x y : Nat), x < width → y < width → x < y →
+      splitPlace width right lo hi x < splitPlace width right lo hi y by
+    exact ⟨fun h => lt_of_not_ge (fun rev => by
+      rcases lt_or_eq_of_le rev with gt | same
+      · exact h.not_gt (mono y x hy hx gt)
+      · subst y
+        exact (lt_irrefl _ h)),mono x y hx hy⟩
+  intro a b ha hb less
+  have slots : splitSlot right lo hi a ≤ splitSlot right lo hi b := by
+    cases right <;> simp only [splitSlot, Bool.false_eq_true, ↓reduceIte] <;> split_ifs <;> omega
+  rcases slots.lt_or_eq with h | h
+  · exact blocks_order (slot_bounds ha right lo hi) (slot_bounds hb right lo hi) h
+  · have notPivot : ¬ (a = lo ∨ a = hi) ∧ ¬ (b = lo ∨ b = hi) := by
+      cases right <;> simp only [splitSlot, Bool.false_eq_true, ↓reduceIte] at h <;>
+        split_ifs at h <;> omega
+    simp [splitPlace,h,notPivot.1,notPivot.2,less]
+
+private theorem slots_of_laminar {lo hi a b : Nat} (right : Bool) (pivot : lo < hi) (order : a < b)
+    (laminar : LaminarTunnels (a,b) (lo,hi)) :
+    (splitSlot right lo hi a = (if right then 1 else 0) ∧ splitSlot right lo hi b = (if right then 1 else 0)) ∨
+    (splitSlot right lo hi a = (if right then 4 else 3) ∧ splitSlot right lo hi b = (if right then 4 else 3)) ∨
+    (splitSlot right lo hi a = (if right then 6 else 7) ∧ splitSlot right lo hi b = (if right then 6 else 7)) ∨
+    (splitSlot right lo hi a = (if right then 1 else 0) ∧ splitSlot right lo hi b = (if right then 6 else 7)) := by
+  rcases laminar with below | above | inside | outside
+  · have hb : b < lo := below
+    exact Or.inl ⟨by simp [splitSlot,order.trans hb],by simp [splitSlot,hb]⟩
+  · have ha : hi < a := above
+    have hb := ha.trans order
+    exact Or.inr (Or.inr (Or.inl
+      ⟨by simp [splitSlot, show ¬ a < lo by
+          omega,
+          (pivot.trans ha).ne.symm, ha.ne.symm, ha.not_gt],
+        by simp [splitSlot, show ¬ b < lo by
+          omega,
+          (pivot.trans hb).ne.symm, hb.ne.symm,hb.not_gt]⟩))
+  · simp only [InsideTunnel] at inside
+    exact Or.inr (Or.inl ⟨by
+      simp [splitSlot, inside.1.not_gt, inside.1.ne.symm, order.trans inside.2],
+      by simp [splitSlot, (inside.1.trans order).not_gt, (inside.1.trans order).ne.symm,inside.2]⟩)
+  · simp only [InsideTunnel] at outside
+    exact Or.inr (Or.inr (Or.inr ⟨by simp [splitSlot,outside.1],
+      by simp [splitSlot,show ¬ b < lo by omega,show b ≠ lo by omega,outside.2.not_gt,outside.2.ne.symm]⟩))
+
+private theorem slot_eq_of_exposed_link {lo hi a b : Nat} (right : Bool)
+    (aLo : a ≠ lo) (aHi : a ≠ hi) (bLo : b ≠ lo) (bHi : b ≠ hi)
+    (freeLo : ¬ BetweenWalls a b lo) (freeHi : ¬ BetweenWalls a b hi) :
+    splitSlot right lo hi a = splitSlot right lo hi b := by
+  have loOrder : a < lo ↔ b < lo := by unfold BetweenWalls at freeLo; omega
+  have hiOrder : a < hi ↔ b < hi := by unfold BetweenWalls at freeHi; omega
+  simp [splitSlot,loOrder,hiOrder,aLo,aHi,bLo,bHi]
 
 section Join
 
@@ -197,6 +280,33 @@ private theorem not_alternates_of_outside {lo hi a b c d : Nat}
   unfold Alternates
   omega
 
+
+private theorem splitSlot_ne_other {lo hi otherLo otherHi a b : Nat} (side : Bool)
+    (aLo : a ≠ lo) (aHi : a ≠ hi) :
+    splitSlot side lo hi a ≠ splitSlot (!side) otherLo otherHi b := by
+  cases side <;> simp only [splitSlot, Bool.false_eq_true, Bool.not_true, Bool.not_false,
+    aLo, aHi, ↓reduceIte] <;> split_ifs <;> decide
+
+private theorem not_alternates_of_splitSlots {width lo hi otherLo otherHi a b c d : Nat}
+    (side : Bool) (ha : a < width) (hb : b < width) (hc : c < width) (hd : d < width)
+    (aLo : a ≠ lo) (aHi : a ≠ hi) (bLo : b ≠ lo) (bHi : b ≠ hi)
+    (freeLo : ¬ BetweenWalls a b lo) (freeHi : ¬ BetweenWalls a b hi) :
+    ¬ Alternates (splitPlace width side lo hi a) (splitPlace width side lo hi b)
+      (splitPlace width (!side) otherLo otherHi c) (splitPlace width (!side) otherLo otherHi d) := by
+  let slot := splitSlot side lo hi a
+  have same : splitSlot side lo hi b = slot :=
+    (slot_eq_of_exposed_link side aLo aHi bLo bHi freeLo freeHi).symm
+  have outside (r : Nat) (fits : r < width) :
+      splitPlace width (!side) otherLo otherHi r < slot * width ∨
+        (slot + 1) * width ≤ splitPlace width (!side) otherLo otherHi r := by
+    rcases lt_or_gt_of_ne (splitSlot_ne_other (lo := lo) (hi := hi)
+      (otherLo := otherLo) (otherHi := otherHi) (b := r) side aLo aHi) with low | high
+    · exact Or.inr ((Nat.mul_le_mul_right _ low).trans (slot_bounds fits (!side) _ _).1)
+    · exact Or.inl (((slot_bounds fits (!side) _ _).2).trans_le (Nat.mul_le_mul_right _ high))
+  have bandB := slot_bounds hb side lo hi
+  rw [same] at bandB
+  rw [show ∀ a b c d, Alternates a b c d ↔ Alternates c d a b from fun _ _ _ _ => or_comm]
+  exact not_alternates_of_outside (outside c hc) (outside d hd) (slot_bounds ha side lo hi) bandB
 
 private theorem col_cases (i : Fin (m + n + 1)) :
     (∃ j, i = leftCol n j) ∨ (∃ j, i = rightCol m j) := by
@@ -330,6 +440,123 @@ private theorem exists_joined_order (coord : Wall (m + n) → Nat)
         omega
       exact right.links j k (fun e => ne (congrArg (rightCut m) e)) localParity a b
   exact exists_wall_order_of_coordinates coord injective ordered laminar step links
+
+/-- On each folded side one arm's links stay strictly within one
+interval of the shared tunnel. The two orders can therefore be joined. -/
+private theorem exists_joined_at_exposed_pages
+    (leftFree : left.TerminalPageExposed)
+    (rightFree : right.InitialPageExposed) :
+    Nonempty (TunnelWallOrder first word) := by
+  let width := joinGap m n
+  let pivot := Fin.last m
+  let lRank := fun p => (left.wallRank p).val
+  let rRank := fun p => (right.wallRank p).val
+  let lLo := lRank (false,pivot)
+  let lHi := lRank (true,pivot)
+  let rLo := rRank (false,0)
+  let rHi := rRank (true,0)
+  let lSlot := fun p => splitSlot false lLo lHi (lRank p)
+  let rSlot := fun p => splitSlot true rLo rHi (rRank p)
+  let lPlace := fun p => splitPlace width false lLo lHi (lRank p)
+  let rPlace := fun p => splitPlace width true rLo rHi (rRank p)
+  have lBound (p : Wall m) : lRank p < width := (left.wallRank p).isLt.trans (by dsimp [width,joinGap,leftWidth,rightWidth]; omega)
+  have rBound (p : Wall n) : rRank p < width := (right.wallRank p).isLt.trans (by dsimp [width,joinGap,leftWidth,rightWidth]; omega)
+  have lNe {p : Wall m} (ne : p.2 ≠ pivot) (a : Bool) : lRank p ≠ lRank (a,pivot) :=
+    fun eq => ne (congrArg Prod.snd (left.distinct (Fin.ext eq)))
+  have rNe {p : Wall n} (ne : p.2 ≠ 0) (a : Bool) : rRank p ≠ rRank (a,0) :=
+    fun eq => ne (congrArg Prod.snd (right.distinct (Fin.ext eq)))
+  let coord (p : Wall (m + n)) : Nat :=
+    if h : p.2.val < m then lPlace (p.1, ⟨p.2.val,by omega⟩)
+    else rPlace (p.1,⟨p.2.val-m,by omega⟩)
+  have lAt (a : Bool) (i : Fin (m + 1)) : coord (a,leftCol n i) = lPlace (a,i) := by
+    by_cases prior : i.val < m
+    · exact dite_eq_left prior
+    · have eq : i = pivot := Fin.ext (by dsimp [pivot]; have := i.isLt; omega)
+      subst i
+      have index : leftCol n pivot = rightCol m (0 : Fin (n + 1)) :=
+        Fin.ext (by simp [leftCol,rightCol,pivot])
+      rw [index]
+      have atRight : coord (a,rightCol m 0) = rPlace (a,0) := by
+        simp [coord,rightCol]
+      rw [atRight]
+      have l := splitPlace_pivot width false (show lLo < lHi from left.ordered pivot) a
+      have r := splitPlace_pivot width true (show rLo < rHi from right.ordered 0) a
+      cases a <;> exact r.trans l.symm
+  have rAt (a : Bool) (i : Fin (n + 1)) : coord (a,rightCol m i) = rPlace (a,i) := by
+    simp [coord,rightCol,Nat.not_lt.mpr (Nat.le_add_right m i.val)]
+  have cmpL a b i j : coord (a,leftCol n i) < coord (b,leftCol n j) ↔
+      left.wallRank (a,i) < left.wallRank (b,j) := by
+    rw [lAt,lAt]
+    exact splitPlace_lt_iff (left.ordered pivot) (lBound _) (lBound _) false
+  have cmpR a b i j : coord (a,rightCol m i) < coord (b,rightCol m j) ↔
+      right.wallRank (a,i) < right.wallRank (b,j) := by
+    rw [rAt,rAt]
+    exact splitPlace_lt_iff (right.ordered 0) (rBound _) (rBound _) true
+  have compare {p : Wall m} {q : Wall n} (away : p.2 ≠ pivot) :
+      (lPlace p < rPlace q ↔ lSlot p < rSlot q) ∧
+      (rPlace q < lPlace p ↔ rSlot q < lSlot p) ∧ lPlace p ≠ rPlace q := by
+    have L := slot_bounds (lBound p) false lLo lHi
+    have R := slot_bounds (rBound q) true rLo rHi
+    rcases lt_or_gt_of_ne (splitSlot_ne_other (otherLo := rLo) (otherHi := rHi)
+      (b := rRank q) false (lNe away false) (lNe away true)) with h | h
+    · have h' := blocks_order L R h
+      exact ⟨iff_of_true h' h,iff_of_false h'.not_gt h.not_gt,h'.ne⟩
+    · have h' := blocks_order R L h
+      exact ⟨iff_of_false h'.not_gt h.not_gt,iff_of_true h' h,h'.ne.symm⟩
+  have mixed {i : Fin (m + 1)} {j : Fin (n + 1)} (hi : i ≠ pivot) (hj : j ≠ 0) :
+      LaminarTunnels (coordinateInterval coord (leftCol n i)) (coordinateInterval coord (rightCol m j)) := by
+    have L : LaminarTunnels (lRank (false,i),lRank (true,i)) (lLo,lHi) := left.laminar hi
+    have R : LaminarTunnels (rRank (false,j),rRank (true,j)) (rLo,rHi) := right.laminar hj
+    have bandsL := slots_of_laminar false (left.ordered pivot) (left.ordered i) L
+    have bandsR := slots_of_laminar true (right.ordered 0) (right.ordered j) R
+    simp only [LaminarTunnels,BelowTunnel,InsideTunnel,coordinateInterval,lAt,rAt,
+      (compare (p := (false,i)) (q := (false,j)) hi).1,
+      (compare (p := (false,i)) (q := (false,j)) hi).2.1,
+      (compare (p := (true,i)) (q := (true,j)) hi).1,
+      (compare (p := (true,i)) (q := (true,j)) hi).2.1,
+      (compare (p := (true,i)) (q := (false,j)) hi).1,
+      (compare (p := (false,i)) (q := (true,j)) hi).2.1]
+    rcases bandsL with ⟨l,h⟩ | ⟨l,h⟩ | ⟨l,h⟩ | ⟨l,h⟩ <;>
+      rcases bandsR with ⟨r,k⟩ | ⟨r,k⟩ | ⟨r,k⟩ | ⟨r,k⟩ <;>
+      change lSlot (false,i) = _ at l <;> change lSlot (true,i) = _ at h <;>
+      change rSlot (false,j) = _ at r <;> change rSlot (true,j) = _ at k <;>
+      simp only [l,h,r,k,Bool.false_eq_true,↓reduceIte] <;> decide
+  have mixedWalls (i : Fin (m + 1)) (j : Fin (n + 1)) (hi : i ≠ pivot) (a b : Bool) :
+      coord (a,leftCol n i) ≠ coord (b,rightCol m j) := by
+    rw [lAt,rAt]
+    exact (compare (p := (a,i)) (q := (b,j)) hi).2.2
+  have mixedLinks (j : Fin m) (k : Fin n)
+      (same : (leftCut n j).val % 2 = (rightCut m k).val % 2) (a b : Bool) :
+      ¬ linkCrosses coord (link word (leftCut n j) a) (link word (rightCut m k) b) := by
+    simp only [linkCrosses, link, ← left_castSucc, ← left_succ, ← right_castSucc, ← right_succ, lAt, rAt]
+    let A := (a,j.castSucc)
+    let B := (a ^^ (leftWord word j).switchWalls,j.succ)
+    let C := (b,k.castSucc)
+    let D := (b ^^ (rightWord word k).switchWalls,k.succ)
+    change ¬ Alternates (lPlace A) (lPlace B) (rPlace C) (rPlace D)
+    change j.val % 2 = (m + k.val) % 2 at same
+    by_cases side : j.val % 2 = m % 2
+    · have endNe : j.succ ≠ pivot := by
+        intro eq
+        have val := congrArg Fin.val eq
+        change j.val + 1 = m at val
+        omega
+      exact not_alternates_of_splitSlots false (lBound A) (lBound B) (rBound C) (rBound D)
+        (lNe (Fin.castSucc_ne_last j) false) (lNe (Fin.castSucc_ne_last j) true)
+        (lNe endNe false) (lNe endNe true) (leftFree j side false a) (leftFree j side true a)
+    · have page : k.val % 2 = 1 := by omega
+      have firstNe : k.castSucc ≠ 0 := by
+        intro eq
+        have val := congrArg Fin.val eq
+        change k.val = 0 at val
+        omega
+      rw [show ∀ a b c d, Alternates a b c d ↔ Alternates c d a b from fun _ _ _ _ => or_comm]
+      exact not_alternates_of_splitSlots true (rBound C) (rBound D) (lBound A) (lBound B)
+        (rNe firstNe false) (rNe firstNe true) (rNe (Fin.succ_ne_zero k) false)
+        (rNe (Fin.succ_ne_zero k) true) (rightFree k page false b) (rightFree k page true b)
+  obtain ⟨layout,_⟩ := exists_joined_order left right coord cmpL cmpR mixed
+    (fun hi _ => mixedWalls _ _ hi) mixedLinks
+  exact ⟨layout⟩
 
 /-- Two stacks can be joined along a column whose walls are individually
 extreme in both stacks. -/
@@ -682,6 +909,32 @@ private theorem rightWord_appendLetters (u v : List Junction) (j : Fin v.length)
     rightWord (appendLetters u v) j = v.get j := by
   simp only [rightWord, appendLetters, List.get_eq_getElem, Fin.val_cast, rightCut, Fin.val_natAdd,
     List.getElem_append_right (Nat.le_add_right u.length j.val), Nat.add_sub_cancel_left]
+
+/-- Two exposed terminal orders can be joined along the common
+column when the right word is traversed in reverse. -/
+theorem flatFoldable_join_of_terminal_pages {u v : List Junction} {first seam : Bool}
+    (left : TunnelWallOrder first u.get) (right : TunnelWallOrder seam v.get)
+    (leftFree : left.TerminalPageExposed) (rightFree : right.TerminalPageExposed) :
+    FlatFoldable (Assignment.fromJunctions first (u ++ reverseWord v).get) := by
+  let suffix := reverseWord v
+  let word := appendLetters u suffix
+  have l : ∃ layout : TunnelWallOrder first (leftWord word), layout.TerminalPageExposed := by
+    rw [leftWord_appendLetters]
+    exact ⟨left,leftFree⟩
+  have rightRead : rightWord word = suffix.get := funext (rightWord_appendLetters u suffix)
+  have r : ∃ layout : TunnelWallOrder (rightPhase first word) (rightWord word), layout.InitialPageExposed := by
+    rw [rightRead]
+    exact right.exists_initialPageExposed_reverseWord rightFree _
+  obtain ⟨l,lf⟩ := l
+  obtain ⟨r,rf⟩ := r
+  have folded := (flatFoldable_iff_tunnelWallOrder first word).mpr
+    (exists_joined_at_exposed_pages l r lf rf)
+  have castFoldable {k l : Nat} (eq : k = l) (labels : Fin l → Junction) :
+      FlatFoldable (Assignment.fromJunctions first (fun i => labels (Fin.cast eq i))) ↔
+        FlatFoldable (Assignment.fromJunctions first labels) := by
+    subst l
+    rfl
+  exact (castFoldable _ _).mp folded
 
 private theorem exists_layout_append_no_east_of_enclosing_terminal {u v : List Junction} {first : Bool}
     (layout : TunnelWallOrder first u.get)

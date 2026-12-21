@@ -1090,6 +1090,14 @@ A split exposed on the two folded sides of a static wall order induces
 the required terminal exposure in each factor by restriction and reversal.
 The word **NNNNENW** has one valid wall order with every split blocked
 and another with an exposed split at gap 4.
+Two independently exposed factor orders can also be assembled into a
+static fold. On each folded side, the links of one factor stay in a
+single interval relative to the shared walls. The assembly reverses the
+order of the factor blocks above the shared tunnel to preserve nesting.
+[PeakStack.lean](MapFolding/PeakStack.lean)
+The construction of an extreme endpoint is equivalent to making the
+run of an appended west turn highest and spanning. The corresponding
+static extension has its last tunnel enclosing every other tunnel.
 [WordIntervalOrders.lean](MapFolding/WordIntervalOrders.lean)
 [RayExtension.lean](MapFolding/RayExtension.lean)
 [AnchoredValleySplice.lean](MapFolding/AnchoredValleySplice.lean)

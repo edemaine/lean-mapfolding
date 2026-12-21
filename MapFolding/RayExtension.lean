@@ -2531,6 +2531,52 @@ theorem extreme_finish_strict_of_check {past : List Run} {r : Run}
     · simpa only [Run.right,hi] using start
     · simpa only [Run.right,hi] using finish
 
+/-- A highest unmarked west run spanning the whole drawing is
+equivalent to an extreme endpoint before that west turn. -/
+theorem exists_check_spanning_west_finish_iff (w : List Junction) :
+    (∃ (pre : List Run) (cap : Run), check (pre ++ [cap]) = true ∧
+      word (pre ++ [cap]) = w ++ [.west] ∧ cap.marks = [] ∧
+      ∀ s ∈ pre, s.height < cap.height ∧ cap.left ≤ s.left ∧ s.right ≤ cap.right) ↔
+    (∃ (past : List Run) (r : Run), check (past ++ [r]) = true ∧
+      word (past ++ [r]) = w ∧
+      ∀ s ∈ past, if r.forward then s.right < r.finish else r.finish < s.left) := by
+  constructor
+  · rintro ⟨pre,cap,checked,read,unmarked,spans⟩
+    have nonempty : pre ≠ [] := by
+      rintro rfl
+      simp [word,unmarked] at read
+    obtain ⟨past,r,rfl⟩ : ∃ past r, pre = past ++ [r] :=
+      ⟨pre.dropLast,pre.getLast nonempty,(List.dropLast_append_getLast nonempty).symm⟩
+    have height := (spans r (by simp)).1
+    have base : check (past ++ [r]) = true := by
+      apply check_prefix_of_no_lower_overlap checked (by simp)
+      intro s sm t tm low
+      obtain rfl := List.mem_singleton.mp tm
+      exact ((spans s sm).1.not_gt low).elim
+    have short : word (past ++ [r]) = w := by
+      rw [word_snoc_unmarked past r cap unmarked, ite_eq_right height.not_gt] at read
+      exact List.append_cancel_right read
+    have bound : (r,cap) ∈ ((past ++ [r]) ++ [cap]).zip ((past ++ [r]) ++ [cap]).tail :=
+      (adjacent_iff _ _ _).mpr ⟨past,[],by simp [List.append_assoc]⟩
+    have joined := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (joins_of_check checked bound)).1
+    have meet : r.finish = cap.start := beq_iff_eq.mp joined.1
+    have turn : r.forward ≠ cap.forward := by simpa using joined.2
+    have weak (s : Run) (mem : s ∈ past) :
+        if r.forward then s.right ≤ r.finish else r.finish ≤ s.left := by
+      obtain ⟨_,lo,hi⟩ := spans s (List.mem_append_left _ mem)
+      cases dir : r.forward
+      · have capDir : cap.forward = true := by cases c : cap.forward <;> simp_all
+        have edge : cap.left = r.finish := (min_eq_left (of_decide_eq_true capDir).le).trans meet.symm
+        simpa only [edge,dir,Bool.false_eq_true,↓reduceIte] using lo
+      · have capDir : cap.forward = false := by cases c : cap.forward <;> simp_all
+        have edge : cap.right = r.finish :=
+          (max_eq_left (Nat.le_of_not_gt (of_decide_eq_false capDir))).trans meet.symm
+        simpa only [edge,dir,↓reduceIte] using hi
+    exact ⟨past,r,base,short,extreme_finish_strict_of_check base weak⟩
+  · rintro ⟨past,r,checked,read,extreme⟩
+    obtain ⟨before,cap,valid,reads,marks,spans⟩ := check_append_spanning_west_of_extreme_finish checked extreme
+    exact ⟨before,cap,valid,reads.trans (congrArg (· ++ [.west]) read),marks,spans⟩
+
 private theorem strict_separation_of_top_last_column {past : List Run} {r : Run} {keep : List Mark} {m : Mark}
     (checked : check (past ++ [r]) = true) (marks : r.marks = keep ++ [m])
     (maximal : (Segment.ofColumn checked (Fin.last (word (past ++ [r])).length)).IsTop) :
