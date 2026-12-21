@@ -680,6 +680,148 @@ theorem word_of_separator_shortcut {pre middle post : List Run} {a b : Run} {lin
     simp only [before, after, word, lettersOfMarks, aKeep, aLevel, bLevel, List.append_assoc,
       List.cons_append, List.nil_append]
 
+/-- The right side of a two-crossing separator consists of the two
+clipped crossing runs and the complete runs traversed between them. -/
+theorem slice_inside_right_excursion {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ r ∈ pre ++ middle ++ post, r.right < line ∨ line < r.left)
+    (goRight : a.forward = true) :
+    slice (pre ++ a :: (middle ++ b :: post)) line bound =
+      a.clipped line bound :: (middle ++ [b.clipped line bound]) := by
+  let full := pre ++ a :: (middle ++ b :: post)
+  have aMem : a ∈ full := List.mem_append_right _ List.mem_cons_self
+  have bMem : b ∈ full := by simp [full]
+  have midMem (r : Run) (mem : r ∈ middle) : r ∈ full := by simp [full, mem]
+  obtain ⟨_, outside, inside⟩ := runs_on_sides_of_two_crossings checked aCross bCross apart
+  have aKeep : max line a.left < min bound a.right := by
+    rw [max_eq_left aCross.1.le, min_eq_right (bounded a aMem)]
+    exact aCross.2
+  have bKeep : max line b.left < min bound b.right := by
+    rw [max_eq_left bCross.1.le, min_eq_right (bounded b bMem)]
+    exact bCross.2
+  have preGone : slice pre line bound = [] := slice_eq_nil_of_outside (fun r mem =>
+    Or.inl (by simpa only [goRight, ↓reduceIte] using (show r.right < line by simpa only [goRight, ↓reduceIte] using outside r (List.mem_append_left _ mem)).le))
+  have postGone : slice post line bound = [] := slice_eq_nil_of_outside (fun r mem =>
+    Or.inl (by simpa only [goRight, ↓reduceIte] using (show r.right < line by simpa only [goRight, ↓reduceIte] using outside r (List.mem_append_right _ mem)).le))
+  have ordered : middle.all Run.wellOrdered = true := List.all_eq_true.mpr (fun r mem =>
+    List.all_eq_true.mp (ordered_of_check checked) r (midMem r mem))
+  have midKept : slice middle line bound = middle := slice_eq_of_contained ordered (fun r mem =>
+    ⟨(by simpa only [goRight, ↓reduceIte] using inside r mem : line < r.left).le,
+      bounded r (midMem r mem)⟩)
+  rw [slice_append_runs, preGone, List.nil_append]
+  have take (r : Run) (rest : List Run) (keep : max line r.left < min bound r.right) :
+      slice (r :: rest) line bound = r.clipped line bound :: slice rest line bound := by
+    simp only [slice, List.filter_cons, decide_eq_true keep, ↓reduceIte, List.map_cons]
+  rw [take a _ aKeep, slice_append_runs, midKept, take b _ bKeep, postGone]
+
+/-- The inside slice reads exactly the letters between the two
+boundary rays of the excursion. -/
+theorem word_of_slice_inside_right_excursion {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ r ∈ pre ++ middle ++ post, r.right < line ∨ line < r.left)
+    (separate : IsSeparator (pre ++ a :: (middle ++ b :: post)) line)
+    (goRight : a.forward = true) :
+    let full := pre ++ a :: (middle ++ b :: post)
+    ∃ (before after : List Junction) (entering leaving : Junction),
+      entering.switchWalls = true ∧ leaving.switchWalls = true ∧
+      word full = before ++ entering :: (word (slice full line bound) ++ leaving :: after) ∧
+      (pre ≠ [] ∨ post ≠ [] → before ≠ [] ∨ after ≠ []) := by
+  let full := pre ++ a :: (middle ++ b :: post)
+  let head := a.clipped line bound
+  let last := b.clipped line bound
+  have am : a ∈ full := by simp [full]
+  have bm : b ∈ full := by simp [full]
+  have ord := ordered_of_check checked
+  have aOrder := List.all_eq_true.mp ord a am
+  have bOrder := List.all_eq_true.mp ord b bm
+  obtain ⟨ac, amark⟩ := markAt_of_separator_crossing separate am aCross
+  obtain ⟨bc, bmark⟩ := markAt_of_separator_crossing separate bm bCross
+  obtain ⟨aBefore, aAfter, readA⟩ := List.append_of_mem amark
+  obtain ⟨bBefore, bAfter, readB⟩ := List.append_of_mem bmark
+  obtain ⟨opp, _, _⟩ := runs_on_sides_of_two_crossings checked aCross bCross apart
+  have returnLeft : b.forward = false := by
+    cases dir : b.forward
+    · rfl
+    · exact (opp (goRight.trans dir.symm)).elim
+  have aKeep : head.marks = aAfter := by
+    simpa only [head, goRight, ↓reduceIte] using (clipped_marks_at_crossing aOrder (bounded a am) readA).2
+  have bKeep : last.marks = bBefore := by
+    simpa only [last, returnLeft, Bool.false_eq_true, ↓reduceIte] using
+      (clipped_marks_at_crossing bOrder (bounded b bm) readB).1
+  let turn := if a.height > ((middle ++ b :: post).head?.map Run.height).getD 0 then Junction.east else .west
+  let enter := if ac = .north then Junction.north else .south
+  let leave := if bc = .north then Junction.north else .south
+  let after := lettersOfMarks bAfter ++ (match post with
+    | [] => []
+    | next :: _ => [if b.height > next.height then Junction.east else .west]) ++ word post
+  obtain ⟨prefixWord, readPre, _⟩ := word_in_same_prefix pre
+    (r := a) (s := a) (tail := middle ++ b :: post) (rest := middle ++ b :: post) rfl
+  obtain ⟨midWord, readMid, readMidClip⟩ := word_in_same_prefix middle
+    (r := b) (s := last) (tail := post) (rest := []) (Run.clipped_height b line bound).symm
+  have fromA : word (a :: (middle ++ b :: post)) = lettersOfMarks aBefore ++ [enter] ++
+      lettersOfMarks aAfter ++ [turn] ++ word (middle ++ b :: post) := by
+    cases middle <;> simp [word, lettersOfMarks, enter, readA, turn, List.append_assoc]
+  have fromB : word (b :: post) = lettersOfMarks bBefore ++ [leave] ++ after := by
+    cases post <;> simp [word, lettersOfMarks, leave, readB, after, List.append_assoc]
+  have fromHead : word (head :: (middle ++ [last])) =
+      lettersOfMarks aAfter ++ [turn] ++ word (middle ++ [last]) := by
+    have headHeight : head.height = a.height := Run.clipped_height a line bound
+    have lastHeight : last.height = b.height := Run.clipped_height b line bound
+    cases middle <;> simp [word, lettersOfMarks, aKeep, headHeight, lastHeight, turn]
+  have fromLast : word [last] = lettersOfMarks bBefore := by simp [word, lettersOfMarks, bKeep]
+  have clip := slice_inside_right_excursion checked bounded aCross bCross apart goRight
+  change slice full line bound = head :: (middle ++ [last]) at clip
+  refine ⟨prefixWord ++ lettersOfMarks aBefore, after, enter, leave,
+    by cases ac <;> rfl, by cases bc <;> rfl, ?_, ?_⟩
+  · change word full = _
+    rw [readPre, fromA, readMid, fromB, clip, fromHead, readMidClip, fromLast]
+    simp only [List.append_assoc, List.cons_append, List.nil_append]
+  · intro exterior
+    rcases exterior with preMore | postMore
+    · left
+      have prefixMore : prefixWord ≠ [] := by
+        intro empty
+        have grows : (word (a :: (middle ++ b :: post))).length < (word full).length := by
+          have size := word_length_from_run_sizes (runs := full) (by simp [full])
+          have suffixSize := word_length_from_run_sizes (runs := a :: (middle ++ b :: post)) (by simp)
+          have prefixSize : 0 < (pre.map (fun r => r.marks.length + 1)).sum := by
+            cases pre <;> simp_all
+          conv at size =>
+            rhs
+            simp only [full, List.map_append, List.sum_append]
+          omega
+        exact grows.ne' (by simpa [full, empty] using congrArg List.length readPre)
+      simp [prefixMore]
+    · right
+      cases post <;> simp_all [after]
+
+/-- If the original drawing has a complete run outside the excursion,
+the inside word with two added caps is strictly shorter. -/
+theorem capped_word_of_slice_inside_right_excursion_shorter
+    {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ r ∈ pre ++ middle ++ post, r.right < line ∨ line < r.left)
+    (separate : IsSeparator (pre ++ a :: (middle ++ b :: post)) line)
+    (goRight : a.forward = true) (exterior : pre ≠ [] ∨ post ≠ []) :
+    let full := pre ++ a :: (middle ++ b :: post)
+    (Junction.east :: word (slice full line bound) ++ [Junction.west]).length < (word full).length := by
+  obtain ⟨before, after, enter, leave, _, _, read, outer⟩ :=
+    word_of_slice_inside_right_excursion checked bounded aCross bCross apart separate goRight
+  dsimp only at read ⊢
+  have more : 0 < before.length + after.length := by
+    rcases outer exterior with preMore | postMore
+    · exact Nat.add_pos_left (List.length_pos_iff.mpr preMore) _
+    · exact Nat.add_pos_right _ (List.length_pos_iff.mpr postMore)
+  conv_rhs => rw [read]
+  simp only [List.length_cons, List.length_append, List.length_nil]
+  omega
+
 end MapFolding.RayDiagram
 
 namespace MapFolding.DiagramSeparator
