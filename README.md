@@ -1127,6 +1127,14 @@ suffix gives an extreme start. The additional turn and ray run extend
 the drawing on the far side without covering that start. The resulting
 rightmost highest run can be spliced to a descending cone, so a leading
 word with no east turns can precede the double descent.
+If a west turn and rays follow the double descent, terminal exposure of
+the final valley supplies the match for the double descent's drawing.
+Static foldability alone gives a match on one arm of that valley.
+A left-arm match yields the extreme finish, while a right-arm match
+anchors a reversed valley followed by a cone. Completeness therefore
+also holds for the reversed family, with arbitrarily many trailing
+east turns. Both families are excluded by
+`solveAssignment_complete_iff_excluding_double_descent_valleys`.
 The west-east-west finish uses a long ray extension to force the nested
 match in reverse. Its positioned drawing starts beyond all lower runs.
 For east-west-east with an unmarked ascent, the opening arm can be

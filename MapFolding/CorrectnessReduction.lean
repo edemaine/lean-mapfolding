@@ -530,7 +530,7 @@ theorem nesws_has_no_highest_finish :
 and sufficiently long alternating ray runs, with the explicit
 valley cases removed. The induction hypothesis gives acceptance for every
 shorter flat-foldable word. -/
-def RemainingNorthCompleteness : Prop :=
+def RemainingNorthCompletenessWith (conclusion : List Junction → Prop) : Prop :=
     (∀ w : List Junction, 7 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
       2 < (w.filter (fun j => !j.switchWalls)).length →
       ¬ ArrangedValleyContinuation w → ¬ ArrangedValleySplice w → ¬ AlternatingThreeTurnValley w → ¬ ArrangedRightValleyPrefix w → ¬ ArrangedNestedValleyPrefix w →
@@ -542,7 +542,12 @@ def RemainingNorthCompleteness : Prop :=
         FlatFoldable (Assignment.fromJunctions false u.get) → solveWordCached u = true) →
       w.head? = some .north →
       w.getLast?.any Junction.switchWalls = true → [.east, .west] <+ w →
-      FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true)
+      conclusion w)
+
+/-- The residual north cases with the usual static-to-cached conclusion. -/
+def RemainingNorthCompleteness : Prop :=
+  RemainingNorthCompletenessWith (fun w => FlatFoldable (Assignment.fromJunctions false w.get) →
+    solveWordCached w = true)
 
 theorem solveAssignment_complete_iff_no_long_alternating_runs :
     (∀ {n : Nat} (mv : Assignment (n + 1)), FlatFoldable mv → solveAssignment mv = true) ↔
@@ -1800,18 +1805,16 @@ private theorem append_rays_to_two_ascents {first : Run} {tail : List Run}
   · simpa only [firstDir, ite_true, edge] using start last (by simp)
 
 open RayDiagram RayMatching in
-open RayDiagram RayMatching in
 private theorem two_east_reversed_extreme_start_and_highest_finish
     (left middle right : List Ray) (marked : middle ≠ []) :
+    let suffix := valleyLabels middle ++ [.east] ++ valleyLabels right
     let w := (valleyLabels left ++ [.east]) ++ (valleyLabels middle ++ [.east] ++ valleyLabels right)
-    (∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) →
+    (∃ (first : Bool) (layout : TunnelWallOrder first suffix.get), layout.TerminalPageExposed) →
     ∃ pre ending, check (pre ++ [ending]) = true ∧ word (pre ++ [ending]) = reverseWord w ∧
       ending.forward = true ∧ (∀ s ∈ pre, s.height < ending.height) ∧
       ∃ head tail, pre ++ [ending] = head :: tail ∧ ∀ s ∈ tail, head.start < s.left := by
-  intro w exposed
-  let suffix := valleyLabels middle ++ [.east] ++ valleyLabels right
-  obtain ⟨phase,order,free⟩ := terminalExposure_of_suffix
-    (u := valleyLabels left ++ [.east]) (v := suffix) exposed
+  intro suffix w exposed
+  obtain ⟨phase,order,free⟩ := exposed
   obtain ⟨before,last,checked,read,weak⟩ :=
     one_east_extreme_finish_of_terminal_exposure phase middle right marked ⟨order,free⟩
   obtain ⟨head,tail,revChecked,revRead,extreme⟩ := exists_check_reverseWord_of_extreme_finish
@@ -1845,7 +1848,9 @@ theorem two_east_extreme_finish_of_terminal_exposure
         ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left := by
   intro w exposed
   obtain ⟨pre, ending, checked, read, _, _, head, tail, atStart, separated⟩ :=
-    two_east_reversed_extreme_start_and_highest_finish left middle right marked exposed
+    two_east_reversed_extreme_start_and_highest_finish left middle right marked
+      (terminalExposure_of_suffix (u := valleyLabels left ++ [.east])
+        (v := valleyLabels middle ++ [.east] ++ valleyLabels right) exposed)
   rw [atStart] at checked read
   have heading : head.forward = true := by
     have simple := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).1
@@ -2618,22 +2623,18 @@ theorem east_west_east_matches_of_terminal_exposure (first : Bool)
     by simpa only [List.reverse_reverse] using ascentFit⟩
 
 open RayDiagram RayMatching in
-/-- A leading word without east turns can precede an exposed double
-descent. In reverse it forms a descending cone attached to the right
-of the two ascents, leaving their initial endpoint extreme. -/
-theorem two_east_with_leading_west_extreme_finish_of_terminal_exposure
+private theorem two_east_with_leading_west_extreme_finish_of_exposed_suffix
     (leading : List Junction) (noEast : .east ∉ leading)
     (left middle right : List Ray) (marked : middle ≠ []) :
     let suffix := (valleyLabels left ++ [.east]) ++ (valleyLabels middle ++ [.east] ++ valleyLabels right)
     let w := leading ++ suffix
-    (∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) →
+    (∃ (first : Bool) (layout : TunnelWallOrder first (valleyLabels middle ++ [Junction.east] ++ valleyLabels right).get), layout.TerminalPageExposed) →
     ∃ (pre : List Run) (last : Run),
       check (pre ++ [last]) = true ∧ word (pre ++ [last]) = w ∧
         ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left := by
   intro suffix w exposed
-  have original := terminalExposure_of_suffix (u := leading) (v := suffix) exposed
   obtain ⟨pre, ending, checked, read, direction, highest, extreme⟩ :=
-    two_east_reversed_extreme_start_and_highest_finish left middle right marked original
+    two_east_reversed_extreme_start_and_highest_finish left middle right marked exposed
   have noWest : .west ∉ reverseWord leading := by
     intro mem
     obtain ⟨j, hj, eq⟩ := List.mem_map.mp mem
@@ -2649,6 +2650,137 @@ theorem two_east_with_leading_west_extreme_finish_of_terminal_exposure
     (RunConnections.of_check extended) (RunConditions.of_check extended) separated
   rw [reversed, reverseWord_reverseWord] at reads
   exact ⟨before, last, checked', reads, outside⟩
+
+open RayDiagram RayMatching in
+/-- A leading word without east turns can precede an exposed double
+descent. In reverse it forms a descending cone attached to the right
+of the two ascents, leaving their initial endpoint extreme. -/
+theorem two_east_with_leading_west_extreme_finish_of_terminal_exposure
+    (leading : List Junction) (noEast : .east ∉ leading)
+    (left middle right : List Ray) (marked : middle ≠ []) :
+    let suffix := (valleyLabels left ++ [.east]) ++ (valleyLabels middle ++ [.east] ++ valleyLabels right)
+    let w := leading ++ suffix
+    (∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) →
+    ∃ (pre : List Run) (last : Run),
+      check (pre ++ [last]) = true ∧ word (pre ++ [last]) = w ∧
+        ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left := by
+  intro suffix w exposed
+  have split : w = (leading ++ (valleyLabels left ++ [.east])) ++
+      (valleyLabels middle ++ [.east] ++ valleyLabels right) := by
+    simp only [w, suffix, List.append_assoc]
+  rw [split] at exposed
+  exact two_east_with_leading_west_extreme_finish_of_exposed_suffix leading noEast left middle right marked
+    (terminalExposure_of_suffix (u := leading ++ (valleyLabels left ++ [.east]))
+      (v := valleyLabels middle ++ [.east] ++ valleyLabels right) exposed)
+
+open RayDiagram RayMatching in
+private theorem two_east_then_west_extreme_finish_of_left_match
+    (leading : List Junction) (noEast : .east ∉ leading)
+    (left middle floor right : List Ray) (marked : middle ≠ []) :
+    let descent := valleyLabels middle ++ [.east] ++ valleyLabels floor
+    let w := (leading ++ (valleyLabels left ++ [.east])) ++ (descent ++ ([.west] ++ valleyLabels right))
+    ∀ {net : Int}, Arrangable 0 net middle.reverse floor →
+    ∃ (pre : List Run) (last : Run),
+      check (pre ++ [last]) = true ∧ word (pre ++ [last]) = w ∧
+        ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left := by
+  intro descent w net fit
+  have atWest := terminalExposure_of_matched_valley_at_west marked fit
+  have suffix := (terminalExposure_append_west_iff descent).mp ⟨false, atWest⟩
+  obtain ⟨before, ending, valid, reads, extreme⟩ :=
+    two_east_with_leading_west_extreme_finish_of_exposed_suffix leading noEast left middle floor marked suffix
+  obtain ⟨before, ending, good, wordEq, outside⟩ :=
+    check_append_no_east_of_extreme_finish valid extreme ([.west] ++ valleyLabels right) (by
+      intro mem
+      rcases List.mem_cons.mp mem with eq | mem
+      · cases eq
+      · obtain ⟨r, _, eq⟩ := List.mem_map.mp mem
+        cases r <;> cases eq)
+  exact ⟨before, ending, good, by rw [wordEq, reads]; simp only [w, descent, List.append_assoc], outside⟩
+
+open RayDiagram RayMatching in
+/-- Terminal exposure of the final valley gives an exposed single-east
+suffix for the double descent. After drawing the double descent with
+an extreme finish, append the final west turn and rays there. -/
+theorem two_east_then_west_extreme_finish_of_terminal_exposure
+    (leading : List Junction) (noEast : .east ∉ leading)
+    (left middle floor right : List Ray) (marked : middle ≠ []) :
+    let descent := valleyLabels middle ++ [.east] ++ valleyLabels floor
+    let w := (leading ++ (valleyLabels left ++ [.east])) ++ (descent ++ ([.west] ++ valleyLabels right))
+    (∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) →
+    ∃ (pre : List Run) (last : Run),
+      check (pre ++ [last]) = true ∧ word (pre ++ [last]) = w ∧
+        ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left := by
+  intro descent w exposed
+  let valley := valleyLabels middle ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right
+  have split : w = (leading ++ (valleyLabels left ++ [.east])) ++ valley := by
+    simp only [w, descent, valley, List.append_assoc]
+  have exposedValley : ∃ (first : Bool) (layout : TunnelWallOrder first
+      ((leading ++ (valleyLabels left ++ [Junction.east])) ++ valley).get), layout.TerminalPageExposed :=
+    split ▸ exposed
+  obtain ⟨phase, layout, free⟩ := terminalExposure_of_suffix (v := valley) exposedValley
+  obtain ⟨pre, last, checked, read, highest⟩ :=
+    (valley_terminal_exposure_iff_highest_finish phase middle floor right marked).mp ⟨layout, free⟩
+  obtain ⟨net, fit⟩ := left_match_of_clear_valley_finish checked read marked
+    (fun s mem above => ((highest s mem).not_gt above).elim)
+  exact two_east_then_west_extreme_finish_of_left_match leading noEast left middle floor right marked fit
+
+open RayDiagram RayMatching in
+/-- Restrict a flat fold to its last valley. A left-arm match draws the
+double descent first, while a right-arm match gives an anchored valley
+followed by a cone in the opposite traversal direction. -/
+theorem solveWordCached_complete_of_double_descent_valley (first : Bool)
+    (leading : List Junction) (noEast : .east ∉ leading)
+    (left middle floor right : List Ray) (marked : middle ≠ []) (ends : right ≠ []) :
+    let w := (leading ++ (valleyLabels left ++ [.east])) ++
+      (valleyLabels middle ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right)
+    FlatFoldable (Assignment.fromJunctions first w.get) → solveWordCached w = true := by
+  intro w folded
+  let valley := valleyLabels middle ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right
+  have factor : w = (leading ++ (valleyLabels left ++ [.east])) ++ (valley ++ []) :=
+    congrArg ((leading ++ (valleyLabels left ++ [Junction.east])) ++ ·) (List.append_nil valley).symm
+  have foldedValley := flatFoldable_of_factor first (leading ++ (valleyLabels left ++ [.east])) valley []
+    (factor ▸ folded)
+  have accepted := solveWordCached_complete_of_valley first middle floor right marked ends foldedValley
+  rcases (solveWordCached_iff_arrangable_valley middle floor right marked ends).mp accepted with
+    ⟨net, fit⟩ | ⟨net, fit⟩
+  · obtain ⟨before, last, checked, read, _⟩ :=
+      two_east_then_west_extreme_finish_of_left_match leading noEast left middle floor right marked fit
+    have wordEq : word (before ++ [last]) = w := by
+      rw [read]
+      simp only [w, List.append_assoc]
+    exact (AcceptedGap.solveWordCached_iff_diagram w).mpr ⟨before ++ [last], wordEq, checked⟩
+  · let suffix := valleyLabels middle.reverse ++ [.west] ++ valleyLabels left.reverse ++ reverseWord leading
+    have noWest : .west ∉ reverseWord leading := by
+      intro mem
+      obtain ⟨j, hj, eq⟩ := List.mem_map.mp mem
+      have east : j = .east := by cases j <;> simp_all [Junction.reverseTurn]
+      exact noEast (east ▸ List.mem_reverse.mp hj)
+    have ordered : ¬ [.east, .west] <+ suffix := by
+      have raysNoEast (rays : List Ray) : .east ∉ valleyLabels rays := by
+        intro mem
+        obtain ⟨r, _, eq⟩ := List.mem_map.mp mem
+        cases r <;> cases eq
+      have noEast' : .east ∉ valleyLabels middle.reverse ++ [.west] ++ valleyLabels left.reverse := by
+        simp [List.mem_append, raysNoEast]
+      intro bad
+      obtain ⟨as, bs, split, alignA, alignB⟩ := List.sublist_append_iff.mp bad
+      cases as with
+      | nil =>
+        have same : [Junction.east, Junction.west] = bs := split
+        exact noWest (alignB.subset (same ▸ (by simp : Junction.west ∈ [.east, .west])))
+      | cons a tail =>
+        have eq : a = Junction.east := by simpa using (congrArg List.head? split.symm)
+        exact noEast' (eq ▸ alignA.subset (by simp))
+    have turnE : reverseWord [Junction.east] = [.west] := rfl
+    have turnW : reverseWord [Junction.west] = [.east] := rfl
+    have labels (rays : List Ray) : reverseWord (valleyLabels rays) = valleyLabels rays.reverse :=
+      reverseWord_ray_labels rays
+    have backwards : reverseWord w =
+        (valleyLabels right.reverse ++ [.east] ++ valleyLabels floor.reverse ++ [.west]) ++ suffix := by
+      simp only [w, suffix, reverseWord_append, labels, turnE, turnW, List.append_assoc]
+    exact (ArrangedValleyContinuation.accepted_and_folded
+      ⟨right.reverse, floor.reverse, suffix, net, by simpa using ends, by simpa using fit,
+        ordered, Or.inr backwards⟩ first).1
 
 /-- In a word with no valley and exactly two east turns, terminal
 exposure supplies an extreme finish. -/
@@ -2696,10 +2828,94 @@ theorem no_valley_two_east_extreme_finish_of_terminal_exposure {w : List Junctio
   exact two_east_with_leading_west_extreme_finish_of_terminal_exposure leading noEast left middle right
     marked exposed
 
+/-- The final three turns are east, east, west. Every earlier turn is west. -/
+def DoubleDescentValleyTail (w : List Junction) : Prop :=
+  ∃ leading suffix, w = leading ++ suffix ∧ .east ∉ leading ∧
+    suffix.filter (fun j => !j.switchWalls) = [.east, .east, .west]
+
+open RayMatching in
+private theorem DoubleDescentValleyTail.ray_runs {w : List Junction}
+    (tail : DoubleDescentValleyTail w) (reduced : TurnContraction.NoEqualTurnPair w) :
+    ∃ (leading : List Junction) (left middle floor right : List Ray),
+      .east ∉ leading ∧ middle ≠ [] ∧
+      w = (leading ++ (valleyLabels left ++ [.east])) ++
+        (valleyLabels middle ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right) := by
+  obtain ⟨leading, suffix, read, noEast, turns⟩ := tail
+  obtain ⟨left,middle,floor,right,shape⟩ := exists_ray_runs_of_three_turns turns
+  have marked : middle ≠ [] := by
+    rintro rfl
+    exact reduced ⟨leading ++ valleyLabels left, valleyLabels floor ++ [.west] ++ valleyLabels right,
+      true, by simp [read, shape, valleyLabels, List.append_assoc]⟩
+  exact ⟨leading, left, middle, floor, right, noEast, marked, by simp only [read, shape, List.append_assoc]⟩
+
+open RayDiagram RayMatching in
+theorem DoubleDescentValleyTail.extreme_finish {w : List Junction}
+    (tail : DoubleDescentValleyTail w) (reduced : TurnContraction.NoEqualTurnPair w)
+    (exposed : ∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) :
+    ∃ (pre : List Run) (last : Run),
+      check (pre ++ [last]) = true ∧ word (pre ++ [last]) = w ∧
+        ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left := by
+  obtain ⟨leading,left,middle,floor,right,noEast,marked,rfl⟩ := tail.ray_runs reduced
+  have wordEq : (leading ++ (valleyLabels left ++ [.east])) ++
+      (valleyLabels middle ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right) =
+      (leading ++ (valleyLabels left ++ [.east])) ++
+        ((valleyLabels middle ++ [.east] ++ valleyLabels floor) ++ ([.west] ++ valleyLabels right)) := by
+    simp only [List.append_assoc]
+  exact wordEq.symm ▸ two_east_then_west_extreme_finish_of_terminal_exposure leading noEast
+    left middle floor right marked (wordEq ▸ exposed)
+
+open RayMatching in
+theorem DoubleDescentValleyTail.complete {w : List Junction}
+    (tail : DoubleDescentValleyTail w) (reduced : TurnContraction.NoEqualTurnPair w)
+    (lastRay : w.getLast?.any Junction.switchWalls = true) (first : Bool)
+    (folded : FlatFoldable (Assignment.fromJunctions first w.get)) :
+    solveWordCached w = true := by
+  obtain ⟨leading,left,middle,floor,right,noEast,marked,rfl⟩ := tail.ray_runs reduced
+  have ends : right ≠ [] := by
+    rintro rfl
+    simp [valleyLabels, ← List.append_assoc, List.getLast?_append, Junction.switchWalls] at lastRay
+  exact solveWordCached_complete_of_double_descent_valley first leading noEast left middle floor right marked ends folded
+
+private theorem noEqualTurnPair_reverseWord {w : List Junction}
+    (reduced : TurnContraction.NoEqualTurnPair w) : TurnContraction.NoEqualTurnPair (reverseWord w) := by
+  rintro ⟨leading, trailing, east, read⟩
+  have pair : reverseWord w = leading ++ TurnContraction.turnPair east ++ trailing := by
+    simpa only [TurnContraction.turnPair, List.append_assoc, List.cons_append, List.nil_append] using read
+  have backwards := congrArg reverseWord pair
+  rw [reverseWord_reverseWord, reverseWord_append, reverseWord_append, TurnContraction.reverse_turnPair] at backwards
+  exact reduced ⟨reverseWord trailing, reverseWord leading, !east,
+    by simpa only [TurnContraction.turnPair, List.append_assoc, List.cons_append, List.nil_append] using backwards⟩
+
+/-- Both orientations of a double descent followed by one west turn
+are complete. The remaining north cases can exclude both. -/
+theorem solveAssignment_complete_iff_excluding_double_descent_valleys :
+    (∀ {n : Nat} (mv : Assignment (n + 1)), FlatFoldable mv → solveAssignment mv = true) ↔
+      RemainingNorthCompletenessWith (fun w =>
+        ¬ (DoubleDescentValleyTail w ∨ DoubleDescentValleyTail (reverseWord w)) →
+        FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true) := by
+  constructor
+  · intro complete w _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ head last valley _
+    exact (solveAssignment_complete_iff_north_endpoint_with_east_before_west.mp complete) w head last valley
+  · intro complete
+    apply solveAssignment_complete_iff_no_long_alternating_runs.mpr
+    intro w len obs chains turns cont splice alt right nested pairs unarranged rejected count adjusted
+      reduced long valley highest smaller head last before folded
+    by_cases double : DoubleDescentValleyTail w ∨ DoubleDescentValleyTail (reverseWord w)
+    · rcases double with double | double
+      · exact double.complete reduced last false folded
+      · have firstRay : w.head?.any Junction.switchWalls = true := by simp [head, Junction.switchWalls]
+        have reversed := double.complete (noEqualTurnPair_reverseWord reduced)
+          (reverseWord_ray_endpoints firstRay last).2 false ((flatFoldable_iff_reverseWord false w).mp folded)
+        rwa [solveWordCached_reverseWord] at reversed
+    · exact complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
+        count adjusted reduced long valley highest smaller head last before double folded
+
 /-- Completeness follows from exposed splits of reduced ray-ended
 valleys and extreme finishes of reduced exposed factors with ray endpoints.
 The construction handles all exposed words with at most two turns
-and both types of exposed three-turn words with alternating turns. -/
+and both types of exposed three-turn words with alternating turns.
+It also handles double descents with a leading west cone and at most
+one west turn after the descent. -/
 theorem solveAssignment_complete_of_reduced_exposure
     (split : ∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
       w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
@@ -2715,6 +2931,7 @@ theorem solveAssignment_complete_of_reduced_exposure
       w.filter (fun j => !j.switchWalls) ≠ [.west,.east,.west] →
       w.filter (fun j => !j.switchWalls) ≠ [.east,.west,.east] →
       ¬ (¬ [.east,.west] <+ w ∧ (w.filter (fun j => j == .east)).length = 2) →
+      ¬ DoubleDescentValleyTail w →
       (∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) →
       ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
         RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = w ∧
@@ -2870,8 +3087,10 @@ theorem solveAssignment_complete_of_reduced_exposure
       by_cases leadsToDoubleDescent : ¬ [.east,.west] <+ w ∧ (w.filter (fun j => j == .east)).length = 2
       · exact no_valley_two_east_extreme_finish_of_terminal_exposure shape leadsToDoubleDescent.1
           leadsToDoubleDescent.2 exposed
+      by_cases doubleDescentThenWest : DoubleDescentValleyTail w
+      · exact doubleDescentThenWest.extreme_finish shape exposed
       exact finish w shape head lastRay hasEast noEW (by omega) long westEastWest eastWestEast
-        leadsToDoubleDescent exposed
+        leadsToDoubleDescent doubleDescentThenWest exposed
   apply solveAssignment_complete_of_terminal_exposure_splits
     (flatFoldable_hasTerminalExposureSplit_iff_reduced_valleys.mpr split)
   intro w first exposed
