@@ -1025,9 +1025,11 @@ run preserves both cached acceptance and static foldability.
   between interior cuts only through a word endpoint at or below the ceiling.
   A recursive certificate tracks the right-end parity of gaps visible
   on the upper boundary. It starts with a spanning gap and propagates
-  through covered ceilings anchored at one span edge or at an ascending
-  turn. An uncovered final turn can use a certified attaching child even
-  when its attaching gap lies below the child's root.
+  through covered ceilings anchored at one span edge or a retained turn.
+  An uncovered endpoint turn can use a certified attaching child even
+  when its attaching gap lies below the child's root. For a final turn
+  in a component without exterior interfaces, the certified phase and an
+  exposed attaching port also give the full component wall order.
   [TerminalRayCeiling.lean](MapFolding/TerminalRayCeiling.lean)
   A covered decomposition with both word endpoints outside its maximal
   component also supplies a wall order. If those endpoints straddle
