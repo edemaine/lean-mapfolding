@@ -1,4 +1,4 @@
-import MapFolding.CeilingComponents
+import MapFolding.CeilingContactStrip
 import MapFolding.RayChainAssembly
 import MapFolding.ThreeGapRayOrders
 
@@ -52,18 +52,8 @@ def phase : Nat := if h : 0 < m then (chain.ray ⟨0, h⟩).val.val % 2 else 0
 the ray sides to alternate along the chain. -/
 theorem contact_parity
     (opposite : ∀ j k : Fin m, j.val + 1 = k.val → (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2)
-    (k : Fin m) : (chain.ray k).val.val % 2 = (chain.phase + k.val) % 2 := by
-  have alternates (i : Nat) (hi : i < m) :
-      (chain.ray ⟨i, hi⟩).val.val % 2 = (chain.phase + i) % 2 := by
-    induction i with
-    | zero => simp [phase, hi]
-    | succ i ih =>
-      have prior : i < m := Nat.lt_of_succ_lt hi
-      have old := ih prior
-      have next := opposite ⟨i, prior⟩ ⟨i + 1, hi⟩ rfl
-      change (chain.ray ⟨i, prior⟩).val.val % 2 ≠ (chain.ray ⟨i + 1, hi⟩).val.val % 2 at next
-      omega
-  exact alternates k.val k.isLt
+    (k : Fin m) : (chain.ray k).val.val % 2 = (chain.phase + k.val) % 2 :=
+  chain.toStrip.contact_parity opposite k
 
 /-- The direction of each joining ray in geometric order. -/
 def advance (first : Bool) : Nat → Bool :=
@@ -71,23 +61,8 @@ def advance (first : Bool) : Nat → Bool :=
 
 theorem advance_eq (first : Bool)
     (opposite : ∀ j k : Fin m, j.val + 1 = k.val → (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2)
-    (k : Fin m) : chain.advance first k.val = RayStationStack.leftBelow first word (chain.ray k).val := by
-  have parity := chain.contact_parity opposite k
-  have even : decide ((chain.ray k).val.val % 2 = 0) =
-      !(decide (chain.phase % 2 = 1) ^^ decide (k.val % 2 = 1)) := by
-    by_cases p : chain.phase % 2 = 1 <;> by_cases q : k.val % 2 = 1 <;>
-      simp only [p, q, decide_true, decide_false, Bool.xor_true, Bool.xor_false,
-        Bool.not_true, Bool.not_false] <;>
-      first | exact decide_eq_true (by omega) | exact decide_eq_false (by omega)
-  unfold advance RayChain.direction RayStationStack.leftBelow
-  rw [List.getElem?_ofFn, dite_eq_left k.isLt, even]
-  have ray := (chain.ray k).property.1
-  cases read : word.get (chain.ray k).val <;>
-    simp only [read, Junction.switchWalls, Bool.false_eq_true] at ray
-  all_goals
-    change word[(chain.ray k).val.val] = _ at read
-    cases first <;> cases decide (chain.phase % 2 = 1) <;> cases decide (k.val % 2 = 1) <;>
-      simp [color, read]
+    (k : Fin m) : chain.advance first k.val = RayStationStack.leftBelow first word (chain.ray k).val :=
+  chain.toStrip.advance_eq first opposite k
 
 /-- Balance supplies a layer order for the covered chain, with exposure
 on the exterior side at both ends. -/
@@ -461,11 +436,6 @@ theorem interior_child_has_spanning_gap (stations : ∀ {p q}, IsStation word p 
   have qEnd := congrArg x (adjacent_ray_gaps (chain.ray r).val (chain.ray r).property.1).1
   exact none ⟨p, pOwn, pStart.trans starts.symm, same.symm ▸ qEnd.trans (chain.leftEnd r).symm⟩
 
-/-- The two extremes of an overlap component have opposite word-point parities. -/
-def _root_.MapFolding.RayDiagram.Segment.SpanSidesOpposite
-    (segment : Segment (drawWord x height)) : Prop :=
-  ∀ p q : WordPoint word, x p = segment.spanLeft → x q = segment.spanRight → p.val % 2 ≠ q.val % 2
-
 /-- When the span endpoints are the gap's own endpoints, the
 span has the parity of two consecutive points of the word. -/
 theorem _root_.MapFolding.RayDiagram.Segment.spanSidesOpposite_of_endpoint_span
@@ -536,15 +506,8 @@ theorem _root_.MapFolding.RayDiagram.Segment.spanSidesOpposite_of_ray_endpoints
 theorem opposite_contacts_of_child_span_parity
     (parity : ∀ i, (chain.component i).val.val.ofBelowHeight.SpanSidesOpposite)
     (j k : Fin m) (next : j.val + 1 = k.val) :
-    (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2 := by
-  have same : j.succ = k.castSucc := Fin.ext next
-  have left := (spans_ofBelowHeight (chain.component j.succ).val.val).1.trans (chain.rightStart j)
-  have right := (spans_ofBelowHeight (chain.component j.succ).val.val).2.trans
-    (same ▸ chain.leftEnd k)
-  have sides := parity j.succ (markerPoint (chain.ray j).val) (markerPoint (chain.ray k).val)
-    left.symm right.symm
-  change ((chain.ray j).val.val + 1) % 2 ≠ ((chain.ray k).val.val + 1) % 2 at sides
-  omega
+    (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2 :=
+  chain.toStrip.opposite_contacts_of_child_span_parity parity j k next
 
 /-- A gap that spans the middle child transfers its opposite endpoint
 parities to the two adjacent ray contacts. -/
@@ -636,75 +599,14 @@ theorem owns_unique (checked : check (drawWord x height) = true)
 
 /-- Every joining cut of the lower partition is a ray aligned with the
 visible contact between its two child components. -/
-theorem exists_aligned_contact (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+theorem exists_aligned_contact (_stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
     (checked : check (drawWord x height) = true) {j : Fin word.length}
     (mem : TunnelInsertion.RetainedCut chain.lowerColumns j)
     (cross : chain.index j.castSucc ≠ chain.index j.succ) :
     ∃ k : Fin m, (word.get j).switchWalls = true ∧
       chain.index (leftTunnelColumn word j) = k.castSucc ∧
-      chain.index (rightTunnelColumn word j) = k.succ ∧ x (markerPoint j) = x (markerPoint (chain.ray k).val) := by
-  have ray : (word.get j).switchWalls = true := by
-    by_contra! turn
-    exact cross (chain.overlap_same_owner checked (chain.index_owns mem.1) (chain.index_owns mem.2)
-      (RayStationStack.incident_gaps_overlap_of_turn order (Bool.eq_false_iff.mpr turn)))
-  let p := leftTunnelColumn word j
-  let q := rightTunnelColumn word j
-  have pqMem : p ∈ chain.lowerColumns ∧ q ∈ chain.lowerColumns := by
-    cases dir : goingRight word j.val <;>
-      simp [p, q, leftTunnelColumn, rightTunnelColumn, dir, mem.1, mem.2]
-  have pOwn := chain.index_owns pqMem.1
-  have qOwn := chain.index_owns pqMem.2
-  have pqNe : chain.index p ≠ chain.index q := by
-    cases dir : goingRight word j.val <;>
-      simpa [p, q, leftTunnelColumn, rightTunnelColumn, dir, ne_comm] using cross
-  let A := chain.component (chain.index p)
-  let B := chain.component (chain.index q)
-  have ab := below_top_spans_separated checked (chain.different_components pqNe)
-  have pBound := chain.owner_bounds checked pOwn
-  have qBound := chain.owner_bounds checked qOwn
-  change A.val.val.spanLeft ≤ x (gapLeft word p) ∧ x (gapRight word p) ≤ A.val.val.spanRight at pBound
-  change B.val.val.spanLeft ≤ x (gapLeft word q) ∧ x (gapRight word q) ≤ B.val.val.spanRight at qBound
-  change A.val.val.spanRight ≤ B.val.val.spanLeft ∨ B.val.val.spanRight ≤ A.val.val.spanLeft at ab
-  obtain ⟨pEnd, qStart⟩ := adjacent_ray_gaps j ray
-  change gapRight word p = markerPoint j at pEnd
-  change gapLeft word q = markerPoint j at qStart
-  have touch : A.val.val.spanRight = x (markerPoint j) ∧ B.val.val.spanLeft = x (markerPoint j) := by
-    have pw := order.gaps p
-    have qw := order.gaps q
-    rw [pEnd] at pw pBound
-    rw [qStart] at qw qBound
-    omega
-  have inside : InGap x (markerPoint j) g :=
-    ⟨touch.1 ▸ A.property.2, touch.2 ▸ B.property.1⟩
-  obtain ⟨r, align, visible⟩ := (visible_ray_iff_lower_components_touch order injective stations checked inside).mpr
-    ⟨A.val, B.val, touch.1, touch.2⟩
-  let k := chain.ray.symm ⟨r, visible⟩
-  have atK : (chain.ray k).val = r := congrArg Subtype.val (chain.ray.apply_symm_apply ⟨r, visible⟩)
-  have atX := align.symm.trans (congrArg (x ∘ markerPoint) atK.symm)
-  have atLeft : A.val.val.spanRight = (chain.component k.castSucc).val.val.spanRight :=
-    touch.1.trans (atX.trans (chain.leftEnd k).symm)
-  have atRight : B.val.val.spanLeft = (chain.component k.succ).val.val.spanLeft :=
-    touch.2.trans (atX.trans (chain.rightStart k).symm)
-  have width (C : LowerComponent (gapSegment order injective g)) : C.val.spanLeft < C.val.spanRight := by
-    simpa only [(spans_ofBelowHeight C.val).1, (spans_ofBelowHeight C.val).2] using
-      C.val.ofBelowHeight.span_nonempty checked
-  have leftEq : chain.index p = k.castSucc := by
-    by_contra different
-    have sep := below_top_spans_separated checked (chain.different_components different)
-    have wa := width A.val
-    have wl := width (chain.component k.castSucc).val
-    change A.val.val.spanRight ≤ (chain.component k.castSucc).val.val.spanLeft ∨
-      (chain.component k.castSucc).val.val.spanRight ≤ A.val.val.spanLeft at sep
-    omega
-  have rightEq : chain.index q = k.succ := by
-    by_contra different
-    have sep := below_top_spans_separated checked (chain.different_components different)
-    have wb := width B.val
-    have wr := width (chain.component k.succ).val
-    change B.val.val.spanRight ≤ (chain.component k.succ).val.val.spanLeft ∨
-      (chain.component k.succ).val.val.spanRight ≤ B.val.val.spanLeft at sep
-    omega
-  exact ⟨k, ray, leftEq, rightEq, atX⟩
+      chain.index (rightTunnelColumn word j) = k.succ ∧ x (markerPoint j) = x (markerPoint (chain.ray k).val) :=
+  chain.toStrip.exists_aligned_contact checked mem cross
 
 /-- A cut retained below the ceiling stays in one child or is aligned
 with a visible ray contact between children. -/
@@ -780,18 +682,8 @@ noncomputable def partition (first : Bool)
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
     (checked : check (drawWord x height) = true)
     (opposite : ∀ j k : Fin m, j.val + 1 = k.val → (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2) :
-    RayChainPartition first x chain.lowerColumns m where
-  index := chain.index
-  abscissa k := x (markerPoint (chain.ray k).val)
-  phase := chain.phase
-  advance := chain.advance first
-  overlap pm qm ov := chain.overlap_same_owner checked (chain.index_owns pm) (chain.index_owns qm) ov
-  contacts j mem cross := by
-    obtain ⟨k, ray, left, right, atX⟩ := chain.exists_aligned_contact stations checked mem cross
-    have aligned := RayStationStack.aligned_agree order injective stations checked ray (chain.ray k).property.1 atX
-    exact ⟨k, ray, left, right, atX, aligned.2.trans (chain.contact_parity opposite k), by
-      rw [advance_eq chain first opposite k, RayStationStack.leftBelow, RayStationStack.leftBelow,
-        aligned.1, aligned.2]⟩
+    RayChainPartition first x chain.lowerColumns m :=
+  chain.toStrip.partition first stations checked opposite
 
 @[simp] theorem mem_partition_part {first : Bool}
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
@@ -884,13 +776,8 @@ theorem exists_lower_wall_order_of_end_order {first : Bool} {needStart needFinis
         lower.Exposed ((chain.phase + 1) % 2) p) ∧
       (needFinish → ∀ {p : Wall word.length}, chain.Owns (Fin.last m) p.2 →
         (children (Fin.last m)).order.Exposed ((chain.phase + m) % 2) p →
-        lower.Exposed ((chain.phase + m) % 2) p) := by
-  obtain ⟨strip⟩ := strip
-  obtain ⟨lower, contains, compare, start, finish⟩ := (chain.partition first stations checked opposite).assemble
-    order injective children strip
-  exact ⟨lower, contains, compare,
-    fun use {_} mem free => start ((chain.mem_partition_part stations checked opposite).mpr mem) use free,
-    fun use {_} mem free => finish ((chain.mem_partition_part stations checked opposite).mpr mem) use free⟩
+        lower.Exposed ((chain.phase + m) % 2) p) :=
+  chain.toStrip.exists_lower_wall_order_of_end_order stations checked strip opposite children
 
 theorem exists_lower_wall_order {first : Bool}
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)

@@ -1013,9 +1013,11 @@ run preserves both cached acceptance and static foldability.
   either end. At each level, an attaching turn can meet a span
   endpoint or the root of a covered child that encloses its lower
   gaps. Wall orders pass their exposed ports up from the leaves.
-  An uncovered ceiling can use the same construction when its
-  lower components form one chain of touching spans. At most
-  one end of that chain requires exterior exposure.
+  For an uncovered ceiling, split the lower components into
+  chains of touching spans. At most one end of each chain needs
+  exterior exposure. The chains assemble independently, and a
+  turn and an exterior port on the same page use the same lower
+  component. This also applies to ceilings inside other components.
   A leaf with no retained cuts can expose every gap and still
   enclose the lower gaps inside its root.
   On a maximal final run, a covered gap after the first marker inherits
