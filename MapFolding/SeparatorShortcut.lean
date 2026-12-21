@@ -589,6 +589,72 @@ private theorem clipped_marks_at_crossing {r : Run} (order : r.wellOrdered = tru
     rw [kept, removed]
     cases r.forward <;> simp
 
+
+/-- Reading across a separator marker splits both the compass word
+and the sequence of column coordinates at the boundary. -/
+theorem read_of_crossing_marker {pre post : List Run} {r : Run} {line bound : Nat} {color : Ray}
+    (ordered : r.wellOrdered = true)
+    (within : r.right ≤ bound)
+    (crosses : r.left < line ∧ line < r.right)
+    (marked : (line,color) ∈ r.marks) :
+    let before := r.clipped (if r.forward then 0 else line) (if r.forward then line else bound)
+    let after := r.clipped (if r.forward then line else 0) (if r.forward then bound else line)
+    let letter := if color = .north then Junction.north else .south
+    let data (rs : List Run) : List (Nat × Nat × Nat) := (Segment.all rs).map (fun s => (s.height, s.traversalEndpoints))
+    word (pre ++ r :: post) = word (pre ++ [before]) ++ letter :: word (after :: post) ∧
+      data (pre ++ r :: post) = data (pre ++ [before]) ++ data (after :: post) := by
+  let before := r.clipped (if r.forward then 0 else line) (if r.forward then line else bound)
+  let after := r.clipped (if r.forward then line else 0) (if r.forward then bound else line)
+  let letter := if color = .north then Junction.north else .south
+  let columns (rs : List Run) := (Segment.all rs).map (fun s => (s.height, s.traversalEndpoints))
+  obtain ⟨early, late, split⟩ := List.append_of_mem marked
+  obtain ⟨readBefore, readAfter⟩ := clipped_marks_at_crossing ordered within split
+  change before.marks = early at readBefore
+  change after.marks = late at readAfter
+  have beforeHeight : before.height = r.height := by cases dir : r.forward <;> simp [before, dir]
+  have afterHeight : after.height = r.height := by cases dir : r.forward <;> simp [after, dir]
+  have beforeStart : before.start = r.start := by
+    cases dir : r.forward
+    · have lt : r.finish ≤ r.start := Nat.le_of_not_gt (of_decide_eq_false dir)
+      have limit : r.start ≤ bound := (le_max_left _ _).trans within
+      simp [before, dir, Run.clipped, Run.right, max_eq_left lt, limit]
+    · have lt := of_decide_eq_true dir
+      simp [before, dir, Run.clipped, Run.left, min_eq_left lt.le]
+  have beforeFinish : before.finish = line := by
+    cases dir : r.forward <;> simp [before, dir, Run.clipped, min_eq_left crosses.2.le, max_eq_left crosses.1.le]
+  have afterStart : after.start = line := by
+    cases dir : r.forward <;> simp [after, dir, Run.clipped, min_eq_left crosses.2.le, max_eq_left crosses.1.le]
+  have afterFinish : after.finish = r.finish := by
+    cases dir : r.forward
+    · have lt : r.finish ≤ r.start := Nat.le_of_not_gt (of_decide_eq_false dir)
+      simp [after, dir, Run.clipped, Run.left, min_eq_right lt]
+    · have lt := of_decide_eq_true dir
+      have limit : r.finish ≤ bound := (le_max_right _ _).trans within
+      simp [after, dir, Run.clipped, Run.right, max_eq_right lt.le, limit]
+  constructor
+  · have read : word (r :: post) = word [before] ++ letter :: word (after :: post) := by
+      cases post <;> simp [word, split, readBefore, readAfter, afterHeight, letter, List.append_assoc]
+    obtain ⟨prior, whole, beforeRead⟩ := word_in_same_prefix pre (tail := post) (rest := []) beforeHeight.symm
+    rw [whole, beforeRead, read, List.append_assoc]
+  · let prior := r.start :: early.map Prod.fst
+    let suffix := late.map Prod.fst ++ [r.finish]
+    have all : r.points = prior ++ line :: suffix := by simp [Run.points, prior, suffix, split, List.append_assoc]
+    have left : before.points = prior ++ [line] := by simp [Run.points, prior, beforeStart, beforeFinish, readBefore]
+    have right : after.points = line :: suffix := by simp [Run.points, suffix, afterStart, afterFinish, readAfter]
+    let data (s : Run) := (s.points.zip s.points.tail).map (s.height, ·)
+    have splitData : data r = data before ++ data after := by
+      unfold data
+      rw [all, left, right, beforeHeight, afterHeight, zip_tail_at_crossing, List.map_append]
+    have eq : columns (pre ++ r :: post) = columns (pre ++ [before]) ++ columns (after :: post) := by
+      change ((Segment.all (pre ++ r :: post)).map (fun s => (s.run.height, s.traversalEndpoints))) =
+        ((Segment.all (pre ++ [before])).map (fun s => (s.run.height, s.traversalEndpoints))) ++
+          ((Segment.all (after :: post)).map (fun s => (s.run.height, s.traversalEndpoints)))
+      simp only [Segment.all_traversalData, List.flatMap_append, List.flatMap_cons, List.append_assoc]
+      change pre.flatMap data ++ (data r ++ post.flatMap data) =
+        pre.flatMap data ++ (data before ++ (data after ++ post.flatMap data))
+      rw [splitData, List.append_assoc]
+    exact eq
+
 /-- The compass word of the shortcut replaces the intermediate
 factor and its two matching boundary rays by the new turn. -/
 theorem word_of_separator_shortcut {pre middle post : List Run} {a b : Run} {line bound : Nat}

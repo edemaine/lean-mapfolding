@@ -209,6 +209,7 @@ import MapFolding.ShortcutExteriorOrders
 import MapFolding.ExteriorCapOrders
 import MapFolding.SeparatorInduction
 import MapFolding.ThreeRayCaps
+import MapFolding.ThreeRayOrders
 import MapFolding.CorrectnessReduction
 import MapFolding.TurnSubdivision
 import MapFolding.TurnContraction

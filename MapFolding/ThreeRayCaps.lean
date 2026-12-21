@@ -1194,4 +1194,224 @@ theorem leftThreePortCap_size_of_three_crossings
     omega
   exact ⟨many, by rw [cappedMarks, fullMarks]; dsimp only [clip]; omega⟩
 
+private theorem word_map_preserving_marks_and_height
+    (runs : List Run) (changeRun : Run → Run)
+    (marks : ∀ r ∈ runs, (changeRun r).marks = r.marks)
+    (levels : ∀ r ∈ runs, (changeRun r).height = r.height) :
+    word (runs.map changeRun) = word runs := by
+  induction runs with
+  | nil => rfl
+  | cons r rest ih =>
+    have tail := ih (fun t tm => marks t (List.mem_cons_of_mem _ tm))
+      (fun t tm => levels t (List.mem_cons_of_mem _ tm))
+    cases rest with
+    | nil => simp [word, marks r List.mem_cons_self]
+    | cons t rest =>
+      change (word (changeRun r :: (t :: rest).map changeRun)) = word (r :: t :: rest)
+      let letters (r : Run) := r.marks.map (fun (m : Mark) => if m.2 = Ray.north then Junction.north else .south)
+      change letters (changeRun r) ++
+          [if (changeRun t).height < (changeRun r).height then Junction.east else .west] ++
+          word ((t :: rest).map changeRun) =
+        letters r ++ [if t.height < r.height then Junction.east else .west] ++ word (t :: rest)
+      rw [tail, levels r List.mem_cons_self, levels t (List.mem_cons_of_mem _ List.mem_cons_self)]
+      simp only [letters, marks r List.mem_cons_self]
+
+private theorem word_cons_of_join (pre : List Run) (a b : Run) (post : List Run) :
+    word (pre ++ a :: b :: post) =
+      word (pre ++ [a]) ++ (if b.height < a.height then Junction.east else .west) :: word (b :: post) := by
+  induction pre with
+  | nil => simp [word, List.append_assoc]
+  | cons r rest ih =>
+    cases rest with
+    | nil => simp [word, List.append_assoc]
+    | cons t rest =>
+      let start := r.marks.map (fun m => if m.2 = Ray.north then Junction.north else .south) ++
+        [if t.height < r.height then Junction.east else .west]
+      change start ++ word ((t :: rest) ++ a :: b :: post) =
+        (start ++ word ((t :: rest) ++ [a])) ++
+          (if b.height < a.height then Junction.east else .west) :: word (b :: post)
+      rw [ih]
+      simp only [List.append_assoc]
+
+/-- The capped word retains the two left fragments with three turns
+between them and one final turn. -/
+theorem word_leftThreePortCap_of_marks_before {pre middle : List Run} {a b c : Run} {line top : Nat}
+    (before : ∀ r ∈ pre ++ a :: b :: (middle ++ [c]), ∀ m ∈ r.marks, m.1 < line) :
+    ∃ enter hinge leave finish,
+      enter.switchWalls = false ∧ hinge.switchWalls = false ∧
+      leave.switchWalls = false ∧ finish.switchWalls = false ∧
+      word (leftThreePortCap pre middle a b c line top) =
+        word (pre ++ [a]) ++ [enter, hinge, leave] ++ word (b :: (middle ++ [c])) ++ [finish] := by
+  let core := pre ++ a :: b :: (middle ++ [c])
+  let move (r : Run) := r.moveRightBoundary line (boundaryPortX line top r)
+  let A := capTowardLeft line top 0 a
+  let B := capTowardRight line top 0 b
+  let C := capTowardLeft line top 1 c
+  let turn (u v : Run) := if v.height < u.height then Junction.east else Junction.west
+  have isTurn (u v : Run) : (turn u v).switchWalls = false := by unfold turn; split <;> rfl
+  refine ⟨turn (move a) A, turn A B, turn B (move b), turn (move c) C,
+    isTurn .., isTurn .., isTurn .., isTurn .., ?_⟩
+  have keeps (rs : List Run) (sub : ∀ r ∈ rs, r ∈ core) : word (rs.map move) = word rs :=
+    word_map_preserving_marks_and_height rs move
+      (fun r mem => moveRightBoundary_marks_of_below (before r (sub r mem))) (fun _ _ => rfl)
+  have left : word (pre.map move ++ [move a]) = word (pre ++ [a]) := by
+    rw [← List.map_singleton, ← List.map_append]
+    exact keeps _ (fun r mem => by simp only [core, List.mem_append, List.mem_cons] at mem ⊢; tauto)
+  have right : word (move b :: (middle.map move ++ [move c])) = word (b :: (middle ++ [c])) := by
+    have stays := keeps (b :: (middle ++ [c]))
+      (fun r mem => List.mem_append_right _ (List.mem_cons_of_mem _ mem))
+    simpa only [List.map_cons, List.map_append, List.map_nil] using stays
+  have baseRead : word ((move b :: (middle.map move ++ [move c])) ++ [C]) =
+      word (b :: (middle ++ [c])) ++ [turn (move c) C] := by
+    have append := word_snoc_unmarked (move b :: middle.map move) (move c) C rfl
+    simp only [List.cons_append, turn] at append ⊢
+    rw [← right]
+    exact append
+  change word (pre.map move ++ move a :: A :: B :: move b :: (middle.map move ++ [move c, C])) = _
+  rw [word_cons_of_join, left]
+  have capRead : word (A :: B :: move b :: (middle.map move ++ [move c, C])) =
+      [turn A B, turn B (move b)] ++ word ((move b :: (middle.map move ++ [move c])) ++ [C]) := by
+    simp only [word, A, B, capTowardLeft, capTowardRight, turn, List.map_nil, List.nil_append, List.cons_append,
+      List.append_assoc]
+  rw [capRead, baseRead]
+  simp only [turn, List.append_assoc, List.cons_append]
+
+/-- Staggering a boundary keeps a column's level, left endpoint, and
+heading, while allowing its right endpoint to move farther out. -/
+def StaggeredColumnData (old new : Nat × Nat × Nat) : Prop :=
+  new.1 = old.1 ∧ min new.2.1 new.2.2 = min old.2.1 old.2.2 ∧
+    max old.2.1 old.2.2 ≤ max new.2.1 new.2.2 ∧
+    (new.2.1 < new.2.2 ↔ old.2.1 < old.2.2)
+
+private theorem staggeredColumnData_of_move {runs : List Run} {line : Nat}
+    (ordered : runs.all Run.wellOrdered = true) (right : ∀ r ∈ runs, r.right ≤ line)
+    (new : Run → Nat) (outward : ∀ r ∈ runs, line ≤ new r) :
+    List.Forall₂ StaggeredColumnData (DiagramSeparator.columnData runs)
+      (DiagramSeparator.columnData (runs.map fun r => r.moveRightBoundary line (new r))) := by
+  let move (r : Run) := r.moveRightBoundary line (new r)
+  let f (r : Run) (p : Nat) := if p = line then new r else p
+  let data (r : Run) := (r.points.zip r.points.tail).map (r.height, ·)
+  have one (r : Run) (mem : r ∈ runs) : List.Forall₂ StaggeredColumnData (data r) (data (move r)) := by
+    have points : (move r).points = r.points.map (f r) := by
+      simp [move, f, Run.moveRightBoundary, Run.reindex, Run.points, List.map_map, Function.comp_def]
+      intro x ray member
+      rfl
+    unfold data
+    rw [points, ← List.map_tail, List.zip_map, List.map_map]
+    apply List.forall₂_of_length_eq_of_get (by simp only [List.length_map])
+    intro i od nd
+    have bound : i < (r.points.zip r.points.tail).length := by simpa only [List.length_map] using od
+    let pair := (r.points.zip r.points.tail)[i]'bound
+    have member : pair ∈ r.points.zip r.points.tail := List.getElem_mem bound
+    have ord := List.all_eq_true.mp ordered r mem
+    obtain ⟨atLeft, atRight⟩ := List.of_mem_zip member
+    have pBound : pair.1 ≤ line := (r.point_between_edges ord atLeft).2.trans (right r mem)
+    have qBound : pair.2 ≤ line := (r.point_between_edges ord (List.mem_of_mem_tail atRight)).2.trans (right r mem)
+    have distinct : pair.1 ≠ pair.2 := by
+      unfold Run.wellOrdered at ord
+      have orderedPair := List.all_eq_true.mp ord pair member
+      cases dir : r.forward <;> simp [dir] at orderedPair <;> omega
+    simp only [List.get_eq_getElem, List.getElem_map]
+    change StaggeredColumnData (r.height, pair.1, pair.2) (r.height, f r pair.1, f r pair.2)
+    have out := outward r mem
+    by_cases pLine : pair.1 = line <;> by_cases qLine : pair.2 = line <;>
+      simp [StaggeredColumnData, f, pLine, qLine] <;> omega
+  change List.Forall₂ StaggeredColumnData
+    ((Segment.all runs).map fun s => (s.run.height, s.traversalEndpoints))
+    ((Segment.all (runs.map move)).map fun s => (s.run.height, s.traversalEndpoints))
+  simp only [Segment.all_traversalData, List.flatMap_map]
+  change List.Forall₂ StaggeredColumnData (runs.flatMap data) (runs.flatMap (data ∘ move))
+  have lifted (source : List Run) (row : ∀ r ∈ source,
+      List.Forall₂ StaggeredColumnData (data r) (data (move r))) :
+      List.Forall₂ StaggeredColumnData (source.flatMap data) (source.flatMap (data ∘ move)) := by
+    induction source with
+    | nil => exact List.Forall₂.nil
+    | cons r rest ih =>
+      exact List.rel_append (row r List.mem_cons_self)
+        (ih (fun s mem => row s (List.mem_cons_of_mem _ mem)))
+  exact lifted runs one
+
+/-- The left cap construction preserves the old columns in two separately
+indexed intervals. Three unmarked columns lie between or after them. -/
+theorem columnData_leftThreePortCap
+    {pre middle : List Run} {a b c : Run} {line top : Nat}
+    (ordered : (pre ++ a :: b :: (middle ++ [c])).all Run.wellOrdered = true)
+    (right : ∀ r ∈ pre ++ a :: b :: (middle ++ [c]), r.right ≤ line) :
+    ∃ early later : List (Nat × Nat × Nat),
+      List.Forall₂ StaggeredColumnData (DiagramSeparator.columnData (pre ++ [a])) early ∧
+      List.Forall₂ StaggeredColumnData (DiagramSeparator.columnData (b :: (middle ++ [c]))) later ∧
+      DiagramSeparator.columnData (leftThreePortCap pre middle a b c line top) =
+        early ++ [(boundaryCapHeight top a, boundaryPortX line top a, 0),
+          (boundaryCapHeight top b, 0, boundaryPortX line top b)] ++ later ++
+        [(boundaryCapHeight top c, boundaryPortX line top c, 1)] := by
+  let move (r : Run) := r.moveRightBoundary line (boundaryPortX line top r)
+  let initial := pre ++ [a]
+  let second := b :: (middle ++ [c])
+  let data (rs : List Run) := DiagramSeparator.columnData rs
+  have out (r : Run) (_ : r ∈ pre ++ a :: b :: (middle ++ [c])) : line ≤ boundaryPortX line top r := by
+    unfold boundaryPortX
+    omega
+  have earlySub (r : Run) (mem : r ∈ initial) : r ∈ pre ++ a :: b :: (middle ++ [c]) := by
+    simp only [initial, List.mem_append, List.mem_cons] at mem ⊢
+    tauto
+  have laterSub (r : Run) (mem : r ∈ second) : r ∈ pre ++ a :: b :: (middle ++ [c]) :=
+    List.mem_append_right _ (List.mem_cons_of_mem _ mem)
+  refine ⟨data (initial.map move), data (second.map move),
+    staggeredColumnData_of_move (List.all_eq_true.mpr fun r mem => List.all_eq_true.mp ordered r (earlySub r mem))
+      (fun r mem => right r (earlySub r mem)) (boundaryPortX line top) (fun r mem => out r (earlySub r mem)),
+    staggeredColumnData_of_move (List.all_eq_true.mpr fun r mem => List.all_eq_true.mp ordered r (laterSub r mem))
+      (fun r mem => right r (laterSub r mem)) (boundaryPortX line top) (fun r mem => out r (laterSub r mem)), ?_⟩
+  change data (leftThreePortCap pre middle a b c line top) =
+    data (initial.map move) ++ _ ++ data (second.map move) ++ _
+  have append (rs ts : List Run) : data (rs ++ ts) = data rs ++ data ts := by
+    change ((Segment.all (rs ++ ts)).map (fun s => (s.run.height, s.traversalEndpoints))) =
+      (Segment.all rs).map (fun s => (s.run.height, s.traversalEndpoints)) ++
+      (Segment.all ts).map (fun s => (s.run.height, s.traversalEndpoints))
+    simp only [Segment.all_traversalData, List.flatMap_append]
+  let A := capTowardLeft line top 0 a
+  let B := capTowardRight line top 0 b
+  let C := capTowardLeft line top 1 c
+  have parts : leftThreePortCap pre middle a b c line top = initial.map move ++ [A, B] ++ second.map move ++ [C] := by
+    simp [leftThreePortCap, initial, second, move, A, B, C, List.map_append, List.append_assoc]
+  rw [parts, append, append, append]
+  change _ ++ data [A, B] ++ _ ++ data [C] = _
+  have a : data [A, B] = [(boundaryCapHeight top a, boundaryPortX line top a, 0),
+      (boundaryCapHeight top b, 0, boundaryPortX line top b)] := by
+    unfold data DiagramSeparator.columnData
+    change ((Segment.all [A, B]).map (fun s => (s.run.height, s.traversalEndpoints))) = _
+    rw [Segment.all_traversalData]
+    rfl
+  have c : data [C] = [(boundaryCapHeight top c, boundaryPortX line top c, 1)] := by
+    unfold data DiagramSeparator.columnData
+    change ((Segment.all [C]).map (fun s => (s.run.height, s.traversalEndpoints))) = _
+    rw [Segment.all_traversalData]
+    rfl
+  rw [a, c]
+
+/-- The three artificial columns extend from at or below abscissa one
+past the separator, and their levels exceed the chosen upper bound. -/
+theorem columnData_leftThreePortCap_with_extent
+    {pre middle : List Run} {a b c : Run} {line top : Nat}
+    (ordered : (pre ++ a :: b :: (middle ++ [c])).all Run.wellOrdered = true)
+    (right : ∀ r ∈ pre ++ a :: b :: (middle ++ [c]), r.right ≤ line) :
+    ∃ (early later : List (Nat × Nat × Nat)) (capA capB capC : Nat × Nat × Nat),
+      List.Forall₂ StaggeredColumnData (DiagramSeparator.columnData (pre ++ [a])) early ∧
+      List.Forall₂ StaggeredColumnData (DiagramSeparator.columnData (b :: (middle ++ [c]))) later ∧
+      DiagramSeparator.columnData (leftThreePortCap pre middle a b c line top) =
+        early ++ [capA, capB] ++ later ++ [capC] ∧
+      ∀ d ∈ [capA, capB, capC], min d.2.1 d.2.2 ≤ 1 ∧ line < max d.2.1 d.2.2 ∧ top < d.1 := by
+  obtain ⟨early, later, eData, lData, read⟩ := columnData_leftThreePortCap ordered right
+  let capA := (boundaryCapHeight top a, boundaryPortX line top a, 0)
+  let capB := (boundaryCapHeight top b, 0, boundaryPortX line top b)
+  let capC := (boundaryCapHeight top c, boundaryPortX line top c, 1)
+  have wide (r : Run) : line < boundaryPortX line top r := by unfold boundaryPortX; omega
+  have high (r : Run) : top < boundaryCapHeight top r := by unfold boundaryCapHeight; omega
+  refine ⟨early, later, capA, capB, capC, eData, lData, read, ?_⟩
+  intro d mem
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with rfl | rfl | rfl
+  · exact ⟨(min_le_right _ _).trans (Nat.zero_le _), (wide a).trans_le (le_max_left _ _), high a⟩
+  · exact ⟨(min_le_left _ _).trans (Nat.zero_le _), (wide b).trans_le (le_max_right _ _), high b⟩
+  · exact ⟨min_le_right _ _, (wide c).trans_le (le_max_left _ _), high c⟩
+
 end MapFolding.RayDiagram
