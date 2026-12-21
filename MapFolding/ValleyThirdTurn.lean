@@ -1996,6 +1996,55 @@ def EastWestEastMatches (opening descent ascent finish : List Ray) : Prop :=
     Arrangable 0 0 opening underA ∧ Arrangable 0 0 descent.reverse underB ∧
     Arrangable 0 0 ascent (beforeB ++ opening ++ beyondD)
 
+/-- Once the opening can be matched, it suffices to use the shortest
+matched suffix of the first descent. Moving its boundary to that suffix
+only inserts rays of zero total balance into the lower word for the ascent. -/
+theorem east_west_east_matches_iff_of_shortest_opening
+    {opening descent ascent finish under : List Ray} (suffix : under <:+ descent.reverse)
+    (fits : Arrangable 0 0 opening under)
+    (shortest : ∀ other, other <:+ descent.reverse → Arrangable 0 0 opening other →
+      under.length ≤ other.length) :
+    EastWestEastMatches opening descent ascent finish ↔
+      ∃ beforeD underB beyondD : List Ray,
+        finish.reverse = beforeD ++ (underB ++ beyondD) ∧
+        Arrangable 0 0 descent.reverse underB ∧
+        Arrangable 0 0 ascent ((descent.reverse.take (descent.length - under.length)) ++
+          opening ++ beyondD) := by
+  obtain ⟨pre, read⟩ := List.suffix_iff_exists_eq_append.mp suffix
+  have size : descent.length - under.length = pre.length := by
+    have eq := congrArg List.length read
+    simp only [List.length_reverse, List.length_append] at eq
+    omega
+  have front : descent.reverse.take (descent.length - under.length) = pre := by
+    rw [size, read, List.take_append_of_le_length (Nat.le_refl _), List.take_length]
+  rw [front]
+  constructor
+  · rintro ⟨beforeB, underA, beforeD, underB, beyondD, readB, readD, fitsA, fitsB, fitsC⟩
+    have longer := shortest underA (List.suffix_iff_exists_eq_append.mpr ⟨beforeB, readB⟩) fitsA
+    have lengths : beforeB.length ≤ pre.length := by
+      have eq := congrArg List.length (readB.symm.trans read)
+      simp only [List.length_append] at eq
+      omega
+    have begins : beforeB <+: pre := by
+      rw [List.prefix_iff_eq_take]
+      have eq := congrArg (List.take beforeB.length) (readB.symm.trans read)
+      simpa only [List.take_append_of_le_length (Nat.le_refl _), List.take_length,
+        List.take_append_of_le_length lengths] using eq
+    obtain ⟨between, readPre⟩ := List.prefix_iff_exists_eq_append.mp begins
+    have mid : balance between = 0 := by
+      have eq := congrArg balance (read.symm.trans readB)
+      rw [readPre] at eq
+      simp only [balance_append, fitsA.total_balance, fits.total_balance, Int.zero_add,
+        Int.add_zero] at eq
+      omega
+    exact ⟨beforeD, underB, beyondD, readD, fitsB, by
+      rw [readPre]
+      simpa only [List.append_assoc] using
+        (Arrangable.insert_balanced_bottom (pre := beforeB) (tail := opening ++ beyondD)
+          (by simpa only [List.append_assoc] using fitsC) mid)⟩
+  · rintro ⟨beforeD, underB, beyondD, readD, fitsB, fitsC⟩
+    exact ⟨pre, under, beforeD, underB, beyondD, read, readD, fits, fitsB, fitsC⟩
+
 /-- Three compatible matches characterize which east-west-east words
 with a marked opening have a checked drawing ending at an extreme. -/
 theorem east_west_east_extreme_finish_iff_matches

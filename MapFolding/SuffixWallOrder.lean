@@ -41,6 +41,7 @@ private theorem disjoint_extension_of_ray (j : Fin n)
     (ray : (word j).switchWalls = true)
     (free : ∀ a, old.Exposed (j.val % 2) (a,j.succ)) :
     ∃ walls : PartialWallOrder first word (suffixColumns n j.val),
+      SameComparisons (suffixColumns n (j.val+1)) walls.coord old.coord ∧
       ∀ a, walls.Exposed ((j.val+1) % 2) (a,j.castSucc) := by
   let phase := tunnelPhase first word j.castSucc
   let below := if word j = .north then !phase else phase
@@ -176,25 +177,29 @@ private theorem disjoint_extension_of_ray (j : Fin n)
       rw [oldCoord (a,k.castSucc) prevK.1,oldCoord (a ^^ (word k).switchWalls,k.succ) prevK.2,
         oldCoord (b,l.castSucc) prevL.1,oldCoord (b ^^ (word l).switchWalls,l.succ) prevL.2]
       exact (not_congr (rankShift _ _ _ _)).mpr avoids⟩
-  refine ⟨walls,fun a k kept side b => ?_⟩
-  change ¬ BetweenWalls (coord (b,k.castSucc)) (coord (b ^^ (word k).switchWalls,k.succ)) (coord (a,j.castSucc))
-  rcases retained_suffix_or_boundary kept with same | prev
-  · exact (by rw [same] at side; omega : False).elim
-  · cases dir : below
-    · have low := higherOld (b,k.castSucc) prev.1 dir a
-      have high := higherOld (b ^^ (word k).switchWalls,k.succ) prev.2 dir a
-      unfold BetweenWalls
-      omega
-    · have low := lowerOld (b,k.castSucc) prev.1 dir a
-      have high := lowerOld (b ^^ (word k).switchWalls,k.succ) prev.2 dir a
-      unfold BetweenWalls
-      omega
+  refine ⟨walls, ?_, fun a k kept side b => ?_⟩
+  · intro p q pm qm
+    change coord p < coord q ↔ _
+    rw [oldCoord p pm, oldCoord q qm, Nat.add_lt_add_iff_right]
+  · change ¬ BetweenWalls (coord (b,k.castSucc)) (coord (b ^^ (word k).switchWalls,k.succ)) (coord (a,j.castSucc))
+    rcases retained_suffix_or_boundary kept with same | prev
+    · exact (by rw [same] at side; omega : False).elim
+    · cases dir : below
+      · have low := higherOld (b,k.castSucc) prev.1 dir a
+        have high := higherOld (b ^^ (word k).switchWalls,k.succ) prev.2 dir a
+        unfold BetweenWalls
+        omega
+      · have low := lowerOld (b,k.castSucc) prev.1 dir a
+        have high := lowerOld (b ^^ (word k).switchWalls,k.succ) prev.2 dir a
+        unfold BetweenWalls
+        omega
 
 private theorem enclosing_extension_of_east (j : Fin n)
     (old : PartialWallOrder first word (suffixColumns n (j.val+1)))
     (east : word j = .east)
     (free : ∀ a, old.Exposed (j.val % 2) (a,j.succ)) :
     ∃ walls : PartialWallOrder first word (suffixColumns n j.val),
+      SameComparisons (suffixColumns n (j.val+1)) walls.coord old.coord ∧
       ∀ a, walls.Exposed ((j.val+1) % 2) (a,j.castSucc) := by
   have absent : j.castSucc ∉ suffixColumns n (j.val+1) := by
     rw [mem_suffixColumns]
@@ -212,7 +217,7 @@ private theorem enclosing_extension_of_east (j : Fin n)
     intro k inc
     rw [incoming inc]
     simpa using east
-  obtain ⟨walls,_,encloses⟩ := (outermost_extension_iff_exposed old absent turn).mpr (by
+  obtain ⟨walls,preserves,encloses⟩ := (outermost_extension_iff_exposed old absent turn).mpr (by
     intro k l inc kept side a b
     have eq := incoming inc
     subst k
@@ -226,24 +231,31 @@ private theorem enclosing_extension_of_east (j : Fin n)
       (eq ▸ source : PartialWallOrder first word target).Exposed side wall ↔ source.Exposed side wall := by
     cases eq
     rfl
-  exact ⟨prepend_columns j ▸ walls,fun a => (transfer (prepend_columns j) walls _ _).mpr (freeNew a)⟩
+  have sameCoord {cols target : Finset (Column n)} (eq : cols = target)
+      (source : PartialWallOrder first word cols) :
+      (eq ▸ source : PartialWallOrder first word target).coord = source.coord := by
+    cases eq
+    rfl
+  exact ⟨prepend_columns j ▸ walls, by rwa [sameCoord],
+    fun a => (transfer (prepend_columns j) walls _ _).mpr (freeNew a)⟩
 
-/-- If a suffix exposes its starting walls, prepending rays or east
-turns produces a full wall order with exposed initial walls. A ray puts
-the new gap on one side of the suffix and an east turn encloses it. -/
-theorem PartialWallOrder.complete_with_initial_page_of_no_west_before {start : Nat}
+/-- Extend through rays and east turns while keeping the wall
+comparisons on the original suffix. The new initial walls are exposed. -/
+theorem PartialWallOrder.complete_preserving_with_initial_page_of_no_west_before {start : Nat}
     (bound : start ≤ n)
     (old : PartialWallOrder first word (suffixColumns n start))
     (free : ∀ a, old.Exposed ((start+1)%2) (a,⟨start,Nat.lt_succ_of_le bound⟩))
     (noWest : ∀ j : Fin n, j.val < start → word j ≠ .west) :
-    ∃ layout : TunnelWallOrder first word, layout.InitialPageExposed := by
+    ∃ layout : TunnelWallOrder first word,
+      SameComparisons (suffixColumns n start) (fun p => (layout.wallRank p).val) old.coord ∧
+      layout.InitialPageExposed := by
   induction start with
   | zero =>
     have all (p : Column n) : p ∈ suffixColumns n 0 := mem_suffixColumns.mpr (Nat.zero_le _)
     obtain ⟨layout,compare⟩ := old.complete all
     let full := PartialWallOrder.restrict layout (suffixColumns n 0)
     have same : SameComparisons (suffixColumns n 0) full.coord old.coord := compare
-    refine ⟨layout,fun k side a b => ?_⟩
+    refine ⟨layout, compare, fun k side a b => ?_⟩
     have clear := (same.exposed_iff (p := (a,0)) (all 0) 1).mpr (free a)
     exact clear k ⟨all _,all _⟩ side b
   | succ k ih =>
@@ -252,14 +264,30 @@ theorem PartialWallOrder.complete_with_initial_page_of_no_west_before {start : N
       have parity : (k+1+1)%2 = k%2 := by omega
       simpa [j,parity] using free a
     have ready : ∃ walls : PartialWallOrder first word (suffixColumns n j.val),
+        SameComparisons (suffixColumns n (j.val+1)) walls.coord old.coord ∧
         ∀ a, walls.Exposed ((j.val+1)%2) (a,j.castSucc) := by
       cases kind : word j
       · exact disjoint_extension_of_ray j old (by rw [kind]; rfl) oldFree
       · exact disjoint_extension_of_ray j old (by rw [kind]; rfl) oldFree
       · exact enclosing_extension_of_east j old kind oldFree
       · exact (noWest j (Nat.lt_succ_self _) kind).elim
-    obtain ⟨walls,newFree⟩ := ready
-    exact ih (Nat.le_of_succ_le bound) walls newFree (fun cut early => noWest cut (early.trans (Nat.lt_succ_self _)))
+    obtain ⟨walls, compare, newFree⟩ := ready
+    obtain ⟨layout, continues, exposed⟩ := ih (Nat.le_of_succ_le bound) walls newFree
+      (fun cut early => noWest cut (early.trans (Nat.lt_succ_self _)))
+    have subset {p : Column n} (mem : p ∈ suffixColumns n (k+1)) : p ∈ suffixColumns n k :=
+      mem_suffixColumns.mpr ((Nat.le_succ k).trans (mem_suffixColumns.mp mem))
+    exact ⟨layout, fun pm qm => (continues (subset pm) (subset qm)).trans (compare pm qm), exposed⟩
+
+/-- If a suffix exposes its starting walls, prepending rays or east
+turns produces a full wall order with exposed initial walls. -/
+theorem PartialWallOrder.complete_with_initial_page_of_no_west_before {start : Nat}
+    (bound : start ≤ n)
+    (old : PartialWallOrder first word (suffixColumns n start))
+    (free : ∀ a, old.Exposed ((start+1)%2) (a,⟨start,Nat.lt_succ_of_le bound⟩))
+    (noWest : ∀ j : Fin n, j.val < start → word j ≠ .west) :
+    ∃ layout : TunnelWallOrder first word, layout.InitialPageExposed := by
+  obtain ⟨layout, _, exposed⟩ := old.complete_preserving_with_initial_page_of_no_west_before bound free noWest
+  exact ⟨layout, exposed⟩
 
 /-- Extend an exposed suffix through a prefix of rays and east turns. -/
 theorem PartialWallOrder.complete_of_no_west_before {start : Nat}
@@ -294,14 +322,18 @@ theorem ExposedSuffixOrder.complete (suffix : ExposedSuffixOrder first word)
   exact ⟨layout⟩
 
 open JunctionInterval in
-private theorem ExposedSuffixOrder.initially_exposed_of_prepend_no_west_at_phase (first : Bool)
-    (leading core : List Junction) (noWest : .west ∉ leading)
-    (ready : ∃ suffix : ExposedSuffixOrder
-        (tunnelPhase first (leading ++ core).get ⟨leading.length, by simp⟩) core.get,
-      ∀ j : Fin core.length, j.val < suffix.start → core.get j ≠ .west) :
-    ∃ layout : TunnelWallOrder first (leading ++ core).get, layout.InitialPageExposed := by
+private theorem ExposedSuffixOrder.initially_exposed_preserving_of_prepend_no_west_at_phase
+    (first : Bool) (leading core : List Junction) (noWest : .west ∉ leading)
+    (suffix : ExposedSuffixOrder
+      (tunnelPhase first (leading ++ core).get ⟨leading.length, by simp⟩) core.get)
+    (shortBefore : ∀ j : Fin core.length, j.val < suffix.start → core.get j ≠ .west) :
+    let interval : JunctionInterval (leading ++ core).length core.length :=
+      ⟨leading.length, List.length_append.ge⟩
+    ∃ layout : TunnelWallOrder first (leading ++ core).get, layout.InitialPageExposed ∧
+      SameComparisons (suffixColumns core.length suffix.start)
+        (fun p => (layout.wallRank (interval.wall p)).val) suffix.order.coord := by
+  intro interval
   let long := leading ++ core
-  let interval : JunctionInterval long.length core.length := ⟨leading.length,List.length_append.ge⟩
   let phase := tunnelPhase first long.get (interval.gap 0)
   have reads (j : Fin core.length) : interval.letters long.get j = core.get j := by
     change long.get (interval.junction j) = core.get j
@@ -310,14 +342,13 @@ private theorem ExposedSuffixOrder.initially_exposed_of_prepend_no_west_at_phase
     change core[leading.length+j.val-leading.length] = core[j.val]
     simp
   have read : interval.letters long.get = core.get := funext reads
-  obtain ⟨suffix,shortBefore⟩ := ready
   let old : PartialWallOrder phase (interval.letters long.get) (suffixColumns core.length suffix.start) :=
     read.symm ▸ suffix.order
   have oldFree (a : Bool) : old.Exposed ((suffix.start+1)%2) (a,⟨suffix.start,Nat.lt_succ_of_le suffix.bound⟩) := by
     generalize interval.letters long.get = labels at read old
     subst labels
     exact suffix.exposed a
-  obtain ⟨moved,_,exposure⟩ := interval.exists_transferred_partial_wall_order_for_side old
+  obtain ⟨moved, coords, exposure⟩ := interval.exists_transferred_partial_wall_order_for_side old
   let start := leading.length+suffix.start
   have fits : start ≤ long.length := by
     change leading.length+suffix.start ≤ (leading++core).length
@@ -367,7 +398,61 @@ private theorem ExposedSuffixOrder.initially_exposed_of_prepend_no_west_at_phase
       change interval.letters long.get k ≠ .west
       rw [reads]
       exact shortBefore k short
-  exact walls.complete_with_initial_page_of_no_west_before fits movedFree before
+  obtain ⟨layout, compares, exposed⟩ :=
+    walls.complete_preserving_with_initial_page_of_no_west_before fits movedFree before
+  have mem (p : Wall core.length) (pm : p.2 ∈ suffixColumns core.length suffix.start) :
+      (interval.wall p).2 ∈ suffixColumns long.length start :=
+    image ▸ Finset.mem_map.mpr ⟨p.2, pm, rfl⟩
+  have oldCoord : old.coord = suffix.order.coord := by
+    dsimp only [old]
+    generalize interval.letters long.get = labels at read ⊢
+    subst labels
+    rfl
+  have shiftedCoord (p : Wall core.length) (pm : p.2 ∈ suffixColumns core.length suffix.start) :
+      walls.coord (interval.wall p) = suffix.order.coord p := by
+    have same : walls.coord = moved.coord := by
+      dsimp only [walls]
+      generalize suffixColumns long.length start = columns at image
+      subst columns
+      rfl
+    rw [same, coords p pm, oldCoord]
+  refine ⟨layout, exposed, ?_⟩
+  intro p q pm qm
+  simpa only [shiftedCoord p pm, shiftedCoord q qm] using compares (mem p pm) (mem q qm)
+
+open JunctionInterval in
+private theorem ExposedSuffixOrder.initially_exposed_of_prepend_no_west_at_phase (first : Bool)
+    (leading core : List Junction) (noWest : .west ∉ leading)
+    (ready : ∃ suffix : ExposedSuffixOrder
+        (tunnelPhase first (leading ++ core).get ⟨leading.length, by simp⟩) core.get,
+      ∀ j : Fin core.length, j.val < suffix.start → core.get j ≠ .west) :
+    ∃ layout : TunnelWallOrder first (leading ++ core).get, layout.InitialPageExposed := by
+  obtain ⟨suffix, before⟩ := ready
+  obtain ⟨layout, exposed, _⟩ :=
+    suffix.initially_exposed_preserving_of_prepend_no_west_at_phase first leading core noWest before
+  exact ⟨layout, exposed⟩
+
+open JunctionInterval in
+/-- Prepending rays and east turns to walls exposed on the joining page
+preserves every comparison in the original stack. -/
+theorem _root_.MapFolding.TunnelWallOrder.prepend_no_west_preserving
+    (first : Bool) (leading core : List Junction) (noWest : .west ∉ leading)
+    (original : TunnelWallOrder
+      (tunnelPhase first (leading ++ core).get ⟨leading.length, by simp⟩) core.get)
+    (free : original.InitialPageExposed) :
+    let interval : JunctionInterval (leading ++ core).length core.length :=
+      ⟨leading.length, List.length_append.ge⟩
+    ∃ layout : TunnelWallOrder first (leading ++ core).get, layout.InitialPageExposed ∧
+      ∀ p q : Wall core.length, (layout.wallRank (interval.wall p)).val <
+        (layout.wallRank (interval.wall q)).val ↔ (original.wallRank p).val < (original.wallRank q).val := by
+  intro interval
+  let retained := PartialWallOrder.restrict original (suffixColumns core.length 0)
+  let source : ExposedSuffixOrder _ core.get := ⟨0, Nat.zero_le _, retained, fun a k _ side b =>
+    free k side a b⟩
+  obtain ⟨layout, exposed, compares⟩ := source.initially_exposed_preserving_of_prepend_no_west_at_phase
+    first leading core noWest (fun j early => (Nat.not_lt_zero j.val early).elim)
+  exact ⟨layout, exposed, fun p q =>
+    compares (mem_suffixColumns.mpr (Nat.zero_le p.2.val)) (mem_suffixColumns.mpr (Nat.zero_le q.2.val))⟩
 
 /-- Prepending rays and east turns to a word represented by an exposed
 suffix keeps the initial walls exposed, with the phase transported
@@ -389,24 +474,6 @@ theorem ExposedSuffixOrder.foldable_of_prepend_no_west (first : Bool)
   obtain ⟨layout,_⟩ := initially_exposed_of_prepend_no_west first leading core noWest ready
   exact (flatFoldable_iff_tunnelWallOrder _ _).mpr ⟨layout⟩
 
-private theorem exposed_initial_order_of_terminal_page
-    (layout : TunnelWallOrder first word) (free : layout.TerminalPageExposed) :
-    ∃ suffix : ExposedSuffixOrder (tunnelPhase first word (Fin.last n))
-        (fun j => (word j.rev).reverseTurn), suffix.start = 0 := by
-  let walls := PartialWallOrder.restrict layout.reverse (suffixColumns n 0)
-  refine ⟨⟨0, Nat.zero_le _, walls, ?_⟩,rfl⟩
-  intro a k _ side b
-  have parity : k.rev.val % 2 = n % 2 := by
-    simp only [Fin.val_rev]
-    have valid := k.isLt
-    change k.val % 2 = 1 at side
-    omega
-  have old := free k.rev parity a (b ^^ (word k.rev).switchWalls)
-  have zero : (⟨0,Nat.lt_succ_of_le (Nat.zero_le n)⟩ : Fin (n+1)).rev = Fin.last n := Fin.rev_zero n
-  simpa only [Junction.switchWalls_reverseTurn, Fin.rev_castSucc, Fin.rev_succ,
-    zero, PartialWallOrder.restrict, TunnelWallOrder.reverse, link, Bool.xor_assoc, Bool.xor_self,
-    Bool.xor_false, BetweenWalls, or_comm, walls] using old
-
 private theorem phase_not_start {n : Nat} (labels : Fin n → Junction) (i : Fin (n+1)) :
     tunnelPhase true labels i = !tunnelPhase false labels i := by
   induction i using Fin.induction with
@@ -415,54 +482,117 @@ private theorem phase_not_start {n : Nat} (labels : Fin n → Junction) (i : Fin
     rw [tunnelPhase_succ,tunnelPhase_succ,ih]
     cases tunnelPhase false labels k.castSucc <;> cases (labels k).switchWalls <;> rfl
 
+open JunctionInterval in
+/-- Reverse a terminally exposed stack and prepend the reversed extension.
+Every comparison between original walls is preserved in the enlarged stack. -/
+theorem _root_.MapFolding.TunnelWallOrder.reverse_extension_preserving
+    {w suffix : List Junction} {first : Bool} (layout : TunnelWallOrder first w.get)
+    (free : layout.TerminalPageExposed) (noEast : .east ∉ suffix) :
+    let core := reverseWord w
+    let leading := reverseWord suffix
+    let interval : JunctionInterval (leading ++ core).length w.length :=
+      ⟨leading.length, by simp [core]⟩
+    let move := fun p : Wall w.length => interval.wall (p.1, p.2.rev)
+    ∃ (phase : Bool) (extended : TunnelWallOrder phase (leading ++ core).get),
+      extended.InitialPageExposed ∧
+      ∀ p q : Wall w.length, (extended.wallRank (move p)).val < (extended.wallRank (move q)).val ↔
+        (layout.wallRank p).val < (layout.wallRank q).val := by
+  intro core leading interval move
+  let startPhase := tunnelPhase first w.get (Fin.last w.length)
+  have len : core.length = w.length := reverseWord_length w
+  have read : (fun j : Fin w.length => core.get (j.cast len.symm)) =
+      fun j => (w.get j.rev).reverseTurn := by
+    funext j
+    simp only [core, reverseWord, List.get_eq_getElem, List.getElem_map, List.getElem_reverse, Fin.val_rev]
+    congr 2
+    change w.length - 1 - j.val = w.length - (j.val + 1)
+    omega
+  have initial : layout.reverse.InitialPageExposed := by
+    intro k side a b
+    have parity : k.rev.val % 2 = w.length % 2 := by
+      simp only [Fin.val_rev]
+      have valid := k.isLt
+      change k.val % 2 = 1 at side
+      omega
+    have old := free k.rev parity a (b ^^ (w.get k.rev).switchWalls)
+    simpa only [Junction.switchWalls_reverseTurn, Fin.rev_castSucc, Fin.rev_succ, Fin.rev_zero,
+      TunnelWallOrder.reverse, link, Bool.xor_assoc, Bool.xor_self, Bool.xor_false,
+      BetweenWalls, or_comm] using old
+  let reverseLayout : TunnelWallOrder startPhase (fun j : Fin w.length => core.get (j.cast len.symm)) :=
+    read.symm ▸ layout.reverse
+  have reverseRank : reverseLayout.wallRank = layout.reverse.wallRank := by
+    dsimp only [reverseLayout]
+    generalize (fun j : Fin w.length => core.get (j.cast len.symm)) = labels at read ⊢
+    subst labels
+    rfl
+  have reverseFree : reverseLayout.InitialPageExposed := by
+    dsimp only [reverseLayout]
+    generalize (fun j : Fin w.length => core.get (j.cast len.symm)) = labels at read ⊢
+    subst labels
+    exact initial
+  have castOrder {m k : Nat} (len : m = k) (labels : Fin m → Junction)
+      (source : TunnelWallOrder startPhase (fun j : Fin k => labels (j.cast len.symm)))
+      (exposed : source.InitialPageExposed) :
+      ∃ order : TunnelWallOrder startPhase labels, order.InitialPageExposed ∧
+        ∀ p : Wall k, (order.wallRank (p.1, p.2.cast (congrArg (· + 1) len.symm))).val =
+          (source.wallRank p).val := by
+    subst k
+    exact ⟨source, exposed, fun _ => rfl⟩
+  obtain ⟨source, sourceFree, sourceRank⟩ := castOrder len core.get reverseLayout reverseFree
+  have noWest : .west ∉ leading := by
+    intro mem
+    obtain ⟨j, hj, eq⟩ := List.mem_map.mp mem
+    have east : j = .east := by cases j <;> simp_all [Junction.reverseTurn]
+    exact noEast (east ▸ List.mem_reverse.mp hj)
+  let cut : Fin ((leading ++ core).length + 1) := ⟨leading.length, by simp⟩
+  have choose : ∃ seam, tunnelPhase seam (leading ++ core).get cut = startPhase := by
+    by_cases low : tunnelPhase false (leading ++ core).get cut = startPhase
+    · exact ⟨false, low⟩
+    refine ⟨true, ?_⟩
+    rw [phase_not_start]
+    have complement (a b : Bool) (ne : a ≠ b) : (!a) = b := by
+      cases a <;> cases b <;> simp_all
+    exact complement _ _ low
+  obtain ⟨seam, matching⟩ := choose
+  let original : TunnelWallOrder (tunnelPhase seam (leading ++ core).get cut) core.get :=
+    matching.symm ▸ source
+  have originalFree : original.InitialPageExposed := by
+    generalize tunnelPhase seam (leading ++ core).get cut = phase at matching original
+    subst phase
+    exact sourceFree
+  have originalRank : original.wallRank = source.wallRank := by
+    dsimp only [original]
+    generalize tunnelPhase seam (leading ++ core).get cut = phase at matching ⊢
+    subst phase
+    rfl
+  obtain ⟨extended, exposed, compares⟩ :=
+    original.prepend_no_west_preserving seam leading core noWest originalFree
+  refine ⟨seam, extended, exposed, fun p q => ?_⟩
+  have agrees (p : Wall w.length) :
+      (original.wallRank (p.1, p.2.rev.cast (congrArg (· + 1) len.symm))).val = (layout.wallRank p).val := by
+    rw [originalRank, sourceRank (p.1, p.2.rev), reverseRank]
+    simp [TunnelWallOrder.reverse]
+  let shifted : JunctionInterval (leading ++ core).length core.length :=
+    ⟨leading.length, List.length_append.ge⟩
+  have sameWall (p : Wall w.length) :
+      shifted.wall (p.1, p.2.rev.cast (congrArg (· + 1) len.symm)) = move p :=
+    Prod.ext rfl (Fin.ext rfl)
+  have compare := compares (p.1, p.2.rev.cast (congrArg (· + 1) len.symm))
+    (q.1, q.2.rev.cast (congrArg (· + 1) len.symm))
+  change (extended.wallRank (shifted.wall _)).val < (extended.wallRank (shifted.wall _)).val ↔ _ at compare
+  rwa [sameWall p, sameWall q, agrees p, agrees q] at compare
+
 /-- Exposing the terminal walls on the next page makes every continuation
 using only rays and west turns statically foldable. -/
 theorem _root_.MapFolding.TunnelWallOrder.flatFoldable_append_no_east_of_terminal_page
     {w suffix : List Junction} {first : Bool} (layout : TunnelWallOrder first w.get)
     (free : layout.TerminalPageExposed) (noEast : .east ∉ suffix) :
     FlatFoldable (Assignment.fromJunctions first (w ++ suffix).get) := by
-  let startPhase := tunnelPhase first w.get (Fin.last w.length)
-  let core := reverseWord w
-  let leading := reverseWord suffix
-  let long := leading ++ core
-  have len : core.length = w.length := reverseWord_length w
-  have read : (fun j : Fin w.length => core.get (j.cast len.symm)) =
-      fun j => (w.get j.rev).reverseTurn := by
-    funext j
-    simp only [core,reverseWord,List.get_eq_getElem,List.getElem_map,List.getElem_reverse,Fin.val_rev]
-    congr 2
-    change w.length - 1 - j.val = w.length - (j.val + 1)
-    omega
-  have castOrder {m : Nat} (labels : Fin m → Junction) {k : Nat} (length : m = k)
-      (source : ∃ order : ExposedSuffixOrder startPhase (fun j : Fin k => labels (j.cast length.symm)),
-        order.start = 0) : ∃ order : ExposedSuffixOrder startPhase labels, order.start = 0 := by
-    subst k
-    exact source
-  obtain ⟨start,zero⟩ := castOrder core.get len (read.symm ▸ exposed_initial_order_of_terminal_page layout free)
-  have noWest : .west ∉ leading := by
-    intro mem
-    obtain ⟨j,hj,eq⟩ := List.mem_map.mp mem
-    have east : j = .east := by cases j <;> simp_all [Junction.reverseTurn]
-    exact noEast (east ▸ List.mem_reverse.mp hj)
-  let cut : Fin (long.length + 1) := ⟨leading.length,by simp [long]⟩
-  have choose : ∃ seam, tunnelPhase seam long.get cut = startPhase := by
-    by_cases low : tunnelPhase false long.get cut = startPhase
-    · exact ⟨false,low⟩
-    · refine ⟨true,?_⟩
-      rw [phase_not_start]
-      have complement (a b : Bool) (ne : a ≠ b) : (!a) = b := by cases a <;> cases b <;> simp_all
-      exact complement _ _ low
-  obtain ⟨seam,matching⟩ := choose
-  have ready : ∃ start : ExposedSuffixOrder (tunnelPhase seam long.get cut) core.get,
-      ∀ j : Fin core.length, j.val < start.start → core.get j ≠ .west := by
-    rw [matching]
-    exact ⟨start,fun j early => by rw [zero] at early; omega⟩
-  obtain ⟨extended,_⟩ := ExposedSuffixOrder.initially_exposed_of_prepend_no_west_at_phase
-    seam leading core noWest ready
+  obtain ⟨seam, extended, _, _⟩ := layout.reverse_extension_preserving free noEast
   have folded := (flatFoldable_iff_tunnelWallOrder _ _).mpr ⟨extended⟩
-  have normalized : FlatFoldable (Assignment.fromJunctions first long.get) :=
-    (flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode first long.get)).mpr
-      ((flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode seam long.get)).mp folded)
+  have normalized : FlatFoldable (Assignment.fromJunctions first (reverseWord suffix ++ reverseWord w).get) :=
+    (flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode first _)).mpr
+      ((flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode seam _)).mp folded)
   apply (flatFoldable_iff_reverseWord first (w ++ suffix)).mpr
   rwa [reverseWord_append]
 

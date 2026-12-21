@@ -2056,6 +2056,34 @@ theorem east_west_east_unmarked_extreme_finish_of_terminal_exposure (first : Boo
   rw [← split,List.reverse_reverse,List.reverse_reverse] at read
   exact ⟨pre,last,valid,read,extreme⟩
 
+/-- With the final descent matched, the opening and ascent matches
+can share the first descent wherever the opening retains the ascent's rays. -/
+theorem east_west_east_matches_of_aligned_opening
+    {left middle ascent right beforeD underB beyondD : List RayMatching.Ray}
+    (lastSplit : right.reverse = beforeD ++ (underB ++ beyondD))
+    (nested : RayMatching.Arrangable 0 0 middle.reverse underB)
+    (opening : Fin left.reverse.length ↪o Fin middle.length)
+    (upper : Fin ascent.reverse.length ↪o Fin (beyondD.reverse ++ middle).length)
+    (openingLabels : ∀ i, left.reverse.get i = middle.get (opening i))
+    (upperLabels : ∀ i, ascent.reverse.get i = (beyondD.reverse ++ middle).get (upper i))
+    (openingLevels : ∀ i, RayMatching.balance (left.reverse.take i.val) =
+      RayMatching.balance (middle.take (opening i).val))
+    (upperLevels : ∀ i, RayMatching.balance (ascent.reverse.take i.val) =
+      RayMatching.balance ((beyondD.reverse ++ middle).take (upper i).val))
+    (marked : 0 < left.reverse.length)
+    (total : RayMatching.balance (beyondD.reverse ++ middle) = RayMatching.balance ascent.reverse)
+    (aligned : ∀ i, beyondD.length ≤ (upper i).val →
+      (upper i).val ≤ beyondD.length + (opening ⟨left.reverse.length - 1, by omega⟩).val →
+      ∃ j, beyondD.length + (opening j).val = (upper i).val) :
+    RayDiagram.EastWestEastMatches left middle ascent right := by
+  obtain ⟨underA, beforeB, split, fitsOpening, fitsAscent⟩ :=
+    RayMatching.arrangable_of_compressed_block opening upper openingLabels upperLabels
+      openingLevels upperLevels marked total (by simpa only [List.length_reverse] using aligned)
+  refine ⟨beforeB.reverse, underA.reverse, beforeD, underB, beyondD, ?_, lastSplit, ?_, nested, ?_⟩
+  · simpa only [List.reverse_append] using congrArg List.reverse split
+  · simpa only [List.reverse_reverse] using fitsOpening.reverse
+  · simpa only [List.reverse_append, List.reverse_reverse, List.append_assoc] using fitsAscent.reverse
+
 /-- When the opening arm is a suffix of the first descent in horizontal
 order, inserting it leaves the ray word seen by the ascent unchanged. -/
 theorem east_west_east_matches_of_terminal_exposure_of_opening_suffix (first : Bool)

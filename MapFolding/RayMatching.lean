@@ -129,6 +129,23 @@ private theorem arrangable_of_sublist {left right : Int} {top bottom : List Ray}
         · simp only [balance] at total
           omega
 
+/-- A common initial ray word can be removed from an anchored match. -/
+theorem Arrangable.cancel_common_prefix {before top bottom : List Ray}
+    (h : Arrangable 0 0 (before ++ top) (before ++ bottom)) :
+    Arrangable 0 0 top bottom := by
+  have sub := sublist_of_arrangable h 0
+  simp only [Int.add_zero, Int.zero_add, annotate_append] at sub
+  have cancel {α : Type} (prefix₀ small large : List α)
+      (fit : (prefix₀ ++ small).Sublist (prefix₀ ++ large)) : small.Sublist large := by
+    induction prefix₀ with
+    | nil => exact fit
+    | cons a rest ih => exact ih (List.cons_sublist_cons.mp fit)
+  apply arrangable_of_sublist (balance before)
+  · simpa only [Int.add_zero] using cancel _ _ _ sub
+  · have total := h.total_balance
+    simp only [balance_append, Int.zero_add, Int.add_zero] at total ⊢
+    omega
+
 /-- Greedily match equal annotated rays, then check the total turn. Morgan's
 left vertex stores the negative of the leading gap passed to this function. -/
 def check (left right : Int) (top bottom : List Ray) : Bool :=

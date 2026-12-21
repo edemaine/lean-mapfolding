@@ -160,6 +160,120 @@ theorem arrangable_of_compressed_prefix {d c floor : List Ray}
   rw [equalTotal,sub_self] at outer
   exact ⟨u,v,split.symm,inner,outer⟩
 
+/-- Compress a matched block immediately after a prefix. An overlapping
+match survives if every ray it uses in the block is retained. -/
+theorem arrangable_of_compressed_block {before d c floor : List Ray}
+    (dMatch : Fin d.length ↪o Fin floor.length)
+    (cMatch : Fin c.length ↪o Fin (before ++ floor).length)
+    (dLabels : ∀ i, d.get i = floor.get (dMatch i))
+    (cLabels : ∀ i, c.get i = (before ++ floor).get (cMatch i))
+    (dLevels : ∀ i, balance (d.take i.val) = balance (floor.take (dMatch i).val))
+    (cLevels : ∀ i, balance (c.take i.val) = balance ((before ++ floor).take (cMatch i).val))
+    (marked : 0 < d.length) (full : balance (before ++ floor) = balance c)
+    (selected : ∀ i, before.length ≤ (cMatch i).val →
+      (cMatch i).val ≤ before.length + (dMatch ⟨d.length - 1, by omega⟩).val →
+      ∃ j, before.length + (dMatch j).val = (cMatch i).val) :
+    ∃ u v, floor = u ++ v ∧ Arrangable 0 0 d u ∧ Arrangable 0 0 c (before ++ d ++ v) := by
+  let index (i : Fin (before ++ d).length) : Fin d.length :=
+    ⟨i.val - before.length, by have := i.isLt; simp only [List.length_append] at this; omega⟩
+  let place (i : Fin (before ++ d).length) : Fin (before ++ floor).length :=
+    if h : i.val < before.length then
+      ⟨i.val, by simpa only [List.length_append] using h.trans_le (Nat.le_add_right _ floor.length)⟩
+    else
+      ⟨before.length + (dMatch (index i)).val, by
+        simp only [List.length_append]
+        exact Nat.add_lt_add_left (dMatch (index i)).isLt _⟩
+  have atPrefix (i : Fin (before ++ d).length) (h : i.val < before.length) :
+      (place i).val = i.val := by simp [place, h]
+  have atBlock (i : Fin (before ++ d).length) (h : before.length ≤ i.val) :
+      (place i).val = before.length + (dMatch (index i)).val := by
+    simp [place, Nat.not_lt.mpr h]
+  have increasing : StrictMono place := by
+    intro i j hij
+    change i.val < j.val at hij
+    change (place i).val < (place j).val
+    by_cases hj : j.val < before.length
+    · rw [atPrefix i (hij.trans hj), atPrefix j hj]
+      exact hij
+    have hj' := Nat.le_of_not_gt hj
+    by_cases hi : i.val < before.length
+    · rw [atPrefix i hi, atBlock j hj']
+      omega
+    have hi' := Nat.le_of_not_gt hi
+    rw [atBlock i hi', atBlock j hj']
+    apply Nat.add_lt_add_left
+    apply dMatch.strictMono
+    change i.val - before.length < j.val - before.length
+    omega
+  let padded := OrderEmbedding.ofStrictMono place increasing
+  have labels (i : Fin (before ++ d).length) :
+      (before ++ d).get i = (before ++ floor).get (padded i) := by
+    simp only [List.get_eq_getElem]
+    change (before ++ d)[i.val] = (before ++ floor)[(place i).val]
+    by_cases h : i.val < before.length
+    · rw [List.getElem_append_left h, List.getElem_append_left (by rw [atPrefix i h]; exact h)]
+      congr 1
+      exact (atPrefix i h).symm
+    have hi := Nat.le_of_not_gt h
+    rw [List.getElem_append_right hi, List.getElem_append_right (by rw [atBlock i hi]; omega)]
+    simpa only [atBlock i hi, Nat.add_sub_cancel_left, List.get_eq_getElem] using dLabels (index i)
+  have levels (i : Fin (before ++ d).length) :
+      balance ((before ++ d).take i.val) = balance ((before ++ floor).take (padded i).val) := by
+    change balance ((before ++ d).take i.val) = balance ((before ++ floor).take (place i).val)
+    by_cases h : i.val < before.length
+    · rw [atPrefix i h, List.take_append_of_le_length h.le, List.take_append_of_le_length h.le]
+    have hi := Nat.le_of_not_gt h
+    rw [atBlock i hi, List.take_append, List.take_append, List.take_of_length_le hi,
+      List.take_of_length_le (Nat.le_add_right _ _), Nat.add_sub_cancel_left, balance_append,
+      balance_append]
+    exact congrArg (balance before + ·) (dLevels (index i))
+  have markedPadded : 0 < (before ++ d).length := by
+    simp only [List.length_append]
+    omega
+  let last : Fin (before ++ d).length := ⟨(before ++ d).length - 1, by omega⟩
+  have lastValue : last.val = before.length + (d.length - 1) := by
+    simp only [last, List.length_append]
+    omega
+  have lastPlace : (padded last).val = before.length + (dMatch ⟨d.length - 1, by omega⟩).val := by
+    change (place last).val = _
+    rw [atBlock last (by rw [lastValue]; omega)]
+    have idx : index last = (⟨d.length - 1, by omega⟩ : Fin d.length) := by
+      apply Fin.ext
+      change last.val - before.length = _
+      rw [lastValue, Nat.add_sub_cancel_left]
+    rw [idx]
+  have chosen (i : Fin c.length) (hi : (cMatch i).val ≤ (padded last).val) :
+      ∃ j, padded j = cMatch i := by
+    rw [lastPlace] at hi
+    by_cases h : (cMatch i).val < before.length
+    · let j : Fin (before ++ d).length := ⟨(cMatch i).val, by simp only [List.length_append]; omega⟩
+      exact ⟨j, Fin.ext (atPrefix j h)⟩
+    obtain ⟨j, hj⟩ := selected i (Nat.le_of_not_gt h) hi
+    let k : Fin (before ++ d).length := ⟨before.length + j.val, by
+      simp only [List.length_append]
+      exact Nat.add_lt_add_left j.isLt _⟩
+    have idx : index k = j := Fin.ext (Nat.add_sub_cancel_left _ _)
+    exact ⟨k, Fin.ext ((atBlock k (Nat.le_add_right _ _)).trans (by rw [idx, hj]))⟩
+  obtain ⟨p, v, split, inner, outer⟩ :=
+    arrangable_of_compressed_prefix padded cMatch labels cLabels levels cLevels markedPadded full chosen
+  have checked := (check_iff _ _ _ _).mpr inner
+  simp only [check, Bool.and_eq_true, List.isSublist_iff_sublist, decide_eq_true_eq] at checked
+  have matching := checked.1
+  have len := matching.length_le
+  simp only [annotate_length', List.length_append] at len
+  have beforeP : p.take before.length = before := by
+    have eq := congrArg (List.take before.length) split
+    rw [List.take_append_of_le_length (Nat.le_refl _), List.take_length,
+      List.take_append_of_le_length (by omega)] at eq
+    exact eq.symm
+  let u := p.drop before.length
+  have pRead : before ++ u = p := by
+    exact (congrArg (· ++ u) beforeP.symm).trans (List.take_append_drop _ _)
+  rw [← pRead, List.append_assoc] at split
+  have block : Arrangable 0 0 (before ++ d) (before ++ u) := by rwa [pRead]
+  exact ⟨u, v, List.append_cancel_left split, block.cancel_common_prefix,
+    by simpa only [List.append_assoc] using outer⟩
+
 end MapFolding.RayMatching
 
 namespace MapFolding.GluingCandidate

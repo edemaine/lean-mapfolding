@@ -224,6 +224,42 @@ structure RayProjection {middleLength : Nat} (middle : JunctionInterval n middle
     host j.succ = host j.castSucc ∨
       interval.AdjacentOnSide ((middle.junction j).val%2) (host j.castSucc) (host j.succ)
 
+/-- Place a run in a larger word using the position of its containing subword. -/
+def shiftedInto {size : Nat} (interval : JunctionInterval n length)
+    (subword : JunctionInterval size n) : JunctionInterval size length :=
+  ⟨subword.start + interval.start, by have := subword.fits; have := interval.fits; omega⟩
+
+@[simp] theorem shiftedInto_gap {size : Nat} (interval : JunctionInterval n length)
+    (subword : JunctionInterval size n) (p : Fin (length + 1)) :
+    (interval.shiftedInto subword).gap p = subword.gap (interval.gap p) :=
+  Fin.ext (Nat.add_assoc _ _ _)
+
+/-- Pull a projection back from an extension that preserves the relative
+order of the walls of its original subword. -/
+def RayProjection.of_shift {size middleLength : Nat}
+    {middle : JunctionInterval n middleLength}
+    {first newFirst : Bool} {labels : Fin n → Junction} {newLabels : Fin size → Junction}
+    {layout : TunnelWallOrder first labels} {extended : TunnelWallOrder newFirst newLabels}
+    (subword : JunctionInterval size n)
+    (compares : ∀ p q : Wall n, (extended.wallRank (subword.wall p)).val <
+      (extended.wallRank (subword.wall q)).val ↔ (layout.wallRank p).val < (layout.wallRank q).val)
+    (route : (interval.shiftedInto subword).RayProjection (middle.shiftedInto subword) extended) :
+    interval.RayProjection middle layout where
+  host := route.host
+  contains p := by
+    have held := route.contains p
+    simp only [ContainsGap, InsideTunnel, shiftedInto_gap, wallInterval] at held ⊢
+    exact ⟨(compares (false, interval.gap (route.host p)) (false, middle.gap p)).mp held.1,
+      (compares (true, middle.gap p) (true, interval.gap (route.host p))).mp held.2⟩
+  follows j := by
+    rcases route.follows j with same | ⟨k, side, slots⟩
+    · exact Or.inl same
+    refine Or.inr ⟨k, ?_, slots⟩
+    change (subword.start + interval.start + k.val) % 2 =
+      (subword.start + middle.start + j.val) % 2 at side
+    change (interval.start + k.val) % 2 = (middle.start + j.val) % 2
+    omega
+
 namespace RayProjection
 
 variable {interval} {middleLength otherLength : Nat} {middle : JunctionInterval n middleLength}
