@@ -209,7 +209,7 @@ open ComponentAssembly GluingCandidate RayFaceAccounting
 
 /-- The exposed interval of a rightward excursion is the right-hand
 block of its two-ray separator. -/
-theorem exists_right_excursion_side_wall_order
+theorem exists_right_excursion_side_wall_order_of_capped
     {pre middle post : List Run} {a b : Run} {line bound : Nat}
     {x : WordPoint (word (pre ++ a :: (middle ++ b :: post))) → Nat}
     {height : RunIndex (word (pre ++ a :: (middle ++ b :: post))) → Nat}
@@ -223,17 +223,16 @@ theorem exists_right_excursion_side_wall_order
     (separate : IsSeparator (pre ++ a :: (middle ++ b :: post)) line)
     (fresh : line ∉ stationAbscissas (pre ++ a :: (middle ++ b :: post)))
     (goRight : a.forward = true) (rise : a.height < b.height)
-    (exterior : pre ≠ [] ∨ post ≠ [])
-    (smaller : ∀ short, short.length < (word (pre ++ a :: (middle ++ b :: post))).length →
-      CompatibleDrawingOrders short) (first : Bool) :
+    (orders : CompatibleDrawingOrders
+      (.east :: word (slice (pre ++ a :: (middle ++ b :: post)) line bound) ++ [.west])) (first : Bool) :
     Nonempty (DiagramSeparator.SideWallOrder x line height first true) := by
   let full := pre ++ a :: (middle ++ b :: post)
   let w := word full
   let v := word (slice full line bound)
   obtain ⟨interval, ⟨before, after, enter, leave, enterRay, leaveRay, offset, read⟩,
     startAt, endAt, inside, layout, initial, terminal, nesting⟩ :=
-    exists_exposed_interval_order_of_shorter_right_excursion checked bounded aCross bCross apart separate
-      fresh goRight rise exterior smaller first
+    exists_exposed_interval_order_of_right_excursion checked bounded aCross bCross apart separate
+      fresh goRight rise orders first
   change w = before ++ enter :: (v ++ leave :: after) at read
   let j : Fin w.length := ⟨before.length, by
     simp only [read, List.length_append, List.length_cons]; omega⟩
@@ -312,5 +311,29 @@ theorem exists_right_excursion_side_wall_order
   obtain ⟨hq, lq, rq, _⟩ := geometry (interval.gap q)
   exact nesting p q (by rwa [hp, hq])
     ⟨by rw [lp, rq]; exact overlap.1, by rw [lq, rp]; exact overlap.2⟩
+
+/-- Obtain the right block order by induction on the length of the capped word. -/
+theorem exists_right_excursion_side_wall_order
+    {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    {x : WordPoint (word (pre ++ a :: (middle ++ b :: post))) → Nat}
+    {height : RunIndex (word (pre ++ a :: (middle ++ b :: post))) → Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (drawn : drawWord x height = pre ++ a :: (middle ++ b :: post))
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (separator : DiagramSeparator x line) (two : (raysAt x line).card = 2)
+    (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ r ∈ pre ++ middle ++ post, r.right < line ∨ line < r.left)
+    (separate : IsSeparator (pre ++ a :: (middle ++ b :: post)) line)
+    (fresh : line ∉ stationAbscissas (pre ++ a :: (middle ++ b :: post)))
+    (goRight : a.forward = true) (rise : a.height < b.height)
+    (exterior : pre ≠ [] ∨ post ≠ [])
+    (smaller : ∀ short, short.length < (word (pre ++ a :: (middle ++ b :: post))).length →
+      CompatibleDrawingOrders short) (first : Bool) :
+    Nonempty (DiagramSeparator.SideWallOrder x line height first true) :=
+  exists_right_excursion_side_wall_order_of_capped order injective drawn checked separator two bounded
+    aCross bCross apart separate fresh goRight rise
+    (smaller _ (capped_word_of_slice_inside_right_excursion_shorter checked bounded
+      aCross bCross apart separate goRight exterior)) first
 
 end MapFolding.RayDiagram

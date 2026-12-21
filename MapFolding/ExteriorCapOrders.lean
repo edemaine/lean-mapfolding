@@ -617,9 +617,9 @@ theorem word_of_exterior_caps {pre post : List Run} {a b : Run} {line level : Na
     simp [bLow]
   rw [word_split_at_turn, same, ite_eq_right first, rest]
 
-/-- Clipping away the inside of a separator and enclosing its exterior
-gives a strictly shorter checked drawing when there is an intermediate run. -/
-theorem checked_capped_right_exterior
+/-- The capped exterior is checked and has fewer rays. Its word
+is no longer, and is shorter when there is an intermediate run. -/
+theorem checked_capped_right_exterior_of_ray_count
     {pre middle post : List Run} {a b : Run} {line bound level : Nat}
     (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
     (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
@@ -629,7 +629,7 @@ theorem checked_capped_right_exterior
     (apart : ∀ r ∈ pre ++ middle ++ post, r.right < line ∨ line < r.left)
     (separator : IsSeparator (pre ++ a :: (middle ++ b :: post)) line)
     (fresh : line ∉ stationAbscissas (pre ++ a :: (middle ++ b :: post)))
-    (goRight : a.forward = true) (rise : a.height < b.height) (nontrivial : middle ≠ []) :
+    (goRight : a.forward = true) (rise : a.height < b.height) :
     let full := pre ++ a :: (middle ++ b :: post)
     let inside := slice full line bound
     let aOut := a.clipped 0 line
@@ -638,7 +638,9 @@ theorem checked_capped_right_exterior
     let cap : Run := ⟨0, line, level, []⟩
     let capped := pre ++ {aOut with finish := line + 1} :: high :: cap :: bOut :: post
     let columns (rs : List Run) := (Segment.all rs).map (fun s => (s.height, s.traversalEndpoints))
-    check capped = true ∧ (word capped).length < (word full).length ∧
+    check capped = true ∧ (word capped).length ≤ (word full).length ∧
+    (middle ≠ [] → (word capped).length < (word full).length) ∧
+    (word capped).countP Junction.switchWalls < (word full).countP Junction.switchWalls ∧
     ∃ (before after : List Junction) (enter leave : Junction)
       (early back : List (Nat × Nat × Nat)) (p : Nat),
       enter.switchWalls = true ∧ leave.switchWalls = true ∧
@@ -710,18 +712,35 @@ theorem checked_capped_right_exterior
     rwa [wordLeft, wordRight] at readCap
   have insideShape : inside = a.clipped line bound :: (middle ++ [b.clipped line bound]) :=
     slice_inside_right_excursion checked bounded aCross bCross apart goRight
-  have longEnough : 2 ≤ (word inside).length := by
-    have size := word_length_from_run_sizes (runs := inside) (by rw [insideShape]; simp)
+  have size := word_length_from_run_sizes (runs := inside) (by rw [insideShape]; simp)
+  have enough : (word inside).length ≥ 1 := by
+    conv at size =>
+      rhs
+      rw [insideShape]
+      simp only [List.map_cons, List.map_append, List.sum_append, List.sum_cons]
+    omega
+  have more (runs : middle ≠ []) : (word inside).length ≥ 2 := by
     have midCount : 0 < (middle.map (fun r => r.marks.length + 1)).sum := by
       cases middle <;> simp_all
-    rw [insideShape] at size
-    simp only [List.map_cons, List.map_append, List.sum_append, List.sum_cons] at size
-    rw [← insideShape] at size
+    conv at size =>
+      rhs
+      rw [insideShape]
+      simp only [List.map_cons, List.map_append, List.sum_append, List.sum_cons]
     omega
-  have smaller : (word capped).length < (word full).length := by
-    change word full = before ++ enter :: (word inside ++ leave :: after) at read
+  change word full = before ++ enter :: (word inside ++ leave :: after) at read
+  have noLonger : (word capped).length ≤ (word full).length := by
     rw [read, cappedWord]
     simp only [List.length_append, List.length_cons]
+    omega
+  have smaller (runs : middle ≠ []) : (word capped).length < (word full).length := by
+    have minimum := more runs
+    rw [read, cappedWord]
+    simp only [List.length_append, List.length_cons]
+    omega
+  have fewerRays : (word capped).countP Junction.switchWalls < (word full).countP Junction.switchWalls := by
+    rw [read, cappedWord]
+    simp only [List.countP_append, List.countP_cons, enterRay, leaveRay, ↓reduceIte]
+    simp only [Junction.switchWalls, Bool.false_eq_true, ↓reduceIte]
     omega
   let firstPoints := aOut.start :: aOut.marks.map Prod.fst
   have firstNonempty : firstPoints ≠ [] := List.cons_ne_nil _ _
@@ -791,7 +810,7 @@ theorem checked_capped_right_exterior
     cases dir : s.run.forward <;> simp only [Segment.traversalEndpoints, dir, Bool.false_eq_true, ↓reduceIte] at left right ⊢
     · exact ⟨pr, left, pl, right⟩
     · exact ⟨pl, left, pr, right⟩
-  refine ⟨validCaps, smaller, before, after, enter, leave, early, back, p, enterRay, leaveRay, read, cappedWord,
+  refine ⟨validCaps, noLonger, smaller, fewerRays, before, after, enter, leave, early, back, p, enterRay, leaveRay, read, cappedWord,
     ?_, total, ?_, pShort, ?_⟩
   · rw [← frontShape]
     exact fullData
@@ -800,6 +819,42 @@ theorem checked_capped_right_exterior
   · rw [← frontShape]
     exact extPositive
 
+
+/-- When there is an intermediate run, the capped exterior has
+strictly fewer junctions. -/
+theorem checked_capped_right_exterior
+    {pre middle post : List Run} {a b : Run} {line bound level : Nat}
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
+    (positive : ∀ r ∈ pre ++ a :: (middle ++ b :: post), 0 < r.left)
+    (low : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.height < level)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ r ∈ pre ++ middle ++ post, r.right < line ∨ line < r.left)
+    (separator : IsSeparator (pre ++ a :: (middle ++ b :: post)) line)
+    (fresh : line ∉ stationAbscissas (pre ++ a :: (middle ++ b :: post)))
+    (goRight : a.forward = true) (rise : a.height < b.height) (nontrivial : middle ≠ []) :
+    let full := pre ++ a :: (middle ++ b :: post)
+    let inside := slice full line bound
+    let aOut := a.clipped 0 line
+    let bOut := b.clipped 0 line
+    let high : Run := ⟨line + 1, 0, level + 1, []⟩
+    let cap : Run := ⟨0, line, level, []⟩
+    let capped := pre ++ {aOut with finish := line + 1} :: high :: cap :: bOut :: post
+    let columns (rs : List Run) := (Segment.all rs).map (fun s => (s.height, s.traversalEndpoints))
+    check capped = true ∧ (word capped).length < (word full).length ∧
+    ∃ (before after : List Junction) (enter leave : Junction)
+      (early back : List (Nat × Nat × Nat)) (p : Nat),
+      enter.switchWalls = true ∧ leave.switchWalls = true ∧
+      word full = before ++ enter :: (word inside ++ leave :: after) ∧
+      word capped = before ++ .west :: .east :: .east :: after ∧
+      columns full = (early ++ [(a.height,p,line)]) ++ columns inside ++ back ∧
+      columns capped = (early ++ [(a.height,p,line + 1)]) ++
+        [(high.height,line + 1,0), (cap.height,0,line)] ++ back ∧
+      early.length = before.length ∧ p < line ∧
+      ∀ c ∈ (early ++ [(a.height,p,line)]) ++ back, 0 < c.2.1 ∧ c.2.1 ≤ line ∧ 0 < c.2.2 ∧ c.2.2 ≤ line := by
+  obtain ⟨valid, _, shorter, _, data⟩ := checked_capped_right_exterior_of_ray_count checked bounded
+    positive low aCross bCross apart separator fresh goRight rise
+  exact ⟨valid, shorter nontrivial, data⟩
 
 end MapFolding.RayDiagram
 
@@ -1112,10 +1167,9 @@ namespace MapFolding.RayDiagram
 open ComponentAssembly GluingCandidate RayMatching StackAssembly
 
 set_option maxHeartbeats 900000 in
-/-- Ordinary length induction supplies a separated order across a
-rightward rising excursion. The outside order comes from its shorter
-capped word and the inside order comes from the capped return path. -/
-theorem exists_separated_layout_of_right_excursion_of_smaller_orders
+/-- Join the capped inside and exterior orders of a rightward rising
+excursion in the original drawing. -/
+theorem exists_separated_layout_of_right_excursion_of_capped_orders
     {pre middle post : List Run} {a b : Run} {line bound : Nat}
     {x : WordPoint (word (pre ++ a :: (middle ++ b :: post))) → Nat}
     {height : RunIndex (word (pre ++ a :: (middle ++ b :: post))) → Nat}
@@ -1130,8 +1184,12 @@ theorem exists_separated_layout_of_right_excursion_of_smaller_orders
     (separate : IsSeparator (pre ++ a :: (middle ++ b :: post)) line)
     (fresh : line ∉ stationAbscissas (pre ++ a :: (middle ++ b :: post)))
     (goRight : a.forward = true) (rise : a.height < b.height)
-    (nontrivial : middle ≠ []) (exterior : pre ≠ [] ∨ post ≠ [])
-    (smaller : ∀ short, short.length < (word (pre ++ a :: (middle ++ b :: post))).length →
+    (insideOrders : CompatibleDrawingOrders
+      (.east :: word (slice (pre ++ a :: (middle ++ b :: post)) line bound) ++ [.west]))
+    (exteriorOrders : ∀ short,
+      short.length ≤ (word (pre ++ a :: (middle ++ b :: post))).length →
+      (middle ≠ [] → short.length < (word (pre ++ a :: (middle ++ b :: post))).length) →
+      short.countP Junction.switchWalls < (word (pre ++ a :: (middle ++ b :: post))).countP Junction.switchWalls →
       CompatibleDrawingOrders short)
     (first : Bool)
     (direction : ∀ j, joinsBlocks (DiagramSeparator.rightBlock x line) j →
@@ -1152,13 +1210,13 @@ theorem exists_separated_layout_of_right_excursion_of_smaller_orders
   let capWord := word capped
   have low (r : Run) (mem : r ∈ full) : r.height < level :=
     Nat.lt_succ_of_le (Finset.le_sup (f := id) (List.mem_toFinset.mpr (List.mem_map_of_mem mem)))
-  obtain ⟨valid, shorter, before, after, enter, leave, early, back, p, _, _, read, capRead,
+  obtain ⟨valid, noLonger, strict, fewerRays, before, after, enter, leave, early, back, p, _, _, read, capRead,
     oldColumns, capColumns, offset, pBefore, oldBounds⟩ :=
-    checked_capped_right_exterior checked bounded positive low aCross bCross apart separate fresh goRight rise nontrivial
+    checked_capped_right_exterior_of_ray_count checked bounded positive low aCross bCross apart separate fresh goRight rise
   have capValid : check capped = true := valid
   obtain ⟨xs, hs, ordCap, injCap, stationsCap, drawCap⟩ := exists_indexed_drawing_of_check capValid
   have validCap : check (drawWord xs hs) = true := drawCap.symm ▸ capValid
-  obtain ⟨layout, respects⟩ := smaller capWord shorter xs hs ordCap injCap (fun {_ _} => stationsCap) validCap first
+  obtain ⟨layout, respects⟩ := exteriorOrders capWord noLonger strict fewerRays xs hs ordCap injCap (fun {_ _} => stationsCap) validCap first
   let middleData := DiagramSeparator.columnData inside
   have shape : inside = a.clipped line bound :: (middle ++ [b.clipped line bound]) :=
     slice_inside_right_excursion checked bounded aCross bCross apart goRight
@@ -1210,11 +1268,210 @@ theorem exists_separated_layout_of_right_excursion_of_smaller_orders
       (enter := enter) (leave := leave) (x := xl) (xs := xt)
       ordL ordT validL longColumns shortColumns offset size pBefore oldBounds highInside heights stack nesting
   obtain ⟨outside⟩ := transfer read capRead x height xs hs order ordCap compatibleFull fullData shortData lower layout respects
-  obtain ⟨insideOrder⟩ := exists_right_excursion_side_wall_order order injective drawn checked separator two bounded
-    aCross bCross apart separate fresh goRight rise exterior smaller first
+  obtain ⟨insideOrder⟩ := exists_right_excursion_side_wall_order_of_capped order injective drawn checked separator two bounded
+    aCross bCross apart separate fresh goRight rise insideOrders first
   exact separator.exists_joined_layout_of_side_wall_orders injective (fun side => by
     cases side
     · exact outside
     · exact insideOrder) direction
+
+/-- The rightward rising case of ordinary length induction when both
+capped words are strictly shorter. -/
+theorem exists_separated_layout_of_right_excursion_of_smaller_orders
+    {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    {x : WordPoint (word (pre ++ a :: (middle ++ b :: post))) → Nat}
+    {height : RunIndex (word (pre ++ a :: (middle ++ b :: post))) → Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (drawn : drawWord x height = pre ++ a :: (middle ++ b :: post))
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (separator : DiagramSeparator x line) (two : (raysAt x line).card = 2)
+    (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
+    (positive : ∀ r ∈ pre ++ a :: (middle ++ b :: post), 0 < r.left)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ r ∈ pre ++ middle ++ post, r.right < line ∨ line < r.left)
+    (separate : IsSeparator (pre ++ a :: (middle ++ b :: post)) line)
+    (fresh : line ∉ stationAbscissas (pre ++ a :: (middle ++ b :: post)))
+    (goRight : a.forward = true) (rise : a.height < b.height)
+    (nontrivial : middle ≠ []) (exterior : pre ≠ [] ∨ post ≠ [])
+    (smaller : ∀ short, short.length < (word (pre ++ a :: (middle ++ b :: post))).length →
+      CompatibleDrawingOrders short)
+    (first : Bool)
+    (direction : ∀ j, joinsBlocks (DiagramSeparator.rightBlock x line) j →
+      RayStationStack.leftBelow first (word (pre ++ a :: (middle ++ b :: post))) j = true) :
+    ∃ layout : TunnelWallOrder first (word (pre ++ a :: (middle ++ b :: post))).get,
+      RespectsTunnelNesting layout x height ∧
+      ∀ g k, DiagramSeparator.rightBlock x line g = false → DiagramSeparator.rightBlock x line k = true →
+        BelowTunnel (wallInterval layout.wallRank g) (wallInterval layout.wallRank k) :=
+  exists_separated_layout_of_right_excursion_of_capped_orders order injective drawn checked separator two bounded
+    positive aCross bCross apart separate fresh goRight rise
+    (smaller _ (capped_word_of_slice_inside_right_excursion_shorter checked bounded
+      aCross bCross apart separate goRight exterior))
+    (fun short _ strict _ => smaller short (strict nontrivial)) first direction
+
+/-- The capped words have fewer rays even when one of them has the
+same length as the original word. -/
+theorem exists_separated_layout_of_right_excursion_of_fewer_rays
+    {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    {x : WordPoint (word (pre ++ a :: (middle ++ b :: post))) → Nat}
+    {height : RunIndex (word (pre ++ a :: (middle ++ b :: post))) → Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (drawn : drawWord x height = pre ++ a :: (middle ++ b :: post))
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (separator : DiagramSeparator x line) (two : (raysAt x line).card = 2)
+    (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
+    (positive : ∀ r ∈ pre ++ a :: (middle ++ b :: post), 0 < r.left)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ r ∈ pre ++ middle ++ post, r.right < line ∨ line < r.left)
+    (separate : IsSeparator (pre ++ a :: (middle ++ b :: post)) line)
+    (fresh : line ∉ stationAbscissas (pre ++ a :: (middle ++ b :: post)))
+    (goRight : a.forward = true) (rise : a.height < b.height)
+    (smaller : ∀ short,
+      short.length ≤ (word (pre ++ a :: (middle ++ b :: post))).length →
+      short.countP Junction.switchWalls < (word (pre ++ a :: (middle ++ b :: post))).countP Junction.switchWalls →
+      CompatibleDrawingOrders short)
+    (first : Bool)
+    (direction : ∀ j, joinsBlocks (DiagramSeparator.rightBlock x line) j →
+      RayStationStack.leftBelow first (word (pre ++ a :: (middle ++ b :: post))) j = true) :
+    ∃ layout : TunnelWallOrder first (word (pre ++ a :: (middle ++ b :: post))).get,
+      RespectsTunnelNesting layout x height ∧
+      ∀ g k, DiagramSeparator.rightBlock x line g = false → DiagramSeparator.rightBlock x line k = true →
+        BelowTunnel (wallInterval layout.wallRank g) (wallInterval layout.wallRank k) := by
+  have cappedInside := word_of_slice_inside_right_excursion checked bounded aCross bCross apart separate goRight
+  obtain ⟨before, after, enter, leave, enterRay, leaveRay, read, _, _⟩ := cappedInside
+  have innerOrders : CompatibleDrawingOrders
+      (.east :: word (slice (pre ++ a :: (middle ++ b :: post)) line bound) ++ [.west]) := by
+    apply smaller
+    · conv_rhs => rw [read]
+      simp only [List.length_append, List.length_cons, List.length_nil]
+      omega
+    · conv_rhs => rw [read]
+      simp only [List.countP_append, List.countP_cons, List.countP_nil, enterRay, leaveRay, ↓reduceIte]
+      simp only [Junction.switchWalls, Bool.false_eq_true, ↓reduceIte]
+      omega
+  exact exists_separated_layout_of_right_excursion_of_capped_orders order injective drawn checked separator two bounded
+    positive aCross bCross apart separate fresh goRight rise innerOrders
+    (fun short le _ fewer => smaller short le fewer) first direction
+
+end MapFolding.RayDiagram
+
+namespace MapFolding.RayDiagram
+
+open ComponentAssembly GluingCandidate RayFaceAccounting
+
+/-- The rightward rising excursion case of length induction needs
+neither a prescribed seam phase nor a margin on the left. -/
+theorem exists_layout_of_right_excursion_of_fewer_rays
+    {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    {x : WordPoint (word (pre ++ a :: (middle ++ b :: post))) → Nat}
+    {height : RunIndex (word (pre ++ a :: (middle ++ b :: post))) → Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (drawn : drawWord x height = pre ++ a :: (middle ++ b :: post))
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (separator : DiagramSeparator x line) (two : (raysAt x line).card = 2)
+    (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ r ∈ pre ++ middle ++ post, r.right < line ∨ line < r.left)
+    (fresh : line ∉ stationAbscissas (pre ++ a :: (middle ++ b :: post)))
+    (goRight : a.forward = true) (rise : a.height < b.height)
+    (smaller : ∀ short,
+      short.length ≤ (word (pre ++ a :: (middle ++ b :: post))).length →
+      short.countP Junction.switchWalls < (word (pre ++ a :: (middle ++ b :: post))).countP Junction.switchWalls →
+      CompatibleDrawingOrders short)
+    (first : Bool) :
+    ∃ layout : TunnelWallOrder first (word (pre ++ a :: (middle ++ b :: post))).get,
+      RespectsTunnelNesting layout x height := by
+  let full := pre ++ a :: (middle ++ b :: post)
+  let w := word full
+  let f (t : Nat) := t + 1
+  let shift := Run.reindex f id
+  let shiftedX := f ∘ x
+  let shiftedLine := f line
+  have shiftOrder : CoordinateOrder full f id := ⟨by intro a b _ _; dsimp [f]; omega, fun _ _ => Iff.rfl⟩
+  have checkedShift : check (full.map shift) = true := shiftOrder.check_reindex.trans checked
+  have words : word (full.map shift) = w := shiftOrder.word_reindex
+  have drawnShift : drawWord shiftedX height = full.map shift := by
+    change drawWord (f ∘ x) (id ∘ height) = _
+    rw [drawWord_reindex, drawn]
+  have orderShift : WordDrawingOrder shiftedX height :=
+    ⟨fun g => Nat.add_lt_add_right (order.gaps g) _, order.east, order.west⟩
+  have rightShift (r : Run) : (shift r).right = f r.right := by
+    change max (r.start + 1) (r.finish + 1) = max r.start r.finish + 1
+    omega
+  have leftShift (r : Run) : (shift r).left = f r.left := by
+    change min (r.start + 1) (r.finish + 1) = min r.start r.finish + 1
+    omega
+  have boundShift (r : Run) (mem : r ∈ full.map shift) : r.right ≤ f bound := by
+    obtain ⟨s, sm, rfl⟩ := List.mem_map.mp mem
+    rw [rightShift]
+    exact Nat.add_le_add_right (bounded s sm) _
+  have positive (r : Run) (mem : r ∈ full.map shift) : 0 < r.left := by
+    obtain ⟨s, _, rfl⟩ := List.mem_map.mp mem
+    rw [leftShift]
+    exact Nat.succ_pos _
+  have aside (r : Run) (mem : r ∈ (pre ++ middle ++ post).map shift) :
+      r.right < shiftedLine ∨ shiftedLine < r.left := by
+    obtain ⟨s, sm, rfl⟩ := List.mem_map.mp mem
+    rw [rightShift, leftShift]
+    exact (apart s sm).imp (fun h => Nat.add_lt_add_right h _) (fun h => Nat.add_lt_add_right h _)
+  have crosses (r : Run) (side : r.left < line ∧ line < r.right) :
+      (shift r).left < shiftedLine ∧ shiftedLine < (shift r).right := by
+    rw [leftShift, rightShift]
+    exact ⟨Nat.add_lt_add_right side.1 _, Nat.add_lt_add_right side.2 _⟩
+  have eqStations : stationAbscissas (full.map shift) = (stationAbscissas full).map f := by
+    unfold full
+    cases pre <;> simp [stationAbscissas, shift, Run.reindex, List.map_append, List.map_map, Function.comp_def]
+  have shiftFresh : shiftedLine ∉ stationAbscissas (full.map shift) := by
+    intro mem
+    rw [eqStations] at mem
+    obtain ⟨p, pm, eq⟩ := List.mem_map.mp mem
+    have same : p = line := Nat.add_right_cancel eq
+    exact fresh (same ▸ pm)
+  have sepShift : DiagramSeparator shiftedX shiftedLine := ⟨orderShift.gaps, fun g =>
+    (separator.separated g).imp (fun h => Nat.add_le_add_right h _) (fun h => Nat.add_le_add_right h _)⟩
+  have rays : raysAt shiftedX shiftedLine = raysAt x line := by
+    ext j
+    simp only [mem_raysAt, shiftedX, shiftedLine, Function.comp_apply, f, Nat.add_right_cancel_iff]
+  have validDraw : check (drawWord shiftedX height) = true := drawnShift.symm ▸ checkedShift
+  have stationShift : ∀ {s t}, IsStation w s → shiftedX s = shiftedX t → s = t :=
+    drawWord_stations_separate_of_check orderShift validDraw
+  have matched := (geometryValid_of_check validDraw).2
+  have sameSide := alignedRaysSameSide orderShift injective (fun {_ _} => stationShift) validDraw
+  obtain ⟨chosen, direction⟩ := sepShift.exists_joining_direction orderShift injective matched sameSide
+  have separated := sepShift.isSeparator orderShift injective
+  have shiftDirection : (shift a).forward = true := decide_eq_true (Nat.add_lt_add_right (of_decide_eq_true goRight) 1)
+  let left := pre.map shift
+  let bridge := middle.map shift
+  let right := post.map shift
+  have parts : full.map shift = left ++ shift a :: (bridge ++ shift b :: right) := by
+    simp only [full, left, bridge, right, List.map_append, List.map_cons]
+  have normalized {v : List Junction} (read : v = word (left ++ shift a :: (bridge ++ shift b :: right)))
+      (xx : WordPoint v → Nat) (hh : RunIndex v → Nat)
+      (ord : WordDrawingOrder xx hh) (inj : Function.Injective hh)
+      (draw : drawWord xx hh = left ++ shift a :: (bridge ++ shift b :: right))
+      (sep : DiagramSeparator xx shiftedLine) (hasTwo : (raysAt xx shiftedLine).card = 2)
+      (rawSep : IsSeparator (left ++ shift a :: (bridge ++ shift b :: right)) shiftedLine)
+      (smallerOrders : ∀ short, short.length ≤ v.length →
+        short.countP Junction.switchWalls < v.countP Junction.switchWalls → CompatibleDrawingOrders short)
+      (joinDirection : ∀ j, StackAssembly.joinsBlocks (DiagramSeparator.rightBlock xx shiftedLine) j →
+        RayStationStack.leftBelow chosen v j = true) :
+      ∃ layout : TunnelWallOrder chosen v.get, RespectsTunnelNesting layout xx hh := by
+    subst v
+    have disjoint (r : Run) (mem : r ∈ left ++ bridge ++ right) :
+        r.right < shiftedLine ∨ shiftedLine < r.left :=
+      aside r (by simpa only [List.map_append, left, bridge, right] using mem)
+    have ⟨out, nesting, _⟩ := exists_separated_layout_of_right_excursion_of_fewer_rays ord inj draw
+      (parts ▸ checkedShift) sep hasTwo (parts ▸ boundShift) (parts ▸ positive) (crosses a aCross) (crosses b bCross)
+      disjoint rawSep (parts ▸ shiftFresh) shiftDirection rise smallerOrders chosen joinDirection
+    exact ⟨out, nesting⟩
+  have read : w = word (left ++ shift a :: (bridge ++ shift b :: right)) := words.symm.trans (congrArg word parts)
+  obtain ⟨layout, nesting⟩ := normalized read shiftedX height orderShift injective (drawnShift.trans parts)
+    sepShift (rays ▸ two) (drawnShift.trans parts ▸ separated) smaller direction
+  have original (g k : Gap w) (lower : height (gapRun w g) < height (gapRun w k)) (overlap : GapOverlap x g k) :
+      InsideTunnel (wallInterval layout.wallRank g) (wallInterval layout.wallRank k) :=
+    nesting g k lower ⟨Nat.add_lt_add_right overlap.1 _, Nat.add_lt_add_right overlap.2 _⟩
+  by_cases eq : first = chosen
+  · exact eq.symm ▸ ⟨layout, original⟩
+  · have flipPhase : first = !chosen := by cases first <;> cases chosen <;> simp_all
+    exact flipPhase.symm ▸ ⟨layout.flip, fun g k low overlap => (layout.inside_flip_iff g k).mpr (original g k low overlap)⟩
 
 end MapFolding.RayDiagram

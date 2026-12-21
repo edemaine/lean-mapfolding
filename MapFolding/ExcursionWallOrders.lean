@@ -212,7 +212,7 @@ theorem exposed_orders_of_shorter_right_excursion
 /-- The inside order occupies the interval between the two ray
 junctions of the original drawing, with the original nestings and
 both boundary pages exposed. -/
-theorem exists_exposed_interval_order_of_shorter_right_excursion
+theorem exists_exposed_interval_order_of_right_excursion
     {pre middle post : List Run} {a b : Run} {line bound : Nat}
     (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
     (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
@@ -221,9 +221,8 @@ theorem exists_exposed_interval_order_of_shorter_right_excursion
     (separate : IsSeparator (pre ++ a :: (middle ++ b :: post)) line)
     (fresh : line ∉ stationAbscissas (pre ++ a :: (middle ++ b :: post)))
     (goRight : a.forward = true) (rise : a.height < b.height)
-    (exterior : pre ≠ [] ∨ post ≠ [])
-    (smaller : ∀ short, short.length < (word (pre ++ a :: (middle ++ b :: post))).length →
-      CompatibleDrawingOrders short)
+    (orders : CompatibleDrawingOrders
+      (.east :: word (slice (pre ++ a :: (middle ++ b :: post)) line bound) ++ [.west]))
     (first : Bool) :
     let full := pre ++ a :: (middle ++ b :: post)
     let inside := slice full line bound
@@ -251,8 +250,8 @@ theorem exists_exposed_interval_order_of_shorter_right_excursion
     omega⟩
   let phase := tunnelPhase first w.get (interval.gap 0)
   obtain ⟨nonempty, out, initial, terminal, nesting⟩ :=
-    exposed_orders_of_shorter_right_excursion checked bounded aCross bCross apart separate fresh
-      goRight rise exterior smaller phase
+    exposed_orders_of_right_excursion checked bounded aCross bCross apart separate fresh
+      goRight rise orders phase
   have atIndex (i : Nat) : before.length + 1 + i - before.length = i + 1 := by omega
   have letters : interval.letters w.get = v.get := by
     funext j
@@ -336,6 +335,38 @@ theorem exists_exposed_interval_order_of_shorter_right_excursion
   obtain ⟨hq, lq, rq, _⟩ := same q
   exact nesting p q (by rw [← hp, ← hq]; exact lower)
     ⟨by rw [← lp, ← rq]; exact overlaps.1, by rw [← lq, ← rp]; exact overlaps.2⟩
+
+/-- Apply the interval construction when the capped word is shorter. -/
+theorem exists_exposed_interval_order_of_shorter_right_excursion
+    {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ r ∈ pre ++ middle ++ post, r.right < line ∨ line < r.left)
+    (separate : IsSeparator (pre ++ a :: (middle ++ b :: post)) line)
+    (fresh : line ∉ stationAbscissas (pre ++ a :: (middle ++ b :: post)))
+    (goRight : a.forward = true) (rise : a.height < b.height)
+    (exterior : pre ≠ [] ∨ post ≠ [])
+    (smaller : ∀ short, short.length < (word (pre ++ a :: (middle ++ b :: post))).length →
+      CompatibleDrawingOrders short)
+    (first : Bool) :
+    let full := pre ++ a :: (middle ++ b :: post)
+    let inside := slice full line bound
+    ∃ interval : JunctionInterval (word full).length (word inside).length,
+      (∃ (before after : List Junction) (enter leave : Junction),
+        enter.switchWalls = true ∧ leave.switchWalls = true ∧ interval.start = before.length + 1 ∧
+        word full = before ++ enter :: (word inside ++ leave :: after)) ∧
+      (Segment.ofColumn checked (interval.gap 0)).traversalEndpoints.1 = line ∧
+      (Segment.ofColumn checked (interval.gap (Fin.last (word inside).length))).traversalEndpoints.2 = line ∧
+      (∀ p, line ≤ (Segment.ofColumn checked (interval.gap p)).left) ∧
+      ∃ out : TunnelWallOrder (tunnelPhase first (word full).get (interval.gap 0)) (interval.letters (word full).get),
+        out.InitialPageExposed ∧ out.TerminalPageExposed ∧
+        ∀ p q, (Segment.ofColumn checked (interval.gap p)).height < (Segment.ofColumn checked (interval.gap q)).height →
+          (Segment.ofColumn checked (interval.gap p)).Overlaps (Segment.ofColumn checked (interval.gap q)) →
+          InsideTunnel (wallInterval out.wallRank p) (wallInterval out.wallRank q) :=
+  exists_exposed_interval_order_of_right_excursion checked bounded aCross bCross apart separate fresh
+    goRight rise (smaller _ (capped_word_of_slice_inside_right_excursion_shorter checked bounded
+      aCross bCross apart separate goRight exterior)) first
 
 end MapFolding.RayDiagram
 
