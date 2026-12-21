@@ -1114,18 +1114,75 @@ private theorem balance_preserved {r : Run} (mem : r ∈ runs) {a b : Nat}
     simp only [update, hit, ↓reduceIte, IsolatedRayPair.balanceWhere_append, balance, Int.add_zero]
     rw [← IsolatedRayPair.balanceWhere_append, ← s.read]
 
+private theorem split_intervals {r : Run} (mem : r ∈ runs) (hit : s.selected r = true)
+    (ordered : r.wellOrdered = true) (updated : (s.update r).wellOrdered = true)
+    {a b lo hi : Nat} (seg : (a,b) ∈ (s.update r).segments) (original : (lo,hi) ∈ r.segments)
+    (before : lo < s.left) (after : s.right < hi) (lower : lo ≤ a) (upper : b ≤ hi) :
+    (a = lo ∧ b = s.left) ∨ (a = s.left ∧ b = s.right) ∨ (a = s.right ∧ b = hi) := by
+  let p := s.pair r mem
+  have eq := s.update_eq_pair r mem hit
+  rw [eq] at seg updated
+  have width := (p.update r).segment_lt updated seg
+  have endpoints (c : Nat) (hc : c ∈ (p.update r).points) (loC : lo ≤ c) (hiC : c ≤ hi) :
+      c = lo ∨ c = s.left ∨ c = s.right ∨ c = hi := by
+    rcases p.new_point_or_old hc with old | ⟨_,added⟩
+    · have no := r.no_point_inside_segment ordered original old
+      exact (show c = lo ∨ c = hi by omega).imp_right (fun eq => Or.inr (Or.inr eq))
+    · exact Or.inr (added.imp_right Or.inl)
+  have aCases := endpoints a (Run.segment_endpoints_mem seg).1 lower (width.le.trans upper)
+  have bCases := endpoints b (Run.segment_endpoints_mem seg).2 (lower.trans width.le) upper
+  have markL : (s.left, Ray.north) ∈ (s.update r).marks :=
+    s.mem_update.mpr (Or.inr ⟨hit,s.mem_added.mpr (Or.inl rfl)⟩)
+  have markR : (s.right, Ray.south) ∈ (s.update r).marks :=
+    s.mem_update.mpr (Or.inr ⟨hit,s.mem_added.mpr (Or.inr rfl)⟩)
+  rw [eq] at markL markR
+  have noL := (p.update r).no_point_inside_segment updated seg (IsolatedRayPair.point_of_mark markL)
+  have noR := (p.update r).no_point_inside_segment updated seg (IsolatedRayPair.point_of_mark markR)
+  have apart := s.apart
+  omega
+
+private theorem constrained_update (r : Run) (a b : Nat) :
+    constrained s.diagram (s.update r) a b = constrained runs r a b := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [constrained_iff, diagram, List.mem_map]
+  constructor
+  · intro cover p low high
+    obtain ⟨_,⟨q,hq,rfl⟩,below,hlo,hhi⟩ := cover p low high
+    exact ⟨q,hq,below,hlo,hhi⟩
+  · intro cover p low high
+    obtain ⟨q,hq,below,hlo,hhi⟩ := cover p low high
+    exact ⟨s.update q,⟨q,hq,rfl⟩,below,hlo,hhi⟩
+
+private theorem visibleBalance_eq_zero_of_no_visible_marks {r : Run} {a b : Nat}
+    (empty : ∀ q ∈ runs, ∀ m ∈ q.marks, a < m.1 → m.1 < b → visible runs q r m.1 = false) :
+    visibleBalance runs r a b = 0 := by
+  unfold visibleBalance
+  have none : ∀ q ∈ runs,
+      balanceWhere (fun m => a < m.1 && m.1 < b && visible runs q r m.1) q.marks = 0 := by
+    intro q hq
+    have noMark : q.marks.filter (fun m => a < m.1 && m.1 < b && visible runs q r m.1) = [] := by
+      apply List.filter_eq_nil_iff.mpr
+      intro m hm
+      simp only [Bool.and_eq_true, decide_eq_true_eq]
+      rintro ⟨⟨lo,hi⟩,seen⟩
+      exact Bool.false_ne_true ((empty q hq m hm lo hi).symm.trans seen)
+    simp [balanceWhere, noMark, balance]
+  rw [show _ = runs.map (fun _ => (0 : Int)) from List.map_congr_left none]
+  simp
+
 /-- Inserting synchronized opposite rays preserves the check if every
-gap split by the pair has no old ray in its interior at any height. -/
-theorem check_diagram (checked : check runs = true)
+covered fragment retains zero visible balance. -/
+theorem check_diagram_of_split_balances (checked : check runs = true)
     (before : ∀ r, r ∈ runs → s.selected r = true →
       ∀ p ∈ r.start :: (s.prefixMarks r).map Prod.fst,
         if r.forward then p < s.left else s.right < p)
     (after : ∀ r, r ∈ runs → s.selected r = true →
       ∀ p ∈ (s.suffixMarks r).map Prod.fst ++ [r.finish],
         if r.forward then s.right < p else p < s.left)
-    (empty : ∀ r ∈ runs, s.selected r = true → ∀ a b,
-      (a,b) ∈ r.segments → a < s.left → s.right < b →
-      ∀ q ∈ runs, ∀ m ∈ q.marks, ¬ (a < m.1 ∧ m.1 < b)) :
+    (balanced : ∀ r ∈ runs, s.selected r = true → ∀ lo hi,
+      (lo,hi) ∈ r.segments → lo < s.left → s.right < hi →
+      (constrained runs r lo s.left = true → visibleBalance runs r lo s.left = 0) ∧
+      (constrained runs r s.right hi = true → visibleBalance runs r s.right hi = 0)) :
     check s.diagram = true := by
   have old := RunConditions.of_check checked
   have ordered (r : Run) (mem : r ∈ runs) : (s.update r).wellOrdered = true := by
@@ -1150,37 +1207,106 @@ theorem check_diagram (checked : check runs = true)
     rcases s.part_of_old_segment mem (List.all_eq_true.mp old.ordered r mem)
         (ordered r mem) segment with kept | ⟨hit,lo,hi,original,left,right,lower,upper⟩
     · rw [s.balance_preserved mem segment (ordered r mem) (Or.inl kept)]
-      have coverage :
-          constrained s.diagram (s.update r) a b = constrained runs r a b := by
-        apply Bool.eq_iff_iff.mpr
-        simp only [constrained_iff, diagram, List.mem_map]
-        constructor
-        · intro cover p low high
-          obtain ⟨_,⟨q,hq,rfl⟩,below,hlo,hhi⟩ := cover p low high
-          exact ⟨q,hq,below,hlo,hhi⟩
-        · intro cover p low high
-          obtain ⟨q,hq,below,hlo,hhi⟩ := cover p low high
-          exact ⟨s.update q,⟨q,hq,rfl⟩,below,hlo,hhi⟩
-      rw [coverage]
+      rw [s.constrained_update]
       exact List.all_eq_true.mp (List.all_eq_true.mp old.balanced r mem) (a,b) kept
-    · rw [s.balance_preserved mem segment (ordered r mem) (Or.inr hit)]
-      have zero : visibleBalance runs r a b = 0 := by
-        unfold visibleBalance
-        have none : ∀ q ∈ runs,
-            balanceWhere (fun m => a < m.1 && m.1 < b && visible runs q r m.1) q.marks = 0 := by
-          intro q hq
-          have noMark : q.marks.filter (fun m => a < m.1 && m.1 < b && visible runs q r m.1) = [] := by
-            apply List.filter_eq_nil_iff.mpr
-            intro m hm
-            have band := empty r mem hit lo hi original left right q hq m hm
-            have off : ¬ (a < m.1 ∧ m.1 < b) := by omega
-            simp only [Bool.and_eq_true, decide_eq_true_eq]
-            tauto
-          simp [balanceWhere, noMark, balance]
-        rw [show _ = runs.map (fun _ => (0 : Int)) from List.map_congr_left none]
-        simp
-      simp [zero]
+    · have interval := s.split_intervals mem hit (List.all_eq_true.mp old.ordered r mem)
+        (ordered r mem) segment original left right lower upper
+      rw [s.balance_preserved mem segment (ordered r mem) (Or.inr hit),s.constrained_update]
+      simp only [Bool.or_eq_true, Bool.not_eq_true', beq_iff_eq]
+      by_cases cover : constrained runs r a b = true
+      · apply Or.inr
+        rcases interval with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
+        · exact (balanced r mem hit _ _ original left right).1 cover
+        · apply visibleBalance_eq_zero_of_no_visible_marks
+          intro q hq m hm lo hi
+          have outside := s.clear q hq m.1 (IsolatedRayPair.point_of_mark hm)
+          omega
+        · exact (balanced r mem hit _ _ original left right).2 cover
+      · exact Or.inl (Bool.eq_false_iff.mpr cover)
   · simpa only [diagram, List.head?_map, Option.map_map, Function.comp_def, forward_update] using heading
+
+private theorem visibleBalance_eq_of_same_visible_marks {r : Run} {a b lo hi : Nat}
+    (same : ∀ q ∈ runs, ∀ m ∈ q.marks, visible runs q r m.1 = true →
+      (a < m.1 ∧ m.1 < b ↔ lo < m.1 ∧ m.1 < hi)) :
+    visibleBalance runs r a b = visibleBalance runs r lo hi := by
+  unfold visibleBalance
+  congr 1
+  apply List.map_congr_left
+  intro q hq
+  have filtered :
+      q.marks.filter (fun m => a < m.1 && m.1 < b && visible runs q r m.1) =
+        q.marks.filter (fun m => lo < m.1 && m.1 < hi && visible runs q r m.1) := by
+    apply List.filter_congr
+    intro m hm
+    cases seen : visible runs q r m.1
+    · simp [seen]
+    · apply Bool.eq_iff_iff.mpr
+      simpa [seen,Bool.and_eq_true] using same q hq m hm seen
+  simpa only [balanceWhere] using congrArg (fun ms => balance (ms.map Prod.snd)) filtered
+
+/-- A pair can split a gap if the visible rays are all on one side
+and coverage of that side implies coverage of the original gap. -/
+theorem check_diagram_of_one_sided_visible_marks (checked : check runs = true)
+    (before : ∀ r, r ∈ runs → s.selected r = true →
+      ∀ p ∈ r.start :: (s.prefixMarks r).map Prod.fst,
+        if r.forward then p < s.left else s.right < p)
+    (after : ∀ r, r ∈ runs → s.selected r = true →
+      ∀ p ∈ (s.suffixMarks r).map Prod.fst ++ [r.finish],
+        if r.forward then s.right < p else p < s.left)
+    (safe : ∀ r ∈ runs, s.selected r = true → ∀ lo hi,
+      (lo,hi) ∈ r.segments → lo < s.left → s.right < hi →
+      ((∀ q ∈ runs, ∀ m ∈ q.marks, lo < m.1 → m.1 < s.left → visible runs q r m.1 = false) ∧
+        (constrained runs r s.right hi = true → constrained runs r lo hi = true)) ∨
+      ((∀ q ∈ runs, ∀ m ∈ q.marks, s.right < m.1 → m.1 < hi → visible runs q r m.1 = false) ∧
+        (constrained runs r lo s.left = true → constrained runs r lo hi = true))) :
+    check s.diagram = true := by
+  apply s.check_diagram_of_split_balances checked before after
+  intro r hr hit lo hi original left right
+  have apart := s.apart
+  rcases safe r hr hit lo hi original left right with ⟨empty,covered⟩ | ⟨empty,covered⟩
+  · refine ⟨fun _ => visibleBalance_eq_zero_of_no_visible_marks empty,?_⟩
+    intro cover
+    rw [visibleBalance_eq_of_same_visible_marks (lo := lo) (hi := hi)]
+    · exact balance_of_check checked hr original (covered cover)
+    · intro q hq m hm sees
+      have clear := s.clear q hq m.1 (IsolatedRayPair.point_of_mark hm)
+      have absent : ¬ (lo < m.1 ∧ m.1 < s.left) := fun ⟨a,b⟩ =>
+        Bool.false_ne_true ((empty q hq m hm a b).symm.trans sees)
+      omega
+  · refine ⟨?_,fun _ => visibleBalance_eq_zero_of_no_visible_marks empty⟩
+    intro cover
+    rw [visibleBalance_eq_of_same_visible_marks (lo := lo) (hi := hi)]
+    · exact balance_of_check checked hr original (covered cover)
+    · intro q hq m hm sees
+      have clear := s.clear q hq m.1 (IsolatedRayPair.point_of_mark hm)
+      have absent : ¬ (s.right < m.1 ∧ m.1 < hi) := fun ⟨a,b⟩ =>
+        Bool.false_ne_true ((empty q hq m hm a b).symm.trans sees)
+      omega
+
+/-- Inserting synchronized opposite rays preserves the check if every
+gap split by the pair has no old ray in its interior at any height. -/
+theorem check_diagram (checked : check runs = true)
+    (before : ∀ r, r ∈ runs → s.selected r = true →
+      ∀ p ∈ r.start :: (s.prefixMarks r).map Prod.fst,
+        if r.forward then p < s.left else s.right < p)
+    (after : ∀ r, r ∈ runs → s.selected r = true →
+      ∀ p ∈ (s.suffixMarks r).map Prod.fst ++ [r.finish],
+        if r.forward then s.right < p else p < s.left)
+    (empty : ∀ r ∈ runs, s.selected r = true → ∀ a b,
+      (a,b) ∈ r.segments → a < s.left → s.right < b →
+      ∀ q ∈ runs, ∀ m ∈ q.marks, ¬ (a < m.1 ∧ m.1 < b)) :
+    check s.diagram = true := by
+  apply s.check_diagram_of_split_balances checked before after
+  intro r mem hit lo hi original left right
+  constructor
+  · intro _
+    apply visibleBalance_eq_zero_of_no_visible_marks
+    intro q hq m hm loM hiM
+    exact (empty r mem hit lo hi original left right q hq m hm ⟨loM,hiM.trans (s.apart.trans right)⟩).elim
+  · intro _
+    apply visibleBalance_eq_zero_of_no_visible_marks
+    intro q hq m hm loM hiM
+    exact (empty r mem hit lo hi original left right q hq m hm ⟨(left.trans s.apart).trans loM,hiM⟩).elim
 
 private theorem length_update (r : Run) :
     (s.update r).marks.length % 2 = r.marks.length % 2 := by

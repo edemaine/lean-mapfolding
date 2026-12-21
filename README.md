@@ -1033,17 +1033,16 @@ run preserves both cached acceptance and static foldability.
   An exposed attaching port supplies the full wall order at an uncovered
   final turn when its exterior ports satisfy the geometric compatibility
   condition.
-  The visible phases of proper lower components determine the phase of
-  every maximal gap, so the full span-parity obligation also reduces to
-  lower components without sufficient edge anchors. If the word has ray
-  endpoints and no adjacent east-west valley, every gap has an anchor.
-  In that case only uncovered lower components with internal rays require
-  this argument. When a sublevel component has no internal rays, inserting
-  aligned opposite ray pairs across an overlap preserves diagram validity
-  and proves that all its gaps have the same right-end phase.
-  A covered ceiling with known span parity also determines one missing
-  interior child parity from the other children. An anchored edge then
-  recovers that child's visible phase from its lower components.
+  Every sublevel component of a checked drawing has opposite folded
+  sides at its span endpoints. At an uncovered ceiling, a synchronized
+  pair of opposite rays at a lower child's boundary aligns its folded
+  side with the ceiling. Covered ceilings combine their children's
+  span parities. The same argument certifies the visible phase of
+  uncovered ceilings and covered ceilings with contacts if their
+  children's visible phases are available. A covered ceiling with
+  known span parity also determines a missing child parity from its
+  siblings, including either end child. The soundness reduction now
+  requires only the remaining ceiling wall orders.
   [TerminalRayCeiling.lean](MapFolding/TerminalRayCeiling.lean)
   A covered decomposition with both word endpoints outside its maximal
   component also supplies a wall order. If those endpoints straddle

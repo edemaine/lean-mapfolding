@@ -3418,6 +3418,18 @@ theorem solveAssignment_correct_of_remaining_orders_lower_phases_and_north_cases
   ⟨solveAssignment_sound_of_remaining_orders_and_lower_visible_phases orders phases mv,
     solveAssignment_complete_iff_excluding_double_descent_valleys.mpr complete mv⟩
 
+/-- The remaining ceiling wall orders and north-opening completeness
+cases suffice for correctness of the cached solver. -/
+theorem solveAssignment_correct_of_remaining_orders_and_north_cases
+    (orders : ∀ w, RemainingOrdersWithSpanSides w)
+    (complete : RemainingNorthCompletenessWith (fun w =>
+      ¬ (DoubleDescentValleyTail w ∨ DoubleDescentValleyTail (reverseWord w)) →
+      FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true))
+    {n : Nat} (mv : Assignment (n + 1)) :
+    solveAssignment mv = true ↔ FlatFoldable mv :=
+  ⟨solveAssignment_sound_of_remaining_orders orders mv,
+    solveAssignment_complete_iff_excluding_double_descent_valleys.mpr complete mv⟩
+
 /-- Full correctness reduces to correctness on words with no equal
 triple turn. Both cached acceptance and static foldability survive
 contraction and reinsertion. -/
