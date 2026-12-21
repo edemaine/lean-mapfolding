@@ -460,6 +460,49 @@ theorem Blocks.gapCovered_of_no_interior_cut
   by_contra uncovered
   exact noCut g before after (blocks.exists_ceiling_cut_of_uncovered order mem uncovered highest)
 
+/-- Small components, components with few disjoint pairs, and turn-only
+components already have wall orders. In a cut-free drawing any interior
+maximum in a remaining component is covered. -/
+theorem exists_layout_of_large_uncut_component_orders {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (first : Bool) (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true)
+    (noCut : ∀ p : Gap w, 0 < p.val → p.val < w.length → ¬ Nonempty (CeilingCut x p))
+    (remaining : ∀ (blocks : Blocks first x),
+      (∀ a b : Gap w, blocks.index a = blocks.index b ↔
+        topComponent checked (gapSegment order injective a) =
+          topComponent checked (gapSegment order injective b)) →
+      ∀ i, 4 < (blocks.columns i).card → blocks.HasTwoDisjointPairs i →
+        ¬ blocks.InternalTurns i →
+        (∀ g ∈ blocks.columns i,
+          (∀ p ∈ blocks.columns i, p ≠ g → h (gapRun w p) < h (gapRun w g)) →
+          0 < g.val → g.val < w.length → GapCovered x h g) →
+        blocks.HasLocalOrderWithOppositeInterfaces h i) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  obtain ⟨blocks, top⟩ := exists_blocks first order injective stations checked
+  apply blocks.exists_layout_of_small_or_at_most_one_disjoint_pair_or_opposite_interfaces
+    order injective stations checked top
+  intro i
+  classical
+  by_cases small : (blocks.columns i).card ≤ 3
+  · exact Or.inl small
+  by_cases pairs : blocks.HasTwoDisjointPairs i
+  swap
+  · exact Or.inr ((blocks.commonSection_or_oneDisjointPair_of_not_two order.gaps pairs).imp_right Or.inl)
+  refine Or.inr (Or.inr (Or.inr ?_))
+  by_cases turns : blocks.InternalTurns i
+  · obtain ⟨out, _, _⟩ := blocks.hasCheckedComponentOrder_of_internal_turns
+      order injective stations checked top turns
+    exact Blocks.HasLocalOrderWithTerminalRays.withOppositeInterfaces blocks
+      (order := order) (injective := injective) (stations := stations) (checked := checked)
+      ⟨⟨out⟩, fun j kept ray => Bool.noConfusion ((turns j kept).symm.trans ray)⟩
+  by_cases four : (blocks.columns i).card = 4
+  · exact blocks.hasLocalOrderWithOppositeInterfaces_of_four_gaps order injective stations checked
+      top four pairs turns
+  exact remaining blocks top i (by omega) pairs turns
+    (fun _ mem highest => blocks.gapCovered_of_no_interior_cut order mem highest noCut)
+
 /-- For the cut-free induction step, the standard small-component and
 turn-only constructions leave only larger components with internal
 rays and at least two disjoint pairs. -/
@@ -484,28 +527,8 @@ theorem compatibleDrawingOrders_of_uncut_component_induction
     ∀ w, CompatibleDrawingOrders w := by
   apply compatibleDrawingOrders_of_cut_free_induction
   intro n shorter w fits x h order injective stations checked noCut first
-  obtain ⟨blocks, top⟩ := exists_blocks first order injective stations checked
-  apply blocks.exists_layout_of_small_or_at_most_one_disjoint_pair_or_opposite_interfaces
-    order injective stations checked top
-  intro i
-  classical
-  by_cases small : (blocks.columns i).card ≤ 3
-  · exact Or.inl small
-  by_cases pairs : blocks.HasTwoDisjointPairs i
-  swap
-  · exact Or.inr ((blocks.commonSection_or_oneDisjointPair_of_not_two order.gaps pairs).imp_right Or.inl)
-  refine Or.inr (Or.inr (Or.inr ?_))
-  by_cases turns : blocks.InternalTurns i
-  · obtain ⟨out, _, _⟩ := blocks.hasCheckedComponentOrder_of_internal_turns
-      order injective stations checked top turns
-    exact Blocks.HasLocalOrderWithTerminalRays.withOppositeInterfaces blocks
-      (order := order) (injective := injective) (stations := stations) (checked := checked)
-      ⟨⟨out⟩, fun j kept ray => Bool.noConfusion ((turns j kept).symm.trans ray)⟩
-  by_cases four : (blocks.columns i).card = 4
-  · exact blocks.hasLocalOrderWithOppositeInterfaces_of_four_gaps order injective stations checked
-      top four pairs turns
-  exact remaining w (fun u lt => shorter u (lt.trans_le fits)) first x h order injective
-    (fun {_ _} => stations) checked noCut blocks top i (by omega) pairs turns
-    (fun _ mem highest => blocks.gapCovered_of_no_interior_cut order mem highest noCut)
+  exact exists_layout_of_large_uncut_component_orders first order injective (fun {_ _} => stations)
+    checked noCut (remaining w (fun u lt => shorter u (lt.trans_le fits)) first x h order injective
+      (fun {_ _} => stations) checked noCut)
 
 end MapFolding.ComponentAssembly

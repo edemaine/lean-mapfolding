@@ -1300,6 +1300,20 @@ private theorem check_append_scaled_turn {past : List Run} {r : Run}
     cases east <;> simp only [level, terminalTurnLevel, Bool.false_eq_true, ite_false, ite_true] <;> split <;> first | rfl | omega
   exact ⟨checked,read.trans (congrArg _ (congrArg List.singleton label))⟩
 
+/-- Add one short west turn after spacing the coordinates. The entire
+old drawing is retained with its lengths and heights scaled uniformly. -/
+theorem check_append_short_west {past : List Run} {r : Run}
+    (valid : check (past ++ [r]) = true) :
+    let scaled := (past ++ [r]).map (Run.reindex (fun q => 3 * q) (fun h => 2 * h + 1))
+    let tip := if r.forward then 3 * r.finish - 1 else 3 * r.finish + 1
+    let cap : Run := ⟨3 * r.finish, tip, 2 * r.height + 2, []⟩
+    check (scaled ++ [cap]) = true ∧ word (scaled ++ [cap]) = word (past ++ [r]) ++ [.west] := by
+  have heading : (terminalScale r).forward = r.forward := by
+    simp [terminalScale, Run.reindex, Run.forward]
+  have result := check_append_scaled_turn valid false
+  simp only [terminalRun, terminalTurnLevel, heading, Bool.false_eq_true, ite_false] at result
+  simpa only [List.map_append, List.map_singleton, terminalScale, Run.reindex] using result
+
 private theorem check_append_turn {past : List Run} {r : Run}
     (valid : check (past ++ [r]) = true) (east : Bool) :
     ∃ before last, word (before ++ [last]) = word (past ++ [r]) ++ [if east then .east else .west] ∧

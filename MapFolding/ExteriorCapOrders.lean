@@ -640,7 +640,7 @@ theorem checked_capped_right_exterior_of_ray_count
     let columns (rs : List Run) := (Segment.all rs).map (fun s => (s.height, s.traversalEndpoints))
     check capped = true ∧ (word capped).length ≤ (word full).length ∧
     (middle ≠ [] → (word capped).length < (word full).length) ∧
-    (word capped).countP Junction.switchWalls < (word full).countP Junction.switchWalls ∧
+    (word capped).countP Junction.switchWalls + 2 ≤ (word full).countP Junction.switchWalls ∧
     ∃ (before after : List Junction) (enter leave : Junction)
       (early back : List (Nat × Nat × Nat)) (p : Nat),
       enter.switchWalls = true ∧ leave.switchWalls = true ∧
@@ -737,7 +737,7 @@ theorem checked_capped_right_exterior_of_ray_count
     rw [read, cappedWord]
     simp only [List.length_append, List.length_cons]
     omega
-  have fewerRays : (word capped).countP Junction.switchWalls < (word full).countP Junction.switchWalls := by
+  have fewerRays : (word capped).countP Junction.switchWalls + 2 ≤ (word full).countP Junction.switchWalls := by
     rw [read, cappedWord]
     simp only [List.countP_append, List.countP_cons, enterRay, leaveRay, ↓reduceIte]
     simp only [Junction.switchWalls, Bool.false_eq_true, ↓reduceIte]
@@ -1189,7 +1189,7 @@ theorem exists_separated_layout_of_right_excursion_of_capped_orders
     (exteriorOrders : ∀ short,
       short.length ≤ (word (pre ++ a :: (middle ++ b :: post))).length →
       (middle ≠ [] → short.length < (word (pre ++ a :: (middle ++ b :: post))).length) →
-      short.countP Junction.switchWalls < (word (pre ++ a :: (middle ++ b :: post))).countP Junction.switchWalls →
+      short.countP Junction.switchWalls + 2 ≤ (word (pre ++ a :: (middle ++ b :: post))).countP Junction.switchWalls →
       CompatibleDrawingOrders short)
     (first : Bool)
     (direction : ∀ j, joinsBlocks (DiagramSeparator.rightBlock x line) j →
@@ -1327,7 +1327,7 @@ theorem exists_separated_layout_of_right_excursion_of_fewer_rays
     (goRight : a.forward = true) (rise : a.height < b.height)
     (smaller : ∀ short,
       short.length ≤ (word (pre ++ a :: (middle ++ b :: post))).length →
-      short.countP Junction.switchWalls < (word (pre ++ a :: (middle ++ b :: post))).countP Junction.switchWalls →
+      short.countP Junction.switchWalls + 2 ≤ (word (pre ++ a :: (middle ++ b :: post))).countP Junction.switchWalls →
       CompatibleDrawingOrders short)
     (first : Bool)
     (direction : ∀ j, joinsBlocks (DiagramSeparator.rightBlock x line) j →
@@ -1375,7 +1375,7 @@ theorem exists_layout_of_right_excursion_of_fewer_rays
     (goRight : a.forward = true) (rise : a.height < b.height)
     (smaller : ∀ short,
       short.length ≤ (word (pre ++ a :: (middle ++ b :: post))).length →
-      short.countP Junction.switchWalls < (word (pre ++ a :: (middle ++ b :: post))).countP Junction.switchWalls →
+      short.countP Junction.switchWalls + 2 ≤ (word (pre ++ a :: (middle ++ b :: post))).countP Junction.switchWalls →
       CompatibleDrawingOrders short)
     (first : Bool) :
     ∃ layout : TunnelWallOrder first (word (pre ++ a :: (middle ++ b :: post))).get,
@@ -1451,7 +1451,7 @@ theorem exists_layout_of_right_excursion_of_fewer_rays
       (sep : DiagramSeparator xx shiftedLine) (hasTwo : (raysAt xx shiftedLine).card = 2)
       (rawSep : IsSeparator (left ++ shift a :: (bridge ++ shift b :: right)) shiftedLine)
       (smallerOrders : ∀ short, short.length ≤ v.length →
-        short.countP Junction.switchWalls < v.countP Junction.switchWalls → CompatibleDrawingOrders short)
+        short.countP Junction.switchWalls + 2 ≤ v.countP Junction.switchWalls → CompatibleDrawingOrders short)
       (joinDirection : ∀ j, StackAssembly.joinsBlocks (DiagramSeparator.rightBlock xx shiftedLine) j →
         RayStationStack.leftBelow chosen v j = true) :
       ∃ layout : TunnelWallOrder chosen v.get, RespectsTunnelNesting layout xx hh := by
