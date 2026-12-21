@@ -1145,6 +1145,8 @@ anchors a reversed valley followed by a cone. Completeness therefore
 also holds for the reversed family, with arbitrarily many trailing
 east turns. Both families are excluded by
 `solveAssignment_complete_iff_excluding_double_descent_valleys`.
+An exposed split and the soundness direction for this family follow from
+component orders on the shorter double descent with one west cap.
 The west-east-west finish uses a long ray extension to force the nested
 match in reverse. Its positioned drawing starts beyond all lower runs.
 For east-west-east with an unmarked ascent, the opening arm can be
