@@ -1009,6 +1009,10 @@ run preserves both cached acceptance and static foldability.
   A covered ceiling that spans its whole component therefore assembles
   when its lower children retain only turns. The span places the
   attaching turns at child boundaries and aligns the exterior rays.
+  A recursive covered decomposition can use covered children at
+  either end. At each level, its attaching turns must meet a span
+  endpoint. The wall orders pass their exposed ports upward from
+  the turn-only leaves.
   On a maximal final run, a covered gap after the first marker inherits
   its child orders from the shorter prefix. The final run's entering
   turn attaches to a different component.
