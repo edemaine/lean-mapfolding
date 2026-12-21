@@ -300,7 +300,7 @@ def valleyLabels (rays : List Ray) : List Junction :=
 open RayDiagram RayMatching in
 /-- An anchored east-side match places the descent and the whole
 valley with their endpoints at horizontal extremes. -/
-theorem valley_arrangement_has_extreme_finishes {left middle : List Ray} (suffix : List Ray)
+private theorem valley_arrangement_has_extreme_finishes_and_capped_east {left middle : List Ray} (suffix : List Ray)
     {tailBalance : Int} (nonempty : left ≠ [])
     (alignment : Arrangable 0 tailBalance left.reverse middle) :
     let w := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels suffix
@@ -310,9 +310,13 @@ theorem valley_arrangement_has_extreme_finishes {left middle : List Ray} (suffix
     (∃ pre last, word (pre ++ [last]) = valleyLabels left ++ [.east] ++ valleyLabels middle ∧
       check (pre ++ [last]) = true ∧
       ∀ s ∈ pre, if last.forward then s.right ≤ last.finish else last.finish ≤ s.left) ∧
-    ∀ first, ∃ layout : TunnelWallOrder first w.get,
-      suffix = [] → ∀ i ≠ Fin.last w.length, InsideTunnel (wallInterval layout.wallRank i)
-        (wallInterval layout.wallRank (Fin.last w.length)) := by
+    ∀ first,
+      (∃ layout : TunnelWallOrder first w.get,
+        suffix = [] → ∀ i ≠ Fin.last w.length, InsideTunnel (wallInterval layout.wallRank i)
+          (wallInterval layout.wallRank (Fin.last w.length))) ∧
+      (suffix = [] → ∃ layout : TunnelWallOrder first (Fin.cases .east w.get), layout.InitialWallsSameRegion ∧
+        ∀ i ≠ Fin.last (w.length+1), InsideTunnel (wallInterval layout.wallRank i)
+          (wallInterval layout.wallRank (Fin.last (w.length+1)))) := by
   let bottom := (descendingValleyMarks middle).reverse
   let y := 3*(middle.length+1)
   have ordered : bottom.Pairwise (fun a b => a.1 < b.1) := by
@@ -404,12 +408,62 @@ theorem valley_arrangement_has_extreme_finishes {left middle : List Ray} (suffix
     · intro s mem
       obtain rfl := List.mem_singleton.mp mem
       simp [b, Run.forward]
-    · obtain ⟨layout, encloses⟩ := exists_layout_of_positioned_valley first p rest bottom c.marks y c.finish
+    · obtain ⟨⟨layout,encloses⟩,addEast⟩ := exists_layout_of_positioned_valley_with_capped_east first p rest bottom c.marks y c.finish
         positions bounds bottomFirst
         (fun m mm => (Nat.lt_add_of_pos_right (by decide : 0 < 2)).trans_le
           ((ascendingValleyMarks_data (y+2) suffix).2.2 m mm).1)
         (by dsimp [c]; omega) checked
-      exact ⟨layout, fun empty => encloses (by simp [c, empty, ascendingValleyMarks])⟩
+      exact ⟨⟨layout,fun empty => encloses (by simp [c,empty,ascendingValleyMarks])⟩,
+        fun empty => addEast (by simp [c,empty,ascendingValleyMarks])⟩
+
+open RayDiagram RayMatching in
+/-- An anchored east-side match places the descent and the whole
+valley with their endpoints at horizontal extremes. -/
+theorem valley_arrangement_has_extreme_finishes {left middle : List Ray} (suffix : List Ray)
+    {tailBalance : Int} (nonempty : left ≠ [])
+    (alignment : Arrangable 0 tailBalance left.reverse middle) :
+    let w := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels suffix
+    (∃ pre last, word (pre ++ [last]) = w ∧ check (pre ++ [last]) = true ∧
+      (∀ s ∈ pre, s.height < last.height) ∧
+      (∀ s ∈ pre, if last.forward then s.right ≤ last.finish else last.finish ≤ s.left)) ∧
+    (∃ pre last, word (pre ++ [last]) = valleyLabels left ++ [.east] ++ valleyLabels middle ∧
+      check (pre ++ [last]) = true ∧
+      ∀ s ∈ pre, if last.forward then s.right ≤ last.finish else last.finish ≤ s.left) ∧
+    ∀ first, ∃ layout : TunnelWallOrder first w.get,
+      suffix = [] → ∀ i ≠ Fin.last w.length, InsideTunnel (wallInterval layout.wallRank i)
+        (wallInterval layout.wallRank (Fin.last w.length)) := by
+  obtain ⟨both,single,layouts⟩ :=
+    valley_arrangement_has_extreme_finishes_and_capped_east suffix nonempty alignment
+  exact ⟨both,single,fun first => (layouts first).1⟩
+
+open RayMatching in
+/-- A left-arm match supplies a capped order for the double descent
+beginning at its first east turn. -/
+theorem valley_arrangement_has_capped_east {left middle : List Ray} {tailBalance : Int}
+    (nonempty : left ≠ []) (alignment : Arrangable 0 tailBalance left.reverse middle) (first : Bool) :
+    let seed := [.east] ++ (valleyLabels left ++ [.east] ++ valleyLabels middle) ++ [.west]
+    ∃ layout : TunnelWallOrder first seed.get, layout.InitialWallsSameRegion ∧
+      ∀ i ≠ Fin.last seed.length, InsideTunnel (wallInterval layout.wallRank i)
+        (wallInterval layout.wallRank (Fin.last seed.length)) := by
+  intro seed
+  obtain ⟨_,_,layouts⟩ :=
+    valley_arrangement_has_extreme_finishes_and_capped_east [] nonempty alignment
+  obtain ⟨layout,region,encloses⟩ := (layouts first).2 rfl
+  let core := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels []
+  have tag : seed = .east :: core := by simp [seed,core,valleyLabels,List.append_assoc]
+  have labels : Fin.cases .east core.get = (Junction.east :: core).get := by
+    funext j
+    cases j using Fin.cases <;> rfl
+  let ready (letters : Fin (core.length+1) → Junction) := ∃ layout : TunnelWallOrder first letters,
+    layout.InitialWallsSameRegion ∧ ∀ i ≠ Fin.last (core.length+1),
+      InsideTunnel (wallInterval layout.wallRank i) (wallInterval layout.wallRank (Fin.last (core.length+1)))
+  have witness : ready (Fin.cases .east core.get) := ⟨layout,region,encloses⟩
+  let capped (w : List Junction) := ∃ layout : TunnelWallOrder first w.get,
+    layout.InitialWallsSameRegion ∧ ∀ i ≠ Fin.last w.length,
+      InsideTunnel (wallInterval layout.wallRank i) (wallInterval layout.wallRank (Fin.last w.length))
+  change capped seed
+  have result : ready (Junction.east :: core).get := labels ▸ witness
+  exact tag.symm ▸ (show capped (Junction.east :: core) from result)
 
 open RayDiagram RayMatching in
 /-- An anchored east-side match leaves the opposite outer run highest.

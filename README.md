@@ -1078,8 +1078,8 @@ Both cases exclude ray-bounded valleys consisting of one descent chain and
 one ascent chain after trimming terminal turns. They also exclude words
 obtained by inserting equal turn pairs into accepted seeds that have at
 most six junctions or at most two turns.
-The cached solver is also correct for reduced ray-ended words with at
-most three turns given component orders for shorter words.
+The cached solver is correct for reduced ray-ended words with at most
+three turns.
 The word avoids the patterns in `KnownValleyObstruction`. Two-turn valleys
 with nonempty outer ray runs are settled for all three run lengths.
 The cached search accepts exactly when a whole outer run matches the middle
@@ -1155,15 +1155,14 @@ anchors a reversed valley followed by a cone. Completeness therefore
 also holds for the reversed family, with arbitrarily many trailing
 east turns. Both families are excluded by
 `solveAssignment_complete_iff_excluding_double_descent_valleys`.
-A double descent followed by a double ascent is also complete, with
-any leading west turns and trailing east turns. Either match of the
-middle valley yields a highest-finish splice in one traversal direction.
-For a double descent with a single west turn, an exposed split and
-soundness follow from component orders on the shorter capped descent.
-The static soundness proof also reduces to the capped suffix beginning
-with the first east turn. If both initial walls of that suffix lie in the
-same region on the joining page, all preceding rays and west turns can
-be added inside the cap.
+The solver is correct for a double descent followed by one or two west
+turns, with arbitrary earlier west turns. In the two-west case it also
+supports arbitrary trailing east turns. A match in the middle valley
+supplies a capped stack for the bare double descent. The ray chain puts
+the suffix beginning at its attaching child in one interval. Inserting
+the first east turn around that interval puts its two initial walls in
+the same region on the preceding page. Earlier rays and west turns can
+then be added inside the cap.
 The west-east-west finish uses a long ray extension to force the nested
 match in reverse. Its positioned drawing starts beyond all lower runs.
 For east-west-east with an unmarked ascent, the opening arm can be

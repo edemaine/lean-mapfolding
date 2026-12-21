@@ -1,4 +1,5 @@
 import MapFolding.CeilingCutInduction
+import MapFolding.CappedChain
 
 /-! Assemble a static stack from the positioned two-turn valley drawing.
 The final run is above the prefix and extends past its right edge. -/
@@ -72,6 +73,154 @@ namespace MapFolding.ComponentAssembly
 open GluingCandidate RayDiagram RayDiagram.Segment RayFaceAccounting
   StackAssembly TunnelInsertion
 
+open RayChain in
+private theorem capped_valley_prepend_east_of_left_chain
+    {pre : List Run} {r : Run} {first : Bool}
+    {x : WordPoint (RayDiagram.word (pre ++ [r])) → Nat}
+    {height : RunIndex (RayDiagram.word (pre ++ [r])) → Nat}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    {blocks : Blocks first x} {i : Fin (blocks.boundaries+1)}
+    (stations : ∀ {s t}, IsStation (RayDiagram.word (pre ++ [r])) s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (drawn : drawWord x height = pre ++ [r]) (nonempty : pre ≠ [])
+    (prefixOrders : CheckedComponentOrders (RayDiagram.word pre))
+    (maximal : ∀ s : Segment (pre ++ [r]), s.run = r → s.IsTop)
+    {last : Fin (RayDiagram.word (pre ++ [r])).length} (lastEnd : last.succ = Fin.last _)
+    (before : last.val = (RayDiagram.word pre).length)
+    (west : (RayDiagram.word (pre ++ [r])).get last = .west)
+    (rootRun : (gapSegment order injective (Fin.last _)).run = r)
+    {cut : CeilingCut x (Fin.last _)} {m : Nat}
+    (chain : CeilingSideChain order injective cut true m)
+    (phase : Nat) (alternates : ∀ k : Fin m, (chain.ray k).val.val % 2 = (phase+k.val)%2)
+    (ends : cut.EndPorts chain blocks i phase)
+    (sideCols : chain.columns = cut.sideColumns blocks i true)
+    (all : ∀ p, p ∈ chain.columns ↔ p ≠ Fin.last _)
+    (cutFree : ∀ j : Fin (RayDiagram.word (pre ++ [r])).length,
+      ¬ (chain.Owns 0 j.castSucc ∧ chain.Owns 0 j.succ))
+    {start : Fin (RayDiagram.word (pre ++ [r])).length} (atStart : start.castSucc = 0)
+    (visible : VisibleToGap x height start (Fin.last _))
+    (initialMax : ∀ p : Gap (RayDiagram.word (pre ++ [r])), p ≠ Fin.last _ →
+      height (gapRun _ p) ≤ height (gapRun _ 0)) :
+    let w := RayDiagram.word (pre ++ [r])
+    ∃ layout : TunnelWallOrder first (Fin.cases .east w.get), layout.InitialWallsSameRegion ∧
+      ∀ p ≠ Fin.last (w.length+1), InsideTunnel (wallInterval layout.wallRank p)
+        (wallInterval layout.wallRank (Fin.last (w.length+1))) := by
+  intro w
+  let seg := gapSegment order injective
+  let g := Fin.last w.length
+  let partition := chain.partition first phase stations checked alternates
+  let t := partition.index 0
+  have actual : check (pre ++ [r]) = true := drawn ▸ checked
+  have run : (Segment.ofColumn actual g).run = r := by
+    have old := CeilingCut.cast_gapSegment_eq_ofColumn order injective actual drawn g
+    have mapped : cast (congrArg Segment drawn) (seg g) = Segment.ofColumn actual g := by
+      rw [old]
+      congr 1
+    have readRun {u v : List Run} (eq : u=v) (s : Segment u) :
+        (cast (congrArg Segment eq) s).run = s.run := by cases eq; rfl
+    exact (congrArg Segment.run mapped).symm.trans ((readRun drawn _).trans rootRun)
+  have mem {p : Gap w} (own : chain.Owns 0 p) : p ∈ chain.columns :=
+    chain.mem_columns.mpr ⟨0,own⟩
+  have firstMem : (0 : Gap w) ∈ chain.columns := (all _).mpr (by
+    intro eq
+    have le := start.isLt
+    have zero := congrArg Fin.val eq
+    change 0 = w.length at zero
+    change start.val < w.length at le
+    omega)
+  have rightMem : start.succ ∈ chain.columns := (all _).mpr (by
+    intro eq
+    have low := visible.2.2.1
+    have same := ray_same_run start visible.1
+    rw [same,eq] at low
+    exact (lt_irrefl _ low))
+  obtain ⟨s,left,_,aligned⟩ := chain.contact_indices_of_visible_ray checked
+    ⟨atStart.symm ▸ firstMem,rightMem⟩ visible
+  have tAt : t = s.castSucc := by
+    have travel : goingRight w start.val = true := by
+      have index : start.val = 0 := congrArg Fin.val atStart
+      simp [index,goingRight]
+    rw [leftTunnelColumn,travel,ite_eq_left rfl,atStart] at left
+    exact left
+  have firstPage : (phase+t.val)%2=0 := by
+    have page := alternates s
+    have parity := (RayStationStack.aligned_agree order injective stations checked
+      visible.1 (chain.ray s).property.1 aligned).2
+    have index : start.val = 0 := congrArg Fin.val atStart
+    rw [tAt]
+    simpa [index] using (parity.trans page).symm
+  have lastMem : last.castSucc ∈ chain.columns :=
+    (all _).mpr (fun eq => last.isLt.ne (congrArg Fin.val eq))
+  have port := ends last (sideCols ▸ lastMem) (Or.inl rfl) (Or.inl (Or.inr lastEnd.symm))
+  have lastOwner : chain.Owns 0 last.castSucc := port.1
+  have lastPage : last.val % 2 = (phase+1)%2 := port.2
+  have own (k : Fin (m+1)) (q : Gap w) : q ∈ partition.part k ↔ chain.Owns k q :=
+    chain.mem_partition_part first phase stations checked alternates
+  have under (k : Fin (m+1)) : (chain.component k).lower.val.ofBelowHeight.Within (seg g) := by
+    obtain ⟨p,h⟩ := (gapSegment_bijective order injective).2 (chain.component k).lower.val.ofBelowHeight
+    have atChild : chain.Owns k p := by
+      change (seg p).Within (chain.component k).lower.val.ofBelowHeight
+      rw [show seg p = _ from h]
+      exact Within.refl _
+    exact h ▸ ((chain.mem_columns_iff_within_side checked).mp
+      (chain.mem_columns.mpr ⟨k,atChild⟩)).2.1
+  have data (k : Fin (m+1)) : ∃ out : partition.ChildOrder height k,
+      ∀ p ∈ partition.part k,
+        (∀ q ∈ partition.part k, q ≠ p → height (gapRun w q) < height (gapRun w p)) →
+        ∀ q ∈ partition.part k, q ≠ p →
+          InsideTunnel (coordinateInterval out.order.coord q) (coordinateInterval out.order.coord p) := by
+    obtain ⟨p,underRoof,low,component⟩ := partition.lower_component_columns k drawn actual
+      (chain.component k).lower (under k) (own k)
+    refine partition.exists_child_order_of_maximal_final_run_with_enclosure order injective drawn actual
+      nonempty _ run maximal p underRoof low component (fun a am al => Or.inr ?_) prefixOrders
+    have eq : a = last.castSucc := Fin.ext (al.trans before.symm)
+    subst a
+    have index (j : Fin (m+1)) := chain.index_eq_iff_owns (k := j) checked lastMem
+    have kAt : k = 0 := ((index k).mpr ((own k _).mp am)).symm.trans ((index 0).mpr lastOwner)
+    subst k
+    exact fun j kept => (cutFree j ⟨(own _ _).mp kept.1,(own _ _).mp kept.2⟩).elim
+  choose children enclosure using data
+  have initialOwn : chain.Owns t 0 := (chain.index_eq_iff_owns checked firstMem).mp rfl
+  have initialRoot : seg 0 = (chain.component t).lower.val.ofBelowHeight := by
+    obtain ⟨q,atQ⟩ := (gapSegment_bijective order injective).2 (chain.component t).lower.val.ofBelowHeight
+    have low : (seg q).height < (seg g).height := by
+      rw [show seg q = _ from atQ]
+      exact (mem_belowHeight.mp (chain.component t).lower.val.runMem).2
+    have qNe : q ≠ g := fun eq => low.ne (congrArg (fun p => (seg p).height) eq)
+    have high : (seg q).height ≤ (seg 0).height := by
+      simpa only [seg,Segment.height,gapSegment_height] using initialMax q qNe
+    have inside : (seg 0).Within (seg q) := by
+      rw [show seg q = _ from atQ]
+      exact initialOwn
+    exact (inside.eq_of_height_eq checked (le_antisymm inside.height_le high)).trans atQ
+  have orderedRoot (p : Gap w) (pm : p ∈ partition.part t) (ne : p ≠ 0) :
+      InsideTunnel (coordinateInterval (children t).order.coord p)
+        (coordinateInterval (children t).order.coord 0) := by
+    apply enclosure t 0 ((own t _).mpr initialOwn) _ p pm ne
+    intro q qm diff
+    have within : (seg q).Within (seg 0) := initialRoot.symm ▸ (own t q).mp qm
+    have low := lt_of_le_of_ne within.height_le (fun eq =>
+      diff (gapSegment_injective order injective (within.eq_of_height_eq checked eq)))
+    simpa only [seg,Segment.height,gapSegment_height] using low
+  have expose (a : Bool) : (children 0).order.Exposed (last.val%2) (a,last.castSucc) := by
+    intro j kept
+    exact (cutFree j ⟨(own _ _).mp kept.1,(own _ _).mp kept.2⟩).elim
+  let rays := List.ofFn (fun k : Fin m => if w.get (chain.ray k).val = .north
+    then RayMatching.Ray.north else RayMatching.Ray.south)
+  have size : rays.length = m := List.length_ofFn
+  obtain ⟨strip,band,suffix⟩ := exists_order_with_ray_suffix_interval
+    (first ^^ decide (phase%2=1)) rays t.val (by rw [size]; exact Nat.le_of_lt_succ t.isLt)
+  have advance : partition.advance = RayChain.direction (first ^^ decide (phase%2=1)) rays := rfl
+  generalize rays.length = size' at size strip band suffix
+  subst size'
+  let strip' : EndOrder m partition.advance True False := strip
+  have bandLookup : ∀ i j : Fin (m+1), i < t → t ≤ j →
+      (strip.rank i.val < strip.rank j.val ↔ strip.rank i.val < strip.rank t.val) :=
+    fun i j before after => band i.val before j.val after (Nat.le_of_lt_succ j.isLt)
+  exact partition.prepend_east_to_capped_chain order injective children all firstMem orderedRoot
+    firstPage lastEnd west ((chain.index_eq_iff_owns checked lastMem).mpr lastOwner) lastPage
+    expose strip' suffix bandLookup
+
 /-- Assemble a drawing whose final run starts with an uncovered
 ceiling over its entire prefix. A visible contact before the other
 prefix junctions identifies a cut-free attaching child. -/
@@ -98,8 +247,15 @@ private theorem exists_layout_of_left_chain_final_run
     (junctions : ∀ j : Fin word.length, j.val + 1 < g.val →
       x (markerPoint j₀) < x (markerPoint j) ∨
         (x (markerPoint j₀) = x (markerPoint j) ∧ (word.get j).switchWalls = true)) :
-    ∃ layout : TunnelWallOrder first word.get, ∀ p : Gap word, p.val < g.val →
-      InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank g) := by
+    ∃ layout : TunnelWallOrder first word.get,
+      (∀ p : Gap word, p.val < g.val →
+        InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank g)) ∧
+      (g = Fin.last word.length → ∀ (last begin : Fin word.length),
+        last.succ = g → word.get last = .west → begin.castSucc = 0 → VisibleToGap x height begin g →
+        (∀ p : Gap word, p ≠ g → height (gapRun word p) ≤ height (gapRun word 0)) →
+        ∃ extended : TunnelWallOrder first (Fin.cases .east word.get), extended.InitialWallsSameRegion ∧
+          ∀ p ≠ Fin.last (word.length+1), InsideTunnel (wallInterval extended.wallRank p)
+            (wallInterval extended.wallRank (Fin.last (word.length+1)))) := by
   obtain ⟨blocks, top⟩ := exists_blocks first order injective stations checked
   let seg := gapSegment order injective
   have within (p : Gap word) (before : p.val < g.val) (touch : GapOverlap x p g) :
@@ -259,7 +415,33 @@ private theorem exists_layout_of_left_chain_final_run
   obtain ⟨layout, nesting, _⟩ := blocks.exists_layout_of_local_wall_orders injective localOrder (by
     intro j k parity jCross kCross same
     exact (properties (blocks.index (rightTunnelColumn word j))).2 parity jCross kCross rfl same.symm)
-  exact ⟨layout, fun p before => nesting p g (prior p before).1 (touches p before)⟩
+  refine ⟨layout, (fun p before => nesting p g (prior p before).1 (touches p before)), ?_⟩
+  intro terminal last begin lastEnd west atStart visible initialMax
+  have all (p : Gap word) : p ∈ chain.columns ↔ p ≠ g := by
+    rw [colEq]
+    exact ⟨fun pm => (cut.mem_sideColumns.mp pm).2.1, fun ne => memSide p (by
+      have le := p.isLt
+      have different := Fin.val_injective.ne ne
+      rw [terminal] at different ⊢
+      change p.val ≠ word.length at different
+      change p.val < word.length
+      omega)⟩
+  have before : last.val = (RayDiagram.word pre).length := by
+    have value := congrArg Fin.val lastEnd
+    change last.val+1 = g.val at value
+    omega
+  obtain ⟨phase,alternates,ends⟩ := blocks.phase_and_end_ports order injective stations checked top
+    cut gm highest chain (fun t _ _ => by
+      obtain ⟨p,_,lo,hi⟩ := chain.exists_spanning_gap_of_nested_overlaps t checked
+        (fun p q lp lq => nested p q
+          (before_of_low p (chain.gap_is_lower lp)) (before_of_low q (chain.gap_is_lower lq)))
+      exact ⟨p,lo,hi⟩) cutFree alignLeft alignRight
+  have wordEq := (word_drawWord_of_order order).symm.trans (congrArg RayDiagram.word drawing)
+  subst g
+  subst word
+  exact capped_valley_prepend_east_of_left_chain stations checked drawing nonempty prefixOrders
+    maximalLast lastEnd before west atRun chain phase alternates ends colEq all cutFree atStart visible initialMax
+
 
 /-- A highest final run with the stated component orders gives a stack. -/
 theorem flatFoldable_of_left_chain_final_run
@@ -350,7 +532,7 @@ open RayDiagram RayDiagram.Segment RayMatching ComponentAssembly RayFaceAccounti
 
 /-- The positioned valley gives a flat fold when the lower two runs
 share the upper run's marks and the last run extends beyond both. -/
-theorem exists_layout_of_positioned_valley (first : Bool)
+theorem exists_layout_of_positioned_valley_with_capped_east (first : Bool)
     (p : Mark) (rest bottom extra : List Mark) (y finish : Nat)
     (sub : (p :: rest).Sublist bottom)
     (bounds : ∀ m ∈ bottom, 3 ≤ m.1 ∧ m.1 < y ∧ m.1 % 3 = 0)
@@ -358,16 +540,22 @@ theorem exists_layout_of_positioned_valley (first : Bool)
     (far : ∀ m ∈ extra, y < m.1) (endFar : y < finish)
     (valid : check [⟨p.1-1,y,1,p :: rest⟩, ⟨y,0,0,bottom.reverse⟩, ⟨0,finish,2,extra⟩] = true) :
     let w := word [⟨p.1-1,y,1,p :: rest⟩, ⟨y,0,0,bottom.reverse⟩, ⟨0,finish,2,extra⟩]
-    ∃ layout : TunnelWallOrder first w.get, extra = [] → ∀ q : Gap w, q ≠ Fin.last w.length →
-      InsideTunnel (wallInterval layout.wallRank q) (wallInterval layout.wallRank (Fin.last w.length)) := by
+    (∃ layout : TunnelWallOrder first w.get, extra = [] → ∀ q : Gap w, q ≠ Fin.last w.length →
+      InsideTunnel (wallInterval layout.wallRank q) (wallInterval layout.wallRank (Fin.last w.length))) ∧
+    (extra = [] → ∃ layout : TunnelWallOrder first (Fin.cases .east w.get), layout.InitialWallsSameRegion ∧
+      ∀ q ≠ Fin.last (w.length+1), InsideTunnel (wallInterval layout.wallRank q)
+        (wallInterval layout.wallRank (Fin.last (w.length+1)))) := by
   let a : Run := ⟨p.1-1,y,1,p :: rest⟩
   let b : Run := ⟨y,0,0,bottom.reverse⟩
   let c : Run := ⟨0,finish,2,extra⟩
   let pre := [a,b]
   let full := pre ++ [c]
   let w := word full
-  change ∃ layout : TunnelWallOrder first w.get, extra = [] → ∀ q : Gap w, q ≠ Fin.last w.length →
-    InsideTunnel (wallInterval layout.wallRank q) (wallInterval layout.wallRank (Fin.last w.length))
+  change (∃ layout : TunnelWallOrder first w.get, extra = [] → ∀ q : Gap w, q ≠ Fin.last w.length →
+      InsideTunnel (wallInterval layout.wallRank q) (wallInterval layout.wallRank (Fin.last w.length))) ∧
+    (extra = [] → ∃ layout : TunnelWallOrder first (Fin.cases .east w.get), layout.InitialWallsSameRegion ∧
+      ∀ q ≠ Fin.last (w.length+1), InsideTunnel (wallInterval layout.wallRank q)
+        (wallInterval layout.wallRank (Fin.last (w.length+1))))
   change check full = true at valid
   obtain ⟨x, h, order, injective, stations, drawn⟩ := exists_indexed_drawing_of_check valid
   change drawWord x h = full at drawn
@@ -618,17 +806,93 @@ theorem exists_layout_of_positioned_valley (first : Bool)
       simp [pre, labels, word, a,b, List.append_assoc]
     rw [runNumber, List.take_length, wordPre, List.countP_append, List.countP_append, zero, zero]
     decide
-  obtain ⟨layout, encloses⟩ := ComponentAssembly.exists_layout_of_left_chain_final_run first
+  obtain ⟨layout,encloses,addEast⟩ := ComponentAssembly.exists_layout_of_left_chain_final_run first
     order injective stations checked drawn (by simp [pre]) prefixOrders maxLast
     ((read g).2.2.2.1.symm.trans gRun) rfl direction gLeft gRight prior later nested seen junctions
-  refine ⟨layout, fun empty q ne => ?_⟩
-  have endAt : g = Fin.last w.length := by
+  have endAt (empty : extra = []) : g = Fin.last w.length := by
     apply Fin.ext
     change (word pre).length + 1 = w.length
     simp [wordRead, empty]
-  rw [← endAt]
-  have earlier : q < Fin.last w.length := lt_of_le_of_ne (Fin.le_last q) ne
-  exact encloses q (endAt.symm ▸ earlier)
+  refine ⟨⟨layout,?_⟩,?_⟩
+  · intro empty q ne
+    rw [← endAt empty]
+    have earlier : q.val < (Fin.last w.length).val :=
+      lt_of_le_of_ne (Fin.le_last q) (Fin.val_injective.ne ne)
+    exact encloses q ((endAt empty).symm ▸ earlier)
+  · intro empty
+    have zeroBefore : (0 : Gap w) < g := by change 0 < (word pre).length+1; omega
+    have initialRun : (raw 0).run = a := by
+      rcases earlier 0 zeroBefore with yes | no
+      · exact yes
+      · have side : gapLeft w (0 : Gap w) = 0 := by
+          simp [gapLeft,goingRight]
+        have coord : (raw 0).left = p.1-1 := by rw [(read 0).2.1,side,firstPoint]
+        have leftMem := ((raw 0).run.segment_endpoints_mem (raw 0).segmentMem).1
+        rw [no,coord] at leftMem
+        have point : p.1-1 = y ∨ p.1-1 = 0 ∨ (p.1-1) ∈ bottom.map Prod.fst := by
+          simpa [b,Run.points,List.mem_reverse,List.mem_map,or_assoc,or_comm,or_left_comm] using leftMem
+        have pValid := bounds p (sub.subset List.mem_cons_self)
+        rcases point with early | empty | other
+        · omega
+        · omega
+        · obtain ⟨m,mem,eq⟩ := List.mem_map.mp other
+          have mValid := bounds m mem
+          omega
+    have initialHeight : h (gapRun w (0 : Gap w)) = 1 :=
+      (read 0).1.symm.trans (congrArg Run.height initialRun)
+    let begin : Fin w.length := ⟨0,by have := turn.isLt; omega⟩
+    have startAt : begin.castSucc = 0 := rfl
+    have label : toRay w[begin.val] = some p.2 := by
+      cases tone : p.2 <;> simp [begin,w,full,pre,word,a,toRay,tone]
+    have beginRay : (w.get begin).switchWalls = true :=
+      (switchWalls_eq_isRay begin).trans (by simp [label])
+    obtain ⟨u,um,level,mark⟩ := drawWord_mark_of_order order label
+    have higher : u.height = 1 := level.trans initialHeight
+    have uEq : u = a := by
+      have member : u ∈ full := drawn ▸ um
+      have cases : u = a ∨ u = b ∨ u = c := by simpa [full,pre] using member
+      rcases cases with eq | rfl | rfl
+      · exact eq
+      · cases higher
+      · cases higher
+    have loc : InGap x (markerPoint begin) g := by
+      have sorted := List.all_eq_true.mp (ordered_of_check checked) u um
+      have inside := u.mark_inside sorted mark
+      have lo : 0 ≤ u.left := Nat.zero_le _
+      have hi : u.right ≤ y := by
+        have pValid := bounds p (sub.subset List.mem_cons_self)
+        simpa [uEq,a,Run.right] using (show max (p.1-1) y ≤ y from max_le (by omega) le_rfl)
+      unfold InGap
+      rw [gLeft]
+      exact ⟨lo.trans_lt inside.1, inside.2.trans_le hi |>.trans gRight⟩
+    have startVisible : VisibleToGap x h begin g := by
+      refine ⟨beginRay,loc,by rw [startAt,initialHeight,gHeight]; decide,?_⟩
+      rintro ⟨k,lo,hi,_,_⟩
+      rw [startAt,initialHeight] at lo
+      rw [gHeight] at hi
+      omega
+    have maxInitial (q : Gap w) (ne : q ≠ g) : h (gapRun w q) ≤ h (gapRun w 0) := by
+      have early : q < g := endAt empty ▸ lt_of_le_of_ne (Fin.le_last q) (fun eq => ne (eq.trans (endAt empty).symm))
+      rw [initialHeight,← (read q).1]
+      rcases earlier q early with eq | eq <;> simp [Segment.height,eq,a,b]
+    have west : w.get turn = .west := Option.some.inj
+      ((List.getElem?_eq_getElem turn.isLt).symm.trans turnRead)
+    exact addEast (endAt empty) turn begin (Fin.ext rfl) west startAt startVisible maxInitial
+
+/-- The positioned valley gives a flat fold when the lower two runs
+share the upper run's marks and the last run extends beyond both. -/
+theorem exists_layout_of_positioned_valley (first : Bool)
+    (p : Mark) (rest bottom extra : List Mark) (y finish : Nat)
+    (sub : (p :: rest).Sublist bottom)
+    (bounds : ∀ m ∈ bottom, 3 ≤ m.1 ∧ m.1 < y ∧ m.1 % 3 = 0)
+    (bottomFirst : ∃ m ∈ bottom, m.1 = 3)
+    (far : ∀ m ∈ extra, y < m.1) (endFar : y < finish)
+    (valid : check [⟨p.1-1,y,1,p :: rest⟩, ⟨y,0,0,bottom.reverse⟩, ⟨0,finish,2,extra⟩] = true) :
+    let w := word [⟨p.1-1,y,1,p :: rest⟩, ⟨y,0,0,bottom.reverse⟩, ⟨0,finish,2,extra⟩]
+    ∃ layout : TunnelWallOrder first w.get, extra = [] → ∀ q : Gap w, q ≠ Fin.last w.length →
+      InsideTunnel (wallInterval layout.wallRank q) (wallInterval layout.wallRank (Fin.last w.length)) := by
+  exact (exists_layout_of_positioned_valley_with_capped_east first p rest bottom extra y finish
+    sub bounds bottomFirst far endFar valid).1
 
 /-- The positioned valley folds with any ray suffix on its highest run. -/
 theorem flatFoldable_of_positioned_valley (first : Bool)

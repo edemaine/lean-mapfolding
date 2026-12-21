@@ -307,7 +307,7 @@ private theorem block_pair_noncrossing {α : Type*} {f rank : α → Nat} {a b c
 /-- Assemble the child orders with prescribed block ranks. Contacts
 with disjoint blocks use the rank comparisons. Contacts sharing a
 block use a comparison between the two local ports. -/
-theorem assemble (drawing : WordDrawingOrder x height) (injective : Function.Injective height)
+theorem assemble_with_rank_comparisons (drawing : WordDrawingOrder x height) (injective : Function.Injective height)
     (children : ∀ i, chain.ChildOrder height i) (blockRank : Nat → Nat)
     (distinct : ∀ {i j}, i ≤ m → j ≤ m → blockRank i = blockRank j → i = j)
     (stepRank : ∀ k < m, if chain.advance k then blockRank k < blockRank (k + 1)
@@ -337,6 +337,9 @@ theorem assemble (drawing : WordDrawingOrder x height) (injective : Function.Inj
         height (gapRun word p) < height (gapRun word q) →
         InsideTunnel (coordinateInterval order.coord p) (coordinateInterval order.coord q)) ∧
       (∀ i, SameComparisons (chain.part i) order.coord (children i).order.coord) ∧
+      (∀ {p q : Wall word.length}, chain.index p.2 ≠ chain.index q.2 →
+        (order.coord p < order.coord q ↔
+          blockRank (chain.index p.2).val < blockRank (chain.index q.2).val)) ∧
       ∀ i {p : Wall word.length}, p.2 ∈ chain.part i → ∀ parity,
         (children i).order.Exposed parity p →
         (∀ j k, RetainedCut columns j → j.val % 2 = parity →
@@ -687,7 +690,59 @@ theorem assemble (drawing : WordDrawingOrder x height) (injective : Function.Inj
       change ¬ BetweenWalls (coord (link word.get j a).1) (coord (link word.get j a).2) (coord p)
       rcases ends with ⟨atL, atR⟩ | ⟨atR, atL⟩ <;>
         rw [atL, atR] <;> simpa only [BetweenWalls, or_comm, L, R] using free
-  exact ⟨assembly, contains, compare, fun i _ pm parity free safe => expose i pm free safe⟩
+  exact ⟨assembly,contains,compare,fun apart => across (ranksDistinct apart),
+    fun i _ pm parity free safe => expose i pm free safe⟩
+
+theorem assemble (drawing : WordDrawingOrder x height) (injective : Function.Injective height)
+    (children : ∀ i, chain.ChildOrder height i) (blockRank : Nat → Nat)
+    (distinct : ∀ {i j}, i ≤ m → j ≤ m → blockRank i = blockRank j → i = j)
+    (stepRank : ∀ k < m, if chain.advance k then blockRank k < blockRank (k + 1)
+      else blockRank (k + 1) < blockRank k)
+    (separatedLinks : ∀ (j k : Fin word.length) (u v : Fin m),
+      RetainedCut columns j → RetainedCut columns k →
+      chain.index j.castSucc ≠ chain.index j.succ → chain.index k.castSucc ≠ chain.index k.succ →
+      j.val % 2 = k.val % 2 → u.val + 1 < v.val ∨ v.val + 1 < u.val →
+      chain.index (leftTunnelColumn word j) = u.castSucc →
+      chain.index (leftTunnelColumn word k) = v.castSucc →
+      ¬ Alternates (blockRank u.val) (blockRank (u.val + 1)) (blockRank v.val) (blockRank (v.val + 1)))
+    (adjacentLinks : ∀ (j k : Fin word.length) (u v : Fin m),
+      RetainedCut columns j → RetainedCut columns k →
+      chain.index j.castSucc ≠ chain.index j.succ → chain.index k.castSucc ≠ chain.index k.succ →
+      j.val % 2 = k.val % 2 → u.val + 1 = v.val →
+      chain.index (rightTunnelColumn word j) = u.succ →
+      chain.index (leftTunnelColumn word k) = v.castSucc →
+      (if chain.advance v.val then
+        BelowTunnel (coordinateInterval (children u.succ).order.coord (rightTunnelColumn word j))
+          (coordinateInterval (children u.succ).order.coord (leftTunnelColumn word k))
+      else BelowTunnel (coordinateInterval (children u.succ).order.coord (leftTunnelColumn word k))
+        (coordinateInterval (children u.succ).order.coord (rightTunnelColumn word j))) ∧
+      ((blockRank u.val < blockRank v.val ∧ blockRank u.val < blockRank (v.val + 1)) ∨
+        (blockRank v.val < blockRank u.val ∧ blockRank (v.val + 1) < blockRank u.val))) :
+    ∃ order : PartialWallOrder first word.get columns,
+      (∀ {p q}, p ∈ columns → q ∈ columns → GapOverlap x p q →
+        height (gapRun word p) < height (gapRun word q) →
+        InsideTunnel (coordinateInterval order.coord p) (coordinateInterval order.coord q)) ∧
+      (∀ i, SameComparisons (chain.part i) order.coord (children i).order.coord) ∧
+      ∀ i {p : Wall word.length}, p.2 ∈ chain.part i → ∀ parity,
+        (children i).order.Exposed parity p →
+        (∀ j k, RetainedCut columns j → j.val % 2 = parity →
+          chain.index j.castSucc ≠ chain.index j.succ →
+          chain.index (leftTunnelColumn word j) = (k : Fin m).castSucc →
+          chain.index (rightTunnelColumn word j) = k.succ →
+          (i ≠ k.castSucc ∧ i ≠ k.succ ∧
+            ¬ BetweenWalls (blockRank k.val) (blockRank (k.val + 1)) (blockRank i.val)) ∨
+          (i = k.castSucc ∧ ∀ a,
+            if chain.advance k.val then (children i).order.coord p ≤
+              (children i).order.coord (a, leftTunnelColumn word j)
+            else (children i).order.coord (a, leftTunnelColumn word j) ≤ (children i).order.coord p) ∨
+          (i = k.succ ∧ ∀ a,
+            if chain.advance k.val then (children i).order.coord (a, rightTunnelColumn word j) ≤
+              (children i).order.coord p
+            else (children i).order.coord p ≤ (children i).order.coord (a, rightTunnelColumn word j))) →
+        order.Exposed parity p := by
+  obtain ⟨order,contains,compare,_,expose⟩ := chain.assemble_with_rank_comparisons drawing injective
+    children blockRank distinct stepRank separatedLinks adjacentLinks
+  exact ⟨order,contains,compare,expose⟩
 
 end RayChainSections
 namespace RayChainPartition
@@ -708,7 +763,7 @@ private theorem port_page {j : Fin word.length} (jm : RetainedCut columns j)
 /-- Concatenate the child orders in a ray-chain order. Child exposure at
 joining ports handles internal links. Contacts on opposite folded sides
 can share a child without a comparison between its two ports. -/
-theorem assemble (drawing : WordDrawingOrder x height) (injective : Function.Injective height)
+theorem assemble_with_rank_comparisons (drawing : WordDrawingOrder x height) (injective : Function.Injective height)
     (children : ∀ i, chain.ChildOrder height i)
     {needStart needFinish : Prop}
     (strip : RayChain.EndOrder m chain.advance needStart needFinish) :
@@ -717,6 +772,9 @@ theorem assemble (drawing : WordDrawingOrder x height) (injective : Function.Inj
         height (gapRun word p) < height (gapRun word q) →
         InsideTunnel (coordinateInterval order.coord p) (coordinateInterval order.coord q)) ∧
       (∀ i, SameComparisons (chain.part i) order.coord (children i).order.coord) ∧
+      (∀ {p q : Wall word.length}, chain.index p.2 ≠ chain.index q.2 →
+        (order.coord p < order.coord q ↔
+          strip.rank (chain.index p.2).val < strip.rank (chain.index q.2).val)) ∧
       (∀ {p : Wall word.length} (_pm : p.2 ∈ chain.part 0) (_h : needStart),
         (children 0).order.Exposed ((chain.phase + 1) % 2) p →
         order.Exposed ((chain.phase + 1) % 2) p) ∧
@@ -736,13 +794,13 @@ theorem assemble (drawing : WordDrawingOrder x height) (injective : Function.Inj
     exact strip.links u.isLt v.isLt (by omega) (by omega)
   let moved (i : Fin (m + 1)) : chain.sections.ChildOrder height i :=
     ⟨(children i).order, (children i).contains, (children i).exposed⟩
-  obtain ⟨order, contains, compare, expose⟩ := chain.sections.assemble drawing injective moved
+  obtain ⟨order,contains,compare,across,expose⟩ := chain.sections.assemble_with_rank_comparisons drawing injective moved
     strip.rank strip.distinct strip.step separates (by
       intro j k u v jm km jc kc side next jr kl
       have := chain.port_page jm jc u (Or.inr jr)
       have := chain.port_page km kc v (Or.inl kl)
       omega)
-  refine ⟨order, contains, compare, ?_, ?_⟩
+  refine ⟨order, contains, compare, across, ?_, ?_⟩
   · intro p pm required free
     apply expose 0 pm _ free
     intro j k kept same crosses left _
@@ -772,6 +830,25 @@ theorem assemble (drawing : WordDrawingOrder x height) (injective : Function.Inj
       have val := congrArg Fin.val eq
       change m = k.val + 1 at val
       omega
+
+theorem assemble (drawing : WordDrawingOrder x height) (injective : Function.Injective height)
+    (children : ∀ i, chain.ChildOrder height i)
+    {needStart needFinish : Prop}
+    (strip : RayChain.EndOrder m chain.advance needStart needFinish) :
+    ∃ order : PartialWallOrder first word.get columns,
+      (∀ {p q}, p ∈ columns → q ∈ columns → GapOverlap x p q →
+        height (gapRun word p) < height (gapRun word q) →
+        InsideTunnel (coordinateInterval order.coord p) (coordinateInterval order.coord q)) ∧
+      (∀ i, SameComparisons (chain.part i) order.coord (children i).order.coord) ∧
+      (∀ {p : Wall word.length} (_pm : p.2 ∈ chain.part 0) (_h : needStart),
+        (children 0).order.Exposed ((chain.phase + 1) % 2) p →
+        order.Exposed ((chain.phase + 1) % 2) p) ∧
+      (∀ {p : Wall word.length} (_pm : p.2 ∈ chain.part (Fin.last m)) (_h : needFinish),
+        (children (Fin.last m)).order.Exposed ((chain.phase + m) % 2) p →
+        order.Exposed ((chain.phase + m) % 2) p) := by
+  obtain ⟨order,contains,compare,_,start,finish⟩ :=
+    chain.assemble_with_rank_comparisons drawing injective children strip
+  exact ⟨order,contains,compare,start,finish⟩
 
 end RayChainPartition
 

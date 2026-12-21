@@ -1,4 +1,4 @@
-import MapFolding.SuffixWallOrder
+import MapFolding.WordIntervalOrders
 
 namespace MapFolding
 
@@ -270,5 +270,268 @@ theorem TunnelWallOrder.prepend_no_east_with_initial_region_and_cap
     rw [labels] at ready
     obtain ⟨result,newRegion,newCap⟩ := ready
     exact ⟨phase,result,newRegion,newCap⟩
+
+open TunnelInsertion in
+/-- Two slots inside the cap at which an east turn can be prepended.
+The old page opposite that turn must place the slots in one region. -/
+structure TunnelWallOrder.CappedEastSlots
+    {n : Nat} {first : Bool} {word : Fin n → Junction}
+    (layout : TunnelWallOrder first word) (lo hi : Nat) : Prop where
+  insideCap : (layout.wallRank (false,Fin.last n)).val < lo ∧
+    hi ≤ (layout.wallRank (true,Fin.last n)).val
+  initialInside : lo ≤ (layout.wallRank (false,0)).val ∧ (layout.wallRank (true,0)).val < hi
+  laminar : ∀ p : Fin (n+1),
+    BetweenSlot (layout.wallRank (false,p)).val (layout.wallRank (true,p)).val lo ↔
+    BetweenSlot (layout.wallRank (false,p)).val (layout.wallRank (true,p)).val hi
+  join : ∀ k : Fin n, k.val % 2 = 1 → ∀ a b : Bool,
+    let e := link word k b
+    BetweenSlot (layout.wallRank e.1).val (layout.wallRank e.2).val (if a then hi else lo) ↔
+    BetweenWalls (layout.wallRank e.1).val (layout.wallRank e.2).val (layout.wallRank (a,0)).val
+  initialRegion : ∀ k : Fin n, k.val % 2 = 0 → ∀ b : Bool,
+    let e := link word k b
+    BetweenSlot (layout.wallRank e.1).val (layout.wallRank e.2).val lo ↔
+    BetweenSlot (layout.wallRank e.1).val (layout.wallRank e.2).val hi
+
+open TunnelInsertion JunctionInterval in
+/-- Insert the initial east turn at the specified slots inside the cap. -/
+theorem TunnelWallOrder.prepend_east_of_capped_slots
+    {n : Nat} {first : Bool} {word : Fin n → Junction}
+    (layout : TunnelWallOrder first word)
+    (cap : ∀ p ≠ Fin.last n, InsideTunnel (wallInterval layout.wallRank p)
+      (wallInterval layout.wallRank (Fin.last n)))
+    {lo hi : Nat} (fit : layout.CappedEastSlots lo hi) :
+    ∃ extended : TunnelWallOrder first (Fin.cases .east word), extended.InitialWallsSameRegion ∧
+      ∀ p ≠ Fin.last (n+1), InsideTunnel (wallInterval extended.wallRank p)
+        (wallInterval extended.wallRank (Fin.last (n+1))) := by
+  let labels : Fin (n+1) → Junction := Fin.cases .east word
+  let suffix : JunctionInterval (n+1) n := ⟨1,by omega⟩
+  have columns (p : Fin (n+2)) : p ∈ suffix.columns ↔ p ≠ 0 := by
+    rw [suffix.mem_columns_iff_bounds]
+    have size := p.isLt
+    change 1 ≤ p.val ∧ p.val ≤ 1+n ↔ p ≠ 0
+    constructor
+    · intro h eq
+      subst p
+      exact (by omega : ¬ 1 ≤ 0) h.1
+    · intro ne
+      have pos := Fin.pos_iff_ne_zero.mpr ne
+      exact ⟨by omega,by omega⟩
+  have gap (p : Fin (n+1)) : suffix.gap p = p.succ := Fin.ext (by simp [suffix,JunctionInterval.gap,Nat.add_comm])
+  have cut (k : Fin n) : suffix.junction k = k.succ := Fin.ext (by simp [suffix,JunctionInterval.junction,Nat.add_comm])
+  have phase : tunnelPhase first labels (suffix.gap 0) = first := by
+    rw [gap,tunnelPhase_succ]
+    cases first <;> rfl
+  have letters : suffix.letters labels = word := by
+    funext k
+    change labels (suffix.junction k) = word k
+    rw [cut]
+    rfl
+  let typeEq : TunnelWallOrder first word =
+      TunnelWallOrder (tunnelPhase first labels (suffix.gap 0)) (suffix.letters labels) :=
+    congrArg₂ (fun f w => TunnelWallOrder f w) phase.symm letters.symm
+  let oldLayout := cast typeEq layout
+  obtain ⟨old,oldCoord⟩ := suffix.exists_partial_wall_order oldLayout
+  have reads (a : Bool) (p : Fin (n+1)) :
+      old.coord (a,p.succ) = (layout.wallRank (a,p)).val := by
+    rw [← gap]
+    exact (oldCoord (a,p)).trans (by
+      have transported {f g : Bool} {u v : Fin n → Junction} (h : f = g) (read : u = v)
+          (source : TunnelWallOrder g v) :
+          ((cast (congrArg₂ (fun f w => TunnelWallOrder f w) h.symm read.symm) source).wallRank (a,p)).val =
+            (source.wallRank (a,p)).val := by subst f; subst u; rfl
+      exact transported phase letters layout)
+  have absent : (0 : Fin (n+2)) ∉ suffix.columns := fun mem => (columns 0).mp mem rfl
+  have incident {j : Fin (n+1)} (h : IncidentCut suffix.columns 0 j) : j = 0 := by
+    rcases h with ⟨eq,_⟩ | ⟨eq,_⟩
+    · apply Fin.ext
+      exact congrArg (fun p : Fin (n+2) => p.val) eq
+    · exact (Fin.succ_ne_zero j eq).elim
+  have turns : EnclosingTurns suffix.columns 0 labels := by
+    intro j h
+    obtain rfl := incident h
+    rfl
+  have safe : InsertionSlots old 0 ∅ lo hi := by
+    have ordered := layout.ordered 0
+    refine ⟨by have := fit.initialInside; omega,?_,by simp,?_,?_⟩
+    · intro p pm
+      cases p using Fin.cases with
+      | zero => exact (absent pm).elim
+      | succ p => simpa only [reads] using fit.laminar p
+    · intro j h
+      obtain rfl := incident h
+      change lo ≤ old.coord (false,(0 : Fin (n+1)).succ) ∧ old.coord (true,(0 : Fin (n+1)).succ) < hi
+      simpa only [reads] using fit.initialInside
+    · intro j k inc retained same a b
+      obtain rfl := incident inc
+      obtain ⟨s,rfl⟩ := suffix.junction_of_retained retained
+      have side : s.val % 2 = 1 := by
+        change 0 % 2 = (1+s.val) % 2 at same
+        omega
+      rw [cut]
+      change BetweenSlot (old.coord (b,s.castSucc.succ))
+          (old.coord (b ^^ (word s).switchWalls,s.succ.succ)) (if a then hi else lo) ↔
+        BetweenWalls (old.coord (b,s.castSucc.succ)) (old.coord (b ^^ (word s).switchWalls,s.succ.succ))
+          (old.coord (a,(0 : Fin (n+1)).succ))
+      simpa only [link,reads] using fit.join s side a b
+  let new := insertTunnel old absent turns safe
+  have active (p : Fin (n+2)) : p ∈ insert 0 suffix.columns := by
+    by_cases eq : p = 0
+    · exact Finset.mem_insert.mpr (Or.inl eq)
+    · exact Finset.mem_insert.mpr (Or.inr ((columns p).mpr eq))
+  obtain ⟨extended,compares⟩ := new.complete active
+  have compare (p q : Wall (n+1)) :
+      (extended.wallRank p).val < (extended.wallRank q).val ↔ new.coord p < new.coord q :=
+    compares (active p.2) (active q.2)
+  have oldRank (a : Bool) (p : Fin (n+1)) :
+      new.coord (a,p.succ) = 3 * (layout.wallRank (a,p)).val + 3 := by
+    change insertCoord old.coord 0 lo hi (a,p.succ) = _
+    simp [insertCoord,Fin.succ_ne_zero,reads]
+  have newLow : new.coord (false,0) = 3*lo+1 := rfl
+  have newHigh : new.coord (true,0) = 3*hi+2 := rfl
+  refine ⟨extended,?_,?_⟩
+  · intro k page b
+    cases k using Fin.cases with
+    | zero => simp at page
+    | succ k =>
+      have parity : k.val % 2 = 0 := by simp only [Fin.val_succ] at page; omega
+      have same := fit.initialRegion k parity b
+      change BetweenWalls (extended.wallRank (b,k.castSucc.succ)).val
+          (extended.wallRank (b ^^ (word k).switchWalls,k.succ.succ)).val (extended.wallRank (false,0)).val ↔
+        BetweenWalls (extended.wallRank (b,k.castSucc.succ)).val
+          (extended.wallRank (b ^^ (word k).switchWalls,k.succ.succ)).val (extended.wallRank (true,0)).val
+      simp only [BetweenWalls,compare,newLow,newHigh,oldRank]
+      simp only [link] at same
+      unfold BetweenSlot at same
+      omega
+  · intro q ne
+    cases q using Fin.cases with
+    | zero =>
+      have limits := fit.insideCap
+      have capAt : Fin.last (n+1) = (Fin.last n).succ := rfl
+      simp only [InsideTunnel,wallInterval,capAt,compare,oldRank,newLow,newHigh]
+      omega
+    | succ p =>
+      have limits := cap p (fun eq => ne (congrArg Fin.succ eq))
+      have capAt : Fin.last (n+1) = (Fin.last n).succ := rfl
+      simp only [InsideTunnel,wallInterval,capAt,compare,oldRank] at *
+      omega
+
+/-- A set of old columns occupying one interval inside the cap. The
+initial tunnel belongs to the set. A joining-page link crossing the
+interval has its inner endpoint inside the initial tunnel. -/
+structure TunnelWallOrder.CappedEastBand
+    {n : Nat} {first : Bool} {word : Fin n → Junction}
+    (layout : TunnelWallOrder first word) (band : Finset (Fin (n+1))) : Prop where
+  initial : 0 ∈ band
+  noCap : Fin.last n ∉ band
+  separated : ∀ q ∉ band, q ≠ Fin.last n →
+    (∀ p ∈ band, BelowTunnel (wallInterval layout.wallRank q) (wallInterval layout.wallRank p)) ∨
+    (∀ p ∈ band, BelowTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank q))
+  internal : ∀ k : Fin n, k.val % 2 = 1 → ∀ b : Bool,
+    let e := link word k b
+    e.1.2 ∈ band → e.2.2 ∈ band → ∀ a : Bool,
+      ¬ BetweenWalls (layout.wallRank e.1).val (layout.wallRank e.2).val (layout.wallRank (a,0)).val
+  boundary : ∀ k : Fin n, k.val % 2 = 1 → ∀ b : Bool,
+    let e := link word k b
+    ∀ p q : Wall n, ((p = e.1 ∧ q = e.2) ∨ (p = e.2 ∧ q = e.1)) →
+      p.2 ∈ band → q.2 ∉ band →
+      (layout.wallRank (false,0)).val < (layout.wallRank p).val ∧
+      (layout.wallRank p).val < (layout.wallRank (true,0)).val
+  otherPage : ∀ k : Fin n, k.val % 2 = 0 → (k.castSucc ∈ band ↔ k.succ ∈ band)
+
+open TunnelInsertion in
+/-- The boundaries of a contiguous band supply the slots for a new
+east turn when the links satisfy the stated port conditions. -/
+theorem TunnelWallOrder.CappedEastBand.exists_slots
+    {n : Nat} {first : Bool} {word : Fin n → Junction}
+    {layout : TunnelWallOrder first word} {band : Finset (Fin (n+1))}
+    (fit : layout.CappedEastBand band)
+    (cap : ∀ p ≠ Fin.last n, InsideTunnel (wallInterval layout.wallRank p)
+      (wallInterval layout.wallRank (Fin.last n))) :
+    ∃ lo hi, layout.CappedEastSlots lo hi := by
+  let rank (p : Wall n) := (layout.wallRank p).val
+  obtain ⟨l,lm,left⟩ := Finset.exists_min_image band (fun p => rank (false,p)) ⟨0,fit.initial⟩
+  obtain ⟨r,rm,right⟩ := Finset.exists_max_image band (fun p => rank (true,p)) ⟨0,fit.initial⟩
+  let lo := rank (false,l)
+  let hi := rank (true,r) + 1
+  have capL := (cap l (fun e => fit.noCap (e ▸ lm))).1
+  have capR := (cap r (fun e => fit.noCap (e ▸ rm))).2
+  change rank (false,Fin.last n) < lo at capL
+  change rank (true,r) < rank (true,Fin.last n) at capR
+  have inside {p : Wall n} (mem : p.2 ∈ band) : lo ≤ rank p ∧ rank p < hi := by
+    have l := left p.2 mem
+    have r := right p.2 mem
+    have ord : rank (false,p.2) < rank (true,p.2) := layout.ordered _
+    rcases p with ⟨a,q⟩
+    cases a <;> exact ⟨by exact l.trans (by first | exact le_rfl | exact ord.le),by
+      first | exact Nat.lt_succ_of_le r | exact ord.trans (Nat.lt_succ_of_le r)⟩
+  have outside {p : Wall n} (absent : p.2 ∉ band) : rank p < lo ∨ hi ≤ rank p := by
+    rcases p with ⟨a,q⟩
+    by_cases atCap : q = Fin.last n
+    · subst q
+      cases a
+      · exact Or.inl capL
+      · exact Or.inr (Nat.succ_le_of_lt capR)
+    · rcases fit.separated q absent atCap with below | above
+      · have h : rank (true,q) < lo := below l lm
+        cases a
+        · exact Or.inl ((layout.ordered q).trans h)
+        · exact Or.inl h
+      · have h : rank (true,r) < rank (false,q) := above r rm
+        cases a
+        · exact Or.inr (Nat.succ_le_of_lt h)
+        · exact Or.inr (Nat.succ_le_of_lt (h.trans (layout.ordered q)))
+  have pL := (inside (p := (false,0)) fit.initial).1
+  have pR := (inside (p := (true,0)) fit.initial).2
+  have ordered : rank (false,0) < rank (true,0) := layout.ordered _
+  refine ⟨lo,hi,⟨capL,Nat.succ_le_of_lt capR⟩,⟨pL,pR⟩,?_,?_,?_⟩
+  · intro q
+    by_cases mem : q ∈ band
+    · have low := inside (p := (false,q)) mem
+      have high := inside (p := (true,q)) mem
+      change BetweenSlot (rank (false,q)) (rank (true,q)) lo ↔
+        BetweenSlot (rank (false,q)) (rank (true,q)) hi
+      unfold BetweenSlot
+      omega
+    · have low := outside (p := (false,q)) mem
+      have high := outside (p := (true,q)) mem
+      change BetweenSlot (rank (false,q)) (rank (true,q)) lo ↔
+        BetweenSlot (rank (false,q)) (rank (true,q)) hi
+      unfold BetweenSlot
+      omega
+  · intro k page a b e
+    change BetweenSlot (rank e.1) (rank e.2) (if a then hi else lo) ↔
+      BetweenWalls (rank e.1) (rank e.2) (rank (a,0))
+    by_cases leftMem : e.1.2 ∈ band <;> by_cases rightMem : e.2.2 ∈ band
+    · have left := inside leftMem
+      have right := inside rightMem
+      have free := fit.internal k page b leftMem rightMem a
+      change ¬ BetweenWalls (rank e.1) (rank e.2) (rank (a,0)) at free
+      cases a <;> simp only [Bool.false_eq_true,↓reduceIte] <;> unfold BetweenSlot BetweenWalls at * <;> omega
+    · have left := inside leftMem
+      have right := outside rightMem
+      have side := fit.boundary k page b e.1 e.2 (Or.inl ⟨rfl,rfl⟩) leftMem rightMem
+      change rank (false,0) < rank e.1 ∧ rank e.1 < rank (true,0) at side
+      cases a <;> simp only [Bool.false_eq_true,↓reduceIte] <;> unfold BetweenSlot BetweenWalls <;> omega
+    · have left := outside leftMem
+      have right := inside rightMem
+      have side := fit.boundary k page b e.2 e.1 (Or.inr ⟨rfl,rfl⟩) rightMem leftMem
+      change rank (false,0) < rank e.2 ∧ rank e.2 < rank (true,0) at side
+      cases a <;> simp only [Bool.false_eq_true,↓reduceIte] <;> unfold BetweenSlot BetweenWalls <;> omega
+    · have left := outside leftMem
+      have right := outside rightMem
+      cases a <;> simp only [Bool.false_eq_true,↓reduceIte] <;> unfold BetweenSlot BetweenWalls <;> omega
+  · intro k page b e
+    change BetweenSlot (rank e.1) (rank e.2) lo ↔ BetweenSlot (rank e.1) (rank e.2) hi
+    have sides : e.1.2 ∈ band ↔ e.2.2 ∈ band := fit.otherPage k page
+    by_cases mem : e.1.2 ∈ band
+    · have left := inside mem
+      have right := inside (sides.mp mem)
+      unfold BetweenSlot
+      omega
+    · have left := outside mem
+      have right := outside (fun h => mem (sides.mpr h))
+      unfold BetweenSlot
+      omega
 
 end MapFolding
