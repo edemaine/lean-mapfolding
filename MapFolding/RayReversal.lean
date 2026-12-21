@@ -9,17 +9,20 @@ namespace MapFolding.RayDiagram
 
 open RayMatching
 
-private def reverseX (bound : Nat) (mirror : Bool) (x : Nat) : Nat :=
+/-- The horizontal coordinate map in a reversed traversal. -/
+def reverseX (bound : Nat) (mirror : Bool) (x : Nat) : Nat :=
   if mirror then bound - x else x
 
 private def reverseMark (bound : Nat) (mirror : Bool) (mark : Mark) : Mark :=
   (reverseX bound mirror mark.1, mark.2)
 
-private def reverseRun (bound : Nat) (mirror : Bool) (r : Run) : Run :=
+/-- Reverse one run, optionally reflecting its abscissas. -/
+def reverseRun (bound : Nat) (mirror : Bool) (r : Run) : Run :=
   ⟨reverseX bound mirror r.finish, reverseX bound mirror r.start, r.height,
     (r.marks.map (reverseMark bound mirror)).reverse⟩
 
-private def reverseRuns (runs : List Run) (bound : Nat) (mirror : Bool) : List Run :=
+/-- Reverse the traversal of a drawing without choosing its initial heading. -/
+def reverseRuns (runs : List Run) (bound : Nat) (mirror : Bool) : List Run :=
   runs.reverse.map (reverseRun bound mirror)
 
 @[simp] private theorem reverse_height (bound : Nat) (mirror : Bool) (r : Run) :
@@ -657,16 +660,13 @@ theorem exists_reverse_oriented {past : List Run} {last : Run} (bound : Nat) (mi
     exact ⟨s, orig, rfl, reverse_bounds (within s orig s.start (by simp [Run.points]))
       (within s orig s.finish (by simp [Run.points]))⟩
 
-private theorem exists_checked_reverseRuns {runs : List Run}
-    (nonempty : runs ≠ []) (path : RunConnections runs) (conditions : RunConditions runs) :
-    ∃ bound mirror, check (reverseRuns runs bound mirror) = true ∧
-      word (reverseRuns runs bound mirror) = reverseWord (word runs) ∧
-      ∀ r ∈ runs, ∀ x ∈ r.points, x ≤ bound := by
-  obtain ⟨past, last, rfl⟩ : ∃ past last, runs = past ++ [last] :=
-    ⟨runs.dropLast, runs.getLast nonempty, (List.dropLast_append_getLast nonempty).symm⟩
-  let bound := (abscissas (past ++ [last])).toFinset.sup id
-  have within (r : Run) (mem : r ∈ past ++ [last]) (x : Nat) (point : x ∈ r.points) : x ≤ bound :=
-    Finset.le_sup (f := id) (List.mem_toFinset.mpr (List.mem_flatMap.mpr ⟨r, mem, point⟩))
+/-- Reverse a drawing using a specified horizontal bound. Its last run
+determines whether normalization of the reversed traversal reflects the abscissas. -/
+theorem check_reverseRuns_of_last
+    {past : List Run} {last : Run} {bound : Nat}
+    (within : ∀ r ∈ past ++ [last], ∀ x ∈ r.points, x ≤ bound)
+    (path : RunConnections (past ++ [last])) (conditions : RunConditions (past ++ [last])) :
+    check (reverseRuns (past ++ [last]) bound last.forward) = true := by
   let mirror := last.forward
   let result := reverseRuns (past ++ [last]) bound mirror
   obtain ⟨reversed, valid⟩ := reverse_unoriented_conditions (mirror := mirror) within path conditions
@@ -679,7 +679,32 @@ private theorem exists_checked_reverseRuns {runs : List Run}
       dsimp [mirror]
       by_cases h : last.forward = true <;> simp [h]
     simpa [result, reverseRuns] using heading
-  exact ⟨bound,mirror,reversed.check valid starts,reverse_runs_word bound mirror conditions.heights,within⟩
+  exact reversed.check valid starts
+
+/-- The bounds and direction of a run after reversal. -/
+theorem reverseRun_bounds_and_direction (r : Run) (bound : Nat) (mirror : Bool)
+    (start : r.start ≤ bound) (finish : r.finish ≤ bound) (ordered : r.wellOrdered = true) :
+    ((reverseRun bound mirror r).left, (reverseRun bound mirror r).right) =
+      (if mirror then (bound - r.right, bound - r.left) else (r.left, r.right)) ∧
+    (reverseRun bound mirror r).forward = (if mirror then r.forward else !r.forward) :=
+  ⟨reverse_bounds start finish, reverse_forward start finish (r.start_ne_finish ordered)⟩
+
+theorem word_reverseRuns_of_conditions {runs : List Run} (bound : Nat) (mirror : Bool)
+    (conditions : RunConditions runs) : word (reverseRuns runs bound mirror) = reverseWord (word runs) :=
+  reverse_runs_word bound mirror conditions.heights
+
+private theorem exists_checked_reverseRuns {runs : List Run}
+    (nonempty : runs ≠ []) (path : RunConnections runs) (conditions : RunConditions runs) :
+    ∃ bound mirror, check (reverseRuns runs bound mirror) = true ∧
+      word (reverseRuns runs bound mirror) = reverseWord (word runs) ∧
+      ∀ r ∈ runs, ∀ x ∈ r.points, x ≤ bound := by
+  obtain ⟨past, last, rfl⟩ : ∃ past last, runs = past ++ [last] :=
+    ⟨runs.dropLast, runs.getLast nonempty, (List.dropLast_append_getLast nonempty).symm⟩
+  let bound := (abscissas (past ++ [last])).toFinset.sup id
+  have within (r : Run) (mem : r ∈ past ++ [last]) (x : Nat) (point : x ∈ r.points) : x ≤ bound :=
+    Finset.le_sup (f := id) (List.mem_toFinset.mpr (List.mem_flatMap.mpr ⟨r, mem, point⟩))
+  exact ⟨bound, last.forward, check_reverseRuns_of_last within path conditions,
+    word_reverseRuns_of_conditions bound last.forward conditions, within⟩
 
 /-- A nonempty diagram satisfying the unoriented checks admits a
 checked drawing of its reverse word, regardless of its first heading. -/
@@ -737,7 +762,7 @@ theorem exists_check_reverseWord_of_highest_start {head : Run} {tail : List Run}
 
 /-- Reversing traversal reverses the list of gaps and interchanges
 their start and finish, reflecting abscissas when the heading requires it. -/
-private theorem reverseRuns_traversalData (runs : List Run) (bound : Nat) (mirror : Bool) :
+theorem reverseRuns_traversalData (runs : List Run) (bound : Nat) (mirror : Bool) :
     (Segment.all (reverseRuns runs bound mirror)).map (fun s => (s.height, s.traversalEndpoints)) =
       (((Segment.all runs).map (fun s => (s.height, s.traversalEndpoints))).map
         (fun (h,p,q) => (h,reverseX bound mirror q,reverseX bound mirror p))).reverse := by
