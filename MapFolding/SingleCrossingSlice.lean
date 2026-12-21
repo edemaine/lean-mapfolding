@@ -757,3 +757,110 @@ theorem junctionAbscissas_first_slice {pre post : List Run} {r : Run} {lo line h
   cases post <;> simp [finishes]
 
 end MapFolding.RayDiagram
+
+namespace MapFolding.RayDiagram
+
+private theorem crossing_sides {r : Run} {line : Nat} (cross : r.left < line ∧ line < r.right) :
+    (r.start < line ↔ r.forward = true) ∧ (r.finish < line ↔ r.forward = false) := by
+  simp only [Run.forward, decide_eq_true_eq, decide_eq_false_iff_not]
+  unfold Run.left Run.right at cross
+  omega
+
+private theorem start_side_of_run {s : Run} {line y : Nat}
+    (apart : s.right < line ∨ line < s.left) (same : s.start < line ↔ y < line) :
+    if y < line then s.right < line else line < s.left := by
+  unfold Run.left Run.right at apart ⊢
+  split <;> omega
+
+private theorem across_uncrossed_runs {a b : Run} {middle : List Run} {line : Nat}
+    (meet : ∀ u v, (u,v) ∈ (a :: (middle ++ [b])).zip (a :: (middle ++ [b])).tail → u.finish = v.start)
+    (apart : ∀ s ∈ middle, s.right < line ∨ line < s.left) :
+    a.finish < line ↔ b.start < line := by
+  cases middle with
+  | nil => rw [meet a b (by simp)]
+  | cons r tail =>
+    rw [meet a r (by simp)]
+    exact prefix_at_crossing
+      (fun u v edge => meet u v (List.mem_cons_of_mem _ edge)) apart r List.mem_cons_self
+
+/-- At three crossings the two bounded excursions are on opposite
+sides, and the initial and terminal runs are on opposite sides. -/
+theorem runs_on_sides_of_three_crossings {pre firstMiddle secondMiddle post : List Run}
+    {a b c : Run} {line : Nat}
+    (checked : check (pre ++ a :: (firstMiddle ++ b :: (secondMiddle ++ c :: post))) = true)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (cCross : c.left < line ∧ line < c.right)
+    (apart : ∀ s ∈ pre ++ firstMiddle ++ secondMiddle ++ post, s.right < line ∨ line < s.left) :
+    b.forward = !a.forward ∧ c.forward = a.forward ∧
+      (∀ s ∈ pre ++ secondMiddle, if a.forward then s.right < line else line < s.left) ∧
+      (∀ s ∈ firstMiddle ++ post, if a.forward then line < s.left else s.right < line) := by
+  let full := pre ++ a :: (firstMiddle ++ b :: (secondMiddle ++ c :: post))
+  let prior := pre ++ [a]
+  let first := a :: (firstMiddle ++ [b])
+  let second := b :: (secondMiddle ++ [c])
+  let suffix := c :: post
+  have pieces : full.zip full.tail =
+      prior.zip prior.tail ++ (first.zip first.tail ++ (second.zip second.tail ++ suffix.zip suffix.tail)) := by
+    have splitPre := zip_tail_at_crossing pre (firstMiddle ++ b :: (secondMiddle ++ c :: post)) a
+    have splitFirst := zip_tail_at_crossing (a :: firstMiddle) (secondMiddle ++ c :: post) b
+    have splitSecond := zip_tail_at_crossing (b :: secondMiddle) post c
+    simp only [List.cons_append] at splitFirst splitSecond
+    change (_ : List (Run × Run)) = prior.zip prior.tail ++ _
+    rw [show full = pre ++ a :: (firstMiddle ++ b :: (secondMiddle ++ c :: post)) from rfl,
+      splitPre, splitFirst, splitSecond]
+  have meet (u v : Run) (edge : (u,v) ∈ full.zip full.tail) : u.finish = v.start := by
+    have joined := joins_of_check checked edge
+    simp only [joins, Bool.and_eq_true, beq_iff_eq] at joined
+    exact joined.1.1
+  have meetPre u v (edge : (u,v) ∈ prior.zip prior.tail) := meet u v (by
+    rw [pieces]; exact List.mem_append_left _ edge)
+  have meetFirst u v (edge : (u,v) ∈ first.zip first.tail) := meet u v (by
+    rw [pieces]; exact List.mem_append_right _ (List.mem_append_left _ edge))
+  have meetSecond u v (edge : (u,v) ∈ second.zip second.tail) := meet u v (by
+    rw [pieces]; exact List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ edge)))
+  have meetPost u v (edge : (u,v) ∈ suffix.zip suffix.tail) := meet u v (by
+    rw [pieces]; exact List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ edge)))
+  have atPre s (mem : s ∈ pre) := apart s (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ mem)))
+  have atFirst s (mem : s ∈ firstMiddle) := apart s (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ mem)))
+  have atSecond s (mem : s ∈ secondMiddle) := apart s (List.mem_append_left _ (List.mem_append_right _ mem))
+  have atPost s (mem : s ∈ post) := apart s (List.mem_append_right _ mem)
+  obtain ⟨aStart, aFinish⟩ := crossing_sides aCross
+  obtain ⟨bStart, bFinish⟩ := crossing_sides bCross
+  obtain ⟨cStart, cFinish⟩ := crossing_sides cCross
+  have ab := across_uncrossed_runs meetFirst atFirst
+  have bc := across_uncrossed_runs meetSecond atSecond
+  have bDir : b.forward = !a.forward := by
+    have agrees := aFinish.symm.trans (ab.trans bStart)
+    cases ad : a.forward <;> cases bd : b.forward <;> simp_all
+  have cDir : c.forward = a.forward := by
+    have agrees := bFinish.symm.trans (bc.trans cStart)
+    cases ad : a.forward <;> cases bd : b.forward <;> cases cd : c.forward <;> simp_all
+  refine ⟨bDir, cDir, ?_, ?_⟩
+  · intro s mem
+    have left : s.start < line ↔ a.start < line := by
+      rcases List.mem_append.mp mem with preMem | middleMem
+      · exact prefix_at_crossing meetPre atPre s preMem
+      · exact (prefix_at_crossing (before := secondMiddle) (r := c)
+          (fun u v edge => meetSecond u v (by
+            change (u,v) ∈ (b :: (secondMiddle ++ [c])).zip _
+            cases secondMiddle with
+            | nil => simp at edge
+            | cons t ts => exact List.mem_cons_of_mem _ edge))
+          atSecond s middleMem).trans (cStart.trans (cDir ▸ aStart.symm))
+    have sep : s.right < line ∨ line < s.left := (List.mem_append.mp mem).elim (atPre s) (atSecond s)
+    simpa only [aStart] using start_side_of_run sep left
+  · intro s mem
+    have right : s.start < line ↔ a.finish < line := by
+      rcases List.mem_append.mp mem with middleMem | postMem
+      · exact (prefix_at_crossing (before := firstMiddle) (r := b)
+          (fun u v edge => meetFirst u v (by
+            change (u,v) ∈ (a :: (firstMiddle ++ [b])).zip _
+            cases firstMiddle with
+            | nil => simp at edge
+            | cons t ts => exact List.mem_cons_of_mem _ edge))
+          atFirst s middleMem).trans ab.symm
+      · exact (suffix_at_crossing meetPost atPost s postMem).trans (cFinish.trans (cDir ▸ aFinish.symm))
+    have sep : s.right < line ∨ line < s.left := (List.mem_append.mp mem).elim (atFirst s) (atPost s)
+    cases dir : a.forward <;> simpa [aFinish, dir] using start_side_of_run sep right
+
+end MapFolding.RayDiagram

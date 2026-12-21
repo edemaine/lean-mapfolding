@@ -55,7 +55,7 @@ private theorem gap_endpoints_min_max {w : List Junction} {x : WordPoint w → N
   · exact ⟨min_eq_left width.le, max_eq_right width.le⟩
 
 /-- Coordinates and ray counts at the reflected word indices of a reversed traversal. -/
-private theorem indexed_reverseRuns_geometry {w v : List Junction} {bound : Nat} {mirror : Bool}
+theorem indexed_reverseRuns_geometry {w v : List Junction} {bound : Nat} {mirror : Bool}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat}
     {xs : WordPoint v → Nat} {hs : RunIndex v → Nat}
     (order : WordDrawingOrder x h) (ord : WordDrawingOrder xs hs)
@@ -337,13 +337,13 @@ theorem exists_layout_of_falling_excursion_by_reversal {w : List Junction}
   have rising : HasRisingRightExcursion xs hs := ⟨atX, cut, rays, shape, direction heading, rise⟩
   exact rising.exists_layout ord inj valid (fun u bound => smaller u (bound.trans_eq size)) false
 
-private def spaceForTurn : Run → Run :=
+def spaceForTurn : Run → Run :=
   Run.reindex (fun x => 3 * x) (fun h => 2 * h + 1)
 
-private def shortWestRun (r : Run) : Run :=
+def shortWestRun (r : Run) : Run :=
   ⟨3 * r.finish, if r.forward then 3 * r.finish - 1 else 3 * r.finish + 1, 2 * r.height + 2, []⟩
 
-private theorem spaceForTurn_bounds (r : Run) :
+theorem spaceForTurn_bounds (r : Run) :
     (spaceForTurn r).left = 3 * r.left ∧ (spaceForTurn r).right = 3 * r.right ∧
     (spaceForTurn r).forward = r.forward := by
   constructor
@@ -354,12 +354,12 @@ private theorem spaceForTurn_bounds (r : Run) :
     omega
   · simp [spaceForTurn, Run.reindex, Run.forward]
 
-private theorem shortWestRun_forward (r : Run) : (shortWestRun r).forward = !r.forward := by
+theorem shortWestRun_forward (r : Run) : (shortWestRun r).forward = !r.forward := by
   have finish : (shortWestRun r).finish = (if r.forward then 3 * r.finish - 1 else 3 * r.finish + 1) := rfl
   change decide (3 * r.finish < (shortWestRun r).finish) = !r.forward
   cases heading : r.forward <;> simp [finish, heading]
 
-private theorem shortWestRun_apart {r : Run} {line : Nat} (different : r.finish ≠ line) :
+theorem shortWestRun_apart {r : Run} {line : Nat} (different : r.finish ≠ line) :
     (shortWestRun r).right < 3 * line ∨ 3 * line < (shortWestRun r).left := by
   have endAt : (shortWestRun r).finish = (if r.forward then 3 * r.finish - 1 else 3 * r.finish + 1) := rfl
   change max (3 * r.finish) (shortWestRun r).finish < 3 * line ∨
@@ -405,7 +405,7 @@ private theorem append_columnData (a b : List Run) :
   simp only [Segment.all_traversalData, List.flatMap_append]
 
 
-private theorem indexed_shortWest_geometry {w v : List Junction}
+theorem indexed_shortWest_geometry {w v : List Junction}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat}
     {xs : WordPoint v → Nat} {hs : RunIndex v → Nat}
     (order : WordDrawingOrder x h) (ord : WordDrawingOrder xs hs) (r : Run)
@@ -507,7 +507,7 @@ private theorem indexed_shortWest_geometry {w v : List Junction}
     rw [← mapRay, Finset.card_map]
 
 
-private theorem separator_avoids_stations_at_ray {w : List Junction}
+theorem separator_avoids_stations_at_ray {w : List Junction}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat} {line : Nat}
     (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
     (rayPresent : (raysAt x line).Nonempty) :
@@ -521,7 +521,7 @@ private theorem separator_avoids_stations_at_ray {w : List Junction}
   exact markerPoint_not_station ((switchWalls_eq_isRay j).symm.trans ray)
     ((stations isStation (eq.trans atLine.symm)) ▸ isStation)
 
-private theorem exists_layout_of_compatible_prefix {w v : List Junction}
+theorem exists_layout_of_compatible_prefix {w v : List Junction}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat}
     {xs : WordPoint v → Nat} {hs : RunIndex v → Nat} {first : Bool}
     (interval : JunctionInterval v.length w.length)

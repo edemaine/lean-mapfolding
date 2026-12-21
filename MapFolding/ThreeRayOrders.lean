@@ -872,7 +872,7 @@ theorem exists_left_side_order_of_three_crossings {w : List Junction}
     (heads : a.forward = true ∧ b.forward = false ∧ c.forward = true)
     (leftRuns : ∀ r ∈ pre ++ secondMiddle, r.right < line)
     (rightRuns : ∀ r ∈ firstMiddle ++ post, line < r.left)
-    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (smaller : ∀ u : List Junction, drawingSize u + 3 ≤ drawingSize w → CompatibleDrawingOrders u)
     (first : Bool) :
     Nonempty (SideWallOrder x line h first false) := by
   let full := pre ++ a :: (firstMiddle ++ b :: (secondMiddle ++ c :: post))
@@ -887,7 +887,7 @@ theorem exists_left_side_order_of_three_crossings {w : List Junction}
   have oldWord : word full = w := drawn ▸ word_drawWord_of_order order
   have capChecked : check capped = true :=
     check_leftThreePortCap_of_three_crossings valid cut positive levels aCross bCross cCross heads leftRuns rightRuns
-  have capSmaller : drawingSize (word capped) < drawingSize w := by
+  have capSmaller : drawingSize (word capped) + 3 ≤ drawingSize w := by
     obtain ⟨len, rays⟩ := leftThreePortCap_size_of_three_crossings valid cut aCross bCross cCross leftRuns
     change (word capped).length ≤ (word full).length at len
     change (word capped).countP Junction.switchWalls + 3 ≤ (word full).countP Junction.switchWalls at rays
