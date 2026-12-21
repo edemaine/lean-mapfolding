@@ -1,6 +1,7 @@
 import MapFolding.FinalCeilingOrders
 import MapFolding.CoveredCeilingSideCaps
 import MapFolding.PairedCeilingContraction
+import MapFolding.RunHeightRedraw
 
 /-! At the unique highest gap, a turn-only child can expose a wall for
 an attaching turn by sweeping the child together with the highest gap. -/
@@ -806,8 +807,99 @@ def EndpointAttachmentExposed {w : List Junction}
   (∃ j : Fin w.length, g = Fin.last w.length ∧ j.succ = g ∧
     ∀ k : Fin w.length, k ≠ j → k.val % 2 = j.val % 2 → GapExposesLink x h j.castSucc k)
 
-/-- In the remaining cases the highest gap sees no ray and all other
-gaps belong to a single lower component. -/
+/-- A gap whose run is highest at every abscissa admits one of the
+highest-gap constructions after raising its run. -/
+def HasAttachableLocalMaximum {w : List Junction}
+    (x : WordPoint w → Nat) (h : RunIndex w → Nat) : Prop :=
+  ∃ q : Gap w, (∀ p t, RunContains x q t → RunContains x p t → h (gapRun w p) ≤ h (gapRun w q)) ∧
+    (EndpointAttachmentHasRisingPaths x h q ∨ EndpointAttachmentExposed x h q ∨
+      ∃ j, VisibleToGap x h j q)
+
+/-- Lift a local maximum and use its attachment or its visible ray
+to construct an order of the original drawing. -/
+theorem exists_layout_of_attachable_local_maximum {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true)
+    (noCut : ∀ p : Gap w, 0 < p.val → p.val < w.length → ¬ Nonempty (CeilingCut x p))
+    (noRays : ∀ line, DiagramSeparator x line → raysAt x line = ∅)
+    (attachable : HasAttachableLocalMaximum x h)
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  obtain ⟨q, maximal, attach⟩ := attachable
+  obtain ⟨hs, inj, same, topRun⟩ := exists_highest_run_height_of_local_maximum injective q maximal
+  have ord := same.drawingOrder order
+  have valid := same.check order injective inj (fun {_ _} => stations) checked
+  have noSeparator (k : Fin w.length) (ray : (w.get k).switchWalls = true) :
+      ¬ DiagramSeparator x (x (markerPoint k)) := by
+    intro sep
+    have mem : k ∈ raysAt x (x (markerPoint k)) := mem_raysAt.mpr ⟨ray, rfl⟩
+    exact Finset.notMem_empty _ ((noRays _ sep) ▸ mem)
+  obtain ⟨p, marks, top, _, _⟩ := highest_gap_decomposition ord inj
+    (fun {_ _} => stations) valid noSeparator
+  have root : p = q := by
+    by_contra ne
+    have hlt := top q (fun eq => ne eq.symm)
+    by_cases run : gapRun w p = gapRun w q
+    · exact (lt_irrefl _) (run ▸ hlt)
+    · exact hlt.not_gt (topRun p run)
+  subst p
+  have rising {a b : Gap w} (path : Rising x h a b) : Rising x hs a b := by
+    induction path with
+    | single edge => exact .single ⟨edge.1, (same.on_gap_overlap order edge.1).mp edge.2⟩
+    | tail _ edge ih => exact .tail ih ⟨edge.1, (same.on_gap_overlap order edge.1).mp edge.2⟩
+  have exposed {a : Gap w} {k : Fin w.length} (free : GapExposesLink x h a k) :
+      GapExposesLink x hs a k := by
+    rcases free with through | ⟨l, r⟩ | ⟨l, r⟩
+    · exact Or.inl through
+    · exact Or.inr (Or.inl ⟨rising l, rising r⟩)
+    · exact Or.inr (Or.inr ⟨rising l, rising r⟩)
+  have connected := single_top_component_of_no_separator ord inj (fun {_ _} => stations) valid noSeparator
+  have within := highest_owns_all_gaps (order := ord) (injective := inj) valid connected top
+  have produce : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x hs := by
+    rcases attach with paths | exposure | ⟨j, seen⟩
+    · rcases paths with ⟨j, rfl, atStart, paths⟩ | ⟨j, rfl, atEnd, paths⟩
+      · exact exists_layout_of_initial_gap_with_rising_paths_to_attachment ord inj valid atStart top within
+          (fun p ne port ov => rising (paths p (by simpa only [atStart] using ne) port
+            (by simpa only [atStart] using ov))) smaller first
+      · exact exists_layout_of_final_gap_with_rising_paths_to_attachment ord inj valid atEnd top marks
+          (fun p ne port ov => rising (paths p (by simpa only [atEnd] using ne) port
+            (by simpa only [atEnd] using ov))) smaller first
+    · rcases exposure with ⟨j, rfl, atStart, exposure⟩ | ⟨j, rfl, atEnd, exposure⟩
+      · exact exists_layout_of_initial_gap_of_attachment ord inj valid atStart top within
+          (Or.inr fun k ne side => exposed (exposure k ne side)) smaller first
+      · exact exists_layout_of_final_gap_of_attachment ord inj valid atEnd top marks
+          (Or.inr fun k ne side => exposed (exposure k ne side)) smaller first
+    have newVisible : ∃ k, VisibleToGap x hs k q := ⟨j, (same.visibleToGap_iff order j q).mpr seen⟩
+    by_cases atStart : q = 0
+    · subst q
+      exact exists_layout_of_initial_gap_with_visible_ray ord inj valid newVisible top within smaller first
+    by_cases atFinish : q = Fin.last w.length
+    · subst q
+      exact exists_layout_of_final_gap_with_visible_ray ord inj valid newVisible top marks smaller first
+    have interior : 0 < q.val ∧ q.val < w.length :=
+      ⟨Nat.pos_of_ne_zero (fun eq => atStart (Fin.ext eq)),
+        lt_of_le_of_ne (Nat.le_of_lt_succ q.isLt) (fun eq => atFinish (Fin.ext eq))⟩
+    have covered : GapCovered x hs q := by
+      intro s lo hi
+      have other : ∃ p : Gap w, p ≠ q ∧
+          x (gapLeft w p) ≤ x s ∧ x s < x (gapRight w p) := by
+        by_contra! only
+        apply noCut q interior.1 interior.2
+        refine ⟨⟨x s, ⟨lo, hi⟩, fun p ne => ?_⟩⟩
+        have out := only p ne
+        omega
+      obtain ⟨p, ne, before, after⟩ := other
+      have range := Horizontal.gap_in_run_span_of_gaps order.gaps p
+      exact ⟨p, top p ne, range.1.trans before, after.trans_le range.2⟩
+    exact exists_layout_of_paired_highest_ceiling ord inj valid covered top marks newVisible smaller first
+  obtain ⟨layout, nested⟩ := produce
+  exact ⟨layout, fun a b lt ov => nested a b ((same.on_gap_overlap order ov).mp lt) ov⟩
+
+/-- The highest gap has a single lower component. No locally highest
+run has an applicable endpoint attachment or a visible ray. -/
 def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
     ∀ (w : List Junction),
       (∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) →
@@ -822,9 +914,7 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
       (∀ p : Gap w, p ≠ g → h (gapRun w p) < h (gapRun w g)) →
       (gapSegment order injective g).run.marks = [] →
       (∀ a, ¬ CeilingDecomposition order injective g a) →
-      (∀ j, ¬ VisibleToGap x h j g) →
-      ¬ EndpointAttachmentExposed x h g →
-      ¬ EndpointAttachmentHasRisingPaths x h g →
+      ¬ HasAttachableLocalMaximum x h →
       (GapCovered x h g ∨ g = 0 ∨ g = Fin.last w.length) →
       (∃ q : Gap w, h (gapRun w q) < h (gapRun w g) ∧
         ∀ p : Gap w, p ≠ g → (gapSegment order injective p).Within (gapSegment order injective q)) →
@@ -833,8 +923,8 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
           ¬ (t = 0 ∧ 0 < m ∧ x (gapLeft w g) ≤ (chain.component 0).val.val.spanLeft)) →
       ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h
 
-/-- The paired caps resolve every covered highest gap with a
-visible ray in the drawing-size induction. -/
+/-- Raise a locally highest run that admits an endpoint attachment
+or the visible-ray construction. -/
 theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
     (remaining : RemainingHighestGapOrdersAfterPairedCaps) :
     ∀ w, CompatibleDrawingOrders w := by
@@ -842,61 +932,53 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
   apply compatibleDrawingOrders_of_remaining_highest_gaps_after_left_cap
   intro w smaller first x h order injective stations checked noCut noRays g within highest marks covered
     noDecomposition noEndpoint noChildren
-  by_cases attachment : EndpointAttachmentHasRisingPaths x h g
-  · rcases attachment with ⟨j, rfl, atStart, paths⟩ | ⟨j, rfl, atEnd, paths⟩
-    · exact exists_layout_of_initial_gap_with_rising_paths_to_attachment order injective checked
-        atStart highest within (by simpa only [atStart] using paths) smaller first
-    · exact exists_layout_of_final_gap_with_rising_paths_to_attachment order injective checked
-        atEnd highest marks (by simpa only [atEnd] using paths) smaller first
-  by_cases exposed : EndpointAttachmentExposed x h g
-  · rcases exposed with ⟨j, rfl, atStart, exposure⟩ | ⟨j, rfl, atEnd, exposure⟩
-    · exact exists_layout_of_initial_gap_of_attachment order injective checked
-        atStart highest within (Or.inr exposure) smaller first
-    · exact exists_layout_of_final_gap_of_attachment order injective checked
-        atEnd highest marks (Or.inr exposure) smaller first
-  by_cases visible : GapCovered x h g ∧ ∃ j, VisibleToGap x h j g
-  · exact exists_layout_of_paired_highest_ceiling order injective checked visible.1 highest marks
-      visible.2 smaller first
-  · have finish := remaining w smaller first x h order injective (fun {_ _} => stations) checked noCut noRays
-      g within highest marks noDecomposition
-    by_cases relevant : GapCovered x h g
-    · have noVisible (j : Fin w.length) : ¬ VisibleToGap x h j g :=
-        fun ray => visible ⟨relevant, j, ray⟩
-      exact finish noVisible exposed attachment (Or.inl relevant)
-        (single_lower_gap_of_covered_highest_without_visible_ray order injective
-          (fun {_ _} => stations) checked relevant within highest noVisible) noChildren
-    · have endpoint : g = 0 ∨ g = Fin.last w.length := by
-        by_cases zero : g.val = 0
-        · exact Or.inl (Fin.ext zero)
-        · have final : w.length ≤ g.val := Nat.le_of_not_gt fun interior =>
-            relevant (covered (Nat.pos_of_ne_zero zero) interior)
-          exact Or.inr (Fin.ext (Nat.le_antisymm (Nat.le_of_lt_succ g.isLt) final))
-      by_cases small : w.length = 0
-      · have empty : w = [] := List.length_eq_zero_iff.mp small
-        subst w
-        let layout : TunnelWallOrder first ([] : List Junction).get :=
-          { wallRank := fun p => if p.1 then 1 else 0
-            distinct := by
-              rintro ⟨a, i⟩ ⟨b, j⟩ eq
-              have same : i = j := Fin.ext (by simp)
-              subst j
-              cases a <;> cases b <;> simp_all
-            ordered := fun _ => by change (0 : Fin 2) < 1; decide
-            laminar := fun {i j} ne =>
-              (ne (Fin.ext (by simp))).elim
-            step := fun j => Fin.elim0 j
-            links := fun j => Fin.elim0 j }
-        refine ⟨layout, fun p q low _ => ?_⟩
-        have same : p = q := Fin.ext (by simp)
-        rw [same] at low
-        exact ((lt_irrefl _) low).elim
-      · have other : ∃ p : Gap w, p ≠ g := by
-          rcases endpoint with rfl | rfl
-          · exact ⟨Fin.last w.length, fun eq => small (congrArg Fin.val eq)⟩
-          · exact ⟨0, fun eq => small (congrArg Fin.val eq.symm)⟩
-        exact finish (noEndpoint endpoint) exposed attachment (Or.inr endpoint)
-          (single_lower_gap_of_highest_endpoint_without_visible_ray order injective
-            (fun {_ _} => stations) noRays highest endpoint (noEndpoint endpoint) other) noChildren
+  by_cases promote : HasAttachableLocalMaximum x h
+  · exact exists_layout_of_attachable_local_maximum order injective (fun {_ _} => stations)
+      checked noCut noRays promote smaller first
+  have noVisible (j : Fin w.length) : ¬ VisibleToGap x h j g := by
+    intro sees
+    refine promote ⟨g, fun p _ _ _ => ?_, Or.inr (Or.inr ⟨j, sees⟩)⟩
+    by_cases eq : p = g
+    · rw [eq]
+    · exact (highest p eq).le
+  have finish := remaining w smaller first x h order injective (fun {_ _} => stations) checked noCut noRays
+    g within highest marks noDecomposition promote
+  by_cases relevant : GapCovered x h g
+  · exact finish (Or.inl relevant)
+      (single_lower_gap_of_covered_highest_without_visible_ray order injective
+        (fun {_ _} => stations) checked relevant within highest noVisible) noChildren
+  · have endpoint : g = 0 ∨ g = Fin.last w.length := by
+      by_cases zero : g.val = 0
+      · exact Or.inl (Fin.ext zero)
+      · have final : w.length ≤ g.val := Nat.le_of_not_gt fun interior =>
+          relevant (covered (Nat.pos_of_ne_zero zero) interior)
+        exact Or.inr (Fin.ext (Nat.le_antisymm (Nat.le_of_lt_succ g.isLt) final))
+    by_cases small : w.length = 0
+    · have empty : w = [] := List.length_eq_zero_iff.mp small
+      subst w
+      let layout : TunnelWallOrder first ([] : List Junction).get :=
+        { wallRank := fun p => if p.1 then 1 else 0
+          distinct := by
+            rintro ⟨a, i⟩ ⟨b, j⟩ eq
+            have same : i = j := Fin.ext (by simp)
+            subst j
+            cases a <;> cases b <;> simp_all
+          ordered := fun _ => by change (0 : Fin 2) < 1; decide
+          laminar := fun {i j} ne =>
+            (ne (Fin.ext (by simp))).elim
+          step := fun j => Fin.elim0 j
+          links := fun j => Fin.elim0 j }
+      refine ⟨layout, fun p q low _ => ?_⟩
+      have same : p = q := Fin.ext (by simp)
+      rw [same] at low
+      exact ((lt_irrefl _) low).elim
+    · have other : ∃ p : Gap w, p ≠ g := by
+        rcases endpoint with rfl | rfl
+        · exact ⟨Fin.last w.length, fun eq => small (congrArg Fin.val eq)⟩
+        · exact ⟨0, fun eq => small (congrArg Fin.val eq.symm)⟩
+      exact finish (Or.inr endpoint)
+        (single_lower_gap_of_highest_endpoint_without_visible_ray order injective
+          (fun {_ _} => stations) noRays highest endpoint noVisible other) noChildren
 
 theorem compatibleDrawingOrders_of_remaining_highest_gaps
     (remaining : ∀ (w : List Junction),
