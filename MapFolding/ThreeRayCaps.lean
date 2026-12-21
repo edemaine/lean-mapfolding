@@ -32,7 +32,8 @@ private theorem moveRightBoundary_marks_of_below {r : Run} {line new : Nat}
   conv_rhs => rw [← List.map_id r.marks]
   exact List.map_congr_left (fun m mem => by simp [(marks m mem).ne])
 
-private theorem moveRightBoundary_data {r : Run} {line new : Nat}
+/-- Moving a right port keeps its left endpoint, marks, and heading. -/
+theorem moveRightBoundary_data {r : Run} {line new : Nat}
     (ordered : r.wellOrdered = true) (right : r.right ≤ line) (outward : line ≤ new) :
     let moved := r.moveRightBoundary line new
     moved.left = r.left ∧ moved.right = (if r.right = line then new else r.right) ∧

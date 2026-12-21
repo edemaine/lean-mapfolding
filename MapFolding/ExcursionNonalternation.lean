@@ -563,3 +563,394 @@ theorem RightExcursion.cap_port_pairs {runs : List Run} {line top : Nat}
       (bounded _ (f.path_subset (leave f))) (e.nonalternating f valid separate)
 
 end MapFolding.RayDiagram
+
+namespace MapFolding.RayDiagram
+
+/-- Two cap ends share a far coordinate exactly when their heights
+are equal or matched. -/
+theorem min_mate_eq_iff {mate : Nat → Nat} (involutive : Function.Involutive mate) (a b : Nat) :
+    min a (mate a) = min b (mate b) ↔ a = b ∨ mate a = b := by
+  constructor
+  · intro eq
+    rcases le_total a (mate a) with aLow | aHigh <;> rcases le_total b (mate b) with bLow | bHigh
+    · exact Or.inl ((min_eq_left aLow).symm.trans (eq.trans (min_eq_left bLow)))
+    · have same := (min_eq_left aLow).symm.trans (eq.trans (min_eq_right bHigh))
+      exact Or.inr ((congrArg mate same).trans (involutive b))
+    · exact Or.inr ((min_eq_right aHigh).symm.trans (eq.trans (min_eq_left bLow)))
+    · have same := (min_eq_right aHigh).symm.trans (eq.trans (min_eq_right bHigh))
+      exact Or.inl ((involutive a).symm.trans ((congrArg mate same).trans (involutive b)))
+  · rintro (rfl | rfl)
+    · rfl
+    · rw [involutive a, min_comm]
+
+end MapFolding.RayDiagram
+
+namespace MapFolding.RayDiagram.RightExcursion
+
+variable {runs : List Run} {line : Nat}
+
+private theorem index_enter (e : RightExcursion runs line) (nodup : runs.Nodup) :
+    runs.idxOf e.enter = e.pre.length := by
+  have apart := (List.nodup_append.mp (e.parts ▸ nodup)).2.2
+  have outside : e.enter ∉ e.pre := by
+    intro mem
+    exact apart e.enter mem e.enter List.mem_cons_self rfl
+  exact (congrArg (List.idxOf e.enter) e.parts).trans (by simp [List.idxOf_append_of_notMem outside])
+
+private theorem index_leave (e : RightExcursion runs line) (nodup : runs.Nodup) :
+    runs.idxOf e.leave = e.pre.length + e.middle.length + 1 := by
+  have read : runs = (e.pre ++ e.enter :: e.middle) ++ e.leave :: e.post := by
+    exact e.parts.trans (by simp only [List.append_assoc, List.cons_append])
+  have apart := (List.nodup_append.mp (read ▸ nodup)).2.2
+  have outside : e.leave ∉ e.pre ++ e.enter :: e.middle := by
+    intro mem
+    exact apart e.leave mem e.leave List.mem_cons_self rfl
+  refine (congrArg (List.idxOf e.leave) read).trans ?_
+  rw [List.idxOf_append_of_notMem outside]
+  simp
+  omega
+
+private theorem index_middle (e : RightExcursion runs line) (nodup : runs.Nodup) {r : Run} (mem : r ∈ e.middle) :
+    e.pre.length < runs.idxOf r ∧ runs.idxOf r < e.pre.length + e.middle.length + 1 := by
+  have read : runs = (e.pre ++ [e.enter]) ++ (e.middle ++ e.leave :: e.post) := by
+    exact e.parts.trans (by simp only [List.append_assoc, List.singleton_append])
+  have apart := (List.nodup_append.mp (read ▸ nodup)).2.2
+  have outside : r ∉ e.pre ++ [e.enter] := by
+    intro prior
+    exact apart r prior r (List.mem_append_left _ mem) rfl
+  have idx := List.idxOf_lt_length_of_mem mem
+  rw [congrArg (List.idxOf r) read, List.idxOf_append_of_notMem outside, List.idxOf_append_of_mem mem]
+  simp only [List.length_append, List.length_singleton]
+  omega
+
+private theorem index_in_path (e : RightExcursion runs line) (nodup : runs.Nodup) {r : Run} (mem : r ∈ e.path) :
+    runs.idxOf e.enter ≤ runs.idxOf r ∧ runs.idxOf r ≤ runs.idxOf e.leave := by
+  simp only [path, List.mem_cons, List.mem_append, List.not_mem_nil, or_false] at mem
+  rcases mem with rfl | middle | rfl
+  · rw [e.index_enter nodup, e.index_leave nodup]
+    omega
+  · have sides := e.index_middle nodup middle
+    rw [e.index_enter nodup, e.index_leave nodup]
+    omega
+  · rw [e.index_enter nodup, e.index_leave nodup]
+    omega
+
+private theorem mem_middle_of_index (e : RightExcursion runs line) (nodup : runs.Nodup) {r : Run}
+    (mem : r ∈ runs) (begin : runs.idxOf e.enter < runs.idxOf r) (ends : runs.idxOf r < runs.idxOf e.leave) :
+    r ∈ e.middle := by
+  have caseSplit := mem
+  rw [e.parts] at caseSplit
+  simp only [List.mem_append, List.mem_cons] at caseSplit
+  rcases caseSplit with prior | rfl | central | rfl | later
+  · have idx := List.idxOf_lt_length_of_mem prior
+    have same : runs.idxOf r = e.pre.idxOf r := by
+      exact (congrArg (List.idxOf r) e.parts).trans (List.idxOf_append_of_mem prior)
+    rw [same, e.index_enter nodup] at begin
+    omega
+  · exact (Nat.lt_irrefl _ begin).elim
+  · exact central
+  · exact (Nat.lt_irrefl _ ends).elim
+  · have read : runs = (e.pre ++ e.enter :: (e.middle ++ [e.leave])) ++ e.post := by
+      exact e.parts.trans (by simp only [List.append_assoc, List.cons_append, List.nil_append])
+    have apart := (List.nodup_append.mp (read ▸ nodup)).2.2
+    have outside : r ∉ e.pre ++ e.enter :: (e.middle ++ [e.leave]) :=
+      fun earlier => apart r earlier r later rfl
+    rw [e.index_leave nodup, congrArg (List.idxOf r) read, List.idxOf_append_of_notMem outside] at ends
+    simp only [List.length_append, List.length_cons] at ends
+    omega
+
+private theorem left_enter (e : RightExcursion runs line) : e.enter.left < line :=
+  (min_le_left _ _).trans_lt e.entering.1
+
+private theorem index_injective {r s : Run} (rm : r ∈ runs) (sm : s ∈ runs)
+    (same : runs.idxOf r = runs.idxOf s) : r = s := by
+  have eqR := List.getElem?_idxOf rm
+  have eqS := List.getElem?_idxOf sm
+  rw [same] at eqR
+  exact Option.some.inj (eqR.symm.trans eqS)
+
+private theorem no_intersection_of_enter_before (e f : RightExcursion runs line) (nodup : runs.Nodup)
+    (earlier : runs.idxOf e.enter < runs.idxOf f.enter) (r : Run) (rm : r ∈ e.path) (sm : r ∈ f.path) :
+    False := by
+  have endBound := (e.index_in_path nodup rm).2
+  have startBound := (f.index_in_path nodup sm).1
+  have beforeFinish := startBound.trans endBound
+  rcases lt_or_eq_of_le beforeFinish with before | same
+  · have inside := e.mem_middle_of_index nodup (f.path_subset (by simp [path])) earlier before
+    exact (lt_asymm (e.inside f.enter inside) f.left_enter)
+  · have eq := index_injective (f.path_subset (by simp [path])) (e.path_subset (by simp [path])) same
+    have enterLeft := f.entering.1
+    rw [eq] at enterLeft
+    exact lt_asymm enterLeft e.leaving.2
+
+/-- Right excursions that enter at different runs are disjoint.
+Their consecutive crossing intervals cannot overlap in traversal. -/
+theorem disjoint_of_enter_ne (e f : RightExcursion runs line) (nodup : runs.Nodup) (distinct : e.enter ≠ f.enter) :
+    ∀ r ∈ e.path, r ∉ f.path := by
+  intro r rm fm
+  have different : runs.idxOf e.enter ≠ runs.idxOf f.enter := fun same =>
+    distinct (index_injective (e.path_subset (by simp [path])) (f.path_subset (by simp [path])) same)
+  rcases lt_or_gt_of_ne different with before | after
+  · exact e.no_intersection_of_enter_before f nodup before r rm fm
+  · exact f.no_intersection_of_enter_before e nodup after r fm rm
+
+end MapFolding.RayDiagram.RightExcursion
+
+namespace MapFolding.RayDiagram
+
+private theorem first_of_filtered {α : Type} (p : α → Bool) {xs filtered : List α} {a : α}
+    (read : xs.filter p = a :: filtered) :
+    ∃ pre post, xs = pre ++ a :: post ∧ (∀ r ∈ pre, p r = false) ∧ p a = true := by
+  induction xs with
+  | nil => simp at read
+  | cons h tail ih =>
+    cases keep : p h
+    · obtain ⟨pre, post, eq, none, kept⟩ := ih (by simpa [keep] using read)
+      refine ⟨h :: pre, post, by rw [eq]; rfl, ?_, kept⟩
+      intro r mem
+      rcases List.mem_cons.mp mem with rfl | before
+      · exact keep
+      · exact none r before
+    · simp only [List.filter_cons, keep, ite_true, List.cons.injEq] at read
+      obtain ⟨rfl, _⟩ := read
+      exact ⟨[], tail, rfl, by simp, keep⟩
+
+/-- Consecutive retained elements in a filtered list bound a contiguous
+interval of discarded elements in the original list. -/
+private theorem factor_of_filtered_adjacent {α : Type} (p : α → Bool) {xs : List α} {a b : α}
+    (edge : (a,b) ∈ (xs.filter p).zip (xs.filter p).tail) :
+    ∃ pre between post, xs = pre ++ a :: (between ++ b :: post) ∧
+      p a = true ∧ p b = true ∧ ∀ r ∈ between, p r = false := by
+  induction xs with
+  | nil => simp at edge
+  | cons h tail ih =>
+    have lift (adj : (a,b) ∈ (tail.filter p).zip (tail.filter p).tail) :
+        ∃ pre between post, h :: tail = pre ++ a :: (between ++ b :: post) ∧
+          p a = true ∧ p b = true ∧ ∀ r ∈ between, p r = false := by
+      obtain ⟨pre, between, post, eq, aKept, bKept, discarded⟩ := ih adj
+      exact ⟨h :: pre, between, post, by rw [eq]; rfl, aKept, bKept, discarded⟩
+    cases keep : p h
+    · exact lift (by simpa [keep] using edge)
+    · simp only [List.filter_cons, keep, ite_true] at edge
+      cases read : tail.filter p with
+      | nil => simp [read] at edge
+      | cons c more =>
+        rw [read] at edge
+        change (a,b) ∈ (h,c) :: (c :: more).zip more at edge
+        rcases List.mem_cons.mp edge with first | rest
+        · obtain ⟨rfl, rfl⟩ := Prod.mk.inj first
+          obtain ⟨between, post, rfl, discarded, kept⟩ := first_of_filtered p read
+          exact ⟨[], between, post, rfl, keep, kept, discarded⟩
+        · exact lift (by rwa [read])
+
+private theorem adjacent_original {α : Type} (pre post : List α) (a b : α) :
+    (a,b) ∈ (pre ++ a :: b :: post).zip (pre ++ a :: b :: post).tail := by
+  rw [zip_tail_at_crossing]
+  exact List.mem_append_right _ (by simp)
+
+private theorem adjacent_leading {α : Type} (pre between post : List α) (a b : α) (r : α) :
+    (a,r) ∈ (pre ++ a :: (r :: between ++ b :: post)).zip (pre ++ a :: (r :: between ++ b :: post)).tail := by
+  simpa only [List.cons_append] using adjacent_original pre (between ++ b :: post) a r
+
+private theorem last_adjacent {α : Type} (pre between post : List α) (a b : α)
+    (nonempty : between ≠ []) :
+    (between.getLast nonempty, b) ∈
+      (pre ++ a :: (between ++ b :: post)).zip (pre ++ a :: (between ++ b :: post)).tail := by
+  let last := between.getLast nonempty
+  have read : between = between.dropLast ++ [last] := (List.dropLast_append_getLast nonempty).symm
+  have full : pre ++ a :: (between ++ b :: post) = (pre ++ a :: between.dropLast) ++ last :: b :: post := by
+    conv_lhs => rw [read]
+    simp [List.append_assoc]
+  rw [full]
+  exact adjacent_original _ _ _ _
+
+end MapFolding.RayDiagram
+
+namespace MapFolding.RayDiagram
+
+private theorem meets_of_check {full : List Run} (checked : check full = true) {a b : Run}
+    (edge : (a,b) ∈ full.zip full.tail) : a.finish = b.start := by
+  have joined := joins_of_check checked edge
+  simp only [joins, Bool.and_eq_true, beq_iff_eq] at joined
+  exact joined.1.1
+
+private theorem removed_left_side {full : List Run} {line : Nat} (checked : check full = true)
+    (noEndpoint : ∀ r ∈ full, r.left ≠ line) {r : Run} (mem : r ∈ full)
+    (removed : (decide (max 0 r.left < min line r.right)) = false) :
+    line < r.left := by
+  have width := r.start_ne_finish (List.all_eq_true.mp (ordered_of_check checked) r mem)
+  have no := noEndpoint r mem
+  have missing : ¬ max 0 r.left < min line r.right := of_decide_eq_false removed
+  unfold Run.left Run.right at *
+  omega
+
+private theorem source_adjacent_left {pre between post : List Run} {a b : Run} {line : Nat}
+    (checked : check (pre ++ a :: (between ++ b :: post)) = true)
+    (leftA : a.left < line) (leftB : b.left < line)
+    (far : ∀ r ∈ between, line < r.left) (fresh : a.finish ≠ line) :
+    let full := pre ++ a :: (between ++ b :: post)
+    ((a,b) ∈ full.zip full.tail ∧ a.finish < line) ∨
+    ∃ e : RightExcursion full line, e.enter = a ∧ e.leave = b := by
+  let full := pre ++ a :: (between ++ b :: post)
+  change ((a,b) ∈ full.zip full.tail ∧ a.finish < line) ∨ _
+  suffices
+      ((a,b) ∈ full.zip full.tail ∧ a.finish < line) ∨
+      (line < a.finish ∧ line < b.start) by
+    rcases this with internal | right
+    · exact Or.inl internal
+    · refine Or.inr ⟨⟨pre,a,between,b,post,rfl,?_,?_,far⟩,rfl,rfl⟩
+      · unfold Run.left at leftA
+        omega
+      · unfold Run.left at leftB
+        omega
+  cases shape : between with
+  | nil =>
+    have pair : (a,b) ∈ full.zip full.tail := by simpa [full, shape] using adjacent_original pre post a b
+    have meeting := meets_of_check checked pair
+    rcases lt_or_gt_of_ne fresh with before | after
+    · exact Or.inl ⟨pair, before⟩
+    · exact Or.inr ⟨after, meeting ▸ after⟩
+  | cons r tail =>
+    have entering : (a,r) ∈ full.zip full.tail := by simpa [full, shape] using adjacent_leading pre tail post a b r
+    have nonempty : between ≠ [] := by simp [shape]
+    let last := between.getLast nonempty
+    have leaving : (last,b) ∈ full.zip full.tail := last_adjacent pre between post a b nonempty
+    have rightFirst := (far r (shape.symm ▸ List.mem_cons_self)).trans_le (min_le_left _ _)
+    have rightLast := (far last (List.getLast_mem nonempty)).trans_le (min_le_right _ _)
+    exact Or.inr ⟨(meets_of_check checked entering).symm ▸ rightFirst, (meets_of_check checked leaving) ▸ rightLast⟩
+
+/-- Consecutive runs in a left slice either retain their old connector,
+or end at two ports of a right excursion of the original drawing. -/
+theorem adjacent_left_slice {runs : List Run} {line : Nat} (checked : check runs = true)
+    (fresh : line ∉ stationAbscissas runs) (noLeft : ∀ r ∈ runs, r.left ≠ line)
+    {r s : Run} (edge : (r,s) ∈ (slice runs 0 line).zip (slice runs 0 line).tail) :
+    (r.finish < line ∧ s.start < line ∧ joins (slice runs 0 line) r s = true) ∨
+      (r.finish = line ∧ s.start = line ∧
+        ∃ e : RightExcursion runs line, e.enter.height = r.height ∧ e.leave.height = s.height) := by
+  let keep (t : Run) : Bool := max 0 t.left < min line t.right
+  let clip (t : Run) := t.clipped 0 line
+  change (r,s) ∈ ((runs.filter keep).map clip).zip ((runs.filter keep).map clip).tail at edge
+  rw [← List.map_tail, List.zip_map] at edge
+  obtain ⟨⟨a,b⟩, source, eq⟩ := List.mem_map.mp edge
+  change (clip a, clip b) = (r,s) at eq
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+  obtain ⟨pre, between, post, pieces, aKept, bKept, discarded⟩ := factor_of_filtered_adjacent keep source
+  have aWidth : max 0 a.left < min line a.right := of_decide_eq_true aKept
+  have bWidth : max 0 b.left < min line b.right := of_decide_eq_true bKept
+  have aLeft : a.left < line := (le_max_right _ _).trans_lt (aWidth.trans_le (min_le_left _ _))
+  have bLeft : b.left < line := (le_max_right _ _).trans_lt (bWidth.trans_le (min_le_left _ _))
+  have absentA : a.finish ≠ line := by
+    intro atLine
+    apply fresh
+    exact List.mem_append_right _ (List.mem_map.mpr ⟨a,by rw [pieces]; simp,atLine⟩)
+  have otherSide (t : Run) (tm : t ∈ between) : line < t.left :=
+    removed_left_side checked noLeft (by rw [pieces]; simp [tm]) (discarded t tm)
+  have facts := source_adjacent_left (pre := pre) (post := post)
+    (pieces ▸ checked) aLeft bLeft otherSide absentA
+  rcases facts with ⟨pair, inside⟩ | ⟨e, en, le⟩
+  · have connected : (a,b) ∈ runs.zip runs.tail := pieces.symm ▸ pair
+    have joined := joins_slice_of_positive checked connected (Nat.zero_le a.finish) inside.le aWidth bWidth
+    have aBefore : (clip a).finish < line := by
+      unfold clip Run.clipped
+      cases go : a.forward
+      · have left : a.left = a.finish := by
+          exact min_eq_right (Nat.le_of_not_gt (of_decide_eq_false go))
+        simp [left, inside]
+      · have right : a.right = a.finish := max_eq_right (of_decide_eq_true go).le
+        simp [right, inside, Nat.min_eq_right inside.le]
+    have touch : (clip a).finish = (clip b).start := (Bool.and_eq_true_iff.mp
+      (Bool.and_eq_true_iff.mp joined).1).1 |> beq_iff_eq.mp
+    exact Or.inl ⟨aBefore, touch ▸ aBefore, joined⟩
+  · have aPort : a.start < line ∧ line < a.finish := en ▸ e.entering
+    have bPort : b.finish < line ∧ line < b.start := le ▸ e.leaving
+    have aForward : a.forward = true := decide_eq_true (aPort.1.trans aPort.2)
+    have bForward : b.forward = false := decide_eq_false (bPort.1.trans bPort.2).not_gt
+    have aBound : (clip a).finish = line := by
+      simp [clip, Run.clipped, aForward, Run.right, min_eq_left (aPort.2.trans_le (le_max_right _ _)).le]
+    have bBound : (clip b).start = line := by
+      simp [clip, Run.clipped, bForward, Run.right, min_eq_left (bPort.2.trans_le (le_max_left _ _)).le]
+    refine Or.inr ⟨aBound,bBound,?_⟩
+    let e' : RightExcursion runs line := pieces.symm ▸ e
+    have sameEn : e'.enter = e.enter := by
+      change (pieces.symm ▸ e : RightExcursion runs line).enter = _
+      cases pieces
+      rfl
+    have sameLe : e'.leave = e.leave := by
+      change (pieces.symm ▸ e : RightExcursion runs line).leave = _
+      cases pieces
+      rfl
+    exact ⟨e', (congrArg Run.height (sameEn.trans en)).trans (Run.clipped_height _ _ _).symm,
+      (congrArg Run.height (sameLe.trans le)).trans (Run.clipped_height _ _ _).symm⟩
+
+end MapFolding.RayDiagram
+
+namespace MapFolding.RayDiagram
+
+private theorem zip_tail_fst_sublist {α : Type} (xs : List α) :
+    ((xs.zip xs.tail).map Prod.fst).Sublist xs := by
+  induction xs with
+  | nil => simp
+  | cons r tail ih =>
+    cases tail with
+    | nil => simp
+    | cons s rest => exact ih.cons_cons r
+
+/-- The pairs of consecutive boundary ports in a left slice. -/
+def leftSlicePortEdges (runs : List Run) (line : Nat) : List (Run × Run) :=
+  let core := slice runs 0 line
+  (core.zip core.tail).filter fun (a,b) => a.finish = line && b.start = line
+
+/-- The cap pairing is read directly from the adjacency list of the
+left slice. Opposite-side excursions give its nonalternating pairs. -/
+theorem leftSlice_port_pairs {runs : List Run} {line top : Nat}
+    (checked : check runs = true) (fresh : line ∉ stationAbscissas runs)
+    (noLeft : ∀ r ∈ runs, r.left ≠ line) (valid : RunConditions (slice runs 0 line))
+    (bounded : ∀ r ∈ runs, r.height ≤ top) :
+    let level (h : Nat) := top + 1 + (top - h)
+    let pairs := (leftSlicePortEdges runs line).map (fun (a,b) => (level a.height, level b.height))
+    (pairs.flatMap (fun (a,b) => [a,b])).Nodup ∧ pairs.Pairwise (fun (a,b) (c,d) => ¬ Alternates a b c d) := by
+  classical
+  let core := slice runs 0 line
+  let edges := leftSlicePortEdges runs line
+  let level (h : Nat) := top + 1 + (top - h)
+  let levelPair (p : Run × Run) := (level p.1.height, level p.2.height)
+  have existence (p : {p // p ∈ edges}) :
+      ∃ e : RightExcursion runs line, e.enter.height = p.val.1.height ∧ e.leave.height = p.val.2.height := by
+    have mem := List.mem_filter.mp p.property
+    obtain ⟨hitA, _⟩ := Bool.and_eq_true_iff.mp mem.2
+    have cut : p.val.1.finish = line := of_decide_eq_true hitA
+    rcases adjacent_left_slice checked fresh noLeft mem.1 with ⟨before, _, _⟩ | ⟨_, _, ex⟩
+    · exact (before.ne cut).elim
+    · exact ex
+  choose excursion labels using existence
+  let all := edges.attach.map excursion
+  have distinctStarts : (edges.map Prod.fst).Nodup :=
+    (List.filter_sublist.map _).nodup ((zip_tail_fst_sublist core).nodup valid.heights.of_map)
+  have projectionNodup : (edges.attach.map fun e => e.val.1).Nodup := by
+    rw [List.attach_map_val]
+    exact distinctStarts
+  have different : edges.attach.Pairwise (fun p q => p.val.1 ≠ q.val.1) :=
+    List.pairwise_map.mp (List.nodup_iff_pairwise_ne.mp projectionNodup)
+  have disjoint : all.Pairwise (fun e f => ∀ r ∈ e.path, r ∉ f.path) := by
+    apply List.pairwise_map.mpr
+    refine different.imp (fun {p q} distinct => ?_)
+    apply RightExcursion.disjoint_of_enter_ne _ _ (heights_nodup_of_check checked).of_map
+    intro same
+    apply distinct
+    have pm := (List.of_mem_zip (List.mem_filter.mp p.property).1).1
+    have qm := (List.of_mem_zip (List.mem_filter.mp q.property).1).1
+    exact List.inj_on_of_nodup_map valid.heights pm qm
+      ((labels p).1.symm.trans ((congrArg Run.height same).trans (labels q).1))
+  have samePairs : (all.map fun e => (level e.enter.height, level e.leave.height)) = edges.map levelPair := by
+    rw [← List.attach_map_val (l := edges) (f := levelPair)]
+    simp only [all, List.map_map]
+    apply List.map_congr_left
+    intro p _
+    exact Prod.ext (congrArg level (labels p).1) (congrArg level (labels p).2)
+  have out := RightExcursion.cap_port_pairs checked bounded all disjoint
+  change (((all.map fun e => (level e.enter.height, level e.leave.height)).flatMap (fun (a,b) => [a,b])).Nodup) ∧
+    (all.map fun e => (level e.enter.height, level e.leave.height)).Pairwise (fun (a,b) (c,d) => ¬ Alternates a b c d) at out
+  rw [samePairs] at out
+  exact out
+
+end MapFolding.RayDiagram
