@@ -2,6 +2,7 @@ import MapFolding.CoveredCeilingBlock
 import MapFolding.DiagramSlice
 import MapFolding.RayExtension
 import MapFolding.ValleyArrangement
+import MapFolding.BoundaryCapOrders
 import MapFolding.RayPairInsertion
 
 namespace MapFolding.RayDiagram
@@ -659,3 +660,93 @@ theorem exists_two_separators_at_highest_gap {w : List Junction}
     pair.check_insert_on_highest checked below lead tail (fresh readJ) (fresh readK) align zero⟩
 
 end MapFolding.RayFaceAccounting
+
+namespace MapFolding.RayDiagram
+
+open RayMatching DiagramSeparator
+
+/-- After capping the right cut of an auxiliary pair, the slice to
+the right of the left cut still satisfies the horizontal run checks.
+Only artificial caps are shortened there. Marks inside the window
+are screened from those caps by the original highest run. -/
+theorem runConditions_right_slice_of_paired_cap {runs : List Run} {left right hi top : Nat}
+    (checked : check runs = true) (first : IsSeparator runs left) (second : IsSeparator runs right)
+    (apart : left < right) (bounded : ∀ r ∈ runs, r.height ≤ top)
+    {roof : Run} (roofMem : roof ∈ runs) (span : roof.left < left ∧ right < roof.right)
+    (highest : ∀ r ∈ runs, r ≠ roof → r.height < roof.height)
+    (clear : ∀ m ∈ roof.marks, ¬ (left < m.1 ∧ m.1 < right))
+    (valid : RunConditions (capLeftSlice runs right top))
+    (hiBound : ∀ r ∈ capLeftSlice runs right top, r.right ≤ hi) :
+    RunConditions (slice (capLeftSlice runs right top) left hi) := by
+  let core := slice runs 0 right
+  let ports := core.filter fun r => r.right = right
+  let pairs := (leftSlicePortEdges runs right).map (fun (a,b) => (boundaryCapHeight top a, boundaryCapHeight top b))
+  let mate := portMate pairs
+  let far (r : Run) := min (boundaryCapHeight top r) (mate (boundaryCapHeight top r))
+  let move (r : Run) := r.moveRightBoundary right (boundaryPortX right top r)
+  let cap (r : Run) := boundaryCap right top (far r) r
+  let capped := capLeftSlice runs right top
+  have perm : (core.map move ++ ports.map cap).Perm capped :=
+    insertBoundaryCaps_perm right top far core
+  have moved_member (r : Run) (rm : r ∈ core) : move r ∈ capped :=
+    perm.mem_iff.mp (List.mem_append_left _ (List.mem_map_of_mem rm))
+  have clipped_data {r : Run} (rm : r ∈ runs) (pos : max 0 r.left < min right r.right) :
+      (move (r.clipped 0 right)).left = r.left ∧
+      (move (r.clipped 0 right)).height = r.height ∧
+      (move (r.clipped 0 right)).right ≥ (r.clipped 0 right).right ∧
+      (move (r.clipped 0 right)).marks = (r.clipped 0 right).marks := by
+    let s := r.clipped 0 right
+    have ord := Run.clipped_ordered (List.all_eq_true.mp (ordered_of_check checked) r rm) pos
+    obtain ⟨lo, hi, _⟩ := Run.clipped_bounds pos
+    have outward : right ≤ boundaryPortX right top s := by unfold boundaryPortX; omega
+    have ⟨minPoint, maxPoint, marks, _⟩ := moveRightBoundary_data ord (hi.trans_le (min_le_left _ _)) outward
+    refine ⟨minPoint.trans (lo.trans (Nat.zero_max _)), Run.clipped_height _ _ _, ?_, marks⟩
+    rw [maxPoint]
+    by_cases touch : s.right = right
+    · rw [ite_eq_left touch, touch]
+      exact outward
+    · rw [ite_eq_right touch]
+  have rootWidth : max 0 roof.left < min right roof.right := by omega
+  let screen := move (roof.clipped 0 right)
+  have screenMem : screen ∈ capped :=
+    moved_member _ (mem_slice.mpr ⟨roof, roofMem, rootWidth, rfl⟩)
+  have ⟨screenLeft, screenHeight, screenRight, _⟩ := clipped_data roofMem rootWidth
+  have cover (p : Nat) (lo : left ≤ p) (high : p ≤ right) : screen.covers p = true := by
+    have endBound := (Run.clipped_bounds rootWidth).2.1.trans (min_eq_left span.2.le)
+    have lo' : screen.left ≤ p := screenLeft.trans_le (span.1.le.trans lo)
+    have hi' : p ≤ screen.right := (high.trans_eq endBound.symm).trans screenRight
+    simp [Run.covers, lo', hi']
+  have noMark (r : Run) (rm : r ∈ capped) (m : Mark) (mm : m ∈ r.marks) (lo : left < m.1) :
+      m.1 < right ∧ r.height < screen.height := by
+    rcases List.mem_append.mp (perm.mem_iff.mpr rm) with moved | artificial
+    · obtain ⟨s, sm, rfl⟩ := List.mem_map.mp moved
+      obtain ⟨old, oldMem, positive, rfl⟩ := mem_slice.mp sm
+      obtain ⟨_, level, _, read⟩ := clipped_data oldMem positive
+      rw [read, Run.clipped_marks] at mm
+      have mark : m ∈ old.marks ∧ 0 < m.1 ∧ m.1 < right := by simpa only [List.mem_filter,
+        Bool.and_eq_true, decide_eq_true_eq] using mm
+      have other : old ≠ roof := fun eq => clear m (eq ▸ mark.1) ⟨lo, mark.2.2⟩
+      exact ⟨mark.2.2, level.trans_lt ((highest old oldMem other).trans_eq screenHeight.symm)⟩
+    · obtain ⟨s, _, rfl⟩ := List.mem_map.mp artificial
+      change m ∈ (boundaryCap right top (far s) s).marks at mm
+      simp at mm
+  apply valid.slice_of_balanced_shortened_segments
+  intro r rm a b seg width shortened
+  have ordered := List.all_eq_true.mp valid.ordered r rm
+  have ends := r.segment_endpoints_mem seg
+  have bBound := ((r.point_between_edges ordered ends.2).2).trans (hiBound r rm)
+  have past : a < left := shortened.resolve_right bBound.not_gt
+  have after : left < b := (le_max_left _ _).trans_lt (width.trans_le (min_le_right _ _))
+  have high : top < r.height := Nat.lt_of_not_ge fun low =>
+    capLeftSlice_low_separated checked first second apart bounded valid r rm low a b seg ⟨past, after⟩
+  have screenLow : screen.height < r.height := (screenHeight.trans_le (bounded roof roofMem)).trans_lt high
+  apply visibleBalance_eq_zero_of_no_visible_marks
+  intro s sm m mark lo _
+  obtain ⟨rightBound, below⟩ := noMark s sm m mark ((le_max_left _ _).trans_lt lo)
+  have blocked : (capped.any fun q => s.height < q.height && q.height < r.height && q.covers m.1) = true :=
+    List.any_eq_true.mpr ⟨screen, screenMem, by
+      simp [below, screenLow, cover m.1 ((le_max_left _ _).trans_lt lo).le rightBound.le]⟩
+  change visible capped s r m.1 = false
+  simp [visible, blocked]
+
+end MapFolding.RayDiagram

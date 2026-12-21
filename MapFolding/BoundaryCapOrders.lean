@@ -2120,3 +2120,59 @@ theorem capLeftSlice_exists_correspondence {w v : List Junction}
     (fun j cross => (separator.joinsBlocks_iff.mp cross).2.ge) fresh noLeft bounded margin hasPort ord draw within
 
 end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+open RayDiagram RayDiagram.Segment
+
+/-- Capping at the right separator leaves every segment crossing an
+earlier separator at an artificial cap height. -/
+theorem capLeftSlice_low_separated {runs : List Run} {left right top : Nat}
+    (checked : check runs = true) (first : IsSeparator runs left) (second : IsSeparator runs right)
+    (apart : left < right) (bounded : ∀ r ∈ runs, r.height ≤ top)
+    (valid : RunConditions (capLeftSlice runs right top)) :
+    ∀ r ∈ capLeftSlice runs right top, r.height ≤ top → ∀ a b, (a, b) ∈ r.segments →
+      ¬ (a < left ∧ left < b) := by
+  let capped := capLeftSlice runs right top
+  intro r rm low a b seg
+  let s : Segment capped := ⟨r, a, b, rm, seg⟩
+  let data := (s.height, s.traversalEndpoints)
+  have mem : data ∈ columnData capped := List.mem_map.mpr ⟨s, mem_all s, rfl⟩
+  have kept : data ∈ (columnData capped).filter fun d => d.1 ≤ top :=
+    List.mem_filter.mpr ⟨mem, decide_eq_true low⟩
+  rw [columnData_capLeftSlice_exact checked second bounded] at kept
+  obtain ⟨datum, hit, eq⟩ := List.mem_map.mp kept
+  obtain ⟨source, fits⟩ := List.mem_filter.mp hit
+  obtain ⟨old, _, rfl⟩ := List.mem_map.mp source
+  have cuts := (first old.run old.runMem old.left old.right old.segmentMem)
+  have rightEnd := of_decide_eq_true fits
+  have oldOrder := ordered_of_check checked
+  have oldEnds := traversalEndpoints_extrema_of_ordered oldOrder old
+  have newEnds := traversalEndpoints_extrema_of_ordered valid.ordered s
+  have different : old.traversalEndpoints.1 ≠ old.traversalEndpoints.2 := by
+    have pos := old.nonempty checked
+    rw [← oldEnds.1, ← oldEnds.2] at pos
+    omega
+  have geom := staggerDatum_relation (top := top) ((le_max_left _ _).trans rightEnd)
+    ((le_max_right _ _).trans rightEnd) different
+  have sameLeft : s.left = old.left := by
+    have lo := geom.2.1
+    change min (staggerDatum right top (old.height, old.traversalEndpoints)).2.1
+      (staggerDatum right top (old.height, old.traversalEndpoints)).2.2 =
+      min old.traversalEndpoints.1 old.traversalEndpoints.2 at lo
+    rw [eq] at lo
+    exact newEnds.1.symm.trans (lo.trans oldEnds.1)
+  have lOrR : old.right ≤ left ∨ left ≤ old.left := by omega
+  rcases lOrR with before | after
+  · have lo : old.traversalEndpoints.1 ≠ right := by omega
+    have hi : old.traversalEndpoints.2 ≠ right := by omega
+    have same : (old.height, old.traversalEndpoints) = data := by
+      simpa [staggerDatum, lo, hi] using eq
+    have rightEq : s.right = old.right :=
+      newEnds.2.symm.trans ((congrArg (fun d : Nat × Nat × Nat => max d.2.1 d.2.2) same).symm.trans oldEnds.2)
+    have bound : s.right ≤ left := rightEq ▸ before
+    exact fun cross => cross.2.not_ge bound
+  · have bound : left ≤ s.left := sameLeft ▸ after
+    exact fun cross => cross.1.not_ge bound
+
+end MapFolding.DiagramSeparator
