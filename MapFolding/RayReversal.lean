@@ -395,6 +395,16 @@ private theorem reverse_stations
     simp [stationAbscissas, reverseRuns, reverseRun, List.head?_reverse, List.map_map,
       Function.comp_def, List.reverse_append, List.map_reverse, last]
 
+private theorem reverse_run_conditions (conditions : RunConditions runs) :
+    RunConditions (reverseRuns runs bound mirror) := by
+  refine ⟨?_, ?_, reverse_matching within conditions.matched, reverse_balanced within conditions⟩
+  · apply List.all_eq_true.mpr
+    intro s mem
+    obtain ⟨r, hrev, rfl⟩ := List.mem_map.mp mem
+    have hr := List.mem_reverse.mp hrev
+    exact reverse_wellOrdered (List.all_eq_true.mp conditions.ordered r hr) (within r hr)
+  · simpa [reverseRuns, reverseRun, List.map_map, List.map_reverse, Function.comp_def] using conditions.heights
+
 private theorem reverse_unoriented_conditions (path : RunConnections runs) (conditions : RunConditions runs) :
     RunConnections (reverseRuns runs bound mirror) ∧ RunConditions (reverseRuns runs bound mirror) := by
   have meet (a b : Run) (mem : (a, b) ∈ runs.zip runs.tail) : a.finish = b.start := by
@@ -405,8 +415,7 @@ private theorem reverse_unoriented_conditions (path : RunConnections runs) (cond
   have injective {x y : Nat} (hx : x ≤ bound) (hy : y ≤ bound)
       (eq : reverseX bound mirror x = reverseX bound mirror y) : x = y := by
     cases mirror <;> simp [reverseX] at eq <;> omega
-  refine ⟨⟨?_, ?_, ?_⟩,
-    ⟨?_, ?_, reverse_matching within conditions.matched, reverse_balanced within conditions⟩⟩
+  refine ⟨⟨?_, ?_, ?_⟩, reverse_run_conditions within conditions⟩
   · rw [stationOrder]
     exact List.Nodup.map_on
       (fun _ hx _ hy eq => injective (station_bound within (List.mem_reverse.mp hx))
@@ -437,14 +446,36 @@ private theorem reverse_unoriented_conditions (path : RunConnections runs) (cond
       have station := List.mem_reverse.mp hx
       exact outside ((injective (station_bound within station) oldBound eq) ▸ station)
     exact newOutside
-  · apply List.all_eq_true.mpr
-    intro s mem
-    obtain ⟨r, hrev, rfl⟩ := List.mem_map.mp mem
-    have hr := List.mem_reverse.mp hrev
-    exact reverse_wellOrdered (List.all_eq_true.mp conditions.ordered r hr) (within r hr)
-  · simpa [reverseRuns, reverseRun, List.map_map, List.map_reverse, Function.comp_def] using conditions.heights
 
 end
+
+private theorem reflected_runs_within {runs : List Run} (bound : Nat) :
+    ∀ r ∈ reverseRuns runs bound true, ∀ x ∈ r.points, x ≤ bound := by
+  intro r mem p point
+  obtain ⟨s, _, rfl⟩ := List.mem_map.mp mem
+  rw [reverse_points] at point
+  obtain ⟨q, _, rfl⟩ := List.mem_map.mp (List.mem_reverse.mp point)
+  exact Nat.sub_le bound q
+
+private theorem reverse_reflected_runs (runs : List Run) (bound : Nat) :
+    reverseRuns (reverseRuns runs bound true) bound false =
+      runs.map (Run.reindex (fun p => bound - p) id) := by
+  simp only [reverseRuns, List.map_reverse, List.reverse_reverse, List.map_map]
+  apply List.map_congr_left
+  intro r _
+  simp [Function.comp_def, reverseRun, reverseMark, reverseX, Run.reindex, List.map_reverse, List.map_map]
+  intros
+  rfl
+
+/-- Reflection preserves the horizontal run checks independently of
+the endpoint and connector conditions. -/
+theorem RunConditions.reflect_horizontal {runs : List Run} {bound : Nat}
+    (within : ∀ r ∈ runs, ∀ x ∈ r.points, x ≤ bound)
+    (conditions : RunConditions runs) :
+    RunConditions (runs.map (Run.reindex (fun p => bound - p) id)) := by
+  have reflected := reverse_run_conditions (mirror := true) within conditions
+  exact reverse_reflected_runs runs bound ▸
+    reverse_run_conditions (mirror := false) (reflected_runs_within bound) reflected
 
 /-- Reflecting the horizontal coordinates preserves all unoriented
 diagram checks and keeps the centerline traversal direction in the word. -/
@@ -454,22 +485,8 @@ theorem reflect_horizontal_conditions {runs : List Run} {bound : Nat}
     let reflected := runs.map (Run.reindex (fun p => bound - p) id)
     RunConnections reflected ∧ RunConditions reflected := by
   obtain ⟨path', conditions'⟩ := reverse_unoriented_conditions (mirror := true) within path conditions
-  have within' (r : Run) (rm : r ∈ reverseRuns runs bound true) (p : Nat) (pm : p ∈ r.points) :
-      p ≤ bound := by
-    obtain ⟨s, _, rfl⟩ := List.mem_map.mp rm
-    rw [reverse_points] at pm
-    obtain ⟨q, _, rfl⟩ := List.mem_map.mp (List.mem_reverse.mp pm)
-    exact Nat.sub_le bound q
-  have normalized := reverse_unoriented_conditions (mirror := false) within' path' conditions'
-  have eq : reverseRuns (reverseRuns runs bound true) bound false =
-      runs.map (Run.reindex (fun p => bound - p) id) := by
-    simp only [reverseRuns, List.map_reverse, List.reverse_reverse, List.map_map]
-    apply List.map_congr_left
-    intro r _
-    simp [Function.comp_def, reverseRun, reverseMark, reverseX, Run.reindex, List.map_reverse, List.map_map]
-    intros
-    rfl
-  exact eq ▸ normalized
+  exact reverse_reflected_runs runs bound ▸
+    reverse_unoriented_conditions (mirror := false) (reflected_runs_within bound) path' conditions'
 
 /-- Horizontal reflection changes neither the ray labels nor the
 directions of the vertical turns. -/

@@ -73,7 +73,8 @@ private theorem markAt_of_separator_crossing {runs : List Run} {r : Run} {line :
   · exact ⟨mark.2, by cases mark; simp_all⟩
   · exact (diff.2 finish).elim
 
-private theorem word_length_from_run_sizes {runs : List Run} (nonempty : runs ≠ []) :
+/-- Counting segments gives the size of a nonempty traversal word. -/
+theorem word_length_from_run_sizes {runs : List Run} (nonempty : runs ≠ []) :
     (word runs).length + 1 = (runs.map (fun r => r.marks.length + 1)).sum := by
   have data := congrArg List.length (Segment.all_traversalData runs)
   simpa only [List.length_map, Segment.all_length nonempty, List.length_flatMap,
@@ -83,7 +84,7 @@ private theorem word_length_from_run_sizes {runs : List Run} (nonempty : runs �
 
 /-- When a window discards the runs of a return excursion, the
 two crossing runs connect at the window edge. -/
-private theorem check_slice_outside_excursion_of_conditions
+theorem check_slice_outside_excursion_of_conditions
     {pre middle post : List Run} {a b : Run} {line bound : Nat}
     (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
     (bounded : ∀ s ∈ pre ++ a :: (middle ++ b :: post), s.right ≤ bound)
@@ -734,6 +735,10 @@ theorem word_of_slice_inside_right_excursion {pre middle post : List Run} {a b :
       (pre ≠ [] ∨ post ≠ [] → before ≠ [] ∨ after ≠ []) ∧
       ∃ front back, columns full = front ++ columns inside ++ back ∧ front.length = before.length + 1 ∧
         (∀ c ∈ front ++ back, c.2.1 ≤ line ∧ c.2.2 ≤ line) ∧
+        (let aOut := a.clipped 0 line
+         let bOut := b.clipped 0 line
+         word (pre ++ [aOut]) = before ∧ word (bOut :: post) = after ∧
+           columns (pre ++ [aOut]) = front ∧ columns (bOut :: post) = back) ∧
         ∀ cut : Nat,
           (∀ m ∈ a.marks, line < m.1 → cut ≤ m.1) →
           (∀ m ∈ b.marks, line < m.1 → cut ≤ m.1) →
@@ -850,7 +855,7 @@ theorem word_of_slice_inside_right_excursion {pre middle post : List Run} {a b :
       rw [show data b = ((b.points.zip b.points.tail).map (b.height, ·)) from rfl, bPoints, zip_tail_at_crossing]
       simp only [data, List.map_append, lastShape, departure,
         last, Run.clipped_height, List.tail_cons]
-    refine ⟨pre.flatMap data ++ approach, departure ++ post.flatMap data, ?_, ?_, ?_, ?_⟩
+    refine ⟨pre.flatMap data ++ approach, departure ++ post.flatMap data, ?_, ?_, ?_, ?_, ?_⟩
     · change columns full = pre.flatMap data ++ approach ++ columns (slice full line bound) ++
         (departure ++ post.flatMap data)
       rw [clip, dataEq, dataEq]
@@ -908,6 +913,46 @@ theorem word_of_slice_inside_right_excursion {pre middle post : List Run} {a b :
         · obtain ⟨p, pm, rfl⟩ := List.mem_map.mp departing
           exact ⟨afterLine _ (List.of_mem_zip pm).1, afterLine _ (List.mem_cons_of_mem _ (List.of_mem_zip pm).2)⟩
         · exact near post (fun r rm => List.mem_append_right _ rm) ends
+    · let aOut := a.clipped 0 line
+      let bOut := b.clipped 0 line
+      have leftA : aOut.marks = aBefore := by
+        simpa only [aOut, goRight, ↓reduceIte] using (clipped_marks_at_crossing aOrder (bounded a am) readA).1
+      have leftB : bOut.marks = bAfter := by
+        simpa only [bOut, returnLeft, Bool.false_eq_true, ↓reduceIte] using
+          (clipped_marks_at_crossing bOrder (bounded b bm) readB).2
+      have pointsA : aOut.points = firstPoints ++ [line] := by
+        have forward := of_decide_eq_true goRight
+        have aStart : aOut.start = a.start := by
+          simp only [aOut, Run.clipped, goRight, ↓reduceIte, Nat.zero_max, Run.left, min_eq_left forward.le]
+        have aFinish : aOut.finish = line := by
+          simp only [aOut, Run.clipped, goRight, ↓reduceIte, min_eq_left aCross.2.le]
+        simp only [Run.points, aStart, aFinish, leftA, firstPoints, List.cons_append]
+      have pointsB : bOut.points = line :: restPoints := by
+        have backward := Nat.le_of_not_gt (of_decide_eq_false returnLeft)
+        have bStart : bOut.start = line := by
+          simp only [bOut, Run.clipped, returnLeft, Bool.false_eq_true, ↓reduceIte, min_eq_left bCross.2.le]
+        have bFinish : bOut.finish = b.finish := by
+          simp only [bOut, Run.clipped, returnLeft, Bool.false_eq_true, ↓reduceIte, Nat.zero_max, Run.left,
+            min_eq_right backward]
+        simp only [Run.points, bStart, bFinish, leftB, restPoints, List.cons_append]
+      have aLevel : aOut.height = a.height := Run.clipped_height a 0 line
+      have bLevel : bOut.height = b.height := Run.clipped_height b 0 line
+      obtain ⟨pref, sameRead, oldPrefix⟩ := word_in_same_prefix pre
+        (r := a) (s := aOut) (tail := middle ++ b :: post) (rest := []) aLevel.symm
+      have same := List.append_cancel_right (sameRead.symm.trans readPre)
+      refine ⟨?_, ?_, ?_, ?_⟩
+      · change word (pre ++ aOut :: []) = _
+        rw [oldPrefix, same]
+        simp [word, leftA, lettersOfMarks]
+      · change word (bOut :: post) = _
+        cases post <;> simp [word, leftB, bLevel, after, lettersOfMarks]
+      · change columns (pre ++ [aOut]) = _
+        rw [dataEq]
+        simp only [List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+          data, pointsA, aLevel, approach]
+      · change columns (bOut :: post) = _
+        rw [dataEq]
+        simp only [List.flatMap_cons, data, pointsB, bLevel, List.tail_cons, departure]
     · intro cut pastA pastB beyond aReaches bReaches
       have keptMark (r : Run) (valid : r.wellOrdered = true) (m : Mark)
           (mem : m ∈ r.marks) (before : m.1 ≤ line) :
@@ -1039,7 +1084,7 @@ theorem checked_right_ray_shortcut
   obtain ⟨valid, shorter, shape, _, _⟩ := check_slice_replacing_excursion_by_turn checked bounded evenPoints evenLine
     positive aCross bCross apart separate nontrivial
   simp only [goRight, ↓reduceIte] at valid shorter shape
-  obtain ⟨before, after, enter, leave, entering, leaving, read, _, front, back, columns, offset, bounds, shortcut⟩ :=
+  obtain ⟨before, after, enter, leave, entering, leaving, read, _, front, back, columns, offset, bounds, _, shortcut⟩ :=
     word_of_slice_inside_right_excursion checked bounded aCross bCross apart separate goRight
   obtain ⟨shortRead, shortData⟩ := shortcut (line + 1) (fun _ _ h => Nat.succ_le_of_lt h)
     (fun _ _ h => Nat.succ_le_of_lt h)
