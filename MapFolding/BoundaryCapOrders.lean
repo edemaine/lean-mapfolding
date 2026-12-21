@@ -314,12 +314,11 @@ theorem columnData_leftSlice {runs : List Run} {line : Nat}
 def clipDatumRight (line : Nat) (d : Nat × Nat × Nat) : Nat × Nat × Nat :=
   (d.1, min line d.2.1, min line d.2.2)
 
-/-- At a cut that can shorten one unmarked run, retain exactly the
-columns that meet the open left half. Their retained endpoints are
-clipped at the cut. -/
-theorem columnData_leftSlice_of_one_unmarked {runs : List Run} {line : Nat} {root : Run}
-    (ordered : runs.all Run.wellOrdered = true) (unmarked : root.marks = [])
-    (separated : ∀ r ∈ runs, r ≠ root → ∀ a b, (a, b) ∈ r.segments → ¬ (a < line ∧ line < b)) :
+/-- When a cut shortens only unmarked runs, the retained columns
+meet the open left half, with endpoints clipped at the cut. -/
+theorem columnData_leftSlice_of_unmarked_crossings {runs : List Run} {line : Nat}
+    (ordered : runs.all Run.wellOrdered = true)
+    (separated : ∀ r ∈ runs, r.marks ≠ [] → ∀ a b, (a, b) ∈ r.segments → ¬ (a < line ∧ line < b)) :
     columnData (slice runs 0 line) =
       ((columnData runs).filter (fun d => min d.2.1 d.2.2 < line)).map (clipDatumRight line) := by
   induction runs with
@@ -335,9 +334,8 @@ theorem columnData_leftSlice_of_one_unmarked {runs : List Run} {line : Nat} {roo
     have orig : columnData (r :: tail) = columnData [r] ++ columnData tail := columnData_append [r] tail
     rw [splitSlice, columnData_append, orig, List.filter_append, List.map_append, tailData]
     congr 1
-    by_cases same : r = root
-    · have marks : r.marks = [] := same.symm ▸ unmarked
-      have data : columnData [r] = [(r.height, r.start, r.finish)] := by
+    by_cases marks : r.marks = []
+    · have data : columnData [r] = [(r.height, r.start, r.finish)] := by
         simp [columnData, Segment.height, all_traversalData, Run.points, marks]
       have width : r.left < r.right := by
         have ne := r.start_ne_finish ord
@@ -377,7 +375,7 @@ theorem columnData_leftSlice_of_one_unmarked {runs : List Run} {line : Nat} {roo
     · have separator : IsSeparator [r] line := by
         intro s sm a b seg
         rw [List.mem_singleton.mp sm] at seg
-        exact separated r List.mem_cons_self same a b seg
+        exact separated r List.mem_cons_self marks a b seg
       have test (d : Nat × Nat × Nat) (dm : d ∈ columnData [r]) :
           min d.2.1 d.2.2 < line ↔ max d.2.1 d.2.2 ≤ line := by
         obtain ⟨s, _, rfl⟩ := List.mem_map.mp dm
@@ -402,6 +400,18 @@ theorem columnData_leftSlice_of_one_unmarked {runs : List Run} {line : Nat} {roo
       have bound : max a b ≤ line := of_decide_eq_true (List.mem_filter.mp mem).2
       simp [clipDatumRight, min_eq_right ((le_max_left a b).trans bound),
         min_eq_right ((le_max_right a b).trans bound)]
+
+
+/-- At a cut that can shorten one unmarked run, retain exactly the
+columns that meet the open left half. Their retained endpoints are
+clipped at the cut. -/
+theorem columnData_leftSlice_of_one_unmarked {runs : List Run} {line : Nat} {root : Run}
+    (ordered : runs.all Run.wellOrdered = true) (unmarked : root.marks = [])
+    (separated : ∀ r ∈ runs, r ≠ root → ∀ a b, (a, b) ∈ r.segments → ¬ (a < line ∧ line < b)) :
+    columnData (slice runs 0 line) =
+      ((columnData runs).filter (fun d => min d.2.1 d.2.2 < line)).map (clipDatumRight line) :=
+  columnData_leftSlice_of_unmarked_crossings ordered
+    (fun r rm marks => separated r rm fun same => marks (same.symm ▸ unmarked))
 
 
 end MapFolding.DiagramSeparator
@@ -902,15 +912,13 @@ namespace MapFolding.DiagramSeparator
 
 open GluingCandidate RayDiagram RayDiagram.Segment
 
-/-- Matched boundary caps occur in pairs between retained blocks.
-Thus the retained gaps of the normalized capped slice alternate parity. -/
-theorem capLeftSlice_retained_alternate_of_ordered_slice {runs : List Run} {line top bound : Nat}
-    (checked : check runs = true) (ordCore : (slice runs 0 line).all Run.wellOrdered = true) (fresh : line ∉ stationAbscissas runs)
-    (noLeft : ∀ r ∈ runs, r.left ≠ line) (levels : ∀ r ∈ runs, r.height ≤ top)
-    {v : List Junction} {xs : WordPoint v → Nat} {hs : RunIndex v → Nat}
-    (ord : WordDrawingOrder xs hs) (draw : drawWord xs hs = orientRight (capLeftSlice runs line top) bound) :
-    (retainedPositions (fun g => decide (hs (gapRun v g) ≤ top))).IsChain
-      (fun a b => a.val % 2 ≠ b.val % 2) := by
+private theorem capLeftSlice_mask_alternate {runs : List Run} {line top : Nat}
+    (path : RunConnections runs) (ordered : runs.all Run.wellOrdered = true)
+    (ordCore : (slice runs 0 line).all Run.wellOrdered = true)
+    (fresh : line ∉ stationAbscissas runs) (noLeft : ∀ r ∈ runs, r.left ≠ line)
+    (levels : ∀ r ∈ runs, r.height ≤ top) :
+    (selectedIndices 0 ((columnData (capLeftSlice runs line top)).map
+      (fun d => decide (d.1 ≤ top)))).IsChain (fun a b => a % 2 ≠ b % 2) := by
   let core := slice runs 0 line
   let block := boundaryBlock line
   have heights (r : Run) (rm : r ∈ core) : r.height ≤ top := by
@@ -928,13 +936,26 @@ theorem capLeftSlice_retained_alternate_of_ordered_slice {runs : List Run} {line
       have mem := List.getElem_mem zipIdx
       rwa [List.getElem_zip, List.getElem_tail] at mem
     rw [List.getElem_map, List.getElem_map]
-    rcases adjacent_left_slice checked fresh noLeft edge with ⟨left,right,_⟩ | ⟨left,right,_⟩
+    rcases adjacent_left_slice_of_conditions path ordered fresh noLeft edge with ⟨left,right,_⟩ | ⟨left,right,_⟩
     · simp [block, boundaryBlock, left.ne, right.ne]
     · simp [block, boundaryBlock, left, right]
-  have parity := capBlock_mask_parity (core.map block) connects 0
   have mask : (columnData (capLeftSlice runs line top)).map (fun d => decide (d.1 ≤ top)) =
       (core.map block).flatMap CapBlock.mask :=
     capMask_of_core ordCore heights within _
+  rw [mask]
+  exact capBlock_mask_parity (core.map block) connects 0
+
+/-- Matched boundary caps occur in pairs between retained blocks.
+Thus the retained gaps of the normalized capped slice alternate parity. -/
+theorem capLeftSlice_retained_alternate_of_ordered_slice {runs : List Run} {line top bound : Nat}
+    (checked : check runs = true) (ordCore : (slice runs 0 line).all Run.wellOrdered = true) (fresh : line ∉ stationAbscissas runs)
+    (noLeft : ∀ r ∈ runs, r.left ≠ line) (levels : ∀ r ∈ runs, r.height ≤ top)
+    {v : List Junction} {xs : WordPoint v → Nat} {hs : RunIndex v → Nat}
+    (ord : WordDrawingOrder xs hs) (draw : drawWord xs hs = orientRight (capLeftSlice runs line top) bound) :
+    (retainedPositions (fun g => decide (hs (gapRun v g) ≤ top))).IsChain
+      (fun a b => a.val % 2 ≠ b.val % 2) := by
+  have parity := capLeftSlice_mask_alternate (RunConnections.of_check checked)
+    (ordered_of_check checked) ordCore fresh noLeft levels
   have data : columnData (drawWord xs hs) =
       (columnData (capLeftSlice runs line top)).map (normalizeDatum (capLeftSlice runs line top) bound) := by
     rw [draw]
@@ -948,10 +969,10 @@ theorem capLeftSlice_retained_alternate_of_ordered_slice {runs : List Run} {line
         change (h,coord p,coord q) = normalizeDatum raw bound (h,p,q)
         by_cases heads : (raw.head?.map Run.forward).getD false = true <;> simp [coord, normalizeDatum, heads]
   have targetMask : (columnData (drawWord xs hs)).map (fun d => decide (d.1 ≤ top)) =
-      (core.map block).flatMap CapBlock.mask := by
+      (columnData (capLeftSlice runs line top)).map (fun d => decide (d.1 ≤ top)) := by
     rw [data, List.map_map]
     change List.map (fun d => decide ((normalizeDatum (capLeftSlice runs line top) bound d).1 ≤ top)) _ = _
-    simpa only [normalizeDatum_height] using mask
+    simp only [normalizeDatum_height]
   have enumerated := selectedIndices_finRange (fun g => decide (hs (gapRun v g) ≤ top)) 0
   change selectedIndices 0 _ = (retainedPositions _).map (fun g => 0+g.val) at enumerated
   have same : ((List.finRange (v.length+1)).map fun g => decide (hs (gapRun v g) ≤ top)) =
@@ -2195,5 +2216,586 @@ theorem capLeftSlice_low_separated {runs : List Run} {left right top : Nat}
     exact fun cross => cross.2.not_ge bound
   · have bound : left ≤ s.left := sameLeft ▸ after
     exact fun cross => cross.1.not_ge bound
+
+end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+open RayDiagram RayDiagram.Segment
+
+/-- Horizontal reflection preserves traversal order and maps the
+endpoints of every column. -/
+theorem columnData_reflect_horizontal (runs : List Run) (bound : Nat) :
+    columnData (runs.map (Run.reindex (bound - ·) id)) =
+      (columnData runs).map (fun (h, p, q) => (h, bound - p, bound - q)) := by
+  simp only [columnData, Segment.height, all_traversalData, List.flatMap_map, List.map_flatMap]
+  congr 1
+  funext r
+  let s := r.reindex (bound - ·) id
+  change (s.points.zip s.points.tail).map (s.height, ·) =
+    ((r.points.zip r.points.tail).map (r.height, ·)).map (fun (h, p, q) => (h, bound - p, bound - q))
+  have points : s.points = r.points.map (bound - ·) := by
+    simp [s, Run.reindex, Run.points, List.map_map, Function.comp_def]
+    intros
+    rfl
+  rw [points, ← List.map_tail, List.zip_map, List.map_map, List.map_map]
+  rfl
+
+/-- Columns at or below a fixed height are unchanged by clipping at
+a cut they do not cross. Unmarked columns above the height may cross. -/
+theorem columnData_leftSlice_filter_height {runs : List Run} {line top : Nat}
+    (ordered : runs.all Run.wellOrdered = true)
+    (separated : ∀ r ∈ runs, r.height ≤ top ∨ r.marks ≠ [] →
+      ∀ a b, (a, b) ∈ r.segments → ¬ (a < line ∧ line < b)) :
+    ((columnData (slice runs 0 line)).filter fun d => d.1 ≤ top) =
+      (columnData runs).filter (fun d => decide (d.1 ≤ top) && decide (max d.2.1 d.2.2 ≤ line)) := by
+  rw [columnData_leftSlice_of_unmarked_crossings ordered
+    (fun r rm marks => separated r rm (.inr marks)), List.filter_map]
+  conv_rhs => rw [← List.map_id
+    ((columnData runs).filter (fun d => decide (d.1 ≤ top) && decide (max d.2.1 d.2.2 ≤ line)))]
+  have select :
+      ((columnData runs).filter (fun d => min d.2.1 d.2.2 < line)).filter
+        ((fun d => decide (d.1 ≤ top)) ∘ clipDatumRight line) =
+      (columnData runs).filter (fun d => decide (d.1 ≤ top) && decide (max d.2.1 d.2.2 ≤ line)) := by
+    rw [List.filter_filter]
+    apply List.filter_congr
+    intro d inData
+    obtain ⟨s, _, rfl⟩ := List.mem_map.mp inData
+    have endpoints := traversalEndpoints_extrema_of_ordered ordered s
+    have sOrd := List.all_eq_true.mp ordered s.run s.runMem
+    have positive := s.run.segment_lt sOrd s.segmentMem
+    apply Bool.eq_iff_iff.mpr
+    simp only [Function.comp_apply, clipDatumRight, Bool.and_eq_true, decide_eq_true_eq,
+      endpoints.1, endpoints.2, Segment.height]
+    exact and_congr_right fun low => ⟨fun before => Nat.not_lt.mp (fun after =>
+      separated s.run s.runMem (.inl (of_decide_eq_true low)) s.left s.right s.segmentMem ⟨before, after⟩),
+      fun after => positive.trans_le after⟩
+  rw [select]
+  apply List.map_congr_left
+  intro d dm
+  have hit := (List.mem_filter.mp dm).2
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hit
+  have endBound : max d.2.1 d.2.2 ≤ line := hit.2
+  rcases d with ⟨h, p, q⟩
+  simp [clipDatumRight, min_eq_right ((le_max_left p q).trans endBound),
+    min_eq_right ((le_max_right p q).trans endBound)]
+
+end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+open RayDiagram RayDiagram.Segment
+
+private theorem reflected_cap_separated {runs : List Run} {left right top bound : Nat}
+    (checked : check runs = true) (first : IsSeparator runs left) (second : IsSeparator runs right)
+    (apart : left < right) (bounded : ∀ r ∈ runs, r.height ≤ top)
+    (valid : RunConditions (capLeftSlice runs right top))
+    (leftBound : left ≤ bound)
+    (within : ∀ r ∈ capLeftSlice runs right top, ∀ p ∈ r.points, p ≤ bound) :
+    ∀ s ∈ (capLeftSlice runs right top).map (Run.reindex (bound - ·) id),
+      s.height ≤ top ∨ s.marks ≠ [] → ∀ a b, (a, b) ∈ s.segments →
+      ¬ (a < bound - left ∧ bound - left < b) := by
+  let capped := capLeftSlice runs right top
+  let mirror := Run.reindex (bound - ·) id
+  let reflected := capped.map mirror
+  let cut := bound - left
+  have ord := (valid.reflect_horizontal within).ordered
+  intro s sm real a b seg
+  obtain ⟨r, rm, rfl⟩ := List.mem_map.mp sm
+  have rLow : r.height ≤ top := by
+    rcases real with low | marked
+    · exact low
+    obtain ⟨m, mm⟩ := List.exists_mem_of_ne_nil _ marked
+    obtain ⟨oldMark, hit, _⟩ := List.mem_map.mp mm
+    obtain ⟨old, oldMem, level, _⟩ := capLeftSlice_mark_origin checked rm hit
+    exact level.trans_le (bounded old oldMem)
+  intro cross
+  have sOrd := List.all_eq_true.mp ord (mirror r) sm
+  have ends := (mirror r).segment_endpoints_mem seg
+  have lo := ((mirror r).point_between_edges sOrd ends.1).1.trans_lt cross.1
+  have hi := cross.2.trans_le ((mirror r).point_between_edges sOrd ends.2).2
+  have mleft : (mirror r).left = bound - r.right := by
+    change min (bound - r.start) (bound - r.finish) = bound - max r.start r.finish
+    omega
+  have mright : (mirror r).right = bound - r.left := by
+    change max (bound - r.start) (bound - r.finish) = bound - min r.start r.finish
+    omega
+  have rBound := within r rm r.right r.edge_points.2
+  have oldCross : r.left < left ∧ left < r.right := by rw [mleft] at lo; rw [mright] at hi; change bound - r.right < bound - left at lo; change bound - left < bound - r.left at hi; omega
+  have oldSep : IsSeparator [r] left := by
+    intro s sm u v uv
+    have same := List.mem_singleton.mp sm
+    subst s
+    exact capLeftSlice_low_separated checked first second apart bounded valid r rm rLow u v uv
+  obtain ⟨color, ray⟩ := markAt_of_separator_crossing oldSep List.mem_cons_self oldCross
+  have port : (cut, color) ∈ (mirror r).marks := List.mem_map.mpr ⟨(left, color), ray, rfl⟩
+  have point : cut ∈ (mirror r).points := by
+    simp [Run.points, List.mem_map.mpr ⟨(cut, color), port, rfl⟩]
+  exact (mirror r).no_point_inside_segment sOrd seg point cross
+
+/-- The low columns of the double cap are exactly the original
+columns between the separators, in traversal order. Only endpoints
+on the two cuts are staggered, in the reflected coordinates. -/
+theorem columnData_middle_cap_exact {runs : List Run} {left right top bound capTop : Nat}
+    (checked : check runs = true) (first : IsSeparator runs left) (second : IsSeparator runs right)
+    (apart : left < right) (bounded : ∀ r ∈ runs, r.height ≤ top)
+    (valid : RunConditions (capLeftSlice runs right top))
+    (leftBound : left ≤ bound)
+    (within : ∀ r ∈ capLeftSlice runs right top, ∀ p ∈ r.points, p ≤ bound)
+    (topLe : top ≤ capTop) (tall : ∀ r ∈ capLeftSlice runs right top, r.height ≤ capTop) :
+    let capped := capLeftSlice runs right top
+    let reflected := capped.map (Run.reindex (bound - ·) id)
+    let cut := bound - left
+    ((columnData (capLeftSlice reflected cut capTop)).filter fun d => d.1 ≤ top) =
+      ((columnData runs).filter fun d => decide (max d.2.1 d.2.2 ≤ right) &&
+        decide (left ≤ min d.2.1 d.2.2)).map
+        (staggerDatum cut capTop ∘ (fun (h, p, q) => (h, bound - p, bound - q)) ∘ staggerDatum right top) := by
+  let capped := capLeftSlice runs right top
+  let mirror := Run.reindex (bound - ·) id
+  let reflected := capped.map mirror
+  let cut := bound - left
+  let reflectDatum (d : Nat × Nat × Nat) := (d.1, bound - d.2.1, bound - d.2.2)
+  let kept (d : Nat × Nat × Nat) := decide (max d.2.1 d.2.2 ≤ cut)
+  let low (d : Nat × Nat × Nat) := decide (d.1 ≤ top)
+  have ord := (valid.reflect_horizontal within).ordered
+  have tall' (s : Run) (sm : s ∈ reflected) : s.height ≤ capTop := by
+    obtain ⟨r, rm, rfl⟩ := List.mem_map.mp sm
+    exact tall r rm
+  have separated := reflected_cap_separated checked first second apart bounded valid leftBound within
+  change ((columnData (capLeftSlice reflected cut capTop)).filter low) = _
+  have byHeight : ((columnData (capLeftSlice reflected cut capTop)).filter low) =
+      ((columnData (slice reflected 0 cut)).filter low).map (staggerDatum cut capTop) := by
+    have heights : ((columnData (capLeftSlice reflected cut capTop)).filter fun d => d.1 ≤ capTop).filter low =
+        (columnData (capLeftSlice reflected cut capTop)).filter low := by
+      rw [List.filter_filter]
+      apply List.filter_congr
+      intro d _
+      apply Bool.eq_iff_iff.mpr
+      simp only [Bool.and_eq_true, low, decide_eq_true_eq]
+      exact ⟨And.left, fun small => ⟨small, small.trans topLe⟩⟩
+    rw [← heights, columnData_capLeftSlice_exact_of_slice tall', List.filter_map]
+    rfl
+  rw [byHeight, columnData_leftSlice_filter_height ord separated]
+  have reflectedLow : (columnData reflected).filter low =
+      ((columnData capped).filter low).map reflectDatum := by
+    rw [columnData_reflect_horizontal, List.filter_map]
+    rfl
+  have filters : (columnData reflected).filter
+        (fun d => decide (d.1 ≤ top) && decide (max d.2.1 d.2.2 ≤ cut)) =
+      ((columnData reflected).filter low).filter kept := by
+    rw [List.filter_filter]
+    simp only [low, kept, Bool.and_comm]
+  rw [filters, reflectedLow, columnData_capLeftSlice_exact checked second bounded, List.map_map, List.filter_map,
+    List.map_map, List.filter_filter]
+  change _ = ((columnData runs).filter fun d => decide (max d.2.1 d.2.2 ≤ right) &&
+    decide (left ≤ min d.2.1 d.2.2)).map (staggerDatum cut capTop ∘ reflectDatum ∘ staggerDatum right top)
+  congr 1
+  apply List.filter_congr
+  rintro ⟨h, p, q⟩ _
+  apply Bool.eq_iff_iff.mpr
+  simp only [Bool.and_eq_true, decide_eq_true_eq, kept, reflectDatum, Function.comp_apply, staggerDatum]
+  constructor
+  · rintro ⟨endBound, fits⟩
+    have pBound := (le_max_left p q).trans fits
+    have qBound := (le_max_right p q).trans fits
+    constructor
+    · exact fits
+    · split at endBound <;> split at endBound <;> omega
+  · rintro ⟨fits, beginBound⟩
+    refine ⟨?_, fits⟩
+    split <;> split <;> omega
+
+end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+open RayDiagram RayDiagram.Segment ComponentAssembly GluingCandidate
+
+/-- Index the middle columns on both drawings in traversal order. -/
+theorem exists_middle_cap_columnMatch {w v : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {left right top bound capTop bound' : Nat}
+    {xs : WordPoint v → Nat} {hs : RunIndex v → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true)
+    (first : DiagramSeparator x left) (second : DiagramSeparator x right)
+    (apart : left < right) (bounded : ∀ r ∈ drawWord x h, r.height ≤ top)
+    (valid : RunConditions (capLeftSlice (drawWord x h) right top))
+    (leftBound : left ≤ bound)
+    (within : ∀ r ∈ capLeftSlice (drawWord x h) right top, ∀ p ∈ r.points, p ≤ bound)
+    (topLe : top ≤ capTop) (tall : ∀ r ∈ capLeftSlice (drawWord x h) right top, r.height ≤ capTop)
+    (ord : WordDrawingOrder xs hs) :
+    let capped := capLeftSlice (drawWord x h) right top
+    let reflected := capped.map (Run.reindex (bound - ·) id)
+    let cut := bound - left
+    let raw := capLeftSlice reflected cut capTop
+    (draw : drawWord xs hs = orientRight raw bound') →
+    (inside : ∀ r ∈ raw, ∀ p ∈ r.points, p ≤ bound') →
+    ∃ e : {g : Gap w // (rightBlock x left g && !rightBlock x right g) = true} ≃
+          {g : Gap v // decide (hs (gapRun v g) ≤ top) = true},
+      (∀ g k, (e g).val < (e k).val ↔ g.val < k.val) ∧
+      ∀ g, (staggerDatum cut capTop ∘ (fun (level, p, q) => (level, bound - p, bound - q)) ∘
+        staggerDatum right top) (gapDatum x h g.val) =
+      normalizeDatum raw bound' (gapDatum xs hs (e g).val) := by
+  dsimp only
+  intro draw inside
+  let runs := drawWord x h
+  let raw := capLeftSlice ((capLeftSlice runs right top).map (Run.reindex (bound - ·) id)) (bound - left) capTop
+  let keep (g : Gap w) := rightBlock x left g && !rightBlock x right g
+  let kept (g : Gap v) := decide (hs (gapRun v g) ≤ top)
+  let convert := staggerDatum (bound - left) capTop ∘
+    (fun (level, p, q) => (level, bound - p, bound - q)) ∘ staggerDatum right top
+  let datum (g : Gap v) := normalizeDatum raw bound' (gapDatum xs hs g)
+  have data := columnData_middle_cap_exact checked (first.isSeparator order injective)
+    (second.isSeparator order injective) apart bounded valid leftBound within topLe tall
+  change ((columnData raw).filter fun d => d.1 ≤ top) = _ at data
+  rw [columnData_before_normalize inside ord draw, List.filter_map, indexed_columnData order,
+    List.filter_map, List.map_map] at data
+  have source :
+      ((List.finRange (w.length+1)).filter ((fun d : Nat × Nat × Nat =>
+        decide (max d.2.1 d.2.2 ≤ right) && decide (left ≤ min d.2.1 d.2.2)) ∘ gapDatum x h)) =
+      retainedPositions keep := by
+    unfold retainedPositions
+    apply List.filter_congr
+    intro g _
+    simp only [Function.comp_apply, datum_left_endpoint order, datum_right_endpoint order, keep]
+    have sep := second.separated g
+    have width := order.gaps g
+    unfold rightBlock
+    apply Bool.eq_iff_iff.mpr
+    simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', decide_eq_false_iff_not]
+    omega
+  have target : ((List.finRange (v.length+1)).filter ((fun d : Nat × Nat × Nat => decide (d.1 ≤ top)) ∘
+      datum)) = retainedPositions kept := by
+    unfold retainedPositions
+    apply List.filter_congr
+    intro g _
+    simp [kept, datum, Function.comp_apply, gapDatum]
+  change (((List.finRange (v.length+1)).filter ((fun d : Nat × Nat × Nat =>
+    decide (d.1 ≤ top)) ∘ datum)).map datum) = _ at data
+  rw [target, source] at data
+  have relation : List.Forall₂ (fun a b => convert a = b)
+      ((retainedPositions keep).map (gapDatum x h)) ((retainedPositions kept).map datum) := by
+    rw [data, ← List.map_map]
+    induction (retainedPositions keep).map (gapDatum x h) with
+    | nil => exact .nil
+    | cons _ _ ih => exact .cons rfl ih
+  exact exists_retainedPositionEquiv relation
+
+end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+/-- Record the number of skipped positions before each retained
+position. -/
+private def skippedBefore (base : Nat) : List Bool → List Nat
+  | [] => []
+  | true :: more => base :: skippedBefore base more
+  | false :: more => skippedBefore (base + 1) more
+
+private theorem selectedIndices_eq_skippedBefore (mask : List Bool) (base rank : Nat) :
+    selectedIndices (base + rank) mask =
+      ((skippedBefore base mask).zipIdx rank).map (fun (a, i) => a + i) := by
+  induction mask generalizing base rank with
+  | nil => rfl
+  | cons bit rest ih =>
+    cases bit
+    · simpa only [selectedIndices, Bool.false_eq_true, ite_false, skippedBefore,
+        Nat.add_right_comm base rank 1] using ih (base + 1) rank
+    · simp only [selectedIndices, ite_true, skippedBefore, List.zipIdx_cons, List.map_cons]
+      rw [← ih, Nat.add_assoc]
+
+private theorem selectedIndices_chain_iff (mask : List Bool) :
+    (selectedIndices 0 mask).IsChain (fun a b => a % 2 ≠ b % 2) ↔
+      (skippedBefore 0 mask).IsChain (fun a b => a % 2 = b % 2) := by
+  have eq := selectedIndices_eq_skippedBefore mask 0 0
+  rw [Nat.zero_add] at eq
+  rw [eq, List.isChain_iff_getElem, List.isChain_iff_getElem]
+  have test (i : Nat) (hi : i+1 < (skippedBefore 0 mask).length) :
+      (((skippedBefore 0 mask).zipIdx 0).map (fun (a,j) => a+j))[i]'(by simpa using (Nat.lt_of_succ_lt hi)) % 2 ≠
+      (((skippedBefore 0 mask).zipIdx 0).map (fun (a,j) => a+j))[i+1]'(by simpa using hi) % 2 ↔
+      (skippedBefore 0 mask)[i] % 2 = (skippedBefore 0 mask)[i+1] % 2 := by
+    simp only [List.getElem_map, List.getElem_zipIdx, Nat.zero_add]
+    omega
+  exact ⟨fun step i hi => (test i hi).mp (step i (by simpa using hi)),
+    fun step i hi => (test i (by simpa using hi)).mpr (step i (by simpa using hi))⟩
+
+private theorem skippedBefore_filter_sublist {α : Type} (xs : List α) (low keep : α → Bool)
+    (preserve : ∀ a ∈ xs, low a = false → keep a = true) (base : Nat) :
+    (skippedBefore base ((xs.filter keep).map low)).Sublist (skippedBefore base (xs.map low)) := by
+  induction xs generalizing base with
+  | nil => exact .slnil
+  | cons a rest ih =>
+    have tail := ih (fun b bm => preserve b (List.mem_cons_of_mem _ bm))
+    cases level : low a
+    · have held := preserve a List.mem_cons_self level
+      simpa [List.filter_cons, held, level, skippedBefore] using tail (base+1)
+    · cases held : keep a
+      · simpa [List.filter_cons, held, level, skippedBefore] using (tail base).cons base
+      · simpa [List.filter_cons, held, level, skippedBefore] using (tail base).cons_cons base
+
+/-- Removing only retained positions preserves alternating parity
+of the remaining retained positions, after renumbering. -/
+private theorem selectedIndices_alternate_filter {α : Type} {xs : List α} {low keep : α → Bool}
+    (preserve : ∀ a ∈ xs, low a = false → keep a = true)
+    (parity : (selectedIndices 0 (xs.map low)).IsChain (fun a b => a % 2 ≠ b % 2)) :
+    (selectedIndices 0 ((xs.filter keep).map low)).IsChain (fun a b => a % 2 ≠ b % 2) := by
+  rw [selectedIndices_chain_iff] at parity ⊢
+  exact parity.pairwise.sublist
+    (skippedBefore_filter_sublist xs low keep preserve 0) |>.isChain
+
+end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+private theorem selectedIndices_length_map {α : Type} (xs : List α) (keep : α → Bool) (base : Nat) :
+    (selectedIndices base (xs.map keep)).length = (xs.filter keep).length := by
+  induction xs generalizing base with
+  | nil => rfl
+  | cons a tail ih =>
+    cases read : keep a <;> simp [selectedIndices, read, ih]
+
+private theorem forall₂_selectedIndices_of_filter {α : Type} {xs : List α} {small large : α → Bool}
+    (included : ∀ a ∈ xs, small a = true → large a = true)
+    (rel : Nat → Nat → Prop) {base rank : Nat}
+    (aligned : List.Forall₂ rel (selectedIndices base (xs.map large))
+      (List.range' rank (xs.filter large).length)) :
+    List.Forall₂ rel (selectedIndices base (xs.map small)) (selectedIndices rank ((xs.filter large).map small)) := by
+  induction xs generalizing base rank with
+  | nil => exact .nil
+  | cons a rest ih =>
+    have subset := fun b bm => included b (List.mem_cons_of_mem _ bm)
+    cases broad : large a
+    · have narrow : small a = false := Bool.eq_false_iff.mpr (fun yes =>
+        Bool.false_ne_true (broad.symm.trans (included a List.mem_cons_self yes)))
+      simp only [List.map_cons, List.filter_cons, broad, narrow, Bool.false_eq_true, ite_false,
+        selectedIndices] at aligned ⊢
+      exact ih subset aligned
+    · simp only [List.map_cons, List.filter_cons, broad, ite_true, selectedIndices, List.length_cons,
+        List.range'_succ] at aligned
+      cases aligned with
+      | cons head tail =>
+        cases narrow : small a
+        · simpa only [List.filter_cons, broad, ite_true, List.map_cons, narrow, selectedIndices,
+            Bool.false_eq_true, ite_false] using ih subset tail
+        · simpa only [List.filter_cons, broad, ite_true, List.map_cons, narrow, selectedIndices] using
+            List.Forall₂.cons head (ih subset tail)
+
+private theorem parity_chain_range {xs : List Nat} {rank shift : Nat}
+    (parity : xs.IsChain (fun a b => a % 2 ≠ b % 2))
+    (head : ∀ a ∈ xs.head?, a % 2 = (rank + shift) % 2) :
+    List.Forall₂ (fun a i => a % 2 = (i + shift) % 2) xs (List.range' rank xs.length) := by
+  induction xs generalizing rank with
+  | nil => exact .nil
+  | cons a rest ih =>
+    rw [List.length_cons, List.range'_succ]
+    have current := head a (by simp)
+    refine .cons current (ih parity.tail (fun b bm => ?_))
+    have opposite := (List.isChain_cons.mp parity).1 b bm
+    omega
+
+private theorem parity_chain_of_forall₂ {xs ys : List Nat} {shift : Nat}
+    (bridge : List.Forall₂ (fun a b => a % 2 = (b + shift) % 2) xs ys)
+    (parity : ys.IsChain (fun a b => a % 2 ≠ b % 2)) :
+    xs.IsChain (fun a b => a % 2 ≠ b % 2) := by
+  induction bridge with
+  | nil => exact .nil
+  | cons head tail ih =>
+    rw [List.isChain_cons] at parity ⊢
+    refine ⟨?_, ih parity.2⟩
+    cases tail with
+    | nil => simp
+    | @cons a b _ _ same _ =>
+      intro p pm
+      have read := Option.mem_def.mp pm
+      have opposite := parity.1 b (by simp)
+      simp only [List.head?_cons, Option.some.injEq] at read
+      subst p
+      omega
+
+/-- Parity alternation through each of two successive selections
+gives parity alternation through their composition. -/
+private theorem selectedIndices_alternate_refine {α : Type} {xs : List α} {small large : α → Bool}
+    (included : ∀ a ∈ xs, small a = true → large a = true)
+    (outer : (selectedIndices 0 (xs.map large)).IsChain (fun a b => a % 2 ≠ b % 2))
+    (inner : (selectedIndices 0 ((xs.filter large).map small)).IsChain (fun a b => a % 2 ≠ b % 2)) :
+    (selectedIndices 0 (xs.map small)).IsChain (fun a b => a % 2 ≠ b % 2) := by
+  let indices := selectedIndices 0 (xs.map large)
+  let shift := indices.head?.getD 0 % 2
+  have head (a : Nat) (am : a ∈ indices.head?) : a % 2 = (0 + shift) % 2 := by
+    have read := Option.mem_def.mp am
+    simp [shift, read]
+  have aligned := parity_chain_range outer head
+  rw [selectedIndices_length_map] at aligned
+  exact parity_chain_of_forall₂
+    (forall₂_selectedIndices_of_filter included (fun a i => a % 2 = (i + shift) % 2) aligned) inner
+
+end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+open RayDiagram RayDiagram.Segment RayMatching ComponentAssembly GluingCandidate
+
+/-- Every artificial run of the first cap crosses the second cut
+and has no marks. -/
+private theorem capLeftSlice_high_crosses {runs : List Run} {left right top : Nat}
+    (apart : left < right) (room : top + 1 + top < left)
+    (heights : ∀ r ∈ slice runs 0 right, r.height ≤ top)
+    {r : Run} (rm : r ∈ capLeftSlice runs right top) (high : top < r.height) :
+    r.left < left ∧ left < r.right ∧ r.marks = [] := by
+  let core := slice runs 0 right
+  let pairs := (leftSlicePortEdges runs right).map (fun (a,b) => (boundaryCapHeight top a, boundaryCapHeight top b))
+  let far (s : Run) := min (boundaryCapHeight top s) (portMate pairs (boundaryCapHeight top s))
+  let move (s : Run) := s.moveRightBoundary right (boundaryPortX right top s)
+  let cap (s : Run) := boundaryCap right top (far s) s
+  have perm : (core.map move ++ (core.filter fun s => s.right = right).map cap).Perm
+      (capLeftSlice runs right top) := insertBoundaryCaps_perm right top far core
+  rcases List.mem_append.mp (perm.mem_iff.mpr rm) with moved | artificial
+  · obtain ⟨s, sm, rfl⟩ := List.mem_map.mp moved
+    exact (high.not_ge (heights s sm)).elim
+  · obtain ⟨s, sm, rfl⟩ := List.mem_map.mp artificial
+    have ht := heights s (List.mem_of_mem_filter sm)
+    have before : far s < left := by dsimp [far, boundaryCapHeight]; omega
+    have bounds := boundaryCap_bounds (top := top) s (before.trans apart)
+    have beyond : left < boundaryPortX right top s := by unfold boundaryPortX; omega
+    exact ⟨bounds.1.trans_lt before, beyond.trans_le bounds.2.1.symm.le, bounds.2.2.2.2⟩
+
+/-- The retained middle columns of the second cap alternate parity
+in the double-cap traversal. -/
+private theorem middle_cap_mask_alternate {runs : List Run} {left right top bound capTop : Nat}
+    (checked : check runs = true) (first : IsSeparator runs left) (second : IsSeparator runs right)
+    (apart : left < right) (bounded : ∀ r ∈ runs, r.height ≤ top)
+    (path : RunConnections (capLeftSlice runs right top))
+    (valid : RunConditions (capLeftSlice runs right top))
+    (room : top + 1 + top < left) (leftBound : left ≤ bound)
+    (within : ∀ r ∈ capLeftSlice runs right top, ∀ p ∈ r.points, p ≤ bound)
+    (topLe : top ≤ capTop) (tall : ∀ r ∈ capLeftSlice runs right top, r.height ≤ capTop)
+    (rightFresh : right ∉ stationAbscissas runs) (rightNoLeft : ∀ r ∈ runs, r.left ≠ right) :
+    let capped := capLeftSlice runs right top
+    let reflected := capped.map (Run.reindex (bound - ·) id)
+    let cut := bound - left
+    (fresh : cut ∉ stationAbscissas reflected) →
+    (noLeft : ∀ r ∈ reflected, r.left ≠ cut) →
+    ((slice reflected 0 cut).all Run.wellOrdered = true) →
+    (selectedIndices 0 ((columnData (capLeftSlice reflected cut capTop)).map
+      (fun d => decide (d.1 ≤ top)))).IsChain (fun a b => a % 2 ≠ b % 2) := by
+  dsimp only
+  intro fresh noLeft sliceOrder
+  let capped := capLeftSlice runs right top
+  let mirror := Run.reindex (bound - ·) id
+  let reflected := capped.map mirror
+  let cut := bound - left
+  let core := slice reflected 0 cut
+  let raw := capLeftSlice reflected cut capTop
+  let low (d : Nat × Nat × Nat) := decide (d.1 ≤ top)
+  let large (d : Nat × Nat × Nat) := decide (d.1 ≤ capTop)
+  let keep (d : Nat × Nat × Nat) := decide (min d.2.1 d.2.2 < cut)
+  have original := (RunConditions.of_check checked).slice (show IsSeparator runs 0 by
+    intro r rm a b seg bad; omega) second
+  have firstParity := capLeftSlice_mask_alternate (RunConnections.of_check checked)
+    (ordered_of_check checked) original.ordered rightFresh rightNoLeft bounded
+  have reflectedParity :
+      (selectedIndices 0 ((columnData reflected).map low)).IsChain (fun a b => a % 2 ≠ b % 2) := by
+    rw [columnData_reflect_horizontal, List.map_map]
+    exact firstParity
+  have firstHeights (r : Run) (rm : r ∈ slice runs 0 right) : r.height ≤ top := by
+    obtain ⟨s, sm, _, rfl⟩ := mem_slice.mp rm
+    simpa only [Run.clipped_height] using bounded s sm
+  have reflectedOrder := (valid.reflect_horizontal within).ordered
+  have preserve (d : Nat × Nat × Nat) (dm : d ∈ columnData reflected) (hi : low d = false) : keep d = true := by
+    obtain ⟨s, _, rfl⟩ := List.mem_map.mp dm
+    have high : top < s.run.height := Nat.lt_of_not_ge (of_decide_eq_false hi)
+    obtain ⟨r, rm, eq⟩ := List.mem_map.mp s.runMem
+    have level : s.run.height = r.height := by rw [← eq]; rfl
+    obtain ⟨lo, after, empty⟩ := capLeftSlice_high_crosses apart room firstHeights rm (level ▸ high)
+    have noMarks : s.run.marks = [] := by rw [← eq]; simp [mirror, Run.reindex, empty]
+    have allSegs : s.run.segments = [(s.run.left, s.run.right)] := by
+      unfold Run.segments
+      cases dir : s.run.forward
+      · have backwards : s.run.finish ≤ s.run.start := by simpa [Run.forward, Nat.not_lt] using dir
+        simp [Run.points, noMarks, Run.left, Run.right, min_eq_right backwards, max_eq_left backwards]
+      · have forwards : s.run.start ≤ s.run.finish := (of_decide_eq_true dir : s.run.start < s.run.finish).le
+        simp [Run.points, noMarks, Run.left, Run.right, min_eq_left forwards, max_eq_right forwards]
+    have atEdge : s.left = s.run.left := by
+      have one := s.segmentMem
+      rw [allSegs, List.mem_singleton] at one
+      exact congrArg Prod.fst one
+    have edgeX : s.run.left = bound - r.right := by
+      rw [← eq]
+      change min (bound - r.start) (bound - r.finish) = bound - max r.start r.finish
+      omega
+    change decide (min s.traversalEndpoints.1 s.traversalEndpoints.2 < cut) = true
+    rw [(traversalEndpoints_extrema_of_ordered reflectedOrder s).1, atEdge, edgeX]
+    dsimp only [cut]
+    have rBound := within r rm r.right r.edge_points.2
+    exact decide_eq_true (by omega)
+  have separated := reflected_cap_separated checked first second apart bounded valid leftBound within
+  have keepData := columnData_leftSlice_of_unmarked_crossings reflectedOrder
+    (fun s sm mark => separated s sm (.inr mark))
+  have coreParity : (selectedIndices 0 ((columnData core).map low)).IsChain (fun a b => a % 2 ≠ b % 2) := by
+    rw [keepData, List.map_map]
+    exact selectedIndices_alternate_filter preserve reflectedParity
+  have tall' (r : Run) (rm : r ∈ reflected) : r.height ≤ capTop := by
+    obtain ⟨s, sm, rfl⟩ := List.mem_map.mp rm
+    exact tall s sm
+  obtain ⟨path', _⟩ := reflect_horizontal_conditions within path valid
+  have outer := capLeftSlice_mask_alternate path' reflectedOrder sliceOrder fresh noLeft tall'
+  change (selectedIndices 0 ((columnData raw).map low)).IsChain _
+  apply selectedIndices_alternate_refine (large := large) (fun d _ ok =>
+    decide_eq_true ((of_decide_eq_true ok : d.1 ≤ top).trans topLe)) outer
+  change (selectedIndices 0 (((columnData raw).filter fun d => d.1 ≤ capTop).map low)).IsChain _
+  rw [columnData_capLeftSlice_exact_of_slice tall', List.map_map]
+  exact coreParity
+
+end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+open RayDiagram ComponentAssembly GluingCandidate
+
+/-- Page alternation survives reindexing the normalized double cap. -/
+theorem middle_cap_retained_alternate {runs : List Run} {left right top bound capTop bound' : Nat}
+    (checked : check runs = true) (first : IsSeparator runs left) (second : IsSeparator runs right)
+    (apart : left < right) (bounded : ∀ r ∈ runs, r.height ≤ top)
+    (path : RunConnections (capLeftSlice runs right top))
+    (valid : RunConditions (capLeftSlice runs right top))
+    (room : top + 1 + top < left) (leftBound : left ≤ bound)
+    (within : ∀ r ∈ capLeftSlice runs right top, ∀ p ∈ r.points, p ≤ bound)
+    (topLe : top ≤ capTop) (tall : ∀ r ∈ capLeftSlice runs right top, r.height ≤ capTop)
+    (rightFresh : right ∉ stationAbscissas runs) (rightNoLeft : ∀ r ∈ runs, r.left ≠ right)
+    {v : List Junction} {xs : WordPoint v → Nat} {hs : RunIndex v → Nat}
+    (ord : WordDrawingOrder xs hs) :
+    let reflected := (capLeftSlice runs right top).map (Run.reindex (bound - ·) id)
+    let cut := bound - left
+    (fresh : cut ∉ stationAbscissas reflected) →
+    (noLeft : ∀ r ∈ reflected, r.left ≠ cut) →
+    ((slice reflected 0 cut).all Run.wellOrdered = true) →
+    drawWord xs hs = orientRight (capLeftSlice reflected cut capTop) bound' →
+    (retainedPositions (fun g => decide (hs (gapRun v g) ≤ top))).IsChain (fun a b => a.val % 2 ≠ b.val % 2) := by
+  dsimp only
+  intro fresh noLeft sliceOrder draw
+  let raw := capLeftSlice ((capLeftSlice runs right top).map (Run.reindex (bound - ·) id)) (bound - left) capTop
+  let keep (g : Gap v) := decide (hs (gapRun v g) ≤ top)
+  have parity := middle_cap_mask_alternate checked first second apart bounded path valid room leftBound within
+    topLe tall rightFresh rightNoLeft fresh noLeft sliceOrder
+  have same : ((List.finRange (v.length+1)).map keep) =
+      (columnData raw).map (fun d => decide (d.1 ≤ top)) := by
+    calc
+      _ = (columnData (drawWord xs hs)).map (fun d => decide (d.1 ≤ top)) := by
+        rw [indexed_columnData ord, List.map_map]
+        rfl
+      _ = _ := by
+        rw [draw, normalize_columnData, List.map_map]
+        apply List.map_congr_left
+        intro d _
+        change decide ((normalizeDatum raw bound' d).1 ≤ top) = decide (d.1 ≤ top)
+        rw [normalizeDatum_height]
+  have enum := selectedIndices_finRange keep 0
+  change selectedIndices 0 _ = (retainedPositions keep).map (fun g => 0 + g.val) at enum
+  rw [same] at enum
+  have odd := enum ▸ parity
+  apply List.isChain_iff_getElem.mpr
+  intro i hi
+  have there : i+1 < ((retainedPositions keep).map (fun g => 0 + g.val)).length := by simpa using hi
+  simpa only [List.getElem_map, Nat.zero_add] using (List.isChain_iff_getElem.mp odd i there)
 
 end MapFolding.DiagramSeparator
