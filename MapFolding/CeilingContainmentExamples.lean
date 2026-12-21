@@ -274,3 +274,143 @@ theorem wall_order :
     (fun {p} _ ne => highest p ne)⟩
 
 end MapFolding.CeilingPairExample
+
+namespace MapFolding.OverlappingCeilingExample
+
+open GluingCandidate RayDiagram RayDiagram.Segment RayFaceAccounting
+  ComponentAssembly TunnelInsertion
+
+private abbrev w : List Junction := [.south, .north, .west, .east, .west]
+private def x : WordPoint w → Nat := ([6, 10, 11, 16, 9, 14, 12] : List Nat).get
+private def h : RunIndex w → Nat := ([0, 3, 1, 2] : List Nat).get
+private theorem order : WordDrawingOrder x h := ⟨by decide, by decide, by decide⟩
+private theorem inj : Function.Injective h := by unfold Function.Injective; decide
+private noncomputable abbrev seg := gapSegment order inj
+private theorem checked : check (drawWord x h) = true := by decide
+private theorem stations : ∀ {s t}, IsStation w s → x s = x t → s = t :=
+  drawWord_stations_separate_of_check order checked
+private theorem heights (p : Gap w) : (seg p).height = h (gapRun w p) := gapSegment_height order inj p
+
+private theorem compared {p q : Gap w} (low : h (gapRun w p) ≤ h (gapRun w q))
+    (ov : GapOverlap x p q) : (seg p).Within (seg q) :=
+  Within.of_overlap (by simpa only [heights] using low) ov
+
+private theorem own4 (p : Gap w) (low : h (gapRun w p) ≤ h (gapRun w 4)) : (seg p).Within (seg 4) := by
+  have classify : ∀ p : Gap w, h (gapRun w p) ≤ h (gapRun w 4) → p = 0 ∨ p = 1 ∨ p = 2 ∨ p = 4 := by decide
+  rcases classify p low with rfl | rfl | rfl | rfl
+  all_goals first | exact Within.refl _ | exact compared (by decide) (by unfold GapOverlap; decide)
+
+private theorem own5 (p : Gap w) (low : h (gapRun w p) ≤ h (gapRun w 5)) : (seg p).Within (seg 5) := by
+  have classify : ∀ p : Gap w, h (gapRun w p) ≤ h (gapRun w 5) → p = 5 ∨ h (gapRun w p) ≤ h (gapRun w 4) := by decide
+  rcases classify p low with rfl | before
+  · exact Within.refl _
+  · exact (own4 p before).trans (compared (by decide) (by unfold GapOverlap; decide))
+
+private theorem own3 (p : Gap w) : (seg p).Within (seg 3) := by
+  have classify : ∀ p : Gap w, p = 3 ∨ h (gapRun w p) ≤ h (gapRun w 5) := by decide
+  rcases classify p with rfl | low
+  · exact Within.refl _
+  · exact (own5 p low).trans (compared (by decide) (by unfold GapOverlap; decide))
+
+private noncomputable abbrev sub (g : Gap w) := sublevelColumns (order := order) (injective := inj) (seg g)
+private abbrev baseCols : Finset (Gap w) := {0, 1, 2, 4}
+
+private theorem cols4 : sub 4 = baseCols := by
+  have mid : ∀ p : Gap w, h (gapRun w p) ≤ h (gapRun w 4) ↔ p ∈ baseCols := by decide
+  ext p
+  rw [mem_sublevelColumns, ← mid p]
+  exact ⟨fun own => by simpa only [heights] using own.height_le, own4 p⟩
+
+private theorem cols5 : sub 5 = insert 5 baseCols := by
+  have mid : ∀ p : Gap w, h (gapRun w p) ≤ h (gapRun w 5) ↔ p ∈ insert 5 baseCols := by decide
+  ext p
+  rw [mem_sublevelColumns, ← mid p]
+  exact ⟨fun own => by simpa only [heights] using own.height_le, own5 p⟩
+
+private theorem cols3 : sub 3 = insert 3 (insert 5 baseCols) := by
+  have mid : ∀ p : Gap w, p ∈ insert 3 (insert 5 baseCols) := by decide
+  ext p
+  rw [mem_sublevelColumns]
+  exact ⟨fun _ => mid p, fun _ => own3 p⟩
+
+private theorem base_shape : CeilingDecomposition order inj (4 : Gap w) 4 := by
+  apply CeilingDecomposition.of_compatible_attaching_turns stations checked
+  intro p own j turn
+  have le : h (gapRun w p) ≤ h (gapRun w 4) := by simpa only [heights] using own.height_le
+  have low {q : Gap w} (mem : q ∈ strictLowerColumns order inj p) : h (gapRun w q) < h (gapRun w p) := by
+    simpa only [heights] using (mem_strictLowerColumns.mp mem).1
+  have no : ∀ (p : Gap w) (j : Fin w.length), h (gapRun w p) ≤ h (gapRun w 4) →
+      (j.castSucc = p ∧ h (gapRun w j.succ) < h (gapRun w p)) ∨
+        (j.succ = p ∧ h (gapRun w j.castSucc) < h (gapRun w p)) → False := by decide
+  exact (no p j le (turn.imp (fun cut => ⟨cut.1, low cut.2⟩) (fun cut => ⟨cut.1, low cut.2⟩))).elim
+
+private theorem base_order (first : Bool) :
+    ∃ out : SublevelWallOrder order inj first (seg 4), out.Encloses 4 := by
+  refine CeilingDecomposition.sublevelOrder stations checked 4 base_shape ?_
+  intro j p leaves inc own _
+  have at4 : ∀ (j : Fin w.length) (p : Gap w),
+      ¬ RetainedCut baseCols j → GapIncident p j → p ∈ baseCols → p = 4 ∨ x (markerPoint j) = 16 := by
+    unfold RetainedCut GapIncident
+    decide
+  rcases at4 j p (cols4 ▸ leaves) inc (cols4 ▸ mem_sublevelColumns.mpr own) with rfl | atRight
+  · exact Or.inr rfl
+  · have reached : 16 ≤ (seg 4).spanRight := (span_bounds (own4 2 (by decide))).2
+    obtain ⟨r, _, far⟩ := (seg 4).spanRight_attained
+    obtain ⟨q, rfl⟩ := (gapSegment_bijective order inj).2 r
+    have upper : ∀ q : Gap w, x (gapRight w q) ≤ 16 := by decide
+    exact Or.inl (Or.inr (atRight.trans (le_antisymm (far.symm.trans_le (upper q)) reached).symm))
+
+private theorem lower_ceiling_order (first : Bool) :
+    ∃ out : SublevelWallOrder order inj first (seg 5), out.Encloses 5 := by
+  obtain ⟨base, anchor⟩ := base_order first
+  refine base.enclose_single_child anchor (by simp only [heights]; decide) ?_ ?_
+  · change insert 5 (sub 4) = sub 5
+    rw [cols4, cols5]
+  · change ExteriorPortsFit (sub 4) 5 (FitsInBase order inj 4 4)
+    rw [cols4]
+    intro j k p turn leaves inc pm same
+    have classify : ∀ (j k : Fin w.length) (p : Gap w), IncidentCut baseCols 5 j →
+        ¬ RetainedCut (insert 5 baseCols) k → GapIncident p k → p ∈ baseCols → j.val % 2 = k.val % 2 →
+        j = 4 ∧ p = 2 := by
+      unfold IncidentCut RetainedCut GapIncident
+      decide
+    obtain ⟨rfl, rfl⟩ := classify j k p turn leaves inc pm same
+    exact Or.inr ⟨own4 2 (by decide), Or.inl ⟨by unfold GapOverlap; decide, by decide⟩⟩
+
+/-- The higher ceiling attaches inside the lower component's span
+and on a page used by a retained ray. The attaching gap is below
+the enclosing tunnel of that component. -/
+theorem interior_port_on_used_page :
+    (seg 5).spanLeft < x (markerPoint (3 : Fin w.length)) ∧
+    x (markerPoint (3 : Fin w.length)) < (seg 5).spanRight ∧
+    UsesPage (sub 5) (3 % 2) ∧ portColumn (3 : Gap w) (3 : Fin w.length) ≠ 5 := by
+  exact ⟨(span_bounds (own5 0 (by decide))).1.trans_lt (by decide : x (gapLeft w 0) < x (markerPoint (3 : Fin w.length))),
+    (by decide : x (markerPoint (3 : Fin w.length)) < x (gapRight w 2)).trans_le
+      (span_bounds (own5 2 (by decide))).2,
+    ⟨1, ⟨mem_sublevelColumns.mpr (own5 1 (by decide)), mem_sublevelColumns.mpr (own5 2 (by decide))⟩, rfl⟩,
+    by decide⟩
+
+/-- The port at junction 3 remains exposed below the higher ceiling
+although the lower ceiling overlaps it and its page has a retained ray. -/
+theorem overlapping_ceilings (first : Bool) :
+    ∃ out : SublevelWallOrder order inj first (seg 3), out.Encloses 3 := by
+  obtain ⟨lower, anchor⟩ := lower_ceiling_order first
+  refine lower.enclose_single_child anchor (by simp only [heights]; decide) ?_ ?_
+  · change insert 3 (sub 5) = sub 3
+    rw [cols5, cols3]
+  · change ExteriorPortsFit (sub 5) 3 (FitsInBase order inj 5 5)
+    rw [cols5]
+    have allCuts : ∀ k : Fin w.length, RetainedCut (insert 3 (insert 5 baseCols)) k := by
+      unfold RetainedCut
+      decide
+    exact fun {_ k _} _ leaves => (leaves (allCuts k)).elim
+
+theorem flatFoldable : FlatFoldable (Assignment.fromJunctions false w.get) := by
+  apply flatFoldable_of_maximal_sublevel_orders order inj stations checked
+  intro g maximal
+  have eq : g = 3 := gapSegment_injective order inj (maximal _ (own3 g))
+  subst g
+  obtain ⟨out, _⟩ := overlapping_ceilings false
+  exact ⟨out⟩
+
+end MapFolding.OverlappingCeilingExample

@@ -3992,6 +3992,19 @@ theorem solveAssignment_correct_of_remaining_orders_and_north_cases
   ⟨solveAssignment_sound_of_remaining_orders orders mv,
     solveAssignment_complete_iff_excluding_three_turns_and_double_descent_valleys.mpr complete mv⟩
 
+/-- Maximal sublevel orders for accepted drawings and the remaining
+north-opening cases suffice for correctness. -/
+theorem solveAssignment_correct_of_maximal_sublevels_and_north_cases
+    (drawings : ∀ w, solveWordCached w = true → HasMaximalSublevelOrderDrawing w)
+    (complete : RemainingNorthCompletenessWith (fun w =>
+      ¬ (DoubleDescentValleyTail w ∨ DoubleDescentValleyTail (reverseWord w)) →
+      3 < (w.filter (fun j => !j.switchWalls)).length →
+      FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true))
+    {n : Nat} (mv : Assignment (n + 1)) :
+    solveAssignment mv = true ↔ FlatFoldable mv :=
+  ⟨solveAssignment_sound_of_maximal_sublevel_orders drawings mv,
+    solveAssignment_complete_iff_excluding_three_turns_and_double_descent_valleys.mpr complete mv⟩
+
 /-- Full correctness reduces to correctness on words with no equal
 triple turn. Both cached acceptance and static foldability survive
 contraction and reinsertion. -/

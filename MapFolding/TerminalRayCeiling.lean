@@ -9007,9 +9007,78 @@ theorem CeilingDecomposition.sublevelOrder
       obtain ⟨out, enclosing⟩ := ih base low child (fun {_ _} => shape.basePorts)
       exact shape.assemble out enclosing
 
-/-- Assemble a maximal component whose highest gap supplies the enclosing tunnel. -/
-theorem CeilingDecomposition.assemble
-    (shape : CeilingDecomposition order injective g g)
+private theorem Blocks.columns_eq_sublevel
+    {blocks : Blocks first x} {i : Fin (blocks.boundaries + 1)}
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (gm : g ∈ blocks.columns i)
+    (highest : ∀ {p}, p ∈ blocks.columns i → p ≠ g → height (gapRun word p) < height (gapRun word g)) :
+    sublevelColumns (order := order) (injective := injective) (gapSegment order injective g) = blocks.columns i := by
+  have root := blocks.highest_gap_eq_top_root checked top gm highest
+  ext p
+  rw [mem_sublevelColumns]
+  constructor
+  · intro own
+    have eq := (top p g).mpr (topComponent_eq_of_within checked (root ▸ own))
+    exact blocks.mem_columns.mpr ((blocks.mem_columns.mp gm).trans eq.symm)
+  · intro pm
+    have same := (top p g).mp ((blocks.mem_columns.mp pm).symm.trans (blocks.mem_columns.mp gm))
+    have inner := within_topComponent checked (gapSegment order injective p)
+    change (gapSegment order injective p).Within (topComponent checked (gapSegment order injective p)).val at inner
+    rw [same, ← root] at inner
+    exact inner
+
+private theorem Blocks.opposite_pages_at_span_ends
+    {blocks : Blocks first x} {i : Fin (blocks.boundaries + 1)}
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (gm : g ∈ blocks.columns i)
+    (highest : ∀ {p}, p ∈ blocks.columns i → p ≠ g → height (gapRun word p) < height (gapRun word g))
+    (result : blocks.LocalWallOrder height i) : blocks.ExteriorPortOrder result := by
+  intro j k h cj ck enters exits
+  exfalso
+  have span := spanSidesOpposite_of_check order injective checked g (markerPoint j) (markerPoint k)
+    (((blocks.span_edges_at_interfaces checked top gm highest cj).1 enters).symm)
+    (((blocks.span_edges_at_interfaces checked top gm highest ck).2 exits).symm)
+  change (j.val + 1) % 2 ≠ (k.val + 1) % 2 at span
+  omega
+
+/-- The comparisons and exposed ports of a maximal sublevel give the
+local order of its separator block. -/
+theorem SublevelWallOrder.to_block_order
+    {blocks : Blocks first x} {i : Fin (blocks.boundaries + 1)}
+    (out : SublevelWallOrder order injective first (gapSegment order injective g))
+    (same : sublevelColumns (order := order) (injective := injective) (gapSegment order injective g) =
+      blocks.columns i) :
+    ∃ result : blocks.LocalWallOrder height i, result.order.coord = out.walls.coord := by
+  have included {p} (hp : p ∈ blocks.columns i) : (gapSegment order injective p).Within (gapSegment order injective g) :=
+    mem_sublevelColumns.mp (same.symm ▸ hp)
+  let walls : PartialWallOrder first word.get (blocks.columns i) := same ▸ out.walls
+  have coords : walls.coord = out.walls.coord := by
+    generalize blocks.columns i = target at same walls
+    subst target
+    rfl
+  have free (side : Nat) (p : Wall word.length) : walls.Exposed side p ↔ out.walls.Exposed side p := by
+    generalize blocks.columns i = target at same walls
+    subst target
+    rfl
+  let result : blocks.LocalWallOrder height i := ⟨walls, by
+    intro p q pm qm ov low
+    rw [coords]
+    exact out.nested (included pm) (included qm) ov low, by
+    intro j cross p inc pm a
+    have leaves : ¬ RetainedCut (sublevelColumns (order := order) (injective := injective) (gapSegment order injective g)) j := fun kept =>
+      cross ((blocks.mem_columns.mp (same ▸ kept.1)).symm.trans (blocks.mem_columns.mp (same ▸ kept.2)))
+    exact (free _ _).mpr (out.exposed leaves inc (included pm) a)⟩
+  exact ⟨result, coords⟩
+
+/-- A maximal component can supply a local wall order with any
+certified enclosing tunnel. Its geometric span determines the folded
+pages of its exterior ports. -/
+theorem CeilingDecomposition.assembleWithAnchor {enclosingGap : Gap word}
+    (shape : CeilingDecomposition order injective g enclosingGap)
     {blocks : Blocks first x} {i : Fin (blocks.boundaries + 1)}
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
     (checked : check (drawWord x height) = true)
@@ -9017,22 +9086,13 @@ theorem CeilingDecomposition.assemble
       topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
     (gm : g ∈ blocks.columns i)
     (highest : ∀ {p}, p ∈ blocks.columns i → p ≠ g → height (gapRun word p) < height (gapRun word g)) :
-    blocks.HasCheckedComponentOrder order injective i := by
-  have root := blocks.highest_gap_eq_top_root checked top gm highest
-  have included {p : Gap word} (mem : p ∈ blocks.columns i) :
-      (gapSegment order injective p).Within (gapSegment order injective g) := by
-    have same := (top p g).mp ((blocks.mem_columns.mp mem).symm.trans (blocks.mem_columns.mp gm))
-    have inner := within_topComponent checked (gapSegment order injective p)
-    change (gapSegment order injective p).Within (topComponent checked (gapSegment order injective p)).val at inner
-    rw [same, ← root] at inner
-    exact inner
+    ∃ result : blocks.LocalWallOrder height i,
+      enclosingGap ∈ blocks.columns i ∧
+      (∀ p ∈ blocks.columns i, p ≠ enclosingGap →
+        InsideTunnel (coordinateInterval result.order.coord p)
+          (coordinateInterval result.order.coord enclosingGap)) ∧ blocks.ExteriorPortOrder result := by
   let cols := sublevelColumns (order := order) (injective := injective) (gapSegment order injective g)
-  have same : cols = blocks.columns i := Finset.ext fun p => by
-    rw [mem_sublevelColumns]
-    refine ⟨fun own => ?_, included⟩
-    have own' := root ▸ own
-    have eq := (top p g).mpr (topComponent_eq_of_within checked own')
-    exact blocks.mem_columns.mpr ((blocks.mem_columns.mp gm).trans eq.symm)
+  have same : cols = blocks.columns i := blocks.columns_eq_sublevel checked top gm highest
   have ends {j p} (leaves : ¬ RetainedCut cols j) (inc : GapIncident p j)
       (own : (gapSegment order injective p).Within (gapSegment order injective g)) :
       x (markerPoint j) = (gapSegment order injective g).spanLeft ∨
@@ -9055,34 +9115,26 @@ theorem CeilingDecomposition.assemble
     · exact Or.inr (right iMem.symm).symm
   obtain ⟨out, enclosing⟩ := CeilingDecomposition.sublevelOrder (first := first) stations checked g
     shape (fun {_ _} leaves inc own _ => Or.inl (ends leaves inc own))
-  let walls : PartialWallOrder first word.get (blocks.columns i) := same ▸ out.walls
-  have coords : walls.coord = out.walls.coord := by
-    generalize blocks.columns i = target at same walls
-    subst target
-    rfl
-  have free (side : Nat) (p : Wall word.length) : walls.Exposed side p ↔ out.walls.Exposed side p := by
-    generalize blocks.columns i = target at same walls
-    subst target
-    rfl
-  let result : blocks.LocalWallOrder height i := ⟨walls, by
-    intro p q pm qm ov low
-    rw [coords]
-    exact out.nested (included pm) (included qm) ov low, by
-    intro j cross p inc pm a
-    have leaves : ¬ RetainedCut cols j := fun kept =>
-      cross ((blocks.mem_columns.mp (same ▸ kept.1)).symm.trans (blocks.mem_columns.mp (same ▸ kept.2)))
-    exact (free _ _).mpr (out.exposed leaves inc (included pm) a)⟩
-  apply blocks.hasCheckedComponentOrder_of_outermost top gm highest result
-  · intro p pm ne
-    change InsideTunnel (coordinateInterval walls.coord p) (coordinateInterval walls.coord g)
-    rw [coords]
-    exact enclosing.inside (included pm) ne
-  · intro j k cj ck enters exits h
-    have span := spanSidesOpposite_of_check order injective checked g (markerPoint j) (markerPoint k)
-      (((blocks.span_edges_at_interfaces checked top gm highest cj).1 enters).symm)
-      (((blocks.span_edges_at_interfaces checked top gm highest ck).2 exits).symm)
-    change (j.val + 1) % 2 ≠ (k.val + 1) % 2 at span
-    omega
+  obtain ⟨result, coords⟩ := out.to_block_order same
+  refine ⟨result, same ▸ mem_sublevelColumns.mpr enclosing.owned, ?_,
+    blocks.opposite_pages_at_span_ends checked top gm highest result⟩
+  intro p pm ne
+  rw [coords]
+  exact enclosing.inside (mem_sublevelColumns.mp (show p ∈ cols from same.symm ▸ pm)) ne
+
+/-- Assemble a maximal component whose highest gap supplies the enclosing tunnel. -/
+theorem CeilingDecomposition.assemble
+    (shape : CeilingDecomposition order injective g g)
+    {blocks : Blocks first x} {i : Fin (blocks.boundaries + 1)}
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (gm : g ∈ blocks.columns i)
+    (highest : ∀ {p}, p ∈ blocks.columns i → p ≠ g → height (gapRun word p) < height (gapRun word g)) :
+    blocks.HasCheckedComponentOrder order injective i := by
+  obtain ⟨result, _, inside, ports⟩ := shape.assembleWithAnchor stations checked top gm highest
+  exact blocks.hasCheckedComponentOrder_of_outermost_and_ports top gm highest result inside ports
 
 /-- A decomposition with span-aligned attaching turns is an enclosing
 ceiling decomposition. -/
@@ -9272,6 +9324,36 @@ theorem exists_incompatible_interior_attachment
 
 end
 
+/-- A nonempty separator block has a unique highest gap, namely
+the geometric root of the common overlap component. -/
+private theorem Blocks.exists_highest_gap_of_nonempty
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height} {first : Bool}
+    (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (nonempty : (blocks.columns i).Nonempty) :
+    ∃ g ∈ blocks.columns i, ∀ {p}, p ∈ blocks.columns i → p ≠ g →
+      height (gapRun word p) < height (gapRun word g) := by
+  obtain ⟨p, pm⟩ := nonempty
+  let seg := gapSegment order injective
+  let root := topComponent checked (seg p)
+  obtain ⟨g, atRoot⟩ := (gapSegment_bijective order injective).2 root.val
+  have rootEq : topComponent checked (seg g) = root :=
+    topComponent_eq_of_within checked (b := root) (atRoot.symm ▸ Within.refl root.val)
+  have gm : g ∈ blocks.columns i :=
+    blocks.mem_columns.mpr ((blocks.mem_columns.mp pm).trans ((top p g).mpr rootEq.symm))
+  refine ⟨g, gm, ?_⟩
+  intro q qm ne
+  have same := (top q g).mp ((blocks.mem_columns.mp qm).symm.trans (blocks.mem_columns.mp gm))
+  have under := within_topComponent checked (seg q)
+  change (seg q).Within (topComponent checked (seg q)).val at under
+  rw [same, rootEq, ← atRoot] at under
+  have low := lt_of_le_of_ne under.height_le
+    (fun eq => ne (gapSegment_injective order injective (under.eq_of_height_eq checked eq)))
+  simpa only [seg, Segment.height, gapSegment_height] using low
+
 /-- The components still needed for the joint induction after handling
 turn-only components, marked endpoint gaps and uncovered nonterminal gaps. -/
 def RemainingOrdersWithSpanSides (word : List Junction) : Prop :=
@@ -9326,23 +9408,7 @@ theorem checkedComponentOrders_and_spanSides_of_remaining
     by_cases empty : ¬ (blocks.columns i).Nonempty
     · exact blocks.hasCheckedComponentOrder_of_no_retained_cuts order injective stations checked top
         (fun _ kept => empty ⟨_,kept.1⟩)
-    obtain ⟨p,pm⟩ := not_not.mp empty
-    let seg := gapSegment order injective
-    let root := topComponent checked (seg p)
-    obtain ⟨g,atRoot⟩ := (gapSegment_bijective order injective).2 root.val
-    have rootEq : topComponent checked (seg g) = root :=
-      topComponent_eq_of_within checked (b := root) (atRoot.symm ▸ Within.refl root.val)
-    have gm : g ∈ blocks.columns i :=
-      blocks.mem_columns.mpr ((blocks.mem_columns.mp pm).trans ((top p g).mpr rootEq.symm))
-    have highest {q : Gap word} (qm : q ∈ blocks.columns i) (ne : q ≠ g) :
-        height (gapRun word q) < height (gapRun word g) := by
-      have same := (top q p).mp ((blocks.mem_columns.mp qm).symm.trans (blocks.mem_columns.mp pm))
-      have under := within_topComponent checked (seg q)
-      change (seg q).Within (topComponent checked (seg q)).val at under
-      rw [same,← atRoot] at under
-      have low := lt_of_le_of_ne under.height_le
-        (fun eq => ne (gapSegment_injective order injective (under.eq_of_height_eq checked eq)))
-      simpa only [seg,Segment.height,gapSegment_height] using low
+    obtain ⟨g, gm, highest⟩ := blocks.exists_highest_gap_of_nonempty checked top (not_not.mp empty)
     by_cases recursive : CeilingDecomposition order injective g g
     · exact recursive.assemble stations checked top gm (@highest)
     have incompatible := exists_incompatible_interior_attachment stations checked recursive
@@ -9430,6 +9496,105 @@ theorem checkedComponentOrders_and_spanSides_of_remaining
           stations checked top gm (@highest) inside covered smaller smallerParity
     exact orders word first x height order injective stations checked blocks top i g gm (@highest)
       turns noCertificate recursive incompatible coveredLater notMarked notInitial notUnmarkedFinal notAnchoredFinal notCertifiedFinal notCoveredFinal notCoveredPort notAlignedInitial notCoveredInitial notCoveredInitialPort notAnchoredInitial (fun _ => endGap) smaller smallerParity
+
+private theorem flatFoldable_of_maximal_block_orders {first : Bool}
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (orders : ∀ (blocks : Blocks first x),
+      (∀ a b : Gap word, blocks.index a = blocks.index b ↔
+        topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b)) →
+      ∀ (i : Fin (blocks.boundaries + 1)) (g : Gap word), g ∈ blocks.columns i →
+        (∀ {p}, p ∈ blocks.columns i → p ≠ g → height (gapRun word p) < height (gapRun word g)) →
+        Nonempty (blocks.LocalWallOrder height i)) :
+    FlatFoldable (Assignment.fromJunctions first word.get) := by
+  classical
+  obtain ⟨blocks, top⟩ := exists_blocks first order injective stations checked
+  have assemble (i : Fin (blocks.boundaries + 1)) :
+      ∃ result : blocks.LocalWallOrder height i, blocks.ExteriorPortOrder result := by
+    by_cases nonempty : (blocks.columns i).Nonempty
+    · obtain ⟨g, gm, highest⟩ := blocks.exists_highest_gap_of_nonempty checked top nonempty
+      obtain ⟨result⟩ := orders blocks top i g gm (@highest)
+      exact ⟨result, blocks.opposite_pages_at_span_ends checked top gm (@highest) result⟩
+    · obtain ⟨result, _, ports⟩ := blocks.hasCheckedComponentOrder_of_no_retained_cuts (i := i)
+        order injective stations checked top (fun _ kept => nonempty ⟨_, kept.1⟩)
+      exact ⟨result, ports⟩
+  choose result ports using assemble
+  obtain ⟨layout, _⟩ := blocks.exists_layout_of_local_wall_orders injective result (by
+    intro j k parity jCross kCross face
+    exact (ports (blocks.index (rightTunnelColumn word j))) parity jCross kCross rfl face.symm)
+  exact (flatFoldable_iff_tunnelWallOrder first word.get).mpr ⟨layout⟩
+
+/-- Maximal sublevel orders give a static fold. Their overlap
+comparisons and exposed interfaces suffice for global assembly. -/
+theorem flatFoldable_of_maximal_sublevel_orders {first : Bool}
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (orders : ∀ g : Gap word, (gapSegment order injective g).IsTop →
+      Nonempty (SublevelWallOrder order injective first (gapSegment order injective g))) :
+    FlatFoldable (Assignment.fromJunctions first word.get) := by
+  apply flatFoldable_of_maximal_block_orders order injective stations checked
+  intro blocks top i g gm highest
+  have maximal : (gapSegment order injective g).IsTop :=
+    (blocks.highest_gap_eq_top_root checked top gm (@highest)).symm ▸
+      (topComponent checked (gapSegment order injective g)).property
+  obtain ⟨out⟩ := orders g maximal
+  obtain ⟨result, _⟩ := out.to_block_order (blocks.columns_eq_sublevel checked top gm (@highest))
+  exact ⟨result⟩
+
+/-- Decompositions of the maximal components can use any enclosing
+gap, including a ceiling below the highest gap. -/
+theorem flatFoldable_of_ceiling_decompositions {first : Bool}
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (shapes : ∀ g : Gap word, (gapSegment order injective g).IsTop →
+      ∃ enclosing, CeilingDecomposition order injective g enclosing) :
+    FlatFoldable (Assignment.fromJunctions first word.get) := by
+  apply flatFoldable_of_maximal_block_orders order injective stations checked
+  intro blocks top i g gm highest
+  have maximal : (gapSegment order injective g).IsTop :=
+    (blocks.highest_gap_eq_top_root checked top gm (@highest)).symm ▸
+      (topComponent checked (gapSegment order injective g)).property
+  obtain ⟨_, shape⟩ := shapes g maximal
+  obtain ⟨result, _, _, _⟩ := shape.assembleWithAnchor stations checked top gm (@highest)
+  exact ⟨result⟩
+
+/-- Compatible enclosure choices at every sublevel of a checked
+drawing give a static fold. -/
+theorem flatFoldable_of_local_ceiling_choices {first : Bool}
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) {anchor : Gap word → Gap word}
+    (choices : ∀ p : Gap word, LocalCeilingChoice order injective anchor p) :
+    FlatFoldable (Assignment.fromJunctions first word.get) :=
+  flatFoldable_of_ceiling_decompositions order injective stations checked
+    (fun g _ => ⟨anchor g, .of_local_choices stations checked anchor (fun p _ => choices p)⟩)
+
+/-- A checked drawing with exposed wall orders for all its maximal
+overlap components. -/
+def HasMaximalSublevelOrderDrawing (w : List Junction) : Prop :=
+  ∃ (x : WordPoint w → Nat) (height : RunIndex w → Nat)
+    (order : WordDrawingOrder x height) (injective : Function.Injective height),
+    (∀ {s t}, IsStation w s → x s = x t → s = t) ∧
+    check (drawWord x height) = true ∧
+    ∀ g : Gap w, (gapSegment order injective g).IsTop →
+      Nonempty (SublevelWallOrder order injective false (gapSegment order injective g))
+
+/-- For soundness it suffices to find one checked drawing whose
+maximal overlap components have exposed wall orders. -/
+theorem solveAssignment_sound_of_maximal_sublevel_orders
+    (drawings : ∀ w : List Junction, solveWordCached w = true → HasMaximalSublevelOrderDrawing w) :
+    ∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true → FlatFoldable mv := by
+  apply solveAssignment_sound_iff_word.mpr
+  intro w accepted
+  obtain ⟨x, height, order, injective, stations, checked, orders⟩ := drawings w accepted
+  exact flatFoldable_of_maximal_sublevel_orders order injective stations checked orders
 
 /-- The two residual ceiling obligations suffice for soundness of the
 cached solver. -/

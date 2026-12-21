@@ -208,4 +208,46 @@ theorem CeilingsWithCommonBase.assemble {g c base : Gap word} {enclosing : Gap w
   rw [coords]
   exact wrap p ((Finset.mem_insert.mp (shape.columns.symm ▸ mem_sublevelColumns.mpr own)).resolve_left ne)
 
+/-- With one lower component, every exterior port already exposed by
+the child stays exposed if it fits in the tunnel of each new turn
+on its page. Port abscissas inside the child's span are allowed. -/
+theorem SublevelWallOrder.enclose_single_child
+    {g base enclosing : Gap word}
+    (lower : SublevelWallOrder order injective first (gapSegment order injective base))
+    (anchor : lower.Encloses enclosing)
+    (below : (gapSegment order injective base).height < (gapSegment order injective g).height)
+    (columns : insert g (sublevelColumns (order := order) (injective := injective)
+      (gapSegment order injective base)) =
+      sublevelColumns (order := order) (injective := injective) (gapSegment order injective g))
+    (portsFit : ExteriorPortsFit (sublevelColumns (order := order) (injective := injective)
+      (gapSegment order injective base)) g (FitsInBase order injective base enclosing)) :
+    ∃ out : SublevelWallOrder order injective first (gapSegment order injective g), out.Encloses g := by
+  let cols := sublevelColumns (order := order) (injective := injective) (gapSegment order injective base)
+  have low {p : Gap word} (pm : p ∈ cols) : height (gapRun word p) < height (gapRun word g) := by
+    have less := (mem_sublevelColumns.mp pm).height_le.trans_lt below
+    simpa only [Segment.height, gapSegment_height] using less
+  have absent : g ∉ cols := fun gm => (lt_irrefl _) (low gm)
+  obtain ⟨wall, compare, encloses, expose⟩ :=
+    insert_outermost_with_exterior_ports lower.walls absent (enclosing_turns_of_lower_gaps order absent (fun {_} => low))
+      (fun {_ _} leaves inc pm => lower.exposed leaves inc (mem_sublevelColumns.mp pm)) (by
+        intro j k p cut leaves inc pm side
+        by_cases atPort : p = portColumn g j
+        · exact Or.inl atPort
+        · obtain ⟨owns, ⟨overlap, less⟩ | eq⟩ :=
+            (portsFit cut leaves inc pm side).resolve_left atPort
+          · exact Or.inr (lower.nested owns (mem_sublevelColumns.mp (port_mem cut)) overlap less)
+          · exact Or.inr ((eq ▸ anchor).inside owns atPort))
+  obtain ⟨out, coords⟩ := SublevelWallOrder.of_columns_eq columns wall (by
+    intro p q pm qm overlaps less
+    rcases Finset.mem_insert.mp pm with rfl | pb <;> rcases Finset.mem_insert.mp qm with rfl | qb
+    · exact ((lt_irrefl _) less).elim
+    · exact ((low qb).not_gt less).elim
+    · exact encloses p pb
+    · have inside := lower.nested (mem_sublevelColumns.mp pb) (mem_sublevelColumns.mp qb) overlaps less
+      exact ⟨(compare qb pb).mpr inside.1, (compare pb qb).mpr inside.2⟩) (fun {_ _} => expose)
+  refine ⟨out, ⟨Within.refl _, ?_⟩⟩
+  intro p own ne
+  rw [coords]
+  exact encloses p ((Finset.mem_insert.mp (columns.symm ▸ mem_sublevelColumns.mpr own)).resolve_left ne)
+
 end MapFolding.ComponentAssembly
