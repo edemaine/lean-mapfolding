@@ -199,6 +199,7 @@ import MapFolding.ValleyThirdTurnStatic
 import MapFolding.AnchoredValleySplice
 import MapFolding.TwoTurnCorrectness
 import MapFolding.ValleyTwoMiddle
+import MapFolding.SeparatorExcursion
 import MapFolding.CeilingCapOrders
 import MapFolding.CorrectnessReduction
 import MapFolding.TurnSubdivision
