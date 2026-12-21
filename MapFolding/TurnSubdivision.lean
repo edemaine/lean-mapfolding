@@ -436,6 +436,38 @@ private theorem exists_layout :
     (no_crossing layout pivot east)
   exact ⟨result⟩
 
+/-- The two inserted tunnels stay inside any enclosing column other than
+the column being subdivided. -/
+theorem exists_enclosing_insertPair {first : Bool} {word : Fin n → Junction}
+    (layout : TunnelWallOrder first word) (pivot : Fin n) (east : Bool)
+    (outer : Fin (n + 1)) (different : outer ≠ pivot.succ)
+    (encloses : ∀ q ≠ outer, InsideTunnel (wallInterval layout.wallRank q)
+      (wallInterval layout.wallRank outer)) :
+    ∃ result : TunnelWallOrder first (insertPair word pivot east), ∀ q ≠ keepColumn pivot outer,
+      InsideTunnel (wallInterval result.wallRank q) (wallInterval result.wallRank (keepColumn pivot outer)) := by
+  obtain ⟨result, compare⟩ := exists_wall_order_of_coordinates (coord layout pivot east)
+    (coord_injective layout pivot east) (coord_ordered layout pivot east)
+    (coord_laminar layout pivot east) (coord_step layout pivot east)
+    (no_crossing layout pivot east)
+  have kept : sourceColumn pivot (keepColumn pivot outer) = outer := by
+    apply Fin.ext
+    simp only [sourceColumn, keepColumn, collapse]
+    split_ifs <;> omega
+  refine ⟨result, fun q ne => ?_⟩
+  have originNe : sourceColumn pivot q ≠ sourceColumn pivot (keepColumn pivot outer) := by
+    rw [kept]
+    intro eq
+    have h := congrArg Fin.val eq
+    have outerNe := Fin.val_injective.ne different
+    simp only [sourceColumn, collapse, Fin.val_succ] at h outerNe
+    apply ne
+    apply Fin.ext
+    simp only [keepColumn]
+    split_ifs <;> omega
+  have inner := (inside_iff layout pivot east originNe).mpr
+    (kept.symm ▸ encloses (sourceColumn pivot q) (kept ▸ originNe))
+  exact ⟨(compare _ _).mpr inner.1, (compare _ _).mpr inner.2⟩
+
 end Coordinates
 
 /-- Inserting two equal turns after a cut preserves static flat foldability. -/

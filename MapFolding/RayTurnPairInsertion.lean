@@ -1214,16 +1214,112 @@ private theorem choose_coordinate (r : Run) (ordered : r.wellOrdered = true)
     · simpa [c,d] using bm
     · simpa [c,d] using am
 
+private theorem Source.span_bounds {s : TurnPairInsertion} {p r : Run} (rel : s.Source p r)
+    (inside : s.Interior) : x p.left ≤ r.left ∧ r.right ≤ x p.right := by
+  obtain ⟨spans, bl, br⟩ := s.spans inside
+  have lo := inside.1
+  have hi := inside.2
+  have lowerBound : x s.run.left ≤ TurnPairInsertion.lower s.cut := by simp [x,TurnPairInsertion.lower]; omega
+  have upperBound : upper s.cut ≤ x s.run.right := by simp [x,upper]; omega
+  cases rel with
+  | lifted _ => exact ⟨(lifts _).1.ge,(lifts _).2.1.le⟩
+  | early =>
+    split at spans
+    · rw [spans.1,spans.2.1]
+      exact ⟨le_rfl,upperBound⟩
+    · rw [spans.2.2.1,spans.2.2.2]
+      exact ⟨lowerBound,le_rfl⟩
+  | late =>
+    split at spans
+    · rw [spans.2.2.1,spans.2.2.2]
+      exact ⟨lowerBound,le_rfl⟩
+    · rw [spans.1,spans.2.1]
+      exact ⟨le_rfl,upperBound⟩
+  | bridge => rw [bl,br]; exact ⟨lowerBound,upperBound⟩
+
+private theorem exists_extreme_finish (inside : s.Interior)
+    {pre : List Run} {last : Run} (read : s.old = pre ++ [last])
+    (extreme : ∀ r ∈ pre, if last.forward then r.right < last.finish else last.finish < r.left) :
+    ∃ pre' last', s.new = pre' ++ [last'] ∧
+      ∀ r ∈ pre', if last'.forward then r.right < last'.finish else last'.finish < r.left := by
+  have lift_finish (r : Run) : (lift r).finish = x r.finish := rfl
+  have scaled {p r : Run} (origin : s.Source p r) (atPre : p ∈ pre) :
+      if last.forward then r.right < x last.finish else x last.finish < r.left := by
+    have old := extreme p atPre
+    have bounds := origin.span_bounds inside
+    cases dir : last.forward <;> simp only [dir, Bool.false_eq_true, ↓reduceIte, x] at bounds old ⊢ <;> omega
+  by_cases empty : s.after = []
+  · have old : s.before ++ [s.run] = pre ++ [last] := by simpa [old,empty] using read
+    have same : s.run = last := by simpa using congrArg List.getLast? old
+    have first : s.before = pre := List.append_cancel_right (same ▸ old)
+    refine ⟨s.before.map lift ++ [s.early,s.bridge],s.late,by simp [new,empty],?_⟩
+    intro r mem
+    have dir := (s.directions inside).2.2.trans (congrArg Run.forward same)
+    change (if s.late.forward then r.right < x s.run.finish else x s.run.finish < r.left)
+    rw [dir,same]
+    rcases List.mem_append.mp mem with lifted | new
+    · obtain ⟨p,pm,rfl⟩ := List.mem_map.mp lifted
+      exact scaled (.lifted (List.mem_append_left _ pm)) (first ▸ pm)
+    · rw [← same]
+      obtain ⟨spans,bl,br⟩ := s.spans inside
+      have lo := inside.1
+      have hi := inside.2
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at new
+      cases heading : s.run.forward
+      · simp only [heading, Bool.false_eq_true, ↓reduceIte] at spans ⊢
+        have le : s.run.finish ≤ s.run.start := by simpa [Run.forward] using heading
+        have finish : s.run.finish = s.run.left := (Nat.min_eq_right le).symm
+        rw [finish]
+        rcases new with rfl | rfl
+        · rw [spans.2.2.1]
+          change 6 * s.run.left < 6 * s.cut + 2
+          omega
+        · rw [bl]
+          change 6 * s.run.left < 6 * s.cut + 2
+          omega
+      · simp only [heading, ↓reduceIte] at spans ⊢
+        have lt : s.run.start < s.run.finish := by simpa [Run.forward] using heading
+        have finish : s.run.finish = s.run.right := (Nat.max_eq_right lt.le).symm
+        rw [finish]
+        rcases new with rfl | rfl
+        · rw [spans.2.1]
+          change 6 * s.cut + 4 < 6 * s.run.right
+          omega
+        · rw [br]
+          change 6 * s.cut + 4 < 6 * s.run.right
+          omega
+  · let after := s.after.dropLast
+    let ending := s.after.getLast empty
+    have tail : s.after = after ++ [ending] := (List.dropLast_append_getLast empty).symm
+    have old : (s.before ++ s.run :: after) ++ [ending] = pre ++ [last] := by
+      simpa [old,tail,List.append_assoc] using read
+    have same : ending = last := by
+      simpa only [List.getLast?_append, List.getLast?_singleton, Option.some_or, Option.some.injEq]
+        using congrArg List.getLast? old
+    have preEq : s.before ++ s.run :: after = pre := List.append_cancel_right (same ▸ old)
+    refine ⟨s.before.map lift ++ s.early :: s.bridge :: s.late :: after.map lift,
+      lift last, by simp [new,tail,same],?_⟩
+    intro r mem
+    rw [(lifts last).2.2, lift_finish]
+    have source : ∃ p ∈ pre, s.Source p r := by
+      simp only [List.mem_append, List.mem_map, List.mem_cons] at mem
+      rcases mem with ⟨p,pm,rfl⟩ | rfl | rfl | rfl | ⟨p,pm,rfl⟩
+      · exact ⟨p,preEq ▸ List.mem_append_left _ pm,.lifted (List.mem_append_left _ pm)⟩
+      · exact ⟨s.run,preEq ▸ List.mem_append_right _ List.mem_cons_self,.early⟩
+      · exact ⟨s.run,preEq ▸ List.mem_append_right _ List.mem_cons_self,.bridge⟩
+      · exact ⟨s.run,preEq ▸ List.mem_append_right _ List.mem_cons_self,.late⟩
+      · exact ⟨p,preEq ▸ List.mem_append_right _ (List.mem_cons_of_mem _ pm),
+          .lifted (List.mem_append_right _ (tail.symm ▸ List.mem_append_left _ pm))⟩
+    obtain ⟨p,atPre,origin⟩ := source
+    exact scaled origin atPre
+
 end TurnPairInsertion
 
-/-- One pair of equal turns can be inserted at any gap of a checked
-ray diagram. The new turns lie in a narrow interval beside the gap's
-left endpoint. All original ray abscissas retain their order. -/
-theorem exists_check_insert_turn_pair {runs : List Run} {leading trailing : List Junction}
+open TurnPairInsertion in
+private theorem exists_insertion_of_checked {runs : List Run} {leading trailing : List Junction}
     (reads : word runs = leading ++ trailing) (checked : check runs = true) (east : Bool) :
-    ∃ newRuns, word newRuns = leading ++ (if east then .east else .west) ::
-      (if east then .east else .west) :: trailing ∧ check newRuns = true := by
-  open TurnPairInsertion in
+    ∃ ins : TurnPairInsertion, ins.old = runs ∧ ins.Interior ∧ check ins.new = true ∧
+      word ins.new = leading ++ (if east then .east else .west) :: (if east then .east else .west) :: trailing := by
   have nonempty : runs ≠ [] := by
     rintro rfl
     cases checked
@@ -1246,8 +1342,34 @@ theorem exists_check_insert_turn_pair {runs : List Run} {leading trailing : List
   obtain ⟨prefixRead,suffixRead⟩ := List.append_inj (readOld.symm.trans reads) (by
     simp only [List.length_append,List.length_map,List.length_take,Nat.min_eq_left markBound]
     exact position.symm)
-  exact ⟨ins.new, by simpa only [ins,prefixRead,suffixRead] using readsNew,
-    ins.check_new ⟨lo,hi⟩ current point⟩
+  exact ⟨ins,parts.symm,⟨lo,hi⟩,ins.check_new ⟨lo,hi⟩ current point,
+    by simpa only [ins,prefixRead,suffixRead] using readsNew⟩
+
+/-- One pair of equal turns can be inserted at any gap of a checked
+ray diagram. The new turns lie in a narrow interval beside the gap's
+left endpoint. All original ray abscissas retain their order. -/
+theorem exists_check_insert_turn_pair {runs : List Run} {leading trailing : List Junction}
+    (reads : word runs = leading ++ trailing) (checked : check runs = true) (east : Bool) :
+    ∃ newRuns, word newRuns = leading ++ (if east then .east else .west) ::
+      (if east then .east else .west) :: trailing ∧ check newRuns = true := by
+  obtain ⟨ins, _, _, valid, read⟩ := exists_insertion_of_checked reads checked east
+  exact ⟨ins.new,read,valid⟩
+
+/-- Equal-turn insertion also preserves a terminal endpoint beyond every
+other run, even when the insertion subdivides the terminal run itself. -/
+theorem exists_check_insert_turn_pair_of_extreme_finish {pre : List Run} {last : Run}
+    {leading trailing : List Junction}
+    (reads : word (pre ++ [last]) = leading ++ trailing)
+    (checked : check (pre ++ [last]) = true)
+    (extreme : ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left)
+    (east : Bool) :
+    ∃ pre' last', check (pre' ++ [last']) = true ∧
+      word (pre' ++ [last']) = leading ++ (if east then .east else .west) ::
+        (if east then .east else .west) :: trailing ∧
+      ∀ s ∈ pre', if last'.forward then s.right < last'.finish else last'.finish < s.left := by
+  obtain ⟨ins, old, inside, valid, read⟩ := exists_insertion_of_checked reads checked east
+  obtain ⟨pre',last',new,exposed⟩ := ins.exists_extreme_finish inside old extreme
+  exact ⟨pre',last',new ▸ valid,new ▸ read,exposed⟩
 
 end MapFolding.RayDiagram
 

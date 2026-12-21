@@ -1,7 +1,7 @@
 import MapFolding.Stack
 import MapFolding.TunnelLinkOrder
 import MapFolding.TurnSubdivision
-import MapFolding.WordReversal
+import MapFolding.WordIntervalOrders
 import MapFolding.TerminalTurn
 import Mathlib.Tactic.SplitIfs
 
@@ -244,6 +244,26 @@ private theorem relocate_formula {x : Nat} :
   · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨h,
       (hiOnly (by omega)).trans (w.upperSwap.fixed_above h)⟩)))))
 
+
+private theorem relocate_fixed_below {x : Nat} (lo : x < w.b₀) : w.relocate x = x := by
+  rcases w.relocate_formula (x := x) with h | h | h | h | h | h | h
+  · exact h.2
+  all_goals have := w.bc₀; have := w.cd₀; have := w.d_order; have := w.dc₁; have := w.cb₁; omega
+
+private theorem relocate_fixed_above {x : Nat} (hi : w.b₁ < x) : w.relocate x = x := by
+  rcases w.relocate_formula (x := x) with h | h | h | h | h | h | h
+  all_goals have := w.bc₀; have := w.cd₀; have := w.d_order; have := w.dc₁; have := w.cb₁; omega
+
+private theorem relocate_inside {lo hi x : Nat}
+    (left : lo < w.b₀) (right : w.b₁ < hi) (hx : lo < x) (hy : x < hi) :
+    lo < w.relocate x ∧ w.relocate x < hi := by
+  have := w.bc₀
+  have := w.cd₀
+  have := w.d_order
+  have := w.dc₁
+  have := w.cb₁
+  rcases w.relocate_formula (x := x) with h | h | h | h | h | h | h <;>
+    (try simp only [lowShift, lowSize, highShift, highSize] at h) <;> omega
 
 private def IsSurvivingTunnel (a b : Nat) : Prop :=
   a < b ∧ LaminarTunnels (a, b) (w.b₀, w.b₁) ∧ LaminarTunnels (a, b) (w.c₀, w.c₁) ∧
@@ -931,6 +951,213 @@ private theorem contracted_noncrossing (j k : Fin n) (ne : j ≠ k)
     (old_link_closed pivot layout k hk b) noncross
 
 end Layout
+
+/-- Contracting an east pair preserves any enclosing column which is not
+one of the removed columns. -/
+theorem exists_enclosing_contract_insert_east {first : Bool} {word : Fin n → Junction}
+    (pivot : Fin n) (layout : TunnelWallOrder first (TurnSubdivision.insertPair word pivot true))
+    (outer : Fin (n + 1))
+    (encloses : ∀ q ≠ keepColumn pivot outer, InsideTunnel (wallInterval layout.wallRank q)
+      (wallInterval layout.wallRank (keepColumn pivot outer))) :
+    ∃ short : TunnelWallOrder first word, ∀ q ≠ outer, InsideTunnel (wallInterval short.wallRank q)
+      (wallInterval short.wallRank outer) := by
+  obtain ⟨short, compare⟩ := exists_wall_order_of_coordinates (contracted pivot layout)
+    (contracted_injective pivot layout) (contracted_ordered pivot layout)
+    (contracted_laminar pivot layout) (contracted_step pivot layout)
+    (contracted_noncrossing pivot layout)
+  have removed := (keep_away_from_removed pivot outer).1
+  have outerBounds := encloses (blockColumn pivot 1) removed.symm
+  change base pivot layout (false, outer) < (walls pivot layout).b₀ ∧
+    (walls pivot layout).b₁ < base pivot layout (true, outer) at outerBounds
+  have lowFixed := (walls pivot layout).relocate_fixed_below outerBounds.1
+  have highFixed := (walls pivot layout).relocate_fixed_above outerBounds.2
+  refine ⟨short, fun q ne => ?_⟩
+  have old := encloses (keepColumn pivot q) (fun eq => ne (keep_injective pivot eq))
+  change base pivot layout (false, outer) < base pivot layout (false, q) ∧
+    base pivot layout (true, q) < base pivot layout (true, outer) at old
+  have orderedQ : base pivot layout (false, q) < base pivot layout (true, q) := layout.ordered _
+  have lower := (walls pivot layout).relocate_inside outerBounds.1 outerBounds.2 old.1 (orderedQ.trans old.2)
+  have upper := (walls pivot layout).relocate_inside outerBounds.1 outerBounds.2 (old.1.trans orderedQ) old.2
+  constructor
+  · apply (compare _ _).mpr
+    simpa only [contracted, lowFixed] using lower.1
+  · apply (compare _ _).mpr
+    simpa only [contracted, highFixed] using upper.2
+
+private def endColumn (n : Nat) (right : Bool) : Fin (n + 1) :=
+  if right then Fin.last n else 0
+
+/-- Some static order encloses every other tunnel in the chosen end column. -/
+def HasEnclosingEnd {n : Nat} (word : Fin n → Junction) (right : Bool) : Prop :=
+  ∃ (first : Bool) (layout : TunnelWallOrder first word), ∀ q ≠ endColumn n right,
+    InsideTunnel (wallInterval layout.wallRank q) (wallInterval layout.wallRank (endColumn n right))
+
+private theorem enclosingEnd_cast {m k : Nat} (len : m = k) (labels : Fin k → Junction) (right : Bool) :
+    HasEnclosingEnd (fun i : Fin m => labels (i.cast len)) right ↔ HasEnclosingEnd labels right := by
+  subst k
+  rfl
+
+private theorem HasEnclosingEnd.reverse {w : List Junction} {right : Bool}
+    (enclosing : HasEnclosingEnd w.get right) : HasEnclosingEnd (reverseWord w).get (!right) := by
+  obtain ⟨first, layout, outer⟩ := enclosing
+  obtain ⟨reversed, compare⟩ := exists_reverseWord_with_ranks layout (v := reverseWord w) rfl
+  let v := reverseWord w
+  let len : w.length + 1 = v.length + 1 := congrArg (· + 1) (reverseWord_length w).symm
+  have atEnd : (endColumn w.length right).rev.cast len = endColumn v.length (!right) := by
+    cases right <;> apply Fin.ext <;> simp [endColumn,v]
+  refine ⟨_,reversed,fun q ne => ?_⟩
+  let old := (q.cast len.symm).rev
+  have moved : old.rev.cast len = q := by simp [old]
+  have different : old ≠ endColumn w.length right := by
+    intro same
+    exact ne (moved.symm.trans (same ▸ atEnd))
+  have wall (a : Bool) (p : Fin (w.length + 1)) :
+      (reversed.wallRank (a,p.rev.cast len)).val = (layout.wallRank (a,p)).val := compare a p
+  have inOld := outer old different
+  unfold InsideTunnel wallInterval at inOld ⊢
+  rw [← atEnd, ← moved, wall, wall, wall, wall]
+  exact inOld
+
+private theorem HasEnclosingEnd.prefix_left {u v : List Junction}
+    (enclosing : HasEnclosingEnd (u ++ v).get false) : HasEnclosingEnd u.get false := by
+  obtain ⟨first, layout, outer⟩ := enclosing
+  let interval : JunctionInterval (u ++ v).length u.length := ⟨0, by simp⟩
+  have letters : interval.letters (u ++ v).get = u.get := by
+    funext j
+    simpa only [JunctionInterval.letters, Function.comp_apply, JunctionInterval.junction, interval,
+      List.get_eq_getElem, Nat.zero_add] using (List.getElem_append_left (as := u) (bs := v) j.isLt)
+  let old := (interval.restrictPartialWallOrder (TunnelInsertion.PartialWallOrder.restrict layout interval.columns))
+  obtain ⟨result, compare⟩ := old.complete (fun _ => Finset.mem_univ _)
+  have converted : HasEnclosingEnd (interval.letters (u ++ v).get) false := by
+    refine ⟨_,result,fun q ne => ?_⟩
+    have zero : interval.gap 0 = 0 := rfl
+    have before : interval.gap q ≠ 0 := fun eq => ne (interval.gapEmbedding.injective (eq.trans zero.symm))
+    have oldInside := outer (interval.gap q) before
+    unfold InsideTunnel wallInterval at oldInside ⊢
+    refine ⟨(compare (Finset.mem_univ _) (Finset.mem_univ _)).mpr ?_,
+      (compare (Finset.mem_univ _) (Finset.mem_univ _)).mpr ?_⟩
+    · simpa only [old, JunctionInterval.restrictPartialWallOrder, JunctionInterval.wall,
+        TunnelInsertion.PartialWallOrder.restrict, endColumn, Bool.false_eq_true, ↓reduceIte, zero] using oldInside.1
+    · simpa only [old, JunctionInterval.restrictPartialWallOrder, JunctionInterval.wall,
+        TunnelInsertion.PartialWallOrder.restrict, endColumn, Bool.false_eq_true, ↓reduceIte, zero] using oldInside.2
+  rwa [letters] at converted
+
+private theorem keep_endColumn (pivot : Fin n) (right : Bool) :
+    keepColumn pivot (endColumn n right) = endColumn (n + 2) right := by
+  cases right <;> apply Fin.ext <;> simp [endColumn,keepColumn,pivot.isLt.not_ge]
+
+/-- The two copies of the same turn used in a pair insertion. -/
+def turnPair (east : Bool) : List Junction :=
+  let j : Junction := if east then .east else .west
+  [j,j]
+
+theorem reverse_turnPair (east : Bool) : reverseWord (turnPair east) = turnPair (!east) := by
+  cases east <;> rfl
+
+private theorem HasEnclosingEnd.insert_after {leading trailing : List Junction} {j : Junction}
+    {right : Bool} (east : Bool) (away : right = true → trailing ≠ [])
+    (enclosing : HasEnclosingEnd (leading ++ j :: trailing).get right) :
+    HasEnclosingEnd (leading ++ j :: (turnPair east ++ trailing)).get right := by
+  let short := leading ++ j :: trailing
+  let long := leading ++ j :: (turnPair east ++ trailing)
+  let pivot : Fin short.length := ⟨leading.length, by simp [short]⟩
+  have size : long.length = short.length + 2 := by simp [long,short,turnPair]; omega
+  have letters := TurnSubdivision.insertPair_list_get leading trailing j east pivot rfl size
+  obtain ⟨first, layout, outer⟩ := enclosing
+  have noDup : endColumn short.length right ≠ pivot.succ := by
+    cases dir : right
+    · intro same
+      have eq := congrArg Fin.val same
+      simp [endColumn] at eq
+    · intro same
+      have n := List.length_pos_of_ne_nil (away dir)
+      have eq := congrArg Fin.val same
+      simp only [endColumn, ↓reduceIte, Fin.val_last, Fin.val_succ, pivot, short,
+        List.length_append,List.length_cons] at eq
+      omega
+  obtain ⟨result, bounds⟩ := TurnSubdivision.exists_enclosing_insertPair layout pivot east
+    (endColumn short.length right) noDup outer
+  rw [keep_endColumn] at bounds
+  have extended : HasEnclosingEnd (TurnSubdivision.insertPair short.get pivot east) right := ⟨_,result,bounds⟩
+  rw [letters] at extended
+  exact (enclosingEnd_cast size.symm long.get right).mp extended
+
+private theorem HasEnclosingEnd.contract_east_after {leading trailing : List Junction}
+    {j : Junction} {right : Bool}
+    (enclosing : HasEnclosingEnd (leading ++ j :: (turnPair true ++ trailing)).get right) :
+    HasEnclosingEnd (leading ++ j :: trailing).get right := by
+  let short := leading ++ j :: trailing
+  let long := leading ++ j :: (turnPair true ++ trailing)
+  let pivot : Fin short.length := ⟨leading.length, by simp [short]⟩
+  have size : long.length = short.length + 2 := by simp [long,short,turnPair]; omega
+  have letters := TurnSubdivision.insertPair_list_get leading trailing j true pivot rfl size
+  have aligned : TurnSubdivision.insertPair short.get pivot true =
+      fun i => long.get (i.cast size.symm) := letters
+  have cast : HasEnclosingEnd (TurnSubdivision.insertPair short.get pivot true) right := by
+    rw [aligned]
+    exact (enclosingEnd_cast size.symm long.get right).mpr enclosing
+  obtain ⟨first, layout, outer⟩ := cast
+  have enclosed : ∀ q ≠ keepColumn pivot (endColumn short.length right),
+      InsideTunnel (wallInterval layout.wallRank q)
+        (wallInterval layout.wallRank (keepColumn pivot (endColumn short.length right))) := by
+    simpa only [keep_endColumn] using outer
+  obtain ⟨result, bounds⟩ := exists_enclosing_contract_insert_east pivot layout _ enclosed
+  exact ⟨_,result,bounds⟩
+
+private theorem HasEnclosingEnd.contract_east_of_nonempty_leading {leading trailing : List Junction}
+    {right : Bool} (nonempty : leading ≠ [])
+    (enclosing : HasEnclosingEnd (leading ++ (turnPair true ++ trailing)).get right) :
+    HasEnclosingEnd (leading ++ trailing).get right := by
+  rw [← List.dropLast_append_getLast nonempty, List.append_assoc, List.singleton_append] at enclosing ⊢
+  exact enclosing.contract_east_after
+
+private theorem HasEnclosingEnd.insert_of_nonempty_leading {leading trailing : List Junction}
+    {right : Bool} (east : Bool) (nonempty : leading ≠ []) (away : right = true → trailing ≠ [])
+    (enclosing : HasEnclosingEnd (leading ++ trailing).get right) :
+    HasEnclosingEnd (leading ++ (turnPair east ++ trailing)).get right := by
+  rw [← List.dropLast_append_getLast nonempty, List.append_assoc, List.singleton_append] at enclosing ⊢
+  exact enclosing.insert_after east away
+
+/-- Equal-turn pairs before the last junction preserve the existence of an
+order with a terminal tunnel enclosing all the others. -/
+theorem enclosingEnd_turn_pair_iff {leading trailing : List Junction} (nonempty : trailing ≠ [])
+    (east : Bool) :
+    HasEnclosingEnd (leading ++ (turnPair east ++ trailing)).get true ↔
+      HasEnclosingEnd (leading ++ trailing).get true := by
+  constructor
+  · intro enclosing
+    cases east
+    · have back := enclosing.reverse
+      rw [reverseWord_append, reverseWord_append,reverse_turnPair, Bool.not_false, List.append_assoc] at back
+      change HasEnclosingEnd (reverseWord trailing ++ (turnPair true ++ reverseWord leading)).get false at back
+      have short := back.contract_east_of_nonempty_leading (by simpa [reverseWord] using nonempty)
+      have result := short.reverse
+      change HasEnclosingEnd (reverseWord (reverseWord trailing ++ reverseWord leading)).get true at result
+      rwa [reverseWord_append, reverseWord_reverseWord, reverseWord_reverseWord] at result
+    · by_cases empty : leading = []
+      · subst leading
+        simp only [List.nil_append] at enclosing ⊢
+        have back := enclosing.reverse
+        rw [reverseWord_append, reverse_turnPair] at back
+        have short := back.prefix_left
+        have result := short.reverse
+        change HasEnclosingEnd (reverseWord (reverseWord trailing)).get true at result
+        rwa [reverseWord_reverseWord] at result
+      · exact enclosing.contract_east_of_nonempty_leading empty
+  · intro enclosing
+    by_cases empty : leading = []
+    · subst leading
+      simp only [List.nil_append] at enclosing ⊢
+      have back := enclosing.reverse
+      have before : HasEnclosingEnd (reverseWord trailing ++ []).get false := by
+        rw [List.append_nil]
+        exact back
+      have inserted := before.insert_of_nonempty_leading (leading := reverseWord trailing) (trailing := [])
+        (right := false) (!east) (by simpa [reverseWord] using nonempty) (by simp)
+      have result := inserted.reverse
+      rw [List.append_nil, reverseWord_append, reverse_turnPair, Bool.not_not, reverseWord_reverseWord] at result
+      exact result
+    · exact enclosing.insert_of_nonempty_leading east empty (fun _ => nonempty)
 
 /-- Contract a pair of east turns inserted immediately after a junction. -/
 theorem flatFoldable_contract_insert_east {first : Bool} {word : Fin n → Junction} (pivot : Fin n)

@@ -1095,6 +1095,13 @@ west turns and still end beyond the earlier spans.
 Static terminal exposure also survives those extensions. In either model,
 the longest suffix with an exposed finish when read in reverse starts at
 the beginning of the word or immediately after a west turn.
+An equal pair of turns preserves terminal exposure in a static fold and
+can be restored in a checked drawing with an extreme finish. For the
+exposed-split construction, it suffices to consider words with ray
+endpoints, an east turn before a west turn, and no adjacent EE, WW, or EW.
+For the construction of an extreme finish from an exposed order, it
+suffices to consider words with no adjacent EE or WW.
+[CorrectnessReduction.lean](MapFolding/CorrectnessReduction.lean)
 A split exposed on the two folded sides of a static wall order induces
 the required terminal exposure in each factor by restriction and reversal.
 The word **NNNNENW** has one valid wall order with every split blocked

@@ -2,6 +2,7 @@ import MapFolding.TurnSweepAssembly
 import MapFolding.EvenDescentValley
 import MapFolding.RayTurnSubdivision
 import MapFolding.RayTurnPairContraction
+import MapFolding.RayTurnPairInsertion
 import MapFolding.RayReflection
 import MapFolding.SevenJunctions
 import MapFolding.CeilingCutPorts
@@ -1037,6 +1038,228 @@ theorem exists_layout_spanning_west_finish_iff (first : Bool) (w : List Junction
     subst n
     exact Iff.rfl
   exact (transport length long.get).trans (read ▸ exists_enclosing_terminal_west_iff west)
+
+private theorem enclosing_west_iff_terminal_exposure (w : List Junction) :
+    TurnContraction.HasEnclosingEnd (w ++ [Junction.west]).get true ↔
+      ∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed := by
+  constructor
+  · rintro ⟨first, layout, encloses⟩
+    exact ⟨first,(exists_layout_spanning_west_finish_iff first w).mp ⟨layout,encloses⟩⟩
+  · rintro ⟨first, layout, exposed⟩
+    exact ⟨first,(exists_layout_spanning_west_finish_iff first w).mpr ⟨layout,exposed⟩⟩
+
+/-- Inserting or deleting an equal pair of turns preserves the existence
+of a static order with exposed terminal walls. -/
+theorem terminalExposure_turn_pair_iff (leading trailing : List Junction) (east : Bool) :
+    (∃ (first : Bool) (layout : TunnelWallOrder first (leading ++ (TurnContraction.turnPair east ++ trailing)).get),
+      layout.TerminalPageExposed) ↔
+    (∃ (first : Bool) (layout : TunnelWallOrder first (leading ++ trailing).get), layout.TerminalPageExposed) := by
+  simp only [← enclosing_west_iff_terminal_exposure]
+  repeat rw [List.append_assoc]
+  exact TurnContraction.enclosingEnd_turn_pair_iff (trailing := trailing ++ [Junction.west]) (by simp) east
+
+/-- The pair may be restored in either factor of an exposed split,
+including at the split itself. -/
+theorem HasTerminalExposureSplit.insert_turn_pair {leading trailing : List Junction}
+    (split : HasTerminalExposureSplit (leading ++ trailing)) (east : Bool) :
+    HasTerminalExposureSplit (leading ++ (TurnContraction.turnPair east ++ trailing)) := by
+  obtain ⟨u,v,leftPhase,rightPhase,read,⟨left,leftFree⟩,⟨right,rightFree⟩⟩ := split
+  rcases List.append_eq_append_iff.mp read with ⟨mid,rfl,tail⟩ | ⟨mid,rfl,tail⟩
+  · obtain ⟨phase,exposed⟩ := (terminalExposure_turn_pair_iff leading mid east).mpr
+      ⟨leftPhase,left,leftFree⟩
+    exact ⟨_,v,phase,rightPhase,by simp only [tail,List.append_assoc],exposed,⟨right,rightFree⟩⟩
+  · have readRight : v = reverseWord trailing ++ reverseWord mid := by
+      rw [← reverseWord_append, ← tail, reverseWord_reverseWord]
+    have original : ∃ (phase : Bool) (order : TunnelWallOrder phase
+        (reverseWord trailing ++ reverseWord mid).get), order.TerminalPageExposed :=
+      readRight ▸ ⟨rightPhase,right,rightFree⟩
+    obtain ⟨phase,exposed⟩ := (terminalExposure_turn_pair_iff (reverseWord trailing)
+      (reverseWord mid) (!east)).mpr original
+    refine ⟨u,_,leftPhase,phase,?_,⟨left,leftFree⟩,exposed⟩
+    simp only [reverseWord_append, reverseWord_reverseWord, TurnContraction.reverse_turnPair,
+      Bool.not_not,List.append_assoc]
+
+/-- Deleting an initial part of a static fold preserves exposure of its
+terminal walls. The starting seam phase may change. -/
+theorem terminalExposure_of_suffix {u v : List Junction}
+    (exposed : ∃ (first : Bool) (layout : TunnelWallOrder first (u ++ v).get), layout.TerminalPageExposed) :
+    ∃ (first : Bool) (layout : TunnelWallOrder first v.get), layout.TerminalPageExposed := by
+  obtain ⟨first, layout, clear⟩ := exposed
+  let interval : JunctionInterval (u ++ v).length v.length := ⟨u.length, by simp⟩
+  let old := TunnelInsertion.PartialWallOrder.restrict layout interval.columns
+  have read : interval.letters (u ++ v).get = v.get := by
+    funext j
+    simp only [JunctionInterval.letters, Function.comp_apply, JunctionInterval.junction,
+      interval, List.get_eq_getElem]
+    rw [List.getElem_append_right (by omega : u.length ≤ u.length + j.val)]
+    simp
+  have free (a : Bool) : old.Exposed ((interval.start + v.length) % 2)
+      (interval.wall (a, Fin.last v.length)) := by
+    intro k _ side b
+    have endGap : interval.gap (Fin.last v.length) = Fin.last (u ++ v).length := by
+      apply Fin.ext
+      simp [JunctionInterval.gap,interval]
+    have page : k.val % 2 = (u ++ v).length % 2 := by simpa [interval] using side
+    simpa only [old, TunnelInsertion.PartialWallOrder.restrict, JunctionInterval.wall, endGap] using
+      clear k page a b
+  obtain ⟨result,resultFree⟩ := interval.exists_layout_with_terminal_page old free
+  have extracted : ∃ (phase : Bool) (result : TunnelWallOrder phase (interval.letters (u ++ v).get)),
+      result.TerminalPageExposed := ⟨_,result,resultFree⟩
+  rwa [read] at extracted
+
+/-- A turn prepended at the other end preserves terminal exposure.
+Insert two copies and restrict to the suffix beginning at the second. -/
+theorem terminalExposure_prepend_turn {w : List Junction} {j : Junction}
+    (turn : j.switchWalls = false)
+    (exposed : ∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) :
+    ∃ (first : Bool) (layout : TunnelWallOrder first (j :: w).get), layout.TerminalPageExposed := by
+  have doubled (east : Bool) := (terminalExposure_turn_pair_iff [] w east).mpr exposed
+  cases j with
+  | east => exact terminalExposure_of_suffix (u := [.east]) (doubled true)
+  | west => exact terminalExposure_of_suffix (u := [.west]) (doubled false)
+  | north | south => simp [Junction.switchWalls] at turn
+
+theorem HasTerminalExposureSplit.prepend_turn {w : List Junction} {j : Junction}
+    (split : HasTerminalExposureSplit w) (turn : j.switchWalls = false) :
+    HasTerminalExposureSplit (j :: w) := by
+  obtain ⟨u,v,leftPhase,rightPhase,rfl,left,right⟩ := split
+  obtain ⟨phase,free⟩ := terminalExposure_prepend_turn turn ⟨leftPhase,left⟩
+  exact ⟨j :: u,v,phase,rightPhase,rfl,free,right⟩
+
+theorem HasTerminalExposureSplit.append_turn {w : List Junction} {j : Junction}
+    (split : HasTerminalExposureSplit w) (turn : j.switchWalls = false) :
+    HasTerminalExposureSplit (w ++ [j]) := by
+  obtain ⟨u,v,leftPhase,rightPhase,rfl,left,right⟩ := split
+  obtain ⟨phase,free⟩ := terminalExposure_prepend_turn
+    (show j.reverseTurn.switchWalls = false by simpa using turn) ⟨rightPhase,right⟩
+  refine ⟨u,j.reverseTurn :: v,leftPhase,phase,?_,left,free⟩
+  rw [show j.reverseTurn :: v = [j.reverseTurn] ++ v by rfl,reverseWord_append,List.append_assoc]
+  simp [reverseWord]
+
+private theorem empty_terminalExposure :
+    ∃ layout : TunnelWallOrder false ([] : List Junction).get, layout.TerminalPageExposed := by
+  have folded : FlatFoldable (Assignment.fromJunctions false ([] : List Junction).get) := by
+    apply flatFoldable_of_no_east_before_west
+    decide
+  obtain ⟨layout⟩ := (flatFoldable_iff_tunnelWallOrder _ _).mp folded
+  exact ⟨layout,fun k => Fin.elim0 k⟩
+
+private theorem empty_hasTerminalExposureSplit : HasTerminalExposureSplit [] :=
+  ⟨[],[],false,false,rfl,empty_terminalExposure,empty_terminalExposure⟩
+
+/-- In a word with all west turns before all east turns, the longest
+exposed reversed suffix leaves a prefix with no east turns. -/
+theorem HasTerminalExposureSplit.of_no_east_before_west {w : List Junction}
+    (noValley : ¬ [.east,.west] <+ w) : HasTerminalExposureSplit w := by
+  rcases longest_terminally_exposed_suffix_after_west w false with start | ⟨u,v,rfl,right,_⟩
+  · exact ⟨[],reverseWord w,false,false,by simp,empty_terminalExposure,start⟩
+  · have noEast : .east ∉ u ++ [Junction.west] := by
+      intro present
+      have inside : .east ∈ u := (List.mem_append.mp present).resolve_right (by decide)
+      have one : [Junction.east] <+ u := List.singleton_sublist.mpr inside
+      have two : [Junction.west] <+ .west :: v := (List.nil_sublist v).cons_cons _
+      exact noValley (one.append two)
+    obtain ⟨layout,free⟩ := empty_terminalExposure
+    have left := layout.exists_layout_append_no_east_of_terminal_page free
+      (suffix := u ++ [.west]) noEast
+    exact ⟨u ++ [.west],reverseWord v,false,false,by simp [List.append_assoc],
+      by simpa only [List.nil_append] using left,right⟩
+
+/-- To normalize a static fold to an exposed split, it suffices to
+consider reduced ray-ended words with an east turn before a west turn
+and with no adjacent east-west pair. -/
+theorem flatFoldable_hasTerminalExposureSplit_iff_reduced_valleys :
+    (∀ w : List Junction, FlatFoldable (Assignment.fromJunctions false w.get) → HasTerminalExposureSplit w) ↔
+    (∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
+      w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
+      [.east,.west] <+ w → ¬ [.east,.west] <:+: w →
+      FlatFoldable (Assignment.fromJunctions false w.get) → HasTerminalExposureSplit w) := by
+  classical
+  refine ⟨fun all w _ _ _ _ _ => all w,fun critical w => ?_⟩
+  induction w using (measure (fun w : List Junction => w.length)).wf.induction with
+  | h w ih =>
+    intro folded
+    by_cases reduced : TurnContraction.NoEqualTurnPair w
+    · by_cases valley : [.east,.west] <+ w
+      swap
+      · exact HasTerminalExposureSplit.of_no_east_before_west valley
+      cases w with
+      | nil => exact empty_hasTerminalExposureSplit
+      | cons j tail =>
+        by_cases head : j.switchWalls = true
+        · by_cases last : (j :: tail).getLast?.any Junction.switchWalls = true
+          · have noObstruction : ¬ RayBoundedAlternatingValleys (j :: tail) :=
+              fun bad => bad.not_flatFoldable false folded
+            have first : (j :: tail).head?.any Junction.switchWalls = true := head
+            exact critical (j :: tail) reduced first last valley
+              (RayBoundedAlternatingValleys.not_infix_east_west noObstruction reduced (List.infix_refl _) first last)
+              folded
+          · let pre := (j :: tail).dropLast
+            let endLetter := (j :: tail).getLast (by simp)
+            have read : pre ++ [endLetter] = j :: tail := List.dropLast_append_getLast _
+            have turn : endLetter.switchWalls = false := by
+              cases h : endLetter.switchWalls
+              · rfl
+              · exfalso
+                apply last
+                rw [← read,List.getLast?_append_of_ne_nil _ (by simp)]
+                exact h
+            have size : pre.length < (j :: tail).length := by
+              have len := congrArg List.length read
+              simp only [List.length_append,List.length_singleton] at len
+              omega
+            have shorter := flatFoldable_of_append false pre [endLetter] (read.symm ▸ folded)
+            exact read ▸ (ih pre size shorter).append_turn turn
+        · have original : FlatFoldable (Assignment.fromJunctions false ([j] ++ (tail ++ [])).get) := by
+            rw [List.append_nil]
+            exact folded
+          have shorter := flatFoldable_of_factor false [j] tail [] original
+          exact (ih tail (Nat.lt_succ_self _) shorter).prepend_turn (Bool.eq_false_iff.mpr head)
+    · obtain ⟨leading,trailing,east,rfl⟩ := not_not.mp reduced
+      have small : (leading ++ trailing).length < (leading ++ (TurnContraction.turnPair east ++ trailing)).length := by
+        simp [TurnContraction.turnPair]
+      have contracted := TurnContraction.flatFoldable_contract_turn_pair false leading trailing east folded
+      exact (ih (leading ++ trailing) small contracted).insert_turn_pair east
+
+/-- Completeness follows from exposed splits of reduced ray-ended
+valleys and extreme finishes of reduced exposed factors. Equal-turn
+insertion preserves both certificates. -/
+theorem solveAssignment_complete_of_reduced_exposure
+    (split : ∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
+      w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
+      [.east,.west] <+ w → ¬ [.east,.west] <:+: w →
+      FlatFoldable (Assignment.fromJunctions false w.get) → HasTerminalExposureSplit w)
+    (finish : ∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
+      (∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) →
+      ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
+        RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = w ∧
+          ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left) :
+    ∀ {n : Nat} (mv : Assignment (n + 1)), FlatFoldable mv → solveAssignment mv = true := by
+  classical
+  have all : ∀ w : List Junction,
+      (∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) →
+      ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
+        RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = w ∧
+          ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left := by
+    intro w
+    induction w using (measure (fun w : List Junction => w.length)).wf.induction with
+    | h w ih =>
+      intro exposed
+      by_cases shape : TurnContraction.NoEqualTurnPair w
+      · exact finish w shape exposed
+      · obtain ⟨leading,trailing,east,rfl⟩ := not_not.mp shape
+        have size : (leading ++ trailing).length < (leading ++ (TurnContraction.turnPair east ++ trailing)).length := by
+          simp [TurnContraction.turnPair]
+        obtain ⟨pre,last,checked,read,extreme⟩ := ih (leading ++ trailing) size
+          ((terminalExposure_turn_pair_iff leading trailing east).mp exposed)
+        exact RayDiagram.exists_check_insert_turn_pair_of_extreme_finish read checked extreme east
+  apply solveAssignment_complete_of_terminal_exposure_splits
+    (flatFoldable_hasTerminalExposureSplit_iff_reduced_valleys.mpr split)
+  intro w first exposed
+  obtain ⟨pre,last,checked,read,outside⟩ := all w ⟨first,exposed⟩
+  refine ⟨pre,last,checked,read,fun s sm => ?_⟩
+  have h := outside s sm
+  cases dir : last.forward <;> simp only [dir, Bool.false_eq_true, ↓reduceIte] at h ⊢ <;> exact h.le
 
 /-- It suffices to construct drawings of stacks with a final west turn
 enclosing every tunnel, provided plain static folds have exposed splits. -/

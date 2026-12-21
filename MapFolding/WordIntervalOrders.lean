@@ -424,7 +424,7 @@ theorem TunnelWallOrder.exists_exposed_prefix
 
 /-- Reversing the traversal of a list word preserves its tunnel ranks
 at the reflected column indices. -/
-private theorem exists_reverseWord_with_ranks {w v : List Junction} {first : Bool}
+theorem exists_reverseWord_with_ranks {w v : List Junction} {first : Bool}
     (layout : TunnelWallOrder first w.get) (read : reverseWord w = v) :
     ∃ reversed : TunnelWallOrder (tunnelPhase first w.get (Fin.last w.length)) v.get,
       ∀ a (i : Fin (w.length + 1)),
