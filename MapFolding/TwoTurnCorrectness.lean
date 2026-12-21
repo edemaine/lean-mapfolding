@@ -106,7 +106,8 @@ theorem exists_east_labels_of_at_most_one_turn (w : List Junction)
   obtain ⟨rightLabels,rfl⟩ := list_is_ray_labels rightRays
   exact ⟨leftLabels,rightLabels,by simp [List.append_assoc]⟩
 
-private theorem exists_ray_runs_of_two_turns {w : List Junction} {turn₁ turn₂ : Junction}
+/-- Reading the two turn labels determines the three intervening ray runs. -/
+theorem exists_ray_runs_of_two_turns {w : List Junction} {turn₁ turn₂ : Junction}
     (read : w.filter (fun j => !j.switchWalls) = [turn₁,turn₂]) :
     ∃ left middle right : List Ray,
       w = valleyLabels left ++ [turn₁] ++ valleyLabels middle ++ [turn₂] ++ valleyLabels right := by

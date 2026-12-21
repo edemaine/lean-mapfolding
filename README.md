@@ -1115,10 +1115,11 @@ A terminally exposed order with an initial ray can be extended by a
 ray to rule out adjacent EW in a reduced word. Extending first by a
 west turn also rules out a terminal east turn. The remaining
 extreme-finish construction concerns ray-ended words containing an
-east turn, with no adjacent EE, WW, or EW. The one-turn cases and the
-two-turn words with one east and one west are settled. For a west-east
-peak, a sufficiently long ray extension forces the nested match used
-to draw the peak with an extreme finish.
+east turn, with at least three turns and no adjacent EE, WW, or EW.
+For a west-east peak, a sufficiently long ray extension forces a
+nested match. For a double descent, reversing the exposed one-east
+suffix gives an extreme start. The additional turn and ray run extend
+the drawing on the far side without covering that start.
 [CorrectnessReduction.lean](MapFolding/CorrectnessReduction.lean)
 A split exposed on the two folded sides of a static wall order induces
 the required terminal exposure in each factor by restriction and reversal.

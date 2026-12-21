@@ -1572,6 +1572,227 @@ theorem terminalExposure_not_last_east {w : List Junction}
     (List.singleton_suffix_iff_getLast?_eq_some.mpr last)
   exact clear ⟨pre,[],by simp [List.append_assoc]⟩
 
+open RayDiagram RayMatching in
+/-- A rightward highest run can receive any ray suffix beyond the
+earlier runs while leaving its left endpoint and the earlier runs fixed. -/
+private theorem append_rays_to_highest_forward_run {before : List Run} {last : Run}
+    (valid : check (before ++ [last]) = true)
+    (highest : ∀ s ∈ before, s.height < last.height)
+    (heading : last.forward = true) (rays : List Ray) :
+    ∃ ending, check (before ++ [ending]) = true ∧
+      word (before ++ [ending]) = word (before ++ [last]) ++ valleyLabels rays ∧
+      ending.left = last.left := by
+  let limit := max last.finish ((before.map Run.right).toFinset.sup id) + 1
+  have covers (s : Run) (mem : s ∈ before) : s.right < limit := by
+    have le : s.right ≤ (before.map Run.right).toFinset.sup id :=
+      Finset.le_sup (f := id) (List.mem_toFinset.mpr (List.mem_map_of_mem mem))
+    exact Nat.lt_succ_of_le (le.trans (le_max_right _ _))
+  have longer : last.finish < limit := Nat.lt_succ_of_le (le_max_left _ _)
+  let stretch := last.withFinish limit
+  have checkStretch : check (before ++ [stretch]) = true := by
+    have facts := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp valid).1
+    apply check_extend_finish facts.1 facts.2 (fun s sm => (highest s sm).le)
+    · simpa only [heading,ite_true] using longer.le
+    · simpa only [heading,ite_true] using covers
+    · constructor
+      · intro s mem a b gap constrained
+        exact balance_of_check valid (List.mem_append_left _ mem) gap constrained
+      · intro a b gap _ _
+        exact balance_of_check valid (by simp) gap
+  have startBefore : last.start < last.finish := of_decide_eq_true heading
+  have stretchDir : stretch.forward = true :=
+    decide_eq_true (startBefore.trans longer)
+  have stretchRight : stretch.right = limit :=
+    max_eq_right (startBefore.trans longer).le
+  let added : Run := ⟨limit + 1,limit + 2 + rays.length,last.height,
+    ascendingValleyMarks (limit + 2) rays⟩
+  have addedWidth : added.start < added.finish := by dsimp [added]; omega
+  have addedDir : added.forward = true := decide_eq_true addedWidth
+  have addedLeft : added.left = limit + 1 := min_eq_left addedWidth.le
+  obtain ⟨readMarks,sorted,markBounds⟩ := ascendingValleyMarks_data (limit + 2) rays
+  have ordered : added.wellOrdered = true := by
+    apply wellOrdered_of_pairwise_points
+    simp only [addedDir,ite_true,Run.points]
+    apply List.pairwise_append.mpr
+    refine ⟨List.pairwise_cons.mpr ⟨?_,List.pairwise_map.mpr sorted⟩,by simp,?_⟩
+    · intro x hx
+      obtain ⟨m,mem,rfl⟩ := List.mem_map.mp hx
+      exact Nat.lt_of_lt_of_le (Nat.lt_succ_self _) (markBounds m mem).1
+    · intro x hx y hy
+      obtain rfl := List.mem_singleton.mp hy
+      rcases List.mem_cons.mp hx with rfl | mark
+      · exact addedWidth
+      · obtain ⟨m,mem,rfl⟩ := List.mem_map.mp mark
+        exact (markBounds m mem).2
+  have validSingle : RunConditions [added] := by
+    rw [RunConditions.iff_checks_against_lower]
+    refine ⟨by simp,?_⟩
+    intro s hs
+    obtain rfl := List.mem_singleton.mp hs
+    rw [show belowHeight [added] added.height = [] by simp [belowHeight]]
+    exact ⟨ordered,by simp,fun _ _ _ _ => by simp [visibleBalance]⟩
+  have path : RunConnections [added] := by
+    refine ⟨?_,by simp,?_⟩
+    · simp [stationAbscissas,addedWidth.ne]
+    · intro s sm m mm
+      obtain rfl := List.mem_singleton.mp sm
+      have bounds := markBounds m mm
+      have lo : added.start < m.1 := Nat.lt_of_lt_of_le (Nat.lt_succ_self _) bounds.1
+      have hi : m.1 < added.finish := bounds.2
+      simp [stationAbscissas,lo.ne.symm,hi.ne]
+  have checked := check_splice_at_extremes (after := []) checkStretch validSingle path
+    (stretchDir.trans addedDir.symm) rfl
+    (by simpa only [stretchDir,ite_true,stretchRight,addedLeft] using Nat.lt_succ_self limit)
+    (by intro s sm; simpa only [stretchDir,ite_true,stretchRight] using (covers s sm).le)
+    (fun _ mem => (List.not_mem_nil mem).elim)
+    (fun _ _ _ mem => (List.not_mem_nil mem).elim)
+  refine ⟨stretch.splice added,checked,?_ ,?_⟩
+  · rw [show [stretch.splice added] = stretch.splice added :: [] from rfl,
+      word_splice before [] (a := stretch) (b := added) rfl, word_extend_finish]
+    have letters : word [added] = valleyLabels rays := by
+      simpa only [word,List.append_nil,added,valleyLabels,List.map_map,Function.comp_def] using
+        congrArg (List.map (fun r => if r = Ray.north then Junction.north else .south)) readMarks
+    rw [letters]
+  · have out : last.start < added.finish := startBefore.trans (longer.trans (by dsimp [added]; omega))
+    exact (min_eq_left out.le).trans (min_eq_left startBefore.le).symm
+
+private theorem filter_valleyLabels_turns (rays : List RayMatching.Ray) :
+    (valleyLabels rays).filter (fun j => !j.switchWalls) = [] := by
+  induction rays with
+  | nil => rfl
+  | cons r rs ih => cases r <;> simpa [valleyLabels,Junction.switchWalls] using ih
+
+private theorem filter_diagram_marks_turns (marks : List RayMatching.Mark) :
+    (marks.map (fun (_, mark) => if mark = RayMatching.Ray.north then
+      Junction.north else .south)).filter (fun j => !j.switchWalls) = [] := by
+  induction marks with
+  | nil => rfl
+  | cons m rest ih =>
+    obtain ⟨x,r⟩ := m
+    cases r <;> simpa [Junction.switchWalls] using ih
+
+open RayDiagram in
+private theorem diagram_word_turns_cons (a b : Run) (rest : List Run) :
+    (word (a :: b :: rest)).filter (fun j => !j.switchWalls) =
+      (if a.height > b.height then .east else .west) ::
+        (word (b :: rest)).filter (fun j => !j.switchWalls) := by
+  change ((a.marks.map (fun m : RayMatching.Mark => if m.2 = RayMatching.Ray.north then
+    Junction.north else .south)) ++ [if a.height > b.height then Junction.east else .west] ++
+      word (b :: rest)).filter _ = _
+  simp only [List.filter_append,filter_diagram_marks_turns,List.nil_append]
+  by_cases lower : a.height > b.height <;> simp [lower,Junction.switchWalls]
+
+open RayDiagram in
+private theorem diagram_word_turn_count (runs : List Run) :
+    ((word runs).filter (fun j => !j.switchWalls)).length = runs.length - 1 := by
+  induction runs with
+  | nil => rfl
+  | cons a rest ih =>
+    cases rest with
+    | nil => simp [word,filter_diagram_marks_turns]
+    | cons b rest =>
+      rw [diagram_word_turns_cons,List.length_cons,ih]
+      simp
+
+open RayDiagram RayMatching in
+/-- In a drawing with two west turns the last run heads right and lies
+above both earlier runs. Rays added to it can stay beyond all earlier
+spans and retain an extreme initial endpoint. -/
+private theorem append_rays_to_two_ascents {first : Run} {tail : List Run}
+    (valid : check (first :: tail) = true)
+    (turns : (word (first :: tail)).filter (fun j => !j.switchWalls) = [.west,.west])
+    (start : ∀ s ∈ tail, if first.forward then first.start < s.left else s.right < first.start)
+    (rays : List Ray) :
+    ∃ after, check (first :: after) = true ∧
+      word (first :: after) = word (first :: tail) ++ valleyLabels rays ∧
+      ∀ s ∈ after, if first.forward then first.start < s.left else s.right < first.start := by
+  have size : tail.length = 2 := by
+    simpa only [turns,List.length_cons,List.length_nil,Nat.add_sub_cancel] using
+      (diagram_word_turn_count (first :: tail)).symm
+  obtain ⟨middle,last,rfl⟩ : ∃ middle last, tail = [middle,last] := by
+    cases tail with
+    | nil => simp at size
+    | cons a rest =>
+      cases rest with
+      | nil => simp at size
+      | cons b rest =>
+        have empty : rest = [] := List.length_eq_zero_iff.mp (by simpa using size)
+        exact ⟨a,b,by rw [empty]⟩
+  have upward :
+      ¬ first.height > middle.height ∧ ¬ middle.height > last.height := by
+    rw [diagram_word_turns_cons,diagram_word_turns_cons] at turns
+    constructor
+    · intro down
+      simp [down] at turns
+    · intro down
+      simp [down] at turns
+  have distinct := (RunConditions.of_check valid).heights
+  simp only [List.map_cons,List.map_nil,List.nodup_cons,List.mem_cons,List.not_mem_nil,
+    or_false,not_or,List.nodup_nil,and_true] at distinct
+  have middleHigh : middle.height < last.height := lt_of_le_of_ne (Nat.le_of_not_gt upward.2) distinct.2.1
+  have firstHigh : first.height < last.height := (Nat.le_of_not_gt upward.1).trans_lt middleHigh
+  have firstDir : first.forward = true := by
+    have simple := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp valid).1).1
+    simp only [simpleCenterline,Bool.and_eq_true,List.head?_cons,Option.map_some,Option.getD_some] at simple
+    exact simple.1.1.1.1.1.2
+  have path := RunConnections.of_check valid
+  have join₁ := path.connectors first middle (by simp)
+  have join₂ := path.connectors middle last (by simp)
+  simp only [joins,Bool.and_eq_true] at join₁ join₂
+  have middleDir : middle.forward = false := by
+    cases h : middle.forward <;> simp_all
+  have lastDir : last.forward = true := by
+    cases h : last.forward <;> simp_all
+  have high (s : Run) (mem : s ∈ [first,middle]) : s.height < last.height := by
+    rcases List.mem_pair.mp mem with rfl | rfl
+    · exact firstHigh
+    · exact middleHigh
+  obtain ⟨ending,checked,read,edge⟩ :=
+    append_rays_to_highest_forward_run (before := [first,middle]) valid high lastDir rays
+  refine ⟨[middle,ending],checked,read,?_⟩
+  intro s mem
+  rcases List.mem_pair.mp mem with rfl | rfl
+  · exact start _ (by simp)
+  · simpa only [firstDir,ite_true,edge] using (start last (by simp))
+
+open RayDiagram RayMatching in
+/-- An exposed double descent has an extreme finish. In reverse, the
+one-east suffix gives an extreme start. The additional west turn and
+the remaining rays extend the drawing on its right. -/
+theorem two_east_extreme_finish_of_terminal_exposure
+    (left middle right : List Ray) (marked : middle ≠ []) :
+    let w := (valleyLabels left ++ [.east]) ++ (valleyLabels middle ++ [.east] ++ valleyLabels right)
+    (∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) →
+    ∃ (pre : List Run) (last : Run),
+      check (pre ++ [last]) = true ∧ word (pre ++ [last]) = w ∧
+        ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left := by
+  intro w exposed
+  let suffix := valleyLabels middle ++ [.east] ++ valleyLabels right
+  obtain ⟨phase,order,free⟩ := terminalExposure_of_suffix
+    (u := valleyLabels left ++ [.east]) (v := suffix) exposed
+  obtain ⟨before,last,checked,read,weak⟩ :=
+    one_east_extreme_finish_of_terminal_exposure phase middle right marked ⟨order,free⟩
+  obtain ⟨head,tail,revChecked,revRead,extreme⟩ := exists_check_reverseWord_of_extreme_finish
+    checked (extreme_finish_strict_of_check checked weak)
+  obtain ⟨first,rest,valid,turned,start⟩ := exists_check_append_turn_of_extreme_start revChecked false extreme
+  have labels (rays : List Ray) : reverseWord (valleyLabels rays) =
+      valleyLabels rays.reverse := reverseWord_ray_labels rays
+  have turn : reverseWord [Junction.east] = [.west] := rfl
+  change word (first :: rest) = word (head :: tail) ++ [.west] at turned
+  have twoAscents : (word (first :: rest)).filter (fun j => !j.switchWalls) = [.west,.west] := by
+    rw [turned,revRead,read]
+    simp only [reverseWord_append,labels,turn,List.filter_append,filter_valleyLabels_turns,List.nil_append]
+    rfl
+  obtain ⟨after,extended,extRead,separated⟩ :=
+    append_rays_to_two_ascents valid twoAscents start left.reverse
+  have backwards : word (first :: after) = reverseWord w := by
+    rw [extRead,turned,revRead,read]
+    simp only [w,reverseWord_append,labels,turn,List.append_assoc]
+  obtain ⟨pre,ending,good,reads,outside⟩ := exists_check_reverseWord_of_extreme_start
+    (RunConnections.of_check extended) (RunConditions.of_check extended) separated
+  rw [backwards,reverseWord_reverseWord] at reads
+  exact ⟨pre,ending,good,reads,outside⟩
+
 /-- A peak with terminal exposure has a checked diagram with an
 extreme finish. A long ray extension rules out the outer match of the
 reversed valley, leaving the nested matches that construct the peak. -/
@@ -1657,8 +1878,7 @@ theorem peak_extreme_finish_of_terminal_exposure (first : Bool)
 
 /-- Completeness follows from exposed splits of reduced ray-ended
 valleys and extreme finishes of reduced exposed factors with ray endpoints.
-The finish cases also exclude words with at most one turn and words
-with just one east and one west turn. -/
+Every terminally exposed word with at most two turns is covered. -/
 theorem solveAssignment_complete_of_reduced_exposure
     (split : ∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
       w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
@@ -1670,8 +1890,7 @@ theorem solveAssignment_complete_of_reduced_exposure
     (finish : ∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
       w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
       .east ∈ w → ¬ [.east,.west] <:+: w →
-      2 ≤ (w.filter (fun j => !j.switchWalls)).length →
-      ((w.filter (fun j => !j.switchWalls)).length = 2 → ¬ [.east,.west] <+ w ∧ ¬ [.west,.east] <+ w) →
+      2 < (w.filter (fun j => !j.switchWalls)).length →
       (∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) →
       ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
         RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = w ∧
@@ -1729,6 +1948,14 @@ theorem solveAssignment_complete_of_reduced_exposure
         · obtain ⟨before,ending,valid,read,outside⟩ :=
             RayDiagram.exists_check_prepend_turn_of_extreme_finish checked false extreme
           exact ⟨before,ending,valid,tag ▸ read,outside⟩
+      by_cases shape : TurnContraction.NoEqualTurnPair w
+      swap
+      · obtain ⟨leading,trailing,east,rfl⟩ := not_not.mp shape
+        have size : (leading ++ trailing).length < (leading ++ (TurnContraction.turnPair east ++ trailing)).length := by
+          simp [TurnContraction.turnPair]
+        obtain ⟨pre,last,checked,read,extreme⟩ := ih (leading ++ trailing) size
+          ((terminalExposure_turn_pair_iff leading trailing east).mp exposed)
+        exact RayDiagram.exists_check_insert_turn_pair_of_extreme_finish read checked extreme east
       by_cases few : (w.filter (fun j => !j.switchWalls)).length ≤ 1
       · obtain ⟨left,right,rfl⟩ := exists_east_labels_of_at_most_one_turn w few hasEast
         have starts : left ≠ [] := by
@@ -1738,38 +1965,39 @@ theorem solveAssignment_complete_of_reduced_exposure
         obtain ⟨pre,last,checked,read,extreme⟩ :=
           one_east_extreme_finish_of_terminal_exposure phase left right starts ⟨layout,free⟩
         exact ⟨pre,last,checked,read,RayDiagram.extreme_finish_strict_of_check checked extreme⟩
-      by_cases shortValley : (w.filter (fun j => !j.switchWalls)).length = 2 ∧ [.east,.west] <+ w
-      · obtain ⟨left,middle,right,rfl⟩ :=
-          exists_valley_labels_of_at_most_two_turns w shortValley.1.le shortValley.2
+      by_cases two : (w.filter (fun j => !j.switchWalls)).length = 2
+      · obtain ⟨a,b,turns⟩ := List.length_eq_two.mp two
+        have kind (j : Junction) (mem : j ∈ [a,b]) : j = .east ∨ j = .west := by
+          have turn := (List.mem_filter.mp (turns.symm ▸ mem)).2
+          cases j <;> simp_all [Junction.switchWalls]
+        have eastIn : .east ∈ [a,b] :=
+          turns ▸ List.mem_filter.mpr ⟨hasEast,rfl⟩
+        obtain ⟨left,middle,right,rfl⟩ := exists_ray_runs_of_two_turns turns
         have starts : left ≠ [] := by
           rintro rfl
-          simp [valleyLabels,Junction.switchWalls] at head
-        obtain ⟨phase,layout,free⟩ := exposed
-        obtain ⟨pre,last,checked,read,extreme⟩ :=
-          valley_extreme_finish_of_terminal_exposure phase left middle right starts ⟨layout,free⟩
-        exact ⟨pre,last,checked,read,RayDiagram.extreme_finish_strict_of_check checked extreme⟩
-      by_cases shortPeak : (w.filter (fun j => !j.switchWalls)).length = 2 ∧ [.west,.east] <+ w
-      · obtain ⟨left,middle,right,rfl⟩ :=
-          exists_peak_labels_of_at_most_two_turns w shortPeak.1.le shortPeak.2
-        have starts : left ≠ [] := by
-          rintro rfl
-          simp [valleyLabels,Junction.switchWalls] at head
-        obtain ⟨phase,layout,free⟩ := exposed
-        exact peak_extreme_finish_of_terminal_exposure phase left middle right starts ⟨layout,free⟩
-      by_cases shape : TurnContraction.NoEqualTurnPair w
-      · have lastEast := terminalExposure_not_last_east shape head exposed
-        have lastRay : w.getLast?.any Junction.switchWalls = true := by
-          have someLast := List.getLast?_eq_some_getLast nonempty
-          cases letter : w.getLast nonempty <;> simp_all [Junction.switchWalls]
-        exact finish w shape head lastRay hasEast
-          (terminalExposure_not_infix_east_west shape head exposed) (by omega)
-          (fun eq => ⟨fun valley => shortValley ⟨eq,valley⟩, fun peak => shortPeak ⟨eq,peak⟩⟩) exposed
-      · obtain ⟨leading,trailing,east,rfl⟩ := not_not.mp shape
-        have size : (leading ++ trailing).length < (leading ++ (TurnContraction.turnPair east ++ trailing)).length := by
-          simp [TurnContraction.turnPair]
-        obtain ⟨pre,last,checked,read,extreme⟩ := ih (leading ++ trailing) size
-          ((terminalExposure_turn_pair_iff leading trailing east).mp exposed)
-        exact RayDiagram.exists_check_insert_turn_pair_of_extreme_finish read checked extreme east
+          rcases kind a (by simp) with rfl | rfl <;> simp [valleyLabels,Junction.switchWalls] at head
+        rcases kind a (by simp) with rfl | rfl <;> rcases kind b (by simp) with rfl | rfl
+        · have marked : middle ≠ [] := by
+            rintro rfl
+            exact shape ⟨valleyLabels left,valleyLabels right,true,by simp [valleyLabels,List.append_assoc]⟩
+          have tag : valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.east] ++ valleyLabels right =
+              (valleyLabels left ++ [.east]) ++ (valleyLabels middle ++ [.east] ++ valleyLabels right) :=
+            by simp only [List.append_assoc]
+          rw [tag] at ⊢
+          exact two_east_extreme_finish_of_terminal_exposure left middle right marked (tag ▸ exposed)
+        · obtain ⟨phase,layout,free⟩ := exposed
+          obtain ⟨pre,last,checked,read,extreme⟩ :=
+            valley_extreme_finish_of_terminal_exposure phase left middle right starts ⟨layout,free⟩
+          exact ⟨pre,last,checked,read,RayDiagram.extreme_finish_strict_of_check checked extreme⟩
+        · obtain ⟨phase,layout,free⟩ := exposed
+          exact peak_extreme_finish_of_terminal_exposure phase left middle right starts ⟨layout,free⟩
+        · simp at eastIn
+      have lastEast := terminalExposure_not_last_east shape head exposed
+      have lastRay : w.getLast?.any Junction.switchWalls = true := by
+        have someLast := List.getLast?_eq_some_getLast nonempty
+        cases letter : w.getLast nonempty <;> simp_all [Junction.switchWalls]
+      exact finish w shape head lastRay hasEast
+        (terminalExposure_not_infix_east_west shape head exposed) (by omega) exposed
   apply solveAssignment_complete_of_terminal_exposure_splits
     (flatFoldable_hasTerminalExposureSplit_iff_reduced_valleys.mpr split)
   intro w first exposed
