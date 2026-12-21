@@ -1031,7 +1031,10 @@ run preserves both cached acceptance and static foldability.
   in its end children. When the ceiling turn ports and exterior ports span
   their children, a spanning gap or one-sided exits determine each end
   child's span parity. This supplies the local wall order and the span
-  parity of the ceiling.
+  parity of the ceiling. The end-child parity certificate also applies
+  when the interior children contain rays. The order construction can
+  combine turn-only end children with interior covered ceilings whose
+  lower children retain no cuts.
   [TurnSweepAssembly.lean](MapFolding/TurnSweepAssembly.lean)
   Components away from the clipped ray inherit their full wall order,
   including exposure and comparisons at exterior ports.
@@ -1105,9 +1108,15 @@ Alternating three-turn valleys with ray endpoints also admit exposed splits.
 An anchored left match exposes an interior split, and a nested right match
 exposes the initial page. Completing a nested suffix through a prefix of
 rays and east turns preserves its initial exposure.
-For the construction of an extreme finish from an exposed order, it
-suffices to consider words containing an east turn, with no adjacent EE
-or WW and no terminal west turn.
+A leading turn can be restored in a checked drawing with an extreme
+finish. Reversal makes the finish an extreme start, and a short turn
+at the other end preserves that separation.
+A terminally exposed order with an initial ray can be extended by a
+ray to rule out adjacent EW in a reduced word. Extending first by a
+west turn also rules out a terminal east turn. The remaining
+extreme-finish construction concerns ray-ended words containing an
+east turn, with no adjacent EE, WW, or EW. The one-turn cases and
+two-turn valleys are settled.
 [CorrectnessReduction.lean](MapFolding/CorrectnessReduction.lean)
 A split exposed on the two folded sides of a static wall order induces
 the required terminal exposure in each factor by restriction and reversal.

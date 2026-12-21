@@ -1,5 +1,6 @@
 import MapFolding.RayNormalization
 import MapFolding.RaySplice
+import MapFolding.RayReversal
 
 /-! Extending a free endpoint of a highest run into exposed space
 removes the balance constraint on the terminal segment. -/
@@ -1276,26 +1277,38 @@ private theorem check_append_terminalRun {past : List Run} {r : Run}
     rw [word_snoc_unmarked old last _ rfl, ← mapped, reads]
     rfl
 
+private def terminalTurnLevel (r : Run) (east : Bool) : Nat :=
+  if east then 2 * r.height else 2 * r.height + 2
+
+private theorem check_append_scaled_turn {past : List Run} {r : Run}
+    (valid : check (past ++ [r]) = true) (east : Bool) :
+    let before := past.map terminalScale ++ [terminalScale r]
+    let last := terminalRun (terminalScale r) (terminalTurnLevel r east)
+    check (before ++ [last]) = true ∧
+      word (before ++ [last]) = word (past ++ [r]) ++ [if east then .east else .west] := by
+  let level := terminalTurnLevel r east
+  have fresh (s : Run) (_ : s ∈ past ++ [r]) : 2 * s.height + 1 ≠ level := by
+    dsimp [level,terminalTurnLevel]
+    split <;> omega
+  have clear (s : Run) (_ : s ∈ past ++ [r])
+      (lo : min (2 * r.height + 1) level < 2 * s.height + 1)
+      (hi : 2 * s.height + 1 < max (2 * r.height + 1) level) : s.covers r.finish = false := by
+    cases east <;> simp only [level, terminalTurnLevel, Bool.false_eq_true, ite_false, ite_true] at lo hi <;> omega
+  obtain ⟨checked, read⟩ := check_append_terminalRun valid level fresh clear
+  have label : (if level < 2 * r.height + 1 then Junction.east else .west) =
+      (if east then .east else .west) := by
+    cases east <;> simp only [level, terminalTurnLevel, Bool.false_eq_true, ite_false, ite_true] <;> split <;> first | rfl | omega
+  exact ⟨checked,read.trans (congrArg _ (congrArg List.singleton label))⟩
+
 private theorem check_append_turn {past : List Run} {r : Run}
     (valid : check (past ++ [r]) = true) (east : Bool) :
     ∃ before last, word (before ++ [last]) = word (past ++ [r]) ++ [if east then .east else .west] ∧
       check (before ++ [last]) = true ∧
       (east = false → (∀ s ∈ past, s.height < r.height) → ∀ s ∈ before, s.height < last.height) := by
   let before := past.map terminalScale ++ [terminalScale r]
-  let level := if east then 2 * r.height else 2 * r.height + 2
-  have fresh (s : Run) (_ : s ∈ past ++ [r]) : 2 * s.height + 1 ≠ level := by
-    dsimp [level]
-    split <;> omega
-  have clear (s : Run) (_ : s ∈ past ++ [r])
-      (lo : min (2 * r.height + 1) level < 2 * s.height + 1)
-      (hi : 2 * s.height + 1 < max (2 * r.height + 1) level) : s.covers r.finish = false := by
-    cases east <;> simp only [level, Bool.false_eq_true, ite_false, ite_true] at lo hi <;> omega
-  obtain ⟨checked, read⟩ := check_append_terminalRun valid level fresh clear
-  have label : (if level < 2 * r.height + 1 then Junction.east else .west) =
-      (if east then .east else .west) := by
-    cases east <;> simp only [level, Bool.false_eq_true, ite_false, ite_true] <;> split <;> first | rfl | omega
-  refine ⟨before, terminalRun (terminalScale r) level, read.trans (congrArg _ (congrArg List.singleton label)),
-    checked, ?_⟩
+  let level := terminalTurnLevel r east
+  obtain ⟨checked,read⟩ := check_append_scaled_turn valid east
+  refine ⟨before, terminalRun (terminalScale r) level, read, checked, ?_⟩
   rintro rfl highest s mem
   rcases List.mem_append.mp mem with earlier | oldLast
   · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp earlier
@@ -1496,6 +1509,92 @@ theorem exists_check_append_turn {runs : List Run} (valid : check runs = true) (
     ⟨runs.dropLast, runs.getLast nonempty, (List.dropLast_append_getLast nonempty).symm⟩
   obtain ⟨before, last, reads, checked, _⟩ := check_append_turn valid east
   exact ⟨before ++ [last], reads, checked⟩
+
+/-- Appending a turn to a drawing with an extreme start preserves
+the strict separation of that start from every later run. -/
+theorem exists_check_append_turn_of_extreme_start {head : Run} {tail : List Run}
+    (valid : check (head :: tail) = true) (east : Bool)
+    (extreme : ∀ s ∈ tail, if head.forward then head.start < s.left else s.right < head.start) :
+    ∃ (first : Run) (rest : List Run), check (first :: rest) = true ∧
+      word (first :: rest) = word (head :: tail) ++ [if east then .east else .west] ∧
+      ∀ s ∈ rest, if first.forward then first.start < s.left else s.right < first.start := by
+  obtain ⟨pre,last,read⟩ : ∃ pre last, head :: tail = pre ++ [last] :=
+    ⟨(head :: tail).dropLast,(head :: tail).getLast (by simp),(List.dropLast_append_getLast _).symm⟩
+  obtain ⟨checked,tag⟩ := check_append_scaled_turn (read ▸ valid) east
+  let added := terminalRun (terminalScale last) (terminalTurnLevel last east)
+  have runs : (head :: tail).map terminalScale = pre.map terminalScale ++ [terminalScale last] := by
+    rw [read,List.map_append,List.map_singleton]
+  change check ((pre.map terminalScale ++ [terminalScale last]) ++ [added]) = true at checked
+  change word ((pre.map terminalScale ++ [terminalScale last]) ++ [added]) = _ at tag
+  rw [← runs] at checked tag
+  refine ⟨terminalScale head,tail.map terminalScale ++ [added],checked,tag.trans ?_,?_⟩
+  · rw [← read]
+  have start : (terminalScale head).start = 3 * head.start := rfl
+  have dir (s : Run) : (terminalScale s).forward = s.forward := by
+    change decide (3 * s.start < 3 * s.finish) = decide (s.start < s.finish)
+    by_cases lt : s.start < s.finish
+    · simp [lt,show 3 * s.start < 3 * s.finish by omega]
+    · simp [lt,show ¬ 3 * s.start < 3 * s.finish by omega]
+  have left (s : Run) : (terminalScale s).left = 3 * s.left := by
+    change min (3 * s.start) (3 * s.finish) = 3 * min s.start s.finish
+    omega
+  have right (s : Run) : (terminalScale s).right = 3 * s.right := by
+    change max (3 * s.start) (3 * s.finish) = 3 * max s.start s.finish
+    omega
+  intro s mem
+  rw [dir,start]
+  rcases List.mem_append.mp mem with old | singleton
+  · obtain ⟨r,hr,rfl⟩ := List.mem_map.mp old
+    have distance := extreme r hr
+    rw [left,right]
+    cases face : head.forward <;> simp [face] at distance ⊢ <;> omega
+  obtain rfl := List.mem_singleton.mp singleton
+  have lastMem : last ∈ head :: tail := by rw [read]; simp
+  have ordered := List.all_eq_true.mp (RunConditions.of_check valid).ordered last lastMem
+  have ne := last.start_ne_finish ordered
+  have endPoint : added.finish =
+      if last.forward then 3 * last.finish - 1 else 3 * last.finish + 1 := by
+    simp only [added,terminalRun,dir]
+    rfl
+  have beginPoint : added.start = 3 * last.finish := rfl
+  have leftEdge : added.left = min added.start added.finish := rfl
+  have rightEdge : added.right = max added.start added.finish := rfl
+  rw [leftEdge,rightEdge,beginPoint,endPoint]
+  rcases List.mem_cons.mp lastMem with rfl | inTail
+  · cases face : last.forward
+    · have order := of_decide_eq_false face
+      simp only [Bool.false_eq_true,ite_false]
+      change ¬ last.start < last.finish at order
+      omega
+    · have order := of_decide_eq_true face
+      change last.start < last.finish at order
+      simp only [ite_true]
+      omega
+  · have distance := extreme last inTail
+    cases heading : head.forward <;> cases ending : last.forward <;>
+      simp [heading,Run.left,Run.right] at distance ⊢ <;> omega
+
+/-- A turn prepended to a checked drawing can preserve its extreme
+finish. Reverse the drawing, add the short turn at the other end, and
+reverse it back. -/
+theorem exists_check_prepend_turn_of_extreme_finish
+    {pre : List Run} {last : Run}
+    (checked : check (pre ++ [last]) = true) (east : Bool)
+    (extreme : ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left) :
+    ∃ before ending, check (before ++ [ending]) = true ∧
+      word (before ++ [ending]) =
+        (if east then Junction.east else .west) :: word (pre ++ [last]) ∧
+      ∀ s ∈ before, if ending.forward then s.right < ending.finish else ending.finish < s.left := by
+  obtain ⟨head,tail,backwards,backRead,start⟩ :=
+    exists_check_reverseWord_of_extreme_finish checked extreme
+  obtain ⟨first,rest,extended,extRead,firstExtreme⟩ :=
+    exists_check_append_turn_of_extreme_start backwards (!east) start
+  obtain ⟨before,ending,valid,read,endingExtreme⟩ :=
+    exists_check_reverseWord_of_extreme_start
+      (RunConnections.of_check extended) (RunConditions.of_check extended) firstExtreme
+  refine ⟨before,ending,valid,?_,endingExtreme⟩
+  rw [read,extRead,backRead,reverseWord_append,reverseWord_reverseWord]
+  cases east <;> rfl
 
 private theorem adjacent_without_final_endpoint {xs : List Nat} {a b finish : Nat}
     (adjacent : (a,b) ∈ (xs ++ [finish]).zip (xs ++ [finish]).tail)

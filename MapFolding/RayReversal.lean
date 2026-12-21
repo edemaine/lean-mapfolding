@@ -795,4 +795,42 @@ theorem exists_check_reverseWord_of_extreme_start {head : Run} {tail : List Run}
   cases reflect : mirror <;> cases heading : head.forward <;>
     simp [reflect,heading] at old ⊢ <;> omega
 
+/-- Reversing an extreme finish makes the start strictly beyond the
+spans of the remaining runs. -/
+theorem exists_check_reverseWord_of_extreme_finish {pre : List Run} {last : Run}
+    (checked : check (pre ++ [last]) = true)
+    (extreme : ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left) :
+    ∃ (head : Run) (tail : List Run), check (head :: tail) = true ∧
+      word (head :: tail) = reverseWord (word (pre ++ [last])) ∧
+      ∀ s ∈ tail, if head.forward then head.start < s.left else s.right < head.start := by
+  have conditions := RunConditions.of_check checked
+  obtain ⟨bound,mirror,valid,read,within⟩ := exists_checked_reverseRuns (by simp)
+    (RunConnections.of_check checked) conditions
+  let head := reverseRun bound mirror last
+  let tail := pre.reverse.map (reverseRun bound mirror)
+  have eq : reverseRuns (pre ++ [last]) bound mirror = head :: tail := by
+    simp [reverseRuns,head,tail]
+  have startBound : last.start ≤ bound := within last (by simp) _ (by simp [Run.points])
+  have finishBound : last.finish ≤ bound := within last (by simp) _ (by simp [Run.points])
+  have ordered := List.all_eq_true.mp conditions.ordered last (by simp)
+  have dir : head.forward = (if mirror then last.forward else !last.forward) :=
+    reverse_forward startBound finishBound (last.start_ne_finish ordered)
+  refine ⟨head,tail,eq ▸ valid,eq ▸ read,fun s sm => ?_⟩
+  obtain ⟨r,mem,rfl⟩ := List.mem_map.mp sm
+  have inPre := List.mem_reverse.mp mem
+  have rStart : r.start ≤ bound := within r (by simp [inPre]) _ (by simp [Run.points])
+  have rFinish : r.finish ≤ bound := within r (by simp [inPre]) _ (by simp [Run.points])
+  have edges := reverse_bounds (bound := bound) (mirror := mirror) rStart rFinish
+  have lo := congrArg Prod.fst edges
+  have hi := congrArg Prod.snd edges
+  change (reverseRun bound mirror r).left = _ at lo
+  change (reverseRun bound mirror r).right = _ at hi
+  have rightBound : r.right ≤ bound := max_le rStart rFinish
+  have leftBound : r.left ≤ bound := (min_le_left _ _).trans rStart
+  have atStart : head.start = if mirror then bound - last.finish else last.finish := rfl
+  have old := extreme r inPre
+  rw [dir,atStart,lo,hi]
+  cases reflect : mirror <;> cases heading : last.forward <;>
+    simp [heading] at old ⊢ <;> omega
+
 end MapFolding.RayDiagram

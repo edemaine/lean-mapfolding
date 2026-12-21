@@ -88,6 +88,24 @@ private theorem solveWordCached_iff_foldable_of_valley_or_terminal (first : Bool
   exact solveWordCached_iff_flatFoldable_of_valley_core first leading trailing left middle right
     hasLeft hasRight leadingTurns trailingTurns
 
+/-- A word with one east turn and no other turn consists of two ray runs. -/
+theorem exists_east_labels_of_at_most_one_turn (w : List Junction)
+    (few : (w.filter (fun j => !j.switchWalls)).length ≤ 1) (east : .east ∈ w) :
+    ∃ left right : List Ray, w = valleyLabels left ++ [.east] ++ valleyLabels right := by
+  have eastIn : .east ∈ w.filter (fun j => !j.switchWalls) := List.mem_filter.mpr ⟨east,rfl⟩
+  have same : w.filter (fun j => !j.switchWalls) = [.east] :=
+    ((List.singleton_sublist.mpr eastIn).eq_of_length_le few).symm
+  obtain ⟨left,right,rfl,leftRays,read⟩ := read_first_turn same
+  have rightRays (j : Junction) (mem : j ∈ right) : j.switchWalls = true := by
+    by_contra turn
+    have keep : j ∈ right.filter (fun j => !j.switchWalls) := by
+      simpa [List.mem_filter,mem] using turn
+    rw [read] at keep
+    exact List.not_mem_nil keep
+  obtain ⟨leftLabels,rfl⟩ := list_is_ray_labels leftRays
+  obtain ⟨rightLabels,rfl⟩ := list_is_ray_labels rightRays
+  exact ⟨leftLabels,rightLabels,by simp [List.append_assoc]⟩
+
 /-- A word with at most two turns and an east turn before a west turn
 has three ray runs separated by those two turns. -/
 theorem exists_valley_labels_of_at_most_two_turns (w : List Junction)

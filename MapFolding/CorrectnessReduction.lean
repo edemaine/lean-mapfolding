@@ -1495,9 +1495,85 @@ theorem flatFoldable_hasTerminalExposureSplit_iff_reduced_valleys :
       have contracted := TurnContraction.flatFoldable_contract_turn_pair false leading trailing east folded
       exact (ih (leading ++ trailing) small contracted).insert_turn_pair east
 
+private theorem noEqualTurnPair_snoc {w : List Junction} {j : Junction}
+    (reduced : TurnContraction.NoEqualTurnPair w)
+    (different : w.getLast? = some j → j.switchWalls = true) :
+    TurnContraction.NoEqualTurnPair (w ++ [j]) := by
+  rintro ⟨leading,trailing,east,read⟩
+  let turn := if east then Junction.east else .west
+  have kind : turn.switchWalls = false := by cases east <;> rfl
+  have found : [turn,turn] <:+: w ++ [j] := ⟨leading,trailing,by
+    simpa only [List.append_assoc,List.cons_append,List.nil_append] using read.symm⟩
+  rcases List.infix_append_iff_ne_nil.mp found with old | singleton | ⟨u,v,_,vNonempty,eq,tail,front⟩
+  · obtain ⟨pre,post,read⟩ := old
+    exact reduced ⟨pre,post,east,by simpa only [List.append_assoc,List.cons_append,List.nil_append] using read.symm⟩
+  · have bound := singleton.length_le
+    simp at bound
+  · have vOne : v = [j] := by
+      obtain ⟨k,rest,rfl⟩ := List.exists_cons_of_ne_nil vNonempty
+      obtain ⟨after,same⟩ := List.prefix_iff_exists_eq_append.mp front
+      have size := front.length_le
+      simp only [List.length_cons,List.length_nil] at size
+      have empty : rest = [] := List.length_eq_zero_iff.mp (by omega)
+      have letter : j = k := by simpa only [List.cons_append,List.head?_cons,Option.some.injEq] using congrArg List.head? same
+      rw [empty,letter]
+    rw [vOne] at eq
+    have label : turn = j := by
+      simpa using congrArg List.getLast? eq
+    have join : u ++ [j] = [j] ++ [j] := by
+      change u ++ [j] = [j,j]
+      simpa only [label] using eq.symm
+    have uOne := List.append_cancel_right join
+    rw [uOne] at tail
+    exact Bool.false_ne_true ((label ▸ kind).symm.trans (different
+      (List.singleton_suffix_iff_getLast?_eq_some.mp tail)))
+
+private theorem head_ray_snoc {w : List Junction} (j : Junction)
+    (head : w.head?.any Junction.switchWalls = true) :
+    (w ++ [j]).head?.any Junction.switchWalls = true := by
+  cases w with
+  | nil => cases head
+  | cons a w => exact head
+
+/-- Exposure allows a terminal ray to be added. The resulting ray-bounded
+fold rules out an adjacent east and west in the original reduced word. -/
+theorem terminalExposure_not_infix_east_west {w : List Junction}
+    (reduced : TurnContraction.NoEqualTurnPair w)
+    (head : w.head?.any Junction.switchWalls = true)
+    (exposed : ∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) :
+    ¬ [.east,.west] <:+: w := by
+  obtain ⟨first,layout,free⟩ := exposed
+  have carried := layout.flatFoldable_append_no_east_of_terminal_page free
+    (suffix := [.north]) (by decide)
+  have noValley : ¬ RayBoundedAlternatingValleys (w ++ [.north]) :=
+    fun impossible => impossible.not_flatFoldable first carried
+  have lastRay : (w ++ [Junction.north]).getLast?.any Junction.switchWalls = true := by
+    rw [List.getLast?_append_of_ne_nil _ (by simp)]
+    rfl
+  have clear := RayBoundedAlternatingValleys.not_infix_east_west noValley
+    (noEqualTurnPair_snoc reduced (fun _ => rfl)) (List.infix_refl _)
+    (head_ray_snoc .north head) lastRay
+  exact fun valley => clear (List.infix_append_of_infix_left valley)
+
+/-- The final letter of a reduced exposed word with an initial ray
+cannot be east. Appending west would create a forbidden adjacent pair. -/
+theorem terminalExposure_not_last_east {w : List Junction}
+    (reduced : TurnContraction.NoEqualTurnPair w)
+    (head : w.head?.any Junction.switchWalls = true)
+    (exposed : ∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) :
+    w.getLast? ≠ some .east := by
+  intro last
+  have extended := (terminalExposure_append_west_iff w).mpr exposed
+  have reduced' := noEqualTurnPair_snoc reduced
+    (j := Junction.west) (fun same => by rw [last] at same; cases same)
+  have clear := terminalExposure_not_infix_east_west reduced' (head_ray_snoc .west head) extended
+  obtain ⟨pre,rfl⟩ := List.suffix_iff_exists_eq_append.mp
+    (List.singleton_suffix_iff_getLast?_eq_some.mpr last)
+  exact clear ⟨pre,[],by simp [List.append_assoc]⟩
+
 /-- Completeness follows from exposed splits of reduced ray-ended
-valleys and extreme finishes of reduced exposed factors containing an
-east turn and not ending in a west turn. -/
+valleys and extreme finishes of reduced exposed factors with ray endpoints.
+The finish cases also exclude one-turn words and two-turn valleys. -/
 theorem solveAssignment_complete_of_reduced_exposure
     (split : ∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
       w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
@@ -1507,7 +1583,10 @@ theorem solveAssignment_complete_of_reduced_exposure
         ArrangedRightValleyPrefix w ∨ AlternatingThreeTurnValley w) →
       FlatFoldable (Assignment.fromJunctions false w.get) → HasTerminalExposureSplit w)
     (finish : ∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
-      .east ∈ w → w.getLast? ≠ some .west →
+      w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
+      .east ∈ w → ¬ [.east,.west] <:+: w →
+      2 ≤ (w.filter (fun j => !j.switchWalls)).length →
+      ((w.filter (fun j => !j.switchWalls)).length = 2 → ¬ [.east,.west] <+ w) →
       (∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) →
       ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
         RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = w ∧
@@ -1548,8 +1627,50 @@ theorem solveAssignment_complete_of_reduced_exposure
         obtain ⟨earlier,ending,valid,newRead,outside⟩ :=
           RayDiagram.check_append_no_east_of_extreme_finish checked extreme [.west] (by decide)
         exact ⟨earlier,ending,valid,newRead.trans (tag ▸ read),outside⟩
+      have hasEast : .east ∈ w := not_not.mp noEast
+      have nonempty : w ≠ [] := fun nil => by simp [nil] at hasEast
+      by_cases head : w.head?.any Junction.switchWalls = true
+      swap
+      · obtain ⟨j,tail,rfl⟩ := List.exists_cons_of_ne_nil nonempty
+        have turn : j.switchWalls = false := Bool.eq_false_iff.mpr head
+        have tailExposed : ∃ (phase : Bool) (layout : TunnelWallOrder phase tail.get), layout.TerminalPageExposed :=
+          terminalExposure_of_suffix (u := [j]) exposed
+        obtain ⟨pre,last,checked,tag,extreme⟩ := ih tail (Nat.lt_succ_self _) tailExposed
+        have kind : j = .east ∨ j = .west := by cases j <;> simp_all [Junction.switchWalls]
+        rcases kind with rfl | rfl
+        · obtain ⟨before,ending,valid,read,outside⟩ :=
+            RayDiagram.exists_check_prepend_turn_of_extreme_finish checked true extreme
+          exact ⟨before,ending,valid,tag ▸ read,outside⟩
+        · obtain ⟨before,ending,valid,read,outside⟩ :=
+            RayDiagram.exists_check_prepend_turn_of_extreme_finish checked false extreme
+          exact ⟨before,ending,valid,tag ▸ read,outside⟩
+      by_cases few : (w.filter (fun j => !j.switchWalls)).length ≤ 1
+      · obtain ⟨left,right,rfl⟩ := exists_east_labels_of_at_most_one_turn w few hasEast
+        have starts : left ≠ [] := by
+          rintro rfl
+          simp [valleyLabels,Junction.switchWalls] at head
+        obtain ⟨phase,layout,free⟩ := exposed
+        obtain ⟨pre,last,checked,read,extreme⟩ :=
+          one_east_extreme_finish_of_terminal_exposure phase left right starts ⟨layout,free⟩
+        exact ⟨pre,last,checked,read,RayDiagram.extreme_finish_strict_of_check checked extreme⟩
+      by_cases shortValley : (w.filter (fun j => !j.switchWalls)).length = 2 ∧ [.east,.west] <+ w
+      · obtain ⟨left,middle,right,rfl⟩ :=
+          exists_valley_labels_of_at_most_two_turns w shortValley.1.le shortValley.2
+        have starts : left ≠ [] := by
+          rintro rfl
+          simp [valleyLabels,Junction.switchWalls] at head
+        obtain ⟨phase,layout,free⟩ := exposed
+        obtain ⟨pre,last,checked,read,extreme⟩ :=
+          valley_extreme_finish_of_terminal_exposure phase left middle right starts ⟨layout,free⟩
+        exact ⟨pre,last,checked,read,RayDiagram.extreme_finish_strict_of_check checked extreme⟩
       by_cases shape : TurnContraction.NoEqualTurnPair w
-      · exact finish w shape (not_not.mp noEast) lastWest exposed
+      · have lastEast := terminalExposure_not_last_east shape head exposed
+        have lastRay : w.getLast?.any Junction.switchWalls = true := by
+          have someLast := List.getLast?_eq_some_getLast nonempty
+          cases letter : w.getLast nonempty <;> simp_all [Junction.switchWalls]
+        exact finish w shape head lastRay hasEast
+          (terminalExposure_not_infix_east_west shape head exposed) (by omega)
+          (fun eq valley => shortValley ⟨eq,valley⟩) exposed
       · obtain ⟨leading,trailing,east,rfl⟩ := not_not.mp shape
         have size : (leading ++ trailing).length < (leading ++ (TurnContraction.turnPair east ++ trailing)).length := by
           simp [TurnContraction.turnPair]
