@@ -29,6 +29,74 @@ private theorem slice_eq_slice_zero_of_left_bound {runs : List Run} {lo hi : Nat
     simp [above, (Nat.zero_le lo).trans_lt above]
   rw [equal]
 
+private theorem Run.left_shift (r : Run) (d : Nat) :
+    (r.reindex (· + d) id).left = r.left + d := by
+  change min (r.start + d) (r.finish + d) = min r.start r.finish + d
+  omega
+
+private theorem Run.right_shift (r : Run) (d : Nat) :
+    (r.reindex (· + d) id).right = r.right + d := by
+  change max (r.start + d) (r.finish + d) = max r.start r.finish + d
+  omega
+
+private theorem Run.forward_shift (r : Run) (d : Nat) :
+    (r.reindex (· + d) id).forward = r.forward := by
+  change decide (r.start + d < r.finish + d) = decide (r.start < r.finish)
+  simp
+
+private theorem Run.clipped_shift (r : Run) (d line : Nat) (ordered : r.wellOrdered = true) :
+    (r.reindex (· + d) id).clipped 0 (line + d) = (r.clipped 0 line).reindex (· + d) id := by
+  let move (p : RayMatching.Mark) := (p.1 + d, p.2)
+  have marks : (r.reindex (· + d) id).marks = r.marks.map move := rfl
+  have data : ((r.marks.map move).filter fun p => 0 < p.1 && p.1 < line + d) =
+      (r.marks.filter fun p => 0 < p.1 && p.1 < line).map move := by
+    rw [List.filter_map]
+    congr 1
+    apply List.filter_congr
+    intro p pm
+    have lo := (Nat.zero_le _).trans_lt (r.mark_inside ordered pm).1
+    simp [Function.comp_apply, move, lo, lo.trans_le (Nat.le_add_right p.1 d)]
+  have clip : min (line + d) (r.right + d) = min line r.right + d := by omega
+  unfold Run.clipped
+  rw [Run.left_shift, Run.right_shift, Run.forward_shift, marks, clip, Nat.zero_max, Nat.zero_max]
+  cases r.forward <;> simp [Run.reindex, data, move] <;> intros <;> rfl
+
+private theorem slice_shiftRight {runs : List Run} (ordered : runs.all Run.wellOrdered = true) (d line : Nat) :
+    slice (runs.map (Run.reindex (· + d) id)) 0 (line + d) =
+      (slice runs 0 line).map (Run.reindex (· + d) id) := by
+  unfold slice
+  rw [List.filter_map, List.map_map, List.map_map]
+  have same : runs.filter (fun r => decide (max 0 (Run.reindex (· + d) id r).left <
+      min (line + d) (Run.reindex (· + d) id r).right)) =
+      runs.filter (fun r => max 0 r.left < min line r.right) := by
+    apply List.filter_congr
+    intro r rm
+    apply Bool.eq_iff_iff.mpr
+    simp only [Run.left_shift, Run.right_shift, Nat.zero_max, decide_eq_true_eq]
+    omega
+  change List.map _ (runs.filter (fun r => decide (max 0 (Run.reindex (· + d) id r).left <
+    min (line + d) (Run.reindex (· + d) id r).right))) = _
+  rw [same]
+  apply List.map_congr_left
+  intro r rm
+  exact r.clipped_shift d line (List.all_eq_true.mp ordered r (List.mem_of_mem_filter rm))
+
+private theorem shiftRight_coordinateOrder (runs : List Run) (d : Nat) :
+    CoordinateOrder runs (· + d) id :=
+  ⟨fun _ _ => Nat.add_lt_add_iff_right, fun _ _ => Iff.rfl⟩
+
+private theorem RunConditions.shiftRight {runs : List Run} (valid : RunConditions runs) (d : Nat) :
+    RunConditions (runs.map (Run.reindex (· + d) id)) := by
+  have equiv := shiftRight_coordinateOrder runs d
+  refine ⟨?_, ?_, equiv.matchingRays_reindex.trans valid.matched, equiv.balancedSegments_reindex.trans valid.balanced⟩
+  · rw [List.all_map]
+    exact List.all_eq_true.mpr fun r rm => (equiv.wellOrdered rm).trans (List.all_eq_true.mp valid.ordered r rm)
+  · simpa only [List.map_map, Function.comp_def, Run.reindex, id_eq] using valid.heights
+
+private theorem stationAbscissas_shiftRight (runs : List Run) (d : Nat) :
+    stationAbscissas (runs.map (Run.reindex (· + d) id)) = (stationAbscissas runs).map (· + d) := by
+  cases runs <;> simp [stationAbscissas, Run.reindex, List.map_map, Function.comp_def]
+
 end MapFolding.RayDiagram
 
 namespace MapFolding.RayFaceAccounting.CoveredCeilingChain
@@ -50,6 +118,60 @@ private structure PreparedLeftChildSlice (runs : List Run) (line : Nat) (roof : 
   pays : ∀ r ∈ runs, r ≠ roof → r.left < line ∧ line < r.right → ∃ color, (line, color) ∈ r.marks
   hasPort : ∃ r ∈ slice runs 0 line, r.right = line
   many : 2 ≤ ((slice runs 0 line).filter fun r => r.right = line).length
+
+private theorem PreparedLeftChildSlice.shift {runs : List Run} {line : Nat} {roof : Run}
+    (prep : PreparedLeftChildSlice runs line roof) (checked : check runs = true) (room : Nat) :
+    PreparedLeftChildSlice (runs.map (Run.reindex (· + room) id)) (line + room)
+      (roof.reindex (· + room) id) := by
+  let move := Run.reindex (· + room) id
+  have eq := slice_shiftRight (ordered_of_check checked) room line
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [eq]
+    exact prep.valid.shiftRight room
+  · rw [stationAbscissas_shiftRight]
+    intro atStation
+    obtain ⟨p, pm, same⟩ := List.mem_map.mp atStation
+    exact prep.fresh (Nat.add_right_cancel same ▸ pm)
+  · intro r rm
+    obtain ⟨s, sm, rfl⟩ := List.mem_map.mp rm
+    rw [Run.left_shift]
+    exact fun same => prep.noLeft s sm (Nat.add_right_cancel same)
+  · intro r rm
+    obtain ⟨s, sm, rfl⟩ := List.mem_map.mp rm
+    rw [Run.right_shift]
+    exact fun same => prep.noRight s sm (Nat.add_right_cancel same)
+  · intro r rm different cross
+    obtain ⟨s, sm, rfl⟩ := List.mem_map.mp rm
+    rw [Run.left_shift, Run.right_shift] at cross
+    obtain ⟨color, mark⟩ := prep.pays s sm (fun same => different (congrArg move same))
+      ⟨Nat.lt_of_add_lt_add_right cross.1, Nat.lt_of_add_lt_add_right cross.2⟩
+    refine ⟨color, ?_⟩
+    change (line + room, color) ∈ s.marks.map (fun p => (p.1 + room, p.2))
+    exact List.mem_map.mpr ⟨(line, color), mark, rfl⟩
+  · obtain ⟨r, rm, hit⟩ := prep.hasPort
+    rw [eq]
+    exact ⟨move r, List.mem_map_of_mem rm, (r.right_shift room).trans (congrArg (· + room) hit)⟩
+  · rw [eq, List.filter_map, List.length_map]
+    have filters : (fun r => decide ((move r).right = line + room)) = fun r => decide (r.right = line) := by
+      funext r
+      simp [move, Run.right_shift]
+    change 2 ≤ ((slice runs 0 line).filter fun r => decide ((move r).right = line + room)).length
+    rw [filters]
+    exact prep.many
+
+private theorem PreparedLeftChildSlice.exists_checked_cap {runs : List Run} {line top : Nat} {roof : Run}
+    (prep : PreparedLeftChildSlice runs line roof) (checked : check runs = true)
+    (bounded : ∀ r ∈ runs, r.height ≤ top) (margin : ∀ r ∈ slice runs 0 line, top + 1 + top < r.left) :
+    ∃ bound, check (orientRight (capLeftSlice runs line top) bound) = true ∧
+      drawingSize (word (orientRight (capLeftSlice runs line top) bound)) < drawingSize (word runs) ∧
+      ∀ r ∈ capLeftSlice runs line top, ∀ p ∈ r.points, p ≤ bound := by
+  obtain ⟨bound, capCheck, within⟩ := exists_checked_capLeftSlice_of_valid_slice checked prep.valid prep.fresh
+    prep.noLeft bounded margin prep.hasPort
+  refine ⟨bound, capCheck, ?_, within⟩
+  rw [word_orientRight]
+  have size := capLeftSlice_size_of_one_unmarked_port (top := top)
+    checked prep.noRight prep.pays prep.many
+  exact Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (by decide : 0 < 2)) size
 
 private theorem prepare_leftmost_child_slice
     (chain : CoveredCeilingChain order injective g m)
@@ -160,17 +282,8 @@ theorem exists_checked_left_child_cap
       drawingSize (word (orientRight (capLeftSlice (drawWord x h) line top) bound)) <
         drawingSize (word (drawWord x h)) ∧
       ∀ r ∈ capLeftSlice (drawWord x h) line top, ∀ p ∈ r.points, p ≤ bound := by
-  let line := x (markerPoint (chain.ray ⟨0, positive⟩).val)
-  let runs := drawWord x h
-  have slice := prepare_leftmost_child_slice chain checked covered highest span positive
-  obtain ⟨bound, checkCap, within⟩ := exists_checked_capLeftSlice_of_valid_slice checked slice.valid slice.fresh
-    slice.noLeft bounded margin slice.hasPort
-  refine ⟨bound, checkCap, ?_, within⟩
-  change drawingSize (word (orientRight (capLeftSlice runs line top) bound)) < drawingSize (word runs)
-  rw [word_orientRight]
-  have size := capLeftSlice_size_of_one_unmarked_port (top := top)
-    checked slice.noRight slice.pays slice.many
-  exact Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (by decide : 0 < 2)) size
+    exact (prepare_leftmost_child_slice chain checked covered highest span positive).exists_checked_cap checked bounded margin
+
 
 variable (chain : CoveredCeilingChain order injective g m)
 variable (checked : check (drawWord x h) = true)
@@ -285,9 +398,7 @@ theorem exists_leftmost_child_sideWallOrder
     (span : ∀ p : Gap w, (gapSegment order injective p).Within (gapSegment order injective g))
     (unmarked : (gapSegment order injective g).run.marks = [])
     (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
-    {top : Nat} (bounded : ∀ r ∈ drawWord x h, r.height ≤ top)
-    (margin : ∀ r ∈ slice (drawWord x h) 0 (x (markerPoint (chain.ray ⟨0, positive⟩).val)),
-      top + 1 + top < r.left) (first : Bool) :
+    (first : Bool) :
     let line := x (markerPoint (chain.ray ⟨0, positive⟩).val)
     Nonempty (SideWallOrder x line h first false) := by
   let line := x (markerPoint (chain.ray ⟨0, positive⟩).val)
@@ -297,17 +408,44 @@ theorem exists_leftmost_child_sideWallOrder
   have separates (p : Gap w) (other : p ≠ g) :
       x (gapRight w p) ≤ line ∨ line ≤ x (gapLeft w p) :=
     chain.separated_at_leftmost_contact checked highest covered positive p other
+  let top := Finset.univ.sup h
+  let room := top + 1 + top + 1
+  let f (p : Nat) := p + room
+  let move := Run.reindex f id
+  let ys := f ∘ x
+  let cut := f line
+  let movedRuns := drawWord ys h
+  have movedEq : movedRuns = runs.map move := drawWord_reindex x h f id
+  have movedOrder : WordDrawingOrder ys h :=
+    ⟨fun p => Nat.add_lt_add_right (order.gaps p) room, order.east, order.west⟩
+  have movedCheck : check movedRuns = true :=
+    movedEq.symm ▸ (shiftRight_coordinateOrder runs room).check_reindex.trans checked
+  have shifted : PreparedLeftChildSlice movedRuns cut (move roof.run) :=
+    movedEq.symm ▸ prep.shift checked room
+  have roofMem : move roof.run ∈ movedRuns := by rw [movedEq]; exact List.mem_map_of_mem roof.runMem
+  have sameBlock (p : Gap w) : rightBlock ys cut p = rightBlock x line p := by
+    simp [rightBlock, ys, cut, f]
   have sliceData := indexed_columnData_leftSlice_of_one_unmarked
-    (line := line) order checked unmarked (by
+    (line := cut) movedOrder movedCheck (show (move roof.run).marks = [] by simpa [move, Run.reindex] using (show roof.run.marks = [] from unmarked)) (by
       intro r rm different a b points
-      let s : Segment runs := ⟨r, a, b, rm, points⟩
-      obtain ⟨p, read⟩ := (gapSegment_bijective order injective).surjective s
-      have ne : p ≠ g := fun eq => different (congrArg Segment.run (eq ▸ read)).symm
-      have left : x (gapLeft w p) = a := congrArg Segment.left read
-      have right : x (gapRight w p) = b := congrArg Segment.right read
+      let s : Segment movedRuns := ⟨r, a, b, rm, points⟩
+      obtain ⟨p, read⟩ := (gapSegment_bijective movedOrder injective).surjective s
+      have ne : p ≠ g := by
+        intro eq
+        subst p
+        have height := gapSegment_height movedOrder injective g
+        have same : r.height = (move roof.run).height := by
+          change r.height = roof.run.height
+          rw [← congrArg (fun t : Segment movedRuns => t.run.height) read, height]
+          exact (gapSegment_height order injective g).symm
+        exact different (drawWord_run_eq_of_height injective rm roofMem same)
+      have left : ys (gapLeft w p) = a := congrArg Segment.left read
+      have right : ys (gapRight w p) = b := congrArg Segment.right read
       rcases separates p ne with before | after
-      · exact fun hit => hit.2.not_ge (right ▸ before)
-      · exact fun hit => hit.1.not_ge (left ▸ after))
+      · have le : ys (gapRight w p) ≤ cut := Nat.add_le_add_right before room
+        exact fun hit => hit.2.not_ge (right ▸ le)
+      · have le : cut ≤ ys (gapLeft w p) := Nat.add_le_add_right after room
+        exact fun hit => hit.1.not_ge (left ▸ le))
   have endBounds (j : Fin w.length) (p : Gap w) (inc : GapIncident p j) :
       x (gapLeft w p) ≤ x (markerPoint j) ∧ x (markerPoint j) ≤ x (gapRight w p) := by
     rcases incident_end inc with left | right
@@ -347,16 +485,39 @@ theorem exists_leftmost_child_sideWallOrder
         cross ((Bool.eq_false_iff.mpr right).trans no.symm))
       exact (of_decide_eq_true other : line ≤ x (gapLeft w j.succ)).trans
         (endBounds j j.succ (Or.inr rfl)).1
-  obtain ⟨bound, capCheck, capSize, within⟩ :=
-    chain.exists_checked_left_child_cap checked covered highest span positive bounded margin
-  obtain ⟨xs, hs, ord, inj, capStations, draw⟩ := exists_indexed_drawing_of_check capCheck
-  obtain ⟨correspondence⟩ := capLeftSlice_exists_correspondence_of_slice order injective checked
-    prep.valid sliceData (chain.retainedPositions_leftmost_child_alternate checked highest covered positive
-      (fun {_ _} => stations) span) before after prep.fresh prep.noLeft bounded margin prep.hasPort ord draw within
-  have small : drawingSize (word (orientRight (capLeftSlice runs line top) bound)) < drawingSize w := by
-    rw [← word_drawWord_of_order order]
+  have sideCols : sideColumns ys cut false = sideColumns x line false := by
+    ext p
+    simp only [mem_sideColumns, sameBlock]
+  have rightBlocks : rightBlock ys cut = rightBlock x line := funext sameBlock
+  have bounded (r : Run) (rm : r ∈ movedRuns) : r.height ≤ top := by
+    obtain ⟨p, level, _, _⟩ := drawWord_run_span_of_gaps movedOrder.gaps rm
+    exact level.trans_le (Finset.le_sup (Finset.mem_univ _))
+  have margin (r : Run) (rm : r ∈ slice movedRuns 0 cut) : top + 1 + top < r.left := by
+    rw [movedEq, slice_shiftRight (ordered_of_check checked)] at rm
+    obtain ⟨s, _, rfl⟩ := List.mem_map.mp rm
+    rw [Run.left_shift]
+    dsimp [room]
+    omega
+  obtain ⟨bound, capCheck, capSize, within⟩ := shifted.exists_checked_cap movedCheck bounded margin
+  obtain ⟨zs, zsH, ord, inj, capStations, draw⟩ := exists_indexed_drawing_of_check capCheck
+  obtain ⟨correspondence⟩ := capLeftSlice_exists_correspondence_of_slice movedOrder injective movedCheck shifted.valid
+    sliceData (rightBlocks.symm ▸ chain.retainedPositions_leftmost_child_alternate checked highest covered positive
+      (fun {_ _} => stations) span)
+    (fun j keep => Nat.add_lt_add_right (before j (sideCols ▸ keep)) room)
+    (fun j cross => Nat.add_le_add_right (after j (rightBlocks ▸ cross)) room)
+    shifted.fresh shifted.noLeft bounded margin shifted.hasPort ord draw within
+  have small : drawingSize (word (orientRight (capLeftSlice movedRuns cut top) bound)) < drawingSize w := by
+    rw [← word_drawWord_of_order movedOrder]
     exact capSize
-  obtain ⟨layout, nested⟩ := smaller _ small xs hs ord inj
+  obtain ⟨layout, nested⟩ := smaller _ small zs zsH ord inj
     (fun {_ _} => capStations) (draw.symm ▸ capCheck) (correspondence.cappedFirst first)
-  exact correspondence.exists_sideWallOrder first layout nested
+  obtain ⟨out⟩ := correspondence.exists_sideWallOrder first layout nested
+  refine ⟨out.transfer id (fun _ pm => sideCols.symm ▸ pm) (fun _ _ _ _ eq => eq) ?_ ?_ ?_⟩
+  · intro p q _ _ overlap lower
+    exact ⟨⟨Nat.add_lt_add_right overlap.1 room, Nat.add_lt_add_right overlap.2 room⟩, lower⟩
+  · intro j _
+    exact ⟨j, rfl, rfl, rfl, rfl, rfl⟩
+  · intro j cross p _ incident
+    exact ⟨j, rightBlocks.symm ▸ cross, incident, rfl⟩
+
 end MapFolding.RayFaceAccounting.CoveredCeilingChain
