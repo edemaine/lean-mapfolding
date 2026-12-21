@@ -579,14 +579,13 @@ private theorem gap_endpoint_extrema {w : List Junction} {x : WordPoint w → Na
   · exact ⟨min_eq_right width.le, max_eq_left width.le⟩
   · exact ⟨min_eq_left width.le, max_eq_right width.le⟩
 
-/-- A rightward covered final maximum with an internal contact has
+/-- A rightward final maximum with a visible ray has
 a compatible wall order by induction on the drawing size. -/
-theorem exists_layout_of_forward_covered_final_gap {w : List Junction}
+theorem exists_layout_of_forward_final_gap_with_visible_ray {w : List Junction}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat}
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
     (checked : check (drawWord x h) = true)
-    {m : Nat} (chain : CoveredCeilingChain order injective (Fin.last w.length) m)
-    (covered : GapCovered x h (Fin.last w.length)) (positive : 0 < m)
+    (visible : ∃ j, VisibleToGap x h j (Fin.last w.length))
     (highest : ∀ p : Gap w, p ≠ Fin.last w.length → h (gapRun w p) < h (gapRun w (Fin.last w.length)))
     (unmarked : (gapSegment order injective (Fin.last w.length)).run.marks = [])
     (forward : (gapSegment order injective (Fin.last w.length)).run.forward = true)
@@ -638,12 +637,17 @@ theorem exists_layout_of_forward_covered_final_gap {w : List Junction}
         (atHeight.trans ((gapSegment_height order injective g).symm.trans (congrArg Run.height atLast))))
     rw [atHeight, ← atLast, gapSegment_height]
     exact highest p ne
-  let j := (chain.ray ⟨0, positive⟩).val
+  let rays := Finset.univ.filter (fun j => VisibleToGap x h j g)
+  have present : rays.Nonempty := by
+    obtain ⟨j, sees⟩ := visible
+    exact ⟨j, Finset.mem_filter.mpr ⟨Finset.mem_univ _, sees⟩⟩
+  obtain ⟨j, member, leftmost⟩ := Finset.exists_min_image rays (fun j => x (markerPoint j)) present
   let line := x (markerPoint j)
-  have sees : VisibleToGap x h j g := (chain.ray ⟨0, positive⟩).property
+  have sees : VisibleToGap x h j g := (Finset.mem_filter.mp member).2
   obtain ⟨finish, color, outward, read, valid, separate, reads⟩ :=
-    chain.exists_separator_at_first_contact_of_final_gap checked covered positive drawn atLast lastHighest
-      (atLast ▸ unmarked) (atLast ▸ forward)
+    CoveredCeilingChain.exists_separator_at_leftmost_ray_of_final_gap checked sees
+      (fun k sees => leftmost k (Finset.mem_filter.mpr ⟨Finset.mem_univ _, sees⟩))
+      drawn atLast lastHighest (atLast ▸ unmarked) (atLast ▸ forward)
   let label := if color = .north then Junction.north else Junction.south
   let v := w ++ [label]
   let updated : Run := {last with finish, marks := [(line, color)]}

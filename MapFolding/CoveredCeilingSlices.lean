@@ -373,19 +373,19 @@ namespace MapFolding.RayFaceAccounting.CoveredCeilingChain
 
 open GluingCandidate ComponentAssembly RayDiagram RayDiagram.Segment RayMatching
 
-/-- Mark the first internal contact of a covered rightward final
+/-- Mark the leftmost visible ray of a rightward final
 gap, extending the free endpoint past the rest of the drawing.
 The new mark lies on a ray separator. -/
-theorem exists_separator_at_first_contact_of_final_gap {w : List Junction}
+theorem exists_separator_at_leftmost_ray_of_final_gap {w : List Junction}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat}
     {order : WordDrawingOrder x h} {injective : Function.Injective h}
-    {g : Gap w} {m : Nat} (chain : CoveredCeilingChain order injective g m)
-    (checked : check (drawWord x h) = true) (covered : GapCovered x h g) (positive : 0 < m)
+    {g : Gap w} {j : Fin w.length}
+    (checked : check (drawWord x h) = true) (point : VisibleToGap x h j g)
+    (firstVisible : ∀ k, VisibleToGap x h k g → x (markerPoint j) ≤ x (markerPoint k))
     {past : List Run} {last : Run} (drawn : drawWord x h = past ++ [last])
     (atFinal : (gapSegment order injective g).run = last)
     (highest : ∀ low ∈ past, low.height < last.height)
     (unmarked : last.marks = []) (forward : last.forward = true) :
-    let j := (chain.ray ⟨0, positive⟩).val
     let line := x (markerPoint j)
     ∃ (finish : Nat) (color : Ray),
       let updated : Run := { last with finish, marks := [(line, color)] }
@@ -393,12 +393,10 @@ theorem exists_separator_at_first_contact_of_final_gap {w : List Junction}
         check (past ++ [updated]) = true ∧ IsSeparator (past ++ [updated]) line ∧
         word (past ++ [updated]) = w ++ [if color = .north then Junction.north else Junction.south] := by
   classical
-  let j := (chain.ray ⟨0, positive⟩).val
   let line := x (markerPoint j)
   let roof := gapSegment order injective g
   let finish := max last.finish ((past.map Run.right).toFinset.sup id) + 1
   let extended := last.withFinish finish
-  have point : VisibleToGap x h j g := (chain.ray ⟨0, positive⟩).property
   obtain ⟨color, read⟩ := Option.isSome_iff_exists.mp ((switchWalls_eq_isRay j).symm.trans point.1)
   have lastWide : last.start < last.finish := of_decide_eq_true forward
   have extreme (s : Run) (sm : s ∈ past) : s.right < finish := by
@@ -451,8 +449,14 @@ theorem exists_separator_at_first_contact_of_final_gap {w : List Junction}
     have eq : belowHeight (drawWord x h) last.height = past := by
       rw [drawn]
       simp [belowHeight, List.filter_append, List.filter_eq_self.mpr (fun s sm => decide_eq_true (highest s sm))]
-    have zero := chain.visibleBalance_before_first_contact checked covered positive
-    change visibleBalance (drawWord x h) roof.run roof.left line = 0 at zero
+    have zero : visibleBalance (drawWord x h) roof.run roof.left line = 0 := by
+      apply visibleBalance_eq_zero_of_no_visible_marks
+      intro low mem mark present left right
+      apply Bool.eq_false_iff.mpr
+      intro sees
+      obtain ⟨k, atMark, ray⟩ := visible_mark_gives_indexed_ray (order := order) (injective := injective)
+        (g := g) mem present left (right.trans point.2.1.2) sees
+      exact (firstVisible k ray).not_gt (atMark ▸ right)
     rw [← eq, visibleBalance_belowHeight le_rfl]
     simpa only [show roof.run = last from atFinal, sz.1] using zero
   have newBalance : visibleBalance past extended extended.start line = 0 := by
@@ -490,5 +494,37 @@ theorem exists_separator_at_first_contact_of_final_gap {w : List Junction}
     rw [word_extend_finish, ← drawn, word_drawWord_of_order order]
   change word (past ++ [{extended with marks := [(line, color)]}]) = _
   rw [tag, extWord]
+
+/-- Mark the first internal contact of a covered rightward final
+gap, extending the free endpoint past the rest of the drawing.
+The new mark lies on a ray separator. -/
+theorem exists_separator_at_first_contact_of_final_gap {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    {order : WordDrawingOrder x h} {injective : Function.Injective h}
+    {g : Gap w} {m : Nat} (chain : CoveredCeilingChain order injective g m)
+    (checked : check (drawWord x h) = true) (_covered : GapCovered x h g) (positive : 0 < m)
+    {past : List Run} {last : Run} (drawn : drawWord x h = past ++ [last])
+    (atFinal : (gapSegment order injective g).run = last)
+    (highest : ∀ low ∈ past, low.height < last.height)
+    (unmarked : last.marks = []) (forward : last.forward = true) :
+    let j := (chain.ray ⟨0, positive⟩).val
+    let line := x (markerPoint j)
+    ∃ (finish : Nat) (color : Ray),
+      let updated : Run := { last with finish, marks := [(line, color)] }
+      last.finish ≤ finish ∧ toRay (w.get j) = some color ∧
+        check (past ++ [updated]) = true ∧ IsSeparator (past ++ [updated]) line ∧
+        word (past ++ [updated]) = w ++ [if color = .north then Junction.north else Junction.south] := by
+  classical
+  let first : Fin m := ⟨0, positive⟩
+  apply exists_separator_at_leftmost_ray_of_final_gap checked (chain.ray first).property
+    ?_ drawn atFinal highest unmarked forward
+  intro k visible
+  obtain ⟨p, eq⟩ := chain.ray.surjective ⟨k, visible⟩
+  have mark : (chain.ray p).val = k := congrArg Subtype.val eq
+  have advance : first.succ ≤ p.succ := by
+    change 1 ≤ p.val + 1
+    omega
+  have monotone := chain.ordered.monotone advance
+  simpa only [chain.rightStart, mark] using monotone
 
 end MapFolding.RayFaceAccounting.CoveredCeilingChain

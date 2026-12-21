@@ -372,7 +372,7 @@ open GluingCandidate RayDiagram RayDiagram.Segment RayFaceAccounting TunnelInser
 
 /-- The drawing-size induction reaches its remaining step at the
 unique highest gap of a cut-free drawing. Covered highest gaps over
-turn-only children, a covered rightward final gap with contacts,
+turn-only children, a rightward final gap with a visible ray,
 and certified recursive ceiling decompositions supply orders. -/
 theorem compatibleDrawingOrders_of_remaining_highest_gaps
     (remaining : ∀ (w : List Junction),
@@ -390,7 +390,7 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps
       (0 < g.val → g.val < w.length → GapCovered x h g) →
       (∀ a, ¬ CeilingDecomposition order injective g a) →
       (g = Fin.last w.length → (gapSegment order injective g).run.forward = true →
-        GapCovered x h g → ∀ m, Nonempty (CoveredCeilingChain order injective g m) → m = 0) →
+        ∀ j, ¬ VisibleToGap x h j g) →
       (∀ m (chain : CoveredCeilingChain order injective g m), GapCovered x h g →
         ∃ t j, chain.Owns t j.castSucc ∧ chain.Owns t j.succ ∧ (w.get j).switchWalls = true) →
       ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h) :
@@ -426,15 +426,14 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps
       (fun {_ _} => stations) checked top single (all g) highest covered turns
   obtain ⟨layout, nested⟩ : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
     by_cases final : g = Fin.last w.length ∧ (gapSegment order injective g).run.forward = true ∧
-        GapCovered x h g ∧ ∃ m, 0 < m ∧ Nonempty (CoveredCeilingChain order injective g m)
-    · obtain ⟨rfl, forward, covered, m, positive, ⟨chain⟩⟩ := final
-      exact exists_layout_of_forward_covered_final_gap order injective checked chain covered positive
+        ∃ j, VisibleToGap x h j g
+    · obtain ⟨rfl, forward, visible⟩ := final
+      exact exists_layout_of_forward_final_gap_with_visible_ray order injective checked visible
         highest marks forward smaller first
     refine remaining w smaller first x h order injective (fun {_ _} => stations) checked
       noCut noRays g within highest marks coveredRoot (fun a shape => certificate ⟨a, shape⟩) ?_ ?_
-    · intro same forward covered m chain
-      by_contra ne
-      exact final ⟨same, forward, covered, m, Nat.pos_of_ne_zero ne, chain⟩
+    · intro same forward j visible
+      exact final ⟨same, forward, j, visible⟩
     · intro m chain covered
       by_contra! none
       exact children ⟨m, chain, covered, fun t j left right =>
