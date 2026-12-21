@@ -59,9 +59,18 @@ private theorem exists_layout_before_terminal (layout : TunnelWallOrder first wo
   obtain ⟨result,_⟩ := exists_layout_before_terminal_with_comparisons layout
   exact ⟨result⟩
 
-private theorem exists_layout_after_terminal (layout : TunnelWallOrder first (word ∘ Fin.castSucc))
+/-- The new terminal walls can lie next to the old ones, preserving
+the order of the prefix and the nesting of every other tunnel in the old port. -/
+theorem TunnelWallOrder.exists_layout_after_terminal_turn
+    (layout : TunnelWallOrder first (word ∘ Fin.castSucc))
     (east : Bool) (kind : word (Fin.last n) = if east then .east else .west) :
-    Nonempty (TunnelWallOrder first word) := by
+    ∃ result : TunnelWallOrder first word,
+      (∀ p q : Wall n, result.wallRank (p.1, p.2.castSucc) < result.wallRank (q.1, q.2.castSucc) ↔
+        layout.wallRank p < layout.wallRank q) ∧
+      ∀ i : Fin (n + 1), i ≠ Fin.last n →
+        (InsideTunnel (wallInterval result.wallRank i.castSucc)
+          (wallInterval result.wallRank (Fin.last (n + 1))) ↔
+          InsideTunnel (wallInterval layout.wallRank i) (wallInterval layout.wallRank (Fin.last n))) := by
   let rank (p : Wall n) := (layout.wallRank p).val
   let port := Fin.last n
   let new := Fin.last (n + 1)
@@ -205,8 +214,13 @@ private theorem exists_layout_after_terminal (layout : TunnelWallOrder first (wo
       rw [prefix_link, prefix_link]
       exact fun crossing => layout.links j k ne side a b
         ((alternates_of_comparisons oldLt _ _ _ _).mp crossing)
-  obtain ⟨result, _⟩ := exists_wall_order_of_coordinates coord distinct ordered laminar step links
-  exact ⟨result⟩
+  obtain ⟨result, compare⟩ := exists_wall_order_of_coordinates coord distinct ordered laminar step links
+  refine ⟨result, fun p q => (compare (prefixWall p) (prefixWall q)).trans (oldLt p q), fun i away => ?_⟩
+  change ((result.wallRank (false, new)).val < (result.wallRank (prefixWall (false, i))).val ∧
+    (result.wallRank (prefixWall (true, i))).val < (result.wallRank (true, new)).val) ↔
+    rank (false, port) < rank (false, i) ∧ rank (true, i) < rank (true, port)
+  exact and_congr ((compare _ _).trans (near false (p := (false, i)) away).1)
+    ((compare _ _).trans (near true (p := (true, i)) away).2)
 
 /-- The new tunnel at a final west turn can enclose the entire stack
 exactly when the prefix admits a layout with both terminal walls
@@ -338,8 +352,12 @@ theorem flatFoldable_iff_before_terminal_turn (first : Bool) (word : Fin (n + 1)
     FlatFoldable (Assignment.fromJunctions first word) ↔
       FlatFoldable (Assignment.fromJunctions first (word ∘ Fin.castSucc)) := by
   rw [flatFoldable_iff_tunnelWallOrder, flatFoldable_iff_tunnelWallOrder]
-  exact ⟨fun ⟨layout⟩ => exists_layout_before_terminal layout, fun ⟨layout⟩ =>
-    turn.elim (exists_layout_after_terminal layout true) (exists_layout_after_terminal layout false)⟩
+  refine ⟨fun ⟨layout⟩ => exists_layout_before_terminal layout, fun ⟨layout⟩ => ?_⟩
+  rcases turn with east | west
+  · obtain ⟨out, _, _⟩ := layout.exists_layout_after_terminal_turn true east
+    exact ⟨out⟩
+  · obtain ⟨out, _, _⟩ := layout.exists_layout_after_terminal_turn false west
+    exact ⟨out⟩
 
 /-- Static flat foldability of a compass word is unchanged by appending
 an east or west turn. -/
