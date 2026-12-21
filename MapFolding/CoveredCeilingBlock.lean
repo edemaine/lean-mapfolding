@@ -650,6 +650,44 @@ theorem Blocks.spanSidesOpposite_of_covered_ceiling_end_parities
   · exact blocks.spanSidesOpposite_of_straddling_word_ends stations checked top gm maximal (Or.inr ⟨right, left⟩)
   · exact exteriorSide (Or.inr ⟨left, right⟩)
 
+/-- End-child span parities can be joined using alternating contacts
+or by locating both word endpoints in one outer child. -/
+def Blocks.HasCoveredCeilingSpanCertificate (i : Fin (blocks.boundaries + 1))
+    (order : WordDrawingOrder x height) (injective : Function.Injective height) (g : Gap word) : Prop :=
+  GapCovered x height g ∧ ∃ (m : Nat) (chain : CoveredCeilingChain order injective g m),
+    blocks.columns i = insert g chain.lowerColumns ∧
+    (∀ t : Fin (m + 1), (t = 0 ∨ t = Fin.last m) →
+      (chain.component t).val.val.ofBelowHeight.SpanSidesOpposite) ∧
+    ((∀ l r : Fin m, l.val + 1 = r.val → (chain.ray l).val.val % 2 ≠ (chain.ray r).val.val % 2) ∨
+      ∃ u : Fin (m + 1), (u = 0 ∨ u = Fin.last m) ∧ chain.Owns u 0 ∧
+        chain.Owns u (Fin.last word.length))
+
+theorem Blocks.HasCoveredCeilingSpanCertificate.spanSidesOpposite
+    (shape : blocks.HasCoveredCeilingSpanCertificate i order injective g)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) :
+    (gapSegment order injective g).SpanSidesOpposite := by
+  obtain ⟨covered, m, chain, columns, parity, reason⟩ := shape
+  rcases reason with opposite | ⟨u, outer, start, finish⟩
+  · exact chain.spanSidesOpposite_of_end_children stations checked covered opposite parity
+  · exact blocks.spanSidesOpposite_of_word_ends_in_outer_child chain stations checked covered columns
+      outer start finish parity
+
+theorem Blocks.HasCoveredCeilingSpanCertificate.of_spanning_middle_children
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (columns : blocks.columns i = insert g chain.lowerColumns)
+    (ends : ∀ t : Fin (m + 1), (t = 0 ∨ t = Fin.last m) →
+      (chain.component t).val.val.ofBelowHeight.SpanSidesOpposite)
+    (middle : ∀ t : Fin (m + 1), 0 < t.val → t.val < m → ∃ p, chain.Spans t p) :
+    blocks.HasCoveredCeilingSpanCertificate i order injective g := by
+  refine ⟨covered, m, chain, columns, ends, Or.inl ?_⟩
+  apply chain.opposite_contacts_of_spanning_children stations checked
+  intro l r next
+  obtain ⟨p, _, left, right⟩ := middle l.succ (Nat.zero_lt_succ _) (next.trans_lt r.isLt)
+  exact ⟨p, left, right⟩
+
 /-- The span parities identify which end child and folded side an
 exterior port uses. -/
 theorem Blocks.covered_exterior_port_uses_end_child

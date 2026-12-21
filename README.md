@@ -1018,7 +1018,10 @@ run preserves both cached acceptance and static foldability.
   opposite span sides when its two end children have opposite span sides.
   Spanning gaps certify this condition, as do end children with no
   retained cuts. The same parity rule applies when both word endpoints
-  lie to one side of the ceiling, including endpoints in an end child. The lower crossing parity can change
+  lie to one side of the ceiling. Both endpoints in a single end child
+  also suffice, even when an endpoint lies beneath the ceiling.
+  Spanning gaps in the interior children certify alternating contacts
+  independently of the word endpoints. The lower crossing parity can change
   between interior cuts only through a word endpoint at or below the ceiling.
   [TerminalRayCeiling.lean](MapFolding/TerminalRayCeiling.lean)
   A covered decomposition with both word endpoints outside its maximal
