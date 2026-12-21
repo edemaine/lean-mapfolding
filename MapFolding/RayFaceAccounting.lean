@@ -443,6 +443,93 @@ def indexedVisibleBalance (x : WordPoint word → Nat) (height : RunIndex word �
     (g : Fin (word.length + 1)) : Int :=
   ∑ j ∈ Finset.univ.filter (fun j => VisibleToGap x height j g), signedRay (word.get j)
 
+private theorem visibleOccurrence_sum_eq_indexed (order : RayDiagram.WordDrawingOrder x height)
+    (injective : Function.Injective height) (g : Fin (word.length + 1)) (keep : Nat → Bool) :
+    let source := ((visibleOccurrences (gapSegment order injective g)).filter fun p => keep p.2.1).toFinset
+    (∑ p ∈ source, p.2.2.turn) =
+      ∑ j ∈ Finset.univ.filter (fun j => VisibleToGap x height j g ∧ keep (x (markerPoint j)) = true),
+        signedRay (word.get j) := by
+  classical
+  let marks := visibleOccurrences (gapSegment order injective g)
+  let source := (marks.filter fun p => keep p.2.1).toFinset
+  let origin (p : RayDiagram.Run × Mark) (mem : p ∈ source) : Fin word.length :=
+    Classical.choose (visibleToGap_of_occurrence order injective (List.mem_of_mem_filter (List.mem_toFinset.mp mem)))
+  have orig (p : RayDiagram.Run × Mark) (mem : p ∈ source) :
+      VisibleToGap x height (origin p mem) g ∧
+        p.1.height = height (gapRun word (origin p mem).castSucc) ∧
+        p.2 = (x (markerPoint (origin p mem)), p.2.2) ∧
+        toRay (word.get (origin p mem)) = some p.2.2 :=
+    Classical.choose_spec (visibleToGap_of_occurrence order injective (List.mem_of_mem_filter (List.mem_toFinset.mp mem)))
+  apply Finset.sum_bij origin
+  · intro p hp
+    have kept := (List.mem_filter.mp (List.mem_toFinset.mp hp)).2
+    rw [congrArg Prod.fst (orig p hp).2.2.1] at kept
+    exact Finset.mem_filter.mpr ⟨Finset.mem_univ _, (orig p hp).1, kept⟩
+  · intro p hp q hq same
+    obtain ⟨_, ph, pm, pc⟩ := orig p hp
+    obtain ⟨_, qh, qm, qc⟩ := orig q hq
+    rw [same] at ph pm pc
+    have pMem := (mem_visibleOccurrences.mp (List.mem_of_mem_filter (List.mem_toFinset.mp hp))).1
+    have qMem := (mem_visibleOccurrences.mp (List.mem_of_mem_filter (List.mem_toFinset.mp hq))).1
+    have run := RayDiagram.drawWord_run_eq_of_height injective pMem qMem (ph.trans qh.symm)
+    have coord := (congrArg Prod.fst pm).trans (congrArg Prod.fst qm).symm
+    exact Prod.ext run (Prod.ext coord (Option.some.inj (pc.symm.trans qc)))
+  · intro j hj
+    have ⟨sees, kept⟩ := (Finset.mem_filter.mp hj).2
+    obtain ⟨p, hp, pHeight, pX⟩ := occurrence_of_visibleToGap order injective sees
+    have sourceMem : p ∈ source := List.mem_toFinset.mpr (List.mem_filter.mpr ⟨hp, pX.symm ▸ kept⟩)
+    refine ⟨p, sourceMem, ?_⟩
+    obtain ⟨seesP, hP, mP, _⟩ := orig p sourceMem
+    exact ray_eq_of_same_height_and_x order.gaps injective seesP.1 sees.1
+      (hP.symm.trans pHeight) ((congrArg Prod.fst mP).symm.trans pX)
+  · intro p hp
+    have color : toRay (word.get (origin p hp)) = some p.2.2 := (orig p hp).2.2.2
+    change p.2.2.turn = ((toRay (word.get (origin p hp))).map Ray.turn).getD 0
+    rw [color]
+    rfl
+
+/-- A window of a gap counts only the visible word indices strictly
+between its two abscissas. -/
+theorem indexedVisibleBalance_window_eq (order : RayDiagram.WordDrawingOrder x height)
+    (injective : Function.Injective height) (g : Fin (word.length + 1)) {lo hi : Nat}
+    (left : x (gapLeft word g) ≤ lo) (right : hi ≤ x (gapRight word g)) :
+    (∑ j ∈ Finset.univ.filter
+        (fun j => VisibleToGap x height j g ∧ lo < x (markerPoint j) ∧ x (markerPoint j) < hi),
+      signedRay (word.get j)) =
+      RayDiagram.visibleBalance (RayDiagram.drawWord x height) (gapSegment order injective g).run lo hi := by
+  classical
+  let s := gapSegment order injective g
+  let keep (p : Nat) : Bool := lo < p && p < hi
+  let marks := (visibleOccurrences s).filter fun p => keep p.2.1
+  have correspondence := visibleOccurrence_sum_eq_indexed order injective g keep
+  have sum : (∑ p ∈ marks.toFinset, p.2.2.turn) =
+      ∑ j ∈ Finset.univ.filter
+        (fun j => VisibleToGap x height j g ∧ lo < x (markerPoint j) ∧ x (markerPoint j) < hi),
+      signedRay (word.get j) := by
+    simpa only [keep, Bool.and_eq_true, decide_eq_true_eq] using correspondence
+  have listEq : marks.map Prod.snd = RayDiagram.visibleMarks (RayDiagram.drawWord x height) s.run lo hi := by
+    change ((visibleOccurrences s).filter ((fun m : Mark => keep m.1) ∘ Prod.snd)).map Prod.snd = _
+    rw [← List.filter_map, visibleOccurrences_map_mark]
+    unfold RayDiagram.visibleMarks
+    rw [List.filter_flatMap]
+    apply List.flatMap_congr
+    intro lower _
+    rw [List.filter_filter]
+    apply List.filter_congr
+    intro m _
+    change s.left ≤ lo at left
+    change hi ≤ s.right at right
+    apply Bool.eq_iff_iff.mpr
+    simp only [keep, Bool.and_eq_true, decide_eq_true_eq]
+    change ((lo < m.1 ∧ m.1 < hi) ∧
+      (s.left < m.1 ∧ m.1 < s.right) ∧ RayDiagram.visible (RayDiagram.drawWord x height) lower s.run m.1 = true) ↔
+      (lo < m.1 ∧ m.1 < hi) ∧ RayDiagram.visible (RayDiagram.drawWord x height) lower s.run m.1 = true
+    exact ⟨fun both => ⟨both.1, both.2.2⟩, fun hit =>
+      ⟨hit.1, ⟨left.trans_lt hit.1.1, hit.1.2.trans_le right⟩, hit.2⟩⟩
+  rw [← sum, List.sum_toFinset _ ((visibleOccurrences_nodup order injective s).filter _),
+    ← RayDiagram.balance_visibleMarks, ← listEq]
+  simpa only [List.map_map, Function.comp_def] using sum_turns (marks.map Prod.snd)
+
 /-- The run-based balance and the signed sum over visible word indices
 coincide. This applies to exterior as well as bounded faces. -/
 theorem indexedVisibleBalance_eq (order : RayDiagram.WordDrawingOrder x height)
@@ -451,47 +538,17 @@ theorem indexedVisibleBalance_eq (order : RayDiagram.WordDrawingOrder x height)
       let s := gapSegment order injective g
       RayDiagram.visibleBalance (RayDiagram.drawWord x height) s.run s.left s.right := by
   classical
-  let s := gapSegment order injective g
-  let marks := visibleOccurrences s
-  let source := marks.toFinset
-  let origin (p : RayDiagram.Run × Mark) (mem : p ∈ source) : Fin word.length :=
-    Classical.choose (visibleToGap_of_occurrence order injective (List.mem_toFinset.mp mem))
-  have orig (p : RayDiagram.Run × Mark) (mem : p ∈ source) :
-      VisibleToGap x height (origin p mem) g ∧
-        p.1.height = height (gapRun word (origin p mem).castSucc) ∧
-        p.2 = (x (markerPoint (origin p mem)), p.2.2) ∧
-        toRay (word.get (origin p mem)) = some p.2.2 :=
-    Classical.choose_spec (visibleToGap_of_occurrence order injective (List.mem_toFinset.mp mem))
-  have bij : (∑ p ∈ source, p.2.2.turn) = indexedVisibleBalance x height g := by
-    unfold indexedVisibleBalance
-    apply Finset.sum_bij origin
-    · intro p hp
-      exact Finset.mem_filter.mpr ⟨Finset.mem_univ _, (orig p hp).1⟩
-    · intro p hp q hq same
-      obtain ⟨_, ph, pm, pc⟩ := orig p hp
-      obtain ⟨_, qh, qm, qc⟩ := orig q hq
-      rw [same] at ph pm pc
-      have pMem := (mem_visibleOccurrences.mp (List.mem_toFinset.mp hp)).1
-      have qMem := (mem_visibleOccurrences.mp (List.mem_toFinset.mp hq)).1
-      have run := RayDiagram.drawWord_run_eq_of_height injective pMem qMem (ph.trans qh.symm)
-      have coord := (congrArg Prod.fst pm).trans (congrArg Prod.fst qm).symm
-      exact Prod.ext run (Prod.ext coord (Option.some.inj (pc.symm.trans qc)))
-    · intro j hj
-      have sees := (Finset.mem_filter.mp hj).2
-      obtain ⟨p, hp, pHeight, pX⟩ := occurrence_of_visibleToGap order injective sees
-      have sourceMem : p ∈ source := List.mem_toFinset.mpr hp
-      refine ⟨p, sourceMem, ?_⟩
-      obtain ⟨seesP, hP, mP, _⟩ := orig p sourceMem
-      exact ray_eq_of_same_height_and_x order.gaps injective seesP.1 sees.1
-        (hP.symm.trans pHeight) ((congrArg Prod.fst mP).symm.trans pX)
-    · intro p hp
-      have color : toRay (word.get (origin p hp)) = some p.2.2 := (orig p hp).2.2.2
-      change p.2.2.turn = ((toRay (word.get (origin p hp))).map Ray.turn).getD 0
-      rw [color]
-      rfl
-  rw [← bij, List.sum_toFinset _ (visibleOccurrences_nodup order injective s), ← RayDiagram.balance_visibleMarks]
-  rw [← visibleOccurrences_map_mark]
-  simpa only [List.map_map, Function.comp_def] using sum_turns (marks.map Prod.snd)
+  have filters : (Finset.univ.filter fun j : Fin word.length =>
+      VisibleToGap x height j g ∧ x (gapLeft word g) < x (markerPoint j) ∧ x (markerPoint j) < x (gapRight word g)) =
+      Finset.univ.filter fun j => VisibleToGap x height j g := by
+    ext j
+    simp only [Finset.mem_filter, Finset.mem_univ, true_and]
+    exact ⟨And.left, fun visible => ⟨visible, visible.2.1⟩⟩
+  change indexedVisibleBalance x height g = RayDiagram.visibleBalance (RayDiagram.drawWord x height)
+    (gapSegment order injective g).run (x (gapLeft word g)) (x (gapRight word g))
+  simpa only [indexedVisibleBalance, filters] using
+    indexedVisibleBalance_window_eq order injective g (lo := x (gapLeft word g))
+      (hi := x (gapRight word g)) le_rfl le_rfl
 
 /-- Segment balance can be checked on the indexed gaps of a word. -/
 theorem balancedSegments_iff_indexed (order : RayDiagram.WordDrawingOrder x height)

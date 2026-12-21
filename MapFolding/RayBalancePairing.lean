@@ -342,4 +342,139 @@ theorem exists_noncrossing_visible_ray_pairs (order : RayDiagram.WordDrawingOrde
       markers (visibleMarkers_distinct order injective g) (signed_unit_of_visible g) balanced
   exact ⟨pairs, nodup, fun j => by rw [← mem, ← members, List.mem_toFinset], oriented, noncrossing⟩
 
+section BalancedCuts
+
+open GluingCandidate RayDiagram RayMatching
+
+variable {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+
+private theorem pairwise_of_two_members {α : Type*} {R : α → α → Prop} {xs : List α}
+    (rel : xs.Pairwise R) (symm : ∀ {a b}, R a b → R b a)
+    {p q : α} (pm : p ∈ xs) (qm : q ∈ xs) (ne : p ≠ q) : R p q := by
+  induction xs with
+  | nil => simp at pm
+  | cons a tail ih =>
+    have ⟨head, rest⟩ := List.pairwise_cons.mp rel
+    rcases List.mem_cons.mp pm with rfl | left
+    · exact head q ((List.mem_cons.mp qm).resolve_left (Ne.symm ne))
+    rcases List.mem_cons.mp qm with rfl | right
+    · exact symm (head p left)
+    · exact ih rest left right
+
+private theorem sum_selected_paired {α : Type*} [Fintype α] [DecidableEq α]
+    (pairs : List (α × α)) (members window : α → Prop) [DecidablePred members] [DecidablePred window]
+    (weight : α → Int) (nodup : (pairs.flatMap fun (a, b) => [a, b]).Nodup)
+    (read : ∀ a, a ∈ pairs.flatMap (fun (p, q) => [p, q]) ↔ members a)
+    (weights : ∀ p ∈ pairs, weight p.1 = -weight p.2)
+    (select : ∀ p ∈ pairs, window p.1 ↔ window p.2) :
+    ∑ a ∈ Finset.univ.filter (fun a => members a ∧ window a), weight a = 0 := by
+  let selected := (pairs.flatMap fun (a, b) => [a, b]).filter fun a => decide (window a)
+  have same : selected.toFinset = Finset.univ.filter (fun a => members a ∧ window a) := by
+    ext a
+    simp only [selected, List.mem_toFinset, List.mem_filter, decide_eq_true_eq, Finset.mem_filter,
+      Finset.mem_univ, true_and, read]
+  rw [← same, List.sum_toFinset _ (nodup.filter _)]
+  clear same selected nodup read
+  induction pairs with
+  | nil => rfl
+  | cons p tail ih =>
+    have eq := weights p List.mem_cons_self
+    have both := select p List.mem_cons_self
+    have rest := ih (fun q qm => weights q (List.mem_cons_of_mem _ qm))
+      (fun q qm => select q (List.mem_cons_of_mem _ qm))
+    simp only [List.flatMap_cons, List.filter_append, List.map_append, List.sum_append, rest, add_zero]
+    by_cases included : window p.1
+    · simp only [included, both.mp included, decide_true, List.filter_cons, ite_true, List.filter_nil,
+        List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero]
+      omega
+    · have absent : ¬ window p.2 := fun mem => included (both.mpr mem)
+      simp [included, absent]
+
+/-- Pair the leftmost visible ray with its partner in a noncrossing
+pairing. Cutting at the two partners leaves zero balance in each of
+the three open intervals. -/
+theorem exists_balanced_visible_cut_pair (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    {g : Fin (w.length + 1)} (balanced : indexedVisibleBalance x h g = 0)
+    (present : ∃ j, VisibleToGap x h j g) :
+    ∃ j k : Fin w.length, VisibleToGap x h j g ∧ VisibleToGap x h k g ∧
+      x (markerPoint j) < x (markerPoint k) ∧ signedRay (w.get j) = -signedRay (w.get k) ∧
+      (∀ i, VisibleToGap x h i g → x (markerPoint j) ≤ x (markerPoint i)) ∧
+      (∑ i ∈ Finset.univ.filter (fun i => VisibleToGap x h i g ∧
+        x (markerPoint j) < x (markerPoint i) ∧ x (markerPoint i) < x (markerPoint k)), signedRay (w.get i)) = 0 ∧
+      (∑ i ∈ Finset.univ.filter (fun i => VisibleToGap x h i g ∧
+        x (markerPoint k) < x (markerPoint i) ∧ x (markerPoint i) < x (gapRight w g)), signedRay (w.get i)) = 0 := by
+  classical
+  let pos (j : Fin w.length) := x (markerPoint j)
+  let weight (j : Fin w.length) := signedRay (w.get j)
+  let rays := Finset.univ.filter (fun j => VisibleToGap x h j g)
+  have someRay : rays.Nonempty := by
+    obtain ⟨j, visible⟩ := present
+    exact ⟨j, Finset.mem_filter.mpr ⟨Finset.mem_univ _, visible⟩⟩
+  obtain ⟨j, jm, min⟩ := Finset.exists_min_image rays pos someRay
+  have seenJ : VisibleToGap x h j g := (Finset.mem_filter.mp jm).2
+  obtain ⟨pairs, distinct, members, oriented, noncrossing⟩ :=
+    exists_noncrossing_visible_ray_pairs order injective g balanced
+  obtain ⟨q, qm, jEndpoint⟩ := List.mem_flatMap.mp ((members j).mpr seenJ)
+  have seen (p : Fin w.length × Fin w.length) (pm : p ∈ pairs) :
+      VisibleToGap x h p.1 g ∧ VisibleToGap x h p.2 g :=
+    ⟨(members _).mp (List.mem_flatMap.mpr ⟨p, pm, by simp⟩),
+      (members _).mp (List.mem_flatMap.mpr ⟨p, pm, by simp⟩)⟩
+  have minimal (i : Fin w.length) (vis : VisibleToGap x h i g) : pos j ≤ pos i :=
+    min i (Finset.mem_filter.mpr ⟨Finset.mem_univ _, vis⟩)
+  have left : j = q.1 := by
+    rcases (show j = q.1 ∨ j = q.2 by simpa using jEndpoint) with eq | eq
+    · exact eq
+    · exact ((oriented q qm).1.not_ge (eq ▸ minimal q.1 (seen q qm).1)).elim
+  let k := q.2
+  have jBeforeK : pos j < pos k := left.symm ▸ (oriented q qm).1
+  have sign : weight j = -weight k := left.symm ▸ (oriented q qm).2
+  have unequal (p : Fin w.length × Fin w.length) (pm : p ∈ pairs) (ne : p ≠ q) :
+      pos p.1 ≠ pos j ∧ pos p.2 ≠ pos j ∧ pos p.1 ≠ pos k ∧ pos p.2 ≠ pos k := by
+    have apart : [p.1, p.2].Disjoint [q.1, q.2] := by
+      have pairwise := (List.nodup_flatMap.mp distinct).2
+      apply pairwise_of_two_members pairwise (fun d => d.symm) pm qm ne
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · intro eq
+      have same := (seen p pm).1.eq_of_same_x order injective seenJ eq
+      exact apart (a := j) (by simp [← same]) (by simp [left])
+    · intro eq
+      have same := (seen p pm).2.eq_of_same_x order injective seenJ eq
+      exact apart (a := j) (by simp [← same]) (by simp [left])
+    · intro eq
+      have same := (seen p pm).1.eq_of_same_x order injective (seen q qm).2 eq
+      exact apart (a := k) (by simp [k, ← same]) (by simp [k])
+    · intro eq
+      have same := (seen p pm).2.eq_of_same_x order injective (seen q qm).2 eq
+      exact apart (a := k) (by simp [k, ← same]) (by simp [k])
+  have fit (p : Fin w.length × Fin w.length) (pm : p ∈ pairs) :
+      ((pos j < pos p.1 ∧ pos p.1 < pos k) ↔ (pos j < pos p.2 ∧ pos p.2 < pos k)) ∧
+      ((pos k < pos p.1 ∧ pos p.1 < x (gapRight w g)) ↔
+        (pos k < pos p.2 ∧ pos p.2 < x (gapRight w g))) := by
+    by_cases same : p = q
+    · subst p
+      rw [← left, ← show k = q.2 from rfl]
+      omega
+    obtain ⟨ap, bp, aq, bq⟩ := unequal p pm same
+    have avoids := pairwise_of_two_members noncrossing
+      (fun perm => by unfold Alternates at *; exact fun hit => perm (hit.elim Or.inr Or.inl))
+      pm qm same
+    change ¬ Alternates (pos p.1) (pos p.2) (pos q.1) (pos q.2) at avoids
+    rw [← left, ← show k = q.2 from rfl] at avoids
+    have pp : pos p.1 < pos p.2 := (oriented p pm).1
+    simp only [Alternates, min_eq_left pp.le, max_eq_right pp.le,
+      min_eq_left jBeforeK.le, max_eq_right jBeforeK.le] at avoids
+    have leftmost := minimal p.1 (seen p pm).1
+    have hi₁ : pos p.1 < x (gapRight w g) := (seen p pm).1.2.1.2
+    have hi₂ : pos p.2 < x (gapRight w g) := (seen p pm).2.2.1.2
+    omega
+  refine ⟨j, k, seenJ, (seen q qm).2, jBeforeK, sign, minimal, ?_, ?_⟩
+  · exact sum_selected_paired pairs (fun i => VisibleToGap x h i g)
+      (fun i => pos j < pos i ∧ pos i < pos k) weight distinct members
+      (fun p pm => (oriented p pm).2) (fun p pm => (fit p pm).1)
+  · exact sum_selected_paired pairs (fun i => VisibleToGap x h i g)
+      (fun i => pos k < pos i ∧ pos i < x (gapRight w g)) weight distinct members
+      (fun p pm => (oriented p pm).2) (fun p pm => (fit p pm).2)
+
+end BalancedCuts
+
 end MapFolding.RayFaceAccounting

@@ -2,6 +2,7 @@ import MapFolding.CoveredCeilingBlock
 import MapFolding.DiagramSlice
 import MapFolding.RayExtension
 import MapFolding.ValleyArrangement
+import MapFolding.RayPairInsertion
 
 namespace MapFolding.RayDiagram
 
@@ -528,3 +529,133 @@ theorem exists_separator_at_first_contact_of_final_gap {w : List Junction}
   simpa only [chain.rightStart, mark] using monotone
 
 end MapFolding.RayFaceAccounting.CoveredCeilingChain
+
+namespace MapFolding.RayFaceAccounting
+
+open GluingCandidate ComponentAssembly RayDiagram RayDiagram.Segment RayMatching
+
+/-- A covered highest gap with visible rays admits two aligned auxiliary
+rays. Inserting them preserves the run checks and produces two ray
+separators, without moving the old stations. -/
+theorem exists_two_separators_at_highest_gap {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true) {g : Gap w} (covered : GapCovered x h g)
+    (highest : ∀ p : Gap w, p ≠ g → h (gapRun w p) < h (gapRun w g))
+    (unmarked : (gapSegment order injective g).run.marks = [])
+    (seen : ∃ j, VisibleToGap x h j g) :
+    ∃ (j k : Fin w.length) (pair : IsolatedRayPair (drawWord x h)),
+      VisibleToGap x h j g ∧ VisibleToGap x h k g ∧
+      pair.run = (gapSegment order injective g).run ∧
+      pair.left = x (markerPoint j) ∧ pair.right = x (markerPoint k) ∧
+      check pair.diagram = true ∧ IsSeparator pair.diagram pair.left ∧ IsSeparator pair.diagram pair.right := by
+  classical
+  let roof := gapSegment order injective g
+  let runs := drawWord x h
+  have balance := (check_iff_indexed_balance order injective).mp checked
+  obtain ⟨j, k, seesJ, seesK, apart, sign, first, middle, last⟩ :=
+    exists_balanced_visible_cut_pair order injective (balance.2 _ covered) seen
+  let left := x (markerPoint j)
+  let right := x (markerPoint k)
+  have atJ := seesJ.2.1
+  have atK := seesK.2.1
+  obtain ⟨color, readJ⟩ := Option.isSome_iff_exists.mp ((switchWalls_eq_isRay j).symm.trans seesJ.1)
+  obtain ⟨colorK, readK⟩ := Option.isSome_iff_exists.mp ((switchWalls_eq_isRay k).symm.trans seesK.1)
+  have opposite : colorK = color.reflectRows := by
+    simp only [signedRay, readJ, readK, Option.map_some, Option.getD_some] at sign
+    cases color <;> cases colorK <;> simp_all [Ray.turn, Ray.reflectRows]
+  rw [opposite] at readK
+  let pair : IsolatedRayPair runs := ⟨roof.run, roof.runMem, [], [], unmarked, left, right, apart, color⟩
+  have empty : roof.run.marks = [] := unmarked
+  have ends : roof.left = roof.run.left ∧ roof.right = roof.run.right := by
+    have segments : roof.run.segments = [(roof.run.left, roof.run.right)] := by
+      have range := roof.run.pointsLeftToRight_eq
+      change roof.run.pointsLeftToRight.zip roof.run.pointsLeftToRight.tail = _
+      rw [range]
+      simp [Run.marksLeftToRight, empty]
+    exact Prod.mk.inj (List.mem_singleton.mp (segments ▸ roof.segmentMem))
+  have below (r : Run) (rm : r ∈ runs) (notRoof : r ≠ pair.run) : r.height < pair.run.height := by
+    obtain ⟨p, ph, _, _⟩ := drawWord_run_span_of_gaps order.gaps rm
+    have distinct : p ≠ g := by
+      intro eq
+      subst p
+      exact notRoof (drawWord_run_eq_of_height injective rm roof.runMem
+        (ph.trans (gapSegment_height order injective g).symm))
+    exact ph.trans_lt ((highest p distinct).trans_eq (gapSegment_height order injective g).symm)
+  have fresh {u : Fin w.length} {c : Ray} (read : toRay (w.get u) = some c) :
+      x (markerPoint u) ∉ stationAbscissas runs := by
+    obtain ⟨r, rm, _, mark⟩ := drawWord_mark_of_order order read
+    exact (RunConnections.of_check checked).marks r rm (x (markerPoint u), c) mark
+  have align (r : Run) (rm : r ∈ runs) (notRoof : r ≠ pair.run) (mark : Mark) (mem : mark ∈ pair.marks)
+      (hit : r.covers mark.1 = true) : mark ∈ r.marks := by
+    have available : mark = (left, color) ∨ mark = (right, color.reflectRows) := by
+      cases direction : roof.run.forward <;> simpa [IsolatedRayPair.marks, pair, direction, or_comm] using mem
+    have low : r.height < h (gapRun w g) := (below r rm notRoof).trans_eq (gapSegment_height order injective g)
+    rcases available with rfl | rfl
+    · exact matching_below_visible_contact order injective checked seesJ readJ rm low hit
+    · exact matching_below_visible_contact order injective checked seesK readK rm low hit
+  have leftInside : roof.run.left < left := ends.1 ▸ atJ.1
+  have rightInside : right < roof.run.right := ends.2 ▸ atK.2
+  have lead : ∀ p ∈ pair.run.start :: pair.prefixMarks.map Prod.fst,
+      if pair.run.forward then p < pair.left else pair.right < p := by
+    intro p pm
+    change p ∈ [roof.run.start] at pm
+    obtain rfl := List.mem_singleton.mp pm
+    change (if roof.run.forward then roof.run.start < left else right < roof.run.start)
+    cases direction : roof.run.forward
+    · have down : roof.run.finish ≤ roof.run.start := by simpa [Run.forward] using direction
+      simpa [Run.right, max_eq_left down, direction] using rightInside
+    · have up : roof.run.start ≤ roof.run.finish := (of_decide_eq_true direction : roof.run.start < roof.run.finish).le
+      simpa [Run.left, min_eq_left up, direction] using leftInside
+  have tail : ∀ p ∈ pair.suffixMarks.map Prod.fst ++ [pair.run.finish],
+      if pair.run.forward then pair.right < p else p < pair.left := by
+    intro p pm
+    change p ∈ [roof.run.finish] at pm
+    obtain rfl := List.mem_singleton.mp pm
+    change (if roof.run.forward then right < roof.run.finish else roof.run.finish < left)
+    cases direction : roof.run.forward
+    · have down : roof.run.finish ≤ roof.run.start := by simpa [Run.forward] using direction
+      simpa [Run.left, min_eq_right down, direction] using leftInside
+    · have up : roof.run.start ≤ roof.run.finish := (of_decide_eq_true direction : roof.run.start < roof.run.finish).le
+      simpa [Run.right, max_eq_right up, direction] using rightInside
+  have balancedLeft : visibleBalance runs roof.run roof.left left = 0 := by
+    have eq := indexedVisibleBalance_window_eq order injective g (lo := roof.left) (hi := left) le_rfl atJ.2.le
+    have no : (Finset.univ.filter (fun i : Fin w.length =>
+        VisibleToGap x h i g ∧ roof.left < x (markerPoint i) ∧ x (markerPoint i) < left)) = ∅ := by
+      apply Finset.eq_empty_iff_forall_notMem.mpr
+      intro i hi
+      have ⟨vis, _, lt⟩ := (Finset.mem_filter.mp hi).2
+      exact lt.not_ge (first i vis)
+    rw [no, Finset.sum_empty] at eq
+    exact eq.symm
+  have balancedMiddle : visibleBalance runs roof.run left right = 0 :=
+    (indexedVisibleBalance_window_eq order injective g atJ.1.le atK.2.le).symm.trans middle
+  have balancedRight : visibleBalance runs roof.run right roof.right = 0 :=
+    (indexedVisibleBalance_window_eq order injective g atK.1.le le_rfl).symm.trans last
+  have segments : (pair.update pair.run).segments =
+      [(roof.left, left), (left, right), (right, roof.right)] := by
+    have directionEq : (pair.update pair.run).forward = roof.run.forward := rfl
+    unfold Run.segments
+    rw [directionEq, ends.1, ends.2]
+    cases direction : roof.run.forward
+    · have down : roof.run.finish ≤ roof.run.start := by simpa [Run.forward] using direction
+      simp [IsolatedRayPair.update, IsolatedRayPair.marks, Run.points, pair, direction,
+        Run.left, Run.right, min_eq_right down, max_eq_left down]
+    · have up : roof.run.start ≤ roof.run.finish := (of_decide_eq_true direction : roof.run.start < roof.run.finish).le
+      simp [IsolatedRayPair.update, IsolatedRayPair.marks, Run.points, pair, direction,
+        Run.left, Run.right, min_eq_left up, max_eq_right up]
+  have zero (a b : Nat) (mem : (a, b) ∈ (pair.update pair.run).segments) :
+      visibleBalance runs pair.run a b = 0 := by
+    rw [segments] at mem
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with same | same | same
+    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
+      exact balancedLeft
+    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
+      exact balancedMiddle
+    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
+      exact balancedRight
+  exact ⟨j, k, pair, seesJ, seesK, rfl, rfl, rfl,
+    pair.check_insert_on_highest checked below lead tail (fresh readJ) (fresh readK) align zero⟩
+
+end MapFolding.RayFaceAccounting

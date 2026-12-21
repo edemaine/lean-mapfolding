@@ -1,5 +1,6 @@
 import MapFolding.RayReflection
 import MapFolding.RayNormalization
+import MapFolding.HeightCut
 
 /-! Insert an opposite pair of markers in one otherwise empty horizontal
 window. If neither inserted marker reaches lower paper, the new gaps
@@ -241,8 +242,8 @@ private theorem joins_update (r s : Run) :
     covers_update, List.all_map, Function.comp_def]
   rfl
 
-private theorem connections_update (checked : check runs = true)
-    (clear : ∀ r ∈ runs, ∀ p ∈ r.points, p < pair.left ∨ pair.right < p) :
+private theorem connections_update_of_fresh (checked : check runs = true)
+    (freshLeft : pair.left ∉ stationAbscissas runs) (freshRight : pair.right ∉ stationAbscissas runs) :
     RunConnections pair.diagram := by
   have old := RunConnections.of_check checked
   refine ⟨pair.stations_update ▸ old.stations, ?_, ?_⟩
@@ -258,11 +259,24 @@ private theorem connections_update (checked : check runs = true)
     rw [pair.stations_update]
     rcases pair.mem_marks_update.mp hm with kept | ⟨_, added⟩
     · exact old.marks q hq m kept
-    · intro station
-      obtain ⟨u, hu, point⟩ := station_mem_old_points station
-      have forbidden := clear u hu m.1 point
-      have bound := pair.apart
-      rcases pair.mem_added.mp added with rfl | rfl <;> simp at forbidden <;> omega
+    · rcases pair.mem_added.mp added with rfl | rfl
+      · exact freshLeft
+      · exact freshRight
+
+private theorem connections_update (checked : check runs = true)
+    (clear : ∀ r ∈ runs, ∀ p ∈ r.points, p < pair.left ∨ pair.right < p) :
+    RunConnections pair.diagram := by
+  apply pair.connections_update_of_fresh checked
+  · intro station
+    obtain ⟨u, hu, point⟩ := station_mem_old_points station
+    have forbidden := clear u hu _ point
+    have apart := pair.apart
+    omega
+  · intro station
+    obtain ⟨u, hu, point⟩ := station_mem_old_points station
+    have forbidden := clear u hu _ point
+    have apart := pair.apart
+    omega
 
 private theorem no_lower_cover_both
     (clear : ∀ r ∈ runs, ∀ p ∈ r.points, p < pair.left ∨ pair.right < p)
@@ -402,6 +416,91 @@ theorem check_insert_between (checked : check runs = true)
     (exposed : ∀ r ∈ runs, r.height < pair.run.height → r.covers pair.left = false) :
     check pair.diagram = true :=
   pair.check_insert checked (pair.point_order_update checked before after) clear exposed
+
+/-- When the inserted pair is on the highest run, only its own matching
+and split balances have to be checked. Both aligned lines then become
+separators. -/
+theorem check_insert_on_highest (checked : check runs = true)
+    (highest : ∀ r ∈ runs, r ≠ pair.run → r.height < pair.run.height)
+    (before : ∀ p ∈ pair.run.start :: pair.prefixMarks.map Prod.fst,
+      if pair.run.forward then p < pair.left else pair.right < p)
+    (after : ∀ p ∈ pair.suffixMarks.map Prod.fst ++ [pair.run.finish],
+      if pair.run.forward then pair.right < p else p < pair.left)
+    (freshLeft : pair.left ∉ stationAbscissas runs) (freshRight : pair.right ∉ stationAbscissas runs)
+    (aligned : ∀ r ∈ runs, r ≠ pair.run → ∀ m ∈ pair.marks, r.covers m.1 = true → m ∈ r.marks)
+    (balanced : ∀ a b, (a, b) ∈ (pair.update pair.run).segments →
+      visibleBalance runs pair.run a b = 0) :
+    check pair.diagram = true ∧ IsSeparator pair.diagram pair.left ∧ IsSeparator pair.diagram pair.right := by
+  obtain ⟨pre, post, read⟩ := List.append_of_mem pair.member
+  have different (r : Run) (rm : r ∈ pre ++ post) : r ≠ pair.run := by
+    have nodup := (heights_nodup_of_check checked).of_map Run.height
+    rw [read, List.nodup_append, List.nodup_cons] at nodup
+    rcases List.mem_append.mp rm with before | after
+    · exact nodup.2.2 r before pair.run List.mem_cons_self
+    · exact fun eq => nodup.2.1.1 (eq ▸ after)
+  have source (r : Run) (rm : r ∈ pre ++ post) : r ∈ runs := by
+    rw [read]
+    rcases List.mem_append.mp rm with left | right
+    · exact List.mem_append_left _ left
+    · exact List.mem_append_right _ (List.mem_cons_of_mem _ right)
+  have higher (r : Run) (rm : r ∈ pre ++ post) : r.height < pair.run.height :=
+    highest r (source r rm) (different r rm)
+  have beforeMap : pre.map pair.update = pre := by
+    conv_rhs => rw [← List.map_id pre]
+    apply List.map_congr_left
+    intro r rm
+    exact pair.update_of_ne (different r (List.mem_append_left post rm))
+  have afterMap : post.map pair.update = post := by
+    conv_rhs => rw [← List.map_id post]
+    apply List.map_congr_left
+    intro r rm
+    exact pair.update_of_ne (different r (List.mem_append_right pre rm))
+  have drawn : pair.diagram = pre ++ pair.update pair.run :: post := by
+    simp only [diagram, read, List.map_append, List.map_cons, beforeMap, afterMap]
+  have old := RunConditions.of_check checked
+  have lower := ((RunConditions.insert_highest_iff higher).mp (read ▸ old)).1
+  have drop : belowHeight runs pair.run.height = pre ++ post := by
+    rw [congrArg (fun rs => belowHeight rs pair.run.height) read]
+    simp only [belowHeight, List.filter_append, List.filter_cons, lt_irrefl, decide_false, Bool.false_eq_true, ite_false]
+    rw [List.filter_eq_self.mpr (fun r rm => decide_eq_true (higher r (List.mem_append_left post rm))),
+      List.filter_eq_self.mpr (fun r rm => decide_eq_true (higher r (List.mem_append_right pre rm)))]
+  have top : ChecksAgainst (pair.update pair.run) (pre ++ post) := by
+    refine ⟨pair.point_order_update checked before after, ?_, ?_⟩
+    · intro m mm r rm covers
+      rcases pair.mem_marks_update.mp mm with mem | ⟨_, new⟩
+      · exact match_of_matchingRays old.matched pair.member (source r rm) mem (higher r rm) covers
+      · exact aligned r (source r rm) (different r rm) m new covers
+    · intro a b seg _
+      change visibleBalance (pre ++ post) pair.run a b = 0
+      rw [← drop, visibleBalance_belowHeight le_rfl]
+      exact balanced a b seg
+  have conditions : RunConditions pair.diagram := by
+    rw [drawn]
+    exact (RunConditions.insert_highest_iff (top := pair.update pair.run) higher).mpr ⟨lower, top⟩
+  have geometry := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).1
+  simp only [simpleCenterline, Bool.and_eq_true] at geometry
+  have heading : (pair.diagram.head?.map Run.forward).getD false = true := by
+    simpa only [diagram, List.head?_map, Option.map_map, Function.comp_def, forward_update] using geometry.1.1.1.1.1.2
+  have path := pair.connections_update_of_fresh checked freshLeft freshRight
+  have separate (m : Mark) (mem : m ∈ pair.marks) : IsSeparator pair.diagram m.1 := by
+    intro r rm a b gap inner
+    obtain ⟨s, sm, rfl⟩ := List.mem_map.mp rm
+    have ord := List.all_eq_true.mp conditions.ordered (pair.update s) (List.mem_map_of_mem sm)
+    have point : m.1 ∈ (pair.update s).points := by
+      have hasMark : m ∈ (pair.update s).marks := by
+        by_cases same : s = pair.run
+        · exact pair.mem_marks_update.mpr (Or.inr ⟨same, mem⟩)
+        have ⟨lo, hi⟩ := Run.segment_endpoints_mem gap
+        have cover : s.covers m.1 = true := by
+          rw [← covers_update pair s]
+          change (decide ((pair.update s).left ≤ m.1) && decide (m.1 ≤ (pair.update s).right)) = true
+          exact Bool.and_eq_true_iff.mpr ⟨decide_eq_true (((pair.update s).point_between_edges ord lo).1.trans inner.1.le),
+            decide_eq_true (inner.2.le.trans ((pair.update s).point_between_edges ord hi).2)⟩
+        exact pair.mem_marks_update.mpr (Or.inl (aligned s sm same m mem cover))
+      exact by simp [Run.points, List.mem_map.mpr ⟨m, hasMark, rfl⟩]
+    exact (pair.update s).no_point_inside_segment ord gap point inner
+  exact ⟨path.check conditions heading, separate _ (pair.mem_added.mpr (Or.inl rfl)),
+    separate _ (pair.mem_added.mpr (Or.inr rfl))⟩
 
 private theorem points_sublist_update (r : Run) :
     List.Sublist r.points (pair.update r).points := by
