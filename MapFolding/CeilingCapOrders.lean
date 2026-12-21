@@ -15,16 +15,18 @@ def CompatibleDrawingOrders (w : List Junction) : Prop :=
     check (drawWord x h) = true →
     ∀ first, ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h
 
-/-- Every checked drawing within the length bound and without an interior single-gap cut
-has a wall order respecting its geometric tunnel nestings. -/
-def OrdersWithoutInteriorCut (limit : Nat) : Prop :=
-  ∀ (w : List Junction), w.length ≤ limit →
+/-- A compatible wall order for each checked drawing of a word without an interior single-gap cut. -/
+def CutFreeDrawingOrders (w : List Junction) : Prop :=
   ∀ (x : WordPoint w → Nat) (h : RunIndex w → Nat),
     WordDrawingOrder x h → Function.Injective h →
     (∀ {s t}, IsStation w s → x s = x t → s = t) →
     check (drawWord x h) = true →
     (∀ g : Gap w, 0 < g.val → g.val < w.length → ¬ Nonempty (CeilingCut x g)) →
     ∀ first, ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h
+
+/-- Cut-free drawing orders for every word within a length bound. -/
+def OrdersWithoutInteriorCut (limit : Nat) : Prop :=
+  ∀ w : List Junction, w.length ≤ limit → CutFreeDrawingOrders w
 
 /-- Read the coordinates of a gap in a checked presentation of the
 same drawing as a list of runs. -/
@@ -139,10 +141,10 @@ private theorem spanningCap_geometry
 
 /-- Appending a spanning cap and restricting its wall order preserves
 all overlap nestings and exposes the original terminal page. -/
-theorem OrdersWithoutInteriorCut.terminal_order {limit : Nat} (orders : OrdersWithoutInteriorCut limit)
-    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+theorem terminal_order_of_cut_free_cap {w : List Junction}
+    (orders : CutFreeDrawingOrders (w ++ [.west])) {x : WordPoint w → Nat} {h : RunIndex w → Nat}
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
-    (checked : check (drawWord x h) = true) (fits : w.length + 1 ≤ limit) (first : Bool)
+    (checked : check (drawWord x h) = true) (first : Bool)
     (extreme : (∀ p : WordPoint w, p ≠ Fin.last (w.length + 1) → x p < x (Fin.last (w.length + 1))) ∨
       (∀ p : WordPoint w, p ≠ Fin.last (w.length + 1) → x (Fin.last (w.length + 1)) < x p)) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h ∧
@@ -193,7 +195,8 @@ theorem OrdersWithoutInteriorCut.terminal_order {limit : Nat} (orders : OrdersWi
   let leading : JunctionInterval long.length w.length := ⟨0, by omega⟩
   obtain ⟨data, noCut⟩ := spanningCap_geometry scaledOrder scaledInj nonempty beforeValid valid
     before unmarked spans ord inj drawn leading rfl
-  obtain ⟨layout, nesting⟩ := orders long (length.symm ▸ fits) xs hs ord inj (fun {_ _} => stations) (drawn.symm ▸ valid)
+  have capOrders : CutFreeDrawingOrders long := longRead.symm ▸ orders
+  obtain ⟨layout, nesting⟩ := capOrders xs hs ord inj (fun {_ _} => stations) (drawn.symm ▸ valid)
     (fun p _ interior ⟨cut⟩ => interior.ne (congrArg Fin.val (noCut p cut))) first
   let j : Fin long.length := ⟨w.length, by omega⟩
   have last : j.succ = Fin.last long.length := Fin.ext length.symm
@@ -230,10 +233,10 @@ theorem OrdersWithoutInteriorCut.terminal_order {limit : Nat} (orders : OrdersWi
 
 /-- Traversal reversal lets the terminal cap expose an extreme
 initial endpoint while preserving the same overlap nestings. -/
-theorem OrdersWithoutInteriorCut.initial_order {limit : Nat} (orders : OrdersWithoutInteriorCut limit)
-    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+theorem initial_order_of_cut_free_cap {w : List Junction}
+    (orders : CutFreeDrawingOrders (reverseWord w ++ [.west])) {x : WordPoint w → Nat} {h : RunIndex w → Nat}
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
-    (checked : check (drawWord x h) = true) (fits : w.length + 1 ≤ limit) (first : Bool)
+    (checked : check (drawWord x h) = true) (first : Bool)
     (extreme : (∀ p : WordPoint w, p ≠ 0 → x p < x 0) ∨ (∀ p : WordPoint w, p ≠ 0 → x 0 < x p)) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h ∧
       layout.InitialPageExposed := by
@@ -289,8 +292,9 @@ theorem OrdersWithoutInteriorCut.initial_order {limit : Nat} (orders : OrdersWit
       have le := bounded p
       simp [endX, atQ, reflected]
       omega
-  have shortFits : short.length + 1 ≤ limit := length.symm ▸ fits
-  obtain ⟨layout, nesting, exposed⟩ := orders.terminal_order ord inj valid shortFits false terminal
+  have capOrders : CutFreeDrawingOrders (short ++ [.west]) :=
+    (congrArg (· ++ [.west]) read).symm ▸ orders
+  obtain ⟨layout, nesting, exposed⟩ := terminal_order_of_cut_free_cap capOrders ord inj valid false terminal
   have turnBack : reverseWord short = w :=
     (congrArg reverseWord read).trans (reverseWord_reverseWord w)
   obtain ⟨out, free, ranks⟩ := layout.exists_initialPageExposed_reverseWord_with_ranks exposed turnBack
@@ -319,16 +323,42 @@ theorem OrdersWithoutInteriorCut.initial_order {limit : Nat} (orders : OrdersWit
     subst first
     exact ⟨out.flip, fun p q low ov => (out.inside_flip_iff p q).mpr (compatible p q low ov), free.flip⟩
 
-/-- All exposed extreme orders follow from wall orders for drawings
-without interior cuts. -/
-theorem OrdersWithoutInteriorCut.extremeEndpointOrders {limit : Nat} (orders : OrdersWithoutInteriorCut limit)
-    (w : List Junction) (fits : w.length + 1 ≤ limit) : ExtremeEndpointOrders w := by
+theorem OrdersWithoutInteriorCut.terminal_order {limit : Nat} (orders : OrdersWithoutInteriorCut limit)
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true) (fits : w.length + 1 ≤ limit) (first : Bool)
+    (extreme : (∀ p : WordPoint w, p ≠ Fin.last (w.length + 1) → x p < x (Fin.last (w.length + 1))) ∨
+      (∀ p : WordPoint w, p ≠ Fin.last (w.length + 1) → x (Fin.last (w.length + 1)) < x p)) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h ∧
+      layout.TerminalPageExposed :=
+  terminal_order_of_cut_free_cap (orders _ (by simpa using fits)) order injective checked first extreme
+
+theorem OrdersWithoutInteriorCut.initial_order {limit : Nat} (orders : OrdersWithoutInteriorCut limit)
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true) (fits : w.length + 1 ≤ limit) (first : Bool)
+    (extreme : (∀ p : WordPoint w, p ≠ 0 → x p < x 0) ∨ (∀ p : WordPoint w, p ≠ 0 → x 0 < x p)) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h ∧
+      layout.InitialPageExposed :=
+  initial_order_of_cut_free_cap (orders _ (by simpa [reverseWord_length] using fits)) order injective checked first extreme
+
+/-- The two capped words provide orders exposing either extreme endpoint. -/
+theorem extremeEndpointOrders_of_cut_free_caps (w : List Junction)
+    (forward : CutFreeDrawingOrders (w ++ [.west]))
+    (backward : CutFreeDrawingOrders (reverseWord w ++ [.west])) : ExtremeEndpointOrders w := by
   intro x h order injective _ checked terminal first
   dsimp only
   intro extreme
   cases terminal
-  · exact orders.initial_order order injective checked fits first extreme
-  · exact orders.terminal_order order injective checked fits first extreme
+  · exact initial_order_of_cut_free_cap backward order injective checked first extreme
+  · exact terminal_order_of_cut_free_cap forward order injective checked first extreme
+
+/-- All exposed extreme orders follow from wall orders for drawings
+without interior cuts. -/
+theorem OrdersWithoutInteriorCut.extremeEndpointOrders {limit : Nat} (orders : OrdersWithoutInteriorCut limit)
+    (w : List Junction) (fits : w.length + 1 ≤ limit) : ExtremeEndpointOrders w :=
+  extremeEndpointOrders_of_cut_free_caps w (orders _ (by simpa using fits))
+    (orders _ (by simpa [reverseWord_length] using fits))
 
 /-- A checked drawing with an interior cut can use the orders for its
 two shorter halves. The cap reduction provides the required exposures. -/
@@ -358,6 +388,45 @@ theorem compatibleDrawingOrders_of_cut_free_induction
   | h w ih =>
     intro x h order injective stations checked first
     exact (step w.length ih).exists_layout order injective (fun {_ _} => stations) checked le_rfl first
+
+/-- Induction size for reductions that can replace rays by turns without
+shortening the word. -/
+def drawingSize (w : List Junction) : Nat :=
+  w.length + w.countP Junction.switchWalls
+
+private theorem capped_drawingSize_le {u w : List Junction} (shorter : u.length < w.length)
+    (subword : u.Sublist w) :
+    drawingSize (u ++ [.west]) ≤ drawingSize w ∧
+      drawingSize (reverseWord u ++ [.west]) ≤ drawingSize w := by
+  have count := subword.countP_le (p := Junction.switchWalls)
+  have reversed : (reverseWord u).countP Junction.switchWalls = u.countP Junction.switchWalls := by
+    simp [reverseWord, List.countP_map, Function.comp_def]
+  simp only [drawingSize, List.length_append, List.length_singleton, List.countP_append,
+    List.countP_cons, Junction.switchWalls, Bool.false_eq_true, ite_false, List.countP_nil,
+    Nat.add_zero, reverseWord_length, reversed]
+  omega
+
+/-- It suffices to construct cut-free orders at the current induction size.
+A single-gap cut produces two subwords whose spanning caps stay within
+that size, even if a cap leaves the size unchanged. -/
+theorem compatibleDrawingOrders_of_cut_free_size_induction
+    (step : ∀ n, (∀ w : List Junction, drawingSize w < n → CompatibleDrawingOrders w) →
+      ∀ w, drawingSize w ≤ n → CutFreeDrawingOrders w) :
+    ∀ w, CompatibleDrawingOrders w := by
+  intro w
+  induction w using (measure drawingSize).wf.induction with
+  | h w ih =>
+    have localOrders := step (drawingSize w) ih
+    intro x h order injective stations checked first
+    classical
+    by_cases split : ∃ p : Gap w, 0 < p.val ∧ p.val < w.length ∧ Nonempty (CeilingCut x p)
+    · obtain ⟨_, before, after, ⟨cut⟩⟩ := split
+      apply cut.exists_layout_of_extreme_orders_for_subwords order injective checked before after
+      intro u shorter subword
+      obtain ⟨forward, backward⟩ := capped_drawingSize_le shorter subword
+      exact extremeEndpointOrders_of_cut_free_caps u (localOrders _ forward) (localOrders _ backward)
+    · exact localOrders w le_rfl x h order injective (fun {_ _} => stations) checked
+        (fun p before after cut => split ⟨p, before, after, cut⟩) first
 
 /-- A compatible wall order for each checked drawing supplies
 soundness of the cached search. -/
