@@ -998,7 +998,7 @@ run preserves both cached acceptance and static foldability.
   root inherits its lower wall orders from the shorter word. The child
   span phases locate the attaching port in the contact chain, and the
   root enclosure preserves the exterior port comparisons. A covered
-  final turn can also attach below its child root if no retained cut
+  endpoint turn can also attach below its child root if no retained cut
   uses the attaching side and the attaching gap lies above and overlaps
   each exterior port it must enclose.
   The joint induction makes both properties available for each
