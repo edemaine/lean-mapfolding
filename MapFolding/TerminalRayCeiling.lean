@@ -5828,6 +5828,69 @@ theorem Blocks.hasCheckedComponentOrder_of_aligned_covered_ceiling_with_child_or
   · exact ((Blocks.opposite_sides_of_spanning_gap order injective stations checked atK.symm atJ.symm) same.symm).elim
   · exact (distinct (atJ.trans atK.symm)).elim
 
+/-- A covered ceiling spanning its component has a checked order
+when its children have only internal turns. The ceiling's span places
+each child's attaching turns and the exterior rays at the needed edges. -/
+theorem Blocks.hasCheckedComponentOrder_of_spanning_covered_ceiling_with_turn_children
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {first : Bool} (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    {g : Gap word} {m : Nat} (chain : CoveredCeilingChain order injective g m)
+    (gm : g ∈ blocks.columns i)
+    (highest : ∀ {q}, q ∈ blocks.columns i → q ≠ g → height (gapRun word q) < height (gapRun word g))
+    (covered : GapCovered x height g)
+    (spans : x (gapLeft word g) = (gapSegment order injective g).spanLeft ∧
+      x (gapRight word g) = (gapSegment order injective g).spanRight)
+    (onlyTurns : ∀ t (j : Fin word.length), chain.Owns t j.castSucc → chain.Owns t j.succ →
+      (word.get j).switchWalls = false) :
+    blocks.HasCheckedComponentOrder order injective i := by
+  have columns := blocks.columns_eq_insert_lowerColumns chain checked top gm highest
+  have parity (t : Fin (m + 1)) : (chain.component t).val.val.ofBelowHeight.SpanSidesOpposite := by
+    obtain ⟨q,atQ⟩ := (gapSegment_bijective order injective).2 (chain.component t).val.val.ofBelowHeight
+    exact atQ ▸ spanSidesOpposite_of_check order injective checked q
+  let opposite := chain.opposite_contacts_of_child_span_parity parity
+  have children (t : Fin (m + 1)) : Nonempty ((chain.partition first stations checked opposite).ChildOrder height t) := by
+    apply chain.exists_turn_child_order_of_span_sides stations checked opposite t (parity t) (onlyTurns t)
+    intro j p leaves own port turn
+    have low := chain.mem_lowerColumns.mpr ⟨t, own⟩
+    have pm : p ∈ blocks.columns i := columns.symm ▸ Finset.mem_insert_of_mem low
+    have kept : RetainedCut (blocks.columns i) j := by
+      have same := blocks.overlaps (RayStationStack.incident_gaps_overlap_of_turn order turn)
+      rcases port with rfl | rfl
+      · exact ⟨pm, blocks.mem_columns.mpr ((blocks.mem_columns.mp pm).trans same)⟩
+      · exact ⟨blocks.mem_columns.mpr ((blocks.mem_columns.mp pm).trans same.symm), pm⟩
+    have noCut : ¬ (chain.Owns t j.castSucc ∧ chain.Owns t j.succ) := fun both =>
+      leaves.elim (fun h => h.2 both.2) (fun h => h.2 both.1)
+    obtain ⟨inc, attached⟩ := chain.turn_incident_to_cut_free_child checked own port turn (columns ▸ kept) noCut
+    have ends := chain.incident_turn_port_at_end stations checked inc
+    have childEnds := chain.span_eq_child_ends checked covered
+    rw [attached] at ends
+    rcases ends with ⟨owner, atCeiling, edge⟩ | ⟨owner, atCeiling, edge⟩
+    · have atFirst := chain.owns_unique checked own owner
+      subst t
+      exact ⟨fun _ => edge.trans (atCeiling.trans (spans.1.trans childEnds.1)),
+        fun eq => ((order.gaps p).ne (edge.trans eq.symm)).elim⟩
+    · have atLast := chain.owns_unique checked own owner
+      subst t
+      exact ⟨fun eq => ((order.gaps p).ne (eq.trans edge.symm)).elim,
+        fun _ => edge.trans (atCeiling.trans (spans.2.trans childEnds.2))⟩
+  apply blocks.hasCheckedComponentOrder_of_aligned_covered_ceiling_with_child_orders stations checked top
+    chain columns covered parity (fun t => Classical.choice (children t))
+  intro j p cross port mem
+  have pm : p ∈ blocks.columns i := columns.symm ▸ Finset.mem_insert_of_mem mem
+  have part := (blocks.mem_columns.mp pm).symm
+  have options : p = rightTunnelColumn word j ∨ p = leftTunnelColumn word j := by
+    cases dir : goingRight word j.val <;>
+      simpa [GapIncident,rightTunnelColumn,leftTunnelColumn,dir,or_comm] using port
+  obtain ⟨left,right⟩ := blocks.span_edges_at_interfaces checked top gm highest cross
+  rcases options with rfl | rfl
+  · exact Or.inl ((left part).symm.trans spans.1.symm)
+  · exact Or.inr ((right part).symm.trans spans.2.symm)
+
 set_option maxHeartbeats 1500000 in
 /-- Reattach a covered final turn whose attaching port can be exposed.
 A nonroot port needs direct overlap with the exterior ports it encloses. -/
@@ -7518,6 +7581,18 @@ theorem InitialTurnBeforeRay.assemble
       shape.atStart,shape.below,shape.inside,shape.attaches⟩
   exact rooted.assemble checked top gm (@highest) smaller smallerParity
 
+/-- A covered gap spanning its component, with no internal rays
+within any of its lower children. -/
+structure SpanningCoveredCeilingWithTurnChildren
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height) (g : Gap word) : Prop where
+  covered : GapCovered x height g
+  spans : x (gapLeft word g) = (gapSegment order injective g).spanLeft ∧
+    x (gapRight word g) = (gapSegment order injective g).spanRight
+  children : ∃ (m : Nat) (chain : CoveredCeilingChain order injective g m),
+    ∀ t (j : Fin word.length), chain.Owns t j.castSucc → chain.Owns t j.succ →
+      (word.get j).switchWalls = false
+
 /-- The components still needed for the joint induction after handling
 turn-only components, marked endpoint gaps and uncovered nonterminal gaps. -/
 def RemainingOrdersWithSpanSides (word : List Junction) : Prop :=
@@ -7532,6 +7607,7 @@ def RemainingOrdersWithSpanSides (word : List Junction) : Prop :=
       (∀ {p}, p ∈ blocks.columns i → p ≠ g → height (gapRun word p) < height (gapRun word g)) →
       ¬ blocks.InternalTurns i →
       blocks.NoCeilingAssemblyCertificate i order injective _stations checked →
+      ¬ SpanningCoveredCeilingWithTurnChildren order injective g →
       (∀ pre r keep m, drawWord x height = pre ++ [r] → r.marks = keep ++ [m] → g ≠ Fin.last _) →
       (∀ head tail, drawWord x height = head :: tail → head.marks ≠ [] → g ≠ 0) →
       (g = Fin.last word.length → ¬ Nonempty (UncoveredFinalTurnWithEndpointSpan order injective)) →
@@ -7586,6 +7662,10 @@ theorem checkedComponentOrders_and_spanSides_of_remaining
       have low := lt_of_le_of_ne under.height_le
         (fun eq => ne (gapSegment_injective order injective (under.eq_of_height_eq checked eq)))
       simpa only [seg,Segment.height,gapSegment_height] using low
+    by_cases spanning : SpanningCoveredCeilingWithTurnChildren order injective g
+    · obtain ⟨covered,span,_,chain,turns⟩ := spanning
+      exact blocks.hasCheckedComponentOrder_of_spanning_covered_ceiling_with_turn_children stations checked top
+        chain gm (@highest) covered span turns
     by_cases final : ∃ pre r keep m, drawWord x height = pre ++ [r] ∧ r.marks = keep ++ [m] ∧
         g = Fin.last word.length
     · obtain ⟨pre,r,keep,m,drawn,marks,rfl⟩ := final
@@ -7657,7 +7737,7 @@ theorem checkedComponentOrders_and_spanSides_of_remaining
     swap
     · by_cases covered : GapCovered x height g
       · exact orders word first x height order injective stations checked blocks top i g gm (@highest)
-          turns noCertificate notMarked notInitial notUnmarkedFinal notAnchoredFinal notCertifiedFinal notCoveredFinal notCoveredPort notAlignedInitial notCoveredInitial notCoveredInitialPort notAnchoredInitial (fun h => (h covered).elim) smaller smallerParity
+          turns noCertificate spanning notMarked notInitial notUnmarkedFinal notAnchoredFinal notCertifiedFinal notCoveredFinal notCoveredPort notAlignedInitial notCoveredInitial notCoveredInitialPort notAnchoredInitial (fun h => (h covered).elim) smaller smallerParity
       · have inside : 0 < g.val ∧ g.val < word.length := by
           have lo : g.val ≠ 0 := fun eq => endGap (Or.inl (Fin.ext eq))
           have hi : g.val ≠ word.length := fun eq => endGap (Or.inr (Fin.ext eq))
@@ -7666,7 +7746,7 @@ theorem checkedComponentOrders_and_spanSides_of_remaining
         exact blocks.hasCheckedComponentOrder_of_uncovered_nonterminal_of_smaller_span_parities
           stations checked top gm (@highest) inside covered smaller smallerParity
     exact orders word first x height order injective stations checked blocks top i g gm (@highest)
-      turns noCertificate notMarked notInitial notUnmarkedFinal notAnchoredFinal notCertifiedFinal notCoveredFinal notCoveredPort notAlignedInitial notCoveredInitial notCoveredInitialPort notAnchoredInitial (fun _ => endGap) smaller smallerParity
+      turns noCertificate spanning notMarked notInitial notUnmarkedFinal notAnchoredFinal notCertifiedFinal notCoveredFinal notCoveredPort notAlignedInitial notCoveredInitial notCoveredInitialPort notAnchoredInitial (fun _ => endGap) smaller smallerParity
 
 /-- The two residual ceiling obligations suffice for soundness of the
 cached solver. -/

@@ -1006,6 +1006,9 @@ run preserves both cached acceptance and static foldability.
   exterior port on the same page as an attaching turn fits inside
   that turn's port. Exterior rays aligned with the ceiling edges
   satisfy this condition without further comparisons.
+  A covered ceiling that spans its whole component therefore assembles
+  when its lower children retain only turns. The span places the
+  attaching turns at child boundaries and aligns the exterior rays.
   The joint induction makes both properties available for each
   shorter word. Its remaining wall-order cases have covered ceilings
   or uncovered endpoint ceilings whose construction is still needed.
@@ -1168,6 +1171,10 @@ the suffix beginning at its attaching child in one interval. Inserting
 the first east turn around that interval puts its two initial walls in
 the same region on the preceding page. Earlier rays and west turns can
 then be added inside the cap.
+The east-east-west-east pattern is also correct for all ray-run lengths.
+If its first run is highest, removing that run preserves the checked
+suffix. Otherwise the inner valley has an anchored left match.
+The same two match constructions supply soundness and completeness.
 The west-east-west finish uses a long ray extension to force the nested
 match in reverse. Its positioned drawing starts beyond all lower runs.
 For east-west-east with an unmarked ascent, the opening arm can be

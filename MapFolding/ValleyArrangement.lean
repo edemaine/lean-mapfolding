@@ -1014,6 +1014,43 @@ private theorem word_starts_with_run {runs : List Run} {rays : List Ray} {turn :
     exact ⟨a, b, rest, rfl, valleyLabels_injective h.1, h.2⟩
 
 open RayDiagram RayMatching in
+/-- Read the five runs of a double descent, ascent and final descent. -/
+theorem read_double_descent_ascent_descent {runs : List Run} {opening down floor up right : List Ray}
+    (checked : check runs = true)
+    (read : word runs = valleyLabels opening ++ .east :: (valleyLabels down ++ .east ::
+      (valleyLabels floor ++ .west :: (valleyLabels up ++ .east :: valleyLabels right)))) :
+    ∃ a b c d e : Run, runs = [a,b,c,d,e] ∧ b.height < a.height ∧ c.height < b.height ∧
+      c.height < d.height ∧ e.height < d.height ∧ b.marks.map Prod.snd = down ∧
+      c.marks.map Prod.snd = floor ∧ word [b,c,d,e] =
+        valleyLabels down ++ .east :: (valleyLabels floor ++ .west :: (valleyLabels up ++ .east :: valleyLabels right)) := by
+  obtain ⟨a,b,more,rfl,_,east,readTail⟩ := word_starts_with_run rfl read
+  obtain ⟨b',c,more',eq,downRead,east',readBed⟩ := word_starts_with_run rfl readTail
+  obtain ⟨rfl,rfl⟩ := List.cons.inj eq
+  obtain ⟨c',d,more,eq,floorRead,west,readAscent⟩ := word_starts_with_run rfl readBed
+  obtain ⟨rfl,rfl⟩ := List.cons.inj eq
+  obtain ⟨d',e,rest,eq,_,east'',readFinal⟩ := word_starts_with_run rfl readAscent
+  obtain ⟨rfl,rfl⟩ := List.cons.inj eq
+  have count : (word (e :: rest)).countP (fun j => !j.switchWalls) = 0 := by
+    rw [readFinal]
+    exact List.countP_eq_zero.mpr (fun j mem => by simp [valleyLabels_isRay mem])
+  rw [word_turn_count, List.length_cons, Nat.add_sub_cancel] at count
+  have empty := List.length_eq_zero_iff.mp count
+  subst rest
+  have ab : b.height < a.height := by split at east <;> simp_all
+  have bc : c.height < b.height := by split at east' <;> simp_all
+  have de : e.height < d.height := by split at east'' <;> simp_all
+  have cd : c.height < d.height := by
+    have diff : c.height ≠ d.height := by
+      have uniq := heights_nodup_of_check checked
+      simp only [List.map_cons, List.map_nil] at uniq
+      exact fun eq => (List.nodup_cons.mp (List.nodup_cons.mp (List.nodup_cons.mp uniq).2).2).1
+        (by simp [eq])
+    split at west
+    · contradiction
+    · omega
+  exact ⟨a,b,c,d,e,rfl,ab,bc,cd,de,downRead,floorRead,readTail⟩
+
+open RayDiagram RayMatching in
 private theorem word_strip_initial_turns {runs : List Run} {leading tail : List Junction}
     (turns : ∀ j ∈ leading, j.switchWalls = false) (read : word runs = leading ++ tail) :
     ∃ pre rest, runs = pre ++ rest ∧ (∀ r ∈ pre, r.marks = []) ∧ word rest = tail := by

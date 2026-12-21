@@ -3188,6 +3188,167 @@ theorem solveWordCached_correct_of_double_descent_double_ascent (first : Bool)
     have split : HasTerminalExposureSplit w := by simpa only [reverseWord_reverseWord] using reverseSplit.reverse
     exact split.flatFoldable first
 
+open RayMatching in
+private theorem double_descent_ascent_descent_of_matches (first : Bool)
+    (opening down floor up right : List Ray) (hasDown : down ≠ [])
+    (fitCases : (∃ net, Arrangable 0 net down.reverse floor) ∨
+      ∃ pre underLast beyondLast : List Ray, floor = pre ++ (underLast ++ beyondLast) ∧
+        Arrangable 0 0 right underLast ∧ Arrangable 0 0 up.reverse (right ++ beyondLast)) :
+    let w := valleyLabels opening ++ [.east] ++ valleyLabels down ++ [.east] ++
+      valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right
+    solveWordCached w = true ∧ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  intro w
+  rcases fitCases with ⟨net,fit⟩ | ⟨pre,underLast,beyondLast,floorRead,fitLast,fitAscent⟩
+  · let tail := valleyLabels up ++ [.east] ++ valleyLabels right
+    have noWest : .west ∉ tail := by simp [tail,no_west_in_ray_labels]
+    have noValley : ¬ [.east,.west] <+ tail := fun bad => noWest (bad.subset (by simp))
+    obtain ⟨pre,last,checked,read,highest⟩ :=
+      highest_finish_cap_of_double_descent_match [] (by simp) opening down floor hasDown fit
+    have shape : HighestFinishContinuation w :=
+      ⟨pre,last,tail,checked,highest,noValley,Or.inl (by simp only [w,read,tail,List.nil_append,List.append_assoc])⟩
+    let descent := ([] ++ (valleyLabels opening ++ [Junction.east])) ++
+      (valleyLabels down ++ [.east] ++ valleyLabels floor)
+    have exposure := (HasDoubleDescentCap.of_match hasDown fit).terminalExposure [] (by simp) opening
+    obtain ⟨phase,layout,free⟩ := exposure
+    have peak : ¬ [.east,.west] <+ [Junction.west] ++ tail :=
+      no_valley_append_of_no_east_of_no_west (by simp) noWest
+    have split := HasTerminalExposureSplit.of_exposed_peak (u := descent)
+      (middle := [.west] ++ tail) (v := []) ⟨layout,free⟩ empty_terminalExposure peak
+    have whole : HasTerminalExposureSplit w := by
+      simpa only [reverseWord,List.reverse_nil,List.map_nil,List.append_nil,descent,tail,w,
+        List.nil_append,List.append_assoc] using split
+    exact ⟨shape.splice.accepted,whole.flatFoldable first⟩
+  · by_cases marked : right ≠ []
+    · have clear : .west ∉ valleyLabels opening ++ [.east] ++ valleyLabels down := by
+        simp [no_west_in_ray_labels]
+      have shape : ArrangedNestedValleyPrefix w :=
+        ⟨valleyLabels opening ++ [.east] ++ valleyLabels down,pre,underLast,beyondLast,up,right,
+          clear,marked,fitLast,fitAscent,Or.inl (by simp only [w,floorRead,List.append_assoc])⟩
+      exact shape.accepted_and_folded first
+    · have empty : right = [] := not_not.mp marked
+      subst right
+      let descent := ([] ++ (valleyLabels opening ++ [Junction.east])) ++
+        (valleyLabels down ++ [.east] ++ valleyLabels floor)
+      let core := descent ++ ([.west] ++ valleyLabels up)
+      have read : w = core ++ [.east] := by simp [w,core,descent,valleyLabels,List.append_assoc]
+      by_cases hasUp : up ≠ []
+      · have reverseFit : Arrangable 0 0 up beyondLast.reverse := by
+          simpa only [List.nil_append,List.reverse_reverse,Int.neg_zero] using fitAscent.reverse
+        have rest : Arrangable 0 (balance (underLast.reverse ++ pre.reverse)) []
+            (underLast.reverse ++ pre.reverse) := .done (by simp)
+        have fit : Arrangable 0 (balance (underLast.reverse ++ pre.reverse)) up floor.reverse := by
+          rw [floorRead,List.reverse_append,List.reverse_append,List.append_assoc]
+          simpa only [List.append_nil,Int.neg_zero] using reverseFit.append rest
+        have alternatives := double_descent_valley_cases [] (by simp) opening down floor up hasUp
+          (Or.inr ⟨_,fit⟩)
+        have coreCases : (∃ net, Arrangable 0 net down.reverse floor) ∨ ArrangedValleyContinuation core := by
+          simpa only [core,descent,List.append_assoc] using alternatives
+        have expose := double_descent_valley_split_of_exposed_descent [] opening down floor up coreCases
+          (fun ⟨_,fit⟩ => (HasDoubleDescentCap.of_match hasDown fit).terminalExposure [] (by simp) opening)
+        have folded := expose.flatFoldable first
+        have accept := (solveWordCached_correct_of_double_descent_valley first [] (by simp)
+          opening down floor up hasDown hasUp).mpr folded
+        rw [read]
+        exact ⟨solveWordCached_append_turn accept true,
+          (flatFoldable_iff_append_terminal_turns first core [.east] (by simp)).mpr folded⟩
+      · have upEmpty : up = [] := not_not.mp hasUp
+        subst up
+        have kind : ∀ j ∈ [.west,.east], j = Junction.east ∨ j = .west := by simp [or_comm]
+        have noWest : .west ∉ descent := by simp [descent,no_west_in_ray_labels]
+        have both : solveWordCached descent = true ∧ FlatFoldable (Assignment.fromJunctions first descent.get) := by
+          have accept := solveWordCached_of_no_west descent noWest
+          exact ⟨accept,(solveWordCached_iff_flatFoldable_of_no_west descent first noWest).mp accept⟩
+        have tag : w = descent ++ [.west,.east] := by simp [read,core,valleyLabels,List.append_assoc]
+        rw [tag]
+        exact ⟨solveWordCached_append_turns both.1 kind,
+          (flatFoldable_iff_append_terminal_turns first descent [.west,.east] kind).mpr both.2⟩
+
+
+open RayDiagram RayMatching in
+/-- A double descent, ascent and final descent is correct for arbitrary
+ray runs around the turns when the run between the first two turns is nonempty. -/
+private theorem solveWordCached_correct_of_marked_double_descent_ascent_descent (first : Bool)
+    (opening down floor up right : List Ray) (hasDown : down ≠ []) :
+    let w := valleyLabels opening ++ [.east] ++ valleyLabels down ++ [.east] ++
+      valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right
+    solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  intro w
+  let inner := valleyLabels down ++ [.east] ++ valleyLabels floor ++ [.west] ++
+    valleyLabels up ++ [.east] ++ valleyLabels right
+  let lead := valleyLabels opening ++ [Junction.east]
+  have shape : w = lead ++ inner := by simp only [w,lead,inner,List.append_assoc]
+  have build := double_descent_ascent_descent_of_matches first opening down floor up right hasDown
+  constructor
+  · intro accepted
+    obtain ⟨runs,read,checked⟩ := (AcceptedGap.solveWordCached_iff_diagram w).mp accepted
+    obtain ⟨a,b,c,d,e,rfl,ab,bc,cd,de,marksB,marksC,tailRead⟩ :=
+      read_double_descent_ascent_descent checked (by
+        simpa only [w,List.append_assoc,List.singleton_append,List.cons_append,List.nil_append] using read)
+    have innerRead : word [b,c,d,e] = inner := by
+      simpa only [inner,List.append_assoc,List.singleton_append,List.cons_append,List.nil_append] using tailRead
+    by_cases highest : d.height < a.height
+    · let tail := [b,c,d,e]
+      have high (s : Run) (sm : s ∈ tail) : s.height < a.height := by
+        simp only [tail,List.mem_cons,List.not_mem_nil,or_false] at sm
+        rcases sm with rfl | rfl | rfl | rfl <;> omega
+      have maximal (s : Segment (a :: tail)) (root : s.run = a) : s.IsTop := by
+        intro r within
+        rcases List.mem_cons.mp r.runMem with atA | inTail
+        · exact within.eq_of_height_eq checked (by simp only [Segment.height,root,atA])
+        · exact ((high r.run inTail).not_ge (by simpa only [Segment.height,root] using within.height_le)).elim
+      let bound := (abscissas tail).toFinset.sup id
+      have checks := check_suffix_of_maximal_first_run (bound := bound) checked (by simp)
+        (fun s sm x xm => Finset.le_sup (f := id) (List.mem_toFinset.mpr (List.mem_flatMap.mpr ⟨s,sm,xm⟩)))
+        maximal
+      have acceptInner := (AcceptedGap.solveWordCached_iff_diagram inner).mpr
+        ⟨orientRight tail bound,(word_orientRight tail bound).trans innerRead,checks⟩
+      exact (build (three_turn_rays_matches_of_solveWordCached down floor up right hasDown acceptInner)).2
+    · let runs := [a,b,c,d,e]
+      have lower : b.height < d.height := lt_of_lt_of_le ab (Nat.le_of_not_gt highest)
+      have joinC := joins_of_check checked (by simp [runs] : (c,d) ∈ runs.zip runs.tail)
+      have joinB := joins_of_check checked (by simp [runs] : (b,c) ∈ runs.zip runs.tail)
+      simp only [joins,Bool.and_eq_true,bne_iff_ne,beq_iff_eq,List.all_eq_true] at joinC joinB
+      have far : b.covers c.finish = false := by
+        simpa [Nat.min_eq_left cd.le,Nat.max_eq_right cd.le,bc,lower] using joinC.2 b (by simp)
+      have turn (u : Run) (mem : u ∈ runs) (low : c.height < u.height) (high : u.height < b.height) :
+          u.covers b.finish = false := by
+        simpa [Nat.min_eq_right bc.le,Nat.max_eq_left bc.le,low,high] using joinB.2 u mem
+      have marked : b.marks ≠ [] := fun eq => hasDown (marksB.symm.trans (by simp [eq]))
+      have matchLeft := lower_outer_arm_arranged checked
+        (by simp [runs] : b ∈ runs) (by simp [runs] : c ∈ runs) bc marked joinB.1.2 false joinB.1.1 far turn
+      exact (build (Or.inl (by simpa only [Bool.false_eq_true,ite_false,marksB,marksC] using matchLeft))).2
+  · intro folded
+    have core := flatFoldable_of_factor first lead inner [] (by
+      rwa [List.append_nil,← shape])
+    have checkCore := (solveWordCached_iff_flatFoldable_of_alternating_three_turns first down floor up right).mpr core
+    exact (build (three_turn_rays_matches_of_solveWordCached down floor up right hasDown checkCore)).1
+
+open RayMatching in
+/-- The cached solver is correct for the east-east-west-east turn
+pattern with arbitrary ray runs at either end and between the turns. -/
+theorem solveWordCached_correct_of_double_descent_ascent_descent (first : Bool)
+    (opening down floor up right : List Ray) :
+    let w := valleyLabels opening ++ [.east] ++ valleyLabels down ++ [.east] ++
+      valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right
+    solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  intro w
+  by_cases hasDown : down ≠ []
+  · exact solveWordCached_correct_of_marked_double_descent_ascent_descent first opening down floor up right hasDown
+  · have empty : down = [] := not_not.mp hasDown
+    subst down
+    let rest := valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right
+    have read : w = valleyLabels opening ++ Junction.east :: Junction.east :: rest := by
+      simp only [w,rest,valleyLabels,List.map_nil,List.append_nil,List.append_assoc,List.cons_append,List.nil_append]
+    have bound : ((valleyLabels opening ++ rest).filter (fun j => !j.switchWalls)).length ≤ 2 := by
+      simp only [rest,List.filter_append,filter_valleyLabels_turns,List.filter_cons,List.filter_nil,
+        List.nil_append,List.append_nil]
+      decide
+    have core := solveWordCached_iff_flatFoldable_of_at_most_two_turns first (valleyLabels opening ++ rest) bound
+    have solver := solveWordCached_turn_pair_iff (valleyLabels opening) rest true
+    have stack := TurnContraction.flatFoldable_turn_pair_iff first (valleyLabels opening) rest true
+    rw [read]
+    exact solver.trans (core.trans stack.symm)
+
 /-- In a word with no valley and exactly two east turns, terminal
 exposure supplies an extreme finish. -/
 theorem no_valley_two_east_extreme_finish_of_terminal_exposure {w : List Junction}
