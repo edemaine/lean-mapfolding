@@ -1037,7 +1037,10 @@ run preserves both cached acceptance and static foldability.
   every maximal gap, so the full span-parity obligation also reduces to
   lower components without sufficient edge anchors. If the word has ray
   endpoints and no adjacent east-west valley, every gap has an anchor.
-  In that case only uncovered lower components require this argument.
+  In that case only uncovered lower components with internal rays require
+  this argument. When a sublevel component has no internal rays, inserting
+  aligned opposite ray pairs across an overlap preserves diagram validity
+  and proves that all its gaps have the same right-end phase.
   A covered ceiling with known span parity also determines one missing
   interior child parity from the other children. An anchored edge then
   recovers that child's visible phase from its lower components.

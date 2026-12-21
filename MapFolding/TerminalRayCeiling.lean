@@ -1,4 +1,5 @@
 import MapFolding.CeilingReversal
+import MapFolding.RayPairInsertion
 
 /-! A marked final ceiling can use the component orders of the diagram
 clipped immediately before the last ray. -/
@@ -3104,13 +3105,277 @@ theorem mem_raysWithin_iff_in_span
       (Within.of_overlap lowA.le (gap_overlap_at_end pass (order.gaps _) (Or.inr rfl)).symm).trans under,
       (Within.of_overlap lowB.le (gap_overlap_at_end pass (order.gaps _) (Or.inl rfl)).symm).trans under⟩
 
-/-- A lower component still needs a phase proof when its two edges
-are not both anchored and coverage does not supply a second anchor. -/
+set_option maxHeartbeats 350000 in
+private theorem rightEndParity_eq_of_aligned_insertion
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (old : check (drawWord x height) = true) (s : AlignedRayPair (drawWord x height))
+    (valid : check s.diagram = true)
+    (beforeBound : ∀ r, r ∈ drawWord x height → s.selected r = true →
+      ∀ p ∈ r.start :: (s.prefixMarks r).map Prod.fst, if r.forward then p < s.left else s.right < p)
+    (afterBound : ∀ r, r ∈ drawWord x height → s.selected r = true →
+      ∀ p ∈ (s.suffixMarks r).map Prod.fst ++ [r.finish], if r.forward then s.right < p else p < s.left)
+    {p q : Gap word} (hp : height (gapRun word p) ≤ s.ceiling)
+    (hq : height (gapRun word q) ≤ s.ceiling)
+    (pLeft : x (gapLeft word p) < s.left) (pRight : s.left < x (gapRight word p))
+    (qLeft : x (gapLeft word q) < s.left) (qRight : s.left < x (gapRight word q)) :
+    rightEndParity word p = rightEndParity word q := by
+  obtain ⟨coords, levels, newOrder, newRead⟩ := exists_drawWord_of_check valid
+  have newCheck : check (drawWord coords levels) = true := by rw [newRead]; exact valid
+  have newInjective := drawWord_height_injective_of_check newCheck
+  have aligned {j k : Fin (RayDiagram.word s.diagram).length}
+      (rj : (RayDiagram.word s.diagram).get j = .north)
+      (rk : (RayDiagram.word s.diagram).get k = .north)
+      (cj : (junctionAbscissas s.diagram)[j.val]? = some s.left)
+      (ck : (junctionAbscissas s.diagram)[k.val]? = some s.left) : j.val % 2 = k.val % 2 := by
+    have position (i : Fin (RayDiagram.word s.diagram).length)
+        (p : (junctionAbscissas s.diagram)[i.val]? = some s.left) : coords (markerPoint i) = s.left := by
+      rw [← congrArg junctionAbscissas newRead, junctionAbscissas_drawWord, List.getElem?_map] at p
+      have lim : i.val < (List.finRange (RayDiagram.word s.diagram).length).length := by simp
+      rw [List.getElem?_eq_getElem lim] at p
+      have letter : (List.finRange (RayDiagram.word s.diagram).length)[i.val] = i := by apply Fin.ext; simp
+      rw [letter] at p
+      exact Option.some.inj p
+    exact (RayStationStack.aligned_agree newOrder newInjective
+      (drawWord_stations_separate_of_check newOrder newCheck) newCheck
+      (rj ▸ rfl) (rk ▸ rfl) ((position j cj).trans (position k ck).symm)).2
+  have index (g : Gap word) (heightBound : height (gapRun word g) ≤ s.ceiling)
+      (lo : x (gapLeft word g) < s.left) (hi : s.left < x (gapRight word g)) :
+      ∃ j : Fin (RayDiagram.word s.diagram).length,
+        (RayDiagram.word s.diagram).get j = .north ∧
+        (junctionAbscissas s.diagram)[j.val]? = some s.left ∧
+        j.val % 2 = rightEndParity word g := by
+    let seg := gapSegment order injective g
+    let r := seg.run
+    obtain ⟨before,after,read⟩ := List.append_of_mem seg.runMem
+    have rLeft : r.left ≤ s.left := by
+      have span := seg.run.point_between_edges (List.all_eq_true.mp (ordered_of_check old) r seg.runMem)
+        (Run.segment_endpoints_mem seg.segmentMem).1
+      exact span.1.trans lo.le
+    have rRight : s.left ≤ r.right := by
+      have span := seg.run.point_between_edges (List.all_eq_true.mp (ordered_of_check old) r seg.runMem)
+        (Run.segment_endpoints_mem seg.segmentMem).2
+      exact hi.le.trans span.2
+    have rHeight : r.height = height (gapRun word g) := gapSegment_height order injective g
+    have hit : s.selected r = true := by
+      change (decide (r.height ≤ s.ceiling) && r.covers s.left) = true
+      simp [rHeight,heightBound,Run.covers,rLeft,rRight]
+    have initial := beforeBound r seg.runMem hit
+    have final := afterBound r seg.runMem hit
+    obtain ⟨u,v,sides,data⟩ := s.old_gap_index read initial final
+    let k := (before.flatMap (fun q => (q.points.zip q.points.tail).map (q.height, ·))).length +
+      (s.prefixMarks r).length
+    change _[k]? = _ at data
+    rw [drawWord_traversalData order, List.getElem?_map] at data
+    have within : k < word.length + 1 := by
+      by_contra! not
+      rw [List.getElem?_eq_none (by simpa using not)] at data
+      cases data
+    let i : Gap word := ⟨k,within⟩
+    rw [List.getElem?_eq_getElem (by simpa using within)] at data
+    have atK : k < (List.finRange (word.length + 1)).length := by simpa using within
+    have entry : (List.finRange (word.length + 1))[k]'atK = i := by apply Fin.ext; simp [i]
+    rw [entry] at data
+    have facts := Option.some.inj data
+    change (if r.forward then u < s.left ∧ s.right < v else v < s.left ∧ s.right < u) at sides
+    have ⟨atU,atV⟩ := Prod.mk.inj (congrArg Prod.snd facts)
+    change x i.castSucc = u at atU
+    change x i.succ = v at atV
+    have sameRun : (gapSegment order injective i).run = r :=
+      drawWord_run_eq_of_height injective (gapSegment order injective i).runMem seg.runMem
+        ((gapSegment_height order injective i).trans (congrArg Prod.fst facts))
+    have endPoints := gapSegment_traversalEndpoints order injective old i
+    have dir : goingRight word i.val = r.forward := by
+      have width := order.gaps i
+      have span := (gapSegment order injective i).nonempty old
+      rw [Segment.traversalEndpoints,sameRun] at endPoints
+      cases k₁ : goingRight word i.val <;> cases k₂ : r.forward <;>
+        simp only [gapLeft,gapRight,k₁,k₂,Bool.false_eq_true,↓reduceIte,Prod.mk.injEq] at width endPoints ⊢ <;> omega
+    have ⟨leftI,rightI⟩ : (gapSegment order injective i).left < s.left ∧
+        s.left < (gapSegment order injective i).right := by
+      rw [Segment.traversalEndpoints,sameRun] at endPoints
+      have apart := s.apart
+      cases k₂ : r.forward <;>
+        simp only [k₂,Bool.false_eq_true,↓reduceIte,Prod.mk.injEq] at endPoints sides <;> omega
+    have throughG : seg.left < s.left ∧ s.left < seg.right := ⟨lo,hi⟩
+    have sameGap : i = g := by
+      by_contra diff
+      have sep := r.segments_separated (List.all_eq_true.mp (ordered_of_check old) r seg.runMem)
+        (sameRun ▸ (gapSegment order injective i).segmentMem) seg.segmentMem
+      have distinct : ((gapSegment order injective i).left,(gapSegment order injective i).right) ≠
+          (seg.left,seg.right) := by
+        intro pair
+        apply diff (gapSegment_injective order injective ?_)
+        have eqOfBounds {u v : Segment (drawWord x height)}
+            (run : u.run = v.run) (ends : (u.left,u.right) = (v.left,v.right)) : u = v := by
+          cases u
+          cases v
+          cases run
+          obtain ⟨l,r⟩ := Prod.mk.inj ends
+          cases l
+          cases r
+          rfl
+        exact eqOfBounds sameRun pair
+      rcases sep distinct with left | right
+      · exact rightI.not_ge (left.trans throughG.1.le)
+      · exact throughG.2.not_ge (right.trans leftI.le)
+    let jVal := ((before.map s.update).flatMap (fun q => (q.points.zip q.points.tail).map (q.height, ·))).length +
+      (s.prefixMarks r).length + if r.forward then 0 else 1
+    have mark := s.word_at_left_marker read hit
+    have jIn : jVal < (RayDiagram.word s.diagram).length := (List.getElem?_eq_some_iff.mp mark.1).choose
+    let j : Fin (RayDiagram.word s.diagram).length := ⟨jVal,jIn⟩
+    refine ⟨j,Option.some.inj ((List.getElem?_eq_getElem jIn).symm.trans mark.1),mark.2,?_⟩
+    rw [← sameGap, rightEndParity,dir]
+    have parity := s.preceding_gaps_parity before
+    change jVal % 2 = _
+    dsimp [jVal,i,k]
+    cases r.forward <;> simp only [Bool.false_eq_true,↓reduceIte] <;> omega
+  obtain ⟨j,jRay,jx,jParity⟩ := index p hp pLeft pRight
+  obtain ⟨k,kRay,kx,kParity⟩ := index q hq qLeft qRight
+  exact jParity.symm.trans ((aligned jRay kRay jx kx).trans kParity)
+
+
+set_option maxHeartbeats 1000000 in
+private theorem rightEndParity_eq_of_clean_unit
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true) (unit ceiling : Nat)
+    (empty : ∀ g : Gap word, height (gapRun word g) ≤ ceiling →
+      x (gapLeft word g) ≤ unit → unit < x (gapRight word g) →
+      ∀ j : Fin word.length, (word.get j).switchWalls = true →
+        ¬ InGap x (markerPoint j) g)
+    {p q : Gap word} (hp : height (gapRun word p) ≤ ceiling)
+    (hq : height (gapRun word q) ≤ ceiling)
+    (pLeft : x (gapLeft word p) ≤ unit) (pRight : unit < x (gapRight word p))
+    (qLeft : x (gapLeft word q) ≤ unit) (qRight : unit < x (gapRight word q)) :
+    rightEndParity word p = rightEndParity word q := by
+  let z (p : WordPoint word) := 3 * x p
+  let runs := drawWord z height
+  have ord : WordDrawingOrder z height := ⟨fun g => by dsimp [z]; have := order.gaps g; omega,
+    order.east,order.west⟩
+  have old : check runs = true := by
+    change check (drawWord ((3 * ·) ∘ x) (id ∘ height)) = true
+    rw [drawWord_reindex]
+    exact (show CoordinateOrder (drawWord x height) (3 * ·) id from
+      ⟨fun {_ _} _ _ => by omega,fun {_ _} _ _ => Iff.rfl⟩).check_reindex.trans checked
+  let a := 3 * unit + 1
+  let b := 3 * unit + 2
+  have clear (r : Run) (hr : r ∈ runs) (c : Nat) (hc : c ∈ r.points) : c < a ∨ b < c := by
+    change r ∈ drawWord ((3 * ·) ∘ x) (id ∘ height) at hr
+    rw [drawWord_reindex] at hr
+    obtain ⟨u,_,rfl⟩ := List.mem_map.mp hr
+    have points : (u.reindex (3 * ·) id).points = u.points.map (3 * ·) := by
+      simp [Run.points,Run.reindex,List.map_append,List.map_map,Function.comp_def]
+      intros
+      rfl
+    rw [points] at hc
+    obtain ⟨d,_,rfl⟩ := List.mem_map.mp hc
+    dsimp [a,b]
+    omega
+  let s := AlignedRayPair.atWindow a b (by dsimp [a,b]; omega) ceiling clear
+  have bounds (r : Run) (hr : r ∈ runs) (hit : s.selected r = true) :=
+    AlignedRayPair.window_bounds old a b s.apart ceiling clear hr hit
+  have safe (r : Run) (hr : r ∈ runs) (hit : s.selected r = true) (l u : Nat)
+      (gap : (l,u) ∈ r.segments) (lo : l < a) (hi : b < u)
+      (t : Run) (ht : t ∈ runs) (m : RayMatching.Mark) (hm : m ∈ t.marks) :
+      ¬ (l < m.1 ∧ m.1 < u) := by
+    let seg : Segment runs := ⟨r,l,u,hr,gap⟩
+    obtain ⟨g,read⟩ := (gapSegment_bijective ord injective).2 seg
+    have level : height (gapRun word g) = r.height := by
+      rw [← gapSegment_height ord injective,read]
+    have left : z (gapLeft word g) = l := congrArg Segment.left read
+    have right : z (gapRight word g) = u := congrArg Segment.right read
+    have low : height (gapRun word g) ≤ ceiling := by
+      rw [level]
+      exact of_decide_eq_true (Bool.and_eq_true_iff.mp hit).1
+    obtain ⟨j,c,tag,_,pos⟩ := drawWord_mark_origin_of_order ord ht hm
+    have ray : (word.get j).switchWalls = true := by
+      rw [switchWalls_eq_isRay]
+      simp [tag]
+    have atMark : m.1 = z (markerPoint j) := congrArg Prod.fst pos
+    intro here
+    apply empty g low (by dsimp [z,a] at left lo; omega) (by dsimp [z,b] at right hi; omega) j ray
+    unfold InGap
+    dsimp [z] at left right atMark
+    omega
+  have valid := s.check_diagram old (fun r hr hit => (bounds r hr hit).1)
+    (fun r hr hit => (bounds r hr hit).2) safe
+  apply rightEndParity_eq_of_aligned_insertion ord injective old s valid
+    (fun r hr hit => (bounds r hr hit).1) (fun r hr hit => (bounds r hr hit).2) hp hq
+  all_goals dsimp [z,a,s,AlignedRayPair.atWindow]; omega
+
+/-- All gaps of a sublevel component with no internal rays have the same
+folded right side. This also fixes the phase along the upper boundary. -/
+theorem visibleGapsHaveSpanPhase_of_no_internal_rays
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true)
+    (root : Segment (drawWord x height))
+    (none : raysWithin order injective root = ∅) :
+    root.VisibleGapsHaveSpanPhase order injective := by
+  let seg := gapSegment order injective
+  have clear {j : Fin word.length} (ray : (word.get j).switchWalls = true)
+      {q : Gap word} (own : (seg q).Within root) : ¬ InGap x (markerPoint j) q := by
+    intro passes
+    have limit := span_bounds own
+    have left : root.spanLeft < x (markerPoint j) := limit.1.trans_lt passes.1
+    have right : x (markerPoint j) < root.spanRight := passes.2.trans_le limit.2
+    have mem := (mem_raysWithin_iff_in_span order injective checked root ray).mpr ⟨left,right⟩
+    rw [none] at mem
+    exact Finset.notMem_empty _ mem
+  let phase (g : Segment (drawWord x height)) :=
+    rightEndParity word ((gapSegment_bijective order injective).surjective.hasRightInverse.choose g)
+  have phase_gap (p : Gap word) : phase (seg p) = rightEndParity word p := by
+    exact congrArg (rightEndParity word) (gapSegment_injective order injective
+      ((gapSegment_bijective order injective).surjective.hasRightInverse.choose_spec (seg p)))
+  have step {u v : Segment (drawWord x height)} (owned : u.Within root)
+      (edge : OverlapsBelow root.height u v) : phase u = phase v := by
+    obtain ⟨p,rfl⟩ := (gapSegment_bijective order injective).2 u
+    obtain ⟨q,rfl⟩ := (gapSegment_bijective order injective).2 v
+    rw [phase_gap,phase_gap]
+    let atX := max (x (gapLeft word p)) (x (gapLeft word q))
+    have pLo : x (gapLeft word p) ≤ atX := le_max_left _ _
+    have qLo : x (gapLeft word q) ≤ atX := le_max_right _ _
+    have pHi : atX < x (gapRight word p) := max_lt (order.gaps p) edge.2.2.2
+    have qHi : atX < x (gapRight word q) := max_lt edge.2.2.1 (order.gaps q)
+    have level (p : Gap word) : (seg p).height = height (gapRun word p) :=
+      gapSegment_height order injective p
+    apply rightEndParity_eq_of_clean_unit order injective checked atX root.height _ _ _
+      pLo pHi qLo qHi
+    · intro g low fromG untilG j ray
+      apply clear ray
+      have overlaps : (seg g).Overlaps (seg p) := ⟨fromG.trans_lt pHi,pLo.trans_lt untilG⟩
+      have path := ConnectedBelow.of_overlap (show (seg g).height ≤ root.height from (level g).trans_le low)
+        owned.height_le overlaps
+      exact path.trans owned
+    · exact (level p).symm.trans_le edge.1
+    · exact (level q).symm.trans_le edge.2.1
+  have pathPhase {p : Segment (drawWord x height)}
+      (path : Relation.ReflTransGen (OverlapsBelow root.height) root p) : phase root = phase p := by
+    induction path with
+    | refl => rfl
+    | @tail a b reach edge ih =>
+      exact ih.trans (step (ConnectedBelow.symm ⟨le_rfl,edge.1,reach⟩) edge)
+  have all (p : Segment (drawWord x height)) (own : p.Within root) : phase root = phase p :=
+    pathPhase own.symm.2.2
+  obtain ⟨right,owned,endpt⟩ := root.spanRight_attained
+  obtain ⟨q,rfl⟩ := (gapSegment_bijective order injective).2 right
+  intro p pm _ _ _ _ t edge
+  have atRight : x t = x (gapRight word q) := edge.trans endpt.symm
+  have same := RayStationStack.coincident_point_parity order injective
+    (drawWord_stations_separate_of_check order checked) checked atRight
+  have cut : (t.val + 1) % 2 = rightEndParity word q := by
+    cases dir : goingRight word q.val <;> simp [gapRight,rightEndParity,dir] at same ⊢ <;> omega
+  rw [cut,← phase_gap q,← phase_gap p,← all _ owned,← all _ pm]
+
+/-- A lower component with internal rays still needs a phase proof when
+its two edges lack anchors and coverage cannot supply the missing phase. -/
 def RemainingLowerVisiblePhases (word : List Junction) : Prop :=
   ∀ (x : WordPoint word → Nat) (height : RunIndex word → Nat)
     (order : WordDrawingOrder x height) (injective : Function.Injective height),
     check (drawWord x height) = true → ∀ g : Gap word,
       ¬ (gapSegment order injective g).IsTop →
+      (raysWithin order injective (gapSegment order injective g)).Nonempty →
       ¬ (∀ b, GapEdgeHasAnchor order injective g b) →
       (GapCovered x height g → ∀ b, ¬ GapEdgeHasAnchor order injective g b) →
       (∀ child : LowerComponent (gapSegment order injective g),
@@ -3137,6 +3402,10 @@ theorem visibleGapsHaveSpanPhase_of_remaining_lower
         rw [show seg p = _ from read]
         exact (mem_belowHeight.mp child.val.runMem).2
       exact read ▸ ih p low
+    by_cases withRays : (raysWithin order injective (seg g)).Nonempty
+    swap
+    · exact visibleGapsHaveSpanPhase_of_no_internal_rays order injective checked _
+        (Finset.not_nonempty_iff_eq_empty.mp withRays)
     by_cases top : (seg g).IsTop
     · exact visibleGapsHaveSpanPhase_of_top checked top phase
     by_cases both : ∀ b, GapEdgeHasAnchor order injective g b
@@ -3150,7 +3419,7 @@ theorem visibleGapsHaveSpanPhase_of_remaining_lower
       apply chain.visibleGapsHaveSpanPhase_of_one_edge checked covered _ (anchor.spanEdgeAnchor checked phase)
       intro t
       exact phase _ (covered_child_within_ceiling chain checked t)
-    · exact remaining x height order injective checked g top both
+    · exact remaining x height order injective checked g top withRays both
         (fun covered b anchor => one ⟨covered,b,anchor⟩) phase
 
 theorem checkedSpanSides_of_remaining_lower_visible_phases {word : List Junction}
@@ -3168,6 +3437,7 @@ theorem checkedSpanSides_of_uncovered_lower_visible_phases
       (order : WordDrawingOrder x height) (injective : Function.Injective height),
       check (drawWord x height) = true → ∀ g : Gap word,
         ¬ (gapSegment order injective g).IsTop → ¬ GapCovered x height g →
+        (raysWithin order injective (gapSegment order injective g)).Nonempty →
         ¬ (∀ b, GapEdgeHasAnchor order injective g b) →
         (∀ child : LowerComponent (gapSegment order injective g),
           child.val.ofBelowHeight.Within (gapSegment order injective g) →
@@ -3175,12 +3445,12 @@ theorem checkedSpanSides_of_uncovered_lower_visible_phases
         (gapSegment order injective g).VisibleGapsHaveSpanPhase order injective) :
     CheckedSpanSides word := by
   apply checkedSpanSides_of_remaining_lower_visible_phases
-  intro x height order injective checked g notTop notBoth coveredNotAnchored phase
+  intro x height order injective checked g notTop withRays notBoth coveredNotAnchored phase
   have uncovered (cover : GapCovered x height g) : False := by
     obtain ⟨b, anchor⟩ := exists_gap_edge_anchor_of_no_east_west (order := order) (injective := injective)
       checked g head tail noEW
     exact coveredNotAnchored cover b anchor
-  exact remaining x height order injective checked g notTop uncovered notBoth phase
+  exact remaining x height order injective checked g notTop uncovered withRays notBoth phase
 
 set_option maxHeartbeats 1000000 in
 /-- A known span parity can supply the phase at a missing edge
