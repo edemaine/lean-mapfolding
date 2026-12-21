@@ -850,6 +850,13 @@ with the same ray-diagram specification.
 the remaining obligations in `solveAssignment_correct_iff_no_long_alternating_runs`.
 `solveAssignment_correct_of_remaining_ceiling_cases` combines the two
 ceiling obligations for soundness with the remaining completeness case.
+The stronger reduction `solveAssignment_correct_of_highest_gaps_after_paired_caps`
+handles every highest gap with a visible ray. Its remaining soundness
+cases have a highest gap with no visible rays and a single lower component.
+The remaining north-opening completeness cases have at least five ray
+letters and four turns and exclude the two double-descent valley orientations.
+[FourRayCompleteness.lean](MapFolding/FourRayCompleteness.lean) checks the
+reduced words with at most four rays using explicit diagrams and LRAT refutations.
 The reduced-word criterion excludes adjacent EE and WW. Deleting
 such a pair preserves cached acceptance and static
 foldability.

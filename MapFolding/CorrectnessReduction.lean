@@ -5,6 +5,7 @@ import MapFolding.RayTurnPairContraction
 import MapFolding.RayTurnPairInsertion
 import MapFolding.RayReflection
 import MapFolding.SevenJunctions
+import MapFolding.FourRayCompleteness
 import MapFolding.CeilingCutPorts
 import MapFolding.TurnContraction
 import MapFolding.AlternatingRayReduction
@@ -3715,6 +3716,27 @@ theorem solveAssignment_complete_iff_excluding_three_turns_and_double_descent_va
     · exact complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
         count adjusted reduced long valley highest smaller head last before double (Nat.lt_of_not_ge few) folded
 
+/-- The remaining reduced completeness cases have at least five rays
+and four turns, outside both double-descent valley families. -/
+theorem solveAssignment_complete_iff_remaining_north_cases_with_five_rays :
+    (∀ {n : Nat} (mv : Assignment (n + 1)), FlatFoldable mv → solveAssignment mv = true) ↔
+      RemainingNorthCompletenessWith (fun w =>
+        ¬ (DoubleDescentValleyTail w ∨ DoubleDescentValleyTail (reverseWord w)) →
+        3 < (w.filter (fun j => !j.switchWalls)).length →
+        4 < (w.filter Junction.switchWalls).length →
+        FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true) := by
+  constructor
+  · intro complete w _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ head last valley _ _ _
+    exact (solveAssignment_complete_iff_north_endpoint_with_east_before_west.mp complete) w head last valley
+  · intro complete
+    apply solveAssignment_complete_iff_excluding_three_turns_and_double_descent_valleys.mpr
+    intro w len obs chains turns cont splice alt right nested pairs unarranged rejected count adjusted
+      reduced long separated highest smaller head last before double many folded
+    by_cases few : (w.filter Junction.switchWalls).length ≤ 4
+    · exact solveWordCached_complete_of_reduced_four_rays few head last reduced separated before many folded
+    · exact complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
+        count adjusted reduced long separated highest smaller head last before double many (Nat.lt_of_not_ge few) folded
+
 /-- Completeness follows from exposed splits of reduced ray-ended
 valleys and extreme finishes of reduced exposed factors with ray endpoints.
 The construction handles all exposed words with at most two turns
@@ -3987,12 +4009,13 @@ theorem solveAssignment_correct_of_highest_gaps_after_paired_caps
     (complete : RemainingNorthCompletenessWith (fun w =>
       ¬ (DoubleDescentValleyTail w ∨ DoubleDescentValleyTail (reverseWord w)) →
       3 < (w.filter (fun j => !j.switchWalls)).length →
+      4 < (w.filter Junction.switchWalls).length →
       FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true))
     {n : Nat} (mv : Assignment (n + 1)) :
     solveAssignment mv = true ↔ FlatFoldable mv :=
   ⟨solveAssignment_sound_of_compatible_drawing_orders
       (compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps orders) mv,
-    solveAssignment_complete_iff_excluding_three_turns_and_double_descent_valleys.mpr complete mv⟩
+    solveAssignment_complete_iff_remaining_north_cases_with_five_rays.mpr complete mv⟩
 
 /-- The remaining ceiling wall orders and north-opening completeness
 cases with at least four turns suffice for correctness of the cached solver. -/
