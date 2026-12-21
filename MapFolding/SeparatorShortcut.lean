@@ -732,7 +732,14 @@ theorem word_of_slice_inside_right_excursion {pre middle post : List Run} {a b :
       entering.switchWalls = true ∧ leaving.switchWalls = true ∧
       word full = before ++ entering :: (word inside ++ leaving :: after) ∧
       (pre ≠ [] ∨ post ≠ [] → before ≠ [] ∨ after ≠ []) ∧
-      ∃ front back, columns full = front ++ columns inside ++ back ∧ front.length = before.length + 1 := by
+      ∃ front back, columns full = front ++ columns inside ++ back ∧ front.length = before.length + 1 ∧
+        ∀ cut : Nat,
+          (∀ m ∈ a.marks, line < m.1 → cut ≤ m.1) →
+          (∀ m ∈ b.marks, line < m.1 → cut ≤ m.1) →
+          line < cut → cut ≤ a.right → cut ≤ b.right →
+          let shortened := pre ++ a.clipped 0 cut :: b.clipped 0 cut :: post
+          word shortened = before ++ entering :: (if a.height > b.height then .east else .west) :: leaving :: after ∧
+          columns shortened = front ++ [(a.height, line, cut), (b.height, cut, line)] ++ back := by
   let full := pre ++ a :: (middle ++ b :: post)
   let head := a.clipped line bound
   let last := b.clipped line bound
@@ -842,7 +849,7 @@ theorem word_of_slice_inside_right_excursion {pre middle post : List Run} {a b :
       rw [show data b = ((b.points.zip b.points.tail).map (b.height, ·)) from rfl, bPoints, zip_tail_at_crossing]
       simp only [data, List.map_append, lastShape, departure,
         last, Run.clipped_height, List.tail_cons]
-    refine ⟨pre.flatMap data ++ approach, departure ++ post.flatMap data, ?_, ?_⟩
+    refine ⟨pre.flatMap data ++ approach, departure ++ post.flatMap data, ?_, ?_, ?_⟩
     · change columns full = pre.flatMap data ++ approach ++ columns (slice full line bound) ++
         (departure ++ post.flatMap data)
       rw [clip, dataEq, dataEq]
@@ -856,7 +863,84 @@ theorem word_of_slice_inside_right_excursion {pre middle post : List Run} {a b :
         approach, List.length_zip, List.length_tail, List.length_append, List.length_nil, firstPoints, List.length_cons,
         Nat.zero_add, min_eq_right (Nat.sub_le _ _)]
       omega
-
+    · intro cut pastA pastB beyond aReaches bReaches
+      have keptMark (r : Run) (valid : r.wellOrdered = true) (m : Mark)
+          (mem : m ∈ r.marks) (before : m.1 ≤ line) :
+          (decide (0 < m.1) && decide (m.1 < cut)) = true := by
+        exact Bool.and_eq_true_iff.mpr ⟨decide_eq_true (r.mark_inside valid mem).1.pos,
+          decide_eq_true (before.trans_lt beyond)⟩
+      obtain ⟨oldA, newA⟩ := ordered_marks_at_crossing aOrder readA
+      obtain ⟨oldB, newB⟩ := ordered_marks_at_crossing bOrder readB
+      let clippedA := a.clipped 0 cut
+      let clippedB := b.clipped 0 cut
+      let kept (m : Mark) := decide (0 < m.1) && decide (m.1 < cut)
+      have takeA : clippedA.marks = aBefore ++ [(line, ac)] := by
+        have keepBefore : aBefore.filter kept = aBefore := by
+          apply List.filter_eq_self.mpr
+          intro m mem
+          have below : m.1 < line := by simpa only [goRight, ↓reduceIte] using oldA m mem
+          exact keptMark a aOrder m (readA.symm ▸ List.mem_append_left _ mem) below.le
+        have discardAfter : aAfter.filter kept = [] := by
+          apply List.filter_eq_nil_iff.mpr
+          intro m mem keep
+          have tooFar := pastA m (readA.symm ▸ List.mem_append_right _ (List.mem_cons_of_mem _ mem))
+            (by simpa only [goRight, ↓reduceIte] using newA m mem)
+          exact tooFar.not_gt (of_decide_eq_true (Bool.and_eq_true_iff.mp keep).2)
+        rw [show clippedA.marks = a.marks.filter kept from Run.clipped_marks a 0 cut]
+        have keepMiddle : kept (line, ac) = true := keptMark a aOrder (line, ac) amark le_rfl
+        simp only [readA, List.filter_append, List.filter_cons, keepBefore, keepMiddle, ↓reduceIte,
+          discardAfter]
+      have takeB : clippedB.marks = (line, bc) :: bAfter := by
+        have discardBefore : bBefore.filter kept = [] := by
+          apply List.filter_eq_nil_iff.mpr
+          intro m mem keep
+          have tooFar := pastB m (readB.symm ▸ List.mem_append_left _ mem)
+            (by simpa only [returnLeft, Bool.false_eq_true, ↓reduceIte] using oldB m mem)
+          exact tooFar.not_gt (of_decide_eq_true (Bool.and_eq_true_iff.mp keep).2)
+        have keepAfter : bAfter.filter kept = bAfter := by
+          apply List.filter_eq_self.mpr
+          intro m mem
+          have below : m.1 < line := by simpa only [returnLeft, Bool.false_eq_true, ↓reduceIte] using newB m mem
+          exact keptMark b bOrder m (readB.symm ▸ List.mem_append_right _ (List.mem_cons_of_mem _ mem)) below.le
+        rw [show clippedB.marks = b.marks.filter kept from Run.clipped_marks b 0 cut]
+        have keepMiddle : kept (line, bc) = true := keptMark b bOrder (line, bc) bmark le_rfl
+        simp only [readB, List.filter_append, List.filter_cons, discardBefore, keepMiddle, ↓reduceIte,
+          keepAfter, List.nil_append]
+      obtain ⟨pref, sameRead, stubRead⟩ := word_in_same_prefix pre
+        (r := a) (s := clippedA) (tail := middle ++ b :: post) (rest := clippedB :: post)
+        (Run.clipped_height a 0 cut).symm
+      have eq := List.append_cancel_right (sameRead.symm.trans readPre)
+      have aLevel : clippedA.height = a.height := Run.clipped_height a 0 cut
+      have bLevel : clippedB.height = b.height := Run.clipped_height b 0 cut
+      constructor
+      · change word (pre ++ clippedA :: clippedB :: post) = _
+        rw [stubRead, eq]
+        cases post <;> simp [word, takeA, takeB, aLevel, bLevel, after, enter, leave, lettersOfMarks, List.append_assoc]
+      · have aEnds : clippedA.start = a.start ∧ clippedA.finish = cut := by
+          have dir : a.start < a.finish := of_decide_eq_true goRight
+          simp only [clippedA, Run.clipped, goRight, ↓reduceIte, Nat.zero_max, Run.left,
+            min_eq_left dir.le, min_eq_left aReaches, and_self]
+        have bEnds : clippedB.start = cut ∧ clippedB.finish = b.finish := by
+          have dir : b.finish ≤ b.start := Nat.le_of_not_gt (of_decide_eq_false returnLeft)
+          simp only [clippedB, Run.clipped, returnLeft, Bool.false_eq_true, ↓reduceIte, Nat.zero_max,
+            min_eq_left bReaches, Run.left, min_eq_right dir, and_self]
+        have pointsA : clippedA.points = firstPoints ++ line :: [cut] := by
+          simp only [Run.points, aEnds.1, aEnds.2, takeA, List.map_append, List.map_cons, List.map_nil,
+            firstPoints, List.cons_append, List.append_assoc, List.nil_append]
+        have pointsB : clippedB.points = [cut] ++ line :: restPoints := by
+          simp only [Run.points, bEnds.1, bEnds.2, takeB, List.map_cons, restPoints, List.cons_append, List.nil_append]
+        have dataA : data clippedA = approach ++ [(a.height, line, cut)] := by
+          rw [show data clippedA = (clippedA.points.zip clippedA.points.tail).map (clippedA.height, ·) from rfl,
+            pointsA, zip_tail_at_crossing]
+          simp only [aLevel, approach, List.map_append, List.tail_cons, List.zip_cons_cons, List.zip_nil_right,
+            List.map_cons, List.map_nil]
+        have dataB : data clippedB = (b.height, cut, line) :: departure := by
+          simp only [data, pointsB, bLevel, departure, List.cons_append, List.nil_append, List.tail_cons,
+            List.zip_cons_cons, List.map_cons]
+        change columns (pre ++ clippedA :: clippedB :: post) = _
+        rw [dataEq]
+        simp only [List.flatMap_append, List.flatMap_cons, dataA, dataB, List.append_assoc, List.cons_append,
+          List.nil_append]
 
 /-- If the original drawing has a complete run outside the excursion,
 the inside word with two added caps is strictly shorter. -/
@@ -880,6 +964,43 @@ theorem capped_word_of_slice_inside_right_excursion_shorter
   conv_rhs => rw [read]
   simp only [List.length_cons, List.length_append, List.length_nil]
   omega
+
+/-- The checked shortcut one unit to the right of a separator keeps
+both aligned rays. Its exterior segments have the same traversal
+data as in the original drawing. -/
+theorem checked_right_ray_shortcut
+    {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
+    (evenPoints : ∀ r ∈ pre ++ a :: (middle ++ b :: post), ∀ p ∈ r.points, p % 2 = 0)
+    (evenLine : line % 2 = 0) (positive : 0 < line)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ r ∈ pre ++ middle ++ post, r.right < line ∨ line < r.left)
+    (separate : IsSeparator (pre ++ a :: (middle ++ b :: post)) line)
+    (goRight : a.forward = true) (nontrivial : middle ≠ []) :
+    let full := pre ++ a :: (middle ++ b :: post)
+    let inside := slice full line bound
+    let short := slice full 0 (line + 1)
+    let columns (rs : List Run) := (Segment.all rs).map (fun s => (s.height, s.traversalEndpoints))
+    check short = true ∧ (word short).length < (word full).length ∧
+    ∃ (before after : List Junction) (enter leave : Junction) (front back : List (Nat × Nat × Nat)),
+      enter.switchWalls = true ∧ leave.switchWalls = true ∧
+      word full = before ++ enter :: (word inside ++ leave :: after) ∧
+      word short = before ++ enter :: (if a.height > b.height then .east else .west) :: leave :: after ∧
+      columns full = front ++ columns inside ++ back ∧
+      columns short = front ++ [(a.height, line, line + 1), (b.height, line + 1, line)] ++ back ∧
+      front.length = before.length + 1 := by
+  obtain ⟨valid, shorter, shape, _, _⟩ := check_slice_replacing_excursion_by_turn checked bounded evenPoints evenLine
+    positive aCross bCross apart separate nontrivial
+  simp only [goRight, ↓reduceIte] at valid shorter shape
+  obtain ⟨before, after, enter, leave, entering, leaving, read, _, front, back, columns, offset, shortcut⟩ :=
+    word_of_slice_inside_right_excursion checked bounded aCross bCross apart separate goRight
+  obtain ⟨shortRead, shortData⟩ := shortcut (line + 1) (fun _ _ h => Nat.succ_le_of_lt h)
+    (fun _ _ h => Nat.succ_le_of_lt h)
+    (by omega) (by omega) (by omega)
+  rw [← shape] at shortRead shortData
+  exact ⟨valid, shorter, before, after, enter, leave, front, back, entering, leaving,
+    read, shortRead, columns, shortData, offset⟩
 
 end MapFolding.RayDiagram
 
