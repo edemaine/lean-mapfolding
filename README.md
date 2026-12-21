@@ -1125,6 +1125,8 @@ For a west-east peak, a sufficiently long ray extension forces a
 nested match. For a double descent, reversing the exposed one-east
 suffix gives an extreme start. The additional turn and ray run extend
 the drawing on the far side without covering that start.
+The west-east-west finish uses a long ray extension to force the nested
+match in reverse. Its positioned drawing starts beyond all lower runs.
 [CorrectnessReduction.lean](MapFolding/CorrectnessReduction.lean)
 A split exposed on the two folded sides of a static wall order induces
 the required terminal exposure in each factor by restriction and reversal.

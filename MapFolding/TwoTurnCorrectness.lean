@@ -124,6 +124,17 @@ theorem exists_ray_runs_of_two_turns {w : List Junction} {turn₁ turn₂ : Junc
   obtain ⟨rightLabels,rfl⟩ := list_is_ray_labels rightRays
   exact ⟨leftLabels,middleLabels,rightLabels,by simp [List.append_assoc]⟩
 
+/-- Reading three turns determines the four ray runs between and around them. -/
+theorem exists_ray_runs_of_three_turns {w : List Junction} {a b c : Junction}
+    (read : w.filter (fun j => !j.switchWalls) = [a,b,c]) :
+    ∃ left before after right : List Ray,
+      w = valleyLabels left ++ [a] ++ valleyLabels before ++ [b] ++
+        valleyLabels after ++ [c] ++ valleyLabels right := by
+  obtain ⟨left, tail, rfl, leftRays, tailRead⟩ := read_first_turn read
+  obtain ⟨before, after, right, rfl⟩ := exists_ray_runs_of_two_turns tailRead
+  obtain ⟨leftLabels, rfl⟩ := list_is_ray_labels leftRays
+  exact ⟨leftLabels, before, after, right, by simp [List.append_assoc]⟩
+
 /-- A word with at most two turns and an east turn before a west turn
 has three ray runs separated by those two turns. -/
 theorem exists_valley_labels_of_at_most_two_turns (w : List Junction)

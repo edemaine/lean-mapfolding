@@ -1832,6 +1832,12 @@ theorem two_east_extreme_finish_of_terminal_exposure
   rw [backwards,reverseWord_reverseWord] at reads
   exact ⟨pre,ending,good,reads,outside⟩
 
+private theorem ray_match_length_le {a b : Int} {top bottom : List RayMatching.Ray}
+    (fit : RayMatching.Arrangable a b top bottom) : top.length ≤ bottom.length := by
+  induction fit with
+  | done => simp
+  | matchRay _ _ ih => simp only [List.length_cons,List.length_append]; omega
+
 /-- A peak with terminal exposure has a checked diagram with an
 extreme finish. A long ray extension rules out the outer match of the
 reversed valley, leaving the nested matches that construct the peak. -/
@@ -1867,12 +1873,7 @@ theorem peak_extreme_finish_of_terminal_exposure (first : Bool)
   rw [backwards] at reverse
   rcases three_turn_rays_matches_of_flatFoldable first _ _ _ _ marked leftMarked reverse with
     ⟨_,outer⟩ | ⟨pre,under,beyond,parts,fitLast,fitAscent⟩
-  · have matchLength {a b : Int} {top bottom : List RayMatching.Ray}
-        (fit : RayMatching.Arrangable a b top bottom) : top.length ≤ bottom.length := by
-      induction fit with
-      | done => simp
-      | matchRay _ _ ih => simp only [List.length_cons,List.length_append]; omega
-    have limit := matchLength outer
+  · have limit := ray_match_length_le outer
     simp only [List.length_reverse,long,List.length_replicate] at limit
     omega
   obtain ⟨floor,foot,entry,far,up,low,checked,read,_,floorFoot,footEntry,entryFar⟩ :=
@@ -1915,9 +1916,75 @@ theorem peak_extreme_finish_of_terminal_exposure (first : Bool)
   rw [wordTail,reverseWord_reverseWord] at tag
   exact ⟨pre,last,valid,tag,outside⟩
 
+/-- Terminal exposure of a west-east-west word forces a nested match
+in reverse. A sufficiently long ray extension eliminates the outer
+match, and the nested placement starts strictly beyond the other runs. -/
+theorem west_east_west_extreme_finish_of_terminal_exposure (first : Bool)
+    (left ascent floor right : List RayMatching.Ray) (starts : left ≠ []) :
+    let w := valleyLabels left ++ [.west] ++ valleyLabels ascent ++ [.east] ++
+      valleyLabels floor ++ [.west] ++ valleyLabels right
+    (∃ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed) →
+    ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
+      RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = w ∧
+        ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left := by
+  intro w exposed
+  obtain ⟨layout,free⟩ := exposed
+  let long := List.replicate (floor.length + 1) RayMatching.Ray.north
+  have leftMarked : (right ++ long).reverse ≠ [] := by simp [long]
+  have rightMarked : left.reverse ≠ [] := by simpa using starts
+  have reverseLabels (rs : List RayMatching.Ray) :
+      reverseWord (valleyLabels rs) = valleyLabels rs.reverse := reverseWord_ray_labels rs
+  have clear : .east ∉ valleyLabels long := by
+    intro mem
+    exact no_east_in_reverseWord (no_west_in_ray_labels long.reverse)
+      (by rwa [reverseLabels,List.reverse_reverse])
+  have extended := layout.flatFoldable_append_no_east_of_terminal_page free clear
+  have reflected := (flatFoldable_iff_reverseWord first (w ++ valleyLabels long)).mp extended
+  have eastTurn : reverseWord [Junction.east] = [.west] := rfl
+  have westTurn : reverseWord [Junction.west] = [.east] := rfl
+  have backwards : reverseWord w = valleyLabels right.reverse ++ [.east] ++
+      valleyLabels floor.reverse ++ [.west] ++ valleyLabels ascent.reverse ++ [.east] ++
+      valleyLabels left.reverse := by
+    simp only [w,reverseWord_append,reverseLabels,eastTurn,westTurn,List.append_assoc]
+  have longer : reverseWord (w ++ valleyLabels long) = valleyLabels (right ++ long).reverse ++
+      [.east] ++ valleyLabels floor.reverse ++ [.west] ++ valleyLabels ascent.reverse ++ [.east] ++
+      valleyLabels left.reverse := by
+    rw [reverseWord_append,reverseLabels,backwards,List.reverse_append]
+    simp only [valleyLabels,List.map_append,List.append_assoc]
+  rw [longer] at reflected
+  rcases three_turn_rays_matches_of_flatFoldable first _ _ _ _ leftMarked rightMarked reflected with
+    ⟨_,outer⟩ | ⟨pre,under,beyond,parts,fitLast,fitAscent⟩
+  · have limit := ray_match_length_le outer
+    simp only [List.reverse_reverse,List.length_reverse,List.length_append,long,List.length_replicate] at limit
+    omega
+  obtain ⟨base,foot,entry,far,up,low,checked,read,positive,baseFoot,footEntry,entryFar⟩ :=
+    RayDiagram.exists_positioned_three_turn_rays_of_nested_match right.reverse pre under beyond
+      ascent.reverse left.reverse fitLast fitAscent
+  let head : RayDiagram.Run := ⟨0,far,3,ascendingValleyMarks 1 right.reverse⟩
+  let tail : List RayDiagram.Run := [⟨far,base,0,RayDiagram.floorMarks base (pre ++ (under ++ beyond))⟩,
+    ⟨base,entry,2,up⟩,⟨entry,foot,1,low⟩]
+  change RayDiagram.check (head :: tail) = true at checked
+  change RayDiagram.word (head :: tail) = _ at read
+  have extreme (s : RayDiagram.Run) (mem : s ∈ tail) :
+      if head.forward then head.start < s.left else s.right < head.start := by
+    have heading : head.forward = true := by
+      change decide (0 < far) = true
+      exact decide_eq_true (by omega)
+    simp only [tail,List.mem_cons,List.not_mem_nil,or_false] at mem
+    rcases mem with rfl | rfl | rfl <;>
+      simp only [heading,ite_true,head,RayDiagram.Run.left] <;> omega
+  obtain ⟨before,last,valid,tag,outside⟩ := RayDiagram.exists_check_reverseWord_of_extreme_start
+    (RayDiagram.RunConnections.of_check checked) (RayDiagram.RunConditions.of_check checked) extreme
+  have reads : RayDiagram.word (head :: tail) = reverseWord w := by
+    rw [backwards,parts]
+    exact read
+  rw [reads,reverseWord_reverseWord] at tag
+  exact ⟨before,last,valid,tag,outside⟩
+
 /-- Completeness follows from exposed splits of reduced ray-ended
 valleys and extreme finishes of reduced exposed factors with ray endpoints.
-Every terminally exposed word with at most two turns is covered. -/
+The construction handles all exposed words with at most two turns,
+and exposed words whose turns are west, east, west. -/
 theorem solveAssignment_complete_of_reduced_exposure
     (split : ∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
       w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
@@ -1930,6 +1997,7 @@ theorem solveAssignment_complete_of_reduced_exposure
       w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
       .east ∈ w → ¬ [.east,.west] <:+: w →
       2 < (w.filter (fun j => !j.switchWalls)).length → ¬ HasLongAlternatingRayRun w →
+      w.filter (fun j => !j.switchWalls) ≠ [.west,.east,.west] →
       (∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) →
       ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
         RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = w ∧
@@ -2043,12 +2111,20 @@ theorem solveAssignment_complete_of_reduced_exposure
         · obtain ⟨phase,layout,free⟩ := exposed
           exact peak_extreme_finish_of_terminal_exposure phase left middle right starts ⟨layout,free⟩
         · simp at eastIn
+      by_cases westEastWest : w.filter (fun j => !j.switchWalls) = [.west,.east,.west]
+      · obtain ⟨left,ascent,floor,right,rfl⟩ := exists_ray_runs_of_three_turns westEastWest
+        have starts : left ≠ [] := by
+          rintro rfl
+          simp [valleyLabels,Junction.switchWalls,List.append_assoc] at head
+        obtain ⟨phase,layout,free⟩ := exposed
+        exact west_east_west_extreme_finish_of_terminal_exposure phase left ascent floor right starts
+          ⟨layout,free⟩
       have lastEast := terminalExposure_not_last_east shape head exposed
       have lastRay : w.getLast?.any Junction.switchWalls = true := by
         have someLast := List.getLast?_eq_some_getLast nonempty
         cases letter : w.getLast nonempty <;> simp_all [Junction.switchWalls]
       exact finish w shape head lastRay hasEast
-        (terminalExposure_not_infix_east_west shape head exposed) (by omega) long exposed
+        (terminalExposure_not_infix_east_west shape head exposed) (by omega) long westEastWest exposed
   apply solveAssignment_complete_of_terminal_exposure_splits
     (flatFoldable_hasTerminalExposureSplit_iff_reduced_valleys.mpr split)
   intro w first exposed
