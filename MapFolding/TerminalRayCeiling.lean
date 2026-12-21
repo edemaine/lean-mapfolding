@@ -9200,6 +9200,114 @@ theorem CoveredDecompositionWithBoundaryTurns.assemble
   obtain ⟨_, rootShape⟩ := CoveredDecompositionWithBoundaryTurns.toRootPorts shape
   exact rootShape.assemble stations checked top gm highest
 
+/-- The local attaching condition for a ceiling when its children's
+orders may enclose their roots. -/
+def CeilingAttachingTurnsCompatible (order : WordDrawingOrder x height)
+    (injective : Function.Injective height) (g : Gap word) : Prop :=
+  AttachingPortsCompatible order injective g (strictLowerColumns order injective g)
+    (fun A : CeilingContact (gapSegment order injective g) => A.val.val.ofBelowHeight) (fun _ => true)
+
+/-- A component has a recursive assembly whenever each of its
+sublevels has compatible attaching turns. -/
+theorem CoveredDecompositionWithRootPorts.of_compatible_attaching_turns
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (fits : ∀ p : Gap word, (gapSegment order injective p).Within (gapSegment order injective g) →
+      CeilingAttachingTurnsCompatible order injective p) :
+    CoveredDecompositionWithRootPorts order injective g true := by
+  classical
+  induction g using (measure fun p : Gap word => (gapSegment order injective p).height).wf.induction with
+  | h g ih =>
+    let seg := gapSegment order injective
+    have atRoof : CeilingAttachingTurnsCompatible order injective g := fits g (Within.refl _)
+    by_cases turns : ∀ j : Fin word.length, (seg j.castSucc).Within (seg g) →
+      (seg j.succ).Within (seg g) → (word.get j).switchWalls = false
+    · exact .turns turns
+    have children (A : CeilingContact (seg g)) (q : Gap word)
+        (eq : seg q = A.val.val.ofBelowHeight) :
+        CoveredDecompositionWithRootPorts order injective q true := by
+      have less : (seg q).height < (seg g).height := by
+        rw [eq]
+        exact (mem_belowHeight.mp A.val.val.runMem).2
+      apply ih q less
+      intro p own
+      change (seg p).Within (seg q) at own
+      exact fits p ((eq ▸ own).trans (contact_within_ceiling checked A))
+    by_cases covered : GapCovered x height g
+    · obtain ⟨m, ⟨chain⟩⟩ := exists_covered_ceiling_chain order injective stations checked covered
+      have same : chain.lowerColumns = strictLowerColumns order injective g :=
+        Finset.ext fun _ => (chain.mem_lowerColumns_iff_within checked).trans mem_strictLowerColumns.symm
+      refine .ceiling chain (fun _ => true) ?_ (fun t => children (chain.component t))
+      intro j incident
+      have root : IncidentCut (strictLowerColumns order injective g) g j := same ▸ incident
+      rcases atRoof root with edge | ⟨A, tag, atRoot⟩ | ⟨A, own, unused, sides⟩
+      · exact Or.inl edge
+      · obtain ⟨t, rfl⟩ := chain.component.surjective A
+        exact Or.inr (Or.inl ⟨t, tag, atRoot⟩)
+      · obtain ⟨t, rfl⟩ := chain.component.surjective A
+        exact Or.inr (Or.inr ⟨t, own, unused, same.symm ▸ sides⟩)
+    · have contact : Nonempty (CeilingContact (seg g)) := by
+        have pair : ∃ j : Fin word.length, (seg j.castSucc).Within (seg g) ∧ (seg j.succ).Within (seg g) := by
+          by_contra none
+          exact turns (fun j left right => (none ⟨j, left, right⟩).elim)
+        obtain ⟨j, before, after⟩ := pair
+        have strict {p : Gap word} (ne : p ≠ g) (own : (seg p).Within (seg g)) :
+            p ∈ strictLowerColumns order injective g :=
+          mem_strictLowerColumns.mpr ⟨lt_of_le_of_ne own.height_le
+            (fun h => ne (gapSegment_injective order injective (own.eq_of_height_eq checked h))), own⟩
+        by_cases same : j.castSucc = g
+        · have diff : j.succ ≠ g := fun eq => (Fin.castSucc_lt_succ (i := j)).ne (same.trans eq.symm)
+          obtain ⟨A, _⟩ := exists_contact_of_mem_strictLowerColumns checked (strict diff after)
+          exact ⟨A⟩
+        · obtain ⟨A, _⟩ := exists_contact_of_mem_strictLowerColumns checked (strict same before)
+          exact ⟨A⟩
+      exact .separated covered contact (fun _ => true) atRoof children
+
+/-- A location where the recursive ceiling construction needs a
+different wall placement. The turn is interior, attaches below the
+child's root, and cannot use the unused-page criterion there. -/
+def HasIncompatibleInteriorAttachment (order : WordDrawingOrder x height)
+    (injective : Function.Injective height) (g : Gap word) : Prop :=
+  ∃ (p : Gap word) (j : Fin word.length) (A : CeilingContact (gapSegment order injective p)),
+    (gapSegment order injective p).Within (gapSegment order injective g) ∧
+    IncidentCut (strictLowerColumns order injective p) p j ∧
+    x (markerPoint j) ≠ (gapSegment order injective p).spanLeft ∧
+    x (markerPoint j) ≠ (gapSegment order injective p).spanRight ∧
+    (gapSegment order injective (portColumn p j)).Within A.val.val.ofBelowHeight ∧
+    gapSegment order injective (portColumn p j) ≠ A.val.val.ofBelowHeight ∧
+    (UsesPage (sublevelColumns (order := order) (injective := injective) A.val.val.ofBelowHeight) (j.val % 2) ∨
+      ¬ AttachingTurnFits (x := x) (height := height) (strictLowerColumns order injective p) p j)
+
+/-- Failure of the recursive certificates supplies an interior
+attachment requiring a new placement at some sublevel. -/
+theorem exists_incompatible_interior_attachment
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (missing : ¬ ∃ encloses, CoveredDecompositionWithRootPorts order injective g encloses) :
+    HasIncompatibleInteriorAttachment order injective g := by
+  classical
+  by_contra none
+  apply missing
+  refine ⟨true, CoveredDecompositionWithRootPorts.of_compatible_attaching_turns stations checked ?_⟩
+  intro p own j turn
+  let seg := gapSegment order injective
+  by_cases edge : x (markerPoint j) = (seg p).spanLeft ∨ x (markerPoint j) = (seg p).spanRight
+  · exact Or.inl edge
+  obtain ⟨A, owns⟩ := exists_contact_of_mem_strictLowerColumns checked (port_mem turn)
+  by_cases atRoot : seg (portColumn p j) = A.val.val.ofBelowHeight
+  · exact Or.inr (Or.inl ⟨A, rfl, atRoot⟩)
+  have works : ¬ UsesPage (sublevelColumns (order := order) (injective := injective)
+      A.val.val.ofBelowHeight) (j.val % 2) ∧
+      AttachingTurnFits (x := x) (height := height) (strictLowerColumns order injective p) p j := by
+    constructor
+    · intro used
+      exact none ⟨p, j, A, own, turn, fun eq => edge (Or.inl eq), fun eq => edge (Or.inr eq),
+        owns, atRoot, Or.inl used⟩
+    · by_contra unfit
+      exact none ⟨p, j, A, own, turn, fun eq => edge (Or.inl eq), fun eq => edge (Or.inr eq),
+        owns, atRoot, Or.inr unfit⟩
+  exact Or.inr (Or.inr ⟨A, owns, works⟩)
+
 end
 
 /-- The components still needed for the joint induction after handling
@@ -9217,6 +9325,7 @@ def RemainingOrdersWithSpanSides (word : List Junction) : Prop :=
       ¬ blocks.InternalTurns i →
       blocks.NoCeilingAssemblyCertificate i order injective _stations checked →
       (¬ ∃ encloses, CoveredDecompositionWithRootPorts order injective g encloses) →
+      HasIncompatibleInteriorAttachment order injective g →
       ¬ Nonempty (CoveredLaterGapOnMaximalFinalRun order injective g) →
       (∀ pre r keep m, drawWord x height = pre ++ [r] → r.marks = keep ++ [m] → g ≠ Fin.last _) →
       (∀ head tail, drawWord x height = head :: tail → head.marks ≠ [] → g ≠ 0) →
@@ -9275,6 +9384,7 @@ theorem checkedComponentOrders_and_spanSides_of_remaining
     by_cases recursive : ∃ encloses, CoveredDecompositionWithRootPorts order injective g encloses
     · obtain ⟨_, shape⟩ := recursive
       exact shape.assemble stations checked top gm (@highest)
+    have incompatible := exists_incompatible_interior_attachment stations checked recursive
     by_cases coveredLater : Nonempty (CoveredLaterGapOnMaximalFinalRun order injective g)
     · obtain ⟨shape⟩ := coveredLater
       exact shape.assemble stations checked top gm smaller
@@ -9349,7 +9459,7 @@ theorem checkedComponentOrders_and_spanSides_of_remaining
     swap
     · by_cases covered : GapCovered x height g
       · exact orders word first x height order injective stations checked blocks top i g gm (@highest)
-          turns noCertificate recursive coveredLater notMarked notInitial notUnmarkedFinal notAnchoredFinal notCertifiedFinal notCoveredFinal notCoveredPort notAlignedInitial notCoveredInitial notCoveredInitialPort notAnchoredInitial (fun h => (h covered).elim) smaller smallerParity
+          turns noCertificate recursive incompatible coveredLater notMarked notInitial notUnmarkedFinal notAnchoredFinal notCertifiedFinal notCoveredFinal notCoveredPort notAlignedInitial notCoveredInitial notCoveredInitialPort notAnchoredInitial (fun h => (h covered).elim) smaller smallerParity
       · have inside : 0 < g.val ∧ g.val < word.length := by
           have lo : g.val ≠ 0 := fun eq => endGap (Or.inl (Fin.ext eq))
           have hi : g.val ≠ word.length := fun eq => endGap (Or.inr (Fin.ext eq))
@@ -9358,7 +9468,7 @@ theorem checkedComponentOrders_and_spanSides_of_remaining
         exact blocks.hasCheckedComponentOrder_of_uncovered_nonterminal_of_smaller_span_parities
           stations checked top gm (@highest) inside covered smaller smallerParity
     exact orders word first x height order injective stations checked blocks top i g gm (@highest)
-      turns noCertificate recursive coveredLater notMarked notInitial notUnmarkedFinal notAnchoredFinal notCertifiedFinal notCoveredFinal notCoveredPort notAlignedInitial notCoveredInitial notCoveredInitialPort notAnchoredInitial (fun _ => endGap) smaller smallerParity
+      turns noCertificate recursive incompatible coveredLater notMarked notInitial notUnmarkedFinal notAnchoredFinal notCertifiedFinal notCoveredFinal notCoveredPort notAlignedInitial notCoveredInitial notCoveredInitialPort notAnchoredInitial (fun _ => endGap) smaller smallerParity
 
 /-- The two residual ceiling obligations suffice for soundness of the
 cached solver. -/

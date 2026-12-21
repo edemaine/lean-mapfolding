@@ -1023,7 +1023,10 @@ run preserves both cached acceptance and static foldability.
   page are enclosed by the attaching tunnel. Turn-only leaves can
   enclose their lower tunnels inside the root. Their other ports need
   to meet the span ends only on pages with retained links. A leaf
-  with no retained cuts exposes every gap.
+  with no retained cuts exposes every gap. If a component lacks a
+  recursive certificate, some sublevel has an interior attachment
+  below the child root. Its page is used in the child or a same-page
+  exterior port fails the geometric containment condition.
   On a maximal final run, a covered gap after the first marker inherits
   its child orders from the shorter prefix. The final run's entering
   turn attaches to a different component.
