@@ -1160,6 +1160,10 @@ any leading west turns and trailing east turns. Either match of the
 middle valley yields a highest-finish splice in one traversal direction.
 For a double descent with a single west turn, an exposed split and
 soundness follow from component orders on the shorter capped descent.
+The static soundness proof also reduces to the capped suffix beginning
+with the first east turn. If both initial walls of that suffix lie in the
+same region on the joining page, all preceding rays and west turns can
+be added inside the cap.
 The west-east-west finish uses a long ray extension to force the nested
 match in reverse. Its positioned drawing starts beyond all lower runs.
 For east-west-east with an unmarked ascent, the opening arm can be

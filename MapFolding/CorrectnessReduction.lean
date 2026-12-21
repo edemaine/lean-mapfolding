@@ -16,6 +16,7 @@ import MapFolding.AnchoredValleySplice
 import MapFolding.TerminalRayCeiling
 import MapFolding.TerminalPruning
 import MapFolding.InitialRunCeiling
+import MapFolding.CapPrefix
 
 namespace MapFolding.GluingCandidate
 
@@ -2929,6 +2930,28 @@ theorem solveWordCached_complete_of_double_descent_double_ascent (first : Bool)
   exact (highestFinishSplice_of_double_descent_double_ascent first leading trailing noEast noWest
     left down floor up right hasDown hasUp folded).accepted
 
+open RayMatching in
+private theorem double_descent_valley_split_of_exposed_descent
+    (leading : List Junction) (left middle floor right : List Ray) :
+    let descent := (leading ++ (valleyLabels left ++ [.east])) ++ (valleyLabels middle ++ [.east] ++ valleyLabels floor)
+    let w := descent ++ ([.west] ++ valleyLabels right)
+    ((∃ net, Arrangable 0 net middle.reverse floor) ∨ ArrangedValleyContinuation w) →
+    ((∃ net, Arrangable 0 net middle.reverse floor) →
+      ∃ (phase : Bool) (layout : TunnelWallOrder phase descent.get), layout.TerminalPageExposed) →
+    HasTerminalExposureSplit w := by
+  intro descent w fit expose
+  rcases fit with leftMatch | arranged
+  · obtain ⟨phase,layout,exposed⟩ := expose leftMatch
+    have noEast' : .east ∉ [Junction.west] ++ valleyLabels right := by
+      intro mem
+      rcases List.mem_cons.mp mem with same | mem
+      · cases same
+      · obtain ⟨r, _, same⟩ := List.mem_map.mp mem
+        cases r <;> cases same
+    exact ⟨w,[],phase,false,by simp [reverseWord],
+      layout.exists_layout_append_no_east_of_terminal_page exposed noEast',empty_terminalExposure⟩
+  · exact arranged.hasTerminalExposureSplit
+
 open RayDiagram RayMatching in
 private theorem double_descent_valley_split_of_cases
     (leading : List Junction) (noEast : .east ∉ leading)
@@ -2939,27 +2962,20 @@ private theorem double_descent_valley_split_of_cases
     (∀ short : List Junction, short.length < w.length → CheckedComponentOrders short) →
     HasTerminalExposureSplit w := by
   intro descent w fit smaller
-  rcases fit with ⟨net,fit⟩ | arranged
-  · obtain ⟨pre,last,checked,read,extreme⟩ :=
-      double_descent_extreme_finish_of_left_match leading noEast left middle floor marked fit
-    have length : (descent ++ [Junction.west]).length < w.length := by
-      have positive := List.length_pos_of_ne_nil ends
-      simp only [w, valleyLabels, List.length_append, List.length_map, List.length_singleton]
-      omega
-    change word (pre ++ [last]) = descent at read
-    have cap : CheckedComponentOrders (word (pre ++ [last]) ++ [.west]) :=
-      congrArg (· ++ [Junction.west]) read.symm ▸ smaller _ length
-    obtain ⟨layout, exposed⟩ := (show ∃ layout : TunnelWallOrder false descent.get, layout.TerminalPageExposed from
-      read ▸ terminal_page_exposed_of_extreme_finish false checked extreme cap)
-    have noEast' : .east ∉ [Junction.west] ++ valleyLabels right := by
-      intro mem
-      rcases List.mem_cons.mp mem with same | mem
-      · cases same
-      · obtain ⟨r, _, same⟩ := List.mem_map.mp mem
-        cases r <;> cases same
-    exact ⟨w,[],false,false,by simp [reverseWord],
-      layout.exists_layout_append_no_east_of_terminal_page exposed noEast',empty_terminalExposure⟩
-  · exact arranged.hasTerminalExposureSplit
+  apply double_descent_valley_split_of_exposed_descent leading left middle floor right fit
+  rintro ⟨net,fit⟩
+  obtain ⟨pre,last,checked,read,extreme⟩ :=
+    double_descent_extreme_finish_of_left_match leading noEast left middle floor marked fit
+  have length : (descent ++ [Junction.west]).length < w.length := by
+    have positive := List.length_pos_of_ne_nil ends
+    simp only [w, valleyLabels, List.length_append, List.length_map, List.length_singleton]
+    omega
+  change word (pre ++ [last]) = descent at read
+  have cap : CheckedComponentOrders (word (pre ++ [last]) ++ [.west]) :=
+    congrArg (· ++ [Junction.west]) read.symm ▸ smaller _ length
+  obtain ⟨layout, exposed⟩ := (show ∃ layout : TunnelWallOrder false descent.get, layout.TerminalPageExposed from
+    read ▸ terminal_page_exposed_of_extreme_finish false checked extreme cap)
+  exact ⟨false,layout,exposed⟩
 
 open RayDiagram RayMatching in
 /-- The split for a double descent valley needs component orders only
@@ -2982,6 +2998,25 @@ theorem HasTerminalExposureSplit.of_double_descent_valley_of_smaller_orders
   · exact (eq.symm ▸ arranged : ArrangedValleyContinuation w).hasTerminalExposureSplit
 
 open RayMatching in
+private theorem double_descent_valley_matches_of_solveWordCached
+    (leading : List Junction) (noEast : .east ∉ leading)
+    (left middle floor right : List Ray) (marked : middle ≠ []) (ends : right ≠ []) :
+    let descent := (leading ++ (valleyLabels left ++ [.east])) ++ (valleyLabels middle ++ [.east] ++ valleyLabels floor)
+    let w := descent ++ ([.west] ++ valleyLabels right)
+    solveWordCached w = true → (∃ net, Arrangable 0 net middle.reverse floor) ∨ ArrangedValleyContinuation w := by
+  intro descent w accepted
+  let front := leading ++ (valleyLabels left ++ [Junction.east])
+  let valley := valleyLabels middle ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right
+  have eq : w = front ++ valley := by simp only [w, descent, front, valley, List.append_assoc]
+  have factor : valley <:+: w := by
+    rw [eq, ← List.append_nil (front ++ valley), List.append_assoc]
+    exact List.infix_append' front valley []
+  have fit := arranged_valley_factor_of_solveWordCached accepted marked ends factor
+  have found : (∃ net, Arrangable 0 net middle.reverse floor) ∨ ArrangedValleyContinuation (front ++ valley) :=
+    double_descent_valley_cases leading noEast left middle floor right ends fit
+  exact eq.symm ▸ found
+
+open RayMatching in
 /-- Soundness for a double descent valley follows from the last
 valley's match and component orders on the shorter capped prefix. -/
 theorem solveWordCached_sound_of_double_descent_valley_of_smaller_orders
@@ -2993,17 +3028,71 @@ theorem solveWordCached_sound_of_double_descent_valley_of_smaller_orders
     (∀ short : List Junction, short.length < w.length → CheckedComponentOrders short) →
     FlatFoldable (Assignment.fromJunctions first w.get) := by
   intro descent w accepted smaller
-  let front := leading ++ (valleyLabels left ++ [Junction.east])
-  let valley := valleyLabels middle ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right
-  have eq : w = front ++ valley := by simp only [w, descent, front, valley, List.append_assoc]
-  have factor : valley <:+: w := by
-    rw [eq, ← List.append_nil (front ++ valley), List.append_assoc]
-    exact List.infix_append' front valley []
-  have fit := arranged_valley_factor_of_solveWordCached accepted marked ends factor
-  have found : (∃ net, Arrangable 0 net middle.reverse floor) ∨ ArrangedValleyContinuation (front ++ valley) :=
-    double_descent_valley_cases leading noEast left middle floor right ends fit
-  have cases : (∃ net, Arrangable 0 net middle.reverse floor) ∨ ArrangedValleyContinuation w := eq.symm ▸ found
+  have cases := double_descent_valley_matches_of_solveWordCached leading noEast left middle floor right
+    marked ends accepted
   exact (double_descent_valley_split_of_cases leading noEast left middle floor right marked ends cases smaller).flatFoldable first
+
+open RayMatching in
+/-- The capped double descent with no letters before its first east
+turn. Its two initial walls may be covered, but no single link on the
+preceding page separates them. -/
+def HasDoubleDescentCap (middle floor : List Ray) : Prop :=
+  let seed := [.east] ++ (valleyLabels middle ++ [.east] ++ valleyLabels floor) ++ [.west]
+  ∃ (phase : Bool) (layout : TunnelWallOrder phase seed.get), layout.InitialWallsSameRegion ∧
+    ∀ p ≠ Fin.last seed.length, InsideTunnel (wallInterval layout.wallRank p)
+      (wallInterval layout.wallRank (Fin.last seed.length))
+
+open RayMatching in
+/-- The capped suffix suffices for terminal exposure with arbitrary
+rays before the descent and arbitrary earlier west turns. -/
+theorem HasDoubleDescentCap.terminalExposure
+    {middle floor : List Ray} (cap : HasDoubleDescentCap middle floor)
+    (leading : List Junction) (noEast : .east ∉ leading) (left : List Ray) :
+    let descent := (leading ++ (valleyLabels left ++ [.east])) ++
+      (valleyLabels middle ++ [.east] ++ valleyLabels floor)
+    ∃ (phase : Bool) (layout : TunnelWallOrder phase descent.get), layout.TerminalPageExposed := by
+  intro descent
+  let seed := [.east] ++ (valleyLabels middle ++ [.east] ++ valleyLabels floor) ++ [.west]
+  have ready : ∃ (phase : Bool) (layout : TunnelWallOrder phase seed.get),
+      layout.InitialWallsSameRegion ∧ ∀ p ≠ Fin.last seed.length,
+        InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank (Fin.last seed.length)) := cap
+  have noEast' : .east ∉ leading ++ valleyLabels left := by
+    intro mem
+    obtain ⟨r,_,eq⟩ := List.mem_map.mp ((List.mem_append.mp mem).resolve_left noEast)
+    cases r <;> cases eq
+  obtain ⟨phase,layout,_,encloses⟩ :=
+    TunnelWallOrder.prepend_no_east_with_initial_region_and_cap (word := seed) (by simp [seed])
+      ready (leading ++ valleyLabels left) noEast'
+  have read : (leading ++ valleyLabels left) ++ seed = descent ++ [.west] := by
+    simp only [descent,seed,List.append_assoc]
+  apply (enclosing_west_iff_terminal_exposure descent).mp
+  let witnesses (w : List Junction) := TurnContraction.HasEnclosingEnd w.get true
+  have witness : witnesses ((leading ++ valleyLabels left) ++ seed) := ⟨phase,layout,encloses⟩
+  exact read ▸ witness
+
+open RayMatching in
+/-- To finish soundness for this family it suffices to construct the
+capped order of the bare double descent whenever its inner arm matches.
+The leading west turns and ray run are handled by the static extension. -/
+theorem solveWordCached_correct_of_double_descent_valley_of_cap
+    (first : Bool) (leading : List Junction) (noEast : .east ∉ leading)
+    (left middle floor right : List Ray) (marked : middle ≠ []) (ends : right ≠ [])
+    (cap : (∃ net, Arrangable 0 net middle.reverse floor) → HasDoubleDescentCap middle floor) :
+    let descent := (leading ++ (valleyLabels left ++ [.east])) ++ (valleyLabels middle ++ [.east] ++ valleyLabels floor)
+    let w := descent ++ ([.west] ++ valleyLabels right)
+    solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) := by
+  intro descent w
+  constructor
+  · intro accepted
+    have cases := double_descent_valley_matches_of_solveWordCached leading noEast left middle floor right
+      marked ends accepted
+    exact (double_descent_valley_split_of_exposed_descent leading left middle floor right cases
+      (fun fit => (cap fit).terminalExposure leading noEast left)).flatFoldable first
+  · have read : w = (leading ++ (valleyLabels left ++ [.east])) ++
+        (valleyLabels middle ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right) := by
+      simp only [w,descent,List.append_assoc]
+    exact read.symm ▸ solveWordCached_complete_of_double_descent_valley first leading noEast
+      left middle floor right marked ends
 
 /-- In a word with no valley and exactly two east turns, terminal
 exposure supplies an extreme finish. -/
