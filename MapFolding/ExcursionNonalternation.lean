@@ -430,7 +430,8 @@ theorem portMate_at_pair {pairs : List (Nat × Nat)}
       have bd : b ≠ d := fun eq => distinct.2.1 (eq ▸ atB)
       simpa [portMate, ac, ad, bc, bd] using ih distinct.2.2 old
 
-private theorem portMate_pair_or_fixed {pairs : List (Nat × Nat)}
+/-- A paired height appears as one endpoint of its pair. -/
+theorem portMate_pair_or_fixed {pairs : List (Nat × Nat)}
     (distinct : (pairs.flatMap (fun (a,b) => [a,b])).Nodup) (p : Nat) :
     portMate pairs p = p ∨ (p, portMate pairs p) ∈ pairs ∨ (portMate pairs p, p) ∈ pairs := by
   by_cases member : p ∈ pairs.flatMap (fun (a,b) => [a,b])
@@ -952,5 +953,61 @@ theorem leftSlice_port_pairs {runs : List Run} {line top : Nat}
     (all.map fun e => (level e.enter.height, level e.leave.height)).Pairwise (fun (a,b) (c,d) => ¬ Alternates a b c d) at out
   rw [samePairs] at out
   exact out
+
+end MapFolding.RayDiagram
+
+namespace MapFolding.RayDiagram
+
+/-- Clipping a run to a left window takes the minimum of each
+traversal endpoint and the right boundary of the window. -/
+theorem clipped_left_endpoints {r : Run} {line : Nat}
+    (positive : max 0 r.left < min line r.right) :
+    (r.clipped 0 line).start = min line r.start ∧ (r.clipped 0 line).finish = min line r.finish := by
+  have lo : r.left < line := (le_max_right _ _).trans_lt (positive.trans_le (min_le_left _ _))
+  cases go : r.forward
+  · have dir : r.finish ≤ r.start := Nat.le_of_not_gt (of_decide_eq_false go)
+    have small : r.finish ≤ line := by simpa [Run.left, min_eq_right dir] using lo.le
+    simp [Run.clipped, go, Run.left, Run.right, min_eq_right dir, max_eq_left dir, min_eq_right small]
+  · have dir : r.start ≤ r.finish := (of_decide_eq_true go).le
+    have small : r.start ≤ line := by simpa [Run.left, min_eq_left dir] using lo.le
+    simp [Run.clipped, go, Run.left, Run.right, min_eq_left dir, max_eq_right dir, min_eq_right small]
+
+/-- The first left-slice run starts either at the original starting
+station or at a cut port, where the original traversal enters from the right. -/
+theorem head_leftSlice {runs : List Run} {line : Nat} (checked : check runs = true)
+    (noLeft : ∀ r ∈ runs, r.left ≠ line) {r : Run} (head : (slice runs 0 line).head? = some r) :
+    (∃ a, runs.head? = some a ∧ a.start < line ∧ r = a.clipped 0 line) ∨ r.start = line := by
+  let keep (s : Run) : Bool := max 0 s.left < min line s.right
+  let clip (s : Run) := s.clipped 0 line
+  have head : ((runs.filter keep).map clip).head? = some r := head
+  cases read : runs.filter keep with
+  | nil => simp [read] at head
+  | cons a tail =>
+    have clipEq : clip a = r := by simpa [read] using head
+    have clipWidth : max 0 a.left < min line a.right := by
+      have retained : a ∈ runs.filter keep := by simp [read]
+      exact of_decide_eq_true (List.mem_filter.mp retained).2
+    have start : r.start = min line a.start := clipEq ▸ (clipped_left_endpoints clipWidth).1
+    by_cases outside : line ≤ a.start
+    · exact Or.inr (start.trans (min_eq_left outside))
+    have before : a.start < line := Nat.lt_of_not_ge outside
+    obtain ⟨pre,post,parts,discarded,_⟩ := first_of_filtered keep read
+    cases pre with
+    | nil => exact Or.inl ⟨a, by simp [parts], before, clipEq.symm⟩
+    | cons b bs =>
+      let prior := b :: bs
+      have nonempty : prior ≠ [] := by simp [prior]
+      let last := prior.getLast nonempty
+      have final : prior = prior.dropLast ++ [last] := (List.dropLast_append_getLast nonempty).symm
+      have source : runs = prior.dropLast ++ last :: a :: post := by
+        have piece : runs = prior ++ a :: post := parts
+        rw [piece]
+        conv_lhs => rw [final]
+        simp [List.append_assoc]
+      have lastMem : last ∈ prior := List.getLast_mem nonempty
+      have retained : last ∈ runs := by rw [parts]; exact List.mem_append_left _ lastMem
+      have right := removed_left_side checked noLeft retained (discarded last lastMem)
+      have joins : last.finish = a.start := meets_of_check checked (source.symm ▸ adjacent_original _ _ _ _)
+      exact (lt_asymm ((right.trans_le (min_le_right _ _)).trans_eq joins) before).elim
 
 end MapFolding.RayDiagram

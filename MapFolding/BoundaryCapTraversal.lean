@@ -464,3 +464,386 @@ theorem insertBoundaryCaps_joins {core : List Run} {line top : Nat} (mate : Nat 
       exact capPair a b (by simp [ports, am, aTouch]) (by simp [ports, bm, bTouch]) aDir bDir paired
 
 end MapFolding.RayDiagram
+
+namespace MapFolding.RayDiagram
+
+open RayMatching
+
+/-- The left slice with one staggered cap for each boundary port. -/
+def capLeftSlice (runs : List Run) (line top : Nat) : List Run :=
+  let pairs := (leftSlicePortEdges runs line).map
+    (fun (a,b) => (boundaryCapHeight top a, boundaryCapHeight top b))
+  let mate := portMate pairs
+  let far (r : Run) := min (boundaryCapHeight top r) (mate (boundaryCapHeight top r))
+  insertBoundaryCaps line top far (slice runs 0 line)
+
+private theorem port_edge_directions {runs : List Run} {line : Nat} (valid : RunConditions (slice runs 0 line))
+    (within : ∀ r ∈ slice runs 0 line, r.right ≤ line) {p q : Run} (mem : (p,q) ∈ leftSlicePortEdges runs line) :
+    p.forward = true ∧ q.forward = false ∧ q ∈ (slice runs 0 line).tail := by
+  have source := List.mem_filter.mp mem
+  obtain ⟨hitP, hitQ⟩ := Bool.and_eq_true_iff.mp source.2
+  have atP : p.finish = line := of_decide_eq_true hitP
+  have atQ : q.start = line := of_decide_eq_true hitQ
+  have pm := (List.of_mem_zip source.1).1
+  have qm := List.mem_of_mem_tail (List.of_mem_zip source.1).2
+  have pWide := p.start_ne_finish (List.all_eq_true.mp valid.ordered p pm)
+  have qWide := q.start_ne_finish (List.all_eq_true.mp valid.ordered q qm)
+  have pMax := within p pm
+  have qMax := within q qm
+  unfold Run.right at pMax qMax
+  exact ⟨decide_eq_true (by omega), decide_eq_false (by omega), (List.of_mem_zip source.1).2⟩
+
+private theorem capHeight_inj_on {core : List Run} {top : Nat}
+    (valid : RunConditions core) (bound : ∀ r ∈ core, r.height ≤ top)
+    {r s : Run} (rm : r ∈ core) (sm : s ∈ core)
+    (eq : boundaryCapHeight top r = boundaryCapHeight top s) : r = s := by
+  apply List.inj_on_of_nodup_map valid.heights rm sm
+  have rBound := bound r rm
+  have sBound := bound s sm
+  unfold boundaryCapHeight at eq
+  omega
+
+set_option maxHeartbeats 820000 in
+/-- Capping a whole left slice preserves the checks independent of
+the first heading. The initial cap, when present, is unmatched. -/
+theorem capLeftSlice_conditions {runs : List Run} {line top : Nat}
+    (checked : check runs = true) (separator : IsSeparator runs line)
+    (fresh : line ∉ stationAbscissas runs) (noLeft : ∀ r ∈ runs, r.left ≠ line)
+    (bounded : ∀ r ∈ runs, r.height ≤ top)
+    (margin : ∀ r ∈ slice runs 0 line, top + 1 + top < r.left)
+    (hasPort : ∃ r ∈ slice runs 0 line, r.right = line) :
+    RunConnections (capLeftSlice runs line top) ∧ RunConditions (capLeftSlice runs line top) := by
+  classical
+  let core := slice runs 0 line
+  let ports := core.filter fun r => r.right = line
+  let edges := leftSlicePortEdges runs line
+  let height := boundaryCapHeight top
+  let pairs := edges.map fun (a,b) => (height a, height b)
+  let mate := portMate pairs
+  let far (r : Run) := min (height r) (mate (height r))
+  let move (r : Run) := r.moveRightBoundary line (boundaryPortX line top r)
+  let cap (r : Run) := boundaryCap line top (far r) r
+  let result := insertBoundaryCaps line top far core
+  have original := RunConnections.of_check checked
+  have zero : IsSeparator runs 0 := by intro r mem a b segment impossible; omega
+  have valid : RunConditions core := (RunConditions.of_check checked).slice zero separator
+  have within (r : Run) (mem : r ∈ core) : r.right ≤ line := by
+    obtain ⟨s, _, h, rfl⟩ := mem_slice.mp mem
+    rw [(Run.clipped_bounds h).2.1]
+    exact min_le_left _ _
+  have levels (r : Run) (mem : r ∈ core) : r.height ≤ top := by
+    obtain ⟨s, sm, _, rfl⟩ := mem_slice.mp mem
+    rw [Run.clipped_height]
+    exact bounded s sm
+  obtain ⟨pairDistinct, pairSeparate⟩ := leftSlice_port_pairs checked fresh noLeft valid bounded
+  change (pairs.flatMap (fun (a,b) => [a,b])).Nodup at pairDistinct
+  change pairs.Pairwise (fun (a,b) (c,d) => ¬ Alternates a b c d) at pairSeparate
+  have involutive : Function.Involutive mate := portMate_involutive pairDistinct
+  have separate : ∀ a b, ¬ Alternates a (mate a) b (mate b) := portMate_nonalternating pairDistinct pairSeparate
+  have portSub : ports.Sublist core := List.filter_sublist
+  have portMem (p : Run) (pm : p ∈ ports) : p ∈ core ∧ p.right = line := by
+    simpa [ports] using pm
+  have farMargin (p : Run) (r : Run) (rm : r ∈ core) : far p < r.left := by
+    have bound := margin r rm
+    dsimp [far, height, boundaryCapHeight]
+    omega
+  have portsPresent : ports ≠ [] := by
+    intro no
+    obtain ⟨r, rm, touch⟩ := hasPort
+    have member : r ∈ ports := by simp [ports, core, rm, touch]
+    simp [no] at member
+  have perm : (core.map move ++ ports.map cap).Perm result := insertBoundaryCaps_perm line top far core
+  have conditions := valid.move_and_add_boundary_caps portSub portsPresent within levels far (fun p _ r rm => farMargin p r rm)
+  have validResult : RunConditions result := conditions.perm perm
+  have joined : ∀ u v, (u,v) ∈ result.zip result.tail → joins result u v = true := by
+    apply insertBoundaryCaps_joins mate valid within levels margin involutive separate
+    intro a b edge
+    rcases adjacent_left_slice checked fresh noLeft edge with inside | ⟨atA,atB,_⟩
+    · exact Or.inl inside
+    · have hit : (a,b) ∈ edges := List.mem_filter.mpr ⟨edge, by simp [atA, atB]⟩
+      have pair : (height a, height b) ∈ pairs := List.mem_map.mpr ⟨(a,b), hit, rfl⟩
+      exact Or.inr ⟨atA, atB, (portMate_at_pair pairDistinct pair).1⟩
+  have samePort {p q : Run} (pm : p ∈ core) (qm : q ∈ core) (same : height p = height q) : p = q :=
+    capHeight_inj_on valid levels pm qm same
+  have pairRuns {p q : Run} (pm : p ∈ core) (qm : q ∈ core)
+      (pair : (height p, height q) ∈ pairs) : (p,q) ∈ edges := by
+    obtain ⟨⟨a,b⟩,em,eq⟩ := List.mem_map.mp pair
+    have dom := List.mem_filter.mp em
+    obtain ⟨aEq,bEq⟩ := Prod.mk.inj eq
+    rw [← samePort (List.of_mem_zip dom.1).1 pm aEq, ← samePort (List.mem_of_mem_tail (List.of_mem_zip dom.1).2) qm bEq]
+    exact em
+  have matchOfEqualFar {p q : Run} (pm : p ∈ core) (qm : q ∈ core) (eq : far p = far q) :
+      p = q ∨ (p,q) ∈ edges ∨ (q,p) ∈ edges := by
+    have repr := (min_mate_eq_iff involutive (height p) (height q)).mp eq
+    rcases repr with same | matched
+    · exact Or.inl (samePort pm qm same)
+    rcases portMate_pair_or_fixed pairDistinct (height p) with fixed | pair | pair
+    · exact Or.inl (samePort pm qm (fixed.symm.trans matched))
+    · exact Or.inr (Or.inl (pairRuns pm qm (matched ▸ pair)))
+    · exact Or.inr (Or.inr (pairRuns qm pm (matched ▸ pair)))
+  have farDistinct (p : Run) (pm : p ∈ ports) (q : Run) (qm : q ∈ ports)
+      (pDir : p.forward = true) (qDir : q.forward = true) (eq : far p = far q) : p = q := by
+    rcases matchOfEqualFar (portSub.subset pm) (portSub.subset qm) eq with equal | left | right
+    · exact equal
+    · exact (Bool.false_ne_true ((port_edge_directions valid within left).2.1.symm.trans qDir)).elim
+    · exact (Bool.false_ne_true ((port_edge_directions valid within right).2.1.symm.trans pDir)).elim
+  have oldFinishes : (runs.map Run.finish).Nodup := original.stations.sublist (List.sublist_append_right _ _)
+  have interiorFinish {r : Run} (mem : r ∈ core) (left : r.finish < line) :
+      ∃ s ∈ runs, s.finish = r.finish ∧ r = s.clipped 0 line := by
+    obtain ⟨s,sm,width,rfl⟩ := mem_slice.mp mem
+    have finish := (clipped_left_endpoints width).2
+    have below : s.finish ≤ line := by omega
+    exact ⟨s,sm,((min_eq_right below).symm.trans finish.symm),rfl⟩
+  have interior (r : Run) (rm : r ∈ core) (s : Run) (sm : s ∈ core)
+      (rLeft : r.finish < line) (sLeft : s.finish < line) (same : r.finish = s.finish) : r = s := by
+    obtain ⟨r₀, rm₀, rFinish, rfl⟩ := interiorFinish rm rLeft
+    obtain ⟨s₀, sm₀, sFinish, rfl⟩ := interiorFinish sm sLeft
+    exact congrArg (fun t : Run => t.clipped 0 line)
+      (List.inj_on_of_nodup_map oldFinishes rm₀ sm₀ (rFinish.trans (same.trans sFinish.symm)))
+  have marksClear (r : Run) (rm : r ∈ core) (m : Mark) (mark : m ∈ r.marks) (s : Run) (sm : s ∈ core)
+      (before : s.finish < line) : m.1 ≠ s.finish := by
+    obtain ⟨r₀, rm₀, _, rfl⟩ := mem_slice.mp rm
+    obtain ⟨s₀, sm₀, sFinish, _⟩ := interiorFinish sm before
+    have mark₀ := List.mem_of_mem_filter (Run.clipped_marks r₀ 0 line ▸ mark)
+    intro same
+    exact original.marks r₀ rm₀ m mark₀ (List.mem_append_right _ (List.mem_map.mpr ⟨s₀, sm₀, sFinish.trans same.symm⟩))
+  have coreNonempty : core ≠ [] := by
+    intro empty
+    exact portsPresent (by simp [ports, empty])
+  let start := core.head coreNonempty
+  have firstCore : core.head? = some start := List.head?_eq_some_head coreNonempty
+  have inCore : start ∈ core := List.head_mem coreNonempty
+  have headRead : result.head? = (expandBoundaryRun line top far start).head? := by
+    have read := List.cons_head_tail coreNonempty
+    conv_lhs => unfold result insertBoundaryCaps; rw [← read]
+    apply head_flatMap_of_nonempty
+    unfold expandBoundaryRun
+    split
+    · split <;> simp
+    · simp
+  have firstOrder := List.all_eq_true.mp valid.ordered start inCore
+  have noTail : start ∉ core.tail := by
+    have distinct := valid.heights.of_map
+    rw [← List.cons_head_tail coreNonempty, List.nodup_cons] at distinct
+    exact distinct.1
+  refine ⟨RunConnections.of_boundary_caps valid portSub (fun p pm => (portMem p pm).2) within levels
+    interior marksClear far (fun p _ r rm => farMargin p r rm) farDistinct perm ?_ joined, validResult⟩
+  rcases head_leftSlice checked noLeft firstCore with ⟨a, aFirst, left, read⟩ | atCut
+  · have startEq : start.start = a.start := by
+      unfold Run.clipped at read
+      rw [read]
+      cases heading : a.forward
+      · have dir : a.finish ≤ a.start := Nat.le_of_not_gt (of_decide_eq_false heading)
+        simp [Run.right, max_eq_left dir, min_eq_right left.le]
+      · have dir : a.start ≤ a.finish := (of_decide_eq_true heading).le
+        simp [Run.left, min_eq_left dir]
+    have inSlice : start.start < line := startEq.symm ▸ left
+    have headAt : result.head? = some (move start) := by
+      rw [headRead]
+      by_cases touch : start.right = line
+      · cases heading : start.forward
+        · have hit := ((boundary_finish_iff firstOrder).2.mp ⟨touch, heading⟩).1
+          exact (inSlice.ne hit).elim
+        · simp [expandBoundaryRun, touch, heading, move]
+      · simp [expandBoundaryRun, touch, move]
+    have noFinish : a.start ∉ runs.map Run.finish := by
+      have st := original.stations
+      rw [stationAbscissas, aFirst] at st
+      exact (List.nodup_cons.mp st).1
+    have aIsStation : a.start ∈ stationAbscissas runs := by simp [stationAbscissas, aFirst]
+    refine Or.inl ⟨start,inCore,inSlice,headAt,?_,?_⟩
+    · intro s sm before eq
+      obtain ⟨s₀,sm₀,sFinish,_⟩ := interiorFinish sm before
+      exact noFinish (List.mem_map.mpr ⟨s₀,sm₀,sFinish.trans (eq.symm.trans startEq)⟩)
+    · intro r rm m mm eq
+      obtain ⟨r₀,rm₀,_,rfl⟩ := mem_slice.mp rm
+      have old := List.mem_of_mem_filter (Run.clipped_marks r₀ 0 line ▸ mm)
+      exact original.marks r₀ rm₀ m old ((eq.trans startEq).symm ▸ aIsStation)
+  · have touch : start.right = line :=
+      Nat.le_antisymm (within start inCore) (atCut ▸ le_max_left start.start start.finish)
+    have direction : start.forward = false := by
+      cases dir : start.forward
+      · rfl
+      · have atEnd := ((boundary_finish_iff firstOrder).1.mp ⟨touch,dir⟩).2
+        exact (atEnd.ne atCut).elim
+    have headAt : result.head? = some (cap start) := by
+      rw [headRead]
+      simp [expandBoundaryRun, touch, direction, cap]
+    refine Or.inr ⟨start, by simp [ports, inCore, touch], direction, headAt, ?_⟩
+    intro q qm qDir eq
+    rcases matchOfEqualFar inCore (portSub.subset qm) eq with same | before | after
+    · exact Bool.false_ne_true (direction.symm.trans (same ▸ qDir))
+    · exact Bool.false_ne_true (direction.symm.trans (port_edge_directions valid within before).1)
+    · exact noTail (port_edge_directions valid within after).2.2
+
+end MapFolding.RayDiagram
+
+namespace MapFolding.RayDiagram
+
+open ComponentAssembly
+
+private def markCount (runs : List Run) : Nat := (runs.map (·.marks.length)).sum
+
+private theorem word_length_add_one {runs : List Run} (nonempty : runs ≠ []) :
+    (word runs).length + 1 = markCount runs + runs.length := by
+  have sums (rs : List Run) : (rs.map (fun r => r.marks.length + 1)).sum = markCount rs + rs.length := by
+    induction rs with
+    | nil => rfl
+    | cons r rest ih =>
+      simp only [markCount, List.map_cons, List.sum_cons, List.length_cons] at ih ⊢
+      omega
+  exact (word_length_from_run_sizes nonempty).trans (sums runs)
+
+private theorem left_slice_mark_savings {runs : List Run} {line : Nat}
+    (separator : IsSeparator runs line) (noRight : ∀ r ∈ runs, r.right ≠ line) :
+    let core := slice runs 0 line
+    markCount core + (core.filter fun r => r.right = line).length ≤ markCount runs := by
+  induction runs with
+  | nil => simp [slice, markCount]
+  | cons r tail ih =>
+    have sepTail : IsSeparator tail line := fun s sm => separator s (List.mem_cons_of_mem _ sm)
+    have neTail (s : Run) (sm : s ∈ tail) : s.right ≠ line := noRight s (List.mem_cons_of_mem _ sm)
+    have fewer := ih sepTail neTail
+    let core := slice tail 0 line
+    let kept := r.clipped 0 line
+    have fewer : markCount core + (core.filter fun t => t.right = line).length ≤ markCount tail := fewer
+    have decrease : kept.marks.length ≤ r.marks.length := by
+      rw [Run.clipped_marks]
+      exact List.length_filter_le _ _
+    by_cases positive : max 0 r.left < min line r.right
+    · have parts : slice (r :: tail) 0 line = kept :: core := by
+        simp only [slice, List.filter_cons, positive, decide_true, ite_true, List.map_cons, core, kept]
+      change markCount (slice (r :: tail) 0 line) + _ ≤ _
+      rw [parts]
+      by_cases touch : kept.right = line
+      · have right := (Run.clipped_bounds positive).2.1
+        change kept.right = min line r.right at right
+        have strict : line < r.right := by
+          have different := noRight r List.mem_cons_self
+          omega
+        have left : r.left < line := (le_max_right _ _).trans_lt (positive.trans_le (min_le_left _ _))
+        have less : kept.marks.length + 1 ≤ r.marks.length :=
+          clipped_mark_count_decreases separator List.mem_cons_self ⟨left, strict⟩
+        simp only [List.filter_cons, touch, decide_true, ite_true, List.length_cons, markCount, List.map_cons,
+          List.sum_cons] at fewer ⊢
+        omega
+      · simp only [List.filter_cons, touch, decide_false, Bool.false_eq_true, ite_false, markCount, List.map_cons, List.sum_cons] at fewer ⊢
+        omega
+    · have parts : slice (r :: tail) 0 line = core := by
+        simp only [slice, core, List.filter_cons, positive, decide_false, Bool.false_eq_true, ite_false]
+      change markCount (slice (r :: tail) 0 line) + _ ≤ _
+      rw [parts]
+      exact fewer.trans (by simp [markCount])
+
+/-- Every boundary port pays for its new cap by deleting a ray. Thus
+the capped word has no more junctions and saves at least one unit of
+induction size for each retained port. -/
+theorem capLeftSlice_size {runs : List Run} {line top : Nat}
+    (checked : check runs = true) (separator : IsSeparator runs line)
+    (noRight : ∀ r ∈ runs, r.right ≠ line)
+    (hasPort : ∃ r ∈ slice runs 0 line, r.right = line) :
+    let ports := ((slice runs 0 line).filter fun r => r.right = line).length
+    (word (capLeftSlice runs line top)).length ≤ (word runs).length ∧
+      drawingSize (word (capLeftSlice runs line top)) + ports ≤ drawingSize (word runs) := by
+  let core := slice runs 0 line
+  let ports := core.filter fun r => r.right = line
+  let height := boundaryCapHeight top
+  let pairs := (leftSlicePortEdges runs line).map fun (a,b) => (height a, height b)
+  let far (r : Run) := min (height r) (portMate pairs (height r))
+  let move (r : Run) := r.moveRightBoundary line (boundaryPortX line top r)
+  let cap (r : Run) := boundaryCap line top (far r) r
+  let result := capLeftSlice runs line top
+  have perm : (core.map move ++ ports.map cap).Perm result := insertBoundaryCaps_perm line top far core
+  have count : result.length = core.length + ports.length := by
+    have eq := perm.length_eq
+    simpa only [List.length_append, List.length_map] using eq.symm
+  have fewer := left_slice_mark_savings separator noRight
+  have fewer : markCount core + ports.length ≤ markCount runs := fewer
+  have coreLen : core.length ≤ runs.length := by
+    change ((runs.filter _).map _).length ≤ _
+    rw [List.length_map]
+    exact (List.length_filter_le _ _)
+  have resultNonempty : result ≠ [] := by
+    intro empty
+    obtain ⟨r, rm, _⟩ := hasPort
+    have rm : r ∈ core := rm
+    have positive := List.length_pos_of_mem rm
+    rw [empty, List.length_nil] at count
+    omega
+  have originalNonempty : runs ≠ [] := fun eq => by rw [eq] at checked; contradiction
+  have movesKeep : (core.map move).map (·.marks.length) = core.map (·.marks.length) := by
+    rw [List.map_map]
+    apply List.map_congr_left
+    intro r rm
+    obtain ⟨s, sm, positive, rfl⟩ := mem_slice.mp rm
+    have ordered := Run.clipped_ordered (List.all_eq_true.mp (ordered_of_check checked) s
+      sm) positive
+    have within := (Run.clipped_bounds positive).2.1.trans_le (min_le_left _ _)
+    have pos : line ≤ boundaryPortX line top (s.clipped 0 line) := by unfold boundaryPortX; omega
+    exact congrArg List.length (moveRightBoundary_data ordered within pos).2.2.1
+  have capsEmpty : ((ports.map cap).map (·.marks.length)).sum = 0 := by
+    apply List.sum_eq_zero
+    intro m mem
+    obtain ⟨r, rm, rfl⟩ := List.mem_map.mp mem
+    obtain ⟨s, _, rfl⟩ := List.mem_map.mp rm
+    simp [cap]
+  have marks : markCount result = markCount core := by
+    have amounts := (perm.map fun r => r.marks.length).sum_eq
+    simpa only [List.map_append, List.sum_append, movesKeep, capsEmpty, Nat.add_zero, markCount] using amounts.symm
+  have sizeResult := word_length_add_one resultNonempty
+  have sizeOld := word_length_add_one originalNonempty
+  change (word result).length ≤ (word runs).length ∧ drawingSize (word result) + ports.length ≤ drawingSize (word runs)
+  rw [count, marks] at sizeResult
+  have length : (word result).length ≤ (word runs).length := by omega
+  refine ⟨length, ?_⟩
+  unfold drawingSize
+  rw [word_ray_count, word_ray_count]
+  change (word result).length + markCount result + ports.length ≤ (word runs).length + markCount runs
+  rw [marks]
+  omega
+
+end MapFolding.RayDiagram
+
+namespace MapFolding.RayDiagram
+
+open ComponentAssembly
+
+/-- The normalized cap traversal is checked and strictly smaller
+whenever at least one ray meets the clipping boundary. -/
+theorem exists_checked_capLeftSlice {runs : List Run} {line top : Nat}
+    (checked : check runs = true) (separator : IsSeparator runs line)
+    (fresh : line ∉ stationAbscissas runs)
+    (noLeft : ∀ r ∈ runs, r.left ≠ line) (noRight : ∀ r ∈ runs, r.right ≠ line)
+    (bounded : ∀ r ∈ runs, r.height ≤ top)
+    (margin : ∀ r ∈ slice runs 0 line, top + 1 + top < r.left)
+    (hasPort : ∃ r ∈ slice runs 0 line, r.right = line) :
+    ∃ bound, check (orientRight (capLeftSlice runs line top) bound) = true ∧
+      drawingSize (word (orientRight (capLeftSlice runs line top) bound)) < drawingSize (word runs) := by
+  classical
+  let raw := capLeftSlice runs line top
+  let bound := (abscissas raw).toFinset.sup id
+  have within (r : Run) (rm : r ∈ raw) (x : Nat) (mem : x ∈ r.points) : x ≤ bound :=
+    Finset.le_sup (f := id) (List.mem_toFinset.mpr (List.mem_flatMap.mpr ⟨r,rm,mem⟩))
+  have nonempty : raw ≠ [] := by
+    intro empty
+    obtain ⟨r, rm, _⟩ := hasPort
+    let pairs := (leftSlicePortEdges runs line).map
+      (fun (a,b) => (boundaryCapHeight top a, boundaryCapHeight top b))
+    let far (r : Run) := min (boundaryCapHeight top r) (portMate pairs (boundaryCapHeight top r))
+    have perm := insertBoundaryCaps_perm line top far (slice runs 0 line)
+    change List.Perm _ raw at perm
+    have moved : r.moveRightBoundary line (boundaryPortX line top r) ∈
+        (slice runs 0 line).map (fun t => t.moveRightBoundary line (boundaryPortX line top t)) :=
+      List.mem_map.mpr ⟨r, rm, rfl⟩
+    have present := perm.mem_iff.mp (List.mem_append_left _ moved)
+    simp [empty] at present
+  obtain ⟨path, conditions⟩ := capLeftSlice_conditions checked separator fresh noLeft bounded margin hasPort
+  have ⟨_, size⟩ := capLeftSlice_size (top := top) checked separator noRight hasPort
+  have ports : (((slice runs 0 line).filter fun r => r.right = line).length) > 0 := by
+    obtain ⟨r,rm,hit⟩ := hasPort
+    exact List.length_pos_of_mem (a := r) (by simp [rm, hit])
+  refine ⟨bound, check_orientRight within path conditions nonempty, ?_⟩
+  rw [word_orientRight]
+  omega
+
+end MapFolding.RayDiagram

@@ -1118,7 +1118,8 @@ theorem check_leftThreePortCap_of_three_crossings
     (fun u v edge => connected _ insideEdges bIsLeft insideRetained u v (insideRead.symm ▸ edge))
     oldStations noMarks
 
-private theorem word_ray_count (runs : List Run) :
+/-- The word records exactly one ray letter for each run mark. -/
+theorem word_ray_count (runs : List Run) :
     (word runs).countP Junction.switchWalls = (runs.map (fun r => r.marks.length)).sum := by
   have marks (ms : List Mark) :
       (ms.map (fun m => if m.2 = Ray.north then Junction.north else .south)).countP Junction.switchWalls =
@@ -1145,7 +1146,8 @@ private theorem word_ray_count (runs : List Run) :
       simp only [List.countP_append, marks, List.countP_cons, turn, Bool.false_eq_true, ite_false,
         List.countP_nil, Nat.add_zero, ih, List.map_cons, List.sum_cons]
 
-private theorem clipped_mark_count_decreases {runs : List Run} {line : Nat} {r : Run}
+/-- Clipping at a separator removes the ray of a crossing run. -/
+theorem clipped_mark_count_decreases {runs : List Run} {line : Nat} {r : Run}
     (separator : IsSeparator runs line) (mem : r ∈ runs) (cross : r.left < line ∧ line < r.right) :
     (r.clipped 0 line).marks.length + 1 ≤ r.marks.length := by
   obtain ⟨ray, atLine⟩ := markAt_of_separator_crossing separator mem cross
