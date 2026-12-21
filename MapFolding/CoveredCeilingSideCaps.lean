@@ -521,3 +521,124 @@ theorem exists_leftmost_child_sideWallOrder
     exact ⟨j, rightBlocks.symm ▸ cross, incident, rfl⟩
 
 end MapFolding.RayFaceAccounting.CoveredCeilingChain
+
+namespace MapFolding.RayDiagram
+
+open DiagramSeparator ComponentAssembly GluingCandidate StackAssembly TunnelInsertion RayMatching
+
+/-- Translate the drawing to make room for the middle caps, then
+transfer their exposed order back to the original coordinates. -/
+theorem exists_middle_wall_order_of_two_separators
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat} {left right top : Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true) (firstSep : DiagramSeparator x left) (secondSep : DiagramSeparator x right)
+    (apart : left < right) (bounded : ∀ r ∈ drawWord x h, r.height ≤ top)
+    (freshLeft : left ∉ stationAbscissas (drawWord x h)) (freshRight : right ∉ stationAbscissas (drawWord x h))
+    (rightNoLeft : ∀ r ∈ drawWord x h, r.left ≠ right)
+    (leftNoRight : ∀ r ∈ drawWord x h, r.right ≠ left) (rightNoRight : ∀ r ∈ drawWord x h, r.right ≠ right)
+    {roof : Run} (roofMem : roof ∈ drawWord x h) (span : roof.left < left ∧ right < roof.right)
+    (highest : ∀ r ∈ drawWord x h, r ≠ roof → r.height < roof.height)
+    (clear : ∀ m ∈ roof.marks, ¬(left < m.1 ∧ m.1 < right))
+    (leftMany : 2 ≤ ((slice (drawWord x h) 0 left).filter fun r => r.right = left).length)
+    (rightMany : 2 ≤ ((slice (drawWord x h) 0 right).filter fun r => r.right = right).length)
+    (oldParity : (retainedPositions (fun g => rightBlock x left g && !rightBlock x right g)).IsChain
+      (fun a b => a.val % 2 ≠ b.val % 2))
+    (smaller : ∀ v, drawingSize v + 10 ≤ drawingSize w → CompatibleDrawingOrders v)
+    (first : Bool) : Nonempty (MiddleWallOrder x h left right first) := by
+  let room := top + 1 + top + 1
+  let f (p : Nat) := p + room
+  let move := Run.reindex f id
+  let ys := f ∘ x
+  let runs := drawWord x h
+  let shifted := drawWord ys h
+  let a := f left
+  let b := f right
+  have read : shifted = runs.map move := drawWord_reindex x h f id
+  have ord : WordDrawingOrder ys h :=
+    ⟨fun p => Nat.add_lt_add_right (order.gaps p) room, order.east, order.west⟩
+  have valid : check shifted = true :=
+    read.symm ▸ (shiftRight_coordinateOrder runs room).check_reindex.trans checked
+  have movedSep {line} (sep : DiagramSeparator x line) : DiagramSeparator ys (f line) :=
+    ⟨ord.gaps, fun p => (sep.separated p).imp (Nat.add_le_add_right · room) (Nat.add_le_add_right · room)⟩
+  have level (r : Run) (rm : r ∈ shifted) : r.height ≤ top := by
+    rw [read] at rm
+    obtain ⟨s, sm, rfl⟩ := List.mem_map.mp rm
+    exact bounded s sm
+  have fresh {line} (old : line ∉ stationAbscissas runs) : f line ∉ stationAbscissas shifted := by
+    rw [read, stationAbscissas_shiftRight]
+    intro hit
+    obtain ⟨p, pm, eq⟩ := List.mem_map.mp hit
+    exact old (show line ∈ stationAbscissas runs from (Nat.add_right_cancel eq) ▸ pm)
+  have noLeft (r : Run) (rm : r ∈ shifted) : r.left ≠ b := by
+    rw [read] at rm
+    obtain ⟨s, sm, rfl⟩ := List.mem_map.mp rm
+    rw [Run.left_shift, show b = right + room from rfl]
+    exact fun eq => rightNoLeft s sm (Nat.add_right_cancel eq)
+  have noRight {line} (old : ∀ r ∈ runs, r.right ≠ line) (r : Run) (rm : r ∈ shifted) : r.right ≠ f line := by
+    rw [read] at rm
+    obtain ⟨s, sm, rfl⟩ := List.mem_map.mp rm
+    rw [Run.right_shift, show f line = line + room from rfl]
+    exact fun eq => old s sm (Nat.add_right_cancel eq)
+  have margin (r : Run) (rm : r ∈ slice shifted 0 b) : top + 1 + top < r.left := by
+    rw [read, slice_shiftRight (ordered_of_check checked)] at rm
+    obtain ⟨s, sm, rfl⟩ := List.mem_map.mp rm
+    rw [Run.left_shift]
+    dsimp only [room]
+    omega
+  have roofHere : move roof ∈ shifted := read.symm ▸ List.mem_map_of_mem roofMem
+  have spans : (move roof).left < a ∧ b < (move roof).right := by
+    rw [Run.left_shift, Run.right_shift]
+    exact ⟨Nat.add_lt_add_right span.1 _, Nat.add_lt_add_right span.2 _⟩
+  have highest' (s : Run) (sm : s ∈ shifted) (ne : s ≠ move roof) : s.height < (move roof).height := by
+    rw [read] at sm
+    obtain ⟨r, rm, rfl⟩ := List.mem_map.mp sm
+    exact highest r rm (fun same => ne (congrArg move same))
+  have clear' (m : Mark) (mm : m ∈ (move roof).marks) : ¬(a < m.1 ∧ m.1 < b) := by
+    obtain ⟨old, om, rfl⟩ := List.mem_map.mp mm
+    intro hit
+    change left + room < old.1 + room ∧ old.1 + room < right + room at hit
+    exact clear old om ⟨Nat.lt_of_add_lt_add_right hit.1, Nat.lt_of_add_lt_add_right hit.2⟩
+  have ports (line : Nat) :
+      ((slice shifted 0 (f line)).filter fun r => r.right = f line).length =
+      ((slice runs 0 line).filter fun r => r.right = line).length := by
+    rw [read, slice_shiftRight (ordered_of_check checked), List.filter_map, List.length_map]
+    congr 1
+    apply List.filter_congr
+    intro r _
+    change decide ((move r).right = f line) = decide (r.right = line)
+    rw [Run.right_shift]
+    simp [f]
+  have block (line : Nat) (g : Gap w) : rightBlock ys (f line) g = rightBlock x line g := by
+    simp [rightBlock, ys, f]
+  have parity : (retainedPositions (fun g => rightBlock ys a g && !rightBlock ys b g)).IsChain
+      (fun p q => p.val % 2 ≠ q.val % 2) := by
+    have flags : (fun g => rightBlock ys a g && !rightBlock ys b g) =
+        (fun g => rightBlock x left g && !rightBlock x right g) := by
+      funext g
+      rw [block left, block right]
+    rw [flags]
+    exact oldParity
+  obtain ⟨out⟩ := exists_middle_wall_order_of_paired_separators ord injective valid (movedSep firstSep)
+    (movedSep secondSep) (Nat.add_lt_add_right apart _) level (fresh freshLeft) (fresh freshRight)
+    noLeft (noRight leftNoRight) (noRight rightNoRight) (by dsimp [a, f, room]; omega) margin
+    roofHere spans highest' clear' ((ports left).symm ▸ leftMany) ((ports right).symm ▸ rightMany)
+    parity smaller first
+  have sameCols : middleColumns x left right = middleColumns ys a b := by
+    ext g
+    simp only [mem_middleColumns]
+    change _ ↔ (rightBlock ys (f left) g && !rightBlock ys (f right) g) = true
+    rw [block left, block right]
+  let copy : PartialWallOrder first w.get (middleColumns x left right) :=
+    ⟨out.order.coord, fun _ pm _ qm => out.order.distinct (sameCols ▸ pm) (sameCols ▸ qm),
+      fun p pm => out.order.ordered p (sameCols ▸ pm),
+      fun pm qm ne => out.order.laminar (sameCols ▸ pm) (sameCols ▸ qm) ne,
+      fun j stay => out.order.step j (sameCols ▸ stay),
+      fun j k jm km => out.order.links j k (sameCols ▸ jm) (sameCols ▸ km)⟩
+  refine ⟨⟨copy, ?_, ?_⟩⟩
+  · intro p q pm qm ov height
+    exact out.contains (sameCols ▸ pm) (sameCols ▸ qm)
+      ⟨Nat.add_lt_add_right ov.1 room, Nat.add_lt_add_right ov.2 room⟩ height
+  · intro j exits p pm incident side k stay eq tag
+    exact out.exposed j (sameCols ▸ exits) (sameCols ▸ pm) incident side k (sameCols ▸ stay) eq tag
+
+end MapFolding.RayDiagram

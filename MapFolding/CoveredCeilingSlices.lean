@@ -1364,3 +1364,292 @@ theorem exists_smaller_middle_cap_of_paired_separators {runs : List Run} {left r
   exact ⟨bound, capTop, finalBound, prep.checked, prep.saving, prep.secondWithin⟩
 
 end MapFolding.RayDiagram
+
+namespace MapFolding.DiagramSeparator
+
+open RayDiagram ComponentAssembly GluingCandidate StackAssembly TunnelInsertion
+
+/-- The original gaps between two separators. -/
+def middleColumns {w : List Junction} (x : WordPoint w → Nat) (left right : Nat) : Finset (Gap w) :=
+  Finset.univ.filter (fun g => (rightBlock x left g && !rightBlock x right g) = true)
+
+@[simp] theorem mem_middleColumns {w : List Junction} {x : WordPoint w → Nat} {left right : Nat} {g : Gap w} :
+    g ∈ middleColumns x left right ↔ (rightBlock x left g && !rightBlock x right g) = true := by
+  simp [middleColumns]
+
+/-- A wall order for the middle columns, with all junctions leaving
+the window exposed on their own folded page. -/
+structure MiddleWallOrder {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (left right : Nat) (first : Bool) where
+  order : PartialWallOrder first w.get (middleColumns x left right)
+  contains : ∀ {g k}, g ∈ middleColumns x left right → k ∈ middleColumns x left right →
+    GapOverlap x g k → h (gapRun w g) < h (gapRun w k) →
+    InsideTunnel (coordinateInterval order.coord g) (coordinateInterval order.coord k)
+  exposed : ∀ j, ¬ RetainedCut (middleColumns x left right) j →
+    ∀ {p}, p ∈ middleColumns x left right → (p = j.castSucc ∨ p = j.succ) →
+    ∀ a, order.Exposed (j.val % 2) (a, p)
+
+end MapFolding.DiagramSeparator
+
+namespace MapFolding.RayDiagram
+
+open DiagramSeparator ComponentAssembly GluingCandidate StackAssembly TunnelInsertion
+
+set_option maxHeartbeats 1500000 in
+/-- The smaller double-capped drawing supplies an exposed order
+on all of the original columns between the separators. -/
+theorem exists_middle_wall_order_of_paired_separators
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat} {left right top : Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true) (firstSep : DiagramSeparator x left) (secondSep : DiagramSeparator x right)
+    (apart : left < right) (bounded : ∀ r ∈ drawWord x h, r.height ≤ top)
+    (freshLeft : left ∉ stationAbscissas (drawWord x h)) (freshRight : right ∉ stationAbscissas (drawWord x h))
+    (rightNoLeft : ∀ r ∈ drawWord x h, r.left ≠ right)
+    (leftNoRight : ∀ r ∈ drawWord x h, r.right ≠ left) (rightNoRight : ∀ r ∈ drawWord x h, r.right ≠ right)
+    (room : top + 1 + top < left) (margin : ∀ r ∈ slice (drawWord x h) 0 right, top + 1 + top < r.left)
+    {roof : Run} (roofMem : roof ∈ drawWord x h) (span : roof.left < left ∧ right < roof.right)
+    (highest : ∀ r ∈ drawWord x h, r ≠ roof → r.height < roof.height)
+    (clear : ∀ m ∈ roof.marks, ¬(left < m.1 ∧ m.1 < right))
+    (leftMany : 2 ≤ ((slice (drawWord x h) 0 left).filter fun r => r.right = left).length)
+    (rightMany : 2 ≤ ((slice (drawWord x h) 0 right).filter fun r => r.right = right).length)
+    (oldParity : (retainedPositions (fun g => rightBlock x left g && !rightBlock x right g)).IsChain
+      (fun a b => a.val % 2 ≠ b.val % 2))
+    (smaller : ∀ v, drawingSize v + 10 ≤ drawingSize w → CompatibleDrawingOrders v)
+    (first : Bool) : Nonempty (MiddleWallOrder x h left right first) := by
+  classical
+  let runs := drawWord x h
+  have sepL := firstSep.isSeparator order injective
+  have sepR := secondSep.isSeparator order injective
+  obtain ⟨bound, capTop, bound', prep⟩ := exists_prepared_middle_cap_of_paired_separators
+    checked sepL sepR apart bounded freshLeft freshRight rightNoLeft leftNoRight rightNoRight
+    room margin roofMem span highest clear leftMany rightMany
+  let capped := capLeftSlice runs right top
+  let reflected := capped.map (Run.reindex (bound - ·) id)
+  let cut := bound - left
+  let raw := capLeftSlice reflected cut capTop
+  let v := word (orientRight raw bound')
+  obtain ⟨xs, hs, ord, newInjective, stations, draw⟩ := exists_indexed_drawing_of_check prep.checked
+  have boundRight : right < bound := by have wide := prep.wide; omega
+  have leftBound := apart.le.trans boundRight.le
+  have newParity := middle_cap_retained_alternate checked sepL sepR apart bounded prep.firstPath prep.firstValid
+    room leftBound prep.firstWithin prep.capTop_ge prep.firstBound freshRight rightNoLeft ord
+    prep.reflected.fresh prep.reflected.noLeft prep.reflected.sliceValid.ordered draw
+  obtain ⟨e, traversal, shift, _, matching⟩ := exists_middle_cap_geometricMatch order injective checked
+    firstSep secondSep apart bounded prep.firstValid boundRight prep.firstWithin prep.capTop_ge prep.firstBound
+    ord oldParity newParity draw prep.secondWithin
+  let cols := middleColumns x left right
+  let kept : Finset (Gap v) := Finset.univ.filter (fun g => hs (gapRun v g) ≤ top)
+  let image (p : Gap w) : Gap v := if hp : p ∈ cols then (e ⟨p, mem_middleColumns.mp hp⟩).val else 0
+  let datum (p : Gap v) := normalizeDatum raw bound' (gapDatum xs hs p)
+  let coord (level : Nat) := middleCapCoordinate left right top bound capTop level
+  let flip := (raw.head?.map Run.forward).getD false
+  let first' := first ^^ decide (shift % 2 = 1) ^^ flip
+  have atImage (p : Gap w) (hp : p ∈ cols) : image p = (e ⟨p, mem_middleColumns.mp hp⟩).val :=
+    dite_eq_left hp
+  have inKept (p : Gap w) (hp : p ∈ cols) : image p ∈ kept := by
+    rw [atImage p hp]
+    simpa [kept] using (of_decide_eq_true (e ⟨p, mem_middleColumns.mp hp⟩).property)
+  have surj {q : Gap v} (hq : q ∈ kept) : ∃ p ∈ cols, image p = q := by
+    have low : hs (gapRun v q) ≤ top := by simpa [kept] using hq
+    obtain ⟨p, same⟩ := e.surjective ⟨q, decide_eq_true low⟩
+    have pm := mem_middleColumns.mpr p.property
+    exact ⟨p.val, pm, (atImage p.val pm).trans (congrArg Subtype.val same)⟩
+  have compare (p q : Gap w) (pm : p ∈ cols) (qm : q ∈ cols) :
+      image p < image q ↔ p < q := by rw [atImage p pm, atImage q qm]; exact traversal _ _
+  have imageInj : Set.InjOn image (cols : Set (Gap w)) := by
+    intro p pm q qm eq
+    rcases lt_trichotomy p q with lt | same | lt
+    · exact (((compare p q pm qm).mpr lt).ne eq).elim
+    · exact same
+    · exact (((compare q p qm pm).mpr lt).ne eq.symm).elim
+  have maps (p : Gap w) (pm : p ∈ cols) :
+      (p.val + shift) % 2 = (image p).val % 2 ∧
+      hs (gapRun v (image p)) = h (gapRun w p) ∧
+      datum (image p) = (h (gapRun w p), coord (h (gapRun w p)) (x p.castSucc),
+        coord (h (gapRun w p)) (x p.succ)) ∧
+      goingRight w p.val = (goingRight v (image p).val ^^ flip) := by
+    rw [atImage p pm]
+    obtain ⟨parity, height, geom, heading, _⟩ := matching ⟨p, mem_middleColumns.mp pm⟩
+    exact ⟨parity, height, geom, heading⟩
+  have phase (p : Gap w) (pm : p ∈ cols) :
+      tunnelPhase first w.get p = tunnelPhase first' v.get (image p) := by
+    have parity := (maps p pm).1
+    have direction := (maps p pm).2.2.2
+    have even : decide (p.val % 2 = 0) =
+        (decide ((image p).val % 2 = 0) ^^ decide (shift % 2 = 1)) := by
+      by_cases a : p.val % 2 = 0 <;> by_cases b : (image p).val % 2 = 0 <;>
+        by_cases t : shift % 2 = 1 <;> simp [a,b,t] <;> omega
+    calc
+      _ = (first ^^ (decide (p.val % 2 = 0) ^^ goingRight w p.val)) :=
+        tunnelPhase_eq_ray_direction first w p
+      _ = (first' ^^ (decide ((image p).val % 2 = 0) ^^ goingRight v (image p).val)) := by
+        rw [even, direction]
+        dsimp only [first']
+        generalize decide ((image p).val % 2 = 0) = a
+        generalize decide (shift % 2 = 1) = b
+        generalize goingRight v (image p).val = c
+        generalize flip = d
+        cases first <;> cases a <;> cases b <;> cases c <;> cases d <;> rfl
+      _ = _ := (tunnelPhase_eq_ray_direction first' v (image p)).symm
+  have sameSide {line : Nat} {j : Fin w.length} (separator : DiagramSeparator x line)
+      (fresh : line ∉ stationAbscissas runs) (same : rightBlock x line j.castSucc = rightBlock x line j.succ) :
+      x (markerPoint j) ≠ line := by
+    intro atLine
+    have notStation : ¬ IsStation w (markerPoint j) := by
+      intro station
+      apply fresh
+      rw [drawWord_stations]
+      exact List.mem_map.mpr ⟨markerPoint j, mem_stationIndices_iff.mpr station, atLine⟩
+    obtain ⟨k, atK, ray⟩ := RayParity.exists_ray_of_not_station notStation
+    obtain rfl := markerPoint_injective atK
+    exact (separator.joinsBlocks_iff.mpr ⟨ray, atLine⟩) same
+  have partBounds (p : Gap w) (pm : p ∈ cols) :
+      left ≤ x (gapLeft w p) ∧ x (gapRight w p) ≤ right := by
+    have bits := Bool.and_eq_true_iff.mp (mem_middleColumns.mp pm)
+    have out : rightBlock x right p = false := by simpa using bits.2
+    exact ⟨of_decide_eq_true bits.1, (secondSep.separated p).resolve_right (of_decide_eq_false out)⟩
+  have insideWindow (j : Fin w.length) (stay : RetainedCut cols j) :
+      left < x (markerPoint j) ∧ x (markerPoint j) < right := by
+    have ⟨before, after⟩ := partBounds j.castSucc stay.1
+    have between : left ≤ x (markerPoint j) ∧ x (markerPoint j) ≤ right := by
+      rcases marker_at_end_of_incident_gap (x := x) (show GapIncident j.castSucc j from Or.inl rfl) with atLo | atHi
+      · exact ⟨atLo ▸ before, atLo ▸ (order.gaps j.castSucc).le.trans after⟩
+      · exact ⟨atHi ▸ before.trans (order.gaps j.castSucc).le, atHi ▸ after⟩
+    have a := Bool.and_eq_true_iff.mp (mem_middleColumns.mp stay.1)
+    have b := Bool.and_eq_true_iff.mp (mem_middleColumns.mp stay.2)
+    have notLeft := sameSide firstSep freshLeft (a.1.trans b.1.symm)
+    have aRight : rightBlock x right j.castSucc = false := by simpa using a.2
+    have bRight : rightBlock x right j.succ = false := by simpa using b.2
+    have notRight := sameSide secondSep freshRight (aRight.trans bRight.symm)
+    omega
+  have retained (j : Fin w.length) (stay : RetainedCut cols j) :
+      ∃ k : Fin v.length, image j.castSucc = k.castSucc ∧ image j.succ = k.succ ∧ w.get j = v.get k ∧
+        (j.val + shift) % 2 = k.val % 2 ∧ tunnelPhase first w.get j.castSucc = tunnelPhase first' v.get k.castSucc := by
+    have increasing := (compare j.castSucc j.succ stay.1 stay.2).mpr Fin.castSucc_lt_succ
+    let k : Fin v.length := ⟨(image j.castSucc).val, by
+      have hi := (image j.succ).isLt
+      change (image j.castSucc).val < (image j.succ).val at increasing
+      omega⟩
+    have leftEq : image j.castSucc = k.castSucc := Fin.ext rfl
+    have ⟨l, r⟩ := insideWindow j stay
+    have atK : (datum k.castSucc).2.2 = bound - x (markerPoint j) := by
+      rw [← leftEq, (maps j.castSucc stay.1).2.2.1]
+      change coord (h (gapRun w j.castSucc)) (x (markerPoint j)) = _
+      simp [coord, middleCapCoordinate, l.ne.symm, r.ne]
+    have neighbor := middle_cap_interior_next_is_low apart room bounded prep.firstValid boundRight.le prep.firstWithin
+      prep.firstBound prep.wide ord prep.reflected.margin draw prep.secondWithin k
+      (by change bound - right < (datum k.castSucc).2.2; rw [atK]; omega)
+      (by change (datum k.castSucc).2.2 < cut; rw [atK]; dsimp [cut]; omega)
+    have rightEq : image j.succ = k.succ := by
+      by_contra ne
+      have later : k.succ < image j.succ := by
+        have neq := fun eq => ne (Fin.ext eq)
+        change (image j.castSucc).val < (image j.succ).val at increasing
+        change k.val + 1 < (image j.succ).val
+        change (image j.succ).val ≠ k.val + 1 at neq
+        dsimp [k] at neq ⊢
+        omega
+      obtain ⟨p, pm, ep⟩ := surj (q := k.succ) (by simpa [kept] using neighbor)
+      have a : j.castSucc < p := (compare j.castSucc p stay.1 pm).mp
+        (by rw [leftEq, ep]; exact Fin.castSucc_lt_succ)
+      have b : p < j.succ := (compare p j.succ pm stay.2).mp (ep.symm ▸ later)
+      change j.val < p.val at a
+      change p.val < j.val + 1 at b
+      omega
+    have aHeight := (maps j.castSucc stay.1).2.1
+    have bHeight := (maps j.succ stay.2).2.1
+    rw [leftEq] at aHeight
+    rw [rightEq] at bHeight
+    have letters := middle_cap_matched_letter order injective checked prep.firstValid prep.firstWithin ord
+      draw prep.secondWithin j k (r.le.trans boundRight.le) aHeight bHeight atK
+    have page := (maps j.castSucc stay.1).1
+    have phaseEq := phase j.castSucc stay.1
+    rw [leftEq] at page phaseEq
+    exact ⟨k, leftEq, rightEq, letters, page, phaseEq⟩
+  have cutOf (j : Fin w.length) (leaves : ¬ RetainedCut cols j) (p : Gap w)
+      (pm : p ∈ cols) (incident : p = j.castSucc ∨ p = j.succ) :
+      x (markerPoint j) = left ∨ x (markerPoint j) = right := by
+    by_contra noCut
+    have leftEq : rightBlock x left j.castSucc = rightBlock x left j.succ := by
+      by_contra crosses
+      exact noCut (Or.inl (firstSep.joinsBlocks_iff.mp crosses).2)
+    have rightEq : rightBlock x right j.castSucc = rightBlock x right j.succ := by
+      by_contra crosses
+      exact noCut (Or.inr (secondSep.joinsBlocks_iff.mp crosses).2)
+    have iffSide : j.castSucc ∈ cols ↔ j.succ ∈ cols := by
+      change j.castSucc ∈ middleColumns x left right ↔ j.succ ∈ middleColumns x left right
+      simp only [mem_middleColumns, leftEq, rightEq]
+    apply leaves
+    rcases incident with rfl | rfl
+    · exact ⟨pm, iffSide.mp pm⟩
+    · exact ⟨iffSide.mpr pm, pm⟩
+  have exterior (level : Nat) (j : Fin w.length)
+      (atCut : x (markerPoint j) = left ∨ x (markerPoint j) = right) :
+      coord level (x (markerPoint j)) < bound - right ∨ cut < coord level (x (markerPoint j)) := by
+    rcases atCut with atLeft | atRight
+    · right
+      rw [atLeft]
+      simp [coord, middleCapCoordinate, cut]
+      omega
+    · left
+      rw [atRight]
+      simp only [coord, middleCapCoordinate, apart.ne.symm, ite_false, ite_true]
+      omega
+  have small := prep.saving
+  rw [word_drawWord_of_order order] at small
+  obtain ⟨layout, nest⟩ := smaller v small xs hs ord newInjective (fun {_ _} => stations) (draw.symm ▸ prep.checked) first'
+  let restricted := PartialWallOrder.restrict layout kept
+  let transferred := pullbackPartialWallOrder restricted shift image inKept imageInj retained
+  have encloses (q : Gap v) (high : top < hs (gapRun v q)) (g : Gap v) (gm : g ∈ kept) :
+      InsideTunnel (wallInterval layout.wallRank g) (wallInterval layout.wallRank q) := by
+    have low : hs (gapRun v g) ≤ top := by simpa [kept] using gm
+    apply nest g q (low.trans_lt high)
+    exact middle_cap_high_overlaps_low checked sepL sepR apart room bounded prep.firstValid boundRight.le
+      prep.firstWithin prep.capTop_ge prep.firstBound prep.wide ord prep.reflected.margin draw prep.secondWithin
+      g q low high
+  refine ⟨⟨transferred, ?_, ?_⟩⟩
+  · intro p q pm qm ov lower
+    have pLevel := (maps p pm).2.1
+    have qLevel := (maps q qm).2.1
+    have cross : GapOverlap xs (image p) (image q) := by
+      rw [atImage p pm, atImage q qm]
+      exact (matching ⟨p, mem_middleColumns.mp pm⟩).2.2.2.2 ⟨q, mem_middleColumns.mp qm⟩ ov
+    exact nest (image p) (image q) (pLevel.symm ▸ qLevel.symm ▸ lower) cross
+  · intro j leaves p pm incident a
+    apply pullbackPartialWallOrder_exposed restricted shift image inKept imageInj retained
+    have atCut := cutOf j leaves p pm incident
+    have outside := exterior (h (gapRun w p)) j atCut
+    have target := inKept p pm
+    have low : hs (gapRun v (image p)) ≤ top := by simpa [kept] using target
+    have ports := middle_cap_exterior_ports checked sepL sepR apart room bounded prep.firstValid boundRight.le
+      prep.firstWithin prep.capTop_ge prep.firstBound margin ord (fun {_ _} => stations)
+      prep.reflected.margin draw prep.secondWithin (image p) low
+    have page := (maps p pm).1
+    have geometry := (maps p pm).2.2.1
+    rcases incident with rfl | rfl
+    · have beyond : (datum (image j.castSucc)).2.2 < bound - right ∨ cut < (datum (image j.castSucc)).2.2 := by
+        rw [geometry]
+        exact outside
+      obtain ⟨k, eq, high⟩ := ports.2 beyond
+      have absent : k.succ ∉ kept := by simpa [kept] using high.not_ge
+      have touch : IncidentCut kept k.succ k := Or.inr ⟨rfl, eq ▸ target⟩
+      have free := PartialWallOrder.exposed_of_link_to_enclosing_tunnel layout absent touch (encloses _ high) a
+      rw [eq] at page ⊢
+      change (j.val + shift) % 2 = k.val % 2 at page
+      rw [page]
+      simpa [portColumn, (Fin.ne_of_lt (Fin.castSucc_lt_succ : k.castSucc < k.succ))] using free
+    · have beyond : (datum (image j.succ)).2.1 < bound - right ∨ cut < (datum (image j.succ)).2.1 := by
+        rw [geometry]
+        exact outside
+      obtain ⟨k, eq, high⟩ := ports.1 beyond
+      have absent : k.castSucc ∉ kept := by simpa [kept] using high.not_ge
+      have touch : IncidentCut kept k.castSucc k := Or.inl ⟨rfl, eq ▸ target⟩
+      have free := PartialWallOrder.exposed_of_link_to_enclosing_tunnel layout absent touch (encloses _ high) a
+      rw [eq] at page ⊢
+      have same : (j.val + shift) % 2 = k.val % 2 := by
+        change (j.val + 1 + shift) % 2 = (k.val + 1) % 2 at page
+        omega
+      rw [same]
+      simpa [portColumn] using free
+
+end MapFolding.RayDiagram

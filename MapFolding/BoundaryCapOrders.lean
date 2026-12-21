@@ -3502,3 +3502,130 @@ theorem middle_cap_exterior_ports {runs : List Run} {left right top bound capTop
     exact ⟨j, matchP, eq.symm ▸ high⟩
 
 end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+open RayDiagram RayMatching ComponentAssembly GluingCandidate
+
+/-- Neighboring retained columns which meet inside the window
+carry the same letter at their matched junction. -/
+theorem middle_cap_matched_letter {w v : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {left right top bound capTop bound' : Nat}
+    {xs : WordPoint v → Nat} {hs : RunIndex v → Nat}
+    (order : WordDrawingOrder x h) (heightInj : Function.Injective h) (checked : check (drawWord x h) = true)
+    (valid : RunConditions (capLeftSlice (drawWord x h) right top))
+    (within : ∀ r ∈ capLeftSlice (drawWord x h) right top, ∀ p ∈ r.points, p ≤ bound)
+    (ord : WordDrawingOrder xs hs) :
+    let reflected := (capLeftSlice (drawWord x h) right top).map (Run.reindex (bound - ·) id)
+    let raw := capLeftSlice reflected (bound - left) capTop
+    (draw : drawWord xs hs = orientRight raw bound') →
+    (inside : ∀ r ∈ raw, ∀ p ∈ r.points, p ≤ bound') →
+    ∀ (j : Fin w.length) (k : Fin v.length),
+    x (markerPoint j) ≤ bound →
+    hs (gapRun v k.castSucc) = h (gapRun w j.castSucc) →
+    hs (gapRun v k.succ) = h (gapRun w j.succ) →
+    (normalizeDatum raw bound' (gapDatum xs hs k.castSucc)).2.2 = bound - x (markerPoint j) →
+    w.get j = v.get k := by
+  dsimp only
+  intro draw inside j k xBound prev next pos
+  let capped := capLeftSlice (drawWord x h) right top
+  let reflected := capped.map (Run.reindex (bound - ·) id)
+  let raw := capLeftSlice reflected (bound - left) capTop
+  have geom := turn_or_ray_of_levels order j
+  have geomCap := turn_or_ray_of_levels ord k
+  rw [prev,next] at geomCap
+  have rayColor {color : Ray} (isRay : toRay (v.get k) = some color) : toRay (w.get j) = some color := by
+    have isRayK : (v.get k).switchWalls = true := by
+      rw [switchWalls_eq_isRay, isRay]
+      rfl
+    have isRayJ : (w.get j).switchWalls = true := geom.2.2.mpr (geomCap.2.2.mp isRayK)
+    obtain ⟨r, rm, ht, mark⟩ := drawWord_mark_of_order ord isRay
+    obtain ⟨s, sm, heightEq, datum, dm, eq⟩ := orientRight_mark_origin (draw ▸ rm) mark
+    obtain ⟨out, om, sliceHeight, seen⟩ :=
+      capLeftSlice_mark_origin_of_ordered (valid.reflect_horizontal within).ordered sm dm
+    obtain ⟨old, oldMem, reflectedRun⟩ := List.mem_map.mp om
+    rw [← reflectedRun] at seen sliceHeight
+    obtain ⟨oldMark, markMem, reflection⟩ := List.mem_map.mp seen
+    obtain ⟨source, sourceMem, firstHeight, sourceMark⟩ := capLeftSlice_mark_origin checked oldMem markMem
+    obtain ⟨j', color', found, lifted, place⟩ := drawWord_mark_origin_of_order order sourceMem sourceMark
+    have boundP : datum.1 ≤ bound' := inside s sm datum.1 (by simp [Run.points, List.mem_map_of_mem dm])
+    have actualColor : color = color' :=
+      (congrArg Prod.snd eq).trans ((congrArg Prod.snd reflection).symm.trans (congrArg Prod.snd place))
+    have coordinate : datum.1 = bound - x (markerPoint j) := by
+      have ext := congrArg Prod.fst eq
+      change xs (markerPoint k) = (if (raw.head?.map Run.forward).getD false then datum.1 else bound' - datum.1) at ext
+      have atCap : xs (k.castSucc.succ) = xs (markerPoint k) := rfl
+      change (normalizeDatum raw bound' (gapDatum xs hs k.castSucc)).2.2 = _ at pos
+      have xHere : xs (markerPoint k) ≤ bound' := (normalized_gapDatum_bounded ord draw inside k.castSucc).2
+      unfold normalizeDatum at pos
+      cases heading : (raw.head?.map Run.forward).getD false <;>
+        simp [heading, gapDatum, atCap] at ext pos
+      · omega
+      · exact ext.symm.trans pos
+    have oldMarkBound : oldMark.1 ≤ bound :=
+      within old oldMem oldMark.1 (by simp [Run.points, List.mem_map_of_mem markMem])
+    have beforeReflect : bound - oldMark.1 = datum.1 := congrArg Prod.fst reflection
+    have coordOld : oldMark.1 = x (markerPoint j) := by omega
+    have reflectedHeight : s.height = old.height := sliceHeight
+    have level : h (gapRun w j'.castSucc) = h (gapRun w j.castSucc) :=
+      lifted.symm.trans (firstHeight.symm.trans (reflectedHeight.symm.trans
+        (heightEq.symm.trans (ht.trans prev))))
+    have oldRay : (w.get j').switchWalls = true := (switchWalls_eq_isRay j').trans (by simp [found])
+    have same := RayParity.ray_eq_of_same_height_and_x order.gaps heightInj oldRay isRayJ level
+      ((congrArg Prod.fst place).symm.trans coordOld)
+    exact same ▸ actualColor.symm ▸ found
+  cases letter : v.get k
+  · have color := rayColor (color := .north) (by rw [letter]; rfl)
+    cases old : w.get j <;> rw [old] at color <;> simp [toRay] at color ⊢
+  · have color := rayColor (color := .south) (by rw [letter]; rfl)
+    cases old : w.get j <;> rw [old] at color <;> simp [toRay] at color ⊢
+  · exact geom.1.mpr (geomCap.1.mp letter)
+  · exact geom.2.1.mpr (geomCap.2.1.mp letter)
+
+end MapFolding.DiagramSeparator
+
+namespace MapFolding.DiagramSeparator
+
+open RayDiagram ComponentAssembly GluingCandidate
+
+/-- A low tunnel at an interior abscissa can only meet another low
+tunnel at the same junction. -/
+theorem middle_cap_interior_next_is_low {runs : List Run} {left right top bound capTop bound' : Nat}
+    (apart : left < right) (room : top + 1 + top < left)
+    (bounded : ∀ r ∈ runs, r.height ≤ top)
+    (valid : RunConditions (capLeftSlice runs right top))
+    (rightBound : right ≤ bound)
+    (within : ∀ r ∈ capLeftSlice runs right top, ∀ p ∈ r.points, p ≤ bound)
+    (tall : ∀ r ∈ capLeftSlice runs right top, r.height ≤ capTop)
+    (wide : capTop + 1 + capTop < bound - right)
+    {v : List Junction} {xs : WordPoint v → Nat} {hs : RunIndex v → Nat} (ord : WordDrawingOrder xs hs) :
+    let reflected := (capLeftSlice runs right top).map (Run.reindex (bound - ·) id)
+    let cut := bound - left
+    let raw := capLeftSlice reflected cut capTop
+    (margin : ∀ r ∈ slice reflected 0 cut, capTop + 1 + capTop < r.left) →
+    (draw : drawWord xs hs = orientRight raw bound') →
+    (inside : ∀ r ∈ raw, ∀ p ∈ r.points, p ≤ bound') →
+    ∀ j : Fin v.length,
+      bound - right < (normalizeDatum raw bound' (gapDatum xs hs j.castSucc)).2.2 →
+      (normalizeDatum raw bound' (gapDatum xs hs j.castSucc)).2.2 < cut →
+      hs (gapRun v j.succ) ≤ top := by
+  dsimp only
+  intro margin draw inside j lo hi
+  let raw := capLeftSlice ((capLeftSlice runs right top).map (Run.reindex (bound - ·) id)) (bound - left) capTop
+  let datum (p : Gap v) := normalizeDatum raw bound' (gapDatum xs hs p)
+  have dm : datum j.succ ∈ columnData raw := by
+    rw [columnData_before_normalize inside ord draw]
+    exact List.mem_map.mpr ⟨j.succ, by simp, rfl⟩
+  have same : (datum j.castSucc).2.2 = (datum j.succ).2.1 := by
+    unfold datum normalizeDatum
+    split <;> rfl
+  by_contra! above
+  have high : top < (datum j.succ).1 := by simpa [datum, gapDatum] using above
+  obtain ⟨before, after⟩ := middle_cap_high_column_extent apart room bounded valid within rightBound tall
+    wide margin dm high
+  change bound - right < (datum j.castSucc).2.2 at lo
+  change (datum j.castSucc).2.2 < bound - left at hi
+  rw [same] at lo hi
+  omega
+
+end MapFolding.DiagramSeparator
