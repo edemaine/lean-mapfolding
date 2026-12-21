@@ -4218,7 +4218,7 @@ theorem SpanPhaseCertificate.visibleGapsHaveSpanPhase
 
 /-- A final turn can use the attaching child's visible phase even
 when the incident gap lies below the child root. -/
-structure FinalTurnWithChildPhase {word : List Junction} {x : WordPoint word → Nat}
+structure UncoveredFinalTurnWithChild {word : List Junction} {x : WordPoint word → Nat}
     {height : RunIndex word → Nat} (order : WordDrawingOrder x height)
     (injective : Function.Injective height) where
   cut : CeilingCut x (Fin.last word.length)
@@ -4228,6 +4228,12 @@ structure FinalTurnWithChildPhase {word : List Junction} {x : WordPoint word →
   child : LowerComponent (gapSegment order injective (Fin.last word.length))
   inside : child.val.ofBelowHeight.Within (gapSegment order injective (Fin.last word.length))
   attaches : (gapSegment order injective turn.castSucc).Within child.val.ofBelowHeight
+
+/-- An uncovered final turn may inherit a visible phase from a
+certificate for its attaching child. -/
+structure FinalTurnWithChildPhase {word : List Junction} {x : WordPoint word → Nat}
+    {height : RunIndex word → Nat} (order : WordDrawingOrder x height)
+    (injective : Function.Injective height) extends UncoveredFinalTurnWithChild order injective where
   phase : SpanPhaseCertificate order injective child.val.ofBelowHeight
 
 theorem FinalTurnWithChildPhase.spanSidesOpposite
@@ -4237,7 +4243,7 @@ theorem FinalTurnWithChildPhase.spanSidesOpposite
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
     (checked : check (drawWord x height) = true) :
     (gapSegment order injective (Fin.last word.length)).SpanSidesOpposite := by
-  obtain ⟨cut,j,last,turn,child,inside,attaches,cert⟩ := shape
+  obtain ⟨⟨cut,j,last,turn,child,inside,attaches⟩,cert⟩ := shape
   let root := child.val.ofBelowHeight
   have phase := cert.visibleGapsHaveSpanPhase stations checked
   have lower : root.height < height (gapRun word j.succ) := by
@@ -5576,10 +5582,9 @@ theorem _root_.MapFolding.RayFaceAccounting.CoveredCeilingChain.final_turn_port_
     exact Or.inl ⟨atEnd ▸ own,by omega⟩
 
 set_option maxHeartbeats 1500000 in
-/-- Reattach a covered final turn at its child root when the preceding
-ray lies inside the ceiling. The prefix orders the children and supplies
-the containment comparisons at the attaching port. -/
-theorem Blocks.hasCheckedComponentOrder_of_covered_final_turn_after_ray
+/-- Reattach a covered final turn whose attaching port is its
+child's root. The shorter prefix supplies the child orders. -/
+theorem Blocks.hasCheckedComponentOrder_of_covered_final_turn_at_child_root
     {pre : List Run} {r : Run} {first : Bool}
     {x : WordPoint (RayDiagram.word (pre ++ [r])) → Nat}
     {height : RunIndex (RayDiagram.word (pre ++ [r])) → Nat}
@@ -5593,15 +5598,12 @@ theorem Blocks.hasCheckedComponentOrder_of_covered_final_turn_after_ray
     {m : Nat} (chain : CoveredCeilingChain order injective (Fin.last _) m)
     (columns : blocks.columns i = insert (Fin.last _) chain.lowerColumns)
     (covered : GapCovered x height (Fin.last _))
-    {j k : Fin (RayDiagram.word (pre ++ [r])).length} (last : j.succ = Fin.last _)
+    {j : Fin (RayDiagram.word (pre ++ [r])).length} (last : j.succ = Fin.last _)
     (turn : ((RayDiagram.word (pre ++ [r])).get j).switchWalls = false)
-    (before : k.succ = j.castSucc) (ray : ((RayDiagram.word (pre ++ [r])).get k).switchWalls = true)
-    (pass : InGap x (markerPoint k) (Fin.last _))
     (lower : LowerComponent (gapSegment order injective (Fin.last _)))
     (underRoof : lower.val.ofBelowHeight.Within (gapSegment order injective (Fin.last _)))
     (attachment : gapSegment order injective j.castSucc = lower.val.ofBelowHeight)
-    (orders : CheckedComponentOrders (RayDiagram.word pre))
-    (spans : CheckedSpanSides (RayDiagram.word pre)) :
+    (orders : CheckedComponentOrders (RayDiagram.word pre)) :
     blocks.HasCheckedComponentOrder order injective i := by
   let word := RayDiagram.word (pre ++ [r])
   let g := Fin.last word.length
@@ -5638,9 +5640,9 @@ theorem Blocks.hasCheckedComponentOrder_of_covered_final_turn_after_ray
       rw [show seg q = _ from atQ]
       exact Within.refl _
     exact atQ ▸ ((chain.mem_lowerColumns_iff_within checked).mp (chain.mem_lowerColumns.mpr ⟨t,own⟩)).2
-  have parity (t : Fin (m + 1)) : (chain.component t).val.val.ofBelowHeight.SpanSidesOpposite :=
-    spanParity_of_lower_component_of_top_final_turn (chain.component t).val (childUnder t)
-      stations checked drawn whole nonempty unmarked maximal run spans
+  have parity (t : Fin (m + 1)) : (chain.component t).val.val.ofBelowHeight.SpanSidesOpposite := by
+    obtain ⟨q,atQ⟩ := (gapSegment_bijective order injective).2 (chain.component t).val.val.ofBelowHeight
+    exact atQ ▸ spanSidesOpposite_of_check order injective checked q
   let opposite := chain.opposite_contacts_of_child_span_parity parity
   let partition := chain.partition first stations checked opposite
   have owns (t) (p : Gap word) : p ∈ partition.part t ↔ chain.Owns t p :=
@@ -5678,7 +5680,73 @@ theorem Blocks.hasCheckedComponentOrder_of_covered_final_turn_after_ray
       (chain.Owns (Fin.last m) (portColumn g c) ∧ c.val % 2 = (chain.phase + m) % 2) := by
     obtain ⟨cj,port⟩ := tag inc
     rw [port,cj]
-    exact chain.final_turn_port_of_previous_ray stations checked opposite last turn before ray pass (attachRoot attachOwn)
+    by_cases empty : m = 0
+    · have owner (t : Fin (m + 1)) : child = t := Fin.ext (by have := child.isLt; have := t.isLt; omega)
+      by_cases side : j.val % 2 = (chain.phase + 1) % 2
+      · exact Or.inl ⟨owner 0 ▸ attachOwn,side⟩
+      · exact Or.inr ⟨owner (Fin.last m) ▸ attachOwn,by simp only [empty,Nat.add_zero]; omega⟩
+    have positive := Nat.pos_of_ne_zero empty
+    let firstContact : Fin m := ⟨0,positive⟩
+    let lastContact : Fin m := ⟨m-1,by omega⟩
+    have lastChild : lastContact.succ = Fin.last m := Fin.ext (by change m-1+1=m; omega)
+    obtain ⟨spanLeft,spanRight⟩ := chain.span_eq_child_ends checked covered
+    have ends := span_bounds (Within.refl (seg g))
+    have flip := travel_reverses_at_turn turn
+    change goingRight word j.succ.val = !goingRight word j.castSucc.val at flip
+    rw [last] at flip
+    have atJ : g.castSucc = markerPoint j := Fin.ext (congrArg Fin.val last).symm
+    cases heading : goingRight word g.val
+    · have prior : goingRight word j.castSucc.val = true := by
+        change goingRight word g.val = _ at flip
+        rw [heading] at flip
+        cases d : goingRight word j.castSucc.val <;> simp_all
+      change goingRight word j.val = true at prior
+      have edge : x (gapRight word g) = x (gapRight word j.castSucc) := by
+        simp [gapRight,heading,prior,atJ,markerPoint]
+      have owner := (chain.owner_at_ceiling_end checked attachOwn).2 edge.le
+      let u := (chain.component (Fin.last m)).val
+      have contact : u.val.spanLeft = x (markerPoint (chain.ray lastContact).val) := by
+        change (chain.component (Fin.last m)).val.val.spanLeft = _
+        rw [← lastChild]
+        exact chain.rightStart lastContact
+      have seen := (chain.ray lastContact).property.2.1
+      obtain ⟨p,atRight⟩ := span_right_word_point order injective u.val.ofBelowHeight
+      have phase := child_side_phase_at_boundary checked u true
+        ⟨seen.1.le.trans_eq contact.symm,contact.trans_lt seen.2,ends.2.trans_eq spanRight⟩
+        (parity (Fin.last m)) p (atRight.trans (spans_ofBelowHeight u.val).2)
+      have bits := parity (Fin.last m) (markerPoint (chain.ray lastContact).val) p
+        (contact.symm.trans (spans_ofBelowHeight u.val).1.symm) atRight
+      have sequence := chain.contact_parity opposite lastContact
+      change (chain.ray lastContact).val.val % 2 = (chain.phase + (m - 1)) % 2 at sequence
+      change ((chain.ray lastContact).val.val + 1) % 2 ≠ p.val % 2 at bits
+      change (p.val + 1) % 2 = rightEndParity word g at phase
+      have page : rightEndParity word g = (word.length + 1) % 2 := by
+        simp only [rightEndParity,heading,Bool.false_eq_true,↓reduceIte]
+        rfl
+      rw [page] at phase
+      exact Or.inr ⟨owner ▸ attachOwn,by omega⟩
+    · have prior : goingRight word j.castSucc.val = false := by
+        change goingRight word g.val = _ at flip
+        rw [heading] at flip
+        cases d : goingRight word j.castSucc.val <;> simp_all
+      change goingRight word j.val = false at prior
+      have edge : x (gapLeft word j.castSucc) = x (gapLeft word g) := by
+        simp [gapLeft,heading,prior,atJ,markerPoint]
+      have owner := (chain.owner_at_ceiling_end checked attachOwn).1 edge.le
+      let u := (chain.component 0).val
+      have contact : u.val.spanRight = x (markerPoint (chain.ray firstContact).val) := chain.leftEnd firstContact
+      have seen := (chain.ray firstContact).property.2.1
+      have phase := child_side_phase_at_boundary checked u false
+        ⟨spanLeft.symm.trans_le ends.1,seen.1.trans_eq contact.symm,contact.trans_le seen.2.le⟩
+        (parity 0) (markerPoint (chain.ray firstContact).val) contact.symm
+      have sequence := chain.contact_parity opposite firstContact
+      change (chain.ray firstContact).val.val % 2 = (chain.phase + 0) % 2 at sequence
+      change ((chain.ray firstContact).val.val + 2) % 2 = rightEndParity word g at phase
+      have page : rightEndParity word g = word.length % 2 := by
+        simp only [rightEndParity,heading,↓reduceIte]
+        rfl
+      rw [page] at phase
+      exact Or.inl ⟨owner ▸ attachOwn,by omega⟩
   have used {page p} (req : (page,p) ∈ ports) : p.2 ∈ insert g chain.lowerColumns := by
     obtain ⟨_,_,_,mem,_⟩ := req
     exact mem
@@ -5765,6 +5833,33 @@ theorem Blocks.hasCheckedComponentOrder_of_covered_final_turn_after_ray
       (((blocks.span_edges_at_interfaces checked top gm highest cb).2 exit).symm)
     change (a.val + 1) % 2 ≠ (b.val + 1) % 2 at span
     omega
+
+theorem Blocks.hasCheckedComponentOrder_of_covered_final_turn_after_ray
+    {pre : List Run} {r : Run} {first : Bool}
+    {x : WordPoint (RayDiagram.word (pre ++ [r])) → Nat}
+    {height : RunIndex (RayDiagram.word (pre ++ [r])) → Nat}
+    (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (stations : ∀ {s t}, IsStation (RayDiagram.word (pre ++ [r])) s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap (RayDiagram.word (pre ++ [r])), blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (drawn : drawWord x height = pre ++ [r]) (nonempty : pre ≠ []) (unmarked : r.marks = [])
+    {m : Nat} (chain : CoveredCeilingChain order injective (Fin.last _) m)
+    (columns : blocks.columns i = insert (Fin.last _) chain.lowerColumns)
+    (covered : GapCovered x height (Fin.last _))
+    {j k : Fin (RayDiagram.word (pre ++ [r])).length} (last : j.succ = Fin.last _)
+    (turn : ((RayDiagram.word (pre ++ [r])).get j).switchWalls = false)
+    (_before : k.succ = j.castSucc) (_ray : ((RayDiagram.word (pre ++ [r])).get k).switchWalls = true)
+    (_pass : InGap x (markerPoint k) (Fin.last _))
+    (lower : LowerComponent (gapSegment order injective (Fin.last _)))
+    (underRoof : lower.val.ofBelowHeight.Within (gapSegment order injective (Fin.last _)))
+    (attachment : gapSegment order injective j.castSucc = lower.val.ofBelowHeight)
+    (orders : CheckedComponentOrders (RayDiagram.word pre))
+    (_spans : CheckedSpanSides (RayDiagram.word pre)) :
+    blocks.HasCheckedComponentOrder order injective i :=
+  blocks.hasCheckedComponentOrder_of_covered_final_turn_at_child_root stations checked top drawn nonempty
+    unmarked chain columns covered last turn lower underRoof attachment orders
 
 set_option maxHeartbeats 1000000 in
 /-- A covered final turn with a single lower child can enclose that
@@ -5989,7 +6084,7 @@ theorem CoveredFinalTurnWithOneChild.assemble
   have low := (chain.mem_lowerColumns_iff_within checked).mp (chain.mem_lowerColumns.mpr ⟨0,own⟩)
   exact attach p before q ne low.2 low.1
 
-/-- A covered final turn at a child root, preceded by a ray or an east turn. -/
+/-- A covered final turn at its attaching child root. -/
 structure CoveredFinalTurnAtChildRoot {word : List Junction} {x : WordPoint word → Nat}
     {height : RunIndex word → Nat} (order : WordDrawingOrder x height)
     (injective : Function.Injective height) where
@@ -6000,11 +6095,8 @@ structure CoveredFinalTurnAtChildRoot {word : List Junction} {x : WordPoint word
   unmarked : lastRun.marks = []
   covered : GapCovered x height (Fin.last word.length)
   turn : Fin word.length
-  previous : Fin word.length
   atEnd : turn.succ = Fin.last word.length
-  adjacent : previous.succ = turn.castSucc
   isTurn : (word.get turn).switchWalls = false
-  preceding : (word.get previous).switchWalls = true ∨ word.get previous = .east
   lower : LowerComponent (gapSegment order injective (Fin.last word.length))
   inside : lower.val.ofBelowHeight.Within (gapSegment order injective (Fin.last word.length))
   attaches : gapSegment order injective turn.castSucc = lower.val.ofBelowHeight
@@ -6022,9 +6114,9 @@ theorem CoveredFinalTurnAtChildRoot.assemble
     (highest : ∀ {p}, p ∈ blocks.columns i → p ≠ Fin.last word.length →
       height (gapRun word p) < height (gapRun word (Fin.last word.length)))
     (smaller : ∀ w : List Junction, w.length < word.length → CheckedComponentOrders w)
-    (smallerParity : ∀ w : List Junction, w.length < word.length → CheckedSpanSides w) :
+    (_smallerParity : ∀ w : List Junction, w.length < word.length → CheckedSpanSides w) :
     blocks.HasCheckedComponentOrder order injective i := by
-  obtain ⟨pre,r,drawn,nonempty,unmarked,covered,j,k,last,before,turn,previous,lower,inside,root⟩ := shape
+  obtain ⟨pre,r,drawn,nonempty,unmarked,covered,j,last,turn,lower,inside,root⟩ := shape
   have read := (word_drawWord_of_order order).symm.trans (congrArg RayDiagram.word drawn)
   subst word
   let word := RayDiagram.word (pre ++ [r])
@@ -6037,113 +6129,10 @@ theorem CoveredFinalTurnAtChildRoot.assemble
     change _ < (RayDiagram.word (pre ++ [r])).length
     rw [letters,List.length_append,List.length_singleton]
     exact Nat.lt_succ_self _
-  have noPassOfEast (east : word.get k = .east) : ¬ InGap x (markerPoint k) g := by
-    intro pass
-    have earlierTurn : (word.get k).switchWalls = false := by rw [east]; rfl
-    have earlierOverlap : (seg k.castSucc).Overlaps (seg p) := by
-      change (seg k.castSucc).Overlaps (seg j.castSucc)
-      rw [← before]
-      exact RayStationStack.incident_gaps_overlap_of_turn order earlierTurn
-    have laterOverlap : (seg g).Overlaps (seg k.castSucc) :=
-      gap_overlap_at_end pass (order.gaps k.castSucc) (Or.inr rfl)
-    have above : (seg p).height < (seg k.castSucc).height := by
-      change (seg j.castSucc).height < (seg k.castSucc).height
-      rw [← before]
-      simpa only [seg,Segment.height,gapSegment_height] using order.east k east
-    by_cases low : (seg k.castSucc).height < (seg g).height
-    · have under : (seg p).Within (seg k.castSucc) := Within.of_overlap above.le earlierOverlap.symm
-      have within : lower.val.ofBelowHeight.Within ((seg k.castSucc).toBelowHeight low).ofBelowHeight := by
-        rw [ofBelowHeight_toBelowHeight,← root]
-        exact under
-      have same := lower.property _ (within_ofBelowHeight_iff.mp within)
-      have level : lower.val.height = (seg k.castSucc).height := congrArg Segment.height same
-      have eq : (seg p).height = (seg k.castSucc).height :=
-        (congrArg (fun a : Segment (drawWord x height) => a.height) root).trans level
-      exact above.ne eq
-    · have maximal := (blocks.highest_gap_eq_top_root checked top gm (@highest)).symm ▸
-        (topComponent checked (seg g)).property
-      have eq := gapSegment_injective order injective (maximal _
-        (Within.of_overlap (le_of_not_gt low) laterOverlap))
-      have beforeLast := k.isLt
-      exact (Nat.ne_of_gt beforeLast) (congrArg Fin.val eq)
-  by_cases pass : InGap x (markerPoint k) g
-  · have ray := previous.resolve_right (fun east => noPassOfEast east pass)
-    obtain ⟨m,⟨chain⟩⟩ := exists_covered_ceiling_chain order injective stations checked covered
-    have columns := blocks.columns_eq_insert_lowerColumns chain checked top gm (@highest)
-    exact blocks.hasCheckedComponentOrder_of_covered_final_turn_after_ray stations checked top
-      drawn nonempty unmarked chain columns covered last turn before ray pass lower inside root
-      (smaller _ length) (smallerParity _ length)
-  have atTurn : g.castSucc = markerPoint j := Fin.ext (congrArg Fin.val last).symm
-  have atRay : p.castSucc = markerPoint k := Fin.ext (congrArg Fin.val before).symm
-  have flip := travel_reverses_at_turn turn
-  change goingRight word j.succ.val = !goingRight word p.val at flip
-  rw [last] at flip
-  change goingRight word g.val = !goingRight word p.val at flip
-  have covers : x (gapLeft word p) ≤ x (gapLeft word g) ∧ x (gapRight word g) ≤ x (gapRight word p) := by
-    have pWidth := order.gaps p
-    have atAttach : p.succ = markerPoint j := Fin.ext rfl
-    change ¬ (x (gapLeft word g) < x (markerPoint k) ∧ x (markerPoint k) < x (gapRight word g)) at pass
-    cases facing : goingRight word g.val
-    · have opposite : goingRight word p.val = true := by
-        rw [facing] at flip
-        cases heading : goingRight word p.val <;> simp [heading] at flip ⊢
-      have pLeft : gapLeft word p = markerPoint k := (ite_eq_left opposite).trans atRay
-      have pRight : gapRight word p = markerPoint j := (ite_eq_left opposite).trans atAttach
-      have gRight : gapRight word g = markerPoint j := (ite_eq_right (Bool.eq_false_iff.mp facing)).trans atTurn
-      rw [pLeft,pRight] at pWidth ⊢
-      rw [gRight] at pass ⊢
-      exact ⟨le_of_not_gt (fun h => pass ⟨h,pWidth⟩),le_rfl⟩
-    · have opposite : goingRight word p.val = false := by
-        rw [facing] at flip
-        cases heading : goingRight word p.val <;> simp [heading] at flip ⊢
-      have pLeft : gapLeft word p = markerPoint j := (ite_eq_right (Bool.eq_false_iff.mp opposite)).trans atAttach
-      have pRight : gapRight word p = markerPoint k := (ite_eq_right (Bool.eq_false_iff.mp opposite)).trans atRay
-      have gLeft : gapLeft word g = markerPoint j := (ite_eq_left facing).trans atTurn
-      rw [pLeft,pRight] at pWidth ⊢
-      rw [gLeft] at pass ⊢
-      exact ⟨le_rfl,le_of_not_gt (fun h => pass ⟨pWidth,h⟩)⟩
-  have pLow : (seg p).height < (seg g).height := by
-    rw [show seg p = lower.val.ofBelowHeight from root]
-    exact (mem_belowHeight.mp lower.val.runMem).2
-  have noVisible (c : Fin word.length) (vis : VisibleToGap x height c g) : False := by
-    have through : InGap x (markerPoint c) p :=
-      ⟨covers.1.trans_lt vis.2.1.1,vis.2.1.2.trans_le covers.2⟩
-    have high := RayStationStack.through_higher order injective (geometryValid_of_check checked).2 vis.1 through
-    have low : height (gapRun word p) < height (gapRun word g) := by
-      simpa only [seg,Segment.height,gapSegment_height] using pLow
-    have edges := Horizontal.gap_in_run_span_of_gaps order.gaps p
-    exact vis.2.2.2 ⟨p,high,low,edges.1.trans through.1.le,through.2.le.trans edges.2⟩
-  obtain ⟨n,⟨chain⟩⟩ := exists_covered_ceiling_chain order injective stations checked covered
-  have zero : n = 0 := Nat.eq_zero_of_not_pos (fun pos => noVisible _ (chain.ray ⟨0,pos⟩).property)
-  subst n
-  have childOwn {a : Gap word} (under : (seg a).Within (seg g)) (low : (seg a).height < (seg g).height) :
-      chain.Owns 0 a := by
-    obtain ⟨t,own⟩ := chain.mem_lowerColumns.mp ((chain.mem_lowerColumns_iff_within checked).mpr ⟨low,under⟩)
-    have eq : t = 0 := Fin.ext (by have := t.isLt; omega)
-    exact eq ▸ own
-  have pWithin : (seg p).Within (seg g) := by
-    rw [show seg p = _ from root]
-    exact inside
-  have pOwn := childOwn pWithin pLow
-  have lowerUnder : lower.val.ofBelowHeight.Within (chain.component 0).val.val.ofBelowHeight := by
-    rw [← root]
-    exact pOwn
-  have rootEq : lower.val = (chain.component 0).val.val := lower.property _
-    (within_ofBelowHeight_iff.mp lowerUnder)
-  have sameRoot := root.trans (congrArg Segment.ofBelowHeight rootEq)
-  have attachHighest (a : Gap word) (position : a.val + 1 = word.length)
-      (q : Gap word) (ne : q ≠ a) (withinG : (seg q).Within (seg g)) (below : (seg q).height < (seg g).height) :
-      height (gapRun word q) < height (gapRun word a) := by
-    have same : a = p := Fin.ext (Nat.succ.inj (position.trans (congrArg Fin.val last).symm))
-    subst a
-    have under : (seg q).Within (seg p) := by
-      rw [show seg p = _ from sameRoot]
-      exact childOwn withinG below
-    have low := lt_of_le_of_ne under.height_le
-      (fun eq => ne (gapSegment_injective order injective (under.eq_of_height_eq checked eq)))
-    simpa only [seg,Segment.height,gapSegment_height] using low
-  exact (CoveredFinalTurnWithOneChild.mk pre r drawn nonempty unmarked covered noVisible attachHighest).assemble
-    stations checked top gm highest smaller smallerParity
+  obtain ⟨m,⟨chain⟩⟩ := exists_covered_ceiling_chain order injective stations checked covered
+  have columns := blocks.columns_eq_insert_lowerColumns chain checked top gm (@highest)
+  exact blocks.hasCheckedComponentOrder_of_covered_final_turn_at_child_root stations checked top
+    drawn nonempty unmarked chain columns covered last turn lower inside root (smaller _ length)
 
 /-- A component order can expose the walls of an attaching gap when
 the gap is the root or no retained cut uses the attaching side. -/
@@ -6169,13 +6158,13 @@ private theorem lower_component_eq_of_common_port
 
 /-- The attaching child fixes the end ports of an uncovered final
 ceiling, including exterior rays meeting that child's outer edge. -/
-private theorem FinalTurnWithChildPhase.end_ports
+private theorem UncoveredFinalTurnWithChild.end_ports
     {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat} {first : Bool}
     {blocks : Blocks first x} {i : Fin (blocks.boundaries + 1)}
     {order : WordDrawingOrder x height} {injective : Function.Injective height}
-    (shape : FinalTurnWithChildPhase order injective) {m : Nat}
+    (shape : UncoveredFinalTurnWithChild order injective) {m : Nat}
     (chain : CeilingSideChain order injective shape.cut (goingRight word word.length) m)
-    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (_stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
     (checked : check (drawWord x height) = true)
     (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
       topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
@@ -6226,7 +6215,7 @@ private theorem FinalTurnWithChildPhase.end_ports
   change (if b then (gapSegment order injective g).spanRight = x g.succ
     else (gapSegment order injective g).spanLeft = x g.succ) at wordEnd
   have index : j.val + 1 = word.length := congrArg Fin.val shape.last
-  have span := shape.spanSidesOpposite stations checked
+  have span := spanSidesOpposite_of_check order injective checked g
   have atExterior (k : Fin word.length) {q : Gap word} (qm : q ∈ shape.cut.sideColumns blocks i b)
       (inc : GapIncident q k) (cross : blocks.index k.castSucc ≠ blocks.index k.succ) :
       chain.Owns e q ∧ k.val % 2 = j.val % 2 := by
@@ -6308,16 +6297,42 @@ private theorem FinalTurnWithChildPhase.end_ports
     chain.alternating_contact_phase parity pos
   have eqChild : (chain.component e).lower = shape.child :=
     lower_component_eq_of_common_port checked atEnd shape.attaches
-  have spanPhase := shape.phase.visibleGapsHaveSpanPhase stations checked
   have rightPhase (s : WordPoint word) (edge : x s = (chain.component e).lower.val.ofBelowHeight.spanRight) :
       (s.val + 1) % 2 = rightEndParity word g := by
     rw [eqChild] at edge
-    have below : shape.child.val.ofBelowHeight.height < height (gapRun word g) := by
-      have low := (mem_belowHeight.mp shape.child.val.runMem).2
-      change shape.child.val.ofBelowHeight.height < (gapSegment order injective g).height at low
-      simpa only [Segment.height,gapSegment_height] using low
-    exact Segment.span_phase_at_turn stations checked shape.noRay (Or.inl ⟨rfl,shape.last.symm⟩)
-      below shape.attaches spanPhase edge
+    have spanBound := span_bounds shape.attaches
+    have fromLeft : shape.child.val.spanLeft ≤ x (gapLeft word p) :=
+      (spans_ofBelowHeight shape.child.val).1.symm.trans_le spanBound.1
+    have toRight : x (gapRight word p) ≤ shape.child.val.spanRight :=
+      spanBound.2.trans_eq (spans_ofBelowHeight shape.child.val).2
+    have onSide := (chain.component e).property
+    change (if b then (chain.component e).lower.val.spanRight ≤ shape.cut.left
+      else shape.cut.left < (chain.component e).lower.val.spanLeft) at onSide
+    rw [eqChild] at onSide
+    obtain ⟨childGap,atChildGap⟩ := (gapSegment_bijective order injective).2 shape.child.val.ofBelowHeight
+    have childParity : shape.child.val.ofBelowHeight.SpanSidesOpposite :=
+      atChildGap ▸ spanSidesOpposite_of_check order injective checked childGap
+    cases dir : b
+    · have right : x (gapRight word g) = x (gapRight word p) := by
+        congr 1
+        change (if b then g.succ else g.castSucc) =
+          (if goingRight word p.val then p.succ else p.castSucc)
+        simp only [prior,dir,Bool.not_false,Bool.false_eq_true,ite_false,ite_true,atTurn]
+        rfl
+      have starts : shape.cut.left < shape.child.val.spanLeft := by simpa [dir] using onSide
+      exact child_side_phase_at_boundary checked shape.child true
+        ⟨shape.cut.inside.1.trans starts.le, fromLeft.trans_lt ((order.gaps p).trans_eq right.symm),
+          right.trans_le toRight⟩ childParity s (edge.trans (spans_ofBelowHeight _).2)
+    · have left : x (gapLeft word p) = x (gapLeft word g) := by
+        congr 1
+        change (if goingRight word p.val then p.castSucc else p.succ) =
+          (if b then g.castSucc else g.succ)
+        simp only [prior,dir,Bool.not_true,Bool.false_eq_true,ite_false,ite_true,atTurn]
+        rfl
+      have ends : shape.child.val.spanRight ≤ shape.cut.left := by simpa [dir] using onSide
+      exact child_side_phase_at_boundary checked shape.child false
+        ⟨fromLeft.trans_eq left, left.symm.trans_lt ((order.gaps p).trans_le toRight),
+          ends.trans shape.cut.inside.2.le⟩ childParity s (edge.trans (spans_ofBelowHeight _).2)
   refine ⟨phase,alternate,goalPorts _ ?_⟩
   cases dir : b
   · have atLast : lastRay.succ = Fin.last m := Fin.ext (by change m-1+1=m; omega)
@@ -6345,12 +6360,12 @@ private theorem FinalTurnWithChildPhase.end_ports
     dsimp [phase]
     omega
 
-/-- An uncovered final turn with a certified child phase and an
-attaching port that can be exposed in the inherited child order. -/
+/-- An uncovered final turn with an attaching port that can be
+exposed in the inherited child order. -/
 structure FinalTurnWithExposedChildPhase {word : List Junction} {x : WordPoint word → Nat}
     {height : RunIndex word → Nat} (order : WordDrawingOrder x height)
     (injective : Function.Injective height)
-    extends FinalTurnWithChildPhase order injective where
+    extends UncoveredFinalTurnWithChild order injective where
   prefixRuns : List Run
   finalRun : Run
   drawing : drawWord x height = prefixRuns ++ [finalRun]
@@ -6359,9 +6374,19 @@ structure FinalTurnWithExposedChildPhase {word : List Junction} {x : WordPoint w
   exposed : AttachingGapCanBeExposed order injective turn.castSucc
     child.val.ofBelowHeight (turn.val % 2)
 
+/-- At a final turn, the attaching child's root already encloses
+its exterior ports. Otherwise the geometric comparisons suffice. -/
+def FinalTurnWithExposedChildPhase.PortsCompatible
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    {first : Bool} (shape : FinalTurnWithExposedChildPhase order injective)
+    (blocks : Blocks first x) (i : Fin (blocks.boundaries + 1)) : Prop :=
+  shape.cut.PortsCompatible blocks i height ∨
+    gapSegment order injective shape.turn.castSucc = shape.child.val.ofBelowHeight
+
 set_option maxHeartbeats 1400000 in
-/-- An exposed attaching gap and a certified child phase reassemble
-the final turn when its exterior ports meet the required comparisons. -/
+/-- An exposed attaching gap reassembles the final turn when its
+exterior ports meet the required comparisons. -/
 theorem FinalTurnWithExposedChildPhase.assemble
     {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
     {order : WordDrawingOrder x height} {injective : Function.Injective height}
@@ -6374,11 +6399,11 @@ theorem FinalTurnWithExposedChildPhase.assemble
     (gm : Fin.last word.length ∈ blocks.columns i)
     (highest : ∀ {p}, p ∈ blocks.columns i → p ≠ Fin.last word.length →
       height (gapRun word p) < height (gapRun word (Fin.last word.length)))
-    (compatible : shape.cut.PortsCompatible blocks i height)
-    (smaller : ∀ w : List Junction, w.length < word.length → CheckedComponentOrders w)
-    (smallerParity : ∀ w : List Junction, w.length < word.length → CheckedSpanSides w) :
+    (compatible : shape.PortsCompatible blocks i)
+    (smaller : ∀ w : List Junction, w.length < word.length → CheckedComponentOrders w) :
     blocks.HasCheckedComponentOrder order injective i := by
   obtain ⟨frame,pre,r,drawn,nonempty,unmarked,exposed⟩ := shape
+  classical
   have read := (word_drawWord_of_order order).symm.trans (congrArg RayDiagram.word drawn)
   subst word
   let word := RayDiagram.word (pre ++ [r])
@@ -6406,16 +6431,9 @@ theorem FinalTurnWithExposedChildPhase.assemble
   obtain ⟨m,⟨chain⟩⟩ := blocks.exists_ceiling_side_chain frame.cut order injective stations checked gm
     (fun _ => highest) (goingRight word word.length) nonemptySide
   have columns := chain.columns_eq_sideColumns frame.cut checked top gm (fun _ => highest)
-  have childUnder (t : Fin (m + 1)) : (chain.component t).lower.val.ofBelowHeight.Within (seg g) := by
+  have parity (t : Fin (m + 1)) : (chain.component t).lower.val.ofBelowHeight.SpanSidesOpposite := by
     obtain ⟨q,atQ⟩ := (gapSegment_bijective order injective).2 (chain.component t).lower.val.ofBelowHeight
-    have own : chain.Owns t q := by
-      change (seg q).Within (chain.component t).lower.val.ofBelowHeight
-      rw [show seg q = _ from atQ]
-      exact Within.refl _
-    exact atQ ▸ ((chain.mem_columns_iff_within_side checked).mp (chain.mem_columns.mpr ⟨t,own⟩)).2.1
-  have parity (t : Fin (m + 1)) : (chain.component t).lower.val.ofBelowHeight.SpanSidesOpposite :=
-    spanParity_of_lower_component_of_top_final_turn (chain.component t).lower (childUnder t)
-      stations checked drawn whole nonempty unmarked maximal run (smallerParity _ shorter)
+    exact atQ ▸ spanSidesOpposite_of_check order injective checked q
   obtain ⟨phase,alternate,ends⟩ :=
     frame.end_ports chain stations checked top gm (@highest) columns (columns.symm ▸ side) parity
   have attach (t : Fin (m + 1)) (p : Gap word) (own : chain.Owns t p)
@@ -6442,16 +6460,111 @@ theorem FinalTurnWithExposedChildPhase.assemble
       change (seg k.succ).Within (chain.component t).lower.val.ofBelowHeight at right
       rw [childEq] at left right
       exact index ▸ cutFree k left right
-  exact blocks.hasCheckedComponentOrder_of_maximal_final_run order injective stations checked top
-    frame.cut gm (fun _ => highest) drawn whole nonempty run
-    (CeilingCut.maximal_unmarked_final_run unmarked _ run maximal) chain phase alternate ends attach
-    compatible (by
-      intro j k crossJ crossK enter exit equal
-      have left := (blocks.span_edges_at_interfaces checked top gm (@highest) crossJ).1 enter
-      have right := (blocks.span_edges_at_interfaces checked top gm (@highest) crossK).2 exit
-      have different := frame.spanSidesOpposite stations checked (markerPoint j) (markerPoint k) left.symm right.symm
-      change (j.val + 1) % 2 ≠ (k.val + 1) % 2 at different
-      omega) (smaller _ shorter)
+  have opposite {j k : Fin word.length}
+      (crossJ : blocks.index j.castSucc ≠ blocks.index j.succ)
+      (crossK : blocks.index k.castSucc ≠ blocks.index k.succ)
+      (enter : blocks.index (rightTunnelColumn word j) = i)
+      (exit : blocks.index (leftTunnelColumn word k) = i) :
+      j.val % 2 ≠ k.val % 2 := by
+    intro equal
+    have left := (blocks.span_edges_at_interfaces checked top gm (@highest) crossJ).1 enter
+    have right := (blocks.span_edges_at_interfaces checked top gm (@highest) crossK).2 exit
+    have different := spanSidesOpposite_of_check order injective checked g (markerPoint j) (markerPoint k) left.symm right.symm
+    change (j.val + 1) % 2 ≠ (k.val + 1) % 2 at different
+    omega
+  have shorterOrders := smaller _ shorter
+  have compat : frame.cut.PortsCompatible blocks i height ∨ seg j.castSucc = frame.child.val.ofBelowHeight := compatible
+  rcases compat with geometry | atRoot
+  · exact blocks.hasCheckedComponentOrder_of_maximal_final_run order injective stations checked top
+      frame.cut gm (fun _ => highest) drawn whole nonempty run
+      (CeilingCut.maximal_unmarked_final_run unmarked _ run maximal) chain phase alternate ends attach
+      geometry (fun {_ _} => opposite) shorterOrders
+  have childUnder (t : Fin (m + 1)) : (chain.component t).lower.val.ofBelowHeight.Within (seg g) := by
+    obtain ⟨q,atQ⟩ := (gapSegment_bijective order injective).2 (chain.component t).lower.val.ofBelowHeight
+    have own : chain.Owns t q := by
+      change (seg q).Within (chain.component t).lower.val.ofBelowHeight
+      rw [show seg q = _ from atQ]
+      exact Within.refl _
+    exact atQ ▸ ((chain.mem_columns_iff_within_side checked).mp (chain.mem_columns.mpr ⟨t,own⟩)).2.1
+  let b := goingRight word word.length
+  let partition := chain.partition first phase stations checked alternate
+  have owners (t : Fin (m + 1)) (q : Gap word) : q ∈ partition.part t ↔ chain.Owns t q :=
+    chain.mem_partition_part first phase stations checked alternate
+  have inherit (t : Fin (m + 1)) :
+      ∃ child : partition.ChildOrder height t, ∀ u ∈ partition.part t,
+        (∀ q ∈ partition.part t, q ≠ u → height (gapRun word q) < height (gapRun word u)) →
+        ∀ q ∈ partition.part t, q ≠ u →
+          InsideTunnel (coordinateInterval child.order.coord q) (coordinateInterval child.order.coord u) := by
+    obtain ⟨p,underRoof,low,component⟩ := partition.lower_component_columns t drawn whole
+      (chain.component t).lower (childUnder t) (owners t)
+    exact partition.exists_child_order_of_maximal_final_run_with_enclosure order injective drawn whole nonempty
+      (Segment.ofColumn whole g) run (CeilingCut.maximal_unmarked_final_run unmarked _ run maximal)
+      p underRoof low component (by
+        intro p pm last
+        rcases attach t p ((owners t p).mp pm) last with high | free
+        · exact Or.inl (fun q qm ne => high q ((owners t q).mp qm) ne)
+        · exact Or.inr (fun j kept => free j ((owners _ _).mp kept.1) ((owners _ _).mp kept.2))) shorterOrders
+  let children (t : Fin (m + 1)) := (inherit t).choose
+  obtain ⟨localSide,compare⟩ := frame.cut.exists_side_wall_order_of_chain_with_comparisons checked stations
+    top gm (fun _ => highest) phase chain alternate children ends
+  have otherEmpty (a : Bool) (different : a ≠ b) : frame.cut.sideColumns blocks i a = ∅ := by
+    apply Finset.not_nonempty_iff_eq_empty.mp
+    rintro ⟨p,pm⟩
+    have location := frame.cut.side_columns_before_after order pm
+    change (if (a == b) = true then p.val < g.val else g.val < p.val) at location
+    have absent : (a == b) ≠ true := fun eq => different (beq_iff_eq.mp eq)
+    have after : g.val < p.val := by simpa only [absent,Bool.false_eq_true,↓reduceIte] using location
+    exact (Nat.not_lt_of_ge (Nat.le_of_lt_succ p.isLt)) after
+  let sides (a : Bool) : CeilingCut.SideWallOrder blocks g height (frame.cut.sideColumns blocks i a) :=
+    if eq : a = b then eq.symm ▸ localSide else CeilingCut.SideWallOrder.of_empty (otherEmpty a eq)
+  have sideEq : sides b = localSide := by simp [sides]
+  obtain ⟨result,_,enclosed,_⟩ :=
+    frame.cut.exists_local_wall_order_of_compatible_side_orders order gm (fun _ => highest)
+      true (fun a => (sides a).order) (fun a => (sides a).nested) (fun a => (sides a).free) (by
+      intro u k p inc cross pPort pm diff _
+      have atG : GapIncident g u := inc.elim (fun h => Or.inl h.1.symm) (fun h => Or.inr h.1.symm)
+      have same : u = j := by
+        rcases atG with left | right
+        · exact (u.isLt.ne (congrArg Fin.val left.symm)).elim
+        · exact Fin.ext (Nat.succ.inj (congrArg Fin.val (right.symm.trans frame.last.symm)))
+      subst u
+      have portEq : portColumn g j = j.castSucc := by
+        have distinct : j.castSucc ≠ g := fun eq => j.isLt.ne (congrArg Fin.val eq)
+        simp [portColumn,distinct]
+      by_cases samePort : p = j.castSucc
+      · exact Or.inl (samePort.trans portEq.symm)
+      have pmSide : p ∈ frame.cut.sideColumns blocks i b :=
+        frame.cut.mem_terminal_prefix_side order pm diff
+      have pMember := ends k pmSide pPort (Or.inr cross)
+      have jMember := ends j side (Or.inl rfl) (Or.inl (Or.inr frame.last.symm))
+      let endChild := if b then (0 : Fin (m + 1)) else Fin.last m
+      have pOwn : chain.Owns endChild p := by
+        change if b then chain.Owns 0 p ∧ _ else chain.Owns (Fin.last m) p ∧ _ at pMember
+        cases dir : b <;> simp only [endChild,dir,Bool.false_eq_true,↓reduceIte] at pMember ⊢ <;> exact pMember.1
+      have jOwn : chain.Owns endChild j.castSucc := by
+        change if b then chain.Owns 0 j.castSucc ∧ _ else chain.Owns (Fin.last m) j.castSucc ∧ _ at jMember
+        cases dir : b <;> simp only [endChild,dir,Bool.false_eq_true,↓reduceIte] at jMember ⊢ <;> exact jMember.1
+      have rootEq := lower_component_eq_of_common_port checked jOwn frame.attaches
+      have jHighest (u : Gap word) (own : u ∈ partition.part endChild) (ne : u ≠ j.castSucc) :
+          height (gapRun word u) < height (gapRun word j.castSucc) := by
+        have under := (owners endChild u).mp own
+        change (seg u).Within (chain.component endChild).lower.val.ofBelowHeight at under
+        rw [rootEq,← atRoot] at under
+        have lt := lt_of_le_of_ne under.height_le
+          (fun eq => ne (gapSegment_injective order injective (under.eq_of_height_eq checked eq)))
+        simpa only [seg,Segment.height,gapSegment_height] using lt
+      have pIn := (owners endChild p).mpr pOwn
+      have jIn := (owners endChild j.castSucc).mpr jOwn
+      have inside := (inherit endChild).choose_spec _ jIn jHighest _ pIn samePort
+      have portMem : portColumn g j ∈ frame.cut.sideColumns blocks i b := by
+        rw [portEq]
+        exact side
+      refine Or.inr ⟨b,pmSide,portMem,?_⟩
+      change InsideTunnel (coordinateInterval (sides b).order.coord p)
+        (coordinateInterval (sides b).order.coord (portColumn g j))
+      rw [portEq,sideEq]
+      exact ⟨((compare endChild) jIn pIn).mpr inside.1,((compare endChild) pIn jIn).mpr inside.2⟩)
+  exact blocks.hasCheckedComponentOrder_of_outermost top gm (fun {_} => highest) result enclosed (fun {_ _} => opposite)
 
 /-- With no exterior interfaces, attachment exposure and the child
 phase suffice to reassemble the final turn. -/
@@ -6468,11 +6581,10 @@ theorem FinalTurnWithExposedChildPhase.assemble_of_no_exterior
     (highest : ∀ {p}, p ∈ blocks.columns i → p ≠ Fin.last word.length →
       height (gapRun word p) < height (gapRun word (Fin.last word.length)))
     (noExterior : ∀ j : Fin word.length, blocks.index j.castSucc = blocks.index j.succ)
-    (smaller : ∀ w : List Junction, w.length < word.length → CheckedComponentOrders w)
-    (smallerParity : ∀ w : List Junction, w.length < word.length → CheckedSpanSides w) :
+    (smaller : ∀ w : List Junction, w.length < word.length → CheckedComponentOrders w) :
     blocks.HasCheckedComponentOrder order injective i :=
   shape.assemble stations checked top gm highest
-    (fun _ cross _ _ _ _ => (cross (noExterior _)).elim) smaller smallerParity
+    (Or.inl (fun {_ _ _} _ cross _ _ _ _ => (cross (noExterior _)).elim)) smaller
 
 set_option maxHeartbeats 1000000 in
 /-- An uncovered terminal turn with aligned span endpoints can be
@@ -6679,11 +6791,27 @@ structure CoveredInitialTurnAtChildRoot {word : List Junction} {x : WordPoint wo
     (injective : Function.Injective height) where
   covered : GapCovered x height (0 : Gap word)
   turn : Fin word.length
-  next : Fin word.length
   atStart : turn.castSucc = 0
-  adjacent : next.castSucc = turn.succ
   isTurn : (word.get turn).switchWalls = false
-  following : (word.get next).switchWalls = true ∨ word.get next = .west
+  below : (gapSegment order injective turn.succ).height < (gapSegment order injective (0 : Gap word)).height
+  inside : (gapSegment order injective turn.succ).Within (gapSegment order injective (0 : Gap word))
+  attaches : ∀ q : Gap word,
+    (gapSegment order injective turn.succ).Within (gapSegment order injective q) →
+    (gapSegment order injective q).height < (gapSegment order injective (0 : Gap word)).height →
+    gapSegment order injective turn.succ = gapSegment order injective q
+
+/-- An uncovered initial turn whose attaching gap is the root of
+its lower component. -/
+structure UncoveredInitialTurnAtChildRoot {word : List Junction} {x : WordPoint word → Nat}
+    {height : RunIndex word → Nat} (order : WordDrawingOrder x height)
+    (injective : Function.Injective height) where
+  head : Run
+  tail : List Run
+  drawing : drawWord x height = head :: tail
+  unmarked : head.marks = []
+  uncovered : ¬ GapCovered x height (0 : Gap word)
+  turn : Fin word.length
+  atStart : turn.castSucc = 0
   below : (gapSegment order injective turn.succ).height < (gapSegment order injective (0 : Gap word)).height
   inside : (gapSegment order injective turn.succ).Within (gapSegment order injective (0 : Gap word))
   attaches : ∀ q : Gap word,
@@ -6705,7 +6833,7 @@ private theorem Blocks.hasCheckedComponentOrder_of_initial_gap_from_reversal
     (highest : ∀ {p}, p ∈ blocks.columns i → p ≠ 0 → height (gapRun word p) < height (gapRun word 0))
     (shape : head.marks ≠ [] ∨ UncoveredInitialGapWithEndpointSpan order injective ∨
       CoveredInitialTurnWithOneChild order injective ∨ Nonempty (CoveredInitialTurnAtChildRoot order injective) ∨
-      Nonempty (InitialTurnBeforeRay order injective))
+      Nonempty (UncoveredInitialTurnAtChildRoot order injective))
     (smaller : ∀ w : List Junction, w.length < word.length → CheckedComponentOrders w)
     (smallerParity : ∀ w : List Junction, w.length < word.length → CheckedSpanSides w) :
     blocks.HasCheckedComponentOrder order injective i := by
@@ -6895,29 +7023,18 @@ private theorem Blocks.hasCheckedComponentOrder_of_initial_gap_from_reversal
           exact (gapCovered_iff_of_reversal_geometry order injective ord inj 0 e bound mirror gapData).mpr
             rooted.covered
         let turn := rj rooted.turn
-        let prior := rj rooted.next
         have final : turn.succ = Fin.last short.length := by
           change (rj rooted.turn).succ = Fin.last short.length
           rw [← leftCut,rooted.atStart,atEnd]
-        have before : prior.succ = turn.castSucc := by
-          change (rj rooted.next).succ = (rj rooted.turn).castSucc
-          rw [← leftCut,← rightCut,rooted.adjacent]
         have isTurn : (short.get turn).switchWalls = false := by
           rw [show turn = rj rooted.turn from rfl,letters,Junction.switchWalls_reverseTurn]
           exact rooted.isTurn
-        have preceding : (short.get prior).switchWalls = true ∨ short.get prior = .east := by
-          rw [show prior = rj rooted.next from rfl,letters,Junction.switchWalls_reverseTurn]
-          rcases rooted.following with ray | west
-          · exact Or.inl ray
-          · right
-            rw [west]
-            rfl
         obtain ⟨lower,root,withinRoof⟩ := reversed_lower_component_at_root valid e atEnd
           (fun q => (gapData q).1) (fun a b => (geometry a b).2)
           rooted.below rooted.inside rooted.attaches
         rw [rightCut] at root
         let shape : CoveredFinalTurnAtChildRoot ord inj :=
-          ⟨pre,last,output,nonempty,unmarked,covered,turn,prior,final,before,isTurn,preceding,lower,withinRoof,root⟩
+          ⟨pre,last,output,nonempty,unmarked,covered,turn,final,isTurn,lower,withinRoof,root⟩
         exact shape.assemble atStations valid shortTop rootMem (@rootMax) shortOrders shortSpans
       · obtain ⟨rooted⟩ := beforeRay
         have uncovered : ¬ GapCovered xs hs (Fin.last short.length) := by
@@ -6927,19 +7044,25 @@ private theorem Blocks.hasCheckedComponentOrder_of_initial_gap_from_reversal
         obtain ⟨cut⟩ := small.exists_ceiling_cut_of_uncovered ord rootMem uncovered (fun _ => rootMax)
         have final : (rj rooted.turn).succ = Fin.last short.length := by
           rw [← leftCut,rooted.atStart,atEnd]
-        have before : (rj rooted.next).succ = (rj rooted.turn).castSucc := by
-          rw [← leftCut,← rightCut,rooted.adjacent]
-        have ray : (short.get (rj rooted.next)).switchWalls = true := by
-          rw [letters,Junction.switchWalls_reverseTurn]
-          exact rooted.ray
+        have kind : (word.get rooted.turn).switchWalls = false := by
+          cases ray : (word.get rooted.turn).switchWalls
+          · rfl
+          · have sameRun := ray_same_run rooted.turn ray
+            have low := rooted.below
+            rw [← rooted.atStart] at low
+            simp only [Segment.height,gapSegment_height,← sameRun] at low
+            exact (lt_irrefl _ low).elim
+        have isTurn : (short.get (rj rooted.turn)).switchWalls = false := by
+          rw [letters,Junction.switchWalls_reverseTurn,kind]
         obtain ⟨lower,root,inside⟩ := reversed_lower_component_at_root valid e atEnd
           (fun q => (gapData q).1) (fun a b => (geometry a b).2)
           rooted.below rooted.inside rooted.attaches
         rw [rightCut] at root
-        let shape : FinalTurnAfterRay ord inj :=
-          ⟨pre,last,output,nonempty,unmarked,cut,rj rooted.turn,rj rooted.next,final,before,
-            ray,lower,inside,root⟩
-        exact shape.assemble atStations valid shortTop rootMem (@rootMax) shortOrders shortSpans
+        let frame : UncoveredFinalTurnWithChild ord inj :=
+          ⟨cut,rj rooted.turn,final,isTurn,lower,inside,root ▸ Within.refl _⟩
+        let shape : FinalTurnWithExposedChildPhase ord inj :=
+          ⟨frame,pre,last,output,nonempty,unmarked,Or.inl root⟩
+        exact shape.assemble atStations valid shortTop rootMem (@rootMax) (Or.inr root) shortOrders
   obtain ⟨old,coordinates,exposure⟩ := PartialWallOrder.exists_of_reversed_read length letters image reverseOrder.order
   have coord (p : Wall word.length) : old.coord p = reverseOrder.order.coord (p.1,e p.2) := by
     rw [coordinates,eEq p.2]
@@ -6961,8 +7084,6 @@ private theorem Blocks.hasCheckedComponentOrder_of_initial_gap_from_reversal
       · exact Or.inl (rightCut j)
     have wallFree := reverseOrder.exposed cut invIncident ((member p).mp pm) a
     exact exposure j (a,p) (eEq p ▸ wallFree)⟩
-  have roofTop := (blocks.highest_gap_eq_top_root checked top gm (@highest)).symm ▸
-    (topComponent checked (seg 0)).property
   have reversedTop := (small.highest_gap_eq_top_root valid shortTop rootMem (@rootMax)).symm ▸
     (topComponent valid (rev (Fin.last short.length))).property
   have enclosed (p : Gap word) (pm : p ∈ blocks.columns i) (ne : p ≠ 0) :
@@ -6972,19 +7093,7 @@ private theorem Blocks.hasCheckedComponentOrder_of_initial_gap_from_reversal
     rw [← atEnd] at inside
     change InsideTunnel (coordinateInterval old.coord p) (coordinateInterval old.coord 0)
     simpa only [coordinateInterval,coord] using inside
-  have span : (seg 0).SpanSidesOpposite := by
-    rcases shape with marked | ⟨_,_,left,right,_⟩ | covering | available | beforeRay
-    · exact spanSidesOpposite_of_initial_covered_or_marked order injective checked drawing
-        roofTop (Or.inr marked) smallerParity
-    · exact Segment.spanSidesOpposite_of_endpoint_span
-        (drawWord_stations_separate_of_check order checked) checked left right
-    · exact spanSidesOpposite_of_initial_covered_or_marked order injective checked drawing
-        roofTop (Or.inl covering.covered) smallerParity
-    · obtain ⟨rooted⟩ := available
-      exact spanSidesOpposite_of_initial_covered_or_marked order injective checked drawing
-        roofTop (Or.inl rooted.covered) smallerParity
-    · obtain ⟨rooted⟩ := beforeRay
-      exact rooted.spanSidesOpposite checked roofTop smallerParity
+  have span := spanSidesOpposite_of_check order injective checked (0 : Gap word)
   apply blocks.hasCheckedComponentOrder_of_outermost top gm (@highest) result enclosed
   intro j k cj ck entering exiting same
   have lo := (blocks.span_edges_at_interfaces checked top gm (@highest) cj).1 entering
@@ -7070,6 +7179,24 @@ theorem CoveredInitialTurnAtChildRoot.assemble
   exact blocks.hasCheckedComponentOrder_of_initial_gap_from_reversal checked top drawing gm highest
     (Or.inr (Or.inr (Or.inr (Or.inl ⟨shape⟩)))) smaller smallerParity
 
+/-- Reverse the word to assemble an uncovered initial turn at its
+child root. -/
+theorem UncoveredInitialTurnAtChildRoot.assemble
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat} {first : Bool}
+    {blocks : Blocks first x} {i : Fin (blocks.boundaries + 1)}
+    {order : WordDrawingOrder x height} {injective : Function.Injective height}
+    (shape : UncoveredInitialTurnAtChildRoot order injective)
+    (checked : check (drawWord x height) = true)
+    (top : ∀ a b : Gap word, blocks.index a = blocks.index b ↔
+      topComponent checked (gapSegment order injective a) = topComponent checked (gapSegment order injective b))
+    (gm : (0 : Gap word) ∈ blocks.columns i)
+    (highest : ∀ {p}, p ∈ blocks.columns i → p ≠ 0 → height (gapRun word p) < height (gapRun word 0))
+    (smaller : ∀ w : List Junction, w.length < word.length → CheckedComponentOrders w)
+    (smallerParity : ∀ w : List Junction, w.length < word.length → CheckedSpanSides w) :
+    blocks.HasCheckedComponentOrder order injective i :=
+  blocks.hasCheckedComponentOrder_of_initial_gap_from_reversal checked top shape.drawing gm (@highest)
+    (Or.inr (Or.inr (Or.inr (Or.inr ⟨shape⟩)))) smaller smallerParity
+
 /-- Reverse the word to assemble an uncovered initial turn at a ray-visible
 child root. -/
 theorem InitialTurnBeforeRay.assemble
@@ -7084,9 +7211,11 @@ theorem InitialTurnBeforeRay.assemble
     (highest : ∀ {p}, p ∈ blocks.columns i → p ≠ 0 → height (gapRun word p) < height (gapRun word 0))
     (smaller : ∀ w : List Junction, w.length < word.length → CheckedComponentOrders w)
     (smallerParity : ∀ w : List Junction, w.length < word.length → CheckedSpanSides w) :
-    blocks.HasCheckedComponentOrder order injective i :=
-  blocks.hasCheckedComponentOrder_of_initial_gap_from_reversal checked top shape.drawing gm (@highest)
-    (Or.inr (Or.inr (Or.inr (Or.inr ⟨shape⟩)))) smaller smallerParity
+    blocks.HasCheckedComponentOrder order injective i := by
+  let rooted : UncoveredInitialTurnAtChildRoot order injective :=
+    ⟨shape.head,shape.tail,shape.drawing,shape.unmarked,shape.uncovered,shape.turn,
+      shape.atStart,shape.below,shape.inside,shape.attaches⟩
+  exact rooted.assemble checked top gm (@highest) smaller smallerParity
 
 /-- The components still needed for the joint induction after handling
 turn-only components, marked endpoint gaps and uncovered nonterminal gaps. -/
@@ -7107,13 +7236,13 @@ def RemainingOrdersWithSpanSides (word : List Junction) : Prop :=
       (g = Fin.last word.length → ¬ Nonempty (UncoveredFinalTurnWithEndpointSpan order injective)) →
       (g = Fin.last word.length → ¬ Nonempty (FinalTurnAfterRay order injective)) →
       (g = Fin.last word.length →
-        ¬ ∃ shape : FinalTurnWithExposedChildPhase order injective, shape.cut.PortsCompatible blocks i height) →
+        ¬ ∃ shape : FinalTurnWithExposedChildPhase order injective, shape.PortsCompatible blocks i) →
       (g = Fin.last word.length → ¬ Nonempty (CoveredFinalTurnWithOneChild order injective)) →
       (g = Fin.last word.length → ¬ Nonempty (CoveredFinalTurnAtChildRoot order injective)) →
       (g = 0 → ¬ UncoveredInitialGapWithEndpointSpan order injective) →
       (g = 0 → ¬ CoveredInitialTurnWithOneChild order injective) →
       (g = 0 → ¬ Nonempty (CoveredInitialTurnAtChildRoot order injective)) →
-      (g = 0 → ¬ Nonempty (InitialTurnBeforeRay order injective)) →
+      (g = 0 → ¬ Nonempty (UncoveredInitialTurnAtChildRoot order injective)) →
       (¬ GapCovered x height g → g = 0 ∨ g = Fin.last word.length) →
       (∀ w : List Junction, w.length < word.length → CheckedComponentOrders w) →
       (∀ w : List Junction, w.length < word.length → CheckedSpanSides w) →
@@ -7175,11 +7304,11 @@ theorem checkedComponentOrders_and_spanSides_of_remaining
         (shape : Nonempty (FinalTurnAfterRay order injective)) : False :=
       anchoredFinal ⟨atEnd,shape⟩
     by_cases certifiedFinal : g = Fin.last word.length ∧
-        ∃ shape : FinalTurnWithExposedChildPhase order injective, shape.cut.PortsCompatible blocks i height
+        ∃ shape : FinalTurnWithExposedChildPhase order injective, shape.PortsCompatible blocks i
     · obtain ⟨rfl,shape,compatible⟩ := certifiedFinal
-      exact shape.assemble stations checked top gm (@highest) compatible smaller smallerParity
+      exact shape.assemble stations checked top gm (@highest) compatible smaller
     have notCertifiedFinal (atEnd : g = Fin.last word.length)
-        (shape : ∃ shape : FinalTurnWithExposedChildPhase order injective, shape.cut.PortsCompatible blocks i height) :
+        (shape : ∃ shape : FinalTurnWithExposedChildPhase order injective, shape.PortsCompatible blocks i) :
         False := certifiedFinal ⟨atEnd,shape⟩
     by_cases unmarkedFinal : g = Fin.last word.length ∧ Nonempty (UncoveredFinalTurnWithEndpointSpan order injective)
     · obtain ⟨rfl,⟨shape⟩⟩ := unmarkedFinal
@@ -7214,10 +7343,10 @@ theorem checkedComponentOrders_and_spanSides_of_remaining
       exact shape.assemble checked top gm (@highest) smaller smallerParity
     have notCoveredInitialRoot (atStart : g = 0) (shape : Nonempty (CoveredInitialTurnAtChildRoot order injective)) :
         False := coveredInitialRoot ⟨atStart,shape⟩
-    by_cases anchoredInitial : g = 0 ∧ Nonempty (InitialTurnBeforeRay order injective)
+    by_cases anchoredInitial : g = 0 ∧ Nonempty (UncoveredInitialTurnAtChildRoot order injective)
     · obtain ⟨rfl,⟨shape⟩⟩ := anchoredInitial
       exact shape.assemble checked top gm (@highest) smaller smallerParity
-    have notAnchoredInitial (atStart : g = 0) (shape : Nonempty (InitialTurnBeforeRay order injective)) :
+    have notAnchoredInitial (atStart : g = 0) (shape : Nonempty (UncoveredInitialTurnAtChildRoot order injective)) :
         False := anchoredInitial ⟨atStart,shape⟩
     by_cases endGap : g = 0 ∨ g = Fin.last word.length
     swap

@@ -992,20 +992,12 @@ run preserves both cached acceptance and static foldability.
   exposure comparisons. This supplies wall orders for marked initial gaps.
   An uncovered initial or final turn can be assembled when the ceiling
   spans its component and the attaching gap is the child root or no
-  retained cut uses the attaching side. An uncovered final turn can
-  also overhang its attaching child when the turn attaches at the
-  child root and the previous junction is a ray. Reversal handles the
-  corresponding uncovered initial turn before a ray. Span parity also follows
-  when the ray is below the child root, provided no gap below the ceiling
-  passes through its abscissa. Aligned markers along the ray are allowed.
-  A covered final turn whose
-  only child attaches at its root inherits that child order from the
-  prefix, including the comparisons that preserve its exterior ports.
-  Reversal transfers this construction to a covered initial turn.
-  A covered final turn can have several children if it attaches at a
-  child root and the preceding junction is a ray. If the preceding
-  junction is an east turn, the attaching component is the sole child.
-  Reversal gives the corresponding result for covered initial turns.
+  retained cut uses the attaching side. An uncovered turn may also
+  overhang its attaching child at either word endpoint when it attaches
+  at that child's root. Every covered endpoint turn attaching at a child
+  root inherits its lower wall orders from the shorter word. The child
+  span phases locate the attaching port in the contact chain, and the
+  root enclosure preserves the exterior port comparisons.
   The joint induction makes both properties available for each
   shorter word. Its remaining wall-order cases have covered ceilings
   or uncovered endpoint ceilings whose construction is still needed.
