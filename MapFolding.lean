@@ -211,6 +211,7 @@ import MapFolding.SeparatorInduction
 import MapFolding.ThreeRayCaps
 import MapFolding.ThreeRayOrders
 import MapFolding.ThreeRayInduction
+import MapFolding.ExcursionNonalternation
 import MapFolding.CorrectnessReduction
 import MapFolding.TurnSubdivision
 import MapFolding.TurnContraction
