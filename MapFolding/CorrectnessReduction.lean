@@ -1996,6 +1996,159 @@ theorem west_east_west_extreme_finish_of_terminal_exposure (first : Bool)
   rw [reads,reverseWord_reverseWord] at tag
   exact ⟨before,last,valid,tag,outside⟩
 
+/-- Terminal exposure forces the opening projection in the original
+wall order. The auxiliary ray extension only rules out the other route. -/
+theorem east_west_east_opening_projects_of_terminal_exposure (first : Bool)
+    (left middle ascent right : List RayMatching.Ray) (marked : 0 < ascent.length) :
+    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
+      valleyLabels ascent ++ [.east] ++ valleyLabels right
+    ∀ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed →
+      ∃ (a : JunctionInterval w.length left.length) (b : JunctionInterval w.length middle.length),
+        a.start = 0 ∧ b.start = left.length + 1 ∧ a.ReachesFarEnd b layout := by
+  intro w layout free
+  let extra := List.replicate (middle.length + 1) RayMatching.Ray.north
+  let suffix := valleyLabels extra
+  have noEast : .east ∉ suffix := by
+    intro mem
+    have read : reverseWord (valleyLabels extra.reverse) = suffix := by
+      have rev : reverseWord (valleyLabels extra.reverse) = valleyLabels extra.reverse.reverse :=
+        reverseWord_ray_labels extra.reverse
+      simpa only [List.reverse_reverse] using rev
+    exact no_east_in_reverseWord (no_west_in_ray_labels extra.reverse) (read.symm ▸ mem)
+  obtain ⟨phase, extended, compares⟩ := layout.extend_preserving free noEast
+  have shape : w ++ suffix = valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
+      valleyLabels ascent ++ [.east] ++ valleyLabels (right ++ extra) := by
+    simp [w, suffix, valleyLabels, List.map_append, List.append_assoc]
+  have rightMarked : right ++ extra ≠ [] := by simp [extra]
+  rcases three_turn_rays_projection_or_nested_match (trailing := []) extended left middle ascent
+    (right ++ extra) (by simpa only [List.append_nil] using shape) marked rightMarked with ⟨⟨outer, floor, outerStart, floorStart, route⟩, _⟩ |
+      ⟨_, before, under, beyond, pieces, matchRight, _⟩
+  · let interval : JunctionInterval (w ++ suffix).length w.length := ⟨0, by simp⟩
+    let a : JunctionInterval w.length left.length := ⟨0, by simp [w, valleyLabels]⟩
+    let b : JunctionInterval w.length middle.length := ⟨left.length + 1, by
+      simp only [w, valleyLabels, List.length_append, List.length_map, List.length_cons, List.length_nil]
+      omega⟩
+    have sameA : outer = a.shiftedInto interval := by
+      cases outer
+      exact (JunctionInterval.mk.injEq _ _ _ _).mpr outerStart
+    have sameB : floor = b.shiftedInto interval := by
+      cases floor
+      apply (JunctionInterval.mk.injEq _ _ _ _).mpr
+      simpa [interval, b] using floorStart
+    rw [sameA, sameB] at route
+    obtain ⟨k, within, track, starts, reaches⟩ := route
+    change (a.shiftedInto interval).RayProjection ((b.takePrefix k within).shiftedInto interval) extended at track
+    exact ⟨a, b, rfl, rfl, k, within, JunctionInterval.RayProjection.of_shift a interval compares track, starts, reaches⟩
+  · have enough := ray_match_length_le matchRight
+    have size := congrArg List.length pieces
+    simp only [List.length_append, extra, List.length_replicate] at enough size
+    omega
+
+/-- In a terminally exposed east-west-east stack, the middle ascent
+hosts the entire first descent. Its near end hosts the last descent gap. -/
+theorem east_west_east_ascent_hosts_descent_of_terminal_exposure (first : Bool)
+    (left middle ascent right : List RayMatching.Ray) (marked : 0 < ascent.length)
+    (hasMiddle : middle ≠ []) :
+    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
+      valleyLabels ascent ++ [.east] ++ valleyLabels right
+    ∀ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed →
+      ∃ (c : JunctionInterval w.length ascent.length) (b : JunctionInterval w.length middle.length),
+        c.start = left.length + middle.length + 2 ∧ b.start = left.length + 1 ∧
+        ∃ route : c.RayProjection b layout, route.host (Fin.last middle.length) = 0 := by
+  intro w layout free
+  let extra := List.replicate (right.length + 1) RayMatching.Ray.north
+  let suffix := .west :: valleyLabels extra
+  have noEast : .east ∉ suffix := by
+    intro mem
+    rcases List.mem_cons.mp mem with eq | mem
+    · cases eq
+    have read : reverseWord (valleyLabels extra.reverse) = valleyLabels extra := by
+      have rev : reverseWord (valleyLabels extra.reverse) = valleyLabels extra.reverse.reverse :=
+        reverseWord_ray_labels extra.reverse
+      simpa only [List.reverse_reverse] using rev
+    exact no_east_in_reverseWord (no_west_in_ray_labels extra.reverse) (read.symm ▸ mem)
+  obtain ⟨phase, extended, _, compares⟩ := layout.reverse_extension_preserving free noEast
+  have rayLabels (rays : List RayMatching.Ray) :
+      reverseWord (valleyLabels rays) = valleyLabels rays.reverse := reverseWord_ray_labels rays
+  have east : reverseWord [Junction.east] = [.west] := rfl
+  have west : reverseWord [Junction.west] = [.east] := rfl
+  have front : reverseWord suffix = valleyLabels extra.reverse ++ [.east] := by
+    rw [show suffix = [Junction.west] ++ valleyLabels extra from rfl, reverseWord_append, rayLabels, west]
+  have shape : reverseWord suffix ++ reverseWord w =
+      valleyLabels extra.reverse ++ [.east] ++ valleyLabels right.reverse ++ [.west] ++
+        valleyLabels ascent.reverse ++ [.east] ++ (valleyLabels middle.reverse ++
+          ([.west] ++ valleyLabels left.reverse)) := by
+    simp only [front, w, reverseWord_append, rayLabels, east, west, List.append_assoc]
+  rcases three_turn_rays_projection_or_nested_match extended extra.reverse right.reverse
+    ascent.reverse middle.reverse shape (by simpa using marked) (by simpa using hasMiddle) with
+    ⟨_, net, opening⟩ | ⟨⟨high, low, highStart, lowStart, nested, near⟩, _⟩
+  · have limit := ray_match_length_le opening
+    simp only [List.reverse_reverse, List.length_reverse, extra, List.length_replicate] at limit
+    omega
+  · let interval : JunctionInterval (reverseWord suffix ++ reverseWord w).length w.length :=
+      ⟨(reverseWord suffix).length, by simp⟩
+    let c : JunctionInterval w.length ascent.length := ⟨left.length + middle.length + 2, by
+      simp only [w, valleyLabels, List.length_append, List.length_map, List.length_cons, List.length_nil]
+      omega⟩
+    let b : JunctionInterval w.length middle.length := ⟨left.length + 1, by
+      simp only [w, valleyLabels, List.length_append, List.length_map, List.length_cons, List.length_nil]
+      omega⟩
+    let cRev : JunctionInterval w.length ascent.reverse.length :=
+      ⟨c.reversed.start, by simpa only [List.length_reverse] using c.reversed.fits⟩
+    let bRev : JunctionInterval w.length middle.reverse.length :=
+      ⟨b.reversed.start, by simpa only [List.length_reverse] using b.reversed.fits⟩
+    have highAt : high = cRev.shiftedInto interval := by
+      cases high
+      apply (JunctionInterval.mk.injEq _ _ _ _).mpr
+      simp only [interval, reverseWord_length, cRev,
+        JunctionInterval.reversed, c, suffix, valleyLabels, List.length_cons, List.length_map,
+        w, List.length_append, List.length_nil]
+      simp only [List.length_reverse] at highStart
+      omega
+    have lowAt : low = bRev.shiftedInto interval := by
+      cases low
+      apply (JunctionInterval.mk.injEq _ _ _ _).mpr
+      simp only [interval, reverseWord_length, bRev,
+        JunctionInterval.reversed, b, suffix, valleyLabels, List.length_cons, List.length_map,
+        w, List.length_append, List.length_nil]
+      simp only [List.length_reverse] at lowStart
+      omega
+    have agrees (p q : StackAssembly.Wall w.length) :
+        (extended.wallRank (interval.wall p)).val < (extended.wallRank (interval.wall q)).val ↔
+          (layout.reverse.wallRank p).val < (layout.reverse.wallRank q).val := by
+      simpa only [Fin.rev_rev, TunnelWallOrder.reverse] using compares (p.1, p.2.rev) (q.1, q.2.rev)
+    have pull {outer : JunctionInterval (reverseWord suffix ++ reverseWord w).length ascent.reverse.length}
+        {inner : JunctionInterval (reverseWord suffix ++ reverseWord w).length middle.reverse.length}
+        (outerEq : outer = cRev.shiftedInto interval) (innerEq : inner = bRev.shiftedInto interval)
+        (route : outer.RayProjection inner extended) (starts : route.host 0 = Fin.last ascent.reverse.length) :
+        ∃ original : cRev.RayProjection bRev layout.reverse, original.host 0 = Fin.last ascent.reverse.length := by
+      subst outer
+      subst inner
+      exact ⟨JunctionInterval.RayProjection.of_shift cRev interval agrees route, starts⟩
+    obtain ⟨original, starts⟩ := pull highAt lowAt nested near
+    have restore {aLen bLen : Nat}
+        (aEq : aLen = ascent.length) (bEq : bLen = middle.length)
+        (above : JunctionInterval w.length aLen) (below : JunctionInterval w.length bLen)
+        (aStart : above.start = c.reversed.start) (bStart : below.start = b.reversed.start)
+        (route : above.RayProjection below layout.reverse)
+        (near : route.host 0 = Fin.last aLen) :
+        ∃ route : c.RayProjection b layout, route.host (Fin.last middle.length) = 0 := by
+      subst aLen
+      subst bLen
+      have ha : above = c.reversed := by
+        cases above
+        exact (JunctionInterval.mk.injEq _ _ _ _).mpr aStart
+      have hb : below = b.reversed := by
+        cases below
+        exact (JunctionInterval.mk.injEq _ _ _ _).mpr bStart
+      subst above
+      subst below
+      exact ⟨route.unreverse, by
+        change (route.host (Fin.last middle.length).rev).rev = _
+        rw [Fin.rev_last, near, Fin.rev_last]⟩
+    exact ⟨c, b, rfl, rfl, restore List.length_reverse List.length_reverse
+      cRev bRev rfl rfl original starts⟩
+
 /-- Terminal exposure of an east-west-east word forces a match of its
 opening ray run into the first descent. Extending the last descent beyond
 the length of the first rules out the nested alternative. -/

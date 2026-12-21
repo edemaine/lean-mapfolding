@@ -474,6 +474,104 @@ private theorem turn_at_append {w pre post : List Junction} {turn : Junction}
   rw [List.getElem_of_eq reads,List.getElem_append_right le_rfl]
   simp only [Nat.sub_self,List.getElem_cons_zero]
 
+/-- On a marked three-turn valley, keep the opening projection in the given
+stack when the opening arm is reached. Otherwise the final arm matches
+inside the floor of that same stack. -/
+theorem three_turn_rays_projection_or_nested_match
+    {w trailing : List Junction} {first : Bool} (layout : TunnelWallOrder first w.get)
+    (left middle ascent right : List Ray)
+    (shape : w = valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
+      valleyLabels ascent ++ [.east] ++ (valleyLabels right ++ trailing))
+    (cMarked : 0 < ascent.length) (lastMarked : right ≠ []) :
+    ((∃ (a : JunctionInterval w.length left.length) (b : JunctionInterval w.length middle.length),
+      a.start = 0 ∧ b.start = left.length + 1 ∧ a.ReachesFarEnd b layout) ∧
+      ∃ v, Arrangable 0 v left.reverse middle) ∨
+      (∃ (c : JunctionInterval w.length ascent.length) (d : JunctionInterval w.length right.length),
+        c.start = left.length + middle.length + 2 ∧
+        d.start = left.length + middle.length + ascent.length + 3 ∧
+        ∃ proj : c.RayProjection d layout, proj.host 0 = Fin.last ascent.length) ∧
+      ∃ pre underLast beyondLast : List Ray, middle = pre ++ (underLast ++ beyondLast) ∧
+        Arrangable 0 0 right underLast ∧ Arrangable 0 0 ascent.reverse (right ++ beyondLast) := by
+  let preB := valleyLabels left ++ [Junction.east]
+  let preC := preB ++ valleyLabels middle ++ [Junction.west]
+  let preD := preC ++ valleyLabels ascent ++ [Junction.east]
+  obtain ⟨a,aStart,readA⟩ := ray_interval_of_append
+    (w := w) (pre := []) (rays := left)
+    (post := [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right ++ trailing)
+    (by simp [shape,List.append_assoc])
+  obtain ⟨b,bStart,readB⟩ := ray_interval_of_append
+    (w := w) (pre := preB) (rays := middle)
+    (post := [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right ++ trailing) (by simp [shape,preB,List.append_assoc])
+  obtain ⟨c,cStart,readC⟩ := ray_interval_of_append
+    (w := w) (pre := preC) (rays := ascent)
+    (post := [Junction.east] ++ valleyLabels right ++ trailing) (by simp [shape,preC,preB,List.append_assoc])
+  obtain ⟨d,dStart,readD⟩ := ray_interval_of_append
+    (w := w) (pre := preD) (rays := right) (post := trailing) (by simp [shape,preD,preC,preB])
+  obtain ⟨e,eAt,eKind⟩ := turn_at_append (w := w) (pre := valleyLabels left) (turn := .east)
+    (post := valleyLabels middle ++ [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right ++ trailing)
+    (by simp [shape,List.append_assoc])
+  obtain ⟨u,uAt,uKind⟩ := turn_at_append (w := w) (pre := preB ++ valleyLabels middle) (turn := .west)
+    (post := valleyLabels ascent ++ [Junction.east] ++ valleyLabels right ++ trailing)
+    (by simp [shape,preB,List.append_assoc])
+  obtain ⟨v,vAt,vKind⟩ := turn_at_append (w := w) (pre := preC ++ valleyLabels ascent) (turn := .east)
+    (post := valleyLabels right ++ trailing) (by simp [shape,preC,preB,List.append_assoc])
+  have aEnd : a.start+left.length = e.val := by simp [aStart,eAt,valleyLabels]
+  have bBeg : b.start = e.val+1 := by simp [bStart,eAt,preB]
+  have bEnd : b.start+middle.length = u.val := by simp [bStart,uAt,valleyLabels]
+  have cBeg : c.start = u.val+1 := by simp [cStart,uAt,preC,Nat.add_assoc]
+  have cEnd : c.start+ascent.length = v.val := by simp [cStart,vAt,valleyLabels]
+  have dBeg : d.start = v.val+1 := by simp [dStart,vAt,preD,Nat.add_assoc]
+  have rays {rs : List Ray} {run : JunctionInterval w.length rs.length}
+      (reads : ∀ j, w.get (run.junction j) = (rs.get j).junction) (j : Fin rs.length) :
+      (w.get (run.junction j)).switchWalls = true := by
+    rw [reads]
+    cases rs.get j <;> rfl
+  rcases three_turn_valley_nested_entry a b c layout cMarked (rays readA) (rays readB) (rays readC)
+    eKind uKind vKind aEnd bBeg bEnd cBeg cEnd with reaches |
+      ⟨k,within,route,starts,finishes,entry,atEntry,entrySide,inside,outside⟩
+  · exact Or.inl ⟨⟨a, b, aStart, by simpa [preB, valleyLabels] using bStart, reaches⟩,
+      ⟨_, RayProjection.arrangable_of_reaches_far_end a b layout readA readB aEnd bBeg eKind reaches⟩⟩
+  · let skip := middle.length-k
+    have splitLen : skip+k = middle.length := by dsimp [skip]; omega
+    have tailLen : (middle.drop skip).length = k := by rw [List.length_drop]; omega
+    generalize tailEq : middle.drop skip = tail at tailLen
+    subst k
+    let suffix := b.takeSuffix tail.length within
+    have readSuffix (i : Fin tail.length) : w.get (suffix.junction i) = (tail.get i).junction := by
+      let j : Fin middle.length := ⟨skip+i.val,by have := i.isLt; omega⟩
+      have same : suffix.junction i = b.junction j := by
+        apply Fin.ext
+        change b.start+(middle.length-tail.length)+i.val = b.start+(skip+i.val)
+        omega
+      have picked : tail.get i = middle.get j := by
+        rw [List.get_eq_getElem,List.get_eq_getElem,List.getElem_of_eq tailEq.symm,List.getElem_drop]
+      rw [same,readB,picked]
+    have suffixEnd : suffix.start+tail.length = u.val := by
+      change b.start+(middle.length-tail.length)+tail.length = _
+      omega
+    obtain ⟨underLast,beyondLast,parts,matchD,matchC⟩ :=
+      arrangable_of_nested_valley_projection layout c d suffix readC readD readSuffix
+        cMarked (List.length_pos_of_ne_nil lastMarked) uKind vKind atEntry suffixEnd cBeg cEnd dBeg
+        entrySide outside route starts finishes inside
+    have enters : d.ContainsGap layout 0 (suffix.gap 0) := by
+      have atGap : suffix.gap 0 = entry.succ := Fin.ext (by simpa [JunctionInterval.gap] using atEntry)
+      have dGap : d.gap 0 = v.succ := Fin.ext (by simpa [JunctionInterval.gap] using dBeg)
+      simpa only [ContainsGap, atGap, dGap] using inside
+    have before : suffix.start + tail.length ≤ v.val := by omega
+    obtain ⟨hosts, hostStart⟩ := nested_descent_projects_into_ascent c d suffix layout cMarked
+      (rays readSuffix) (rays readD) (rays readC) uKind vKind suffixEnd cBeg cEnd dBeg before
+      route starts finishes enters
+    have cAt : c.start = left.length + middle.length + 2 := by
+      simp only [cStart, preC, preB, valleyLabels, List.length_append, List.length_map,
+        List.length_cons, List.length_nil]
+      omega
+    have dAt : d.start = left.length + middle.length + ascent.length + 3 := by
+      simp only [dStart, preD, preC, preB, valleyLabels, List.length_append, List.length_map,
+        List.length_cons, List.length_nil]
+      omega
+    refine Or.inr ⟨⟨c, d, cAt, dAt, hosts, hostStart⟩, middle.take skip, underLast, beyondLast, ?_, matchD, matchC⟩
+    rw [← parts, ← tailEq, List.take_append_drop]
+
 /-- A flat fold of a three-turn valley with marked outer runs has the
 left match or the nested pair of matches checked by Morgan's solver. -/
 theorem three_turn_rays_matches_of_flatFoldable (first : Bool)
@@ -497,69 +595,10 @@ theorem three_turn_rays_matches_of_flatFoldable (first : Bool)
     valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
   change FlatFoldable (Assignment.fromJunctions first w.get) at folded
   obtain ⟨layout⟩ := (flatFoldable_iff_tunnelWallOrder first w.get).mp folded
-  let preB := valleyLabels left ++ [Junction.east]
-  let preC := preB ++ valleyLabels middle ++ [Junction.west]
-  let preD := preC ++ valleyLabels ascent ++ [Junction.east]
-  obtain ⟨a,aStart,readA⟩ := ray_interval_of_append
-    (w := w) (pre := []) (rays := left)
-    (post := [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right)
-    (by simp [w,List.append_assoc])
-  obtain ⟨b,bStart,readB⟩ := ray_interval_of_append
-    (w := w) (pre := preB) (rays := middle)
-    (post := [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right) (by simp [w,preB,List.append_assoc])
-  obtain ⟨c,cStart,readC⟩ := ray_interval_of_append
-    (w := w) (pre := preC) (rays := ascent)
-    (post := [Junction.east] ++ valleyLabels right) (by simp [w,preC,preB,List.append_assoc])
-  obtain ⟨d,dStart,readD⟩ := ray_interval_of_append
-    (w := w) (pre := preD) (rays := right) (post := []) (by simp [w,preD,preC,preB])
-  obtain ⟨e,eAt,eKind⟩ := turn_at_append (w := w) (pre := valleyLabels left) (turn := .east)
-    (post := valleyLabels middle ++ [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right)
-    (by simp [w,List.append_assoc])
-  obtain ⟨u,uAt,uKind⟩ := turn_at_append (w := w) (pre := preB ++ valleyLabels middle) (turn := .west)
-    (post := valleyLabels ascent ++ [Junction.east] ++ valleyLabels right)
-    (by simp [w,preB,List.append_assoc])
-  obtain ⟨v,vAt,vKind⟩ := turn_at_append (w := w) (pre := preC ++ valleyLabels ascent) (turn := .east)
-    (post := valleyLabels right) (by simp [w,preC,preB,List.append_assoc])
-  have aEnd : a.start+left.length = e.val := by simp [aStart,eAt,valleyLabels]
-  have bBeg : b.start = e.val+1 := by simp [bStart,eAt,preB]
-  have bEnd : b.start+middle.length = u.val := by simp [bStart,uAt,valleyLabels]
-  have cBeg : c.start = u.val+1 := by simp [cStart,uAt,preC,Nat.add_assoc]
-  have cEnd : c.start+ascent.length = v.val := by simp [cStart,vAt,valleyLabels]
-  have dBeg : d.start = v.val+1 := by simp [dStart,vAt,preD,Nat.add_assoc]
-  have rays {rs : List Ray} {run : JunctionInterval w.length rs.length}
-      (reads : ∀ j, w.get (run.junction j) = (rs.get j).junction) (j : Fin rs.length) :
-      (w.get (run.junction j)).switchWalls = true := by
-    rw [reads]
-    cases rs.get j <;> rfl
-  have cMarked := List.length_pos_of_ne_nil unmarked
-  rcases three_turn_valley_nested_entry a b c layout cMarked (rays readA) (rays readB) (rays readC)
-    eKind uKind vKind aEnd bBeg bEnd cBeg cEnd with reaches |
-      ⟨k,within,route,starts,finishes,entry,atEntry,entrySide,inside,outside⟩
-  · exact Or.inl ⟨_,RayProjection.arrangable_of_reaches_far_end a b layout readA readB aEnd bBeg eKind reaches⟩
-  · let skip := middle.length-k
-    have splitLen : skip+k = middle.length := by dsimp [skip]; omega
-    have tailLen : (middle.drop skip).length = k := by rw [List.length_drop]; omega
-    generalize tailEq : middle.drop skip = tail at tailLen
-    subst k
-    let suffix := b.takeSuffix tail.length within
-    have readSuffix (i : Fin tail.length) : w.get (suffix.junction i) = (tail.get i).junction := by
-      let j : Fin middle.length := ⟨skip+i.val,by have := i.isLt; omega⟩
-      have same : suffix.junction i = b.junction j := by
-        apply Fin.ext
-        change b.start+(middle.length-tail.length)+i.val = b.start+(skip+i.val)
-        omega
-      have picked : tail.get i = middle.get j := by
-        rw [List.get_eq_getElem,List.get_eq_getElem,List.getElem_of_eq tailEq.symm,List.getElem_drop]
-      rw [same,readB,picked]
-    have suffixEnd : suffix.start+tail.length = u.val := by
-      change b.start+(middle.length-tail.length)+tail.length = _
-      omega
-    obtain ⟨underLast,beyondLast,parts,matchD,matchC⟩ :=
-      arrangable_of_nested_valley_projection layout c d suffix readC readD readSuffix
-        cMarked (List.length_pos_of_ne_nil lastMarked) uKind vKind atEntry suffixEnd cBeg cEnd dBeg
-        entrySide outside route starts finishes inside
-    refine Or.inr ⟨middle.take skip,underLast,beyondLast,?_,matchD,matchC⟩
-    rw [← parts,← tailEq,List.take_append_drop]
+  rcases three_turn_rays_projection_or_nested_match (trailing := []) layout left middle ascent right
+    (by simp only [List.append_nil, w]) (List.length_pos_of_ne_nil unmarked) lastMarked with opening | nested
+  · exact Or.inl opening.2
+  · exact Or.inr nested.2
 
 /-- Morgan's solver is correct for three alternating turns with marked
 outer runs, with or without rays on the central ascent. -/

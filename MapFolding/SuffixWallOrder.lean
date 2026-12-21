@@ -582,6 +582,81 @@ theorem _root_.MapFolding.TunnelWallOrder.reverse_extension_preserving
   change (extended.wallRank (shifted.wall _)).val < (extended.wallRank (shifted.wall _)).val ↔ _ at compare
   rwa [sameWall p, sameWall q, agrees p, agrees q] at compare
 
+/-- Reverse a stack over a list, keeping each wall rank at its reflected index. -/
+private theorem reverse_list_order {w : List Junction} {first : Bool}
+    (layout : TunnelWallOrder first w.get) :
+    ∃ result : TunnelWallOrder (tunnelPhase first w.get (Fin.last w.length)) (reverseWord w).get,
+      ∀ p : Wall w.length,
+        (result.wallRank (p.1, p.2.rev.cast (congrArg (· + 1) (reverseWord_length w).symm))).val =
+          (layout.wallRank p).val := by
+  let rev := reverseWord w
+  let phase := tunnelPhase first w.get (Fin.last w.length)
+  have len : rev.length = w.length := reverseWord_length w
+  have read : (fun j : Fin w.length => rev.get (j.cast len.symm)) =
+      fun j => (w.get j.rev).reverseTurn := by
+    funext j
+    simp only [rev, reverseWord, List.get_eq_getElem, List.getElem_map, List.getElem_reverse, Fin.val_rev]
+    congr 2
+    change w.length - 1 - j.val = w.length - (j.val + 1)
+    omega
+  let reversed : TunnelWallOrder phase (fun j : Fin w.length => rev.get (j.cast len.symm)) :=
+    read.symm ▸ layout.reverse
+  have rank : reversed.wallRank = layout.reverse.wallRank := by
+    dsimp only [reversed]
+    generalize (fun j : Fin w.length => rev.get (j.cast len.symm)) = labels at read ⊢
+    subst labels
+    rfl
+  have castOrder {m k : Nat} (eq : m = k) (labels : Fin m → Junction)
+      (source : TunnelWallOrder phase (fun j : Fin k => labels (j.cast eq.symm))) :
+      ∃ result : TunnelWallOrder phase labels, ∀ p : Wall k,
+        (result.wallRank (p.1, p.2.cast (congrArg (· + 1) eq.symm))).val = (source.wallRank p).val := by
+    subst k
+    exact ⟨source, fun _ => rfl⟩
+  obtain ⟨result, compares⟩ := castOrder len rev.get reversed
+  exact ⟨result, fun p => by
+    simpa only [rank, TunnelWallOrder.reverse, Fin.rev_rev] using compares (p.1, p.2.rev)⟩
+
+open JunctionInterval in
+/-- Extend a terminally exposed stack through rays and west turns while
+retaining the relative order of all its walls. -/
+theorem _root_.MapFolding.TunnelWallOrder.extend_preserving
+    {w suffix : List Junction} {first : Bool} (layout : TunnelWallOrder first w.get)
+    (free : layout.TerminalPageExposed) (noEast : .east ∉ suffix) :
+    let interval₀ : JunctionInterval (w ++ suffix).length w.length := ⟨0, by simp⟩
+    ∃ (phase : Bool) (extended : TunnelWallOrder phase (w ++ suffix).get),
+      ∀ p q : Wall w.length, (extended.wallRank (interval₀.wall p)).val <
+        (extended.wallRank (interval₀.wall q)).val ↔ (layout.wallRank p).val < (layout.wallRank q).val := by
+  intro interval₀
+  obtain ⟨seam, extended, _, compares⟩ := layout.reverse_extension_preserving free noEast
+  let reversed := reverseWord suffix ++ reverseWord w
+  let interval : JunctionInterval reversed.length w.length := ⟨(reverseWord suffix).length, by simp [reversed]⟩
+  have reads : reverseWord reversed = w ++ suffix := by
+    simp only [reversed, ← reverseWord_append, reverseWord_reverseWord]
+  obtain ⟨result, ranks⟩ := reverse_list_order extended
+  have transfer {u v : List Junction} {phase : Bool} (read : u = v)
+      (source : TunnelWallOrder phase u.get) :
+      ∃ target : TunnelWallOrder phase v.get,
+        ∀ p : Wall u.length,
+          (target.wallRank (p.1, p.2.cast (congrArg (fun w : List Junction => w.length + 1) read))).val =
+          (source.wallRank p).val := by
+    subst v
+    exact ⟨source, fun _ => rfl⟩
+  obtain ⟨target, sameRanks⟩ := transfer reads result
+  have agrees (p : Wall w.length) :
+      (target.wallRank (interval₀.wall p)).val = (extended.wallRank (interval.wall (p.1, p.2.rev))).val := by
+    let q := interval.wall (p.1, p.2.rev)
+    let a := q.2.rev.cast (congrArg (· + 1) (reverseWord_length reversed).symm)
+    let b := a.cast (congrArg (fun w : List Junction => w.length + 1) reads)
+    have same : (p.1, b) = interval₀.wall p := by
+      refine Prod.ext rfl (Fin.ext ?_)
+      have bound := p.2.isLt
+      simp only [b, a, Fin.val_cast, Fin.val_rev, q, wall, gap, interval₀, interval, reversed,
+        List.length_append, reverseWord_length]
+      omega
+    exact (congrArg (fun y => (target.wallRank y).val) same.symm).trans
+      ((sameRanks (p.1, a)).trans (ranks q))
+  exact ⟨_, target, fun p q => by rw [agrees, agrees]; exact compares p q⟩
+
 /-- Exposing the terminal walls on the next page makes every continuation
 using only rays and west turns statically foldable. -/
 theorem _root_.MapFolding.TunnelWallOrder.flatFoldable_append_no_east_of_terminal_page
