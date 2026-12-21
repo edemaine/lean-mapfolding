@@ -106,16 +106,10 @@ theorem exists_east_labels_of_at_most_one_turn (w : List Junction)
   obtain ⟨rightLabels,rfl⟩ := list_is_ray_labels rightRays
   exact ⟨leftLabels,rightLabels,by simp [List.append_assoc]⟩
 
-/-- A word with at most two turns and an east turn before a west turn
-has three ray runs separated by those two turns. -/
-theorem exists_valley_labels_of_at_most_two_turns (w : List Junction)
-    (few : (w.filter (fun j => !j.switchWalls)).length ≤ 2) (valley : [.east,.west] <+ w) :
+private theorem exists_ray_runs_of_two_turns {w : List Junction} {turn₁ turn₂ : Junction}
+    (read : w.filter (fun j => !j.switchWalls) = [turn₁,turn₂]) :
     ∃ left middle right : List Ray,
-      w = valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right := by
-  have filtered : [.east,.west] <+ w.filter (fun j => !j.switchWalls) := by
-    simpa [Junction.switchWalls] using valley.filter (fun j => !j.switchWalls)
-  have read : w.filter (fun j => !j.switchWalls) = [.east,.west] :=
-    (filtered.eq_of_length_le (by simpa using few)).symm
+      w = valleyLabels left ++ [turn₁] ++ valleyLabels middle ++ [turn₂] ++ valleyLabels right := by
   obtain ⟨left, tail, rfl, leftRays, tailRead⟩ := read_first_turn read
   obtain ⟨middle, right, rfl, middleRays, rightRead⟩ := read_first_turn tailRead
   have rightRays (j : Junction) (mem : j ∈ right) : j.switchWalls = true := by
@@ -128,6 +122,28 @@ theorem exists_valley_labels_of_at_most_two_turns (w : List Junction)
   obtain ⟨middleLabels,rfl⟩ := list_is_ray_labels middleRays
   obtain ⟨rightLabels,rfl⟩ := list_is_ray_labels rightRays
   exact ⟨leftLabels,middleLabels,rightLabels,by simp [List.append_assoc]⟩
+
+/-- A word with at most two turns and an east turn before a west turn
+has three ray runs separated by those two turns. -/
+theorem exists_valley_labels_of_at_most_two_turns (w : List Junction)
+    (few : (w.filter (fun j => !j.switchWalls)).length ≤ 2) (valley : [.east,.west] <+ w) :
+    ∃ left middle right : List Ray,
+      w = valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right := by
+  have filtered : [.east,.west] <+ w.filter (fun j => !j.switchWalls) := by
+    simpa [Junction.switchWalls] using valley.filter (fun j => !j.switchWalls)
+  have read : w.filter (fun j => !j.switchWalls) = [.east,.west] :=
+    (filtered.eq_of_length_le (by simpa using few)).symm
+  exact exists_ray_runs_of_two_turns read
+
+/-- A word with at most two turns and a west before an east is a
+west-east peak between three ray runs. -/
+theorem exists_peak_labels_of_at_most_two_turns (w : List Junction)
+    (few : (w.filter (fun j => !j.switchWalls)).length ≤ 2) (peak : [.west,.east] <+ w) :
+    ∃ left middle right : List Ray,
+      w = valleyLabels left ++ [.west] ++ valleyLabels middle ++ [.east] ++ valleyLabels right := by
+  have filtered : [.west,.east] <+ w.filter (fun j => !j.switchWalls) := by
+    simpa [Junction.switchWalls] using peak.filter (fun j => !j.switchWalls)
+  exact exists_ray_runs_of_two_turns ((filtered.eq_of_length_le (by simpa using few)).symm)
 
 /-- The solver is correct when the core has at most two turns, with
 any number of additional turns at either word endpoint. -/

@@ -257,6 +257,70 @@ theorem CoveredCeilingDecomposition.even_and_order
   even_and_order_of_crossing_parity parent stations checked after before child root start finish
     above ends.crossingParity (by simpa only [Nat.add_zero] using shape)
 
+private theorem Blocks.even_and_order_of_recursive_interior_child
+    (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true)
+    (columns : blocks.columns i = insert g chain.lowerColumns)
+    {u : Fin (m + 1)} (start : chain.Owns u 0) (finish : chain.Owns u (Fin.last word.length))
+    (interior : ∀ t : Fin (m + 1), 0 < t.val → t.val < m →
+      (∀ j : Fin word.length, chain.Owns t j.castSucc → chain.Owns t j.succ →
+        (word.get j).switchWalls = false) ∨
+      (t ≠ u ∧ ∃ (q : Gap word) (n : Nat) (child : CoveredCeilingChain order injective q n),
+        gapSegment order injective q = (chain.component t).val.val.ofBelowHeight ∧
+          CoveredCeilingDecomposition order injective child 1)) :
+    ∀ (t : Fin (m + 1)), ¬ (t = 0 ∨ t = Fin.last m) →
+      Even (chain.childRays t).card ∧
+        ∀ (opposite : ∀ l r : Fin m, l.val + 1 = r.val →
+          (chain.ray l).val.val % 2 ≠ (chain.ray r).val.val % 2),
+          Nonempty ((chain.partition first stations checked opposite).ChildOrder height t) := by
+  intro t atEnd
+  have rootAbove := blocks.ceilingUpperGaps_empty chain checked columns
+  obtain ⟨after, before⟩ := interior_index_of_not_end atEnd
+  rcases interior t after before with turns | ⟨apart, q, n, child, root, shape⟩
+  · exact even_and_order_of_turn_child chain stations checked t after before turns
+  · have childAbove := ceilingUpperGaps_of_interior_child chain checked after before child root rootAbove
+    have own := (chain.owns_iff_insert_lowerColumns child checked root q).mpr (Finset.mem_insert_self _ _)
+    exact CoveredCeilingDecomposition.even_and_order chain stations checked after before child root
+      (fun h => apart (chain.owns_unique checked h start))
+      (fun h => apart (chain.owns_unique checked h finish)) childAbove
+      (wordEndsToOneSide_of_distinct_children chain checked apart start finish own)
+      (by simpa only [Finset.insert_empty, Finset.card_singleton] using shape)
+
+/-- Spanning ports allow turn-only end children even when interior
+children contain covered ceilings of arbitrary depth. -/
+noncomputable def Blocks.SpanningCoveredCeiling.of_spanning_ports_and_recursive_children
+    (blocks : Blocks first x) {i : Fin (blocks.boundaries + 1)}
+    (chain : CoveredCeilingChain order injective g m)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) (covered : GapCovered x height g)
+    (columns : blocks.columns i = insert g chain.lowerColumns)
+    (turnSpans : ∀ j, IncidentCut chain.lowerColumns g j → ∃ t, chain.Spans t (portColumn g j))
+    (exterior : blocks.LowerPortsSpan chain i)
+    (endTurns : ∀ t : Fin (m + 1), (t = 0 ∨ t = Fin.last m) →
+      ∀ j : Fin word.length, chain.Owns t j.castSucc → chain.Owns t j.succ →
+        (word.get j).switchWalls = false)
+    {u : Fin (m + 1)} (start : chain.Owns u 0) (finish : chain.Owns u (Fin.last word.length))
+    (interior : ∀ t : Fin (m + 1), 0 < t.val → t.val < m →
+      (∀ j : Fin word.length, chain.Owns t j.castSucc → chain.Owns t j.succ →
+        (word.get j).switchWalls = false) ∨
+      (t ≠ u ∧ ∃ (q : Gap word) (n : Nat) (child : CoveredCeilingChain order injective q n),
+        gapSegment order injective q = (chain.component t).val.val.ofBelowHeight ∧
+          CoveredCeilingDecomposition order injective child 1)) :
+    blocks.SpanningCoveredCeiling i order injective stations checked := by
+  have localChild := blocks.even_and_order_of_recursive_interior_child chain stations checked columns
+    start finish interior
+  have even (t : Fin (m + 1)) : Even (chain.childRays t).card := by
+    by_cases atEnd : t = 0 ∨ t = Fin.last m
+    · rw [chain.childRays_eq_empty_of_internal_turns t (endTurns t atEnd),Finset.card_empty]
+      exact Even.zero
+    · exact (localChild t atEnd).1
+  have opposite := blocks.opposite_contacts_of_even_child_rays_with_word_ends_in_child
+    chain stations checked covered columns even start finish
+  exact Blocks.SpanningCoveredCeiling.of_turn_only_end_children blocks chain stations checked covered
+    columns turnSpans exterior endTurns opposite (fun t atEnd => (localChild t atEnd).2 opposite)
+
 /-- Assemble a maximal covered component with recursively covered
 interior children. Both word ends belong to one child, and the nested
 decompositions are among the other children. -/
@@ -279,7 +343,6 @@ noncomputable def Blocks.SpanningCoveredCeiling.of_nonterminal_ports_and_recursi
         gapSegment order injective q = (chain.component t).val.val.ofBelowHeight ∧
           CoveredCeilingDecomposition order injective child 1)) :
     blocks.SpanningCoveredCeiling i order injective stations checked := by
-  have rootAbove := blocks.ceilingUpperGaps_empty chain checked columns
   have localChild (t : Fin (m + 1)) :
       Even (chain.childRays t).card ∧
         ∀ (opposite : ∀ l r : Fin m, l.val + 1 = r.val →
@@ -287,16 +350,8 @@ noncomputable def Blocks.SpanningCoveredCeiling.of_nonterminal_ports_and_recursi
           Nonempty ((chain.partition first stations checked opposite).ChildOrder height t) := by
     by_cases atEnd : t = 0 ∨ t = Fin.last m
     · exact even_and_order_of_cut_free_child chain stations checked t (noEndCuts t atEnd)
-    · obtain ⟨after, before⟩ := interior_index_of_not_end atEnd
-      rcases interior t after before with turns | ⟨apart, q, n, child, root, shape⟩
-      · exact even_and_order_of_turn_child chain stations checked t after before turns
-      · have childAbove := ceilingUpperGaps_of_interior_child chain checked after before child root rootAbove
-        have own := (chain.owns_iff_insert_lowerColumns child checked root q).mpr (Finset.mem_insert_self _ _)
-        exact CoveredCeilingDecomposition.even_and_order chain stations checked after before child root
-          (fun h => apart (chain.owns_unique checked h start))
-          (fun h => apart (chain.owns_unique checked h finish)) childAbove
-          (wordEndsToOneSide_of_distinct_children chain checked apart start finish own)
-          (by simpa only [Finset.insert_empty, Finset.card_singleton] using shape)
+    · exact blocks.even_and_order_of_recursive_interior_child chain stations checked columns
+        start finish interior t atEnd
   have opposite := blocks.opposite_contacts_of_even_child_rays_with_word_ends_in_child
     chain stations checked covered columns (fun t => (localChild t).1) start finish
   exact ⟨g, m, chain, covered, columns, opposite,

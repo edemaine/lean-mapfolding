@@ -770,7 +770,9 @@ theorem Blocks.covered_span_sides_of_turn_only_children_with_spanning_ports
     (fun t atEnd => blocks.end_child_span_sides_of_spanning_ports chain stations checked covered columns
       turnSpans exterior atEnd (onlyTurns t))
 
-private noncomputable def Blocks.SpanningCoveredCeiling.of_turn_only_end_children
+/-- Given the interior orders and spanning ports, construct the end
+orders when every retained cut in an end child is a turn. -/
+noncomputable def Blocks.SpanningCoveredCeiling.of_turn_only_end_children
     {order : WordDrawingOrder x height} {injective : Function.Injective height}
     {g : Gap word} {m : Nat} (chain : CoveredCeilingChain order injective g m)
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)

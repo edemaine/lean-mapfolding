@@ -1033,9 +1033,9 @@ run preserves both cached acceptance and static foldability.
   child's span parity. This supplies the local wall order and the span
   parity of the ceiling. The end-child parity certificate also applies
   when the interior children contain rays. The order construction can
-  combine turn-only end children with interior covered ceilings whose
-  lower children retain no cuts.
+  combine turn-only end children with recursively covered interior children.
   [TurnSweepAssembly.lean](MapFolding/TurnSweepAssembly.lean)
+  [RecursiveCeilingAssembly.lean](MapFolding/RecursiveCeilingAssembly.lean)
   Components away from the clipped ray inherit their full wall order,
   including exposure and comparisons at exterior ports.
   A new exterior port is also exposed if it lies on the enclosing gap
@@ -1115,8 +1115,10 @@ A terminally exposed order with an initial ray can be extended by a
 ray to rule out adjacent EW in a reduced word. Extending first by a
 west turn also rules out a terminal east turn. The remaining
 extreme-finish construction concerns ray-ended words containing an
-east turn, with no adjacent EE, WW, or EW. The one-turn cases and
-two-turn valleys are settled.
+east turn, with no adjacent EE, WW, or EW. The one-turn cases and the
+two-turn words with one east and one west are settled. For a west-east
+peak, a sufficiently long ray extension forces the nested match used
+to draw the peak with an extreme finish.
 [CorrectnessReduction.lean](MapFolding/CorrectnessReduction.lean)
 A split exposed on the two folded sides of a static wall order induces
 the required terminal exposure in each factor by restriction and reversal.

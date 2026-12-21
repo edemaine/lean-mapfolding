@@ -730,7 +730,8 @@ private theorem check_positioned_three_turn_rays {floor foot entry far : Nat}
           ((floorPos.trans floorFoot).trans lo).ne.symm]
   exact path.check conditions aDir
 
-private def floorMarks (floor : Nat) (rays : List Ray) : List Mark :=
+/-- Place descending marks on a floor starting at the given abscissa. -/
+def floorMarks (floor : Nat) (rays : List Ray) : List Mark :=
   (GluingCandidate.descendingValleyMarks rays).map fun m => (floor + m.1,m.2)
 
 private theorem floorMarks_append (floor : Nat) (pre tail : List Ray) :
