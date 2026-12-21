@@ -6,7 +6,8 @@ into a prefix and a suffix while preserving the centerline connections. -/
 
 namespace MapFolding.RayDiagram
 
-private theorem zip_tail_at_crossing {α : Type} (left right : List α) (m : α) :
+/-- Splitting a list at an element splits its adjacent pairs at that element. -/
+theorem zip_tail_at_crossing {α : Type} (left right : List α) (m : α) :
     (left ++ m :: right).zip (left ++ m :: right).tail =
       (left ++ [m]).zip (left ++ [m]).tail ++ (m :: right).zip (m :: right).tail := by
   induction left with
@@ -87,7 +88,105 @@ theorem runs_on_sides_of_single_crossing {before after : List Run} {r : Run} {at
   exact ⟨fun s sm => side s (apart s (List.mem_append_left _ sm)) (precedes s sm),
     fun s sm => side s (apart s (List.mem_append_right _ sm)) (follows s sm)⟩
 
-private theorem Run.clipped_eq_self_of_bounds {r : Run} {lo hi : Nat}
+private theorem zip_tail_prefix {α : Type} (front rear : List α) :
+    front.zip front.tail ⊆ (front ++ rear).zip (front ++ rear).tail := by
+  induction front with
+  | nil => simp
+  | cons a tail ih =>
+    cases tail with
+    | nil => simp
+    | cons b tail =>
+      intro _ mem
+      exact (List.mem_cons.mp mem).elim
+        (fun e => List.mem_cons.mpr (Or.inl e)) (fun m => List.mem_cons_of_mem _ (ih m))
+
+/-- A traversal crossing a line on precisely two runs returns to
+its starting side. The intervening runs stay on the other side. -/
+theorem runs_on_sides_of_two_crossings {pre middle post : List Run} {a b : Run} {line : Nat}
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ s ∈ pre ++ middle ++ post, s.right < line ∨ line < s.left) :
+    a.forward ≠ b.forward ∧
+      (∀ s ∈ pre ++ post, if a.forward then s.right < line else line < s.left) ∧
+      ∀ s ∈ middle, if a.forward then line < s.left else s.right < line := by
+  let full := pre ++ a :: (middle ++ b :: post)
+  have meet (u v : Run) (edge : (u,v) ∈ full.zip full.tail) : u.finish = v.start := by
+    have join := joins_of_check checked edge
+    simp only [joins, Bool.and_eq_true, beq_iff_eq] at join
+    exact join.1.1
+  have split : full.zip full.tail =
+      (pre ++ [a]).zip (pre ++ [a]).tail ++
+      (a :: (middle ++ [b])).zip (a :: (middle ++ [b])).tail ++
+      (b :: post).zip post := by
+    have first := zip_tail_at_crossing pre (middle ++ b :: post) a
+    have second := zip_tail_at_crossing (a :: middle) post b
+    simpa only [full, List.cons_append, List.tail_cons, List.append_assoc] using
+      first.trans (congrArg ((pre ++ [a]).zip (pre ++ [a]).tail ++ ·) second)
+  have atPre (s : Run) (mem : s ∈ pre) : s.right < line ∨ line < s.left :=
+    apart s (List.mem_append_left _ (List.mem_append_left _ mem))
+  have atMiddle (s : Run) (mem : s ∈ middle) : s.right < line ∨ line < s.left :=
+    apart s (List.mem_append_left _ (List.mem_append_right _ mem))
+  have atPost (s : Run) (mem : s ∈ post) : s.right < line ∨ line < s.left :=
+    apart s (List.mem_append_right _ mem)
+  have firstMeet u v (edge : (u,v) ∈ (pre ++ [a]).zip (pre ++ [a]).tail) :=
+    meet u v (by rw [split]; exact List.mem_append_left _ (List.mem_append_left _ edge))
+  have middleMeet u v (edge : (u,v) ∈ (a :: (middle ++ [b])).zip (a :: (middle ++ [b])).tail) :=
+    meet u v (by rw [split]; exact List.mem_append_left _ (List.mem_append_right _ edge))
+  have lastMeet u v (edge : (u,v) ∈ (b :: post).zip (b :: post).tail) :=
+    meet u v (by rw [split]; exact List.mem_append_right _ edge)
+  have headSide := prefix_at_crossing firstMeet atPre
+  have tailSide := suffix_at_crossing lastMeet atPost
+  have middleSide := suffix_at_crossing (after := middle) (r := a) (atX := line)
+    (fun u v edge => middleMeet u v (zip_tail_prefix (a :: middle) [b] edge)) atMiddle
+  have across : a.finish < line ↔ b.start < line := by
+    cases mid : middle with
+    | nil => rw [middleMeet a b (by simp [mid])]
+    | cons m tail =>
+      have same := prefix_at_crossing (before := m :: tail) (r := b) (atX := line)
+        (fun u v edge => middleMeet u v (by simp only [mid]; exact List.mem_cons_of_mem _ edge))
+        (fun s sm => atMiddle s (mid.symm ▸ sm)) m List.mem_cons_self
+      rw [middleMeet a m (by simp [mid])]
+      exact same
+  have sameIf {s : Run} (bounds : s.right < line ∨ line < s.left)
+      (starts : s.start < line ↔ a.start < line) :
+      if a.forward then s.right < line else line < s.left := by
+    unfold Run.left Run.right at aCross bounds ⊢
+    cases dir : a.forward
+    · have le : a.finish ≤ a.start := by simpa [Run.forward] using dir
+      simp only [Bool.false_eq_true, ite_false]
+      omega
+    · have lt : a.start < a.finish := of_decide_eq_true dir
+      simp only [ite_true]
+      omega
+  have opposite : a.forward ≠ b.forward := by
+    intro equal
+    unfold Run.left Run.right at aCross bCross
+    unfold Run.forward at equal
+    have same : a.start < a.finish ↔ b.start < b.finish := by
+      simpa only [decide_eq_true_eq] using Bool.eq_iff_iff.mp equal
+    omega
+  have sameEnds : b.finish < line ↔ a.start < line := by
+    unfold Run.left Run.right at aCross bCross
+    omega
+  refine ⟨opposite, ?_, ?_⟩
+  · intro s sm
+    rcases List.mem_append.mp sm with before | after
+    · exact sameIf (atPre s before) (headSide s before)
+    · exact sameIf (atPost s after) ((tailSide s after).trans sameEnds)
+  · intro s sm
+    have bounds := atMiddle s sm
+    have starts := middleSide s sm
+    unfold Run.left Run.right at aCross bounds ⊢
+    cases dir : a.forward
+    · have le : a.finish ≤ a.start := by simpa [Run.forward] using dir
+      simp only [Bool.false_eq_true, ite_false]
+      omega
+    · have lt : a.start < a.finish := of_decide_eq_true dir
+      simp only [ite_true]
+      omega
+
+/-- Clipping inside known run bounds leaves the run unchanged. -/
+theorem Run.clipped_eq_self_of_bounds {r : Run} {lo hi : Nat}
     (ordered : r.wellOrdered = true) (inside : lo ≤ r.left ∧ r.right ≤ hi) :
     r.clipped lo hi = r := by
   have filtered : r.marks.filter (fun m => lo < m.1 && m.1 < hi) = r.marks := by

@@ -1,0 +1,625 @@
+import MapFolding.SeparatorExcursion
+import MapFolding.SingleCrossingSlice
+
+/-! A return across a two-ray separator can be replaced by a turn
+on the side outside the excursion. -/
+
+namespace MapFolding.RayDiagram
+
+open RayMatching
+
+private theorem slice_append_runs (a b : List Run) (lo hi : Nat) :
+    slice (a ++ b) lo hi = slice a lo hi ++ slice b lo hi := by
+  simp [slice]
+
+private theorem slice_eq_of_contained {runs : List Run} {lo hi : Nat}
+    (ordered : runs.all Run.wellOrdered = true) (within : ∀ s ∈ runs, lo ≤ s.left ∧ s.right ≤ hi) :
+    slice runs lo hi = runs := by
+  have keep : runs.filter (fun s : Run => max lo s.left < min hi s.right) = runs := by
+    apply List.filter_eq_self.mpr
+    intro s mem
+    have stays := within s mem
+    have ne := s.start_ne_finish (List.all_eq_true.mp ordered s mem)
+    have width : s.left < s.right := by unfold Run.left Run.right; omega
+    simp [max_eq_right stays.1, min_eq_right stays.2, width]
+  simp only [slice, keep]
+  calc
+    runs.map (fun s => s.clipped lo hi) = runs.map id := List.map_congr_left (fun s sm =>
+      Run.clipped_eq_self_of_bounds (List.all_eq_true.mp ordered s sm) (within s sm))
+    _ = runs := List.map_id _
+
+private theorem slice_eq_nil_of_outside {runs : List Run} {lo hi : Nat}
+    (outside : ∀ s ∈ runs, s.right ≤ lo ∨ hi ≤ s.left) :
+    slice runs lo hi = [] := by
+  have rejects : runs.filter (fun s : Run => max lo s.left < min hi s.right) = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro s sm pick
+    have positive : max lo s.left < min hi s.right := of_decide_eq_true pick
+    have outside := outside s sm
+    omega
+  simp only [slice, rejects, List.map_nil]
+
+private theorem stations_cons_list (pre tail : List Run) (a : Run) :
+    stationAbscissas (pre ++ a :: tail) =
+      (pre.head?.map Run.start).getD a.start :: (pre.map Run.finish ++ a.finish :: tail.map Run.finish) := by
+  cases pre <;> simp [stationAbscissas]
+
+private theorem first_of_prefix_edge {α : Type} {pre : List α} {a u v : α}
+    (edge : (u,v) ∈ (pre ++ [a]).zip (pre ++ [a]).tail) : u ∈ pre := by
+  induction pre with
+  | nil => simp at edge
+  | cons c tail ih =>
+    cases tail with
+    | nil => simp_all
+    | cons d tail =>
+      rcases List.mem_cons.mp edge with leading | later
+      · exact List.mem_cons.mpr (Or.inl (congrArg Prod.fst leading))
+      · exact List.mem_cons_of_mem _ (ih later)
+
+private theorem markAt_of_separator_crossing {runs : List Run} {r : Run} {line : Nat}
+    (separator : IsSeparator runs line) (mem : r ∈ runs)
+    (cross : r.left < line ∧ line < r.right) : ∃ color, (line, color) ∈ r.marks := by
+  obtain ⟨l, h, segment, lo, hi⟩ := r.segment_covering_unit cross.1.le cross.2
+  have eq : l = line := by
+    have excluded := separator r mem l h segment
+    omega
+  have atLine := eq ▸ (r.segment_endpoints_mem segment).1
+  have diff : line ≠ r.start ∧ line ≠ r.finish := by
+    unfold Run.left Run.right at cross
+    omega
+  simp only [Run.points, List.mem_cons, List.mem_append, List.mem_map, List.not_mem_nil, or_false] at atLine
+  rcases atLine with (start | ⟨mark, marked, eq⟩) | finish
+  · exact (diff.1 start).elim
+  · exact ⟨mark.2, by cases mark; simp_all⟩
+  · exact (diff.2 finish).elim
+
+private theorem word_length_from_run_sizes {runs : List Run} (nonempty : runs ≠ []) :
+    (word runs).length + 1 = (runs.map (fun r => r.marks.length + 1)).sum := by
+  have data := congrArg List.length (Segment.all_traversalData runs)
+  simpa only [List.length_map, Segment.all_length nonempty, List.length_flatMap,
+    List.length_zip, Run.points, List.length_cons, List.length_tail, min_eq_right (Nat.sub_le _ _),
+    List.length_append, List.length_singleton, List.length_nil, Nat.zero_add, List.length_map, Nat.add_sub_cancel,
+      min_eq_right (Nat.le_add_right _ _)] using data
+
+/-- When a window discards the runs of a return excursion, the
+two crossing runs connect at the window edge. -/
+private theorem check_slice_outside_excursion_of_conditions
+    {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (bounded : ∀ s ∈ pre ++ a :: (middle ++ b :: post), s.right ≤ bound)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ s ∈ pre ++ middle ++ post, s.right < line ∨ line < s.left)
+    (fresh : line ∉ stationAbscissas (pre ++ a :: (middle ++ b :: post)))
+    (conditions : let lo := if a.forward then 0 else line
+      let hi := if a.forward then line else bound
+      RunConditions (slice (pre ++ a :: (middle ++ b :: post)) lo hi)) :
+    let lo := if a.forward then 0 else line
+    let hi := if a.forward then line else bound
+    let out := slice (pre ++ a :: (middle ++ b :: post)) lo hi
+    check out = true ∧ out = pre ++ a.clipped lo hi :: b.clipped lo hi :: post := by
+  obtain ⟨opposite, beforeAfter, inside⟩ := runs_on_sides_of_two_crossings checked aCross bCross apart
+  let full := pre ++ a :: (middle ++ b :: post)
+  let lo := if a.forward then 0 else line
+  let hi := if a.forward then line else bound
+  let a' := a.clipped lo hi
+  let b' := b.clipped lo hi
+  let out := slice full lo hi
+  have old := RunConnections.of_check checked
+  have ordered := ordered_of_check checked
+  have aMem : a ∈ full := List.mem_append_right _ List.mem_cons_self
+  have bMem : b ∈ full := List.mem_append_right _ (List.mem_cons_of_mem _
+    (List.mem_append_right _ List.mem_cons_self))
+  have preMem : pre ⊆ full := fun _ mem => List.mem_append_left _ mem
+  have postMem : post ⊆ full := fun _ mem => List.mem_append_right _ (List.mem_cons_of_mem _
+    (List.mem_append_right _ (List.mem_cons_of_mem _ mem)))
+  have preOrder : pre.all Run.wellOrdered = true :=
+    List.all_eq_true.mpr (fun s mem => List.all_eq_true.mp ordered s (preMem mem))
+  have postOrder : post.all Run.wellOrdered = true :=
+    List.all_eq_true.mpr (fun s mem => List.all_eq_true.mp ordered s (postMem mem))
+  have retained (s : Run) (mem : s ∈ pre ++ post) (fullMem : s ∈ full) :
+      lo ≤ s.left ∧ s.right ≤ hi := by
+    have side := beforeAfter s mem
+    have limit := bounded s fullMem
+    cases dir : a.forward <;> simp [dir, lo, hi] at side ⊢ <;> omega
+  have positive {s : Run} (mem : s ∈ full) (limits : lo ≤ s.left ∧ s.right ≤ hi) :
+      max lo s.left < min hi s.right := by
+    have ne := s.start_ne_finish (List.all_eq_true.mp ordered s mem)
+    unfold Run.left Run.right at limits ⊢
+    omega
+  have removed (s : Run) (mem : s ∈ middle) : s.right ≤ lo ∨ hi ≤ s.left := by
+    have side := inside s mem
+    cases dir : a.forward <;> simp [lo, hi, dir] at side ⊢ <;> omega
+  have crossPositive {s : Run} (cross : s.left < line ∧ line < s.right)
+      (mem : s ∈ full) : max lo s.left < min hi s.right := by
+    have within := bounded s mem
+    cases dir : a.forward <;> simp [lo, hi, dir] <;> omega
+  have aPositive := crossPositive aCross aMem
+  have bPositive := crossPositive bCross bMem
+  have shape : out = pre ++ a' :: b' :: post := by
+    have read : full = pre ++ [a] ++ middle ++ [b] ++ post := by simp [full]
+    unfold out
+    rw [read]
+    simp only [slice_append_runs, slice_eq_of_contained preOrder (fun s sm =>
+      retained s (List.mem_append_left _ sm) (preMem sm)),
+      slice_eq_of_contained postOrder (fun s sm =>
+        retained s (List.mem_append_right _ sm) (postMem sm)), slice_eq_nil_of_outside removed]
+    simp only [slice, List.filter_cons, aPositive, bPositive, decide_true, ite_true,
+      List.filter_nil, List.map_cons, List.map_nil, a', b']
+    simp
+  have aData : a'.start = a.start ∧ a'.finish = line ∧ a'.forward = a.forward := by
+    have range := bounded a aMem
+    have ends := Run.clipped_bounds aPositive
+    have coords : a'.start = a.start ∧ a'.finish = line := by
+      cases dir : a.forward
+      · have le : a.finish ≤ a.start := by simpa [Run.forward] using dir
+        simp [a', Run.clipped, lo, hi, dir, Run.left, Run.right, min_eq_right le, max_eq_left le] at aCross ⊢
+        unfold Run.right at range
+        omega
+      · have le : a.start ≤ a.finish := (of_decide_eq_true dir : a.start < a.finish).le
+        simp [a', Run.clipped, lo, hi, dir, Run.left, Run.right, min_eq_left le, max_eq_right le] at aCross ⊢
+        omega
+    exact ⟨coords.1, coords.2, ends.2.2⟩
+  have bData : b'.start = line ∧ b'.finish = b.finish ∧ b'.forward = b.forward := by
+    have range := bounded b bMem
+    have ends := Run.clipped_bounds bPositive
+    have coords : b'.start = line ∧ b'.finish = b.finish := by
+      cases dir : a.forward
+      · have travel : b.forward = true := by cases hb : b.forward <;> simp_all
+        have le : b.start ≤ b.finish := (of_decide_eq_true travel : b.start < b.finish).le
+        simp [b', Run.clipped, lo, hi, dir, travel, Run.left, Run.right, min_eq_left le, max_eq_right le] at bCross ⊢
+        unfold Run.right at range
+        omega
+      · have travel : b.forward = false := by cases hb : b.forward <;> simp_all
+        have le : b.finish ≤ b.start := by simpa [Run.forward] using travel
+        simp [b', Run.clipped, lo, hi, dir, travel, Run.left, Run.right, min_eq_right le, max_eq_left le] at bCross ⊢
+        omega
+    exact ⟨coords.1, coords.2, ends.2.2⟩
+  have aDir := aData.2.2
+  have bDir := bData.2.2
+  let initial := (pre.head?.map Run.start).getD a.start :: pre.map Run.finish
+  let final := b.finish :: post.map Run.finish
+  have outStations : stationAbscissas out = initial ++ line :: final := by
+    rw [shape, stations_cons_list]
+    simp [initial, final, aData.1, aData.2.1, bData.2.1]
+  have oldStations : stationAbscissas full = initial ++ (a.finish :: middle.map Run.finish) ++ final := by
+    rw [show full = pre ++ a :: (middle ++ b :: post) from rfl, stations_cons_list]
+    simp [initial, final]
+  have sub : (initial ++ final).Sublist (stationAbscissas full) := by
+    rw [oldStations, List.append_assoc]
+    exact (List.Sublist.refl initial).append (List.sublist_append_right _ _)
+  have freshTail : line ∉ initial ++ final := fun mem => fresh (sub.subset mem)
+  have stations : (stationAbscissas out).Nodup := by
+    rw [outStations, List.perm_middle.nodup_iff, List.nodup_cons]
+    exact ⟨freshTail, old.stations.sublist sub⟩
+  have keptMarks (s : Run) (mem : s ∈ out) (m : Mark) (mm : m ∈ s.marks) :
+      m.1 ∉ stationAbscissas out := by
+    obtain ⟨prev, pm, _, rfl⟩ := mem_slice.mp mem
+    rw [Run.clipped_marks, List.mem_filter, Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq] at mm
+    have ne : m.1 ≠ line := by
+      have left := mm.2.1
+      have right := mm.2.2
+      cases dir : a.forward <;> simp [lo, hi, dir] at left right <;> omega
+    intro conflict
+    rw [outStations] at conflict
+    rcases List.mem_append.mp conflict with early | rest
+    · exact old.marks prev pm m mm.1 (sub.subset (List.mem_append_left _ early))
+    rcases List.mem_cons.mp rest with edge | late
+    · exact ne edge
+    · exact old.marks prev pm m mm.1 (sub.subset (List.mem_append_right _ late))
+  have newJoin : joins out a' b' = true := by
+    simp only [joins, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, aData.2.1, bData.1,
+      aDir, bDir, List.all_eq_true]
+    refine ⟨⟨trivial, opposite⟩, ?_⟩
+    intro s sm
+    rw [shape] at sm
+    simp only [List.mem_append, List.mem_cons] at sm
+    have clear (side : s ∈ pre ++ post) : s.covers line = false := by
+      have free := beforeAfter s side
+      cases dir : a.forward <;> simp only [dir, Bool.false_eq_true, ite_false, ite_true] at free
+      all_goals
+        simp only [Run.covers, Bool.and_eq_false_iff, decide_eq_false_iff_not]
+        omega
+    rcases sm with before | rfl | rfl | after
+    · simp [clear (List.mem_append_left _ before)]
+    · simp [min_lt_iff, lt_max_iff, le_total]
+    · simp [min_lt_iff, lt_max_iff, le_total]
+    · simp [clear (List.mem_append_right _ after)]
+  have clipPre (s : Run) (mem : s ∈ pre) : s.clipped lo hi = s :=
+    Run.clipped_eq_self_of_bounds (List.all_eq_true.mp preOrder s mem)
+      (retained s (List.mem_append_left _ mem) (preMem mem))
+  have clipPost (s : Run) (mem : s ∈ post) : s.clipped lo hi = s :=
+    Run.clipped_eq_self_of_bounds (List.all_eq_true.mp postOrder s mem)
+      (retained s (List.mem_append_right _ mem) (postMem mem))
+  have preMap : pre ++ [a'] = (pre ++ [a]).map (fun s => s.clipped lo hi) := by
+    have keep : pre.map (fun s => s.clipped lo hi) = pre := by
+      rw [show pre.map (fun s => s.clipped lo hi) = pre.map id from List.map_congr_left clipPre]
+      simp
+    simp [keep, a']
+  have postMap : b' :: post = (b :: post).map (fun s => s.clipped lo hi) := by
+    have keep : post.map (fun s => s.clipped lo hi) = post := by
+      rw [show post.map (fun s => s.clipped lo hi) = post.map id from List.map_congr_left clipPost]
+      simp
+    simp [keep, b']
+  have connectors (u v : Run) (edge : (u,v) ∈ out.zip out.tail) : joins out u v = true := by
+    rw [shape, zip_tail_at_crossing, List.tail_cons, List.zip_cons_cons] at edge
+    rcases List.mem_append.mp edge with before | middleOrAfter
+    · rw [preMap, ← List.map_tail, List.zip_map] at before
+      obtain ⟨⟨origU, origV⟩, pair, eq⟩ := List.mem_map.mp before
+      cases eq
+      have orig : (origU,origV) ∈ full.zip full.tail := by
+        rw [show full = pre ++ a :: (middle ++ b :: post) from rfl, zip_tail_at_crossing]
+        exact List.mem_append_left _ pair
+      have uPre := first_of_prefix_edge pair
+      have uBounds := retained origU (List.mem_append_left _ uPre) (preMem uPre)
+      have finishBound : lo ≤ origU.finish ∧ origU.finish ≤ hi := by
+        unfold Run.left Run.right at uBounds
+        omega
+      have vPositive : max lo origV.left < min hi origV.right := by
+        rcases List.mem_append.mp (List.mem_of_mem_tail (List.of_mem_zip pair).2) with vPre | vLast
+        · exact positive (preMem vPre) (retained origV (List.mem_append_left _ vPre) (preMem vPre))
+        · exact (List.mem_singleton.mp vLast).symm ▸ aPositive
+      exact joins_slice_of_positive checked orig finishBound.1 finishBound.2 (positive (preMem uPre) uBounds) vPositive
+    · rcases List.mem_cons.mp middleOrAfter with eq | after
+      · cases eq
+        exact newJoin
+      · change (u,v) ∈ (b' :: post).zip (b' :: post).tail at after
+        rw [postMap, ← List.map_tail, List.zip_map] at after
+        obtain ⟨⟨origU, origV⟩, pair, eq⟩ := List.mem_map.mp after
+        cases eq
+        have orig : (origU,origV) ∈ full.zip full.tail := by
+          rw [show full = (pre ++ a :: middle) ++ b :: post from by simp [full], zip_tail_at_crossing]
+          exact List.mem_append_right _ pair
+        have vPost : origV ∈ post := (List.of_mem_zip pair).2
+        have vBounds := retained origV (List.mem_append_right _ vPost) (postMem vPost)
+        have ends : origU.finish = origV.start := (Bool.and_eq_true_iff.mp
+          (Bool.and_eq_true_iff.mp (joins_of_check checked orig)).1).1 |> beq_iff_eq.mp
+        have finishBound : lo ≤ origU.finish ∧ origU.finish ≤ hi := by
+          rw [ends]
+          unfold Run.left Run.right at vBounds
+          omega
+        have uPositive : max lo origU.left < min hi origU.right := by
+          rcases List.mem_cons.mp (List.of_mem_zip pair).1 with rfl | uPost
+          · exact bPositive
+          · exact positive (postMem uPost) (retained origU (List.mem_append_right _ uPost) (postMem uPost))
+        exact joins_slice_of_positive checked orig finishBound.1 finishBound.2 uPositive (positive (postMem vPost) vBounds)
+  have oldHeading : (full.head?.map Run.forward).getD false = true := by
+    have simple := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).1
+    simp only [simpleCenterline, Bool.and_eq_true] at simple
+    exact simple.1.1.1.1.1.2
+  have heading : (out.head?.map Run.forward).getD false = true := by
+    rw [shape]
+    cases pre <;> simpa [full, aDir] using oldHeading
+  exact ⟨(RunConnections.mk stations connectors keptMarks).check conditions heading, shape⟩
+
+/-- Clipping away a return excursion at a separator removes both
+boundary rays and produces a shorter checked drawing. -/
+theorem check_slice_outside_excursion {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (bounded : ∀ s ∈ pre ++ a :: (middle ++ b :: post), s.right ≤ bound)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ s ∈ pre ++ middle ++ post, s.right < line ∨ line < s.left)
+    (separator : IsSeparator (pre ++ a :: (middle ++ b :: post)) line)
+    (fresh : line ∉ stationAbscissas (pre ++ a :: (middle ++ b :: post))) :
+    let lo := if a.forward then 0 else line
+    let hi := if a.forward then line else bound
+    let out := slice (pre ++ a :: (middle ++ b :: post)) lo hi
+    check out = true ∧ (word out).length + 2 ≤ (word (pre ++ a :: (middle ++ b :: post))).length := by
+  let full := pre ++ a :: (middle ++ b :: post)
+  let lo := if a.forward then 0 else line
+  let hi := if a.forward then line else bound
+  let a' := a.clipped lo hi
+  let b' := b.clipped lo hi
+  let out := slice full lo hi
+  have ordered := ordered_of_check checked
+  have loSep : IsSeparator full lo := by
+    intro s mem l h segment straddles
+    cases dir : a.forward
+    · exact separator s mem l h segment (by simpa [lo, dir] using straddles)
+    · have : l < 0 := by simpa [lo, dir] using straddles.1
+      omega
+  have hiSep : IsSeparator full hi := by
+    intro s mem l h segment straddles
+    cases dir : a.forward
+    · have beyond : bound < h := by simpa [hi, dir] using straddles.2
+      have endBound := (s.point_between_edges (List.all_eq_true.mp ordered s mem)
+        (s.segment_endpoints_mem segment).2).2
+      exact beyond.not_ge (endBound.trans (bounded s mem))
+    · exact separator s mem l h segment (by simpa [hi, dir] using straddles)
+  obtain ⟨valid, shape⟩ := check_slice_outside_excursion_of_conditions checked bounded
+    aCross bCross apart fresh ((RunConditions.of_check checked).slice loSep hiSep)
+  change out = pre ++ a' :: b' :: post at shape
+  have aMem : a ∈ full := List.mem_append_right _ List.mem_cons_self
+  have bMem : b ∈ full := List.mem_append_right _ (List.mem_cons_of_mem _
+    (List.mem_append_right _ List.mem_cons_self))
+  refine ⟨valid, ?_⟩
+  have fewerMarks {s : Run} (sm : s ∈ full) (cross : s.left < line ∧ line < s.right) :
+      (s.clipped lo hi).marks.length < s.marks.length := by
+    obtain ⟨c, mark⟩ := markAt_of_separator_crossing separator sm cross
+    rw [Run.clipped_marks, List.length_filter_lt_length_iff_exists]
+    refine ⟨(line, c), mark, ?_⟩
+    cases dir : a.forward <;> simp [lo, hi, dir]
+  have outSize := word_length_from_run_sizes (runs := out) (by rw [shape]; simp)
+  have fullSize := word_length_from_run_sizes (runs := full) (by simp [full])
+  have la : a'.marks.length < a.marks.length := fewerMarks aMem aCross
+  have lb : b'.marks.length < b.marks.length := fewerMarks bMem bCross
+  rw [shape] at outSize
+  simp only [List.map_append, List.map_cons, List.sum_append, List.sum_cons] at outSize
+  dsimp only [full] at fullSize
+  simp only [List.map_append, List.map_cons, List.sum_append, List.sum_cons] at fullSize
+  change (word out).length + 2 ≤ (word full).length
+  rw [shape]
+  dsimp only [full]
+  omega
+
+private theorem visibleBalance_of_unit_width (runs : List Run) (r : Run) {a b : Nat}
+    (width : b ≤ a + 1) : visibleBalance runs r a b = 0 := by
+  unfold visibleBalance
+  have zero (s : Run) :
+      balanceWhere (fun (x, _) => a < x && x < b && visible runs s r x) s.marks = 0 := by
+    have empty : s.marks.filter (fun (x, _) => a < x && x < b && visible runs s r x) = [] := by
+      apply List.filter_eq_nil_iff.mpr
+      rintro ⟨x, m⟩ _ mem
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at mem
+      omega
+    simp [balanceWhere, balance, empty]
+  simp [zero]
+
+/-- Clipping only unit-length pieces from the shortened segments
+preserves balance even when those pieces are constrained. -/
+theorem RunConditions.slice_of_unit_clips {runs : List Run} (valid : RunConditions runs)
+    {lo hi : Nat}
+    (unit : ∀ r ∈ runs, ∀ c d, (c, d) ∈ r.segments → max lo c < min hi d →
+      c < lo ∨ hi < d → min hi d ≤ max lo c + 1) :
+    RunConditions (RayDiagram.slice runs lo hi) := by
+  refine ⟨?_, ?_, matchingRays_slice valid.matched lo hi, ?_⟩
+  · apply List.all_eq_true.mpr
+    intro s mem
+    obtain ⟨r, rm, positive, rfl⟩ := mem_slice.mp mem
+    exact Run.clipped_ordered (List.all_eq_true.mp valid.ordered r rm) positive
+  · simp only [RayDiagram.slice, List.map_map, Function.comp_def, Run.clipped_height]
+    exact valid.heights.sublist (List.filter_sublist.map _)
+  · simp only [balancedSegments, List.all_eq_true]
+    intro s sm
+    obtain ⟨r, rm, positive, rfl⟩ := mem_slice.mp sm
+    rintro ⟨a, b⟩ clipped
+    obtain ⟨c, d, seg, rfl, rfl, width⟩ :=
+      (Run.clipped_segments_iff_intersects (List.all_eq_true.mp valid.ordered r rm) positive).mp clipped
+    by_cases cut : c < lo ∨ hi < d
+    · simp [visibleBalance_of_unit_width _ _ (unit r rm c d seg width cut)]
+    · have left : max lo c = c := max_eq_right (by omega)
+      have right : min hi d = d := min_eq_right (by omega)
+      rw [constrained_slice (Nat.le_max_left ..) (Nat.min_le_left ..),
+        visibleBalance_slice valid.ordered (Nat.le_max_left ..) (Nat.min_le_left ..) positive,
+        left, right]
+      exact List.all_eq_true.mp (List.all_eq_true.mp valid.balanced r rm) (c,d) seg
+
+/-- A cut one unit into a return excursion retains the two aligned
+rays and replaces the rest of the excursion by a turn. Even original
+abscissas leave room for the new connector. -/
+theorem check_slice_replacing_excursion_by_turn
+    {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (bounded : ∀ s ∈ pre ++ a :: (middle ++ b :: post), s.right ≤ bound)
+    (evenPoints : ∀ s ∈ pre ++ a :: (middle ++ b :: post), ∀ p ∈ s.points, p % 2 = 0)
+    (evenLine : line % 2 = 0) (positiveLine : 0 < line)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ s ∈ pre ++ middle ++ post, s.right < line ∨ line < s.left)
+    (separator : IsSeparator (pre ++ a :: (middle ++ b :: post)) line)
+    (nontrivial : middle ≠ []) :
+    let cut := if a.forward then line + 1 else line - 1
+    let lo := if a.forward then 0 else cut
+    let hi := if a.forward then cut else bound
+    let out := slice (pre ++ a :: (middle ++ b :: post)) lo hi
+    check out = true ∧ (word out).length < (word (pre ++ a :: (middle ++ b :: post))).length ∧
+      out = pre ++ a.clipped lo hi :: b.clipped lo hi :: post ∧
+      (∀ c : Ray, (line,c) ∈ a.marks → (line,c) ∈ (a.clipped lo hi).marks) ∧
+      (∀ c : Ray, (line,c) ∈ b.marks → (line,c) ∈ (b.clipped lo hi).marks) := by
+  let full := pre ++ a :: (middle ++ b :: post)
+  let cut := if a.forward then line + 1 else line - 1
+  let lo := if a.forward then 0 else cut
+  let hi := if a.forward then cut else bound
+  let out := slice full lo hi
+  have aMem : a ∈ full := List.mem_append_right _ List.mem_cons_self
+  have bMem : b ∈ full := List.mem_append_right _ (List.mem_cons_of_mem _
+    (List.mem_append_right _ List.mem_cons_self))
+  have pointsEven (s : Run) (mem : s ∈ full) : s.start % 2 = 0 ∧ s.finish % 2 = 0 :=
+    ⟨evenPoints s mem s.start (by simp [Run.points]), evenPoints s mem s.finish (by simp [Run.points])⟩
+  have endsEven (s : Run) (mem : s ∈ full) : s.left % 2 = 0 ∧ s.right % 2 = 0 := by
+    obtain ⟨start, finish⟩ := pointsEven s mem
+    unfold Run.left Run.right
+    omega
+  have oddCut : cut % 2 ≠ 0 := by cases dir : a.forward <;> simp [cut, dir] <;> omega
+  have fresh : cut ∉ stationAbscissas full := by
+    intro mem
+    rw [stationAbscissas, List.mem_append, List.mem_map] at mem
+    rcases mem with head | ⟨s, sm, eq⟩
+    · cases form : full with
+      | nil => simp [form] at head
+      | cons s tail =>
+        have sm : s ∈ full := form ▸ List.mem_cons_self
+        have eq : cut = s.start := by simpa [form] using head
+        exact oddCut (eq.symm ▸ (pointsEven s sm).1)
+    · exact oddCut (eq ▸ (pointsEven s sm).2)
+  have crossing {s : Run} (mem : s ∈ full) (h : s.left < line ∧ line < s.right) :
+      s.left < cut ∧ cut < s.right := by
+    obtain ⟨left, right⟩ := endsEven s mem
+    cases dir : a.forward <;> simp [cut, dir] <;> omega
+  have outside (s : Run) (mem : s ∈ pre ++ middle ++ post) : s.right < cut ∨ cut < s.left := by
+    have sm : s ∈ full := by
+      rcases List.mem_append.mp mem with early | late
+      · rcases List.mem_append.mp early with front | mid
+        · exact List.mem_append_left _ front
+        · exact List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_append_left _ mid))
+      · exact List.mem_append_right _ (List.mem_cons_of_mem _
+          (List.mem_append_right _ (List.mem_cons_of_mem _ late)))
+    have side := apart s mem
+    obtain ⟨left, right⟩ := endsEven s sm
+    cases dir : a.forward <;> simp [cut, dir] <;> omega
+  have lineIn : lo < line ∧ line < hi := by
+    have aRight := bounded a aMem
+    cases dir : a.forward <;> simp [lo, hi, cut, dir] <;> omega
+  have conditions : RunConditions out := by
+    apply (RunConditions.of_check checked).slice_of_unit_clips
+    intro s sm c d segment nonempty shortened
+    have ending := (s.point_between_edges (List.all_eq_true.mp (ordered_of_check checked) s sm)
+      (s.segment_endpoints_mem segment).2).2.trans (bounded s sm)
+    have sep : ¬ (c < line ∧ line < d) := separator s sm c d segment
+    cases dir : a.forward <;> dsimp [lo, hi, cut, dir] at nonempty shortened ⊢ <;>
+      simp only [dir, Bool.false_eq_true, ite_false, ite_true] at nonempty shortened ⊢ <;> omega
+  obtain ⟨valid, shape⟩ := check_slice_outside_excursion_of_conditions checked bounded
+    (crossing aMem aCross) (crossing bMem bCross) outside fresh conditions
+  change out = pre ++ a.clipped lo hi :: b.clipped lo hi :: post at shape
+  have nonemptyOut : out ≠ [] := by rw [shape]; simp
+  have sizeOut := word_length_from_run_sizes nonemptyOut
+  have sizeFull := word_length_from_run_sizes (runs := full) (by simp [full])
+  have sizeA : (a.clipped lo hi).marks.length ≤ a.marks.length := by
+    rw [Run.clipped_marks]
+    exact List.length_filter_le _ _
+  have sizeB : (b.clipped lo hi).marks.length ≤ b.marks.length := by
+    rw [Run.clipped_marks]
+    exact List.length_filter_le _ _
+  have midSize : 0 < (middle.map (fun s => s.marks.length + 1)).sum := by
+    cases middle <;> simp_all
+  have shorter : (word out).length < (word full).length := by
+    rw [shape] at sizeOut ⊢
+    dsimp only [full] at sizeFull ⊢
+    simp only [List.map_append, List.map_cons, List.sum_append, List.sum_cons] at sizeOut sizeFull
+    omega
+  have keeps (s : Run) (c : Ray) (mark : (line,c) ∈ s.marks) : (line,c) ∈ (s.clipped lo hi).marks := by
+    simp [mark, lineIn.1, lineIn.2]
+  exact ⟨valid, shorter, shape, keeps a, keeps b⟩
+
+end MapFolding.RayDiagram
+
+namespace MapFolding.DiagramSeparator
+
+open GluingCandidate RayDiagram RayDiagram.Segment RayMatching ComponentAssembly
+
+private theorem list_split_two {α : Type} {xs : List α} {a b : α}
+    (am : a ∈ xs) (bm : b ∈ xs) (different : a ≠ b) :
+    ∃ pre middle post, xs = pre ++ a :: (middle ++ b :: post) ∨
+      xs = pre ++ b :: (middle ++ a :: post) := by
+  obtain ⟨before, after, rfl⟩ := List.append_of_mem am
+  rcases List.mem_append.mp bm with earlier | later
+  · obtain ⟨pre, middle, rfl⟩ := List.append_of_mem earlier
+    exact ⟨pre, middle, after, Or.inr (by simp [List.append_assoc])⟩
+  · obtain eq | later := List.mem_cons.mp later
+    · exact (different eq.symm).elim
+    · obtain ⟨middle, post, rfl⟩ := List.append_of_mem later
+      exact ⟨before, middle, post, Or.inl rfl⟩
+
+private theorem avoids_crossings_of_nodup {α : Type} [DecidableEq α]
+    {pre middle post : List α} {a b : α}
+    (nodup : (pre ++ a :: (middle ++ b :: post)).Nodup) {p : α}
+    (mem : p ∈ pre ++ middle ++ post) : p ≠ a ∧ p ≠ b := by
+  have ⟨_, tail, preDisjoint⟩ := List.nodup_append.mp nodup
+  have ⟨notA, rest⟩ := List.nodup_cons.mp tail
+  have ⟨_, tailB, midDisjoint⟩ := List.nodup_append.mp rest
+  have ⟨notB, _⟩ := List.nodup_cons.mp tailB
+  rcases List.mem_append.mp mem with early | late
+  · rcases List.mem_append.mp early with first | interior
+    · exact ⟨preDisjoint p first a List.mem_cons_self, preDisjoint p first b (by simp)⟩
+    · refine ⟨fun eq => notA (eq ▸ List.mem_append_left _ interior), ?_⟩
+      exact midDisjoint p interior b List.mem_cons_self
+  · exact ⟨fun eq => notA (eq ▸ List.mem_append_right _ (List.mem_cons_of_mem _ late)),
+      fun eq => notB (eq ▸ late)⟩
+
+/-- At a separator with exactly two rays, replacing the excursion
+by a turn gives a checked slice with at least two fewer junctions. -/
+theorem exists_shorter_checked_slice_of_two_rays
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat} {line : Nat}
+    (separator : DiagramSeparator x line)
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true) {j k : Fin w.length} (before : j < k)
+    (rays : raysAt x line = {j, k}) :
+    ∃ lo hi, (lo = 0 ∧ hi = line ∨ lo = line ∧ line ≤ hi) ∧
+      let shortened := slice (drawWord x h) lo hi
+      check shortened = true ∧ (RayDiagram.word shortened).length + 2 ≤ w.length := by
+  classical
+  let runs := drawWord x h
+  have jRay : j ∈ raysAt x line := by rw [rays]; simp
+  have kRay : k ∈ raysAt x line := by rw [rays]; simp
+  have consecutive (l : Fin w.length) (jl : j < l) (lk : l < k) : l ∉ raysAt x line := by
+    rw [rays, Finset.mem_insert, Finset.mem_singleton]
+    exact fun h => h.elim (fun eq => jl.ne eq.symm) lk.ne
+  have opposite := (separator.return_between_consecutive_rays before jRay kRay consecutive).2
+  have different : gapRun w j.castSucc ≠ gapRun w k.castSucc := by
+    intro eq
+    have dir : goingRight w j.val = goingRight w k.val :=
+      congrArg (fun ri : RunIndex w => ri.val % 2 == 0) eq
+    cases heading : goingRight w j.val <;> simp_all
+  have crossingRun {i : Fin w.length} (iRay : i ∈ raysAt x line) :
+      ∃ r ∈ runs, r.height = h (gapRun w i.castSucc) ∧ r.left < line ∧ line < r.right := by
+    obtain ⟨ray, atLine⟩ := mem_raysAt.mp iRay
+    obtain ⟨c, read⟩ := Option.isSome_iff_exists.mp ((switchWalls_eq_isRay i).symm.trans ray)
+    obtain ⟨r, mem, level, mark⟩ := drawWord_mark_of_order order read
+    have ordered := List.all_eq_true.mp (ordered_of_check checked) r mem
+    exact ⟨r, mem, level, atLine ▸ r.mark_inside ordered mark⟩
+  obtain ⟨a, am, aHeight, aCross⟩ := crossingRun jRay
+  obtain ⟨b, bm, bHeight, bCross⟩ := crossingRun kRay
+  have ab : a ≠ b := fun eq => different (injective (aHeight.symm.trans ((congrArg Run.height eq).trans bHeight)))
+  have sep := separator.isSeparator order injective
+  have only (s : Run) (mem : s ∈ runs) (cross : s.left < line ∧ line < s.right) : s = a ∨ s = b := by
+    obtain ⟨c, mark⟩ := RayDiagram.markAt_of_separator_crossing sep mem cross
+    obtain ⟨i, d, read, level, eq⟩ := drawWord_mark_origin_of_order order mem mark
+    have label : (w.get i).switchWalls = true := by rw [switchWalls_eq_isRay i]; simp [read]
+    have atLine : x (markerPoint i) = line := (congrArg Prod.fst eq).symm
+    have iMem : i ∈ raysAt x line := mem_raysAt.mpr ⟨label, atLine⟩
+    rw [rays, Finset.mem_insert, Finset.mem_singleton] at iMem
+    rcases iMem with rfl | rfl
+    · exact Or.inl (drawWord_run_eq_of_height injective mem am (level.trans aHeight.symm))
+    · exact Or.inr (drawWord_run_eq_of_height injective mem bm (level.trans bHeight.symm))
+  have notStation (p : WordPoint w) (station : IsStation w p) : x p ≠ line := by
+    intro atLine
+    obtain ⟨ray, close⟩ := mem_raysAt.mp jRay
+    exact markerPoint_not_station ((switchWalls_eq_isRay j).symm.trans ray)
+      (stations station (atLine.trans close.symm) ▸ station)
+  have fresh : line ∉ stationAbscissas runs := by
+    rw [show runs = drawWord x h from rfl, drawWord_stations]
+    rintro point
+    obtain ⟨p, pm, eq⟩ := List.mem_map.mp point
+    exact notStation p (mem_stationIndices_iff.mp pm) eq
+  have avoid (s : Run) (mem : s ∈ runs) (neA : s ≠ a) (neB : s ≠ b) :
+      s.right < line ∨ line < s.left := by
+    obtain ⟨g, _, left, right⟩ := drawWord_run_span_of_gaps order.gaps mem
+    have l := fun eq => notStation (runLeftPoint g).val (runLeftPoint g).property (left.symm.trans eq)
+    have r := fun eq => notStation (runRightPoint g).val (runRightPoint g).property (right.symm.trans eq)
+    by_contra! between
+    exact (only s mem ⟨lt_of_le_of_ne between.2 l, lt_of_le_of_ne between.1 (Ne.symm r)⟩).elim neA neB
+  let bound := Finset.univ.sup x
+  have bounded (s : Run) (mem : s ∈ runs) : s.right ≤ bound := by
+    obtain ⟨g, _, _, right⟩ := drawWord_run_span_of_gaps order.gaps mem
+    exact right.trans_le (Finset.le_sup (Finset.mem_univ (runRightPoint g).val))
+  have lineBound : line ≤ bound := bCross.2.le.trans (bounded b bm)
+  have nodup : runs.Nodup := (heights_nodup_of_check checked).of_map
+  have wordRead : RayDiagram.word runs = w := word_drawWord_of_order order
+  have shortcut {u v : Run} {pre middle post : List Run}
+      (split : runs = pre ++ u :: (middle ++ v :: post))
+      (uCross : u.left < line ∧ line < u.right) (vCross : v.left < line ∧ line < v.right)
+      (choice : (u = a ∧ v = b) ∨ (u = b ∧ v = a)) :
+      ∃ lo hi, (lo = 0 ∧ hi = line ∨ lo = line ∧ line ≤ hi) ∧
+        let shortened := slice runs lo hi
+        check shortened = true ∧ (RayDiagram.word shortened).length + 2 ≤ w.length := by
+    have apart (s : Run) (mem : s ∈ pre ++ middle ++ post) : s.right < line ∨ line < s.left := by
+      have sm : s ∈ runs := by
+        rw [split]
+        rcases List.mem_append.mp mem with earlier | later
+        · exact (List.mem_append.mp earlier).elim (List.mem_append_left _)
+            (fun m => List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_append_left _ m)))
+        · exact List.mem_append_right _ (List.mem_cons_of_mem _
+            (List.mem_append_right _ (List.mem_cons_of_mem _ later)))
+      obtain ⟨nu, nv⟩ := avoids_crossings_of_nodup (split ▸ nodup) mem
+      rcases choice with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · exact avoid s sm nu nv
+      · exact avoid s sm nv nu
+    have result := RayDiagram.check_slice_outside_excursion (split ▸ checked)
+      (fun s sm => bounded s (split.symm ▸ sm)) uCross vCross apart (split ▸ sep) (split ▸ fresh)
+    rw [← split, wordRead] at result
+    refine ⟨(if u.forward then 0 else line), (if u.forward then line else bound), ?_, result⟩
+    cases u.forward <;> simp [lineBound]
+  obtain ⟨pre, middle, post, split | split⟩ := list_split_two am bm ab
+  · exact shortcut split aCross bCross (Or.inl ⟨rfl, rfl⟩)
+  · exact shortcut split bCross aCross (Or.inr ⟨rfl, rfl⟩)
+
+end MapFolding.DiagramSeparator
