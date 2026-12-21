@@ -1097,10 +1097,13 @@ the longest suffix with an exposed finish when read in reverse starts at
 the beginning of the word or immediately after a west turn.
 An equal pair of turns preserves terminal exposure in a static fold and
 can be restored in a checked drawing with an extreme finish. For the
-exposed-split construction, it suffices to consider words with ray
-endpoints, an east turn before a west turn, and no adjacent EE, WW, or EW.
+exposed-split construction, it suffices to consider words with at least
+three turns, ray endpoints, an east turn before a west turn, and no adjacent
+EE, WW, or EW. A matched arm exposes an endpoint of a ray-bounded two-turn
+valley.
 For the construction of an extreme finish from an exposed order, it
-suffices to consider words with no adjacent EE or WW.
+suffices to consider words containing an east turn, with no adjacent EE
+or WW and no terminal west turn.
 [CorrectnessReduction.lean](MapFolding/CorrectnessReduction.lean)
 A split exposed on the two folded sides of a static wall order induces
 the required terminal exposure in each factor by restriction and reversal.

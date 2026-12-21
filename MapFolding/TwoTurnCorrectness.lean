@@ -88,6 +88,29 @@ private theorem solveWordCached_iff_foldable_of_valley_or_terminal (first : Bool
   exact solveWordCached_iff_flatFoldable_of_valley_core first leading trailing left middle right
     hasLeft hasRight leadingTurns trailingTurns
 
+/-- A word with at most two turns and an east turn before a west turn
+has three ray runs separated by those two turns. -/
+theorem exists_valley_labels_of_at_most_two_turns (w : List Junction)
+    (few : (w.filter (fun j => !j.switchWalls)).length ≤ 2) (valley : [.east,.west] <+ w) :
+    ∃ left middle right : List Ray,
+      w = valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right := by
+  have filtered : [.east,.west] <+ w.filter (fun j => !j.switchWalls) := by
+    simpa [Junction.switchWalls] using valley.filter (fun j => !j.switchWalls)
+  have read : w.filter (fun j => !j.switchWalls) = [.east,.west] :=
+    (filtered.eq_of_length_le (by simpa using few)).symm
+  obtain ⟨left, tail, rfl, leftRays, tailRead⟩ := read_first_turn read
+  obtain ⟨middle, right, rfl, middleRays, rightRead⟩ := read_first_turn tailRead
+  have rightRays (j : Junction) (mem : j ∈ right) : j.switchWalls = true := by
+    by_contra turn
+    have keep : j ∈ right.filter (fun j => !j.switchWalls) := by
+      simpa [List.mem_filter, mem] using turn
+    rw [rightRead] at keep
+    exact List.not_mem_nil keep
+  obtain ⟨leftLabels,rfl⟩ := list_is_ray_labels leftRays
+  obtain ⟨middleLabels,rfl⟩ := list_is_ray_labels middleRays
+  obtain ⟨rightLabels,rfl⟩ := list_is_ray_labels rightRays
+  exact ⟨leftLabels,middleLabels,rightLabels,by simp [List.append_assoc]⟩
+
 /-- The solver is correct when the core has at most two turns, with
 any number of additional turns at either word endpoint. -/
 theorem solveWordCached_iff_flatFoldable_of_at_most_two_core_turns (first : Bool)
@@ -97,28 +120,8 @@ theorem solveWordCached_iff_flatFoldable_of_at_most_two_core_turns (first : Bool
     solveWordCached (leading ++ (w ++ trailing)) = true ↔
       FlatFoldable (Assignment.fromJunctions first (leading ++ (w ++ trailing)).get) := by
   by_cases valley : [.east,.west] <+ w
-  · have filtered : [.east,.west] <+ w.filter (fun j => !j.switchWalls) := by
-      simpa [Junction.switchWalls] using valley.filter (fun j => !j.switchWalls)
-    have read : w.filter (fun j => !j.switchWalls) = [.east,.west] :=
-      (filtered.eq_of_length_le (by simpa using few)).symm
-    obtain ⟨left, tail, rfl, leftRays, tailRead⟩ := read_first_turn read
-    obtain ⟨middle, right, rfl, middleRays, rightRead⟩ := read_first_turn tailRead
-    have rightRays (j : Junction) (mem : j ∈ right) : j.switchWalls = true := by
-      by_contra turn
-      have keep : j ∈ right.filter (fun j => !j.switchWalls) := by
-        simpa [List.mem_filter, mem] using turn
-      rw [rightRead] at keep
-      exact List.not_mem_nil keep
-    obtain ⟨leftLabels,rfl⟩ := list_is_ray_labels leftRays
-    obtain ⟨middleLabels,rfl⟩ := list_is_ray_labels middleRays
-    obtain ⟨rightLabels,rfl⟩ := list_is_ray_labels rightRays
-    let correct (word : List Junction) := solveWordCached word = true ↔ FlatFoldable (Assignment.fromJunctions first word.get)
-    change correct _
-    have shape : valleyLabels leftLabels ++ .east :: (valleyLabels middleLabels ++ .west :: valleyLabels rightLabels) =
-      valleyLabels leftLabels ++ [.east] ++ valleyLabels middleLabels ++ [.west] ++ valleyLabels rightLabels := by
-      simp [List.append_assoc]
-    rw [shape]
-    exact solveWordCached_iff_foldable_of_valley_or_terminal first leading trailing leftLabels middleLabels rightLabels
+  · obtain ⟨left,middle,right,rfl⟩ := exists_valley_labels_of_at_most_two_turns w few valley
+    exact solveWordCached_iff_foldable_of_valley_or_terminal first leading trailing left middle right
       leadingTurns trailingTurns
   · exact solveWordCached_iff_flatFoldable_of_peak_core first leading w trailing leadingTurns trailingTurns valley
 
