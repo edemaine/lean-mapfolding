@@ -1,3 +1,4 @@
+import MapFolding.DiagramCutAssembly
 import MapFolding.CeilingCutChains
 import MapFolding.DiagramSeparation
 import MapFolding.SingleCrossingSlice
@@ -9,7 +10,7 @@ that both pieces of the shortened ceiling remain uncovered. -/
 
 namespace MapFolding.ComponentAssembly
 
-open GluingCandidate RayDiagram RayFaceAccounting
+open GluingCandidate RayDiagram RayFaceAccounting StackAssembly
 
 variable {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
 variable {g : Gap word}
@@ -155,6 +156,40 @@ theorem doubled_drawing_checked (checked : check (drawWord x height) = true) :
   have preserve : CoordinateOrder (drawWord x height) f id :=
     ⟨fun {_ _} _ _ => by unfold f; omega, fun {_ _} _ _ => Iff.rfl⟩
   exact preserve.check_reindex.trans checked
+
+/-- At a doubled ceiling cut, the side of a junction depends only on
+whether its index precedes the gap in word order. -/
+theorem CeilingCut.doubled_junction_side (cut : CeilingCut x g)
+    (order : WordDrawingOrder x height) (j : Fin word.length) :
+    DiagramCut.junctionSide (fun p => 2 * x p) (2 * cut.left + 1) j =
+      if j.val < g.val then !goingRight word g.val else goingRight word g.val := by
+  have facts := cut.word_point_le_iff order (markerPoint j)
+  change x (markerPoint j) ≤ cut.left ↔
+    if goingRight word g.val then j.val + 1 ≤ g.val else g.val < j.val + 1 at facts
+  unfold DiagramCut.junctionSide
+  cases heading : goingRight word g.val <;> by_cases before : j.val < g.val <;>
+    simp only [heading, Bool.false_eq_true, Bool.not_false, Bool.not_true, before, ite_true, ite_false] at facts ⊢
+  · exact decide_eq_true (by omega)
+  · exact decide_eq_false (by omega)
+  · exact decide_eq_false (by omega)
+  · exact decide_eq_true (by omega)
+
+/-- The only common tunnel of a doubled ceiling cut is the ceiling.
+All other gaps belong to exactly one factor. -/
+theorem CeilingCut.doubled_has_gap_iff (cut : CeilingCut x g)
+    (order : WordDrawingOrder x height) (b : Bool) (p : Gap word) :
+    DiagramCut.HasGap (fun q => 2 * x q) (2 * cut.left + 1) b p ↔
+      if b = !goingRight word g.val then p.val ≤ g.val else g.val ≤ p.val := by
+  have head := cut.word_point_le_iff order p.castSucc
+  have tail := cut.word_point_le_iff order p.succ
+  change (x p.castSucc ≤ cut.left ↔
+    if goingRight word g.val then p.val ≤ g.val else g.val < p.val) at head
+  change (x p.succ ≤ cut.left ↔
+    if goingRight word g.val then p.val + 1 ≤ g.val else g.val < p.val + 1) at tail
+  have width := order.gaps p
+  cases b <;> cases dir : goingRight word g.val <;> cases heading : goingRight word p.val <;>
+    simp only [DiagramCut.HasGap, gapLeft, gapRight, dir, heading, Bool.false_eq_true, Bool.true_eq_false,
+      Bool.not_false, Bool.not_true, ite_true, ite_false] at head tail width ⊢ <;> omega
 
 /-- The two unit intervals obtained by doubling an empty cut are both
 crossed only by its ceiling gap. -/

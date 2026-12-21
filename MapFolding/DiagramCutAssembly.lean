@@ -1,6 +1,7 @@
 import MapFolding.WallInterleaving
 import MapFolding.StackRayCoordinates
 import MapFolding.SegmentGlue
+import MapFolding.TunnelInsertion
 import Mathlib.Tactic.FinCases
 
 /-! A cut between marker abscissas may pass through several segments.
@@ -17,6 +18,10 @@ variable {word : List Junction} {x : WordPoint word → Nat} {cut : Nat}
 def HasGap (x : WordPoint word → Nat) (cut : Nat) (side : Bool)
     (i : Fin (word.length + 1)) : Prop :=
   if side then cut < x (gapRight word i) else x (gapLeft word i) < cut
+
+instance (s : Bool) (p : Fin (word.length + 1)) : Decidable (HasGap x cut s p) := by
+  unfold HasGap
+  split <;> infer_instance
 
 /-- A gap has a piece in each half-plane when its interior contains the cut. -/
 def Straddles (x : WordPoint word → Nat) (cut : Nat) (i : Fin (word.length + 1)) : Prop :=
@@ -110,6 +115,63 @@ structure Orders (first : Bool) (x : WordPoint word → Nat) (height : RunIndex 
   links : ∀ j k : Fin word.length, j ≠ k → j.val % 2 = k.val % 2 →
     junctionSide x cut j = junctionSide x cut k → ∀ a b : Bool,
     ¬ linkCrosses (fun p => (rank (junctionSide x cut j) p).val) (link word.get j a) (link word.get k b)
+
+/-- The columns retained on one side of the cut. -/
+def pieceColumns (side : Bool) : Finset (Fin (word.length + 1)) :=
+  Finset.univ.filter fun p => HasGap x cut side p
+
+@[simp] theorem mem_pieceColumns {s : Bool} {p : Fin (word.length + 1)} :
+    p ∈ pieceColumns (x := x) (cut := cut) s ↔ HasGap x cut s p := by
+  simp [pieceColumns]
+
+/-- Partial wall orders on the original columns supply cut orders,
+preserving the rank of every retained wall. -/
+theorem Orders.of_partial_wall_orders {first : Bool} {height : RunIndex word → Nat}
+    (width : ∀ g, x (gapLeft word g) < x (gapRight word g))
+    (away : ∀ j : Fin word.length, x (markerPoint j) ≠ cut)
+    (wall : ∀ s, TunnelInsertion.PartialWallOrder first word.get (pieceColumns (x := x) (cut := cut) s))
+    (bounded : ∀ s (p : Wall word.length), HasGap x cut s p.2 →
+      (wall s).coord p < 2 * (word.length + 1))
+    (nested : ∀ s {p q}, HasGap x cut s p → HasGap x cut s q →
+      height (gapRun word p) < height (gapRun word q) → GapOverlap x p q →
+      InsideTunnel (coordinateInterval (wall s).coord p) (coordinateInterval (wall s).coord q)) :
+    ∃ orders : Orders first x height cut,
+      ∀ s (p : Wall word.length), HasGap x cut s p.2 → (orders.rank s p).val = (wall s).coord p := by
+  let rank (s) (p : Wall word.length) : Fin (2 * (word.length + 1)) :=
+    ⟨(wall s).coord p % (2 * (word.length + 1)), Nat.mod_lt _ (by omega)⟩
+  have value (s) (p : Wall word.length) (pm : HasGap x cut s p.2) :
+      (rank s p).val = (wall s).coord p := Nat.mod_eq_of_lt (bounded s p pm)
+  have interval (s) (p : Fin (word.length + 1)) (pm : HasGap x cut s p) :
+      wallInterval (rank s) p = coordinateInterval (wall s).coord p :=
+    Prod.ext (value s (false, p) pm) (value s (true, p) pm)
+  have kept (j : Fin word.length) : TunnelInsertion.RetainedCut
+      (pieceColumns (x := x) (cut := cut) (junctionSide x cut j)) j :=
+    let h := junction_gaps (away j) width
+    ⟨mem_pieceColumns.mpr h.1, mem_pieceColumns.mpr h.2⟩
+  refine ⟨⟨rank, ?_, ?_, ?_, ?_, ?_⟩, value⟩
+  · intro s p pm
+    simpa only [Fin.lt_def, value s (false, p) pm, value s (true, p) pm] using
+      (wall s).ordered p (mem_pieceColumns.mpr pm)
+  · intro s p q pm qm ne
+    rw [interval s p pm, interval s q qm]
+    exact (wall s).laminar (mem_pieceColumns.mpr pm) (mem_pieceColumns.mpr qm) ne
+  · intro s p q pm qm low overlap
+    rw [interval s p pm, interval s q qm]
+    exact nested s pm qm low overlap
+  · intro j
+    have h := junction_gaps (away j) width
+    dsimp only
+    rw [interval _ _ h.1, interval _ _ h.2]
+    exact (wall _).step j (kept j)
+  · intro j k ne parity same a b
+    obtain ⟨jl, jr⟩ := junction_gaps (away j) width
+    obtain ⟨kl, kr⟩ := junction_gaps (away k) width
+    rw [← same] at kl kr
+    have sameCut : TunnelInsertion.RetainedCut
+        (pieceColumns (x := x) (cut := cut) (junctionSide x cut j)) k := same.symm ▸ kept k
+    simpa only [linkCrosses, value _ (link word.get j a).1 jl, value _ (link word.get j a).2 jr,
+      value _ (link word.get k b).1 kl, value _ (link word.get k b).2 kr] using
+      (wall (junctionSide x cut j)).links j k (kept j) sameCut ne parity a b
 
 namespace Orders
 
@@ -346,8 +408,7 @@ private theorem exists_layout_of_extension {f : Wall word.length → Nat}
     (extension : (orders.amalgamation ordered injective).Extends f) (distinct : Function.Injective f)
     (away : ∀ j : Fin word.length, x (markerPoint j) ≠ cut) (mixed : MixedChecks x cut f) :
     ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height ∧
-      ∀ s (p q : Wall word.length), HasGap x cut s p.2 → HasGap x cut s q.2 →
-        (layout.wallRank p < layout.wallRank q ↔ orders.rank s p < orders.rank s q) := by
+      ∀ p q, layout.wallRank p < layout.wallRank q ↔ f p < f q := by
   have wallOrder (i : Fin (word.length + 1)) : f (false, i) < f (true, i) := by
     have inOwner := orders.owner_has_gap ordered injective i
     exact (orders.compare_of_extension ordered injective extension
@@ -378,8 +439,7 @@ private theorem exists_layout_of_extension {f : Wall word.length → Nat}
         (orders.links j k different parity same a b)
     · exact mixed.links j k parity same a b
   obtain ⟨layout, compareRanks⟩ := exists_wall_order_of_coordinates f distinct wallOrder laminar steps links
-  refine ⟨layout, ?_, fun s p q hp hq =>
-    (compareRanks p q).trans (orders.compare_of_extension ordered injective extension hp hq)⟩
+  refine ⟨layout, ?_, compareRanks⟩
   intro i j below overlap
   obtain ⟨s, hi, hj⟩ := overlap_has_common_piece (cut := cut) ordered overlap
   have inside := (orders.inside_iff_of_extension ordered injective extension hi hj).mpr
@@ -394,8 +454,11 @@ theorem exists_layout_of_interleaving {width : Nat}
     (away : ∀ j : Fin word.length, x (markerPoint j) ≠ cut) (mixed : MixedChecks x cut merge.coordinate) :
     ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height ∧
       ∀ s (p q : Wall word.length), HasGap x cut s p.2 → HasGap x cut s q.2 →
-        (layout.wallRank p < layout.wallRank q ↔ orders.rank s p < orders.rank s q) :=
-  orders.exists_layout_of_extension ordered injective merge.extends_order merge.coordinate_injective away mixed
+        (layout.wallRank p < layout.wallRank q ↔ orders.rank s p < orders.rank s q) := by
+  obtain ⟨layout, nesting, compare⟩ :=
+    orders.exists_layout_of_extension ordered injective merge.extends_order merge.coordinate_injective away mixed
+  exact ⟨layout, nesting, fun s p q hp hq =>
+    (compare p q).trans (orders.compare_of_extension ordered injective merge.extends_order hp hq)⟩
 
 /-- For fixed partial orders, the mixed checks on interleavings are both
 necessary and sufficient for a compatible stack extending those orders. -/
@@ -636,6 +699,164 @@ theorem exists_layout_of_nestedPriority (away : ∀ j : Fin word.length, x (mark
   orders.exists_layout ordered injective (orders.nestedPriority ordered injective inner) away
     (fun _ _ => orders.mixed_laminar_of_nestedPriority ordered injective innerShared innermost) mixedLinks
 
+/-- On the assigned geometric side of each folded page, every link
+has both endpoints in one open interval between common walls. -/
+def LinksClearCommonWalls (protect : Nat → Bool) : Prop :=
+  ∀ j : Fin word.length, junctionSide x cut j = protect (j.val % 2) → ∀ b : Bool,
+    let e := link word.get j b
+    let rank := fun p => (orders.rank (junctionSide x cut j) p).val
+    ¬ Straddles x cut e.1.2 ∧ ¬ Straddles x cut e.2.2 ∧
+      ∀ w : Wall word.length, Straddles x cut w.2 →
+        ¬ TunnelWallOrder.BetweenWalls (rank e.1) (rank e.2) (rank w)
+
+private theorem no_between_of_private_interval {s : Bool} {p q r : Wall word.length}
+    (pHere : HasGap x cut s p.2) (qHere : HasGap x cut s q.2)
+    (other : HasGap x cut (!s) r.2)
+    (privateP : ¬ Straddles x cut p.2) (privateQ : ¬ Straddles x cut q.2)
+    (clear : ∀ w : Wall word.length, Straddles x cut w.2 →
+      ¬ TunnelWallOrder.BetweenWalls (orders.rank s p).val (orders.rank s q).val
+        (orders.rank s w).val) :
+    ¬ TunnelWallOrder.BetweenWalls
+      ((orders.amalgamation ordered injective).coordinate priority p)
+      ((orders.amalgamation ordered injective).coordinate priority q)
+      ((orders.amalgamation ordered injective).coordinate priority r) := by
+  let a := orders.amalgamation ordered injective
+  let c := a.coordinate priority
+  have shared (w : Wall word.length) : w ∈ a.common ↔ Straddles x cut w.2 := by
+    simp [a, amalgamation]
+  have pPrivate : p ∉ a.common := fun h => privateP ((shared p).mp h)
+  have qPrivate : q ∉ a.common := fun h => privateQ ((shared q).mp h)
+  have sameSlot : a.slot p = a.slot q := by
+    by_contra ne
+    rcases lt_or_gt_of_ne ne with pq | qp
+    · obtain ⟨w, wm, pw, wq⟩ := (a.slot_lt_iff_common_between priority pPrivate qPrivate
+        (a.coordinate_lt_of_slot_lt priority pq)).mp pq
+      have inBoth := straddles_has_gap ((shared w).mp wm) s
+      exact clear w ((shared w).mp wm) (Or.inl
+        ⟨(orders.compare ordered injective priority pHere inBoth).mp pw,
+          (orders.compare ordered injective priority inBoth qHere).mp wq⟩)
+    · obtain ⟨w, wm, qw, wp⟩ := (a.slot_lt_iff_common_between priority qPrivate pPrivate
+        (a.coordinate_lt_of_slot_lt priority qp)).mp qp
+      have inBoth := straddles_has_gap ((shared w).mp wm) s
+      exact clear w ((shared w).mp wm) (Or.inr
+        ⟨(orders.compare ordered injective priority qHere inBoth).mp qw,
+          (orders.compare ordered injective priority inBoth pHere).mp wp⟩)
+  have pOwner : a.owner p = s :=
+    (orders.amalgamation_in_piece ordered injective pHere).resolve_left pPrivate
+  have qOwner : a.owner q = s :=
+    (orders.amalgamation_in_piece ordered injective qHere).resolve_left qPrivate
+  by_cases common : r ∈ a.common
+  · change ¬ TunnelWallOrder.BetweenWalls (c p) (c q) (c r)
+    rintro (⟨pr, rq⟩ | ⟨qr, rp⟩)
+    · have before := a.slot_lt_of_coordinate_lt_of_private_common pr (Or.inr ⟨pPrivate, common⟩)
+      exact (before.trans_le (a.slot_le_of_coordinate_lt rq)).ne sameSlot
+    · have before := a.slot_lt_of_coordinate_lt_of_private_common qr (Or.inr ⟨qPrivate, common⟩)
+      exact (before.trans_le (a.slot_le_of_coordinate_lt rp)).ne sameSlot.symm
+  · have rOwner : a.owner r = !s :=
+      (orders.amalgamation_in_piece ordered injective other).resolve_left common
+    have pNe : a.owner p ≠ a.owner r := by rw [pOwner, rOwner]; cases s <;> decide
+    have qNe : a.owner q ≠ a.owner r := by rw [qOwner, rOwner]; cases s <;> decide
+    exact fun h => h.elim
+      (a.not_between_of_same_slot priority sameSlot (pOwner.trans qOwner.symm) pNe)
+      (a.not_between_of_same_slot priority sameSlot.symm (qOwner.trans pOwner.symm) qNe)
+
+/-- A wall is exposed in its piece on the given folded page. -/
+def PageExposedInPiece (s : Bool) (page : Nat) (p : Wall word.length) : Prop :=
+  ∀ j : Fin word.length, junctionSide x cut j = s → j.val % 2 = page → ∀ b,
+    let e := link word.get j b
+    let rank := fun w => (orders.rank s w).val
+    ¬ TunnelWallOrder.BetweenWalls (rank e.1) (rank e.2) (rank p)
+
+private theorem clear_link_misses_other_piece
+    (away : ∀ j : Fin word.length, x (markerPoint j) ≠ cut)
+    {protect : Nat → Bool} (clear : orders.LinksClearCommonWalls protect)
+    {j : Fin word.length} (side : junctionSide x cut j = protect (j.val % 2))
+    {p : Wall word.length} (other : HasGap x cut (!(junctionSide x cut j)) p.2) (b : Bool) :
+    let e := link word.get j b
+    let c := (orders.amalgamation ordered injective).coordinate priority
+    ¬ TunnelWallOrder.BetweenWalls (c e.1) (c e.2) (c p) := by
+  obtain ⟨privateLeft, privateRight, absent⟩ := clear j side b
+  obtain ⟨left, right⟩ := junction_gaps (away j) ordered
+  exact orders.no_between_of_private_interval ordered injective priority left right other
+    privateLeft privateRight absent
+
+include ordered injective in
+/-- Separate the two local orders within each open interval between
+common walls. An exposed link cannot cross links of the other piece
+because its entire interval misses their endpoints. -/
+theorem exists_layout_of_links_clear_common_walls
+    (away : ∀ j : Fin word.length, x (markerPoint j) ≠ cut)
+    {protect : Nat → Bool} (clear : orders.LinksClearCommonWalls protect)
+    {inner : Fin (word.length + 1)} (innerShared : Straddles x cut inner)
+    (innermost : ∀ {k}, Straddles x cut k → inner ≠ k →
+      height (gapRun word inner) < height (gapRun word k)) :
+    ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height ∧
+      (∀ s (p q : Wall word.length), HasGap x cut s p.2 → HasGap x cut s q.2 →
+        (layout.wallRank p < layout.wallRank q ↔ orders.rank s p < orders.rank s q)) ∧
+      ∀ {s page p}, HasGap x cut s p.2 → (!s) = protect page → orders.PageExposedInPiece s page p →
+        ∀ j : Fin word.length, j.val % 2 = page → ∀ b,
+          let e := link word.get j b
+          ¬ TunnelWallOrder.BetweenWalls (layout.wallRank e.1).val (layout.wallRank e.2).val
+            (layout.wallRank p).val := by
+  let priority := orders.nestedPriority ordered injective inner
+  let c := (orders.amalgamation ordered injective).coordinate priority
+  have clearSide (j k : Fin word.length) (different : junctionSide x cut j ≠ junctionSide x cut k)
+      (side : junctionSide x cut j = protect (j.val % 2)) (b d : Bool) :
+      ¬ linkCrosses c (link word.get j b) (link word.get k d) := by
+    let p := link word.get j b
+    let q := link word.get k d
+    obtain ⟨kLeft, kRight⟩ := junction_gaps (away k) ordered
+    have otherSide : junctionSide x cut k = !(junctionSide x cut j) := by
+      cases hl : junctionSide x cut j <;> cases hr : junctionSide x cut k <;> simp_all
+    rw [otherSide] at kLeft kRight
+    have one := orders.clear_link_misses_other_piece ordered injective priority away clear side (p := q.1) kLeft b
+    have two := orders.clear_link_misses_other_piece ordered injective priority away clear side (p := q.2) kRight b
+    change ¬ TunnelWallOrder.BetweenWalls (c p.1) (c p.2) (c q.1) at one
+    change ¬ TunnelWallOrder.BetweenWalls (c p.1) (c p.2) (c q.2) at two
+    change ¬ Alternates (c p.1) (c p.2) (c q.1) (c q.2)
+    unfold Alternates at ⊢
+    unfold TunnelWallOrder.BetweenWalls at one two
+    omega
+  have mixed : MixedChecks x cut c := by
+    refine ⟨fun _ _ => orders.mixed_laminar_of_nestedPriority ordered injective innerShared innermost, ?_⟩
+    intro j k parity different b d
+    by_cases side : junctionSide x cut j = protect (j.val % 2)
+    · exact clearSide j k different side b d
+    · have reverseSide : junctionSide x cut k = protect (k.val % 2) := by
+        rw [← parity]
+        cases h : protect (j.val % 2) <;> cases hj : junctionSide x cut j <;>
+          cases hk : junctionSide x cut k <;> simp_all
+      have h := clearSide k j different.symm reverseSide d b
+      unfold linkCrosses Alternates at *
+      exact (not_congr or_comm).mp h
+  let merge := (orders.amalgamation ordered injective).priorityInterleaving priority
+  obtain ⟨layout, nested, compare⟩ :=
+    orders.exists_layout_of_extension ordered injective merge.extends_order merge.coordinate_injective away mixed
+  simp only [merge, WallAmalgamation.priorityInterleaving_coordinate] at compare
+  have localRank (s : Bool) (p q : Wall word.length) (hp : HasGap x cut s p.2) (hq : HasGap x cut s q.2) :
+      (layout.wallRank p).val < (layout.wallRank q).val ↔ (orders.rank s p).val < (orders.rank s q).val :=
+    (compare p q).trans (orders.compare ordered injective priority hp hq)
+  refine ⟨layout, nested, localRank, ?_⟩
+  intro s page p hp opposite exposure j parity b
+  let e := link word.get j b
+  by_cases same : junctionSide x cut j = s
+  · obtain ⟨left, right⟩ := junction_gaps (away j) ordered
+    rw [same] at left right
+    change ¬ TunnelWallOrder.BetweenWalls (layout.wallRank e.1).val (layout.wallRank e.2).val
+      (layout.wallRank p).val
+    simpa only [TunnelWallOrder.BetweenWalls, localRank s e.1 p left hp, localRank s e.2 p right hp,
+      localRank s p e.1 hp left, localRank s p e.2 hp right] using exposure j same parity b
+  · have other : junctionSide x cut j = !s := by
+      cases s <;> cases hs : junctionSide x cut j <;> simp_all
+    have side : junctionSide x cut j = protect (j.val % 2) := by
+      rw [other, parity, opposite]
+    have hp' : HasGap x cut (!(junctionSide x cut j)) p.2 := by simpa only [other, Bool.not_not] using hp
+    have safe := orders.clear_link_misses_other_piece ordered injective priority away clear side hp' b
+    change ¬ TunnelWallOrder.BetweenWalls (c e.1) (c e.2) (c p) at safe
+    change ¬ TunnelWallOrder.BetweenWalls (layout.wallRank e.1).val (layout.wallRank e.2).val
+      (layout.wallRank p).val
+    simpa only [TunnelWallOrder.BetweenWalls, ← Fin.lt_def, compare] using safe
+
 end Orders
 
 /-- Every cut with a common tunnel has an innermost common tunnel, corresponding
@@ -736,3 +957,62 @@ theorem nnn_interleaving_exists :
     rfl
 
 end MapFolding.DiagramCut
+
+namespace MapFolding.DiagramCut.TwoTunnelCutExample
+
+open GluingCandidate RayDiagram StackAssembly
+
+private abbrev w : List Junction := [.north, .south, .north, .west, .north, .south, .north]
+private def x : WordPoint w → Nat := ([0, 2, 4, 8, 10, 8, 4, 2, 1] : List Nat).get
+private def h : RunIndex w → Nat := ([0, 1] : List Nat).get
+private theorem drawing : WordDrawingOrder x h := ⟨by decide, by decide, by decide⟩
+private theorem injective : Function.Injective h := by unfold Function.Injective; decide
+
+private def ranks (right : Bool) (p : Wall w.length) : Fin (2 * (w.length + 1)) :=
+  let (high, column) := p
+  let values : List (Fin (2 * (w.length + 1))) :=
+    if right then
+      if high then [0, 0, 2, 6, 7, 3, 0, 0] else [0, 0, 1, 5, 4, 0, 0, 0]
+    else
+      if high then [2, 6, 10, 0, 0, 11, 7, 3] else [1, 5, 9, 0, 0, 8, 4, 0]
+  values[column.val]!
+
+private def pieces : Orders false x h 5 where
+  rank := ranks
+  ordered := by unfold HasGap; decide
+  laminar := by unfold HasGap LaminarTunnels BelowTunnel InsideTunnel; decide
+  contains := by unfold HasGap GapOverlap InsideTunnel; decide
+  step := by
+    intro j
+    fin_cases j <;> unfold TunnelStep <;> dsimp [BelowTunnel, InsideTunnel] <;> decide
+  links := by unfold linkCrosses; decide
+
+/-- The cut passes through gaps 2 and 5. The two piece orders assemble
+without requiring either shared tunnel's walls to be layer extremes. -/
+theorem has_compatible_layout :
+    check (drawWord x h) = true ∧
+      ∃ layout : TunnelWallOrder false w.get, RespectsTunnelNesting layout x h ∧
+      ∀ j : Fin w.length, j.val % 2 = 1 → ∀ a b,
+        let e := link w.get j b
+        ¬ TunnelWallOrder.BetweenWalls (layout.wallRank e.1).val (layout.wallRank e.2).val
+          (layout.wallRank (a, Fin.last w.length)).val := by
+  have clear : pieces.LinksClearCommonWalls (fun page => decide (page = 1)) := by
+    unfold Orders.LinksClearCommonWalls Straddles TunnelWallOrder.BetweenWalls
+    decide
+  have shared : ∀ k : Fin (w.length + 1), Straddles x 5 k ↔ k = 2 ∨ k = 5 := by
+    unfold Straddles
+    decide
+  obtain ⟨layout, nested, _, keep⟩ := pieces.exists_layout_of_links_clear_common_walls drawing.gaps injective
+    (by decide) clear ((shared 2).mpr (Or.inl rfl)) (by
+      intro k common ne
+      rcases (shared k).mp common with rfl | rfl
+      · exact (ne rfl).elim
+      · decide)
+  refine ⟨by decide, layout, nested, ?_⟩
+  have terminal : ∀ a : Bool, pieces.PageExposedInPiece false 1 (a, Fin.last w.length) := by
+    unfold Orders.PageExposedInPiece TunnelWallOrder.BetweenWalls
+    decide
+  exact fun j parity a b => keep (s := false) (p := (a, Fin.last w.length))
+    (by change HasGap x 5 false (Fin.last w.length); unfold HasGap; decide) (by decide) (terminal a) j parity b
+
+end MapFolding.DiagramCut.TwoTunnelCutExample

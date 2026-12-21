@@ -16,6 +16,246 @@ namespace CeilingCut
 
 variable (cut : CeilingCut x g)
 
+omit cut in
+/-- A cut through just one tunnel can reassemble compatible orders
+of its two factors. Exposure is required on the page of the split
+at the end of the prefix and on the opposite page in the suffix.
+The resulting order preserves overlap nestings and the two piece
+orders. An exposed outer endpoint remains exposed if its page is
+protected by the other piece. -/
+theorem exists_layout_of_exposed_doubled_sides
+    (cut : CeilingCut x g) (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (orders : DiagramCut.Orders first (fun p => 2 * x p) height (2 * cut.left + 1))
+    (exposed : ∀ j : Fin word.length,
+      (j.val < g.val ∧ j.val % 2 = g.val % 2) ∨
+        (g.val ≤ j.val ∧ j.val % 2 = (g.val + 1) % 2) →
+      ∀ a b : Bool,
+        let rank := fun p => (orders.rank (DiagramCut.junctionSide (fun p => 2 * x p) (2 * cut.left + 1) j) p).val
+        let e := link word.get j b
+        ¬ TunnelWallOrder.BetweenWalls (rank e.1) (rank e.2) (rank (a, g))) :
+    ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height ∧
+      (∀ s (p q : Wall word.length),
+        DiagramCut.HasGap (fun p => 2 * x p) (2 * cut.left + 1) s p.2 →
+        DiagramCut.HasGap (fun p => 2 * x p) (2 * cut.left + 1) s q.2 →
+        (layout.wallRank p < layout.wallRank q ↔ orders.rank s p < orders.rank s q)) ∧
+      (g.val % 2 = word.length % 2 →
+        (∀ a, orders.PageExposedInPiece (goingRight word g.val) (word.length % 2) (a, Fin.last word.length)) →
+        layout.TerminalPageExposed) ∧
+      (g.val % 2 = 0 →
+        (∀ a, orders.PageExposedInPiece (!goingRight word g.val) 1 (a, 0)) →
+        layout.InitialPageExposed) := by
+  let y : WordPoint word → Nat := fun q => 2 * x q
+  let line := 2 * cut.left + 1
+  let protect (page : Nat) := if page = g.val % 2 then !goingRight word g.val else goingRight word g.val
+  have single (p : Gap word) : DiagramCut.Straddles y line p ↔ p = g := by
+    refine ⟨?_, fun h => ?_⟩
+    · intro hp
+      by_contra ne
+      have outside := cut.excludes p ne
+      unfold DiagramCut.Straddles y line at hp
+      omega
+    · subst p
+      have inside := cut.inside
+      unfold DiagramCut.Straddles y line
+      omega
+  have clear : orders.LinksClearCommonWalls protect := by
+    intro j same b
+    change DiagramCut.junctionSide y line j = protect (j.val % 2) at same
+    rw [cut.doubled_junction_side order] at same
+    have atPage : (j.val < g.val ∧ j.val % 2 = g.val % 2) ∨
+        (g.val ≤ j.val ∧ j.val % 2 = (g.val + 1) % 2) := by
+      unfold protect at same
+      cases heading : goingRight word g.val <;>
+        by_cases before : j.val < g.val <;> by_cases parity : j.val % 2 = g.val % 2 <;>
+        simp only [heading, Bool.not_false, Bool.not_true, before, parity, ite_true, ite_false,
+          Bool.false_eq_true, Bool.true_eq_false] at same <;> omega
+    have notLeft : j.castSucc ≠ g := by
+      intro eq
+      have num : j.val = g.val := congrArg Fin.val eq
+      omega
+    have notRight : j.succ ≠ g := by
+      intro eq
+      have num : j.val + 1 = g.val := congrArg Fin.val eq
+      omega
+    refine ⟨fun common => notLeft ((single _).mp common), fun common => notRight ((single _).mp common), ?_⟩
+    rintro ⟨a, p⟩ shared
+    have eq : p = g := (single p).mp shared
+    subst p
+    exact exposed j atPage a b
+  have away (j : Fin word.length) : y (markerPoint j) ≠ line := by
+    unfold y line
+    omega
+  obtain ⟨layout, nested, compare, keep⟩ := orders.exists_layout_of_links_clear_common_walls
+    (doubled_drawing_order order).gaps injective away clear ((single g).mpr rfl)
+    (fun {_} common ne => (ne ((single _).mp common).symm).elim)
+  refine ⟨layout, ?_, compare, ?_, ?_⟩
+  · intro p q low overlap
+    apply nested p q low
+    unfold GapOverlap at overlap ⊢
+    dsimp only
+    omega
+  · intro even free j parity a b
+    have heading : goingRight word g.val ≠ !goingRight word g.val := by
+      cases goingRight word g.val <;> decide
+    have last : DiagramCut.HasGap y line (goingRight word g.val) (Fin.last word.length) :=
+      (cut.doubled_has_gap_iff order _ _).mpr (by simpa only [heading, ite_false, Fin.val_last]
+        using (Nat.le_of_lt_succ g.isLt))
+    exact keep last (by simp [protect, even]) (free a) j parity b
+  · intro even free j parity a b
+    have firstGap : DiagramCut.HasGap y line (!goingRight word g.val) (0 : Gap word) :=
+      (cut.doubled_has_gap_iff order _ _).mpr (by simp)
+    exact keep firstGap (by simp [protect, even]) (free a) j parity b
+
+omit cut in
+/-- Keep both interval wall orders when a single-ceiling cut is rejoined.
+The factors may expose the split without enclosing it. If an outer
+endpoint's page agrees with the protected page of the other factor, its
+exposure is also retained. -/
+theorem exists_layout_join_interval_orders (cut : CeilingCut x g) (order : WordDrawingOrder x height)
+    (injective : Function.Injective height)
+    (pre : PartialWallOrder first word.get (JunctionInterval.beforeGap word g).columns)
+    (post : PartialWallOrder first word.get (JunctionInterval.afterGap word g).columns)
+    (preBound : ∀ p : Wall word.length, p.2.val ≤ g.val → pre.coord p < 2 * (word.length + 1))
+    (postBound : ∀ p : Wall word.length, g.val ≤ p.2.val → post.coord p < 2 * (word.length + 1))
+    (preNest : ∀ {p q : Gap word}, p.val ≤ g.val → q.val ≤ g.val →
+      height (gapRun word p) < height (gapRun word q) → GapOverlap x p q →
+      InsideTunnel (coordinateInterval pre.coord p) (coordinateInterval pre.coord q))
+    (postNest : ∀ {p q : Gap word}, g.val ≤ p.val → g.val ≤ q.val →
+      height (gapRun word p) < height (gapRun word q) → GapOverlap x p q →
+      InsideTunnel (coordinateInterval post.coord p) (coordinateInterval post.coord q))
+    (preFree : ∀ a, pre.Exposed (g.val % 2) (a, g))
+    (postFree : ∀ a, post.Exposed ((g.val + 1) % 2) (a, g)) :
+    ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height ∧
+      SameComparisons (JunctionInterval.beforeGap word g).columns (fun p => (layout.wallRank p).val) pre.coord ∧
+      SameComparisons (JunctionInterval.afterGap word g).columns (fun p => (layout.wallRank p).val) post.coord ∧
+      (g.val % 2 = word.length % 2 →
+        (∀ a, post.Exposed (word.length % 2) (a, Fin.last word.length)) → layout.TerminalPageExposed) ∧
+      (g.val % 2 = 0 → (∀ a, pre.Exposed 1 (a, 0)) → layout.InitialPageExposed) := by
+  let y : WordPoint word → Nat := fun p => 2 * x p
+  let line := 2 * cut.left + 1
+  let start := !goingRight word g.val
+  let finish := goingRight word g.val
+  have different : finish ≠ start := by unfold finish start; cases goingRight word g.val <;> decide
+  have bounds (s : Bool) (p : Gap word) : DiagramCut.HasGap y line s p ↔
+      if s = start then p.val ≤ g.val else g.val ≤ p.val := cut.doubled_has_gap_iff order s p
+  let columns (s : Bool) := DiagramCut.pieceColumns (x := y) (cut := line) s
+  have preCols (s : Bool) (hs : s = start) : columns s = (JunctionInterval.beforeGap word g).columns := by
+    ext p
+    rw [DiagramCut.mem_pieceColumns, bounds s p, JunctionInterval.beforeGap_mem, ite_eq_left hs]
+  have postCols (s : Bool) (hs : s ≠ start) : columns s = (JunctionInterval.afterGap word g).columns := by
+    ext p
+    rw [DiagramCut.mem_pieceColumns, bounds s p, JunctionInterval.afterGap_mem, ite_eq_right hs]
+  let halves (s : Bool) : PartialWallOrder first word.get (columns s) :=
+    if hs : s = start then (preCols s hs).symm ▸ pre else (postCols s hs).symm ▸ post
+  have castCoord {A B : Finset (Gap word)} (eq : A = B)
+      (old : PartialWallOrder first word.get A) (p : Wall word.length) :
+      (eq ▸ old : PartialWallOrder first word.get B).coord p = old.coord p := by
+    cases eq
+    rfl
+  have castExposed {A B : Finset (Gap word)} (eq : A = B)
+      (old : PartialWallOrder first word.get A) (p : Wall word.length) (page : Nat) :
+      (eq ▸ old : PartialWallOrder first word.get B).Exposed page p ↔ old.Exposed page p := by
+    cases eq
+    rfl
+  have coords (s : Bool) (p : Wall word.length) :
+      (halves s).coord p = if s = start then pre.coord p else post.coord p := by
+    by_cases hs : s = start
+    · simp [halves, hs, castCoord]
+    · simp [halves, hs, castCoord]
+  have splitNest {p q : Gap word} (ov : GapOverlap y p q) : GapOverlap x p q := by
+    unfold GapOverlap y at ov
+    unfold GapOverlap
+    omega
+  have away (j : Fin word.length) : y (markerPoint j) ≠ line := by unfold y line; omega
+  obtain ⟨orders, rankEq⟩ := DiagramCut.Orders.of_partial_wall_orders (doubled_drawing_order order).gaps away
+    halves (height := height) (fun s p pm => by
+      by_cases hs : s = start
+      · rw [coords, ite_eq_left hs]
+        exact preBound p (by simpa only [ite_eq_left hs] using (bounds s p.2).mp pm)
+      · rw [coords, ite_eq_right hs]
+        exact postBound p (by simpa only [ite_eq_right hs] using (bounds s p.2).mp pm)) (by
+      intro s p q pm qm lt ov
+      by_cases hs : s = start
+      · have pn := (bounds s p).mp pm
+        have qn := (bounds s q).mp qm
+        rw [ite_eq_left hs] at pn qn
+        simpa only [InsideTunnel, coordinateInterval, coords, ite_eq_left hs] using preNest pn qn lt (splitNest ov)
+      · have pn := (bounds s p).mp pm
+        have qn := (bounds s q).mp qm
+        rw [ite_eq_right hs] at pn qn
+        simpa only [InsideTunnel, coordinateInterval, coords, ite_eq_right hs] using postNest pn qn lt (splitNest ov))
+  have transfer (s : Bool) (p : Wall word.length) (pm : DiagramCut.HasGap y line s p.2) (page : Nat)
+      (seen : (halves s).Exposed page p) : orders.PageExposedInPiece s page p := by
+    intro j side parity b
+    obtain ⟨jm, km⟩ := DiagramCut.junction_gaps (away j) (doubled_drawing_order order).gaps
+    change DiagramCut.HasGap y line (DiagramCut.junctionSide y line j) j.castSucc at jm
+    change DiagramCut.HasGap y line (DiagramCut.junctionSide y line j) j.succ at km
+    rw [side] at jm km
+    have kept : RetainedCut (columns s) j := ⟨DiagramCut.mem_pieceColumns.mpr jm, DiagramCut.mem_pieceColumns.mpr km⟩
+    change ¬ TunnelWallOrder.BetweenWalls (orders.rank s (link word.get j b).1).val
+      (orders.rank s (link word.get j b).2).val (orders.rank s p).val
+    rw [rankEq s p pm, rankEq s (link word.get j b).1 jm, rankEq s (link word.get j b).2 km]
+    exact seen j kept parity b
+  have freeStart (p : Wall word.length) {page : Nat} (hp : DiagramCut.HasGap y line start p.2)
+      (seen : pre.Exposed page p) : orders.PageExposedInPiece start page p := by
+    apply transfer start p hp page
+    simp only [halves, dite_eq_left rfl]
+    exact (castExposed (preCols start rfl).symm pre p page).mpr seen
+  have freeFinish (p : Wall word.length) {page : Nat} (hp : DiagramCut.HasGap y line finish p.2)
+      (seen : post.Exposed page p) : orders.PageExposedInPiece finish page p := by
+    apply transfer finish p hp page
+    simp only [halves, dite_eq_right different]
+    exact (castExposed (postCols finish different).symm post p page).mpr seen
+  have sharedStart : DiagramCut.HasGap y line start g := (bounds start g).mpr (by simp)
+  have sharedFinish : DiagramCut.HasGap y line finish g := (bounds finish g).mpr (by simp [different])
+  obtain ⟨layout, nesting, same, terminal, initial⟩ := cut.exists_layout_of_exposed_doubled_sides
+    order injective orders (by
+      intro j page a b
+      have side := cut.doubled_junction_side order j
+      change DiagramCut.junctionSide y line j = if j.val < g.val then start else finish at side
+      rcases page with ⟨before, parity⟩ | ⟨after, parity⟩
+      · rw [ite_eq_left before] at side
+        change ¬ TunnelWallOrder.BetweenWalls
+          (orders.rank (DiagramCut.junctionSide y line j) (link word.get j b).1).val
+          (orders.rank (DiagramCut.junctionSide y line j) (link word.get j b).2).val
+          (orders.rank (DiagramCut.junctionSide y line j) (a, g)).val
+        rw [side]
+        exact freeStart (a, g) sharedStart (preFree a) j side parity b
+      · rw [ite_eq_right after.not_gt] at side
+        change ¬ TunnelWallOrder.BetweenWalls
+          (orders.rank (DiagramCut.junctionSide y line j) (link word.get j b).1).val
+          (orders.rank (DiagramCut.junctionSide y line j) (link word.get j b).2).val
+          (orders.rank (DiagramCut.junctionSide y line j) (a, g)).val
+        rw [side]
+        exact freeFinish (a, g) sharedFinish (postFree a) j side parity b)
+  refine ⟨layout, nesting, ?_, ?_, ?_, ?_⟩
+  · intro p q pm qm
+    have hp : DiagramCut.HasGap y line start p.2 := by
+      apply DiagramCut.mem_pieceColumns.mp
+      change p.2 ∈ columns start
+      rwa [preCols start rfl]
+    have hq : DiagramCut.HasGap y line start q.2 := by
+      apply DiagramCut.mem_pieceColumns.mp
+      change q.2 ∈ columns start
+      rwa [preCols start rfl]
+    simpa only [Fin.lt_def, rankEq start p hp, rankEq start q hq, coords, ite_true] using same start p q hp hq
+  · intro p q pm qm
+    have hp : DiagramCut.HasGap y line finish p.2 := by
+      apply DiagramCut.mem_pieceColumns.mp
+      change p.2 ∈ columns finish
+      rwa [postCols finish different]
+    have hq : DiagramCut.HasGap y line finish q.2 := by
+      apply DiagramCut.mem_pieceColumns.mp
+      change q.2 ∈ columns finish
+      rwa [postCols finish different]
+    simpa only [Fin.lt_def, rankEq finish p hp, rankEq finish q hq, coords, ite_eq_right different] using same finish p q hp hq
+  · intro even free
+    apply terminal even
+    intro a
+    exact freeFinish (a, Fin.last word.length) ((bounds finish _).mpr (by simp [different]; exact Nat.le_of_lt_succ g.isLt)) (free a)
+  · intro even free
+    exact initial even (fun a => freeStart (a, 0) ((bounds start _).mpr (by simp)) (free a))
+
 /-- The physical side determines whether a retained gap belongs to
 the prefix or the suffix adjacent to the ceiling. -/
 theorem side_columns_before_after (order : WordDrawingOrder x height)
