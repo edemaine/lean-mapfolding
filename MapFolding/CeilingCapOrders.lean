@@ -390,9 +390,10 @@ theorem compatibleDrawingOrders_of_cut_free_induction
     exact (step w.length ih).exists_layout order injective (fun {_ _} => stations) checked le_rfl first
 
 /-- Induction size for reductions that can replace rays by turns without
-shortening the word. -/
+shortening the word. Extra weight on the rays keeps the measure
+strict when a separator needs an auxiliary ray and turn. -/
 def drawingSize (w : List Junction) : Nat :=
-  w.length + w.countP Junction.switchWalls
+  w.length + 3 * w.countP Junction.switchWalls
 
 private theorem capped_drawingSize_le {u w : List Junction} (shorter : u.length < w.length)
     (subword : u.Sublist w) :

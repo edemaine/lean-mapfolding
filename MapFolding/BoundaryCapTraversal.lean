@@ -745,7 +745,7 @@ theorem capLeftSlice_size {runs : List Run} {line top : Nat}
     (hasPort : ∃ r ∈ slice runs 0 line, r.right = line) :
     let ports := ((slice runs 0 line).filter fun r => r.right = line).length
     (word (capLeftSlice runs line top)).length ≤ (word runs).length ∧
-      drawingSize (word (capLeftSlice runs line top)) + ports ≤ drawingSize (word runs) := by
+      drawingSize (word (capLeftSlice runs line top)) + 3 * ports ≤ drawingSize (word runs) := by
   let core := slice runs 0 line
   let ports := core.filter fun r => r.right = line
   let height := boundaryCapHeight top
@@ -793,13 +793,13 @@ theorem capLeftSlice_size {runs : List Run} {line top : Nat}
     simpa only [List.map_append, List.sum_append, movesKeep, capsEmpty, Nat.add_zero, markCount] using amounts.symm
   have sizeResult := word_length_add_one resultNonempty
   have sizeOld := word_length_add_one originalNonempty
-  change (word result).length ≤ (word runs).length ∧ drawingSize (word result) + ports.length ≤ drawingSize (word runs)
+  change (word result).length ≤ (word runs).length ∧ drawingSize (word result) + 3 * ports.length ≤ drawingSize (word runs)
   rw [count, marks] at sizeResult
   have length : (word result).length ≤ (word runs).length := by omega
   refine ⟨length, ?_⟩
   unfold drawingSize
   rw [word_ray_count, word_ray_count]
-  change (word result).length + markCount result + ports.length ≤ (word runs).length + markCount runs
+  change (word result).length + 3 * markCount result + 3 * ports.length ≤ (word runs).length + 3 * markCount runs
   rw [marks]
   omega
 

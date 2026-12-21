@@ -15,7 +15,7 @@ theorem exists_left_side_order_of_ray_separator {w : List Junction}
     (separator : DiagramSeparator x line) (rays : (raysAt x line).Nonempty)
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
     (stations : ∀ {s t}, IsStation w s → x s = x t → s = t) (checked : check (drawWord x h) = true)
-    (smaller : ∀ u : List Junction, drawingSize u + (raysAt x line).card ≤ drawingSize w → CompatibleDrawingOrders u)
+    (smaller : ∀ u : List Junction, drawingSize u + 3 * (raysAt x line).card ≤ drawingSize w → CompatibleDrawingOrders u)
     (first : Bool) :
     Nonempty (SideWallOrder x line h first false) := by
   classical
@@ -90,7 +90,7 @@ theorem exists_left_side_order_of_ray_separator {w : List Junction}
   have norm := check_orientRight within path conditions nonempty
   obtain ⟨xs, hs, ord, inj, capStations, drawn⟩ := exists_indexed_drawing_of_check norm
   obtain ⟨_, save⟩ := capLeftSlice_size (top := top) valid sep noRight there
-  have save : drawingSize (word raw) + (raysAt x line).card ≤ drawingSize w := by
+  have save : drawingSize (word raw) + 3 * (raysAt x line).card ≤ drawingSize w := by
     rw [← nports, ← word_drawWord_of_order ysOrd]
     exact save
   have allowed : CompatibleDrawingOrders (word (orientRight raw bound)) := by
@@ -124,7 +124,7 @@ theorem exists_right_side_order_of_final_heading {w : List Junction}
     (separator : DiagramSeparator x line) (rays : (raysAt x line).Nonempty)
     (order : WordDrawingOrder x h) (checked : check (drawWord x h) = true)
     (forward : ((drawWord x h).getLast?.map Run.forward).getD false = true)
-    (smaller : ∀ u : List Junction, drawingSize u + (raysAt x line).card ≤ drawingSize w → CompatibleDrawingOrders u)
+    (smaller : ∀ u : List Junction, drawingSize u + 3 * (raysAt x line).card ≤ drawingSize w → CompatibleDrawingOrders u)
     (first : Bool) :
     Nonempty (SideWallOrder x line h first true) := by
   classical
@@ -172,7 +172,7 @@ theorem exists_right_side_order_of_final_heading {w : List Junction}
   have count : (raysAt xs cut).card = (raysAt x line).card := count line lineBound
   have ray : (raysAt xs cut).Nonempty := Finset.card_pos.mp (count.symm ▸ Finset.card_pos.mpr rays)
   have size : drawingSize v = drawingSize w := by simp [read,drawingSize,reverseWord,List.countP_map,Function.comp_def]
-  have fits (u : List Junction) (less : drawingSize u + (raysAt xs cut).card ≤ drawingSize v) :
+  have fits (u : List Junction) (less : drawingSize u + 3 * (raysAt xs cut).card ≤ drawingSize v) :
       CompatibleDrawingOrders u := smaller u (by rwa [count,size] at less)
   obtain ⟨out⟩ := exists_left_side_order_of_ray_separator sep ray ord inj (fun {_ _} => stations) (drawn.symm ▸ revCheck)
     fits (tunnelPhase first w.get (Fin.last w.length))
@@ -206,16 +206,15 @@ open ComponentAssembly GluingCandidate RayDiagram StackAssembly TunnelInsertion
 
 /-- The right side also admits an exposed order. If the original
 last run points left, one short terminal turn normalizes the reversal. -/
-theorem exists_right_side_order_of_ray_separator {w : List Junction}
+theorem exists_right_side_order_of_ray_separator_with_budget {w : List Junction}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat} {line : Nat}
-    (separator : DiagramSeparator x line) (many : 2 ≤ (raysAt x line).card)
+    (separator : DiagramSeparator x line) (rays : (raysAt x line).Nonempty)
     (order : WordDrawingOrder x h)
     (stations : ∀ {s t}, IsStation w s → x s = x t → s = t) (checked : check (drawWord x h) = true)
-    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (smaller : ∀ u : List Junction, drawingSize u + 3 * (raysAt x line).card ≤ drawingSize w + 1 → CompatibleDrawingOrders u)
     (first : Bool) :
     Nonempty (SideWallOrder x line h first true) := by
   classical
-  have rays : (raysAt x line).Nonempty := Finset.card_pos.mp (by omega)
   by_cases forward : ((drawWord x h).getLast?.map Run.forward).getD false = true
   · exact exists_right_side_order_of_final_heading separator rays order checked forward (fun u le => smaller u (by omega)) first
   let runs := drawWord x h
@@ -266,6 +265,46 @@ theorem exists_right_side_order_of_ray_separator {w : List Junction}
     (fun u le => smaller u (by rw [count line,size] at le; omega)) first
   exact ⟨out.of_scaled_prefix interval start letters levels bounds⟩
 
+/-- The right side also admits an exposed order. If the original
+last run points left, one short terminal turn normalizes the reversal. -/
+theorem exists_right_side_order_of_ray_separator {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {line : Nat}
+    (separator : DiagramSeparator x line) (many : 2 ≤ (raysAt x line).card)
+    (order : WordDrawingOrder x h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t) (checked : check (drawWord x h) = true)
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (first : Bool) :
+    Nonempty (SideWallOrder x line h first true) := by
+  apply exists_right_side_order_of_ray_separator_with_budget separator
+    (Finset.card_pos.mp (by omega)) order (fun {_ _} => stations) checked _ first
+  intro u le
+  exact smaller u (by omega)
+
+/-- At a ray separator the two exposed orders give a layer order
+in which every column on the left lies below every column on the
+right. The budget includes the optional turn for the reverse cut. -/
+theorem exists_separated_layout_of_ray_separator_with_budget {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {line : Nat}
+    (separator : DiagramSeparator x line) (rays : (raysAt x line).Nonempty)
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true)
+    (smaller : ∀ u : List Junction, drawingSize u + 3 * (raysAt x line).card ≤ drawingSize w + 1 →
+      CompatibleDrawingOrders u) :
+    ∃ (first : Bool) (layout : TunnelWallOrder first w.get), RespectsTunnelNesting layout x h ∧
+      ∀ p q, rightBlock x line p = false → rightBlock x line q = true →
+        BelowTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank q) := by
+  have matched := (geometryValid_of_check checked).2
+  have sameSide := RayFaceAccounting.alignedRaysSameSide order injective (fun {_ _} => stations) checked
+  obtain ⟨chosen, direction⟩ := separator.exists_joining_direction order injective matched sameSide
+  obtain ⟨left⟩ := exists_left_side_order_of_ray_separator separator rays order injective
+    (fun {_ _} => stations) checked (fun u le => smaller u (le.trans (Nat.le_succ _))) chosen
+  obtain ⟨right⟩ := exists_right_side_order_of_ray_separator_with_budget separator rays order
+    (fun {_ _} => stations) checked smaller chosen
+  obtain ⟨layout, nested, ordered⟩ := separator.exists_joined_layout_of_side_wall_orders injective
+    (fun side => by cases side; exact left; exact right) direction
+  exact ⟨chosen, layout, nested, ordered⟩
+
 /-- Both sides of any separator carrying at least two rays can be
 assembled with cap words that are smaller in the drawing-size induction. -/
 theorem exists_layout_of_ray_separator {w : List Junction}
@@ -276,17 +315,9 @@ theorem exists_layout_of_ray_separator {w : List Junction}
     (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
     (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
-  have matched := (geometryValid_of_check checked).2
-  have sameSide := RayFaceAccounting.alignedRaysSameSide order injective (fun {_ _} => stations) checked
-  obtain ⟨chosen,direction⟩ := separator.exists_joining_direction order injective matched sameSide
   have rays : (raysAt x line).Nonempty := Finset.card_pos.mp (by omega)
-  obtain ⟨left⟩ := exists_left_side_order_of_ray_separator separator rays order injective
-    (fun {_ _} => stations) checked (fun u le => smaller u (by omega)) chosen
-  obtain ⟨right⟩ := exists_right_side_order_of_ray_separator separator many order (fun {_ _} => stations) checked smaller chosen
-  obtain ⟨layout,nesting,_⟩ := separator.exists_joined_layout_of_side_wall_orders injective (fun side => by
-    cases side
-    · exact left
-    · exact right) direction
+  obtain ⟨chosen, layout, nesting, _⟩ := exists_separated_layout_of_ray_separator_with_budget separator rays
+    order injective (fun {_ _} => stations) checked (fun u le => smaller u (by omega))
   by_cases same : first = chosen
   · exact same.symm ▸ ⟨layout,nesting⟩
   · have flip : first = !chosen := by cases first <;> cases chosen <;> simp_all
