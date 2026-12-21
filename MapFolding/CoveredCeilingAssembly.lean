@@ -866,12 +866,11 @@ theorem child_orders_of_no_retained_cuts (first : Bool)
     Nonempty (∀ i, (chain.partition first stations checked opposite).ChildOrder height i) :=
   ⟨fun i => Classical.choice (chain.child_order_of_no_retained_cuts first stations checked opposite i (noCut i))⟩
 
-/-- Once the children have local orders exposing their ports and
-opposite interface sides, balance assembles all gaps below the ceiling.
-The resulting order retains exposure on the exterior side at each end. -/
-theorem exists_lower_wall_order_of_order {first : Bool}
+/-- Assemble the lower gaps using a strip order with the requested
+end exposures. Each exposed end keeps its exterior walls. -/
+theorem exists_lower_wall_order_of_end_order {first : Bool} {needStart needFinish : Prop}
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
-    (checked : check (drawWord x height) = true) (strip : Nonempty (RayChain.Order m (chain.advance first)))
+    (checked : check (drawWord x height) = true) (strip : Nonempty (RayChain.EndOrder m (chain.advance first) needStart needFinish))
     (opposite : ∀ j k : Fin m, j.val + 1 = k.val → (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2)
     (children : ∀ i, (chain.partition first stations checked opposite).ChildOrder height i) :
     ∃ lower : TunnelInsertion.PartialWallOrder first word.get chain.lowerColumns,
@@ -880,18 +879,18 @@ theorem exists_lower_wall_order_of_order {first : Bool}
         InsideTunnel (coordinateInterval lower.coord p) (coordinateInterval lower.coord q)) ∧
       (∀ i, SameComparisons ((chain.partition first stations checked opposite).part i)
         lower.coord (children i).order.coord) ∧
-      (∀ {p : Wall word.length}, chain.Owns 0 p.2 →
+      (needStart → ∀ {p : Wall word.length}, chain.Owns 0 p.2 →
         (children 0).order.Exposed ((chain.phase + 1) % 2) p →
         lower.Exposed ((chain.phase + 1) % 2) p) ∧
-      (∀ {p : Wall word.length}, chain.Owns (Fin.last m) p.2 →
+      (needFinish → ∀ {p : Wall word.length}, chain.Owns (Fin.last m) p.2 →
         (children (Fin.last m)).order.Exposed ((chain.phase + m) % 2) p →
         lower.Exposed ((chain.phase + m) % 2) p) := by
   obtain ⟨strip⟩ := strip
   obtain ⟨lower, contains, compare, start, finish⟩ := (chain.partition first stations checked opposite).assemble
-    order injective children (strip.withEndRequirements True True)
+    order injective children strip
   exact ⟨lower, contains, compare,
-    fun mem free => start ((chain.mem_partition_part stations checked opposite).mpr mem) trivial free,
-    fun mem free => finish ((chain.mem_partition_part stations checked opposite).mpr mem) trivial free⟩
+    fun use {_} mem free => start ((chain.mem_partition_part stations checked opposite).mpr mem) use free,
+    fun use {_} mem free => finish ((chain.mem_partition_part stations checked opposite).mpr mem) use free⟩
 
 theorem exists_lower_wall_order {first : Bool}
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
@@ -909,9 +908,11 @@ theorem exists_lower_wall_order {first : Bool}
         lower.Exposed ((chain.phase + 1) % 2) p) ∧
       (∀ {p : Wall word.length}, chain.Owns (Fin.last m) p.2 →
         (children (Fin.last m)).order.Exposed ((chain.phase + m) % 2) p →
-        lower.Exposed ((chain.phase + m) % 2) p) :=
-  chain.exists_lower_wall_order_of_order stations checked (chain.exists_order first checked covered)
-    opposite children
+        lower.Exposed ((chain.phase + m) % 2) p) := by
+  obtain ⟨strip⟩ := chain.exists_order first checked covered
+  obtain ⟨lower, contains, compare, start, finish⟩ :=
+    chain.exists_lower_wall_order_of_end_order stations checked ⟨strip.withEndRequirements True True⟩ opposite children
+  exact ⟨lower, contains, compare, start trivial, finish trivial⟩
 
 /-- The partition includes exactly the strict descendants of the ceiling
 in the overlap forest. -/
@@ -1469,22 +1470,22 @@ theorem even_contacts (checked : check (drawWord x height) = true) (covered : Ga
     m % 2 = 0 := by
   simpa only [List.length_ofFn] using RayChain.even_length_of_balance (chain.colors_balanced checked covered)
 
-/-- Insert the covered ceiling around the lower components. An exterior
-port stays exposed when each same-side turn uses a tunnel enclosing that
-port within its child order. -/
-theorem exists_wall_order_with_outermost_ceiling_of_order {first : Bool}
+/-- Insert a ceiling around its lower components, using the exposed
+ends of the strip. A requested port must lie inside the attaching
+tunnel of each turn on its folded side. -/
+theorem exists_wall_order_with_outermost_ceiling_of_end_order {first : Bool} {needStart needFinish : Prop}
     (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
-    (checked : check (drawWord x height) = true) (strip : Nonempty (RayChain.Order m (chain.advance first)))
+    (checked : check (drawWord x height) = true) (strip : Nonempty (RayChain.EndOrder m (chain.advance first) needStart needFinish))
     (opposite : ∀ j k : Fin m, j.val + 1 = k.val → (chain.ray j).val.val % 2 ≠ (chain.ray k).val.val % 2)
     (children : ∀ i, (chain.partition first stations checked opposite).ChildOrder height i)
     (atEnd : ∀ j, IncidentCut chain.lowerColumns g j →
-      (chain.Owns 0 (portColumn g j) ∧ j.val % 2 = (chain.phase + 1) % 2) ∨
-      (chain.Owns (Fin.last m) (portColumn g j) ∧ j.val % 2 = (chain.phase + m) % 2))
+      (needStart ∧ chain.Owns 0 (portColumn g j) ∧ j.val % 2 = (chain.phase + 1) % 2) ∨
+      (needFinish ∧ chain.Owns (Fin.last m) (portColumn g j) ∧ j.val % 2 = (chain.phase + m) % 2))
     (ports : Set (Nat × Wall word.length))
     (active : ∀ {parity p}, (parity, p) ∈ ports → p.2 ∈ insert g chain.lowerColumns)
     (portEnds : ∀ {parity p}, (parity, p) ∈ ports → p.2 ∈ chain.lowerColumns →
-      (chain.Owns 0 p.2 ∧ parity = (chain.phase + 1) % 2 ∧ (children 0).order.Exposed parity p) ∨
-      (chain.Owns (Fin.last m) p.2 ∧ parity = (chain.phase + m) % 2 ∧
+      (needStart ∧ chain.Owns 0 p.2 ∧ parity = (chain.phase + 1) % 2 ∧ (children 0).order.Exposed parity p) ∨
+      (needFinish ∧ chain.Owns (Fin.last m) p.2 ∧ parity = (chain.phase + m) % 2 ∧
         (children (Fin.last m)).order.Exposed parity p))
     (compatible : ∀ {parity p}, (parity, p) ∈ ports → p.2 ∈ chain.lowerColumns →
       ∀ j, IncidentCut chain.lowerColumns g j → j.val % 2 = parity →
@@ -1499,7 +1500,7 @@ theorem exists_wall_order_with_outermost_ceiling_of_order {first : Bool}
       ∀ p ∈ chain.lowerColumns,
         InsideTunnel (coordinateInterval combined.coord p) (coordinateInterval combined.coord g) := by
   obtain ⟨lower, contains, compare, atStart, atFinish⟩ :=
-    chain.exists_lower_wall_order_of_order stations checked strip opposite children
+    chain.exists_lower_wall_order_of_end_order stations checked strip opposite children
   have absent : g ∉ chain.lowerColumns := fun mem => (lt_irrefl _) (chain.mem_lowerColumns_height_lt mem)
   have oldPort (j : Fin word.length) :
       (portColumn g j = j.castSucc ∨ portColumn g j = j.succ) := by
@@ -1517,20 +1518,20 @@ theorem exists_wall_order_with_outermost_ceiling_of_order {first : Bool}
     · exact absent (Eq.mp (congrArg (· ∈ chain.lowerColumns) eq) right)
   have exposed {j : Fin word.length} (incident : IncidentCut chain.lowerColumns g j) (a : Bool) :
       lower.Exposed (j.val % 2) (a, portColumn g j) := by
-    rcases atEnd j incident with ⟨own, side⟩ | ⟨own, side⟩
+    rcases atEnd j incident with ⟨use, own, side⟩ | ⟨use, own, side⟩
     · have mem := (chain.mem_partition_part (first := first) stations checked opposite).mpr own
       rw [side]
-      exact atStart own (side ▸ (children 0).exposed j (leaves 0 incident) mem (oldPort j) a)
+      exact atStart use own (side ▸ (children 0).exposed j (leaves 0 incident) mem (oldPort j) a)
     · have mem := (chain.mem_partition_part (first := first) stations checked opposite).mpr own
       rw [side]
-      exact atFinish own (side ▸ (children (Fin.last m)).exposed j (leaves _ incident) mem (oldPort j) a)
+      exact atFinish use own (side ▸ (children (Fin.last m)).exposed j (leaves _ incident) mem (oldPort j) a)
   have ready : OutermostExposure lower g ports := by
     refine ⟨fun _ incident a => exposed incident a, ?_⟩
     intro parity p request mem
     constructor
-    · rcases portEnds request mem with ⟨own, side, free⟩ | ⟨own, side, free⟩
-      · exact side.symm ▸ atStart own (side ▸ free)
-      · exact side.symm ▸ atFinish own (side ▸ free)
+    · rcases portEnds request mem with ⟨use, own, side, free⟩ | ⟨use, own, side, free⟩
+      · exact side.symm ▸ atStart use own (side ▸ free)
+      · exact side.symm ▸ atFinish use own (side ▸ free)
     · intro j incident side
       obtain ⟨i, pOwn, turnOwn, lo, hi⟩ := compatible request mem j incident side
       have pMem := (chain.mem_partition_part (first := first) stations checked opposite).mpr pOwn
@@ -1573,10 +1574,15 @@ theorem exists_wall_order_with_outermost_ceiling {first : Bool}
         InsideTunnel (coordinateInterval combined.coord p) (coordinateInterval combined.coord q)) ∧
       (∀ parity p, (parity, p) ∈ ports → combined.Exposed parity p) ∧
       ∀ p ∈ chain.lowerColumns,
-        InsideTunnel (coordinateInterval combined.coord p) (coordinateInterval combined.coord g) :=
-  chain.exists_wall_order_with_outermost_ceiling_of_order stations checked
-    (chain.exists_order first checked covered) opposite children atEnd ports
-    (fun {_ _} => active) (fun {_ _} => portEnds) (fun {_ _} => compatible)
+        InsideTunnel (coordinateInterval combined.coord p) (coordinateInterval combined.coord g) := by
+  obtain ⟨strip⟩ := chain.exists_order first checked covered
+  refine chain.exists_wall_order_with_outermost_ceiling_of_end_order stations checked
+    ⟨strip.withEndRequirements True True⟩ opposite children ?_ ports (fun {_ _} => active) ?_
+    (fun {_ _} => compatible)
+  · intro j incident
+    exact (atEnd j incident).imp (fun h => ⟨trivial, h⟩) (fun h => ⟨trivial, h⟩)
+  · intro side p tag mem
+    exact (portEnds tag mem).imp (fun h => ⟨trivial, h⟩) (fun h => ⟨trivial, h⟩)
 
 /-- Enclosing a lower wall order preserves its local nesting and the
 exposure of requested port walls if the ceiling joins no lower cut. -/

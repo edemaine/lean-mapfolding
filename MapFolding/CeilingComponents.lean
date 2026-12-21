@@ -607,6 +607,129 @@ structure CoveredCeilingChain (order : WordDrawingOrder x height) (injective : F
   rightPort : ∀ i : Fin n, (gapSegment order injective (rightTunnelColumn word (ray i).val)).Within
     (component i.succ).val.val.ofBelowHeight
 
+/-- Consecutive touching contacts form a chain even when the ceiling
+extends past the children on one side. -/
+theorem CoveredCeilingChain.of_touching_contacts (order : WordDrawingOrder x height)
+    (injective : Function.Injective height)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) {g : Gap word} {m : Nat}
+    (component : Fin (m + 1) ≃ CeilingContact (gapSegment order injective g))
+    (ordered : StrictMono fun i => (component i).val.val.spanLeft)
+    (touch : ∀ i : Fin m, (component i.castSucc).val.val.spanRight = (component i.succ).val.val.spanLeft) :
+    Nonempty (CoveredCeilingChain order injective g m) := by
+  classical
+  let top := gapSegment order injective g
+  have atContact (i : Fin m) : ∃ j, x (markerPoint j) = (component i.succ).val.val.spanLeft ∧
+      VisibleToGap x height j g := by
+    let A := component i.castSucc
+    let B := component i.succ
+    exact visible_ray_at_contact order injective stations checked A.val B.val (touch i) rfl
+      ⟨(touch i) ▸ A.property.2, B.property.1⟩
+  choose mark leftX sees using atContact
+  let ray (i : Fin m) : {j : Fin word.length // VisibleToGap x height j g} := ⟨mark i, sees i⟩
+  have rayInj : Function.Injective ray := by
+    intro i j eq
+    have same := congrArg (fun k => x (markerPoint k.val)) eq
+    change x (markerPoint (mark i)) = x (markerPoint (mark j)) at same
+    rw [leftX, leftX] at same
+    exact Fin.succ_injective _ (ordered.injective same)
+  have onto : Function.Surjective ray := by
+    intro j
+    obtain ⟨A, B, atA, atB, _, _⟩ := components_at_visible_ray order injective checked j.property
+    have near := j.property.2.1
+    have aWidth := lower_span_nonempty checked A
+    have bWidth := lower_span_nonempty checked B
+    let C : CeilingContact top := ⟨A, aWidth.trans (atA.symm ▸ near.2), atA.symm ▸ near.1⟩
+    let D : CeilingContact top := ⟨B, atB.symm ▸ near.2, near.1.trans (atB ▸ bWidth)⟩
+    let a := component.symm C
+    let b := component.symm D
+    have earlier : a < b := by
+      apply ordered.lt_iff_lt.mp
+      change (component (component.symm C)).val.val.spanLeft <
+        (component (component.symm D)).val.val.spanLeft
+      rw [Equiv.apply_symm_apply, Equiv.apply_symm_apply]
+      change A.val.spanLeft < B.val.spanLeft
+      omega
+    have positive : 0 < b.val := by change a.val < b.val at earlier; omega
+    let i : Fin m := ⟨b.val - 1, by have := b.isLt; omega⟩
+    have index : i.succ = b := Fin.ext (by change b.val - 1 + 1 = b.val; omega)
+    refine ⟨i, Subtype.ext (VisibleToGap.eq_of_same_x order injective (sees i) j.property ?_)⟩
+    rw [leftX, index]
+    change (component (component.symm D)).val.val.spanLeft = _
+    rw [Equiv.apply_symm_apply]
+    exact atB
+  have ports (i : Fin m) :
+      (gapSegment order injective (leftTunnelColumn word (mark i))).Within (component i.castSucc).val.val.ofBelowHeight ∧
+      (gapSegment order injective (rightTunnelColumn word (mark i))).Within (component i.succ).val.val.ofBelowHeight := by
+    obtain ⟨A, B, atA, atB, pA, pB⟩ := components_at_visible_ray order injective checked (sees i)
+    let C := (component i.castSucc).val
+    let D := (component i.succ).val
+    have cEnd : C.val.spanRight = x (markerPoint (mark i)) := (touch i).trans (leftX i).symm
+    have dStart : D.val.spanLeft = x (markerPoint (mark i)) := (leftX i).symm
+    have sameA : A = C := by
+      by_contra ne
+      have split := below_top_spans_separated checked ne
+      have aWidth := lower_span_nonempty checked A
+      have cWidth := lower_span_nonempty checked C
+      omega
+    have sameB : B = D := same_lower_component_at checked
+      ⟨atB.le, atB ▸ lower_span_nonempty checked B⟩
+      ⟨dStart.le, dStart ▸ lower_span_nonempty checked D⟩
+    change (gapSegment order injective (leftTunnelColumn word (mark i))).Within C.val.ofBelowHeight ∧
+      (gapSegment order injective (rightTunnelColumn word (mark i))).Within D.val.ofBelowHeight
+    exact ⟨sameA ▸ pA, sameB ▸ pB⟩
+  exact ⟨⟨component, Equiv.ofBijective ray ⟨rayInj, onto⟩, ordered,
+    fun i => (touch i).trans (leftX i).symm, fun i => (leftX i).symm,
+    fun i => (ports i).1, fun i => (ports i).2⟩⟩
+
+/-- A nonempty collection of lower contacts with no gaps between
+consecutive spans has a chain enumeration. -/
+theorem exists_ceiling_chain_of_consecutive_contacts_touch (order : WordDrawingOrder x height)
+    (injective : Function.Injective height)
+    (stations : ∀ {p q}, IsStation word p → x p = x q → p = q)
+    (checked : check (drawWord x height) = true) {g : Gap word}
+    (nonempty : Nonempty (CeilingContact (gapSegment order injective g)))
+    (touch : ∀ (A B : CeilingContact (gapSegment order injective g)),
+      A.val.val.spanLeft < B.val.val.spanLeft →
+      (∀ C : CeilingContact (gapSegment order injective g),
+        ¬ (A.val.val.spanLeft < C.val.val.spanLeft ∧ C.val.val.spanLeft < B.val.val.spanLeft)) →
+      A.val.val.spanRight = B.val.val.spanLeft) :
+    ∃ m, Nonempty (CoveredCeilingChain order injective g m) := by
+  classical
+  let Contact := CeilingContact (gapSegment order injective g)
+  let seg := Equiv.ofBijective (gapSegment order injective) (gapSegment_bijective order injective)
+  let index (A : Contact) : Gap word := seg.symm A.val.val.ofBelowHeight
+  let : Fintype Contact := Fintype.ofInjective index fun _ _ eq =>
+    Subtype.ext (Subtype.ext (ofBelowHeight_injective (seg.symm.injective eq)))
+  have keyInj : Function.Injective (fun A : Contact => A.val.val.spanLeft) := by
+    intro A B same
+    change A.val.val.spanLeft = B.val.val.spanLeft at same
+    by_contra ne
+    have apart := below_top_spans_separated checked (fun eq => ne (Subtype.ext eq))
+    have aWidth := lower_span_nonempty checked A.val
+    have bWidth := lower_span_nonempty checked B.val
+    omega
+  obtain ⟨rank, inj, cmp⟩ := exists_rank_of_coordinates rfl keyInj
+  let e := Equiv.ofBijective rank ((Fintype.bijective_iff_injective_and_card _).mpr
+    ⟨inj, (Fintype.card_fin _).symm⟩)
+  obtain ⟨m, count⟩ := Nat.exists_eq_succ_of_ne_zero ((Fintype.card_pos_iff.mpr nonempty).ne')
+  let component : Fin (m + 1) ≃ Contact := (Fin.castOrderIso count.symm).toEquiv.trans e.symm
+  have ordered : StrictMono fun i => (component i).val.val.spanLeft := by
+    intro i j before
+    apply (cmp _ _).mp
+    change e (e.symm (Fin.cast count.symm i)) < e (e.symm (Fin.cast count.symm j))
+    simpa only [Equiv.apply_symm_apply, Fin.lt_def, Fin.val_cast] using before
+  refine ⟨m, CoveredCeilingChain.of_touching_contacts order injective stations checked component ordered ?_⟩
+  intro i
+  apply touch _ _ (ordered i.castSucc_lt_succ)
+  intro C between
+  obtain ⟨k, rfl⟩ := component.surjective C
+  have left := ordered.lt_iff_lt.mp between.1
+  have right := ordered.lt_iff_lt.mp between.2
+  change i.val < k.val at left
+  change k.val < i.val + 1 at right
+  omega
+
 /-- Sorting the contacting lower components places the two components
 at each visible ray at consecutive indices. -/
 theorem exists_covered_ceiling_chain (order : WordDrawingOrder x height)
