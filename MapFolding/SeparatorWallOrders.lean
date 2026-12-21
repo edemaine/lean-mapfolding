@@ -202,3 +202,115 @@ theorem exists_joined_layout_of_exposed_interval
   · exact inside
 
 end MapFolding.DiagramSeparator
+
+namespace MapFolding.RayDiagram
+
+open ComponentAssembly GluingCandidate RayFaceAccounting
+
+/-- The exposed interval of a rightward excursion is the right-hand
+block of its two-ray separator. -/
+theorem exists_right_excursion_side_wall_order
+    {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    {x : WordPoint (word (pre ++ a :: (middle ++ b :: post))) → Nat}
+    {height : RunIndex (word (pre ++ a :: (middle ++ b :: post))) → Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (drawn : drawWord x height = pre ++ a :: (middle ++ b :: post))
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (separator : DiagramSeparator x line) (two : (raysAt x line).card = 2)
+    (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ r ∈ pre ++ middle ++ post, r.right < line ∨ line < r.left)
+    (separate : IsSeparator (pre ++ a :: (middle ++ b :: post)) line)
+    (fresh : line ∉ stationAbscissas (pre ++ a :: (middle ++ b :: post)))
+    (goRight : a.forward = true) (rise : a.height < b.height)
+    (exterior : pre ≠ [] ∨ post ≠ [])
+    (smaller : ∀ short, short.length < (word (pre ++ a :: (middle ++ b :: post))).length →
+      CompatibleDrawingOrders short) (first : Bool) :
+    Nonempty (DiagramSeparator.SideWallOrder x line height first true) := by
+  let full := pre ++ a :: (middle ++ b :: post)
+  let w := word full
+  let v := word (slice full line bound)
+  obtain ⟨interval, ⟨before, after, enter, leave, enterRay, leaveRay, offset, read⟩,
+    startAt, endAt, inside, layout, initial, terminal, nesting⟩ :=
+    exists_exposed_interval_order_of_shorter_right_excursion checked bounded aCross bCross apart separate
+      fresh goRight rise exterior smaller first
+  change w = before ++ enter :: (v ++ leave :: after) at read
+  let j : Fin w.length := ⟨before.length, by
+    simp only [read, List.length_append, List.length_cons]; omega⟩
+  let k : Fin w.length := ⟨before.length + 1 + v.length, by
+    simp only [read, List.length_append, List.length_cons]; omega⟩
+  have jBeforeK : j < k := by change before.length < before.length + 1 + v.length; omega
+  have atJ : interval.gap 0 = j.succ := Fin.ext (by simp [JunctionInterval.gap, j, offset])
+  have atK : interval.gap (Fin.last v.length) = k.castSucc := Fin.ext (by simp [JunctionInterval.gap, k, offset])
+  have geometry (p : Gap w) :
+      let s := Segment.ofColumn checked p
+      s.height = height (gapRun w p) ∧ s.left = x (gapLeft w p) ∧
+        s.right = x (gapRight w p) ∧ s.traversalEndpoints = (x p.castSucc, x p.succ) := by
+    have eq := CeilingCut.cast_gapSegment_eq_ofColumn order injective checked drawn p
+    have same : Fin.cast (congrArg (fun w => w.length + 1)
+      ((word_drawWord_of_order order).symm.trans (congrArg word drawn))) p = p := Fin.ext rfl
+    rw [same] at eq
+    have castData {rs ts : List Run} (e : rs = ts) (s : Segment rs) :
+        let t := cast (congrArg Segment e) s
+        t.height = s.height ∧ t.left = s.left ∧ t.right = s.right ∧ t.traversalEndpoints = s.traversalEndpoints := by
+      cases e
+      exact ⟨rfl, rfl, rfl, rfl⟩
+    obtain ⟨level, left, right, ends⟩ := eq ▸ castData drawn (gapSegment order injective p)
+    have originalValid : check (drawWord x height) = true := drawn.symm ▸ checked
+    exact ⟨level.trans (gapSegment_height order injective p),
+      left, right,
+      ends.trans (gapSegment_traversalEndpoints order injective originalValid p)⟩
+  have atCoordJ : x (markerPoint j) = line := by
+    have e := (congrArg Prod.fst (geometry (interval.gap 0)).2.2.2).symm.trans startAt
+    simpa only [atJ, markerPoint] using e
+  have atCoordK : x (markerPoint k) = line := by
+    have e := (congrArg Prod.snd (geometry (interval.gap (Fin.last v.length))).2.2.2).symm.trans endAt
+    have index : k.castSucc.succ = markerPoint k := Fin.ext rfl
+    simpa only [atK, index] using e
+  have labelJ : w.get j = enter := by
+    have readJ := congrArg (fun xs : List Junction => xs[j.val]?) read
+    rw [List.getElem?_append_right (show before.length ≤ j.val from le_rfl),
+      show j.val - before.length = 0 from Nat.sub_self _, List.getElem?_cons_zero,
+      List.getElem?_eq_getElem j.isLt] at readJ
+    exact Option.some.inj readJ
+  have labelK : w.get k = leave := by
+    have readK := congrArg (fun xs : List Junction => xs[k.val]?) (show w = (before ++ enter :: v) ++ leave :: after by
+      simpa only [List.append_assoc, List.cons_append] using read)
+    have size : (before ++ enter :: v).length = k.val := by simp [k, Nat.add_assoc, Nat.add_comm]
+    rw [List.getElem?_append_right size.le, size, Nat.sub_self, List.getElem?_cons_zero,
+      List.getElem?_eq_getElem k.isLt] at readK
+    exact Option.some.inj readK
+  have rayJ : j ∈ raysAt x line := mem_raysAt.mpr ⟨labelJ ▸ enterRay, atCoordJ⟩
+  have rayK : k ∈ raysAt x line := mem_raysAt.mpr ⟨labelK ▸ leaveRay, atCoordK⟩
+  have rays : raysAt x line = {j, k} := by
+    symm
+    apply Finset.eq_of_subset_of_card_le
+    · intro l mem
+      rcases Finset.mem_insert.mp mem with rfl | other
+      · exact rayJ
+      · obtain rfl := Finset.mem_singleton.mp other
+        exact rayK
+    · rw [two]
+      simp [jBeforeK.ne]
+  have sideJ : DiagramSeparator.rightBlock x line (interval.gap 0) = true :=
+    decide_eq_true ((geometry (interval.gap 0)).2.1 ▸ inside 0)
+  have travel : goingRight w j.val = true := by
+    by_cases h : goingRight w j.val = true
+    · exact h
+    · have left := (separator.geometric_blocks (separator.joinsBlocks_iff.mpr (mem_raysAt.mp rayJ))).1
+      rw [show leftTunnelColumn w j = j.succ by simp [leftTunnelColumn, h], ← atJ] at left
+      exact (Bool.noConfusion (sideJ.symm.trans left))
+  have image : interval.columns = DiagramSeparator.sideColumns x line true := by
+    ext g
+    rw [interval.mem_columns_iff_bounds, DiagramSeparator.mem_sideColumns, separator.excursion_of_two_rays jBeforeK rays, travel]
+    change (_ ≤ g.val ∧ g.val ≤ _) ↔ (if j.val < g.val ∧ g.val ≤ k.val then true else !true) = true
+    simp only [Bool.not_true, ite_eq_left_iff, Bool.false_eq_true, imp_false, Classical.not_not,
+      offset, j, k, v, full, Nat.succ_le_iff]
+  apply DiagramSeparator.side_wall_order_of_exposed_interval interval image layout initial terminal
+  intro p q overlap lower
+  obtain ⟨hp, lp, rp, _⟩ := geometry (interval.gap p)
+  obtain ⟨hq, lq, rq, _⟩ := geometry (interval.gap q)
+  exact nesting p q (by rwa [hp, hq])
+    ⟨by rw [lp, rq]; exact overlap.1, by rw [lq, rp]; exact overlap.2⟩
+
+end MapFolding.RayDiagram
