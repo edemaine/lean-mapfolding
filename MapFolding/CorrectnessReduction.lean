@@ -1929,7 +1929,7 @@ theorem solveAssignment_complete_of_reduced_exposure
     (finish : ∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
       w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
       .east ∈ w → ¬ [.east,.west] <:+: w →
-      2 < (w.filter (fun j => !j.switchWalls)).length →
+      2 < (w.filter (fun j => !j.switchWalls)).length → ¬ HasLongAlternatingRayRun w →
       (∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) →
       ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
         RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = w ∧
@@ -1945,6 +1945,18 @@ theorem solveAssignment_complete_of_reduced_exposure
     induction w using (measure (fun w : List Junction => w.length)).wf.induction with
     | h w ih =>
       intro exposed
+      by_cases long : HasLongAlternatingRayRun w
+      · obtain ⟨leading,trailing,ray,n,rfl,many⟩ := long
+        let short := leading ++ RayDiagram.alternatingRayWord ray n ++ trailing
+        have smaller : short.length <
+            (leading ++ RayDiagram.alternatingRayWord ray (n+2) ++ trailing).length := by
+          simp [short]
+        obtain ⟨phase,layout,free⟩ := exposed
+        have shortExposed := exists_terminal_page_exposed_shorten_alternating_rays phase leading trailing ray n many
+          ⟨layout,free⟩
+        obtain ⟨pre,last,checked,read,extreme⟩ := ih short smaller ⟨phase,shortExposed⟩
+        exact RayDiagram.exists_check_extend_alternating_rays_of_extreme_finish checked extreme
+          leading trailing ray n read (by omega)
       by_cases noEast : .east ∉ w
       · obtain ⟨pre,last,checked,read,extreme⟩ :=
           RayDiagram.check_append_no_east_of_extreme_finish (past := []) (r := ⟨0,1,0,[]⟩)
@@ -2036,7 +2048,7 @@ theorem solveAssignment_complete_of_reduced_exposure
         have someLast := List.getLast?_eq_some_getLast nonempty
         cases letter : w.getLast nonempty <;> simp_all [Junction.switchWalls]
       exact finish w shape head lastRay hasEast
-        (terminalExposure_not_infix_east_west shape head exposed) (by omega) exposed
+        (terminalExposure_not_infix_east_west shape head exposed) (by omega) long exposed
   apply solveAssignment_complete_of_terminal_exposure_splits
     (flatFoldable_hasTerminalExposureSplit_iff_reduced_valleys.mpr split)
   intro w first exposed

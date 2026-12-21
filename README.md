@@ -1118,6 +1118,9 @@ ray to rule out adjacent EW in a reduced word. Extending first by a
 west turn also rules out a terminal east turn. The remaining
 extreme-finish construction concerns ray-ended words containing an
 east turn, with at least three turns and no adjacent EE, WW, or EW.
+It also suffices to exclude long alternating ray runs. Shortening such a
+run preserves static terminal exposure, and reinserting the two rays
+preserves the extreme endpoint in the checked drawing.
 For a west-east peak, a sufficiently long ray extension forces a
 nested match. For a double descent, reversing the exposed one-east
 suffix gives an extreme start. The additional turn and ray run extend

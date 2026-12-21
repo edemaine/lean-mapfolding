@@ -708,8 +708,8 @@ theorem check_delete_isolated_pair {runs before after : List Run} {r : Run}
 
 /-- Space the abscissas and insert an NS or SN pair immediately to the
 right of an exposed position. The two bounds specify the location in
-the selected run's marker list. The label is the first in traversal order. -/
-theorem exists_checked_insert_at_exposed_position {runs beforeRuns afterRuns : List Run} {r : Run}
+the selected run's marker list. The new diagram preserves heights and triples both endpoints of each run. -/
+theorem exists_checked_insert_at_exposed_position_with_bounds {runs beforeRuns afterRuns : List Run} {r : Run}
     (checked : check runs = true) (atRun : runs = beforeRuns ++ r :: afterRuns)
     (prefixMarks suffixMarks : List Mark) (read : r.marks = prefixMarks ++ suffixMarks)
     (atX : Nat) (label : Ray)
@@ -721,7 +721,9 @@ theorem exists_checked_insert_at_exposed_position {runs beforeRuns afterRuns : L
     ∃ result : List Run, check result = true ∧
       word result = word (beforeRuns ++ [{r with marks := []}]) ++
         IsolatedRayPair.markWord (prefixMarks ++ [(0, label), (0, label.reflectRows)] ++ suffixMarks) ++
-        IsolatedRayPair.nextTurn r afterRuns ++ word afterRuns := by
+        IsolatedRayPair.nextTurn r afterRuns ++ word afterRuns ∧
+      result.map (fun s => (s.start,s.finish,s.height)) =
+        runs.map (fun s => (3 * s.start,3 * s.finish,s.height)) := by
   have member : r ∈ runs := atRun ▸ List.mem_append_right beforeRuns List.mem_cons_self
   let scale := Run.reindex (fun p => 3 * p) id
   let shift (m : Mark) : Mark := (3 * m.1, m.2)
@@ -805,13 +807,36 @@ theorem exists_checked_insert_at_exposed_position {runs beforeRuns afterRuns : L
     have heading : pair.run.forward = r.forward := heads
     cases forward : r.forward <;> cases label <;>
       simp [IsolatedRayPair.marks, IsolatedRayPair.markWord, heading, forward, pair, Ray.reflectRows]
-  refine ⟨pair.diagram, pair.check_insert_between oldValid newBefore newAfter clear newExposed, ?_⟩
-  rw [inserted, emptyScaled, ← List.map_singleton, ← List.map_append,
-    (reindex _).word_reindex, nextScaled, (reindex afterRuns).word_reindex, pairLabels]
-  change _ ++ IsolatedRayPair.markWord (prefixMarks.map shift) ++ _ ++
-    (IsolatedRayPair.markWord (suffixMarks.map shift) ++ _ ++ _) = _
-  rw [markLabels, markLabels]
-  simp only [IsolatedRayPair.markWord, List.map_append, List.append_assoc]
+  refine ⟨pair.diagram, pair.check_insert_between oldValid newBefore newAfter clear newExposed, ?_, ?_⟩
+  · rw [inserted, emptyScaled, ← List.map_singleton, ← List.map_append,
+      (reindex _).word_reindex, nextScaled, (reindex afterRuns).word_reindex, pairLabels]
+    change _ ++ IsolatedRayPair.markWord (prefixMarks.map shift) ++ _ ++
+      (IsolatedRayPair.markWord (suffixMarks.map shift) ++ _ ++ _) = _
+    rw [markLabels, markLabels]
+    simp only [IsolatedRayPair.markWord, List.map_append, List.append_assoc]
+  · unfold IsolatedRayPair.diagram
+    simp only [List.map_map,Function.comp_def]
+    rfl
+
+/-- Space the abscissas and insert an NS or SN pair immediately to the
+right of an exposed position. The two bounds specify the location in
+the selected run's marker list. The label is the first in traversal order. -/
+theorem exists_checked_insert_at_exposed_position {runs beforeRuns afterRuns : List Run} {r : Run}
+    (checked : check runs = true) (atRun : runs = beforeRuns ++ r :: afterRuns)
+    (prefixMarks suffixMarks : List Mark) (read : r.marks = prefixMarks ++ suffixMarks)
+    (atX : Nat) (label : Ray)
+    (before : ∀ p ∈ r.start :: prefixMarks.map Prod.fst,
+      if r.forward then p ≤ atX else atX < p)
+    (after : ∀ p ∈ suffixMarks.map Prod.fst ++ [r.finish],
+      if r.forward then atX < p else p ≤ atX)
+    (exposed : ∀ s ∈ runs, s.height < r.height → s.covers atX = false) :
+    ∃ result : List Run, check result = true ∧
+      word result = word (beforeRuns ++ [{r with marks := []}]) ++
+        IsolatedRayPair.markWord (prefixMarks ++ [(0, label), (0, label.reflectRows)] ++ suffixMarks) ++
+        IsolatedRayPair.nextTurn r afterRuns ++ word afterRuns := by
+  obtain ⟨result,valid,reads,_⟩ := exists_checked_insert_at_exposed_position_with_bounds
+    checked atRun prefixMarks suffixMarks read atX label before after exposed
+  exact ⟨result,valid,reads⟩
 
 /-- Space the abscissas and insert an NS or SN pair immediately to the
 right of an exposed position. The two bounds specify the location in

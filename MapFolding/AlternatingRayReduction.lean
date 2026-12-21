@@ -167,6 +167,30 @@ theorem flatFoldable_expand_alternating_rays (first : Bool) (leading trailing : 
     exact id
   exact transfer len long.get expanded
 
+/-- Shortening a sufficiently long alternating ray run preserves
+terminal exposure along with static foldability. -/
+theorem exists_terminal_page_exposed_shorten_alternating_rays (first : Bool)
+    (leading trailing : List Junction) (ray : Ray) (n : Nat)
+    (many : 2 * (leading.length + trailing.length) < (n + 1) / 2)
+    (exposed : ∃ layout : TunnelWallOrder first (leading ++ alternatingRayWord ray (n+2) ++ trailing).get,
+      layout.TerminalPageExposed) :
+    ∃ layout : TunnelWallOrder first (leading ++ alternatingRayWord ray n ++ trailing).get,
+      layout.TerminalPageExposed := by
+  let short := leading ++ alternatingRayWord ray n ++ trailing
+  let long := leading ++ alternatingRayWord ray (n+2) ++ trailing
+  have shortLen : short.length = leading.length + n + trailing.length := by simp [short, Nat.add_assoc]
+  have len : short.length + 2 = long.length := by simp [short,long]; omega
+  have transport {k l : Nat} (eq : k = l) (labels : Fin l → Junction)
+      (witness : ∃ order : TunnelWallOrder first labels, order.TerminalPageExposed) :
+      ∃ order : TunnelWallOrder first (fun i => labels (i.cast eq)), order.TerminalPageExposed := by
+    subst l
+    exact witness
+  obtain ⟨layout,free⟩ := transport len long.get exposed
+  obtain ⟨site,lower,upper,alternating,clear⟩ :=
+    exists_clear_band layout (factor_run leading trailing ray (n+2) len) (by omega)
+  have result := exists_wall_order_contract_with_terminal_page layout site alternating clear free
+  rwa [factor_contract leading trailing ray n len site lower upper] at result
+
 /-- A long alternating run can be restored while retaining an exposed
 split. The retained column representing the split need not be outside
 the alternating run. -/

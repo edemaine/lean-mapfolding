@@ -1,5 +1,6 @@
 import MapFolding.RayReflection
 import MapFolding.TurnSubdivision
+import MapFolding.TunnelInsertion
 
 /-! Shortcut three consecutive alternating ray junctions in a wall order
 when the layer interval occupied by the two middle tunnels is clear of
@@ -290,6 +291,47 @@ theorem exists_wall_order_contract (h : IsAlternating word pivot) (clear : BandC
     (fun i => layout.ordered (keepColumn pivot i))
     (fun ne => layout.laminar (fun eq => ne (keep_injective pivot eq)))
     (step layout pivot h) (links layout pivot h clear)
+
+/-- Contracting a clear alternating band preserves exposure of both
+terminal walls. The shortcut joins the intervals of the two outer
+links on the same folded side. -/
+theorem exists_wall_order_contract_with_terminal_page (h : IsAlternating word pivot)
+    (clear : BandClear layout pivot) (free : layout.TerminalPageExposed) :
+    ∃ short : TunnelWallOrder first (contract word pivot), short.TerminalPageExposed := by
+  obtain ⟨short,cmp⟩ := exists_wall_order_contract layout pivot h clear
+  have last : keepColumn pivot (Fin.last n) = Fin.last (n+2) := by
+    apply Fin.ext
+    have bound := pivot.isLt
+    simp [keepColumn,show ¬ n ≤ pivot.val by omega]
+  refine ⟨short,fun j page a b => ?_⟩
+  let point : Wall n := (a,Fin.last n)
+  suffices outside : ¬ BetweenWalls
+      (retainedRank layout pivot (link (contract word pivot) j b).1)
+      (retainedRank layout pivot (link (contract word pivot) j b).2)
+      (retainedRank layout pivot point) by
+    simpa only [BetweenWalls,← Fin.lt_def,cmp,point] using outside
+  by_cases same : j = pivot
+  · subst j
+    have avoids (i : Fin 3) (even : i.val % 2 = 0) :
+        ¬ BetweenWalls (blockRank layout pivot ⟨i.val,by omega⟩ b)
+          (blockRank layout pivot ⟨i.val+1,by omega⟩ (!b)) (retainedRank layout pivot point) := by
+      have side : (blockCut pivot i).val % 2 = (n+2) % 2 := by
+        change (pivot.val + i.val) % 2 = (n+2) % 2
+        omega
+      have original := free (blockCut pivot i) side a b
+      obtain ⟨lo,hi⟩ := old_block_link layout pivot h i b
+      simpa only [← lo,← hi,retainedRank,point,last] using original
+    obtain ⟨lo,hi⟩ := shortcut_link layout pivot h b
+    have bridge := shortcut_between layout pivot h clear b point
+    dsimp only at bridge
+    rw [lo,hi,bridge]
+    exact fun hit => hit.elim (avoids 0 rfl) (avoids 2 rfl)
+  · have oldPage : (keepCut pivot j).val % 2 = (n+2) % 2 := by
+      rw [keep_parity]
+      omega
+    obtain ⟨lo,hi⟩ := retained_link layout pivot j same b
+    rw [← lo,← hi]
+    simpa only [retainedRank,point,last] using free (keepCut pivot j) oldPage a b
 
 end Layout
 

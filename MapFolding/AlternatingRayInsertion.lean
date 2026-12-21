@@ -49,14 +49,16 @@ theorem exists_exposed_mark_of_count {runs before after : List Run} {r : Run}
   omega
 
 /-- Replace an exposed marker by three alternating markers with the same
-first and last label, preserving the remaining compass letters. -/
-theorem exists_checked_triple_of_exposed_mark {runs before after : List Run} {r : Run}
+first and last label, preserving the word elsewhere and rescaling all run endpoints. -/
+private theorem exists_checked_triple_of_exposed_mark_with_bounds {runs before after : List Run} {r : Run}
     (checked : check runs = true) (atRun : runs = before ++ r :: after)
     {marksBefore marksAfter : List Mark} {m : Mark} (read : r.marks = marksBefore ++ m :: marksAfter)
     (exposed : ∀ s ∈ runs, s.height < r.height → s.covers m.1 = false) :
     ∃ result : List Run, check result = true ∧
       word result = word (before ++ [{r with marks := []}]) ++
-        markWord (marksBefore ++ [m, (0, m.2.reflectRows), m] ++ marksAfter) ++ nextTurn r after ++ word after := by
+        markWord (marksBefore ++ [m, (0, m.2.reflectRows), m] ++ marksAfter) ++ nextTurn r after ++ word after ∧
+      result.map (fun s => (s.start,s.finish,s.height)) =
+        runs.map (fun s => (3 * s.start,3 * s.finish,s.height)) := by
   have rmem : r ∈ runs := atRun ▸ List.mem_append_right before List.mem_cons_self
   have travel := points_in_traversal_order (List.all_eq_true.mp (ordered_of_check checked) r rmem)
   let a := r.start :: marksBefore.map Prod.fst
@@ -75,9 +77,9 @@ theorem exists_checked_triple_of_exposed_mark {runs before after : List Run} {r 
       · simp [eq, heading]
       · have bound : p < m.1 := by simpa [heading] using later p hp
         simp [heading, Nat.le_of_lt bound]
-    obtain ⟨result, valid, reads⟩ :=
-      exists_checked_insert_at_exposed_position checked atRun marksBefore (m :: marksAfter) read m.1 m.2 lo hi exposed
-    refine ⟨result, valid, ?_⟩
+    obtain ⟨result, valid, reads, bounds⟩ :=
+      exists_checked_insert_at_exposed_position_with_bounds checked atRun marksBefore (m :: marksAfter) read m.1 m.2 lo hi exposed
+    refine ⟨result, valid, ?_, bounds⟩
     rw [reads]
     simp [markWord, List.map_append, List.append_assoc]
   · have split : r.marks = (marksBefore ++ [m]) ++ marksAfter := by simp [read, List.append_assoc]
@@ -91,11 +93,23 @@ theorem exists_checked_triple_of_exposed_mark {runs before after : List Run} {r 
     have hi : ∀ p ∈ marksAfter.map Prod.fst ++ [r.finish], if r.forward then m.1 < p else p ≤ m.1 := by
       intro p hp
       simpa [heading] using later p hp
-    obtain ⟨result, valid, reads⟩ := exists_checked_insert_at_exposed_position checked atRun
+    obtain ⟨result, valid, reads, bounds⟩ := exists_checked_insert_at_exposed_position_with_bounds checked atRun
       (marksBefore ++ [m]) marksAfter split m.1 m.2.reflectRows lo hi exposed
-    refine ⟨result, valid, ?_⟩
+    refine ⟨result, valid, ?_, bounds⟩
     rw [reads]
     cases color : m.2 <;> simp [markWord, color, Ray.reflectRows, List.map_append, List.append_assoc]
+
+/-- Replace an exposed marker by three alternating markers with the same
+first and last label, preserving the remaining compass letters. -/
+theorem exists_checked_triple_of_exposed_mark {runs before after : List Run} {r : Run}
+    (checked : check runs = true) (atRun : runs = before ++ r :: after)
+    {marksBefore marksAfter : List Mark} {m : Mark} (read : r.marks = marksBefore ++ m :: marksAfter)
+    (exposed : ∀ s ∈ runs, s.height < r.height → s.covers m.1 = false) :
+    ∃ result : List Run, check result = true ∧
+      word result = word (before ++ [{r with marks := []}]) ++
+        markWord (marksBefore ++ [m, (0, m.2.reflectRows), m] ++ marksAfter) ++ nextTurn r after ++ word after := by
+  obtain ⟨result,valid,reads,_⟩ := exists_checked_triple_of_exposed_mark_with_bounds checked atRun read exposed
+  exact ⟨result,valid,reads⟩
 
 private structure MarkerFactor (runs : List Run) (leading core trailing : List Junction) where
   before : List Run
@@ -265,13 +279,16 @@ private theorem alternatingRayWord_triple (ray color : Ray) (n : Nat) (a b : Lis
 
 /-- Extend a consecutive alternating ray block by two letters in a
 checked diagram. Counting the letters outside the block bounds the
-number of lower markers that can obstruct insertion. -/
-theorem exists_checked_extend_alternating_rays {runs : List Run} (checked : check runs = true)
+number of lower markers that can obstruct insertion. Heights stay
+fixed and all run endpoints are multiplied by three. -/
+theorem exists_checked_extend_alternating_rays_with_bounds {runs : List Run} (checked : check runs = true)
     (leading trailing : List Junction) (ray : Ray) (n : Nat)
     (reads : word runs = leading ++ alternatingRayWord ray n ++ trailing)
     (many : leading.length + trailing.length < n) :
     ∃ result : List Run, check result = true ∧
-      word result = leading ++ alternatingRayWord ray (n + 2) ++ trailing := by
+      word result = leading ++ alternatingRayWord ray (n + 2) ++ trailing ∧
+      result.map (fun s => (s.start,s.finish,s.height)) =
+        runs.map (fun s => (3 * s.start,3 * s.finish,s.height)) := by
   have nonempty : alternatingRayWord ray n ≠ [] := by
     intro empty
     have length := alternatingRayWord_length ray n
@@ -295,12 +312,12 @@ theorem exists_checked_extend_alternating_rays {runs : List Run} (checked : chec
       (factor.marksBefore ++ a) ++ m :: (b ++ factor.marksAfter) := by
     rw [factor.split, split]
     simp [List.append_assoc]
-  obtain ⟨result, valid, inserted⟩ := exists_checked_triple_of_exposed_mark checked factor.atRun splitRun exposed
+  obtain ⟨result, valid, inserted, bounds⟩ := exists_checked_triple_of_exposed_mark_with_bounds checked factor.atRun splitRun exposed
   have core : alternatingRayWord ray n = markWord a ++ letter m.2 :: markWord b := by
     rw [factor.core_eq, split]
     simp [markWord, letter]
   have enlarged := alternatingRayWord_triple ray m.2 n (markWord a) (markWord b) core
-  refine ⟨result, valid, ?_⟩
+  refine ⟨result, valid, ?_, bounds⟩
   calc
     word result = _ := inserted
     _ = (word (factor.before ++ [{factor.run with marks := []}]) ++ markWord factor.marksBefore) ++
@@ -310,6 +327,57 @@ theorem exists_checked_extend_alternating_rays {runs : List Run} (checked : chec
       simp [markWord, letter, List.append_assoc]
     _ = _ := congrArg₂ (fun left right => left ++ alternatingRayWord ray (n + 2) ++ right)
       factor.leading_eq.symm factor.trailing_eq.symm
+
+/-- Extend a consecutive alternating ray block by two letters in a
+checked diagram. Counting the letters outside the block bounds the
+number of lower markers that can obstruct insertion. -/
+theorem exists_checked_extend_alternating_rays {runs : List Run} (checked : check runs = true)
+    (leading trailing : List Junction) (ray : Ray) (n : Nat)
+    (reads : word runs = leading ++ alternatingRayWord ray n ++ trailing)
+    (many : leading.length + trailing.length < n) :
+    ∃ result : List Run, check result = true ∧
+      word result = leading ++ alternatingRayWord ray (n + 2) ++ trailing := by
+  obtain ⟨result,valid,wordRead,_⟩ :=
+    exists_checked_extend_alternating_rays_with_bounds checked leading trailing ray n reads many
+  exact ⟨result,valid,wordRead⟩
+
+/-- The alternating ray insertion preserves a strict extreme finish,
+since it rescales every run endpoint by the same positive factor. -/
+theorem exists_check_extend_alternating_rays_of_extreme_finish {past : List Run} {last : Run}
+    (checked : check (past ++ [last]) = true)
+    (extreme : ∀ s ∈ past, if last.forward then s.right < last.finish else last.finish < s.left)
+    (leading trailing : List Junction) (ray : Ray) (n : Nat)
+    (reads : word (past ++ [last]) = leading ++ alternatingRayWord ray n ++ trailing)
+    (many : leading.length + trailing.length < n) :
+    ∃ before ending, check (before ++ [ending]) = true ∧
+      word (before ++ [ending]) = leading ++ alternatingRayWord ray (n+2) ++ trailing ∧
+      ∀ s ∈ before, if ending.forward then s.right < ending.finish else ending.finish < s.left := by
+  obtain ⟨result,valid,expanded,bounds⟩ :=
+    exists_checked_extend_alternating_rays_with_bounds checked leading trailing ray n reads many
+  have nonempty : result ≠ [] := fun eq => by
+    have count := congrArg List.length bounds
+    simp [eq] at count
+  obtain ⟨before,ending,rfl⟩ : ∃ before ending, result = before ++ [ending] :=
+    ⟨result.dropLast,result.getLast nonempty,(List.dropLast_append_getLast nonempty).symm⟩
+  simp only [List.map_append,List.map_singleton] at bounds
+  obtain ⟨prefixBounds,endpoints⟩ := List.append_inj' bounds (by simp)
+  have lastEq : ending.start = 3 * last.start ∧ ending.finish = 3 * last.finish ∧ ending.height = last.height := by
+    simpa only [List.singleton_inj,Prod.mk.injEq] using endpoints
+  have direction : ending.forward = last.forward := by
+    apply Bool.eq_iff_iff.mpr
+    change decide (ending.start < ending.finish) = true ↔ decide (last.start < last.finish) = true
+    simp only [lastEq.1,lastEq.2.1,decide_eq_true_eq]
+    omega
+  refine ⟨before,ending,valid,expanded,fun s mem => ?_⟩
+  have mapped := List.mem_map_of_mem (f := fun s => (s.start,s.finish,s.height)) mem
+  rw [prefixBounds] at mapped
+  obtain ⟨r,old,same⟩ := List.mem_map.mp mapped
+  have oldEq : s.start = 3 * r.start ∧ s.finish = 3 * r.finish ∧ s.height = r.height := by
+    simpa only [Prod.mk.injEq] using same.symm
+  have outside := extreme r old
+  rw [direction,lastEq.2.1]
+  cases heading : last.forward <;>
+    simp only [heading,Bool.false_eq_true,ite_false,ite_true,Run.left,Run.right,oldEq.1,oldEq.2.1] at outside ⊢ <;> omega
 
 /-- Solver acceptance lifts from a shorter alternating block when the
 block is longer than the combined leading and trailing words. -/
