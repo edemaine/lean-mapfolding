@@ -270,6 +270,44 @@ theorem exists_check_splice_at_extreme_finish {as bs : List Run} {a b : Run}
   obtain ⟨runs, valid, read, _⟩ := exists_check_splice_at_final_runs validA validB (Or.inr ⟨extremeA, extremeB⟩)
   exact ⟨runs, valid, read⟩
 
+/-- A bridge is read backwards from a checked drawing whose start is
+left of all later spans and whose forward finish is right of all
+earlier spans. -/
+def HasExtremeBridge (w : List Junction) : Prop :=
+  ∃ (head last : Run) (tail pre : List Run),
+    head :: tail = pre ++ [last] ∧ check (head :: tail) = true ∧
+    word (head :: tail) = reverseWord w ∧ last.forward = true ∧
+    (∀ s ∈ tail, head.start < s.left) ∧ (∀ s ∈ pre, s.right < last.finish)
+
+/-- Joining an extreme finish to a bridge preserves an extreme
+finish at the far end of the bridge. -/
+theorem HasExtremeBridge.extend_finish {w : List Junction} (bridge : HasExtremeBridge w)
+    {pre : List Run} {last : Run} (valid : check (pre ++ [last]) = true)
+    (extreme : ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left) :
+    ∃ before ending, check (before ++ [ending]) = true ∧
+      word (before ++ [ending]) = word (pre ++ [last]) ++ w ∧
+      ∀ s ∈ before, if ending.forward then s.right < ending.finish else ending.finish < s.left := by
+  obtain ⟨head, cap, tail, past, shape, checked, read, forward, start, finish⟩ := bridge
+  have endA (s : Run) (mem : s ∈ past) :
+      if cap.forward then s.right ≤ cap.finish else cap.finish ≤ s.left := by
+    simpa only [forward, ite_true] using (finish s mem).le
+  have endB (s : Run) (mem : s ∈ pre) :
+      if last.forward then s.right ≤ last.finish else last.finish ≤ s.left := by
+    have h := extreme s mem
+    cases dir : last.forward <;> simp only [dir, Bool.false_eq_true, ↓reduceIte] at h ⊢ <;> exact h.le
+  obtain ⟨runs, joined, tag, preserves⟩ :=
+    exists_check_splice_at_final_runs (shape ▸ checked) valid (Or.inr ⟨endA, endB⟩)
+  obtain ⟨first, rest, rfl, separated⟩ := preserves forward ⟨head, tail, shape.symm, start⟩
+  have heading : first.forward = true := by
+    have simple := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp joined).1).1
+    simp only [simpleCenterline, Bool.and_eq_true, List.head?_cons, Option.map_some, Option.getD_some] at simple
+    exact simple.1.1.1.1.1.2
+  obtain ⟨before, ending, valid', read', outside⟩ := exists_check_reverseWord_of_extreme_start
+    (RunConnections.of_check joined) (RunConditions.of_check joined)
+    (by simpa only [heading, ite_true] using separated)
+  refine ⟨before, ending, valid', ?_, outside⟩
+  rw [read', tag, ← shape, read, reverseWord_append, reverseWord_reverseWord, reverseWord_reverseWord]
+
 /-- Two extreme finishes can be extended towards one another through
 rays and west turns on each side, then joined along their final runs. -/
 theorem exists_check_splice_extreme_finishes_with_suffixes {as bs : List Run} {a b : Run}

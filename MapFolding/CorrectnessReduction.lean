@@ -1629,7 +1629,8 @@ private theorem append_rays_to_highest_forward_run {before : List Run} {last : R
     ∃ ending, check (before ++ [ending]) = true ∧
       word (before ++ [ending]) = word (before ++ [last]) ++ valleyLabels rays ∧
       ending.left = last.left ∧ ending.forward = true ∧
-      (∀ s ∈ before, s.height < ending.height) := by
+      (∀ s ∈ before, s.height < ending.height) ∧
+      (∀ s ∈ before, s.right < ending.finish) := by
   let limit := max last.finish ((before.map Run.right).toFinset.sup id) + 1
   have covers (s : Run) (mem : s ∈ before) : s.right < limit := by
     have le : s.right ≤ (before.map Run.right).toFinset.sup id :=
@@ -1694,7 +1695,7 @@ private theorem append_rays_to_highest_forward_run {before : List Run} {last : R
     (by intro s sm; simpa only [stretchDir,ite_true,stretchRight] using (covers s sm).le)
     (fun _ mem => (List.not_mem_nil mem).elim)
     (fun _ _ _ mem => (List.not_mem_nil mem).elim)
-  refine ⟨stretch.splice added, checked, ?_, ?_, ?_, highest⟩
+  refine ⟨stretch.splice added, checked, ?_, ?_, ?_, highest, ?_⟩
   · rw [show [stretch.splice added] = stretch.splice added :: [] from rfl,
       word_splice before [] (a := stretch) (b := added) rfl, word_extend_finish]
     have letters : word [added] = valleyLabels rays := by
@@ -1705,6 +1706,9 @@ private theorem append_rays_to_highest_forward_run {before : List Run} {last : R
     exact (min_eq_left out.le).trans (min_eq_left startBefore.le).symm
   · change decide (last.start < added.finish) = true
     exact decide_eq_true (startBefore.trans (longer.trans (by dsimp [added]; omega)))
+  · intro s mem
+    change s.right < added.finish
+    exact (covers s mem).trans (by dsimp [added]; omega)
 
 private theorem filter_valleyLabels_turns (rays : List RayMatching.Ray) :
     (valleyLabels rays).filter (fun j => !j.switchWalls) = [] := by
@@ -1757,7 +1761,7 @@ private theorem append_rays_to_two_ascents {first : Run} {tail : List Run}
       word (first :: after) = word (first :: tail) ++ valleyLabels rays ∧
       (∀ s ∈ after, first.start < s.left) ∧
       ∃ pre ending, first :: after = pre ++ [ending] ∧ ending.forward = true ∧
-        ∀ s ∈ pre, s.height < ending.height := by
+        (∀ s ∈ pre, s.height < ending.height) ∧ (∀ s ∈ pre, s.right < ending.finish) := by
   have size : tail.length = 2 := by
     simpa only [turns,List.length_cons,List.length_nil,Nat.add_sub_cancel] using
       (diagram_word_turn_count (first :: tail)).symm
@@ -1799,9 +1803,9 @@ private theorem append_rays_to_two_ascents {first : Run} {tail : List Run}
     rcases List.mem_pair.mp mem with rfl | rfl
     · exact firstHigh
     · exact middleHigh
-  obtain ⟨ending, checked, read, edge, finalDir, finalHigh⟩ :=
+  obtain ⟨ending, checked, read, edge, finalDir, finalHigh, finalExtreme⟩ :=
     append_rays_to_highest_forward_run (before := [first,middle]) valid high lastDir rays
-  refine ⟨[middle, ending], checked, read, ?_, [first, middle], ending, rfl, finalDir, finalHigh⟩
+  refine ⟨[middle, ending], checked, read, ?_, [first, middle], ending, rfl, finalDir, finalHigh, finalExtreme⟩
   intro s mem
   rcases List.mem_pair.mp mem with rfl | rfl
   · simpa only [firstDir, ite_true] using start s (by simp)
@@ -1815,6 +1819,7 @@ private theorem two_east_reversed_extreme_start_and_highest_finish
     (∃ (first : Bool) (layout : TunnelWallOrder first suffix.get), layout.TerminalPageExposed) →
     ∃ pre ending, check (pre ++ [ending]) = true ∧ word (pre ++ [ending]) = reverseWord w ∧
       ending.forward = true ∧ (∀ s ∈ pre, s.height < ending.height) ∧
+      (∀ s ∈ pre, s.right < ending.finish) ∧
       ∃ head tail, pre ++ [ending] = head :: tail ∧ ∀ s ∈ tail, head.start < s.left := by
   intro suffix w exposed
   obtain ⟨phase,order,free⟩ := exposed
@@ -1831,12 +1836,33 @@ private theorem two_east_reversed_extreme_start_and_highest_finish
     rw [turned,revRead,read]
     simp only [reverseWord_append,labels,turn,List.filter_append,filter_valleyLabels_turns,List.nil_append]
     rfl
-  obtain ⟨after, extended, extRead, separated, pre, ending, atEnd, endDir, endHigh⟩ :=
+  obtain ⟨after, extended, extRead, separated, pre, ending, atEnd, endDir, endHigh, endExtreme⟩ :=
     append_rays_to_two_ascents valid twoAscents start left.reverse
   have backwards : word (first :: after) = reverseWord w := by
     rw [extRead,turned,revRead,read]
     simp only [w,reverseWord_append,labels,turn,List.append_assoc]
-  exact ⟨pre, ending, atEnd ▸ extended, atEnd ▸ backwards, endDir, endHigh, first, after, atEnd.symm, separated⟩
+  exact ⟨pre, ending, atEnd ▸ extended, atEnd ▸ backwards, endDir, endHigh, endExtreme,
+    first, after, atEnd.symm, separated⟩
+
+open RayDiagram RayMatching in
+/-- A double descent can join two extreme finishes when its
+one-east suffix has terminal exposure. -/
+theorem double_descent_hasExtremeBridge (left middle right : List Ray) (marked : middle ≠ [])
+    (exposed : ∃ (first : Bool)
+      (layout : TunnelWallOrder first (valleyLabels middle ++ [Junction.east] ++ valleyLabels right).get),
+      layout.TerminalPageExposed) :
+    HasExtremeBridge ((valleyLabels left ++ [.east]) ++ (valleyLabels middle ++ [.east] ++ valleyLabels right)) := by
+  obtain ⟨pre, ending, checked, read, forward, _, finish, head, tail, eq, start⟩ :=
+    two_east_reversed_extreme_start_and_highest_finish left middle right marked exposed
+  exact ⟨head, ending, tail, pre, eq.symm, eq ▸ checked, eq ▸ read, forward, start, finish⟩
+
+open RayDiagram RayMatching in
+theorem double_descent_hasExtremeBridge_of_match (left middle right : List Ray) (marked : middle ≠ [])
+    {net : Int} (fit : Arrangable 0 net middle.reverse right) :
+    HasExtremeBridge ((valleyLabels left ++ [.east]) ++ (valleyLabels middle ++ [.east] ++ valleyLabels right)) := by
+  apply double_descent_hasExtremeBridge left middle right marked
+  apply (terminalExposure_append_west_iff _).mp
+  exact ⟨false, terminalExposure_of_matched_valley_at_west marked fit⟩
 
 open RayDiagram RayMatching in
 /-- An exposed double descent has an extreme finish. In reverse, the
@@ -1850,7 +1876,7 @@ theorem two_east_extreme_finish_of_terminal_exposure
       check (pre ++ [last]) = true ∧ word (pre ++ [last]) = w ∧
         ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left := by
   intro w exposed
-  obtain ⟨pre, ending, checked, read, _, _, head, tail, atStart, separated⟩ :=
+  obtain ⟨pre, ending, checked, read, _, _, _, head, tail, atStart, separated⟩ :=
     two_east_reversed_extreme_start_and_highest_finish left middle right marked
       (terminalExposure_of_suffix (u := valleyLabels left ++ [.east])
         (v := valleyLabels middle ++ [.east] ++ valleyLabels right) exposed)
@@ -2636,7 +2662,7 @@ private theorem two_east_with_leading_west_extreme_finish_of_exposed_suffix
       check (pre ++ [last]) = true ∧ word (pre ++ [last]) = w ∧
         ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left := by
   intro suffix w exposed
-  obtain ⟨pre, ending, checked, read, direction, highest, extreme⟩ :=
+  obtain ⟨pre, ending, checked, read, direction, highest, _, extreme⟩ :=
     two_east_reversed_extreme_start_and_highest_finish left middle right marked exposed
   have noWest : .west ∉ reverseWord leading := by
     intro mem
@@ -4110,6 +4136,75 @@ theorem HasExposedPeakSplice.accepted {w : List Junction}
 theorem HasExposedSplitWithKnownTurnPatterns.accepted {w : List Junction}
     (split : HasExposedSplitWithKnownTurnPatterns w) : solveWordCached w = true :=
   split.toPeakSplice.accepted
+
+/-- Rays and west turns, and bridges with opposite extreme ends, can
+be composed in any order while preserving an extreme finish. -/
+inductive ExtremeFinishContinuation : List Junction → Prop
+  | noEast {w} : .east ∉ w → ExtremeFinishContinuation w
+  | bridge {w} : RayDiagram.HasExtremeBridge w → ExtremeFinishContinuation w
+  | append {u v} : ExtremeFinishContinuation u → ExtremeFinishContinuation v →
+      ExtremeFinishContinuation (u ++ v)
+
+open RayDiagram in
+theorem ExtremeFinishContinuation.extend {w : List Junction} (continuation : ExtremeFinishContinuation w)
+    {pre : List Run} {last : Run} (checked : check (pre ++ [last]) = true)
+    (outside : ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left) :
+    ∃ before ending, check (before ++ [ending]) = true ∧
+      word (before ++ [ending]) = word (pre ++ [last]) ++ w ∧
+      ∀ s ∈ before, if ending.forward then s.right < ending.finish else ending.finish < s.left := by
+  induction continuation generalizing pre last with
+  | @noEast w noEast => exact check_append_no_east_of_extreme_finish checked outside w noEast
+  | bridge bridge => exact bridge.extend_finish checked outside
+  | append _ _ ihU ihV =>
+    obtain ⟨before, ending, valid, read, extreme⟩ := ihU checked outside
+    obtain ⟨before, ending, good, tag, bound⟩ := ihV valid extreme
+    exact ⟨before, ending, good, by rw [tag, read, List.append_assoc], bound⟩
+
+/-- Two factors can continue towards a common cut while keeping
+extreme finishes, then join at the cut. -/
+def HasExtremeBridgeSplice (w : List Junction) : Prop :=
+  ∃ u up down v, w = u ++ up ++ reverseWord down ++ reverseWord v ∧
+    ExtremeFinishContinuation up ∧ ExtremeFinishContinuation down ∧
+    ∀ factor ∈ [u, v], ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
+      RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = factor ∧
+        ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left
+
+theorem HasExtremeBridgeSplice.of_exposed_factors {u up down v : List Junction}
+    (fromLeft : ExtremeFinishContinuation up) (fromRight : ExtremeFinishContinuation down)
+    (factors : ∀ factor ∈ [u, v], TerminalExposureTurnPattern factor ∧
+      ∃ (phase : Bool) (layout : TunnelWallOrder phase factor.get), layout.TerminalPageExposed) :
+    HasExtremeBridgeSplice (u ++ up ++ reverseWord down ++ reverseWord v) := by
+  refine ⟨u, up, down, v, rfl, fromLeft, fromRight, ?_⟩
+  intro factor mem
+  exact (factors factor mem).1.extreme_finish (factors factor mem).2
+
+theorem HasExposedPeakSplice.toBridgeSplice {w : List Junction}
+    (splice : HasExposedPeakSplice w) : HasExtremeBridgeSplice w := by
+  obtain ⟨u, middle, v, read, peak, factors⟩ := splice
+  obtain ⟨up, down, rfl, noEast, noWest⟩ := split_west_then_east peak
+  have split := HasExtremeBridgeSplice.of_exposed_factors
+    (u := u) (v := v) (.noEast noEast) (.noEast (no_east_in_reverseWord noWest)) factors
+  rw [read]
+  simpa only [reverseWord_reverseWord, List.append_assoc] using split
+
+open RayDiagram in
+theorem HasExtremeBridgeSplice.accepted {w : List Junction}
+    (splice : HasExtremeBridgeSplice w) : solveWordCached w = true := by
+  obtain ⟨u, up, down, v, rfl, fromLeft, fromRight, factors⟩ := splice
+  obtain ⟨pre, a, checkedA, readA, outsideA⟩ := factors u (by simp)
+  obtain ⟨post, b, checkedB, readB, outsideB⟩ := factors v (by simp)
+  obtain ⟨before, last, valid, read, outside⟩ := fromLeft.extend checkedA outsideA
+  obtain ⟨after, final, good, tag, extreme⟩ := fromRight.extend checkedB outsideB
+  have weak {earlier : List Run} {last : Run}
+      (strict : ∀ s ∈ earlier, if last.forward then s.right < last.finish else last.finish < s.left)
+      (s : Run) (mem : s ∈ earlier) :
+      if last.forward then s.right ≤ last.finish else last.finish ≤ s.left := by
+    have h := strict s mem
+    cases dir : last.forward <;> simp only [dir, Bool.false_eq_true, ↓reduceIte] at h ⊢ <;> exact h.le
+  obtain ⟨runs, checked, reads⟩ :=
+    exists_check_splice_at_extreme_finish valid good (weak outside) (weak extreme)
+  exact (AcceptedGap.solveWordCached_iff_diagram _).mpr
+    ⟨runs, by simpa only [read, readA, tag, readB, reverseWord_append, List.append_assoc] using reads, checked⟩
 
 theorem HasExposedPeakSplice.flatFoldable {w : List Junction}
     (splice : HasExposedPeakSplice w) (first : Bool) : FlatFoldable (Assignment.fromJunctions first w.get) := by
