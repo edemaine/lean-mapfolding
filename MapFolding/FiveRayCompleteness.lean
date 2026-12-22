@@ -1,4 +1,5 @@
 import MapFolding.CorrectnessReduction
+import MapFolding.AlternatingFourTurnValley
 import MapFolding.SixRayFourTurnCertificates
 
 /-! Reduce the five-ray completeness cases to a finite, checked classification. -/
@@ -309,8 +310,8 @@ theorem solveWordCached_complete_of_reduced_six_rays_four_turns {w : List Juncti
   rw [reads] at checked
   exact complete_of_sixFourTurnCertified checked folded
 
-/-- The north-opening cases left after the certificates through five rays,
-the four-turn cases at six rays, and the finish splices. -/
+/-- The north-opening cases left after the finite certificates, the
+alternating four-turn valley construction, and the finish splices. -/
 def RemainingNorthCompletenessAfterExposedSplits : Prop :=
   RemainingNorthCompletenessWith (fun w =>
     ¬ (DoubleDescentValleyTail w ∨ DoubleDescentValleyTail (reverseWord w)) →
@@ -319,6 +320,7 @@ def RemainingNorthCompletenessAfterExposedSplits : Prop :=
     5 < (w.filter Junction.switchWalls).length →
     (6 < (w.filter Junction.switchWalls).length ∨ 4 < (w.filter (fun j => !j.switchWalls)).length) →
     ¬ (DoubleDescentAscentDescent w ∨ DoubleDescentAscentDescent (reverseWord w)) →
+    ¬ AlternatingFourTurnValley w →
     ¬ HasClearFinishSplice w →
     FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true)
 
@@ -326,7 +328,7 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
     (∀ {n : Nat} (mv : Assignment (n + 1)), FlatFoldable mv → solveAssignment mv = true) ↔
       RemainingNorthCompletenessAfterExposedSplits := by
   constructor
-  · intro complete w _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ head last valley _ _ _ _ _ _ _
+  · intro complete w _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ head last valley _ _ _ _ _ _ _ _
     exact (solveAssignment_complete_iff_north_endpoint_with_east_before_west.mp complete) w head last valley
   · intro complete
     apply solveAssignment_complete_iff_remaining_north_cases_with_six_rays.mpr
@@ -340,10 +342,13 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
         4 < (w.filter (fun j => !j.switchWalls)).length := by omega
     by_cases leading : DoubleDescentAscentDescent w ∨ DoubleDescentAscentDescent (reverseWord w)
     · exact DoubleDescentAscentDescent.complete_either_direction leading reduced false folded
+    by_cases alternating : AlternatingFourTurnValley w
+    · exact alternating.complete false folded
     by_cases split : HasClearFinishSplice w
     · exact split.accepted
     · exact complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
-        count adjusted reduced long separated highest smaller head last valley double pattern many rays larger leading split folded
+        count adjusted reduced long separated highest smaller head last valley double pattern many rays larger leading
+        alternating split folded
 
 /-- Both residual obligations suffice for correctness of the cached solver. -/
 theorem solveAssignment_correct_of_remaining_ceiling_and_exposed_split_cases
