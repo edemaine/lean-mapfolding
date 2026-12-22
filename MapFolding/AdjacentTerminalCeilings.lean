@@ -1,6 +1,7 @@
 import MapFolding.TerminalTurn
 import MapFolding.TerminalWindow
 import MapFolding.SeparatorInduction
+import MapFolding.FinalCeilingOrders
 
 /-! Consecutive high runs at an endpoint can be reduced to a spanning cap.
 The shorter drawing preserves the nesting constraints on the retained gaps. -/
@@ -714,20 +715,20 @@ private theorem order_after_two_terminal_west {n : Nat} {first : Bool} {tags : F
 /-- The three highest gaps are consecutive and ascending at the final
 end. The two higher gaps stay on the finish side of the lowest one's
 starting station. -/
-def AscendingTerminalCeilings {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
-    (order : WordDrawingOrder x h) (inj : Function.Injective h) (g q : Gap w) : Prop :=
+def AscendingTerminalCeilings {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (g q : Gap w) : Prop :=
   ∃ p : Gap w, g = Fin.last w.length ∧ q.val + 1 = w.length ∧ p.val + 2 = w.length ∧
     h (gapRun w p) < h (gapRun w q) ∧
     (∀ i : Gap w, i.val < p.val → h (gapRun w i) < h (gapRun w p)) ∧
     ∀ b : Gap w, p.val ≤ b.val →
-      let cap := (gapSegment order inj p).run
-      if cap.forward then cap.start ≤ x (gapLeft w b) else x (gapRight w b) ≤ cap.start
+      if x p.castSucc < x p.succ then x p.castSucc ≤ x (gapLeft w b)
+      else x (gapRight w b) ≤ x p.castSucc
 
 /-- Extend the lowest of the three end runs across the retained contacts,
 then restore the two higher runs around it. -/
 theorem AscendingTerminalCeilings.exists_layout {w : List Junction} {x : WordPoint w → Nat}
     {h : RunIndex w → Nat} {g q : Gap w} {order : WordDrawingOrder x h} {inj : Function.Injective h}
-    (shape : AscendingTerminalCeilings order inj g q) (checked : check (drawWord x h) = true)
+    (shape : AscendingTerminalCeilings x h g q) (checked : check (drawWord x h) = true)
     (long : 2 < w.length) (top : h (gapRun w q) < h (gapRun w g))
     (smaller : ∀ v : List Junction, drawingSize v < drawingSize w → CompatibleDrawingOrders v)
     (first : Bool) : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
@@ -765,6 +766,10 @@ theorem AscendingTerminalCeilings.exists_layout {w : List Junction} {x : WordPoi
     apply drawWord_run_eq_of_height inj (gapSegment order inj p).runMem
       (drawn.symm ▸ List.mem_append_right _ (by simp))
     exact (gapSegment_height order inj p).trans hp
+  have unmarked : (gapSegment order inj p).run.marks = [] := roofRead.symm ▸ rb
+  obtain ⟨_, ends, points⟩ := unmarked_gap_run_endpoints order inj checked unmarked
+  obtain ⟨start, finish⟩ := Prod.mk.inj (ends.symm.trans points)
+  rw [roofRead] at start finish
   obtain ⟨base, prefixNest, capNest⟩ := exists_terminal_roof_order order inj checked
     (by simpa only [List.append_assoc, List.singleton_append] using drawn) nonempty rb
     (fun r rm => ⟨hp ▸ old r rm, by
@@ -775,7 +780,7 @@ theorem AscendingTerminalCeilings.exists_layout {w : List Junction} {x : WordPoi
       · exact ((hp ▸ old r rm).trans firstUp).trans secondUp⟩)
     (fun b late => by
       have index : short.length ≤ b.val := by simpa [short] using late
-      simpa only [roofRead] using span b (pCol.trans_le index))
+      simpa only [Run.forward, start, finish, decide_eq_true_eq] using span b (pCol.trans_le index))
     smaller small first embed (fun _ => rfl)
   have labels : (w.get ∘ Fin.cast length ∘ Fin.castSucc ∘ Fin.castSucc) = short.get := by
     funext i
@@ -856,5 +861,83 @@ theorem AscendingTerminalCeilings.exists_layout {w : List Junction} {x : WordPoi
   · exact ((mid.trans top).not_gt lt).elim
   · exact (top.not_gt lt).elim
   · exact ((lt_irrefl _) lt).elim
+
+/-- The three highest gaps descend from the initial end. The higher two
+stay on the start side of the lowest one's finishing station. -/
+def DescendingInitialCeilings {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (g q : Gap w) : Prop :=
+  ∃ p : Gap w, g = 0 ∧ q.val = 1 ∧ p.val = 2 ∧
+    h (gapRun w p) < h (gapRun w q) ∧
+    (∀ i : Gap w, p.val < i.val → h (gapRun w i) < h (gapRun w p)) ∧
+    ∀ b : Gap w, b.val ≤ p.val →
+      if x p.succ < x p.castSucc then x p.succ ≤ x (gapLeft w b)
+      else x (gapRight w b) ≤ x p.succ
+
+/-- Reverse the drawing to use the repair for three ascending final gaps. -/
+theorem DescendingInitialCeilings.exists_layout {w : List Junction} {x : WordPoint w → Nat}
+    {h : RunIndex w → Nat} {g q : Gap w} {order : WordDrawingOrder x h} {inj : Function.Injective h}
+    (shape : DescendingInitialCeilings x h g q) (checked : check (drawWord x h) = true)
+    (long : 2 < w.length) (top : h (gapRun w q) < h (gapRun w g))
+    (smaller : ∀ v : List Junction, drawingSize v < drawingSize w → CompatibleDrawingOrders v)
+    (first : Bool) : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  obtain ⟨p, rfl, one, two, mid, lower, span⟩ := shape
+  obtain ⟨head, tail, drawn⟩ := List.exists_cons_of_ne_nil (l := drawWord x h)
+    (fun eq => by simp [eq, check, simpleCenterline] at checked)
+  obtain ⟨pre, last, bound, mirror, xs, hs, ord, inj', e, points, valid, _, read, _, index, pointData, gapData⟩ :=
+    exists_indexed_reversal_geometry order inj checked drawn
+  let v := word (pre ++ [last])
+  have length : v.length = w.length := (congrArg List.length read).trans (reverseWord_length w)
+  have terminal : e 0 = Fin.last v.length := Fin.ext (by rw [index]; simp [length])
+  have qAt : (e q).val + 1 = v.length := by rw [index, one, length]; omega
+  have pAt : (e p).val + 2 = v.length := by rw [index, two, length]; omega
+  have levels (i : Gap w) : hs (gapRun v (e i)) = h (gapRun w i) := by
+    simpa only [Segment.height, gapSegment_height] using (gapData i).1
+  have firstPoint : points p.succ = (e p).castSucc := Fin.ext (by
+    rw [(pointData _).1, Fin.val_succ, Fin.val_castSucc, index]; omega)
+  have lastPoint : points p.castSucc = (e p).succ := Fin.ext (by
+    rw [(pointData _).1, Fin.val_castSucc, Fin.val_succ, index]; omega)
+  have start := (pointData p.succ).2
+  have finish := (pointData p.castSucc).2
+  rw [firstPoint] at start
+  rw [lastPoint] at finish
+  have width := order.gaps p
+  obtain ⟨_, leftBound, rightBound, _⟩ := gapData p
+  change x (gapLeft w p) ≤ bound at leftBound
+  change x (gapRight w p) ≤ bound at rightBound
+  have reversed : AscendingTerminalCeilings xs hs (e 0) (e q) := by
+    refine ⟨e p, terminal, qAt, pAt, by rwa [levels, levels], ?_, ?_⟩
+    · intro j earlier
+      obtain ⟨i, rfl⟩ := e.surjective j
+      rw [index, index] at earlier
+      rw [levels, levels]
+      exact lower i (by omega)
+    · intro j later
+      obtain ⟨b, rfl⟩ := e.surjective j
+      rw [index, index] at later
+      have bBound := Nat.le_of_lt_succ b.isLt
+      have pBound := Nat.le_of_lt_succ p.isLt
+      have side := span b (by omega)
+      obtain ⟨_, bLeft, bRight, edges⟩ := gapData b
+      change x (gapLeft w b) ≤ bound at bLeft
+      change x (gapRight w b) ≤ bound at bRight
+      change (xs (gapLeft v (e b)), xs (gapRight v (e b))) =
+        (if mirror then (bound - x (gapRight w b), bound - x (gapLeft w b))
+         else (x (gapLeft w b), x (gapRight w b))) at edges
+      change if xs (e p).castSucc < xs (e p).succ then xs (e p).castSucc ≤ xs (gapLeft v (e b))
+        else xs (gapRight v (e b)) ≤ xs (e p).castSucc
+      cases mirror <;> cases dir : goingRight w p.val <;>
+        simp only [gapLeft, gapRight, dir, Bool.false_eq_true, ite_false, ite_true] at width leftBound rightBound <;>
+        simp only [Bool.false_eq_true, ite_false, ite_true, Prod.mk.injEq] at start finish edges <;>
+        obtain ⟨left, right⟩ := edges <;>
+        simp only [start, finish, left, right] <;>
+        split at side <;> split <;> omega
+  have size : drawingSize v = drawingSize w := by
+    rw [show v = reverseWord w from read]
+    simp [drawingSize, reverseWord, List.countP_map, Function.comp_def]
+  obtain ⟨layout, nested⟩ := reversed.exists_layout (order := ord) (inj := inj') valid (length.symm ▸ long)
+    (by rwa [levels, levels]) (fun u lt => smaller u (lt.trans_eq size)) first
+  have overlaps := (reversed_gap_span_parity (0 : Gap w) e points bound mirror pointData gapData).2.2.2.2
+  exact exists_layout_of_reversed_nesting read e index levels (fun a b => (overlaps a b).1.mpr)
+    layout nested first
 
 end MapFolding.ComponentAssembly
