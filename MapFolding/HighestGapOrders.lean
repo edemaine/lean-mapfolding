@@ -884,10 +884,13 @@ theorem exists_layout_of_attachable_local_maximum {w : List Junction}
     | tail _ edge ih => exact .tail ih ⟨edge.1, (same.on_gap_overlap order edge.1).mp edge.2⟩
   have exposed {a : Gap w} {k : Fin w.length} (free : GapExposesLink x h a k) :
       GapExposesLink x hs a k := by
-    rcases free with through | ⟨l, r⟩ | ⟨l, r⟩
+    rcases free with through | ⟨l, r⟩ | ⟨l, r⟩ | rayPair
     · exact Or.inl through
     · exact Or.inr (Or.inl ⟨rising l, rising r⟩)
-    · exact Or.inr (Or.inr ⟨rising l, rising r⟩)
+    · exact Or.inr (Or.inr (Or.inl ⟨rising l, rising r⟩))
+    · obtain ⟨r, far, host, rayK, rayR, opposite, ⟨q, side, above⟩, along, apart⟩ := rayPair
+      exact Or.inr (Or.inr (Or.inr ⟨r, far, host, rayK, rayR, opposite,
+        ⟨q, side, rising above⟩, along.imp id rising, apart.imp id rising⟩))
   have anchor {j : Fin w.length} {roof port : Gap w}
       (found : EndpointCeilingAnchor x h j roof port) : EndpointCeilingAnchor x hs j roof port := by
     obtain ⟨a, away, inside, covers, regions⟩ := found

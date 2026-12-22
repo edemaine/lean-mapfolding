@@ -66,7 +66,7 @@ private theorem exposed_by_gap_geometry
   let e := link w.get k b
   have nest {i j : Gap w} (walk : Rising x h i j) (jm : j ∈ cols) :=
     compare_rising_in_lower_order old lower (@nested) walk jm
-  rcases free with through | ⟨l, r⟩ | ⟨l, r⟩
+  rcases free with through | ⟨l, r⟩ | ⟨l, r⟩ | rayPair
   · let bound := (Finset.univ : Finset (Wall w.length)).sup old.coord + 3
     let coord (wall : Wall w.length) : Nat :=
       if wall.2 ∈ cols then old.coord wall + 2
@@ -145,6 +145,57 @@ private theorem exposed_by_gap_geometry
         BetweenWalls] at lInside rInside ⊢ <;> omega
     · rcases ray_columns_disjoint_in_partial_order old kept isRay with sep | sep <;>
         simp only [BelowTunnel, InsideTunnel, coordinateInterval] at sep lInside rInside <;> omega
+
+  · obtain ⟨r, far, host, rayK, rayR, opposite, ⟨q, which, above⟩, along, apart⟩ := rayPair
+    have sameHeight : h (gapRun w r.castSucc) = h (gapRun w r.succ) :=
+      congrArg h (ray_same_run r rayR)
+    have higher : h (gapRun w r.castSucc) < h (gapRun w q) := by
+      cases which <;> simpa only [rayEnd, Bool.false_eq_true, ite_false, ite_true, ← sameHeight]
+        using above.height_lt
+    have distinct : r.castSucc ≠ r.succ := by
+      intro eq
+      have val := congrArg Fin.val eq
+      simp only [Fin.val_castSucc, Fin.val_succ] at val
+      omega
+    have both : r.castSucc ∈ cols ∧ r.succ ∈ cols := by
+      by_contra gone
+      have removed {i : Gap w} (none : i ∉ cols) : i = g ∨ i = c := by
+        by_cases atC : i = c
+        · exact Or.inr atC
+        · exact Or.inl (by simpa [cols, atC] using none)
+      have absentTogether {i j : Gap w} (eq : h (gapRun w i) = h (gapRun w j)) (lost : i ∉ cols) :
+          j ∉ cols := by
+        intro jm
+        have mem : j ≠ c ∧ j ≠ g := by simpa [cols] using jm
+        rcases removed lost with old | old
+        · exact (lower _ mem.2 mem.1).1.ne (eq.symm.trans (congrArg (h ∘ gapRun w) old))
+        · exact (lower _ mem.2 mem.1).2.ne (eq.symm.trans (congrArg (h ∘ gapRun w) old))
+      have missing : r.castSucc ∉ cols ∧ r.succ ∉ cols := by
+        by_cases retained : r.castSucc ∈ cols
+        · have lost : r.succ ∉ cols := fun mem => gone ⟨retained,mem⟩
+          exact ⟨absentTogether sameHeight.symm lost,lost⟩
+        · exact ⟨retained,absentTogether sameHeight retained⟩
+      have impossible (levelG : h (gapRun w r.castSucc) = h (gapRun w g))
+          (levelC : h (gapRun w r.castSucc) = h (gapRun w c)) : False := by
+        have gLow := levelG.symm.trans_lt higher
+        have cLow := levelC.symm.trans_lt higher
+        exact (lower q (gLow.ne.symm ∘ congrArg (h ∘ gapRun w))
+          (cLow.ne.symm ∘ congrArg (h ∘ gapRun w))).1.not_gt gLow
+      rcases removed missing.1 with l | l <;> rcases removed missing.2 with right | right
+      · exact distinct (l.trans right.symm)
+      · exact impossible (congrArg (h ∘ gapRun w) l) (sameHeight.trans (congrArg (h ∘ gapRun w) right))
+      · exact impossible (sameHeight.trans (congrArg (h ∘ gapRun w) right)) (congrArg (h ∘ gapRun w) l)
+      · exact distinct (l.trans right.symm)
+    have chooseMem (i : Fin w.length) (pair : RetainedCut cols i) (side : Bool) :
+        rayEnd i side ∈ cols := by cases side <;> first | exact pair.1 | exact pair.2
+    have asNest {i j : Gap w} (jm : j ∈ cols)
+        (rel : i = j ∨ Rising x h i j) :
+        i = j ∨ InsideTunnel (coordinateInterval old.coord i) (coordinateInterval old.coord j) :=
+      rel.imp id (fun path => compare_rising_in_lower_order old lower (@nested) path jm)
+    exact ray_side_exposes_link old.coord (old.ordered p pm)
+      (fun side => old.ordered _ (chooseMem k kept side)) rayK rayR
+      (old.step k kept) (old.step r both) (opposite first)
+      (asNest (chooseMem r both host) along) (asNest (chooseMem r both (!host)) apart) a b
 
 private theorem link_region_in_lower_order
     (order : WordDrawingOrder x h) (injective : Function.Injective h)

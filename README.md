@@ -860,6 +860,10 @@ can rule out nesting through its two links. When two consecutive turns
 share an outer tunnel, the neighboring rays also rule out nesting
 across the two folded pages. The rule uses either matching rays at the
 two turns or a consecutive matching ray beyond the second turn.
+Two rays with opposite orders at the selected ends also expose a link.
+When the far tunnel of the first ray lies in one tunnel of the second
+ray and the attaching port lies in the other, both first-ray links
+stay outside the port's walls.
 These rules apply when the terminal ceiling overlaps a retained interior gap.
 When the two highest gaps are consecutive at an endpoint, extending
 the higher run after removing the terminal one gives a shorter drawing.

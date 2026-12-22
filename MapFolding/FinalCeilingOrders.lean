@@ -1058,13 +1058,108 @@ theorem exists_layout_of_initial_gap_with_visible_ray {w : List Junction}
   exact exists_layout_of_reversed_nesting read e idx level
     (fun a b ov => (preserves a b).1.mpr ov) layout nesting first
 
+/-- Select the tunnel before or after a ray in traversal order. -/
+def rayEnd {n : Nat} (j : Fin n) (after : Bool) : Fin (n + 1) :=
+  if after then j.succ else j.castSucc
+
+/-- Whether the selected tunnel of a ray is below the other tunnel. -/
+def rayEndBelow {n : Nat} (first : Bool) (tags : Fin n → Junction) (j : Fin n) (after : Bool) : Bool :=
+  (tunnelPhase first tags j.castSucc ^^ (tags j == .south)) == after
+
+private theorem tunnelPhase_xor_first {n : Nat} (a b : Bool) (tags : Fin n → Junction) (i : Fin (n + 1)) :
+    tunnelPhase (a ^^ b) tags i = (a ^^ tunnelPhase b tags i) := by
+  induction i using Fin.induction with
+  | zero => rfl
+  | succ i ih => rw [tunnelPhase_succ, tunnelPhase_succ, ih, Bool.xor_assoc]
+
+/-- Two rays place the selected tunnel of the first on the opposite side of
+the second ray from the port. If that tunnel is the far one, both tunnels
+of the first ray are separated from the port. -/
+def RaySideExposure {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (port : Gap w) (k : Fin w.length) : Prop :=
+  ∃ (j : Fin w.length) (far host : Bool),
+    (w.get k).switchWalls = true ∧ (w.get j).switchWalls = true ∧
+    (∀ first, rayEndBelow first w.get k far = !rayEndBelow first w.get j host) ∧
+    (∃ (q : Gap w) (endSide : Bool), Rising x h (rayEnd j endSide) q) ∧
+    (rayEnd k far = rayEnd j host ∨ Rising x h (rayEnd k far) (rayEnd j host)) ∧
+    (port = rayEnd j (!host) ∨ Rising x h port (rayEnd j (!host)))
+
+private theorem ray_end_comparison {n : Nat} {first : Bool} {tags : Fin n → Junction}
+    {j : Fin n} (ray : (tags j).switchWalls = true)
+    (interval : Fin (n + 1) → Nat × Nat) (endSide : Bool)
+    (step : TunnelStep (tags j) (tunnelPhase first tags j.castSucc) (interval j.castSucc) (interval j.succ)) :
+    if rayEndBelow first tags j endSide then
+      BelowTunnel (interval (rayEnd j endSide)) (interval (rayEnd j (!endSide)))
+    else BelowTunnel (interval (rayEnd j (!endSide))) (interval (rayEnd j endSide)) := by
+  cases kind : tags j <;> cases phase : tunnelPhase first tags j.castSucc <;> cases endSide <;>
+    simp_all [Junction.switchWalls, rayEndBelow, rayEnd, TunnelStep]
+
+/-- Regions on opposite sides of the second ray keep both endpoints
+of each first-ray link away from the port. -/
+theorem ray_side_exposes_link {n : Nat} {first : Bool} {tags : Fin n → Junction}
+    {k j : Fin n} {far host : Bool} {port : Fin (n + 1)} (coord : Wall n → Nat)
+    (portOrdered : coord (false,port) < coord (true,port))
+    (kOrdered : ∀ i, coord (false,rayEnd k i) < coord (true,rayEnd k i))
+    (rayK : (tags k).switchWalls = true) (rayJ : (tags j).switchWalls = true)
+    (kStep : TunnelStep (tags k) (tunnelPhase first tags k.castSucc)
+      (coordinateInterval coord k.castSucc) (coordinateInterval coord k.succ))
+    (jStep : TunnelStep (tags j) (tunnelPhase first tags j.castSucc)
+      (coordinateInterval coord j.castSucc) (coordinateInterval coord j.succ))
+    (opposite : rayEndBelow first tags k far = !rayEndBelow first tags j host)
+    (insideK : rayEnd k far = rayEnd j host ∨
+      InsideTunnel (coordinateInterval coord (rayEnd k far)) (coordinateInterval coord (rayEnd j host)))
+    (insideP : port = rayEnd j (!host) ∨
+      InsideTunnel (coordinateInterval coord port) (coordinateInterval coord (rayEnd j (!host))))
+    (a b : Bool) :
+    let e := link tags k b
+    ¬ TunnelWallOrder.BetweenWalls (coord e.1) (coord e.2) (coord (a,port)) := by
+  have kCmp := ray_end_comparison rayK (coordinateInterval coord) far kStep
+  have jCmp := ray_end_comparison rayJ (coordinateInterval coord) host jStep
+  have encloses (x y : Fin (n + 1)) (inside : x = y ∨
+      InsideTunnel (coordinateInterval coord x) (coordinateInterval coord y)) :
+      coord (false,y) ≤ coord (false,x) ∧ coord (true,x) ≤ coord (true,y) := by
+    rcases inside with rfl | part
+    · exact ⟨le_rfl, le_rfl⟩
+    · exact ⟨part.1.le, part.2.le⟩
+  have kIn := encloses _ _ insideK
+  have pIn := encloses _ _ insideP
+  have farWide := kOrdered far
+  have nearWide := kOrdered (!far)
+  cases direction : rayEndBelow first tags j host <;> rw [direction] at opposite jCmp <;>
+    rw [opposite] at kCmp <;> cases far <;> cases a <;> cases b <;>
+    simp only [link, rayK, Bool.xor_true, Bool.not_true, Bool.not_false, Bool.false_eq_true,
+      ite_false, ite_true, rayEnd, coordinateInterval, BelowTunnel, TunnelWallOrder.BetweenWalls] at kCmp jCmp kIn pIn farWide nearWide ⊢ <;> omega
+
+private theorem reverse_ray_end_below {m n : Nat} (length : m = n)
+    (old : Fin n → Junction) (rev : Fin m → Junction)
+    (label : ∀ i, rev (reverseIndex length i) = (old i).reverseTurn)
+    (first : Bool) (j : Fin n) (ray : (old j).switchWalls = true) (side : Bool) :
+    rayEndBelow first rev (reverseIndex length j) (!side) =
+      rayEndBelow (first ^^ tunnelPhase false old (Fin.last n)) old j side := by
+  subst m
+  have index (i : Fin n) : reverseIndex rfl i = i.rev := rfl
+  simp only [index] at label ⊢
+  have revEq : rev = fun i => (old i.rev).reverseTurn := funext fun i => by simpa using label i.rev
+  let oldFirst := first ^^ tunnelPhase false old (Fin.last n)
+  have endPhase : tunnelPhase oldFirst old (Fin.last n) = first := by
+    have eq := tunnelPhase_xor_first oldFirst false old (Fin.last n)
+    rw [Bool.xor_false] at eq
+    rw [eq]
+    dsimp only [oldFirst]
+    rw [Bool.xor_assoc, Bool.xor_self, Bool.xor_false]
+  have phase : tunnelPhase first rev j.rev.castSucc = tunnelPhase oldFirst old j.succ := by
+    rw [← endPhase, revEq, phase_reverse, Fin.rev_castSucc, Fin.rev_rev]
+  rw [rayEndBelow, rayEndBelow, phase, tunnelPhase_succ, label, ray]
+  cases kind : old j <;> cases val : tunnelPhase oldFirst old j.castSucc <;> cases side <;>
+    simp_all [Junction.switchWalls, Junction.reverseTurn]
+
 /-- Geometric conditions ensuring neither wall of a gap lies between
 the endpoints of either junction link in a compatible layout. -/
 def GapExposesLink {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
     (p : Gap w) (k : Fin w.length) : Prop :=
   InGap x (markerPoint k) p ∨
   (Rising x h k.castSucc p ∧ Rising x h k.succ p) ∨
-  (Rising x h p k.castSucc ∧ Rising x h p k.succ)
+  (Rising x h p k.castSucc ∧ Rising x h p k.succ) ∨ RaySideExposure x h p k
 
 /-- The slot outside the anchor can agree with the port by avoiding a
 link, staying in its turn band, sharing its ray tunnel, or wrapping its turn. -/
@@ -1268,15 +1363,24 @@ theorem exists_layout_of_final_gap_of_attachment_anchor_or_turn {w : List Juncti
       (cut k).val % 2 = turn.val % 2 := by simpa only [cut, Fin.val_cast, Fin.val_castSucc, endVal] using side
   have left (k : Fin v.length) : embed k.castSucc = (cut k).castSucc := Fin.ext rfl
   have right (k : Fin v.length) : embed k.succ = (cut k).succ := Fin.ext rfl
+  have cutLabel (k : Fin v.length) : w.get (cut k) = v.get k := by
+    change w.get (k.castSucc.cast length) = v.get k
+    simp only [List.get_eq_getElem, Fin.val_cast, Fin.val_castSucc]
+    rw [List.getElem_of_eq read, List.getElem_append_left k.isLt]
+  have prefixCut (r : Fin w.length) (ne : r ≠ turn) : ∃ k : Fin v.length, cut k = r := by
+    refine ⟨⟨r.val, ?_⟩, Fin.ext rfl⟩
+    have small := r.isLt
+    have unequal : r.val ≠ v.length := fun eq => ne (Fin.ext (eq.trans endVal.symm))
+    omega
   have freeInPrefix (i : Gap v) (k : Fin v.length) (free : GapExposesLink x h (embed i) (cut k))
       (a b : Bool) :
       let e := link v.get k b
       ¬ TunnelWallOrder.BetweenWalls (before.wallRank e.1).val (before.wallRank e.2).val
         (before.wallRank (a, i)).val := by
-    have left := left k
-    have right := right k
+    have atLeft := left k
+    have atRight := right k
     let j := cut k
-    rcases free with pass | ⟨l, r⟩ | ⟨l, r⟩
+    rcases free with pass | ⟨l, r⟩ | ⟨l, r⟩ | rayPair
     · have marker : (embed k.castSucc).succ = markerPoint j := Fin.ext rfl
       have original : InGap xs (markerPoint k) i := by
         unfold InGap at pass ⊢
@@ -1287,16 +1391,16 @@ theorem exists_layout_of_final_gap_of_attachment_anchor_or_turn {w : List Juncti
         exact pass
       exact RayStationStack.through_gap_exposed ord inj (fun {_ _} => stations) validPrefix
         (fun p => (before.wallRank p).val) before.ordered (fun ov lt => nested _ _ lt ov) original b a
-    · have insideLeft := nestAlong l k.castSucc i left rfl
-      have insideRight := nestAlong r k.succ i right rfl
+    · have insideLeft := nestAlong l k.castSucc i atLeft rfl
+      have insideRight := nestAlong r k.succ i atRight rfl
       have leftOrder := before.ordered k.castSucc
       have rightOrder := before.ordered k.succ
       change ¬ TunnelWallOrder.BetweenWalls _ _ (before.wallRank (a, i)).val
       cases a <;> cases b <;> cases isRay : (v.get k).switchWalls <;>
         simp only [link, isRay, Bool.xor_false, Bool.xor_true, Bool.not_true, Bool.not_false,
           InsideTunnel, wallInterval, TunnelWallOrder.BetweenWalls] at insideLeft insideRight ⊢ <;> omega
-    · have insideLeft := nestAlong l i k.castSucc rfl left
-      have insideRight := nestAlong r i k.succ rfl right
+    · have insideLeft := nestAlong l i k.castSucc rfl atLeft
+      have insideRight := nestAlong r i k.succ rfl atRight
       have portOrder := before.ordered i
       change ¬ TunnelWallOrder.BetweenWalls _ _ (before.wallRank (a, i)).val
       cases isRay : (v.get k).switchWalls
@@ -1308,18 +1412,44 @@ theorem exists_layout_of_final_gap_of_attachment_anchor_or_turn {w : List Juncti
           simp only [leftTunnelColumn, rightTunnelColumn, dir, Bool.false_eq_true, ite_true, ite_false,
             BelowTunnel, InsideTunnel, wallInterval] at separated insideLeft insideRight <;>
           rcases separated with sep | sep <;> omega
-  have cutLabel (k : Fin v.length) : w.get (cut k) = v.get k := by
-    change w.get (k.castSucc.cast length) = v.get k
-    simp only [List.get_eq_getElem, Fin.val_cast, Fin.val_castSucc]
-    rw [List.getElem_of_eq read, List.getElem_append_left k.isLt]
+    · obtain ⟨r, far, host, rayK, rayR, opposite, _, along, apart⟩ := rayPair
+      have turnLabel : w.get turn = .west := by
+        change w[turn.val] = .west
+        simp [List.getElem_of_eq read, endVal, List.getElem_append_right]
+      have oldR : r ≠ turn := by
+        intro eq
+        rw [eq, turnLabel] at rayR
+        contradiction
+      obtain ⟨r, rfl⟩ := prefixCut r oldR
+      have phase (i : Gap v) : tunnelPhase first v.get i = tunnelPhase first w.get (embed i) := by
+        induction i using Fin.induction with
+        | zero =>
+          rw [show embed 0 = 0 from Fin.ext rfl]
+          rfl
+        | succ i ih =>
+          rw [tunnelPhase_succ, ih, left i, right i, tunnelPhase_succ, cutLabel]
+      have side (i : Fin v.length) (choose : Bool) :
+          rayEndBelow first w.get (cut i) choose = rayEndBelow first v.get i choose := by
+        rw [rayEndBelow, rayEndBelow, ← left i, ← phase, cutLabel]
+      have endAt (i : Fin v.length) (choose : Bool) :
+          embed (rayEnd i choose) = rayEnd (cut i) choose := by
+        cases choose
+        · exact left i
+        · exact right i
+      have carry (i j : Gap v) (connected : embed i = embed j ∨ Rising x h (embed i) (embed j)) :
+          i = j ∨ InsideTunnel (wallInterval before.wallRank i) (wallInterval before.wallRank j) :=
+        connected.imp (fun eq => Fin.ext (congrArg (fun p : Gap w => p.val) eq))
+          (fun path => nestAlong path i j rfl rfl)
+      have ends := carry (rayEnd k far) (rayEnd r host) (by rwa [endAt, endAt])
+      have outside := carry i (rayEnd r (!host)) (by rwa [endAt])
+      have comp := opposite first
+      rw [side, side] at comp
+      exact ray_side_exposes_link (fun w => (before.wallRank w).val) (before.ordered i)
+        (fun _ => before.ordered _) (cutLabel k ▸ rayK) (cutLabel r ▸ rayR)
+        (before.step k) (before.step r) comp ends outside a b
   have exposedFromTurn (turnExposure : EndpointTurnExposure x h turn turn.succ turn.castSucc) :
       before.TerminalPageExposed := by
     obtain ⟨j, outer, inner, jNe, jPage, jTurn, jEnds, band, portIn, all, sep⟩ := turnExposure
-    have prefixCut (r : Fin w.length) (ne : r ≠ turn) : ∃ k : Fin v.length, cut k = r := by
-      refine ⟨⟨r.val, ?_⟩, Fin.ext rfl⟩
-      have small := r.isLt
-      have unequal : r.val ≠ v.length := fun eq => ne (Fin.ext (eq.trans endVal.symm))
-      omega
     obtain ⟨j, rfl⟩ := prefixCut j jNe
     have jSide : j.val % 2 = v.length % 2 := by simpa only [cut, Fin.val_cast, Fin.val_castSucc, endVal] using jPage
     have retained (p : Gap w) (incident : p = (cut j).castSucc ∨ p = (cut j).succ) : p ≠ g := by
@@ -1788,8 +1918,8 @@ theorem exists_layout_of_initial_gap_of_attachment_anchor_or_turn {w : List Junc
     have := u.isLt
     have := turn.isLt
     omega
-  have reverseRay (u : Fin w.length) :
-      (v.get (reverseIndex length u)).switchWalls = (w.get u).switchWalls := by
+  have reverseLabel (u : Fin w.length) :
+      v.get (reverseIndex length u) = (w.get u).reverseTurn := by
     let r := reverseIndex length u
     have index : w.length - 1 - r.val = u.val := by
       rw [reverseIndex_val]
@@ -1800,12 +1930,15 @@ theorem exists_layout_of_initial_gap_of_attachment_anchor_or_turn {w : List Junc
       simp only [reverseWord, List.getElem_map, List.getElem_reverse]
       congr 1
       exact congrArg w.get (Fin.ext (by simpa only [List.length_reverse] using index))
-    exact (congrArg Junction.switchWalls letter).trans (Junction.switchWalls_reverseTurn _)
+    exact letter
+  have reverseRay (u : Fin w.length) :
+      (v.get (reverseIndex length u)).switchWalls = (w.get u).switchWalls :=
+    (congrArg Junction.switchWalls (reverseLabel u)).trans (Junction.switchWalls_reverseTurn _)
   have reverseExposure {p : Gap w} {u : Fin w.length} (free : GapExposesLink x h p u) :
       GapExposesLink xs hs (e p) (reverseIndex length u) := by
     unfold GapExposesLink at free ⊢
     rw [left, right]
-    rcases free with pass | ⟨l, r⟩ | ⟨l, r⟩
+    rcases free with pass | ⟨l, r⟩ | ⟨l, r⟩ | rayPair
     · refine Or.inl ?_
       have marker : markerPoint (reverseIndex length u) = points (markerPoint u) := by
         apply Fin.ext
@@ -1818,7 +1951,26 @@ theorem exists_layout_of_initial_gap_of_attachment_anchor_or_turn {w : List Junc
       exact (inGap_iff_of_reversal_geometry order injective ord inj e bound mirror geometry
         (pointData (markerPoint u)).2 markerBound p).mpr pass
     · exact Or.inr (Or.inl ⟨pathReverse r, pathReverse l⟩)
-    · exact Or.inr (Or.inr ⟨pathReverse r, pathReverse l⟩)
+    · exact Or.inr (Or.inr (Or.inl ⟨pathReverse r, pathReverse l⟩))
+    · obtain ⟨r, far, host, rayU, rayR, opposite, ⟨q, endSide, above⟩, along, apart⟩ := rayPair
+      have reverseEnd (i : Fin w.length) (side : Bool) :
+          rayEnd (reverseIndex length i) (!side) = e (rayEnd i side) := by
+        cases side
+        · exact right i
+        · exact left i
+      refine Or.inr (Or.inr (Or.inr ⟨reverseIndex length r, !far, !host,
+        (reverseRay u).trans rayU, (reverseRay r).trans rayR, ?_, ?_, ?_, ?_⟩))
+      · intro first
+        rw [reverse_ray_end_below length w.get v.get reverseLabel first u rayU far,
+          reverse_ray_end_below length w.get v.get reverseLabel first r rayR host]
+        exact opposite _
+      · refine ⟨e q, !endSide, ?_⟩
+        rw [reverseEnd]
+        exact pathReverse above
+      · rw [reverseEnd, reverseEnd]
+        exact along.imp (congrArg e) pathReverse
+      · have placed := apart.imp (congrArg e) pathReverse
+        simpa only [← reverseEnd r (!host)] using placed
   have reverseTurnExposure (exposure : EndpointTurnExposure x h turn turn.castSucc turn.succ) :
       EndpointTurnExposure xs hs j j.succ j.castSucc := by
     obtain ⟨guard, outer, inner, old, page, turnLabel, ends, band, portIn, encloses, separates⟩ := exposure
