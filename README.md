@@ -876,8 +876,11 @@ It also handles an ascending chain of unmarked final runs above all earlier
 runs. Every earlier gap that overlaps the chain must reach past the lowest
 run's start in its direction of traversal. Extending that run preserves
 those overlaps, and the terminal west turns restore the entire chain.
-Reversing the run list gives the corresponding repair for descending initial
-chains of any length and preserves overlap nesting in the resulting wall order.
+The same repair allows both east and west turns when the relative heights
+of every overlapping pair agree with the turn after the earlier run,
+reading toward the endpoint. Each inserted tunnel inherits the preceding
+tunnel's containment relations with the retained prefix. Reversing the
+run list gives the corresponding repair at the initial end.
 At either endpoint, the cap can start below retained runs that miss it.
 Raising it above the retained runs and below the rest of the chain preserves
 the checks and the height order at every overlap. The repair then restores

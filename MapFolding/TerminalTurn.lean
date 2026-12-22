@@ -61,16 +61,19 @@ private theorem exists_layout_before_terminal (layout : TunnelWallOrder first wo
 
 /-- The new terminal walls can lie next to the old ones, preserving
 the order of the prefix and the nesting of every other tunnel in the old port. -/
-theorem TunnelWallOrder.exists_layout_after_terminal_turn
+theorem TunnelWallOrder.exists_layout_after_terminal_turn_with_nesting
     (layout : TunnelWallOrder first (word ∘ Fin.castSucc))
     (east : Bool) (kind : word (Fin.last n) = if east then .east else .west) :
     ∃ result : TunnelWallOrder first word,
       (∀ p q : Wall n, result.wallRank (p.1, p.2.castSucc) < result.wallRank (q.1, q.2.castSucc) ↔
         layout.wallRank p < layout.wallRank q) ∧
       ∀ i : Fin (n + 1), i ≠ Fin.last n →
-        (InsideTunnel (wallInterval result.wallRank i.castSucc)
+        ((InsideTunnel (wallInterval result.wallRank i.castSucc)
           (wallInterval result.wallRank (Fin.last (n + 1))) ↔
-          InsideTunnel (wallInterval layout.wallRank i) (wallInterval layout.wallRank (Fin.last n))) := by
+          InsideTunnel (wallInterval layout.wallRank i) (wallInterval layout.wallRank (Fin.last n))) ∧
+        (InsideTunnel (wallInterval result.wallRank (Fin.last (n + 1)))
+          (wallInterval result.wallRank i.castSucc) ↔
+          InsideTunnel (wallInterval layout.wallRank (Fin.last n)) (wallInterval layout.wallRank i))) := by
   let rank (p : Wall n) := (layout.wallRank p).val
   let port := Fin.last n
   let new := Fin.last (n + 1)
@@ -216,11 +219,26 @@ theorem TunnelWallOrder.exists_layout_after_terminal_turn
         ((alternates_of_comparisons oldLt _ _ _ _).mp crossing)
   obtain ⟨result, compare⟩ := exists_wall_order_of_coordinates coord distinct ordered laminar step links
   refine ⟨result, fun p q => (compare (prefixWall p) (prefixWall q)).trans (oldLt p q), fun i away => ?_⟩
-  change ((result.wallRank (false, new)).val < (result.wallRank (prefixWall (false, i))).val ∧
-    (result.wallRank (prefixWall (true, i))).val < (result.wallRank (true, new)).val) ↔
-    rank (false, port) < rank (false, i) ∧ rank (true, i) < rank (true, port)
-  exact and_congr ((compare _ _).trans (near false (p := (false, i)) away).1)
-    ((compare _ _).trans (near true (p := (true, i)) away).2)
+  constructor
+  · exact and_congr ((compare (false, new) (prefixWall (false, i))).trans (near false away).1)
+      ((compare (prefixWall (true, i)) (true, new)).trans (near true away).2)
+  · exact and_congr ((compare (prefixWall (false, i)) (false, new)).trans (near false away).2)
+      ((compare (true, new) (prefixWall (true, i))).trans (near true away).1)
+
+/-- Appending a turn preserves the prefix order and which old tunnels
+lie inside the terminal tunnel. -/
+theorem TunnelWallOrder.exists_layout_after_terminal_turn
+    (layout : TunnelWallOrder first (word ∘ Fin.castSucc))
+    (east : Bool) (kind : word (Fin.last n) = if east then .east else .west) :
+    ∃ result : TunnelWallOrder first word,
+      (∀ p q : Wall n, result.wallRank (p.1, p.2.castSucc) < result.wallRank (q.1, q.2.castSucc) ↔
+        layout.wallRank p < layout.wallRank q) ∧
+      ∀ i : Fin (n + 1), i ≠ Fin.last n →
+        (InsideTunnel (wallInterval result.wallRank i.castSucc)
+          (wallInterval result.wallRank (Fin.last (n + 1))) ↔
+          InsideTunnel (wallInterval layout.wallRank i) (wallInterval layout.wallRank (Fin.last n))) := by
+  obtain ⟨out, compare, nested⟩ := layout.exists_layout_after_terminal_turn_with_nesting east kind
+  exact ⟨out, compare, fun i ne => (nested i ne).1⟩
 
 /-- If both terminal walls are exposed, append an outermost west turn
 while preserving the order of all the prefix walls. -/
