@@ -139,4 +139,40 @@ theorem ExteriorTurnsHavePhase.of_single_base
       exact ⟨Finset.mem_insert_of_mem kept.1, Finset.mem_insert_of_mem kept.2⟩
     exact (basePhase outside incident (mem_sublevelColumns.mp member) kind).trans same.symm
 
+/-- A turn leaving a component with a spanning root is incident to the root gap. -/
+theorem exterior_turn_port_eq_spanning_root
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    {order : WordDrawingOrder x h} {inj : Function.Injective h} {b : Gap w}
+    (checked : check (drawWord x h) = true)
+    (left : (gapSegment order inj b).spanLeft = x (gapLeft w b))
+    (right : (gapSegment order inj b).spanRight = x (gapRight w b))
+    {j : Fin w.length} {p : Gap w} (turn : (w.get j).switchWalls = false)
+    (leaves : ¬ RetainedCut (sublevelColumns (order := order) (injective := inj) (gapSegment order inj b)) j)
+    (atP : GapIncident p j) (own : (gapSegment order inj p).Within (gapSegment order inj b)) :
+    p = b := by
+  have stations : ∀ {s t}, IsStation w s → x s = x t → s = t :=
+    drawWord_stations_separate_of_check order checked
+  have edge := exterior_port_at_spanning_root (fun {_ _} => stations) checked left right leaves atP own
+  have point : markerPoint j = gapLeft w b ∨ markerPoint j = gapRight w b :=
+    edge.imp (fun eq => stations (station_of_turn turn) (eq.trans left))
+      (fun eq => stations (station_of_turn turn) (eq.trans right))
+  have atB : GapIncident b j := by
+    cases dir : goingRight w b.val <;> simp only [gapLeft, gapRight, dir, Bool.false_eq_true,
+      ↓reduceIte] at point
+    all_goals
+      rcases point with same | same
+      all_goals
+        have val := congrArg Fin.val same
+        simp only [markerPoint, Fin.val_castSucc, Fin.val_succ] at val
+        unfold GapIncident
+        simp only [Fin.ext_iff, Fin.val_castSucc, Fin.val_succ]
+        omega
+  have pMem := mem_sublevelColumns.mpr own
+  have bMem := mem_sublevelColumns.mpr (Within.refl (gapSegment order inj b))
+  rcases atP with rfl | rfl <;> rcases atB with eq | eq
+  · exact eq.symm
+  · exact (leaves ⟨pMem, eq ▸ bMem⟩).elim
+  · exact (leaves ⟨eq ▸ bMem, pMem⟩).elim
+  · exact eq.symm
+
 end MapFolding.ComponentAssembly

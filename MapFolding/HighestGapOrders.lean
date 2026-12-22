@@ -1840,13 +1840,164 @@ theorem HasRisingSecondCeilingAssembly.decomposition
     exact rising_to_second_ceiling_of_local_maxima maxima lower (fun eq => low.not_ge (eq ▸ le)) ne
   · exact ExteriorTurnsHavePhase.of_visible_phase (fun {_ _} => stations) checked phase
 
+private theorem top_gaps_of_spanning_common_base
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    {order : WordDrawingOrder x h} {inj : Function.Injective h} {g q b : Gap w}
+    (checked : check (drawWord x h) = true)
+    (below : (gapSegment order inj b).height < (gapSegment order inj q).height)
+    (low : h (gapRun w q) < h (gapRun w g))
+    (base : ∀ p : Gap w, p ≠ g → p ≠ q → (gapSegment order inj p).Within (gapSegment order inj b))
+    (left : (gapSegment order inj b).spanLeft = x (gapLeft w b))
+    (right : (gapSegment order inj b).spanRight = x (gapRight w b)) :
+    w.length ≤ 2 ∨ AdjacentHighestCeilings g q ∨
+      (g = 0 ∧ q.val = 1 ∧ b.val = 2) ∨
+      (g = Fin.last w.length ∧ q.val + 1 = w.length ∧ b.val + 2 = w.length) := by
+  let seg := gapSegment order inj
+  let cols := sublevelColumns (order := order) (injective := inj) (seg b)
+  have lower {p : Gap w} (pm : p ∈ cols) : h (gapRun w p) < h (gapRun w q) := by
+    simpa only [seg, Segment.height, gapSegment_height] using
+      (mem_sublevelColumns.mp pm).height_le.trans_lt below
+  have rootPort {r : Gap w} {j : Fin w.length} (roof : r = g ∨ r = q) (cut : IncidentCut cols r j) :
+      portColumn r j = b := by
+    have belowR {p : Gap w} (pm : p ∈ cols) : h (gapRun w p) < h (gapRun w r) := by
+      rcases roof with rfl | rfl
+      · exact (lower pm).trans low
+      · exact lower pm
+    have absent : r ∉ cols := fun mem => (lt_irrefl _) (belowR mem)
+    have kind := enclosing_turns_of_lower_gaps order absent (fun {_} => belowR) j cut
+    have turn : (w.get j).switchWalls = false := by split at kind <;> rw [kind] <;> rfl
+    have leaves : ¬ RetainedCut cols j := fun kept =>
+      absent (cut.elim (fun edge => edge.1 ▸ kept.1) (fun edge => edge.1 ▸ kept.2))
+    have inc : GapIncident (portColumn r j) j := by unfold portColumn; split <;> simp [GapIncident]
+    exact exterior_turn_port_eq_spanning_root checked left right turn leaves inc
+      (mem_sublevelColumns.mp (port_mem cut))
+  have neighbors {r : Gap w} (roof : r = g ∨ r = q) :
+      (r.val = 0 ∨ r.val = g.val + 1 ∨ r.val = q.val + 1 ∨ r.val = b.val + 1) ∧
+      (r.val = w.length ∨ r.val + 1 = g.val ∨ r.val + 1 = q.val ∨ r.val + 1 = b.val) := by
+    constructor
+    · by_cases zero : r.val = 0
+      · exact Or.inl zero
+      let j : Fin w.length := ⟨r.val - 1, by have := r.isLt; omega⟩
+      have atR : j.succ = r := Fin.ext (by change r.val - 1 + 1 = r.val; omega)
+      by_cases atG : j.castSucc = g
+      · right; left
+        rw [← atR, ← atG]
+        rfl
+      by_cases atQ : j.castSucc = q
+      · right; right; left
+        rw [← atR, ← atQ]
+        rfl
+      have ne : j.castSucc ≠ r := atR ▸ Fin.castSucc_lt_succ.ne
+      have cut : IncidentCut cols r j := Or.inr ⟨atR, mem_sublevelColumns.mpr (base _ atG atQ)⟩
+      have atB : j.castSucc = b := by simpa [portColumn, ne] using rootPort roof cut
+      right; right; right
+      rw [← atR, ← atB]
+      rfl
+    · by_cases last : r.val = w.length
+      · exact Or.inl last
+      let j : Fin w.length := ⟨r.val, by have := r.isLt; omega⟩
+      have atR : j.castSucc = r := Fin.ext rfl
+      by_cases atG : j.succ = g
+      · right; left
+        rw [← atR, ← atG]
+        rfl
+      by_cases atQ : j.succ = q
+      · right; right; left
+        rw [← atR, ← atQ]
+        rfl
+      have cut : IncidentCut cols r j := Or.inl ⟨atR, mem_sublevelColumns.mpr (base _ atG atQ)⟩
+      have atB : j.succ = b := by simpa [portColumn, atR] using rootPort roof cut
+      right; right; right
+      rw [← atR, ← atB]
+      rfl
+  have bBelow : h (gapRun w b) < h (gapRun w q) := by
+    simpa only [Segment.height, gapSegment_height] using below
+  have neqGQ : g.val ≠ q.val := fun eq => (lt_irrefl _) ((Fin.ext eq : g = q) ▸ low)
+  have neqBQ : b.val ≠ q.val := fun eq => (lt_irrefl _) ((Fin.ext eq : b = q) ▸ bBelow)
+  have neqBG : b.val ≠ g.val := fun eq => (lt_irrefl _) ((Fin.ext eq : b = g) ▸ bBelow.trans low)
+  obtain ⟨gLeft, gRight⟩ := neighbors (Or.inl rfl : g = g ∨ g = q)
+  obtain ⟨qLeft, qRight⟩ := neighbors (Or.inr rfl : q = g ∨ q = q)
+  unfold AdjacentHighestCeilings
+  simp only [Fin.ext_iff, Fin.val_zero, Fin.val_last]
+  have gb := g.isLt
+  have qb := q.isLt
+  have bb := b.isLt
+  omega
+
+private theorem spanning_common_base_raises_terminal_cap
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    {order : WordDrawingOrder x h} {inj : Function.Injective h} {g q b : Gap w}
+    (checked : check (drawWord x h) = true)
+    (below : (gapSegment order inj b).height < (gapSegment order inj q).height)
+    (low : h (gapRun w q) < h (gapRun w g))
+    (base : ∀ p : Gap w, p ≠ g → p ≠ q → (gapSegment order inj p).Within (gapSegment order inj b))
+    (left : (gapSegment order inj b).spanLeft = x (gapLeft w b))
+    (right : (gapSegment order inj b).spanRight = x (gapRight w b)) :
+    w.length ≤ 2 ∨ AdjacentHighestCeilings g q ∨ RaisableTerminalCap x h g q := by
+  rcases top_gaps_of_spanning_common_base checked below low base left right with small | adjacent | initial | final
+  · exact Or.inl small
+  · exact Or.inr (Or.inl adjacent)
+  all_goals
+    apply Or.inr ∘ Or.inr
+    have bBelow : h (gapRun w b) < h (gapRun w q) := by
+      simpa only [Segment.height, gapSegment_height] using below
+    have lower {i : Gap w} (ig : i ≠ g) (iq : i ≠ q) : h (gapRun w i) ≤ h (gapRun w b) := by
+      simpa only [Segment.height, gapSegment_height] using (base i ig iq).height_le
+    have separate (i : Gap w) (ne : i ≠ b) : gapRun w i ≠ gapRun w b := by
+      intro eq
+      have level := congrArg h eq
+      have ig : i ≠ g := fun eq => (bBelow.trans low).ne (eq ▸ level.symm)
+      have iq : i ≠ q := fun eq => bBelow.ne (eq ▸ level.symm)
+      have inside := base i ig iq
+      have equal : (gapSegment order inj i).height = (gapSegment order inj b).height := by
+        simpa only [Segment.height, gapSegment_height] using level
+      exact ne (gapSegment_injective order inj (inside.eq_of_height_eq checked equal))
+    have maximal (i : Gap w) (lo : h (gapRun w i) < h (gapRun w q)) : h (gapRun w i) ≤ h (gapRun w b) :=
+      lower (fun eq => low.not_gt (eq ▸ lo)) (fun eq => (lt_irrefl _) (eq ▸ lo))
+    have reaches {i : Gap w} (ig : i ≠ g) (iq : i ≠ q) :
+        x (gapLeft w b) < x (gapRight w i) ∧ x (gapLeft w i) < x (gapRight w b) := by
+      have bounds := span_bounds (base i ig iq)
+      exact ⟨(left.symm.trans_le bounds.1).trans_lt (order.gaps i),
+        (order.gaps i).trans_le (bounds.2.trans_eq right)⟩
+    refine ⟨b, bBelow, separate, fun i _ _ _ lo => maximal i lo, ?_⟩
+  · obtain ⟨rfl, qAt, bAt⟩ := initial
+    refine Or.inr ⟨rfl, qAt, bAt, ?_⟩
+    intro i _ early _ _
+    have ig : i ≠ 0 := fun eq => by rw [eq, Fin.val_zero, bAt] at early; omega
+    have iq : i ≠ q := fun eq => by rw [eq, qAt, bAt] at early; omega
+    obtain ⟨leftReach, rightReach⟩ := reaches ig iq
+    cases dir : goingRight w b.val
+    · have width := order.gaps b
+      simp only [gapLeft, gapRight, dir, Bool.false_eq_true, ↓reduceIte] at width leftReach
+      simp only [width, ↓reduceIte]
+      exact leftReach
+    · have width := order.gaps b
+      simp only [gapLeft, gapRight, dir, ↓reduceIte] at width rightReach
+      simp only [width.not_gt, ↓reduceIte]
+      exact rightReach
+  · obtain ⟨rfl, qAt, bAt⟩ := final
+    refine Or.inl ⟨rfl, qAt, bAt, ?_⟩
+    intro i _ early _ _
+    have ig : i ≠ Fin.last w.length := fun eq => by rw [eq, Fin.val_last] at early; omega
+    have iq : i ≠ q := fun eq => by rw [eq] at early; omega
+    obtain ⟨leftReach, rightReach⟩ := reaches ig iq
+    cases dir : goingRight w b.val
+    · have width := order.gaps b
+      simp only [gapLeft, gapRight, dir, Bool.false_eq_true, ↓reduceIte] at width rightReach
+      simp only [width.not_gt, ↓reduceIte]
+      exact rightReach
+    · have width := order.gaps b
+      simp only [gapLeft, gapRight, dir, ↓reduceIte] at width leftReach
+      simp only [width, ↓reduceIte]
+      exact leftReach
+
 /-- The highest gap has a single lower component. No locally highest
 run has an applicable endpoint attachment or a visible ray, and
 neither traversal direction supplies a two-ceiling anchor repair.
 A second ceiling over a common base still lacks the assembly from
 its exterior phase and rising ports to the highest ceiling, or direct
 containment at their same-page ports. A common base whose root spans
-the component has no recursive assembly certificate. Disjoint
+the component admits a terminal-cap assembly. Disjoint
 ceilings have one common base. Overlapping terminal
 ceilings also have a common base, or a ray visible to the lower
 ceiling lies on a separator of the retained gaps.
@@ -1903,9 +2054,8 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
           ∃ base : Gap w,
             (gapSegment order injective base).height < (gapSegment order injective q).height ∧
             (∀ p : Gap w, p ≠ g → p ≠ q → (gapSegment order injective p).Within (gapSegment order injective base)) ∧
-            ((gapSegment order injective base).spanLeft = x (gapLeft w base) →
-              (gapSegment order injective base).spanRight = x (gapRight w base) →
-              ∀ a, ¬ CeilingDecomposition order injective base a) ∧
+            ¬ ((gapSegment order injective base).spanLeft = x (gapLeft w base) ∧
+              (gapSegment order injective base).spanRight = x (gapRight w base)) ∧
             (¬ GapOverlap x g q → SeparatedTerminalCeilings g q →
               ¬ DisjointCeilingAnchorsInDrawing x h g q))) →
       (∀ m (chain : CoveredCeilingChain order injective g m), GapCovered x h g →
@@ -1967,14 +2117,43 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
       fun shape => noDecomposition g (shape.decomposition (fun {_ _} => stations) checked within low owns)
     have noFittingPorts : ¬ HasSecondCeilingWithFittingPorts order injective g q :=
       fun shape => noDecomposition g (shape.decomposition within low owns)
+    by_cases adjacent : 1 < w.length ∧ AdjacentHighestCeilings g q
+    · exact adjacent.2.exists_layout order injective checked adjacent.1 low belowQ smaller first
+    by_cases raiseCap : 2 < w.length ∧ RaisableTerminalCap x h g q
+    · exact raiseCap.2.exists_layout (order := order) (inj := injective) (fun {_ _} => stations)
+        checked raiseCap.1 low belowQ smaller first
     have noSpanningBase (b : Gap w)
         (below : (gapSegment order injective b).height < (gapSegment order injective q).height)
         (connected : ∀ p : Gap w, p ≠ g → p ≠ q → (gapSegment order injective p).Within
-          (gapSegment order injective b))
-        (left : (gapSegment order injective b).spanLeft = x (gapLeft w b))
-        (right : (gapSegment order injective b).spanRight = x (gapRight w b))
-        (a : Gap w) : ¬ CeilingDecomposition order injective b a := by
-      intro base
+          (gapSegment order injective b)) :
+        ¬ ((gapSegment order injective b).spanLeft = x (gapLeft w b) ∧
+          (gapSegment order injective b).spanRight = x (gapRight w b)) := by
+      rintro ⟨left, right⟩
+      by_cases long : 2 < w.length
+      · rcases spanning_common_base_raises_terminal_cap checked below low connected left right with
+          short | near | cap
+        · omega
+        · exact adjacent ⟨by omega, near⟩
+        · exact raiseCap ⟨long, cap⟩
+      have bBelow : h (gapRun w b) < h (gapRun w q) := by
+        simpa only [Segment.height, gapSegment_height] using below
+      have bg : b.val ≠ g.val := fun eq => (lt_irrefl _) ((Fin.ext eq : b = g) ▸ bBelow.trans low)
+      have bq : b.val ≠ q.val := fun eq => (lt_irrefl _) ((Fin.ext eq : b = q) ▸ bBelow)
+      have gq : g.val ≠ q.val := fun eq => (lt_irrefl _) ((Fin.ext eq : g = q) ▸ low)
+      have unique {p : Gap w} (own : (gapSegment order injective p).Within (gapSegment order injective b)) :
+          p = b := by
+        have pBelow : h (gapRun w p) < h (gapRun w q) := by
+          simpa only [Segment.height, gapSegment_height] using own.height_le.trans_lt below
+        have pg : p.val ≠ g.val := fun eq => low.not_gt ((Fin.ext eq : p = g) ▸ pBelow)
+        have pq : p.val ≠ q.val := fun eq => (lt_irrefl _) ((Fin.ext eq : p = q) ▸ pBelow)
+        apply Fin.ext
+        have := p.isLt
+        have := b.isLt
+        have := g.isLt
+        have := q.isLt
+        omega
+      have base : CeilingDecomposition order injective b b := .cutFree fun {_} lo hi =>
+        Fin.castSucc_lt_succ.ne ((unique lo).trans (unique hi).symm)
       let cols (p : Gap w) := sublevelColumns (order := order) (injective := injective)
         (gapSegment order injective p)
       have atQ : insert q (cols b) = cols q := by
@@ -1993,15 +2172,10 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
             exact Finset.mem_insert_of_mem (mem_sublevelColumns.mpr
               (connected p (fun same => low.not_ge (same ▸ pBelow)) eq))
       exact noFittingPorts (.of_spanning_base checked below low atQ base left right)
-    by_cases adjacent : 1 < w.length ∧ AdjacentHighestCeilings g q
-    · exact adjacent.2.exists_layout order injective checked adjacent.1 low belowQ smaller first
     by_cases triple : 2 < w.length ∧ TerminalTripleCeiling h g q
     · exact triple.2.exists_layout order injective checked triple.1 low smaller first
     by_cases descending : 2 < w.length ∧ DescendingInitialCeilings x h g q
     · exact descending.2.exists_layout (order := order) (inj := injective) checked descending.1 low smaller first
-    by_cases raiseCap : 2 < w.length ∧ RaisableTerminalCap x h g q
-    · exact raiseCap.2.exists_layout (order := order) (inj := injective) (fun {_ _} => stations)
-        checked raiseCap.1 low belowQ smaller first
     by_cases inner : TerminalBeneathCeiling x h g q
     · exact inner.exists_layout order injective checked low belowQ smaller first
     by_cases revInner : ReversedTerminalBeneathCeiling x h g q
