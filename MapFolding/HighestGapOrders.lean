@@ -1300,7 +1300,7 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
       (GapCovered x h g ∨ g = 0 ∨ g = Fin.last w.length) →
       (∃ q : Gap w, h (gapRun w q) < h (gapRun w g) ∧
         (∀ p : Gap w, p ≠ g → (gapSegment order injective p).Within (gapSegment order injective q)) ∧
-        (1 < w.length → ¬ AdjacentCeilingsWithExtremePort x g q) ∧
+        (1 < w.length → ¬ AdjacentHighestCeilings g q) ∧
         (1 < w.length →
           ((g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length)) →
           ¬ NestedTerminalCeilingAnchorsInDrawing x h g q) ∧
@@ -1346,7 +1346,7 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
       have lower := lt_of_le_of_ne belongs.height_le
         (fun level => oldQ (gapSegment_injective order injective (belongs.eq_of_height_eq checked level)))
       simpa only [Segment.height, gapSegment_height] using lower
-    by_cases adjacent : 1 < w.length ∧ AdjacentCeilingsWithExtremePort x g q
+    by_cases adjacent : 1 < w.length ∧ AdjacentHighestCeilings g q
     · exact adjacent.2.exists_layout order injective checked adjacent.1 low belowQ smaller first
     by_cases nestedTerminals : 1 < w.length ∧
         ((g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length)) ∧

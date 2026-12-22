@@ -884,6 +884,138 @@ theorem check_repairFinish {past : List Run} {r : Run}
     · simpa [exposedFinish, dir] using maxBound s.right
         (List.mem_cons_of_mem _ (List.mem_map_of_mem hs))
 
+
+/-- Removing a lower terminal run preserves the centerline and matching
+conditions. If it can affect only the last gap of the surviving roof,
+extending that gap gives a checked drawing of the shorter word. -/
+theorem check_repairFinish_of_two_highest_last_runs {pre : List Run} {roof tip : Run}
+    (checked : check (pre ++ [roof, tip]) = true)
+    (unmarked : roof.marks = []) (upper : ∀ s ∈ pre, s.height < tip.height)
+    (low : tip.height < roof.height) :
+    check (repairFinish pre roof) = true := by
+  let keep := pre ++ [roof]
+  have full : check (keep ++ [tip]) = true := by simpa only [keep, List.append_assoc, List.singleton_append] using checked
+  have facts := RunConditions.of_check full
+  have path := (RunConnections.of_check full).prefix
+  have joined : (keep.zip keep.tail).all (fun p => joins keep p.1 p.2) = true :=
+    List.all_eq_true.mpr (fun p mem => path.connectors _ _ mem)
+  have head : (keep.head?.map Run.forward).getD false = true := by
+    have old := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp full).1).1
+    simp only [simpleCenterline, Bool.and_eq_true] at old
+    have heading := old.1.1.1.1.1.2
+    cases pre <;> simpa [keep] using heading
+  have nonempty : keep.isEmpty = false := by simp [keep]
+  have ordered : keep.all Run.wellOrdered = true := by
+    have := facts.ordered
+    rw [List.all_append, Bool.and_eq_true] at this
+    exact this.1
+  have heights : (keep.map Run.height).Nodup := by
+    have := facts.heights
+    rw [List.map_append, List.nodup_append] at this
+    exact this.1
+  have simple : simpleCenterline keep = true := by
+    simp [simpleCenterline, nonempty, head, ordered, heights, path.stations, joined]
+    exact fun s mem a b mark => path.marks s mem (a,b) mark
+  have matched : matchingRays keep = true := by
+    have onFull := facts.matched
+    unfold matchingRays at onFull ⊢
+    apply List.all_eq_true.mpr
+    intro r mem
+    have rChecks := List.all_eq_true.mp onFull r (List.mem_append_left _ mem)
+    apply List.all_eq_true.mpr
+    intro m hm
+    have lowChecks := List.all_eq_true.mp rChecks m hm
+    rw [List.all_append, Bool.and_eq_true] at lowChecks
+    exact lowChecks.1
+  have highest (s : Run) (mem : s ∈ pre) : s.height ≤ roof.height := (upper s mem).le.trans low.le
+  refine check_repairFinish simple matched highest ⟨?_, ?_⟩
+  · intro s mem a b seg covered
+    have original := balance_of_check full (List.mem_append_left _ (List.mem_append_left _ mem)) seg
+      ((constrained_without_highest keep a b (upper s mem).le).trans covered)
+    rwa [visibleBalance_without_highest keep a b (upper s mem).le] at original
+  · intro a b seg awayA awayB _
+    simp only [Run.segments, Run.forward, Run.points, unmarked, List.map_nil] at seg
+    split at seg <;> simp_all
+
+/-- Extending a final run retains the earlier runs up to a translation,
+and contains the translated interval of the old final run. -/
+theorem repairFinish_extends {pre : List Run} {roof : Run} :
+    ∃ cap, repairFinish pre roof = pre.map (Run.reindex Nat.succ id) ++ [cap] ∧
+      cap.height = roof.height ∧ cap.marks = roof.marks.map (fun m => (m.1 + 1, m.2)) ∧
+      cap.left ≤ roof.left + 1 ∧ roof.right + 1 ≤ cap.right := by
+  let shifted := pre.map shiftRight
+  let old := shiftRight roof
+  let cap := old.withFinish (exposedFinish shifted old)
+  refine ⟨cap,rfl,rfl,rfl, ?_⟩
+  have oldValues : old.start = roof.start + 1 ∧ old.finish = roof.finish + 1 := ⟨rfl,rfl⟩
+  have cover : min old.start (exposedFinish shifted old) ≤ min old.start old.finish ∧
+      max old.start old.finish ≤ max old.start (exposedFinish shifted old) := by
+    cases dir : old.forward
+    · have orientation : ¬ old.start < old.finish := of_decide_eq_false dir
+      simp only [exposedFinish, dir, Bool.false_eq_true, ite_false]
+      omega
+    · have orientation : old.start < old.finish := of_decide_eq_true dir
+      have bound : old.finish < (old.finish :: shifted.map Run.right).max!.succ :=
+        Nat.lt_succ_of_le ((List.max?_eq_some_iff.mp (List.max?_eq_some_max (by simp))).2 _
+          List.mem_cons_self)
+      simp only [exposedFinish, dir, ite_true]
+      omega
+  change min old.start (exposedFinish shifted old) ≤ min roof.start roof.finish + 1 ∧
+    max roof.start roof.finish + 1 ≤ max old.start (exposedFinish shifted old)
+  rw [oldValues.1, oldValues.2] at cover
+  omega
+
+/-- The last run of a checked path lies inside the horizontal span
+of the preceding run if its height lies strictly between the heights
+at the preceding turn. -/
+theorem final_run_span_within_of_between_heights {pre : List Run} {roof tip : Run}
+    (checked : check (pre ++ [roof, tip]) = true) (nonempty : pre ≠ [])
+    (upper : ∀ s ∈ pre, s.height < tip.height) (low : tip.height < roof.height) :
+    roof.left ≤ tip.left ∧ tip.right ≤ roof.right := by
+  have adjacent (pre post : List Run) (a b : Run) :
+      (a,b) ∈ (pre ++ a :: b :: post).zip (pre ++ a :: b :: post).tail := by
+    induction pre with
+    | nil => simp
+    | cons p pre ih =>
+      cases pre with
+      | nil => simp
+      | cons q tail =>
+        simp only [List.cons_append, List.tail_cons, List.zip_cons_cons, List.mem_cons] at ih ⊢
+        exact Or.inr ih
+  let port := pre.getLast nonempty
+  have split : pre = pre.dropLast ++ [port] := (List.dropLast_append_getLast nonempty).symm
+  have before : (port, roof) ∈ (pre ++ [roof, tip]).zip (pre ++ [roof, tip]).tail := by
+    have eq : pre ++ [roof,tip] = pre.dropLast ++ [port,roof,tip] := calc
+      _ = (pre.dropLast ++ [port]) ++ [roof,tip] := congrArg (· ++ [roof,tip]) split
+      _ = _ := by simp
+    rw [eq]
+    exact adjacent pre.dropLast [tip] port roof
+  have after : (roof, tip) ∈ (pre ++ [roof, tip]).zip (pre ++ [roof, tip]).tail := adjacent pre [] roof tip
+  have previous := joins_of_check checked before
+  have final := joins_of_check checked after
+  simp only [joins, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at previous final
+  have lower := upper port (List.getLast_mem nonempty)
+  have clear := List.all_eq_true.mp previous.2 tip (by simp)
+  rw [min_eq_left (lower.trans low).le, max_eq_right (lower.trans low).le, previous.1.1] at clear
+  have misses : tip.covers roof.start = false := by
+    simpa [lower,low] using clear
+  have joined : roof.finish = tip.start := final.1.1
+  have different : roof.forward ≠ tip.forward := final.1.2
+  cases turn : roof.forward <;> cases terminal : tip.forward <;>
+    rw [turn,terminal] at different <;> try contradiction
+  · have leftwards : ¬ roof.start < roof.finish := of_decide_eq_false turn
+    have rightwards : tip.start < tip.finish := of_decide_eq_true terminal
+    simp only [Run.covers, Run.left, Run.right, min_eq_left rightwards.le, max_eq_right rightwards.le,
+      min_eq_right (Nat.le_of_not_gt leftwards), max_eq_left (Nat.le_of_not_gt leftwards),
+      Bool.and_eq_false_iff, decide_eq_false_iff_not] at misses ⊢
+    omega
+  · have rightwards : roof.start < roof.finish := of_decide_eq_true turn
+    have leftwards : ¬ tip.start < tip.finish := of_decide_eq_false terminal
+    simp only [Run.covers, Run.left, Run.right, min_eq_right (Nat.le_of_not_gt leftwards),
+      max_eq_left (Nat.le_of_not_gt leftwards), min_eq_left rightwards.le, max_eq_right rightwards.le,
+      Bool.and_eq_false_iff, decide_eq_false_iff_not] at misses ⊢
+    omega
+
 /-- The highest run of a checked drawing can be extended to a final
 endpoint strictly beyond all previous runs. -/
 theorem exists_extreme_finish_of_highest {past : List Run} {r : Run}
