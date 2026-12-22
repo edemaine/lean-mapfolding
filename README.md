@@ -883,8 +883,8 @@ tunnel's containment relations with the retained prefix. Reversing the
 run list gives the corresponding repair at the initial end.
 At either endpoint, the cap can start below retained runs that miss it.
 Raising it above the retained runs and below the rest of the chain preserves
-the checks and the height order at every overlap. The repair then restores
-the whole chain.
+the checks, the height order at every overlap, and the comparisons that govern
+mixed east and west turns. The repair then restores the whole chain.
 A second-highest terminal gap can be deleted when the highest gap is
 interior and nonadjacent. A disjoint terminal gap never hides rays from
 the higher run. An overlapping terminal gap lies entirely under it by

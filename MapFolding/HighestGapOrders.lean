@@ -1296,7 +1296,7 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
       ¬ HasDisjointTopCeilingAnchors first x h g →
       ¬ MixedFinalRuns x h →
       ¬ MixedInitialRuns x h →
-      ¬ RaisableTerminalRunChain x h →
+      ¬ RaisableMixedTerminalRuns x h →
       (GapCovered x h g ∨ g = 0 ∨ g = Fin.last w.length) →
       (∃ q : Gap w, h (gapRun w q) < h (gapRun w g) ∧
         (∀ p : Gap w, p ≠ g → (gapSegment order injective p).Within (gapSegment order injective q)) ∧
@@ -1337,7 +1337,7 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
   · exact finalChain.exists_layout (order := order) (inj := injective) checked smaller first
   by_cases initialChain : MixedInitialRuns x h
   · exact initialChain.exists_layout (order := order) (inj := injective) checked smaller first
-  by_cases raiseChain : RaisableTerminalRunChain x h
+  by_cases raiseChain : RaisableMixedTerminalRuns x h
   · exact raiseChain.exists_layout (order := order) (inj := injective) (fun {_ _} => stations) checked smaller first
   have noVisible (j : Fin w.length) : ¬ VisibleToGap x h j g := by
     intro sees
