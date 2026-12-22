@@ -178,4 +178,40 @@ theorem solveAssignment_correct_of_remaining_ceiling_and_six_ray_cases
       (ComponentAssembly.compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps orders) mv,
     solveAssignment_complete_iff_remaining_north_cases_with_six_rays.mpr complete mv⟩
 
+/-- The north-opening cases left after using the five-ray certificates
+and joining exposed factors that admit extreme finishes. -/
+def RemainingNorthCompletenessAfterExposedSplits : Prop :=
+  RemainingNorthCompletenessWith (fun w =>
+    ¬ (DoubleDescentValleyTail w ∨ DoubleDescentValleyTail (reverseWord w)) →
+    ¬ DoubleDescentFourTurns w →
+    3 < (w.filter (fun j => !j.switchWalls)).length →
+    5 < (w.filter Junction.switchWalls).length →
+    ¬ HasExposedSplitWithKnownTurnPatterns w →
+    FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true)
+
+theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits :
+    (∀ {n : Nat} (mv : Assignment (n + 1)), FlatFoldable mv → solveAssignment mv = true) ↔
+      RemainingNorthCompletenessAfterExposedSplits := by
+  constructor
+  · intro complete w _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ head last valley _ _ _ _ _
+    exact (solveAssignment_complete_iff_north_endpoint_with_east_before_west.mp complete) w head last valley
+  · intro complete
+    apply solveAssignment_complete_iff_remaining_north_cases_with_six_rays.mpr
+    intro w len obs chains turns cont splice alt right nested pairs unarranged rejected count adjusted
+      reduced long separated highest smaller head last valley double pattern many rays folded
+    by_cases split : HasExposedSplitWithKnownTurnPatterns w
+    · exact split.accepted
+    · exact complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
+        count adjusted reduced long separated highest smaller head last valley double pattern many rays split folded
+
+/-- Both residual obligations suffice for correctness of the cached solver. -/
+theorem solveAssignment_correct_of_remaining_ceiling_and_exposed_split_cases
+    (orders : ComponentAssembly.RemainingHighestGapOrdersAfterPairedCaps)
+    (complete : RemainingNorthCompletenessAfterExposedSplits)
+    {n : Nat} (mv : Assignment (n + 1)) :
+    solveAssignment mv = true ↔ FlatFoldable mv :=
+  ⟨ComponentAssembly.solveAssignment_sound_of_compatible_drawing_orders
+      (ComponentAssembly.compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps orders) mv,
+    solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits.mpr complete mv⟩
+
 end MapFolding.GluingCandidate

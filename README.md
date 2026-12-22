@@ -894,12 +894,16 @@ ceilings on different pages can also use nested anchors, with the
 higher ceiling enclosing the lower one.
 The remaining north-opening completeness cases have at least six ray
 letters and four turns. They exclude both double-descent valley orientations
-and the turn sequences EEWE, EEWW, and WEWW.
+and the turn sequences EEWE, EEWW, and WEWW. They also exclude words
+that split into two terminally exposed factors with known extreme-finish
+constructions. These include factors with at most two turns, alternating
+three-turn factors, and the double descents with a leading west cone.
 [FourRayCompleteness.lean](MapFolding/FourRayCompleteness.lean) checks the
 reduced words with at most four rays using explicit diagrams and LRAT refutations.
 [FiveRayCompleteness.lean](MapFolding/FiveRayCompleteness.lean) reduces the
 five-ray cases to checked drawings and refuted contiguous factors. It combines
-this completeness reduction with the remaining ceiling orders for soundness.
+the five-ray and exposed-split reductions with the remaining ceiling orders
+for soundness.
 The reduced-word criterion excludes adjacent EE and WW. Deleting
 such a pair preserves cached acceptance and static
 foldability.

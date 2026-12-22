@@ -3828,21 +3828,11 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_four_turn_patte
     · exact complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
         count adjusted reduced long separated highest smaller head last before double shape many rays folded
 
-/-- Completeness follows from exposed splits of reduced ray-ended
-valleys and extreme finishes of reduced exposed factors with ray endpoints.
-The construction handles all exposed words with at most two turns
-and both types of exposed three-turn words with alternating turns.
-It also handles double descents with a leading west cone and at most
-one west turn after the descent. -/
-theorem solveAssignment_complete_of_reduced_exposure
-    (split : ∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
-      w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
-      [.east,.west] <+ w → ¬ [.east,.west] <:+: w →
-      2 < (w.filter (fun j => !j.switchWalls)).length → ¬ HasLongAlternatingRayRun w →
-      ¬ (ArrangedValleyContinuation w ∨ ArrangedValleySplice w ∨ ArrangedNestedValleyPrefix w ∨
-        ArrangedRightValleyPrefix w ∨ AlternatingThreeTurnValley w) →
-      FlatFoldable (Assignment.fromJunctions false w.get) → HasTerminalExposureSplit w)
-    (finish : ∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
+/-- To place an exposed word's finish at a horizontal extreme, it
+suffices to solve the reduced cases among its subwords. -/
+theorem extreme_finish_of_terminal_exposure_of_subwords
+    (input : List Junction)
+    (finish : ∀ w : List Junction, w <+ input → TurnContraction.NoEqualTurnPair w →
       w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
       .east ∈ w → ¬ [.east,.west] <:+: w →
       2 < (w.filter (fun j => !j.switchWalls)).length → ¬ HasLongAlternatingRayRun w →
@@ -3853,10 +3843,13 @@ theorem solveAssignment_complete_of_reduced_exposure
       (∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) →
       ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
         RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = w ∧
-          ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left) :
-    ∀ {n : Nat} (mv : Assignment (n + 1)), FlatFoldable mv → solveAssignment mv = true := by
+          ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left)
+    (exposed : ∃ (first : Bool) (layout : TunnelWallOrder first input.get), layout.TerminalPageExposed) :
+    ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
+      RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = input ∧
+        ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left := by
   classical
-  have all : ∀ w : List Junction,
+  have all : ∀ w : List Junction, w <+ input →
       (∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) →
       ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
         RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = w ∧
@@ -3864,7 +3857,7 @@ theorem solveAssignment_complete_of_reduced_exposure
     intro w
     induction w using (measure (fun w : List Junction => w.length)).wf.induction with
     | h w ih =>
-      intro exposed
+      intro sub exposed
       by_cases long : HasLongAlternatingRayRun w
       · obtain ⟨leading,trailing,ray,n,rfl,many⟩ := long
         let short := leading ++ RayDiagram.alternatingRayWord ray n ++ trailing
@@ -3874,7 +3867,13 @@ theorem solveAssignment_complete_of_reduced_exposure
         obtain ⟨phase,layout,free⟩ := exposed
         have shortExposed := exists_terminal_page_exposed_shorten_alternating_rays phase leading trailing ray n many
           ⟨layout,free⟩
-        obtain ⟨pre,last,checked,read,extreme⟩ := ih short smaller ⟨phase,shortExposed⟩
+        have block (label : RayMatching.Ray) (size : Nat) :
+            RayDiagram.alternatingRayWord label size <+ RayDiagram.alternatingRayWord label (size + 2) := by
+          induction size generalizing label with
+          | zero => exact List.nil_sublist _
+          | succ k ih => exact (ih _).cons_cons _
+        let part := ((block ray n).append_left leading).append_right trailing
+        obtain ⟨pre,last,checked,read,extreme⟩ := ih short smaller (part.trans sub) ⟨phase,shortExposed⟩
         exact RayDiagram.exists_check_extend_alternating_rays_of_extreme_finish checked extreme
           leading trailing ray n read (by omega)
       by_cases noEast : .east ∉ w
@@ -3898,6 +3897,7 @@ theorem solveAssignment_complete_of_reduced_exposure
           simp only [List.length_append,List.length_singleton] at len
           omega
         obtain ⟨pre,last,checked,tag,extreme⟩ := ih short size
+          ((read ▸ List.sublist_append_left short [.west]).trans sub)
           ((terminalExposure_append_west_iff short).mp (read.symm ▸ exposed))
         obtain ⟨earlier,ending,valid,newRead,outside⟩ :=
           RayDiagram.check_append_no_east_of_extreme_finish checked extreme [.west] (by decide)
@@ -3910,7 +3910,8 @@ theorem solveAssignment_complete_of_reduced_exposure
         have turn : j.switchWalls = false := Bool.eq_false_iff.mpr head
         have tailExposed : ∃ (phase : Bool) (layout : TunnelWallOrder phase tail.get), layout.TerminalPageExposed :=
           terminalExposure_of_suffix (u := [j]) exposed
-        obtain ⟨pre,last,checked,tag,extreme⟩ := ih tail (Nat.lt_succ_self _) tailExposed
+        obtain ⟨pre,last,checked,tag,extreme⟩ := ih tail (Nat.lt_succ_self _)
+          (((List.Sublist.refl tail).cons j).trans sub) tailExposed
         have kind : j = .east ∨ j = .west := by cases j <;> simp_all [Junction.switchWalls]
         rcases kind with rfl | rfl
         · obtain ⟨before,ending,valid,read,outside⟩ :=
@@ -3925,6 +3926,7 @@ theorem solveAssignment_complete_of_reduced_exposure
         have size : (leading ++ trailing).length < (leading ++ (TurnContraction.turnPair east ++ trailing)).length := by
           simp [TurnContraction.turnPair]
         obtain ⟨pre,last,checked,read,extreme⟩ := ih (leading ++ trailing) size
+          (((List.sublist_append_right (TurnContraction.turnPair east) trailing).append_left leading).trans sub)
           ((terminalExposure_turn_pair_iff leading trailing east).mp exposed)
         exact RayDiagram.exists_check_insert_turn_pair_of_extreme_finish read checked extreme east
       by_cases few : (w.filter (fun j => !j.switchWalls)).length ≤ 1
@@ -4007,12 +4009,121 @@ theorem solveAssignment_complete_of_reduced_exposure
           leadsToDoubleDescent.2 exposed
       by_cases doubleDescentThenWest : DoubleDescentValleyTail w
       · exact doubleDescentThenWest.extreme_finish shape exposed
-      exact finish w shape head lastRay hasEast noEW (by omega) long westEastWest eastWestEast
+      exact finish w sub shape head lastRay hasEast noEW (by omega) long westEastWest eastWestEast
         leadsToDoubleDescent doubleDescentThenWest exposed
+  exact all input (List.Sublist.refl _) exposed
+
+/-- An exposed factor with at most two turns has a checked drawing
+ending at a horizontal extreme, regardless of the number of rays. -/
+theorem extreme_finish_of_terminal_exposure_of_at_most_two_turns
+    {w : List Junction} (few : (w.filter (fun j => !j.switchWalls)).length ≤ 2)
+    (exposed : ∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) :
+    ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
+      RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = w ∧
+        ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left := by
+  apply extreme_finish_of_terminal_exposure_of_subwords w _ exposed
+  intro u sub _ _ _ _ _ many
+  exact (many.not_ge ((sub.filter (fun j => !j.switchWalls)).length_le.trans few)).elim
+
+/-- An exposed factor with three alternating turns also has a checked
+drawing with an extreme finish. A proper reduction of its turn
+sequence leaves at most two turns. -/
+theorem extreme_finish_of_terminal_exposure_of_three_alternating_turns
+    {w : List Junction} (turns : w.filter (fun j => !j.switchWalls) = [.west, .east, .west] ∨
+      w.filter (fun j => !j.switchWalls) = [.east, .west, .east])
+    (exposed : ∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) :
+    ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
+      RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = w ∧
+        ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left := by
+  apply extreme_finish_of_terminal_exposure_of_subwords w _ exposed
+  intro u sub _ _ _ _ _ many _ notWEW notEWE
+  have length : (w.filter (fun j => !j.switchWalls)).length = 3 := by
+    rcases turns with h | h <;> rw [h] <;> rfl
+  have same := (sub.filter (fun j => !j.switchWalls)).eq_of_length_le (by omega)
+  rcases turns with wew | ewe
+  · exact (notWEW (same.trans wew)).elim
+  · exact (notEWE (same.trans ewe)).elim
+
+/-- Turn patterns for which terminal exposure gives an extreme finish.
+The double descents can have any leading west cone. -/
+def TerminalExposureTurnPattern (w : List Junction) : Prop :=
+  .east ∉ w ∨ (w.filter (fun j => !j.switchWalls)).length ≤ 2 ∨
+    w.filter (fun j => !j.switchWalls) = [.west, .east, .west] ∨
+    w.filter (fun j => !j.switchWalls) = [.east, .west, .east] ∨
+    TurnContraction.NoEqualTurnPair w ∧
+      ((¬ [.east, .west] <+ w ∧ (w.filter (fun j => j == .east)).length = 2) ∨ DoubleDescentValleyTail w)
+
+theorem TerminalExposureTurnPattern.extreme_finish {w : List Junction}
+    (shape : TerminalExposureTurnPattern w)
+    (exposed : ∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) :
+    ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
+      RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = w ∧
+        ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left := by
+  rcases shape with noEast | few | wew | ewe | ⟨reduced, ⟨peak, twoEast⟩ | valley⟩
+  · obtain ⟨pre, last, read, checked, _, extreme⟩ := RayDiagram.exists_of_no_east_with_extreme_finish w noEast
+    exact ⟨pre, last, checked, read, RayDiagram.extreme_finish_strict_of_check checked extreme⟩
+  · exact extreme_finish_of_terminal_exposure_of_at_most_two_turns few exposed
+  · exact extreme_finish_of_terminal_exposure_of_three_alternating_turns (Or.inl wew) exposed
+  · exact extreme_finish_of_terminal_exposure_of_three_alternating_turns (Or.inr ewe) exposed
+  · exact no_valley_two_east_extreme_finish_of_terminal_exposure reduced peak twoEast exposed
+  · exact valley.extreme_finish reduced exposed
+
+/-- The factors on both sides of a split have exposed terminal walls
+and turn patterns that admit extreme finishes. -/
+def HasExposedSplitWithKnownTurnPatterns (w : List Junction) : Prop :=
+  ∃ u v, w = u ++ reverseWord v ∧
+    ∀ factor ∈ [u, v], TerminalExposureTurnPattern factor ∧
+      ∃ (phase : Bool) (layout : TunnelWallOrder phase factor.get), layout.TerminalPageExposed
+
+theorem HasExposedSplitWithKnownTurnPatterns.accepted {w : List Junction}
+    (split : HasExposedSplitWithKnownTurnPatterns w) : solveWordCached w = true := by
+  obtain ⟨u, v, rfl, factors⟩ := split
+  obtain ⟨shapeU, exposedU⟩ := factors u (by simp)
+  obtain ⟨shapeV, exposedV⟩ := factors v (by simp)
+  obtain ⟨pre, a, checkedA, readA, outsideA⟩ := shapeU.extreme_finish exposedU
+  obtain ⟨post, b, checkedB, readB, outsideB⟩ := shapeV.extreme_finish exposedV
+  have weak {earlier : List RayDiagram.Run} {last : RayDiagram.Run}
+      (outside : ∀ s ∈ earlier, if last.forward then s.right < last.finish else last.finish < s.left)
+      (s : RayDiagram.Run) (mem : s ∈ earlier) :
+      if last.forward then s.right ≤ last.finish else last.finish ≤ s.left := by
+    have strict := outside s mem
+    cases dir : last.forward <;> simp only [dir, Bool.false_eq_true, ↓reduceIte] at strict ⊢ <;> exact strict.le
+  obtain ⟨runs, checked, read⟩ :=
+    RayDiagram.exists_check_splice_at_extreme_finish checkedA checkedB (weak outsideA) (weak outsideB)
+  exact (AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨runs, by rwa [readA, readB] at read, checked⟩
+
+/-- Completeness follows from exposed splits of reduced ray-ended
+valleys and extreme finishes of reduced exposed factors with ray endpoints.
+The construction handles all exposed words with at most two turns
+and both types of exposed three-turn words with alternating turns.
+It also handles double descents with a leading west cone and at most
+one west turn after the descent. -/
+theorem solveAssignment_complete_of_reduced_exposure
+    (split : ∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
+      w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
+      [.east,.west] <+ w → ¬ [.east,.west] <:+: w →
+      2 < (w.filter (fun j => !j.switchWalls)).length → ¬ HasLongAlternatingRayRun w →
+      ¬ (ArrangedValleyContinuation w ∨ ArrangedValleySplice w ∨ ArrangedNestedValleyPrefix w ∨
+        ArrangedRightValleyPrefix w ∨ AlternatingThreeTurnValley w) →
+      FlatFoldable (Assignment.fromJunctions false w.get) → HasTerminalExposureSplit w)
+    (finish : ∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
+      w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
+      .east ∈ w → ¬ [.east,.west] <:+: w →
+      2 < (w.filter (fun j => !j.switchWalls)).length → ¬ HasLongAlternatingRayRun w →
+      w.filter (fun j => !j.switchWalls) ≠ [.west,.east,.west] →
+      w.filter (fun j => !j.switchWalls) ≠ [.east,.west,.east] →
+      ¬ (¬ [.east,.west] <+ w ∧ (w.filter (fun j => j == .east)).length = 2) →
+      ¬ DoubleDescentValleyTail w →
+      (∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) →
+      ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
+        RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = w ∧
+          ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left) :
+    ∀ {n : Nat} (mv : Assignment (n + 1)), FlatFoldable mv → solveAssignment mv = true := by
   apply solveAssignment_complete_of_terminal_exposure_splits
     (flatFoldable_hasTerminalExposureSplit_iff_reduced_valleys.mpr split)
   intro w first exposed
-  obtain ⟨pre,last,checked,read,outside⟩ := all w ⟨first,exposed⟩
+  obtain ⟨pre,last,checked,read,outside⟩ :=
+    extreme_finish_of_terminal_exposure_of_subwords w (fun u _ => finish u) ⟨first,exposed⟩
   refine ⟨pre,last,checked,read,fun s sm => ?_⟩
   have h := outside s sm
   cases dir : last.forward <;> simp only [dir, Bool.false_eq_true, ↓reduceIte] at h ⊢ <;> exact h.le
