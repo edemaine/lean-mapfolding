@@ -862,6 +862,8 @@ component and lack these attachment and two-ceiling certificates. When their top
 disjoint, the remaining gaps belong to one common lower component.
 When both top gaps are terminal, the order of the lower walls follows
 by induction on the word with those two terminal turns removed.
+For two disjoint terminal gaps, rising overlaps and link intervals in
+the drawing can then certify the placements of both ceilings.
 The remaining north-opening completeness cases have at least five ray
 letters and four turns. They exclude both double-descent valley orientations
 and the turn sequences EEWE, EEWW, and WEWW.

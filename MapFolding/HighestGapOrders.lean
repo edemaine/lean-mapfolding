@@ -3,7 +3,7 @@ import MapFolding.CoveredCeilingSideCaps
 import MapFolding.PairedCeilingContraction
 import MapFolding.RunHeightRedraw
 import MapFolding.DisjointAnchors
-import MapFolding.TerminalWindow
+import MapFolding.AnchorGeometry
 
 /-! At the unique highest gap, a turn-only child can expose a wall for
 an attaching turn by sweeping the child together with the highest gap. -/
@@ -1267,7 +1267,8 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
           (gapSegment order injective base).height < (gapSegment order injective q).height ∧
           (∀ p : Gap w, p ≠ g → p ≠ q → (gapSegment order injective p).Within (gapSegment order injective base)) ∧
           ((g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length) →
-            HasLowerOrderBetweenTerminalCeilings first x h))) →
+            HasLowerOrderBetweenTerminalCeilings first x h ∧
+              ¬ DisjointCeilingAnchorsInDrawing x h g q))) →
       (∀ m (chain : CoveredCeilingChain order injective g m), GapCovered x h g →
         ∃ t j, chain.Owns t j.castSucc ∧ chain.Owns t j.succ ∧ (w.get j).switchWalls = true ∧
           ¬ (t = 0 ∧ 0 < m ∧ x (gapLeft w g) ≤ (chain.component 0).val.val.spanLeft)) →
@@ -1320,13 +1321,26 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
         have nd : base.val ≠ w.length := fun eq => right (Fin.ext eq)
         have := base.isLt
         omega
-      rcases ends with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · exact exists_lower_order_between_terminal_ceilings order injective checked
-          (long baseNotG baseNotQ) (fun p oldG oldQ =>
-            ⟨(belowQ p oldG oldQ).trans low, belowQ p oldG oldQ⟩) smaller
-      · exact exists_lower_order_between_terminal_ceilings order injective checked
-          (long baseNotQ baseNotG) (fun p oldQ oldG =>
-            ⟨belowQ p oldG oldQ, (belowQ p oldG oldQ).trans low⟩) smaller
+      have lowerOrder : HasLowerOrderBetweenTerminalCeilings first x h := by
+        rcases ends with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+        · exact exists_lower_order_between_terminal_ceilings order injective checked
+            (long baseNotG baseNotQ) (fun p oldG oldQ =>
+              ⟨(belowQ p oldG oldQ).trans low, belowQ p oldG oldQ⟩) smaller
+        · exact exists_lower_order_between_terminal_ceilings order injective checked
+            (long baseNotQ baseNotG) (fun p oldQ oldG =>
+              ⟨belowQ p oldG oldQ, (belowQ p oldG oldQ).trans low⟩) smaller
+      refine ⟨lowerOrder, fun geometry => anchored ⟨q, overlap, low, belowQ, ?_⟩⟩
+      have lowerOrder' : ∃ walls : PartialWallOrder first w.get ((Finset.univ.erase g).erase q),
+          ∀ p ∈ (Finset.univ.erase g).erase q, ∀ s ∈ (Finset.univ.erase g).erase q,
+            h (gapRun w p) < h (gapRun w s) → GapOverlap x p s →
+              InsideTunnel (StackAssembly.coordinateInterval walls.coord p) (StackAssembly.coordinateInterval walls.coord s) := by
+        rcases ends with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+        · exact lowerOrder
+        · rwa [Finset.erase_right_comm]
+      obtain ⟨walls, nested⟩ := lowerOrder'
+      exact geometry.realize order injective (fun {_ _} => stations) checked overlap
+        (fun p oldG oldQ => ⟨(belowQ p oldG oldQ).trans low, belowQ p oldG oldQ⟩)
+        walls (fun pm sm ov lt => nested _ pm _ sm lt ov)
   by_cases relevant : GapCovered x h g
   · exact finish (Or.inl relevant)
       (single_lower_gap_of_covered_highest_without_visible_ray order injective
