@@ -861,6 +861,9 @@ share an outer tunnel, the neighboring rays also rule out nesting
 across the two folded pages. The rule uses either matching rays at the
 two turns or a consecutive matching ray beyond the second turn.
 These rules apply when the terminal ceiling overlaps a retained interior gap.
+When the two highest gaps are consecutive at an endpoint and removing them
+leaves an extreme endpoint, a single spanning cap provides a shorter drawing.
+The retained walls keep their order when both ceilings are restored.
 A ceiling can span two anchors with the same strict
 containers when the slots agree with the ports on each folded page.
 Every insertion that encloses a retained tunnel has such anchors at

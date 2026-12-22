@@ -212,6 +212,110 @@ private theorem gapHeights_drawWord {w : List Junction} {x : WordPoint w → Nat
   funext r
   simp [List.map_map, Function.comp_def, List.length_zip, Run.points]
 
+/-- The final two indexed gaps are distinct high runs, both unmarked,
+when the preceding gaps are all lower. -/
+theorem two_higher_final_runs {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (checked : check (drawWord x h) = true) (long : 1 < w.length)
+    {g : Gap w} (penultimate : g.val + 1 = w.length)
+    (low : h (gapRun w (Fin.last w.length)) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ Fin.last w.length → h (gapRun w p) < h (gapRun w (Fin.last w.length))) :
+    ∃ (pre : List Run) (roof tip : Run), drawWord x h = pre ++ [roof, tip] ∧ pre ≠ [] ∧
+      roof.marks = [] ∧ tip.marks = [] ∧
+      h (gapRun w g) = roof.height ∧ h (gapRun w (Fin.last w.length)) = tip.height ∧
+      tip.height < roof.height ∧ ∀ s ∈ pre, s.height < tip.height := by
+  let runs := drawWord x h
+  let q := Fin.last w.length
+  let columns := (List.finRange (w.length + 1)).map (h ∘ gapRun w)
+  have atColumn (p : Gap w) : columns[p.val]? = some (h (gapRun w p)) := by
+    have inList : p.val < (List.finRange (w.length + 1)).length := by simpa using p.isLt
+    have get : (List.finRange (w.length + 1))[p.val] = p := Fin.ext (by simp)
+    rw [show columns = _ from rfl, List.getElem?_map, List.getElem?_eq_getElem inList, get]
+    rfl
+  have data : gapHeights runs = columns := gapHeights_drawWord order
+  have runNonempty : runs ≠ [] := fun eq => by simp [show drawWord x h = [] from eq, check, simpleCenterline] at checked
+  let front := runs.dropLast
+  let tip := runs.getLast runNonempty
+  have split : runs = front ++ [tip] := (List.dropLast_append_getLast runNonempty).symm
+  have dataTip : gapHeights front ++ List.replicate (tip.marks.length+1) tip.height = columns := by
+    rw [split] at data
+    simpa only [gapHeights, List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil] using data
+  have count : (gapHeights front).length + (tip.marks.length + 1) = w.length + 1 := by
+    simpa only [columns, List.length_append, List.length_map, List.length_replicate,
+      List.length_finRange] using congrArg List.length dataTip
+  have suffixTip (p : Gap w) (before : (gapHeights front).length ≤ p.val) :
+      h (gapRun w p) = tip.height := by
+    have atP := atColumn p
+    rw [← dataTip, List.getElem?_append_right before] at atP
+    have bound : p.val - (gapHeights front).length < tip.marks.length + 1 := by
+      have := p.isLt
+      omega
+    simpa only [List.getElem?_replicate, ite_eq_left bound, Option.some.injEq] using atP.symm
+  have tipHeight : h (gapRun w q) = tip.height := suffixTip q (by change _ ≤ w.length; omega)
+  have tipEmpty : tip.marks = [] := by
+    by_contra nonempty
+    have pos := List.length_pos_iff.mpr nonempty
+    have eq := suffixTip g (by omega)
+    exact low.ne (tipHeight.trans eq.symm)
+  have frontLength : (gapHeights front).length = w.length := by
+    rw [tipEmpty, List.length_nil] at count
+    omega
+  have frontNonempty : front ≠ [] := by
+    intro eq
+    rw [eq] at frontLength
+    simp [gapHeights] at frontLength
+    omega
+  let pre := front.dropLast
+  let roof := front.getLast frontNonempty
+  have splitFront : front = pre ++ [roof] := (List.dropLast_append_getLast frontNonempty).symm
+  have draw : drawWord x h = pre ++ [roof,tip] := by
+    simpa only [splitFront, List.append_assoc, List.singleton_append] using split
+  have dataRoof : (gapHeights pre ++ List.replicate (roof.marks.length+1) roof.height) ++ [tip.height] = columns := by
+    rw [splitFront, tipEmpty] at dataTip
+    simpa only [gapHeights, List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+      List.length_nil, List.replicate_succ, List.replicate_zero] using dataTip
+  have roofLength : (gapHeights pre).length + (roof.marks.length + 1) = w.length := by
+    rw [splitFront] at frontLength
+    simpa only [gapHeights, List.flatMap_append, List.flatMap_cons, List.flatMap_nil,
+      List.append_nil, List.length_append, List.length_replicate] using frontLength
+  have suffixRoof (p : Gap w) (left : (gapHeights pre).length ≤ p.val) (right : p.val < w.length) :
+      h (gapRun w p) = roof.height := by
+    have atP := atColumn p
+    rw [← dataRoof, List.getElem?_append_left (by simpa [roofLength] using right),
+      List.getElem?_append_right left] at atP
+    have bound : p.val - (gapHeights pre).length < roof.marks.length + 1 := by omega
+    simpa only [List.getElem?_replicate, ite_eq_left bound, Option.some.injEq] using atP.symm
+  have roofHeight : h (gapRun w g) = roof.height := suffixRoof g (by omega) (by omega)
+  have roofEmpty : roof.marks = [] := by
+    by_contra nonempty
+    have pos := List.length_pos_iff.mpr nonempty
+    let p : Gap w := ⟨w.length - 2, by omega⟩
+    have pRead : p.val = w.length - 2 := rfl
+    have pg : p ≠ g := fun eq => by have := congrArg Fin.val eq; omega
+    have pq : p ≠ q := fun eq => by have := congrArg Fin.val eq; change p.val = w.length at this; omega
+    have same := suffixRoof p (by omega) (by omega)
+    exact ((below p pg pq).trans low).ne (same.trans roofHeight.symm)
+  have preLength : (gapHeights pre).length + 1 = w.length := by
+    simpa only [roofEmpty, List.length_nil, Nat.zero_add] using roofLength
+  have preNonempty : pre ≠ [] := by
+    intro eq
+    rw [eq] at preLength
+    simp [gapHeights] at preLength
+    omega
+  refine ⟨pre,roof,tip,draw,preNonempty,roofEmpty,tipEmpty,roofHeight,tipHeight,tipHeight ▸ roofHeight ▸ low, ?_⟩
+  intro r mem
+  have appears : r.height ∈ gapHeights pre :=
+    List.mem_flatMap.mpr ⟨r,mem,by simp⟩
+  obtain ⟨i, hi, hiValue⟩ := List.mem_iff_getElem.mp appears
+  let p : Gap w := ⟨i, by omega⟩
+  have atP := atColumn p
+  rw [← dataRoof, List.append_assoc, List.getElem?_append_left hi,
+    List.getElem?_eq_getElem hi, hiValue] at atP
+  have eq := Option.some.inj atP
+  have pg : p ≠ g := fun eq => by have val := congrArg Fin.val eq; change i = g.val at val; omega
+  have pq : p ≠ q := fun eq => by have val := congrArg Fin.val eq; change i = w.length at val; omega
+  rw [eq, ← tipHeight]
+  exact below p pg pq
+
 private theorem terminal_runs_unmarked
     {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
     (order : WordDrawingOrder x h) (long : 1 < w.length)
