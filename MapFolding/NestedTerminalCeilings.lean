@@ -87,6 +87,15 @@ private theorem exists_order_of_checked_terminal_prefix {w : List Junction}
     base.coord (interval.wall (true,p)) < base.coord (interval.wall (true,q))
   simpa only [coords, sameRank, wallInterval, InsideTunnel] using inside
 
+/-- An order for the retained gaps preserves every nesting required by
+their overlaps. -/
+abbrev HasLowerOrderBelowCeilings {w : List Junction} (first : Bool)
+    (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g c : Gap w) : Prop :=
+  let cols := (Finset.univ.erase g).erase c
+  ∃ old : PartialWallOrder first w.get cols,
+    ∀ a ∈ cols, ∀ b ∈ cols, h (gapRun w a) < h (gapRun w b) → GapOverlap x a b →
+      InsideTunnel (coordinateInterval old.coord a) (coordinateInterval old.coord b)
+
 /-- A checked terminal pruning gives the order below both removed
 ceilings by also restricting away the retained ceiling's walls. -/
 theorem exists_lower_order_of_checked_terminal_prefix {w : List Junction}
@@ -96,11 +105,7 @@ theorem exists_lower_order_of_checked_terminal_prefix {w : List Junction}
     {pre : List Run} {tip : Run} (drawn : drawWord x h = pre ++ [tip])
     (valid : check pre = true) (read : w = word pre ++ [.west])
     (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
-    (first : Bool) :
-    let cols := (Finset.univ.erase g).erase q
-    ∃ old : PartialWallOrder first w.get cols,
-      ∀ a ∈ cols, ∀ b ∈ cols, h (gapRun w a) < h (gapRun w b) → GapOverlap x a b →
-        InsideTunnel (coordinateInterval old.coord a) (coordinateInterval old.coord b) := by
+    (first : Bool) : HasLowerOrderBelowCeilings first x h g q := by
   classical
   subst q
   obtain ⟨base, nested⟩ := exists_order_of_checked_terminal_prefix order inj checked drawn valid read smaller first
@@ -124,11 +129,7 @@ theorem exists_lower_order_of_final_highest_ceiling {w : List Junction}
     (positive : 0 < w.length)
     (highest : ∀ p : Gap w, p ≠ g → h (gapRun w p) < h (gapRun w g))
     (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
-    (first : Bool) :
-    let cols := (Finset.univ.erase g).erase c
-    ∃ old : PartialWallOrder first w.get cols,
-      ∀ a ∈ cols, ∀ b ∈ cols, h (gapRun w a) < h (gapRun w b) → GapOverlap x a b →
-        InsideTunnel (coordinateInterval old.coord a) (coordinateInterval old.coord b) := by
+    (first : Bool) : HasLowerOrderBelowCeilings first x h g c := by
   let roof := gapSegment order inj g
   have alone (i : Gap w) (same : gapRun w i = gapRun w g) : i = g := by
     by_contra ne
@@ -160,6 +161,7 @@ theorem exists_lower_order_of_final_highest_ceiling {w : List Junction}
     have snoc := word_snoc_unmarked pre.dropLast (pre.getLast nonempty) tip unmarked
     rw [List.dropLast_append_getLast nonempty, ite_eq_right (heights _ (List.getLast_mem nonempty)).not_gt] at snoc
     exact (word_drawWord_of_order order).symm.trans ((congrArg word drawn).trans snoc)
+  unfold HasLowerOrderBelowCeilings
   rw [Finset.erase_right_comm]
   exact exists_lower_order_of_checked_terminal_prefix order inj checked final drawn valid read smaller first
 
@@ -608,6 +610,136 @@ theorem exists_checked_final_prefix_of_interior_highest {w : List Junction}
     change w[turn.val] = tag
     simp [List.getElem_of_eq rawRead, List.getElem_append_right, index]
   exact ⟨pre, tip, drawn, notEmpty, emptyTip, by rwa [← readsTag, west] at rawRead, prefixChecked⟩
+
+/-- Pruning the second-highest final run leaves an order that can also
+be restricted away from the interior roof. -/
+theorem exists_lower_order_of_final_lower_ceiling {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {g c : Gap w}
+    (order : WordDrawingOrder x h) (inj : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true)
+    (final : c = Fin.last w.length) (interior : 0 < g.val) (away : g.val + 1 < w.length)
+    (low : h (gapRun w c) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w c))
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (first : Bool) : HasLowerOrderBelowCeilings first x h g c := by
+  let turn : Fin w.length := ⟨w.length - 1, by omega⟩
+  have terminal : turn.succ = c := by
+    apply Fin.ext
+    simp only [final, Fin.val_last, Fin.val_succ, turn]
+    omega
+  have port : turn.castSucc ≠ g := by
+    intro eq
+    have vals := congrArg Fin.val eq
+    simp only [Fin.val_castSucc, turn] at vals
+    omega
+  obtain ⟨pre, tip, drawn, _, _, read, valid⟩ :=
+    exists_checked_final_prefix_of_interior_highest order inj (fun {_ _} => stations) checked
+      ⟨interior, by omega⟩ (terminal.trans final) port (terminal.symm ▸ low)
+      (fun p pg pt => terminal.symm ▸ below p pg (terminal ▸ pt))
+  exact exists_lower_order_of_checked_terminal_prefix order inj checked final drawn valid read smaller first
+
+/-- The two ceilings are nonadjacent and one is terminal. When both
+are terminal, either direction can prune the higher one. -/
+def SeparatedTerminalCeilings {w : List Junction} (g c : Gap w) : Prop :=
+  ((g = Fin.last w.length ∧ c.val + 1 < w.length) ∨
+    (c = Fin.last w.length ∧ 0 < g.val ∧ g.val + 1 < w.length)) ∨
+  ((g = 0 ∧ 1 < c.val) ∨ (c = 0 ∧ 1 < g.val ∧ g.val < w.length))
+
+theorem SeparatedTerminalCeilings.separate {w : List Junction} {g c : Gap w}
+    (ends : SeparatedTerminalCeilings g c) (j : Fin w.length) :
+    ¬ (j.castSucc = g ∧ j.succ = c) ∧ ¬ (j.castSucc = c ∧ j.succ = g) := by
+  have apart : g.val + 1 ≠ c.val ∧ c.val + 1 ≠ g.val := by
+    rcases ends with (⟨rfl, away⟩ | ⟨rfl, _, away⟩) | (⟨rfl, away⟩ | ⟨rfl, away, _⟩) <;>
+      simp only [Fin.val_last, Fin.val_zero] at * <;> omega
+  exact ⟨fun ⟨left,right⟩ => apart.1 (by rw [← left, ← right]; rfl),
+    fun ⟨left,right⟩ => apart.2 (by rw [← left, ← right]; rfl)⟩
+
+private theorem exists_lower_order_below_final_ceilings {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {g c : Gap w}
+    (order : WordDrawingOrder x h) (inj : Function.Injective h)
+    (checked : check (drawWord x h) = true)
+    (final : (g = Fin.last w.length ∧ c.val + 1 < w.length) ∨
+      (c = Fin.last w.length ∧ 0 < g.val ∧ g.val + 1 < w.length))
+    (low : h (gapRun w c) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w c))
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (first : Bool) : HasLowerOrderBelowCeilings first x h g c := by
+  rcases final with ⟨atEnd, away⟩ | ⟨atEnd, interior, away⟩
+  · have top (p : Gap w) (pg : p ≠ g) : h (gapRun w p) < h (gapRun w g) := by
+      by_cases pc : p = c
+      · exact pc ▸ low
+      · exact (below p pg pc).trans low
+    exact exists_lower_order_of_final_highest_ceiling order inj checked atEnd (by omega) top smaller first
+  · exact exists_lower_order_of_final_lower_ceiling order inj
+      (fun {_ _} => drawWord_stations_separate_of_check order checked) checked atEnd interior away low below smaller first
+
+/-- For an initial ceiling, reverse the drawing to prune the last run,
+then transport the lower order back before attaching the ceilings. -/
+theorem SeparatedTerminalCeilings.exists_lower_order {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {g c : Gap w}
+    (ends : SeparatedTerminalCeilings g c)
+    (order : WordDrawingOrder x h) (inj : Function.Injective h)
+    (checked : check (drawWord x h) = true)
+    (low : h (gapRun w c) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w c))
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (first : Bool) : HasLowerOrderBelowCeilings first x h g c := by
+  classical
+  rcases ends with final | initial
+  · exact exists_lower_order_below_final_ceilings order inj checked final low below smaller first
+  obtain ⟨head, tail, drawn⟩ := List.exists_cons_of_ne_nil (l := drawWord x h)
+    (fun empty => by rw [empty] at checked; contradiction)
+  obtain ⟨pre, tip, bound, mirror, xs, hs, ord, inj', e, points, valid, _, read, _, index, pointData, gapData⟩ :=
+    exists_indexed_reversal_geometry order inj checked drawn
+  let v := word (pre ++ [tip])
+  have length : v.length = w.length := (congrArg List.length read).trans (reverseWord_length w)
+  have level (p : Gap w) : hs (gapRun v (e p)) = h (gapRun w p) := by
+    simpa only [Segment.height, gapSegment_height] using (gapData p).1
+  have last : e 0 = Fin.last v.length := Fin.ext (by rw [index]; simp [length])
+  have final : ((e g = Fin.last v.length ∧ (e c).val + 1 < v.length) ∨
+      (e c = Fin.last v.length ∧ 0 < (e g).val ∧ (e g).val + 1 < v.length)) := by
+    rcases initial with ⟨rfl, away⟩ | ⟨rfl, away, interior⟩
+    · exact Or.inl ⟨last, by rw [index, length]; omega⟩
+    · exact Or.inr ⟨last, by rw [index]; omega, by rw [index, length]; omega⟩
+  have size : drawingSize v = drawingSize w := by
+    rw [show v = reverseWord w from read]
+    simp [drawingSize, reverseWord, List.countP_map, Function.comp_def]
+  obtain ⟨back, nested⟩ := exists_lower_order_below_final_ceilings ord inj' valid final
+    (by rwa [level, level]) (by
+      intro p pg pc
+      obtain ⟨i, rfl⟩ := e.surjective p
+      rw [level, level]
+      exact below i (pg ∘ congrArg e) (pc ∘ congrArg e))
+    (fun u lt => smaller u (lt.trans_eq size)) (tunnelPhase first w.get (Fin.last w.length))
+  let cols := (Finset.univ.erase g).erase c
+  let backCols := (Finset.univ.erase (e g)).erase (e c)
+  let reverse := reverseIndex (congrArg (· + 1) length)
+  have same (p : Gap w) : reverse p = e p := by
+    apply Fin.ext
+    simp [reverse, index]
+  have letters (j : Fin w.length) : v.get (reverseIndex length j) = (w.get j).reverseTurn := by
+    change v[(reverseIndex length j).val] = (w.get j).reverseTurn
+    rw [List.getElem_of_eq (show v = reverseWord w from read)]
+    simp only [reverseWord, List.get_eq_getElem, List.getElem_map, List.getElem_reverse]
+    congr 2
+    have := j.isLt
+    simp only [reverseIndex_val]
+    omega
+  have keep (p : Gap w) : e p ∈ backCols ↔ p ∈ cols := by
+    simp [backCols, cols, e.injective.ne_iff]
+  have image : cols.map reverse.toEmbedding = backCols := by
+    ext p
+    obtain ⟨i, rfl⟩ := reverse.surjective p
+    rw [Finset.mem_map_equiv, Equiv.symm_apply_apply, same, keep]
+  obtain ⟨out, coords, _⟩ := PartialWallOrder.exists_of_reversed_read length letters image back
+  have coord (p : Wall w.length) : out.coord p = back.coord (p.1, e p.2) := by
+    exact (coords p).trans (congrArg (fun i => back.coord (p.1, i)) (same p.2))
+  have overlaps := (reversed_gap_span_parity g e points bound mirror pointData gapData).2.2.2.2
+  refine ⟨out, fun p pm q qm lt ov => ?_⟩
+  have inside := nested (e p) ((keep p).mpr pm) (e q) ((keep q).mpr qm)
+    (by rwa [level, level]) ((overlaps p q).1.mpr ov)
+  simpa only [InsideTunnel, coordinateInterval, coord] using inside
 
 /-- The second-highest terminal run gives a shorter accepted word without
 requiring a wall order for the original drawing. -/

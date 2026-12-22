@@ -1274,7 +1274,8 @@ def HasDisjointTopCeilingAnchors {w : List Junction} (first : Bool)
 run has an applicable endpoint attachment or a visible ray, and
 the top two ceilings have no disjoint anchor placement. If those
 ceilings do not overlap, their remaining gaps have one common base.
-Two terminal ceilings inherit a lower wall order by induction.
+When either of the nonadjacent ceilings is terminal, pruning supplies
+the lower wall order by induction.
 Nested anchors can fit the ceilings on opposite pages or in a single
 region of the higher turn on a shared page. -/
 def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
@@ -1299,18 +1300,13 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
         (1 < w.length → ¬ AdjacentHighestCeilings g q) ∧
         (2 < w.length → ¬ TerminalTripleCeiling h g q) ∧
         ¬ TerminalBeneathCeiling x h g q ∧ ¬ ReversedTerminalBeneathCeiling x h g q ∧
-        (q = Fin.last w.length → 0 < g.val → g.val + 1 < w.length →
-          ¬ NestedTerminalCeilingAnchorsWithClearPorts x h g q) ∧
-        (g = Fin.last w.length → q.val + 1 < w.length →
-          ¬ NestedTerminalCeilingAnchorsWithClearPorts x h g q) ∧
-        (1 < w.length →
-          ((g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length)) →
+        (SeparatedTerminalCeilings g q →
           ¬ NestedTerminalCeilingAnchorsWithClearPorts x h g q) ∧
         (GapOverlap x g q ∨ ∃ base : Gap w,
           (gapSegment order injective base).height < (gapSegment order injective q).height ∧
           (∀ p : Gap w, p ≠ g → p ≠ q → (gapSegment order injective p).Within (gapSegment order injective base)) ∧
-          ((g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length) →
-            HasLowerOrderBetweenTerminalCeilings first x h ∧
+          (SeparatedTerminalCeilings g q →
+            HasLowerOrderBelowCeilings first x h g q ∧
               ¬ DisjointCeilingAnchorsInDrawing x h g q))) →
       (∀ m (chain : CoveredCeilingChain order injective g m), GapCovered x h g →
         ∃ t j, chain.Owns t j.castSucc ∧ chain.Owns t j.succ ∧ (w.get j).switchWalls = true ∧
@@ -1356,59 +1352,22 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
     · exact inner.exists_layout order injective checked low belowQ smaller first
     by_cases revInner : ReversedTerminalBeneathCeiling x h g q
     · exact revInner.exists_layout low belowQ smaller first
-    by_cases finalLower : q = Fin.last w.length ∧ 0 < g.val ∧ g.val + 1 < w.length ∧
+    by_cases nestedTerminals : SeparatedTerminalCeilings g q ∧
         NestedTerminalCeilingAnchorsWithClearPorts x h g q
-    · obtain ⟨atEnd, interior, away, shape⟩ := finalLower
-      exact shape.exists_layout_of_final_lower_ceiling order injective (fun {_ _} => stations)
-        checked atEnd interior away low belowQ smaller
-    by_cases finalHighest : g = Fin.last w.length ∧ q.val + 1 < w.length ∧
-        NestedTerminalCeilingAnchorsWithClearPorts x h g q
-    · obtain ⟨atEnd, away, shape⟩ := finalHighest
-      exact shape.exists_layout_of_final_highest_ceiling order injective (fun {_ _} => stations)
-        checked atEnd away low belowQ smaller
-    by_cases nestedTerminals : 1 < w.length ∧
-        ((g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length)) ∧
-        NestedTerminalCeilingAnchorsWithClearPorts x h g q
-    · obtain ⟨long, ends, shape⟩ := nestedTerminals
-      exact shape.exists_layout order injective (fun {_ _} => stations) checked
-        long ends low belowQ smaller
+    · exact nestedTerminals.2.exists_layout_of_terminal_ceiling order injective (fun {_ _} => stations)
+        checked nestedTerminals.1 low belowQ smaller
     refine remaining w smaller first x h order injective (fun {_ _} => stations) checked noCut noRays
       g within highest marks noDecomposition promote anchored relevant
       ⟨q, low, owns, fun long shape => adjacent ⟨long, shape⟩, fun long shape => triple ⟨long, shape⟩, inner, revInner,
-        fun atEnd interior away shape => finalLower ⟨atEnd, interior, away, shape⟩,
-        fun atEnd away shape => finalHighest ⟨atEnd, away, shape⟩,
-        fun long ends shape => nestedTerminals ⟨long, ends, shape⟩, ?_⟩ noChildren
+        fun ends shape => nestedTerminals ⟨ends, shape⟩, ?_⟩ noChildren
     by_cases overlap : GapOverlap x g q
     · exact Or.inl overlap
     · obtain ⟨base, baseLow, connected⟩ := common_base_of_disjoint_upper_gaps order injective
         (fun {_ _} => stations) checked noCut noRays promote low owns overlap
       refine Or.inr ⟨base, baseLow, connected, fun ends => ?_⟩
-      have belowBase : h (gapRun w base) < h (gapRun w q) := by
-        simpa only [Segment.height, gapSegment_height] using baseLow
-      have baseNotG : base ≠ g := (belowBase.trans low).ne ∘ congrArg (h ∘ gapRun w)
-      have baseNotQ : base ≠ q := belowBase.ne ∘ congrArg (h ∘ gapRun w)
-      have long (left : base ≠ 0) (right : base ≠ Fin.last w.length) : 1 < w.length := by
-        have nz : base.val ≠ 0 := fun eq => left (Fin.ext eq)
-        have nd : base.val ≠ w.length := fun eq => right (Fin.ext eq)
-        have := base.isLt
-        omega
-      have lowerOrder : HasLowerOrderBetweenTerminalCeilings first x h := by
-        rcases ends with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-        · exact exists_lower_order_between_terminal_ceilings order injective checked
-            (long baseNotG baseNotQ) (fun p oldG oldQ =>
-              ⟨(belowQ p oldG oldQ).trans low, belowQ p oldG oldQ⟩) smaller
-        · exact exists_lower_order_between_terminal_ceilings order injective checked
-            (long baseNotQ baseNotG) (fun p oldQ oldG =>
-              ⟨belowQ p oldG oldQ, (belowQ p oldG oldQ).trans low⟩) smaller
+      have lowerOrder := ends.exists_lower_order order injective checked low belowQ smaller first
       refine ⟨lowerOrder, fun geometry => anchored ⟨q, overlap, low, belowQ, ?_⟩⟩
-      have lowerOrder' : ∃ walls : PartialWallOrder first w.get ((Finset.univ.erase g).erase q),
-          ∀ p ∈ (Finset.univ.erase g).erase q, ∀ s ∈ (Finset.univ.erase g).erase q,
-            h (gapRun w p) < h (gapRun w s) → GapOverlap x p s →
-              InsideTunnel (StackAssembly.coordinateInterval walls.coord p) (StackAssembly.coordinateInterval walls.coord s) := by
-        rcases ends with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-        · exact lowerOrder
-        · rwa [Finset.erase_right_comm]
-      obtain ⟨walls, nested⟩ := lowerOrder'
+      obtain ⟨walls, nested⟩ := lowerOrder
       exact geometry.realize order injective (fun {_ _} => stations) checked overlap
         (fun p oldG oldQ => ⟨(belowQ p oldG oldQ).trans low, belowQ p oldG oldQ⟩)
         walls (fun pm sm ov lt => nested _ pm _ sm lt ov)

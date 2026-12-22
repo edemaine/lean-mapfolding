@@ -892,14 +892,12 @@ shared lower order using disjoint anchors or links on different pages.
 The remaining soundness cases have a highest gap with a single lower
 component and lack these attachment and two-ceiling certificates. When their top two gaps are
 disjoint, the remaining gaps belong to one common lower component.
-When both top gaps are terminal, the order of the lower walls follows
-by induction on the word with those two terminal turns removed.
-For two disjoint terminal gaps, rising overlaps and link intervals in
-the drawing can certify the placements of both ceilings. Nonadjacent
-ceilings can also use nested anchors, with the higher ceiling enclosing
-the lower one. Pruning a final ceiling gives the lower wall order even
-when the other ceiling is interior. On a shared page, the lower anchor
-must rise to the higher port or be separated from it by a retained ray.
+For two nonadjacent ceilings, pruning an initial or final run gives the
+lower wall order by induction, including when the other ceiling is interior.
+Rising overlaps and link intervals in the drawing can certify the placements
+of two disjoint ceilings. With nested anchors, the higher ceiling encloses
+the lower one. On a shared page, the lower anchor must rise to the higher
+port or be separated from it by a retained ray.
 The remaining north-opening completeness cases have at least six ray
 letters and four turns. They exclude both double-descent valley orientations
 and the turn sequences EEWE, EEWW, and WEWW. They also exclude words
