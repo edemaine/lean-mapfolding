@@ -96,12 +96,29 @@ def PortSeparatedFromLink {w : List Junction} (x : WordPoint w → Nat) (h : Run
     (k.castSucc = rayEnd r (!side) ∨ Rising x h k.castSucc (rayEnd r (!side))) ∧
     (k.succ = rayEnd r (!side) ∨ Rising x h k.succ (rayEnd r (!side)))
 
+/-- The path enters the roof from a retained gap below the deleted ceiling. -/
+def ReachesRetainedCeiling {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (roof deleted i : Gap w) : Prop :=
+  GapOverlap x i roof ∨
+    ∃ a : Gap w, a ≠ roof ∧ a ≠ deleted ∧ GapOverlap x a roof ∧ Rising x h i a
+
+/-- A same-page retained link either follows the roof's turn bands or
+leaves both port walls outside the link. -/
+def NestedCeilingClearPorts {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (g : Gap w) (turn : Fin w.length) : Prop :=
+  ∀ k : Fin w.length, k ≠ turn → k.val % 2 = turn.val % 2 →
+    (k.castSucc = g ∧ w.get k = .east ∧ Rising x h k.succ turn.castSucc) ∨
+    (k.succ = g ∧ w.get k = .west ∧ Rising x h k.castSucc turn.castSucc) ∨
+    (k.castSucc ≠ g ∧ k.succ ≠ g ∧
+      (PortSeparatedFromLink x h turn.castSucc k ∨ GapExposesLink x h turn.castSucc k))
+
 set_option maxHeartbeats 650000 in
 /-- A terminal ceiling can be restored inside a retained highest gap
 if both attaching walls use the matching slots just inside that gap. -/
 private theorem exists_layout_of_terminal_beneath_ceiling {w : List Junction}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat} {g : Gap w} {turn : Fin w.length}
     (order : WordDrawingOrder x h) (inj : Function.Injective h)
+    (stations : ∀ {a b}, IsStation w a → x a = x b → a = b)
     (checked : check (drawWord x h) = true)
     (terminal : turn.succ = Fin.last w.length)
     (high : h (gapRun w turn.succ) < h (gapRun w g))
@@ -109,11 +126,8 @@ private theorem exists_layout_of_terminal_beneath_ceiling {w : List Junction}
     {pre : List Run} {r : Run} (drawn : drawWord x h = pre ++ [r])
     (prefixValid : check pre = true) (read : w = word pre ++ [.west])
     (portNotRoof : turn.castSucc ≠ g)
-    (overlaps : ∀ i : Gap w, i ≠ g → i ≠ turn.succ → GapOverlap x i g)
-    (bands : ∀ k : Fin w.length, k ≠ turn → k.val % 2 = turn.val % 2 →
-      (k.castSucc = g ∧ w.get k = .east ∧ Rising x h k.succ turn.castSucc) ∨
-      (k.succ = g ∧ w.get k = .west ∧ Rising x h k.castSucc turn.castSucc) ∨
-      (k.castSucc ≠ g ∧ k.succ ≠ g ∧ PortSeparatedFromLink x h turn.castSucc k))
+    (reaches : ∀ i : Gap w, i ≠ g → i ≠ turn.succ → ReachesRetainedCeiling x h g turn.succ i)
+    (bands : NestedCeilingClearPorts x h g turn)
     (smaller : ∀ v, drawingSize v < drawingSize w → CompatibleDrawingOrders v) (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
   classical
@@ -130,9 +144,6 @@ private theorem exists_layout_of_terminal_beneath_ceiling {w : List Junction}
     have val := congrArg Fin.val eq
     change turn.val = turn.val + 1 at val
     omega)
-  have all (i : Gap w) (im : i ∈ cols) (old : i ≠ g) :
-      InsideTunnel (coordinateInterval base.coord i) (coordinateInterval base.coord g) :=
-    nested i im g gm ((lower i old ((keep i).mp im)).trans high) (overlaps i old ((keep i).mp im))
   have index : turn.val + 1 = w.length := congrArg Fin.val terminal
   have turnKind : w.get turn = .west := by
     change w[turn.val] = .west
@@ -158,71 +169,126 @@ private theorem exists_layout_of_terminal_beneath_ceiling {w : List Junction}
       have earlier := ih mm (edge.2.le.trans belowTip)
       have step := nested _ mm _ jm edge.2 edge.1
       exact ⟨step.1.trans earlier.1, earlier.2.trans step.2⟩
+  have all (i : Gap w) (im : i ∈ cols) (old : i ≠ g) :
+      InsideTunnel (coordinateInterval base.coord i) (coordinateInterval base.coord g) := by
+    have iq := (keep i).mp im
+    rcases reaches i old iq with touch | ⟨a, ag, aq, touch, path⟩
+    · exact nested i im g gm ((lower i old iq).trans high) touch
+    · have am := (keep a).mpr aq
+      have aLow := lower a ag aq
+      have ia := rise path am aLow.le
+      have ag := nested a am g gm (aLow.trans high) touch
+      exact ⟨ag.1.trans ia.1, ia.2.trans ag.2⟩
   have portLow : h (gapRun w turn.castSucc) ≤ h (gapRun w q) :=
     (lower _ portNotRoof ((keep _).mp portMem)).le
+  have rayKept (r : Fin w.length) (ray : (w.get r).switchWalls = true) : RetainedCut cols r := by
+    have rOld : r ≠ turn := fun eq => by rw [eq, turnKind] at ray; contradiction
+    constructor <;> apply (keep _).mpr <;> intro eq
+    · have val := congrArg Fin.val eq
+      change r.val = turn.val + 1 at val
+      have := r.isLt
+      omega
+    · exact rOld (Fin.ext (Nat.succ.inj (congrArg Fin.val eq)))
+  have rayLow (r : Fin w.length) (ray : (w.get r).switchWalls = true) (b : Bool) :
+      h (gapRun w (rayEnd r b)) < h (gapRun w q) := by
+    have both := rayKept r ray
+    have different : r.castSucc ≠ r.succ := fun eq => Nat.succ_ne_self r.val (congrArg Fin.val eq).symm
+    have same := congrArg h (ray_same_run r ray)
+    have leftNotRoof : r.castSucc ≠ g := by
+      intro eq
+      have rightNotRoof : r.succ ≠ g := fun x => different (eq.trans x.symm)
+      exact ((lower _ rightNotRoof ((keep _).mp both.2)).trans high).ne (by rw [eq] at same; exact same.symm)
+    have leftLow := lower _ leftNotRoof ((keep _).mp both.1)
+    cases b
+    · exact leftLow
+    · simpa only [rayEnd, ite_true, ← same] using leftLow
+  have endMem (r : Fin w.length) (ray : (w.get r).switchWalls = true) (b : Bool) : rayEnd r b ∈ cols := by
+    cases b
+    · exact (rayKept r ray).1
+    · exact (rayKept r ray).2
+  have apart {r : Fin w.length} (kept : RetainedCut cols r) (ray : (w.get r).switchWalls = true) :
+      BelowTunnel (coordinateInterval base.coord r.castSucc) (coordinateInterval base.coord r.succ) ∨
+      BelowTunnel (coordinateInterval base.coord r.succ) (coordinateInterval base.coord r.castSucc) := by
+    have step := base.step r kept
+    cases kind : w.get r <;> cases phase : tunnelPhase first w.get r.castSucc <;>
+      simp only [kind, phase, Junction.switchWalls, TunnelStep, Bool.false_eq_true, ite_false, ite_true] at ray step
+    all_goals first | exact Or.inl step | exact Or.inr step
   have portExposed {k : Fin w.length} (kept : RetainedCut cols k)
       (separate : PortSeparatedFromLink x h turn.castSucc k) (a b : Bool) :
       let e := link w.get k b
       ¬ TunnelWallOrder.BetweenWalls (base.coord e.1) (base.coord e.2) (base.coord (a,turn.castSucc)) := by
     obtain ⟨r, side, ray, portSide, left, right⟩ := separate
-    have rOld : r ≠ turn := fun eq => by rw [eq, turnKind] at ray; contradiction
-    have rKept : RetainedCut cols r := by
-      constructor <;> apply (keep _).mpr <;> intro eq
-      · have val := congrArg Fin.val eq
-        change r.val = turn.val + 1 at val
-        have := r.isLt
-        omega
-      · exact rOld (Fin.ext (Nat.succ.inj (congrArg Fin.val eq)))
-    have rNoRoof : rayEnd r side ≠ g ∧ rayEnd r (!side) ≠ g := by
-      have same := congrArg h (ray_same_run r ray)
-      have different : r.castSucc ≠ r.succ := by
-        intro eq
-        have val := congrArg Fin.val eq
-        change r.val = r.val + 1 at val
-        omega
-      have leftNotRoof : r.castSucc ≠ g := by
-        intro eq
-        have rightNotRoof : r.succ ≠ g := fun x => different (eq.trans x.symm)
-        exact ((lower _ rightNotRoof ((keep _).mp rKept.2)).trans high).ne (by rw [eq] at same; exact same.symm)
-      have rightNotRoof : r.succ ≠ g := by
-        intro eq
-        exact ((lower _ leftNotRoof ((keep _).mp rKept.1)).trans high).ne (by rwa [eq] at same)
-      cases side
-      · exact ⟨leftNotRoof,rightNotRoof⟩
-      · exact ⟨rightNotRoof,leftNotRoof⟩
-    have endMem (b : Bool) : rayEnd r b ∈ cols := by
-      cases b
-      · exact rKept.1
-      · exact rKept.2
-    have fits {i j : Gap w} (jm : j ∈ cols) (low : j ≠ g)
-        (rel : i = j ∨ Rising x h i j) :
-        base.coord (false,j) ≤ base.coord (false,i) ∧ base.coord (true,i) ≤ base.coord (true,j) := by
+    have fits {i : Gap w} (b : Bool) (rel : i = rayEnd r b ∨ Rising x h i (rayEnd r b)) :
+        base.coord (false,rayEnd r b) ≤ base.coord (false,i) ∧
+          base.coord (true,i) ≤ base.coord (true,rayEnd r b) := by
       rcases rel with rfl | path
       · exact ⟨le_rfl,le_rfl⟩
-      · have inside := rise path jm (lower j low ((keep j).mp jm)).le
+      · have inside := rise path (endMem r ray b) (rayLow r ray b).le
         exact ⟨inside.1.le, inside.2.le⟩
-    have p := fits (endMem side) rNoRoof.1 portSide
-    have l := fits (endMem (!side)) rNoRoof.2 left
-    have rr := fits (endMem (!side)) rNoRoof.2 right
-    have step := base.step r rKept
-    change TunnelStep (w.get r) (tunnelPhase first w.get r.castSucc)
-      (coordinateInterval base.coord r.castSucc) (coordinateInterval base.coord r.succ) at step
-    have apart : BelowTunnel (coordinateInterval base.coord r.castSucc) (coordinateInterval base.coord r.succ) ∨
-        BelowTunnel (coordinateInterval base.coord r.succ) (coordinateInterval base.coord r.castSucc) := by
-      cases kind : w.get r <;> cases phase : tunnelPhase first w.get r.castSucc <;>
-        simp only [kind, phase, Junction.switchWalls, TunnelStep, Bool.false_eq_true, ite_false, ite_true] at ray step
-      all_goals first | exact Or.inl step | exact Or.inr step
+    have p := fits side portSide
+    have l := fits (!side) left
+    have rr := fits (!side) right
     have disjoint : BelowTunnel (coordinateInterval base.coord (rayEnd r side))
         (coordinateInterval base.coord (rayEnd r (!side))) ∨
         BelowTunnel (coordinateInterval base.coord (rayEnd r (!side)))
         (coordinateInterval base.coord (rayEnd r side)) := by
-      cases side <;> simpa [rayEnd, or_comm] using apart
+      cases side <;> simpa [rayEnd, or_comm] using apart (rayKept r ray) ray
     have pWidth := base.ordered _ portMem
     have lWidth := base.ordered _ kept.1
     have rWidth := base.ordered _ kept.2
     cases a <;> cases b <;> cases rayK : (w.get k).switchWalls <;> rcases disjoint with disjoint | disjoint <;>
       simp only [link, rayK, Bool.xor_false, Bool.xor_true, Bool.not_true, Bool.not_false,
         coordinateInterval, BelowTunnel, TunnelWallOrder.BetweenWalls] at disjoint ⊢ <;> omega
+  have geometricPortExposed {k : Fin w.length} (kept : RetainedCut cols k)
+      (awayL : k.castSucc ≠ g) (awayR : k.succ ≠ g)
+      (free : GapExposesLink x h turn.castSucc k) (a b : Bool) :
+      let e := link w.get k b
+      ¬ TunnelWallOrder.BetweenWalls (base.coord e.1) (base.coord e.2) (base.coord (a,turn.castSucc)) := by
+    let e := link w.get k b
+    have belowPort (l : Rising x h k.castSucc turn.castSucc) (r : Rising x h k.succ turn.castSucc) :
+        ¬ TunnelWallOrder.BetweenWalls (base.coord e.1) (base.coord e.2) (base.coord (a,turn.castSucc)) := by
+      have lInside := rise l portMem portLow
+      have rInside := rise r portMem portLow
+      have lWide := base.ordered _ kept.1
+      have rWide := base.ordered _ kept.2
+      cases a <;> cases b <;> cases ray : (w.get k).switchWalls <;>
+        simp only [e, link, ray, Bool.xor_false, Bool.xor_true, Bool.not_true, Bool.not_false,
+          InsideTunnel, coordinateInterval, TunnelWallOrder.BetweenWalls] at lInside rInside ⊢ <;> omega
+    have abovePort (l : Rising x h turn.castSucc k.castSucc) (r : Rising x h turn.castSucc k.succ) :
+        ¬ TunnelWallOrder.BetweenWalls (base.coord e.1) (base.coord e.2) (base.coord (a,turn.castSucc)) := by
+      have lInside := rise l kept.1 (lower _ awayL ((keep _).mp kept.1)).le
+      have rInside := rise r kept.2 (lower _ awayR ((keep _).mp kept.2)).le
+      have width := base.ordered _ portMem
+      cases ray : (w.get k).switchWalls
+      · cases a <;> cases b <;>
+          simp only [e, link, ray, Bool.xor_false, InsideTunnel, coordinateInterval,
+            TunnelWallOrder.BetweenWalls] at lInside rInside ⊢ <;> omega
+      · rcases apart kept ray with sep | sep <;>
+          simp only [BelowTunnel, InsideTunnel, coordinateInterval] at sep lInside rInside <;> omega
+    rcases free with through | ⟨l,r⟩ | ⟨l,r⟩ | ⟨j,far,host,rayK,rayJ,opposite,_,along,across⟩
+    · have left := gap_overlap_at_end through (order.gaps k.castSucc) (Or.inr rfl)
+      have right := gap_overlap_at_end through (order.gaps k.succ) (Or.inl rfl)
+      cases ray : (w.get k).switchWalls
+      · have clear := (simpleCenterline_drawWord_iff_of_order order inj (fun {_ _} => stations)).mp
+          (geometryValid_of_check checked).1
+        rcases height_outside_turn_of_through order inj (fun {_ _} => stations) clear ray through with
+          ⟨l,r⟩ | ⟨l,r⟩
+        · exact belowPort (.single ⟨left.symm,l⟩) (.single ⟨right.symm,r⟩)
+        · exact abovePort (.single ⟨left,l⟩) (.single ⟨right,r⟩)
+      · have matched := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).2
+        have higher := RayStationStack.through_higher order inj matched ray through
+        exact belowPort (.single ⟨left.symm,higher⟩)
+          (.single ⟨right.symm,by rwa [← ray_same_run k ray]⟩)
+    · exact belowPort l r
+    · exact abovePort l r
+    · have asNest {i : Gap w} {d : Bool} (rel : i = rayEnd j d ∨ Rising x h i (rayEnd j d)) :
+          i = rayEnd j d ∨ InsideTunnel (coordinateInterval base.coord i)
+            (coordinateInterval base.coord (rayEnd j d)) :=
+        rel.imp id (fun path => rise path (endMem j rayJ d) (rayLow j rayJ d).le)
+      exact ray_side_exposes_link base.coord (base.ordered _ portMem)
+        (fun d => base.ordered _ (endMem k rayK d)) rayK rayJ
+        (base.step k kept) (base.step j (rayKept j rayJ)) (opposite first)
+        (asNest along) (asNest across) a b
   have full (i : Gap w) : i ∈ insert q cols := by
     by_cases eq : i = q
     · exact Finset.mem_insert.mpr (Or.inl eq)
@@ -240,7 +306,8 @@ private theorem exists_layout_of_terminal_beneath_ceiling {w : List Junction}
       rcases shape with ⟨hinge, kind, path⟩ | ⟨hinge, kind, path⟩ | ⟨awayL, awayR, sep⟩
       · exact Or.inl ⟨hinge, kind, rise path portMem portLow⟩
       · exact Or.inr (Or.inl ⟨hinge, kind, rise path portMem portLow⟩)
-      · exact Or.inr (Or.inr ⟨awayL,awayR,portExposed kept sep⟩))
+      · exact Or.inr (Or.inr ⟨awayL,awayR,
+          sep.elim (portExposed kept) (geometricPortExposed kept awayL awayR)⟩))
   refine ⟨layout, fun a b lt ov => ?_⟩
   by_cases atA : a = q
   · rw [atA] at lt ⊢
@@ -339,11 +406,9 @@ def TerminalBeneathCeiling {w : List Junction}
     drawWord x h = pre ++ [tip] ∧ pre ≠ [] ∧ tip.marks = [] ∧
     w = word pre ++ [.west] ∧ turn.castSucc ≠ g ∧
     check pre = true ∧
-    (∀ i : Gap w, i ≠ g → i ≠ q → GapOverlap x i g) ∧
-    ∀ k : Fin w.length, k ≠ turn → k.val % 2 = turn.val % 2 →
-      (k.castSucc = g ∧ w.get k = .east ∧ Rising x h k.succ turn.castSucc) ∨
-      (k.succ = g ∧ w.get k = .west ∧ Rising x h k.castSucc turn.castSucc) ∨
-      (k.castSucc ≠ g ∧ k.succ ≠ g ∧ PortSeparatedFromLink x h turn.castSucc k)
+    (∀ {a b}, IsStation w a → x a = x b → a = b) ∧
+    (∀ i : Gap w, i ≠ g → i ≠ q → ReachesRetainedCeiling x h g q i) ∧
+    NestedCeilingClearPorts x h g turn
 
 theorem TerminalBeneathCeiling.exists_layout {w : List Junction}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat} {g q : Gap w}
@@ -354,9 +419,9 @@ theorem TerminalBeneathCeiling.exists_layout {w : List Junction}
     (lower : ∀ i : Gap w, i ≠ g → i ≠ q → h (gapRun w i) < h (gapRun w q))
     (smaller : ∀ v, drawingSize v < drawingSize w → CompatibleDrawingOrders v) (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
-  obtain ⟨turn, pre, tip, rfl, final, drawn, _, _, read, port, prefixChecked, overlaps, bands⟩ := shape
-  exact exists_layout_of_terminal_beneath_ceiling order inj checked final high lower drawn
-    prefixChecked read port overlaps bands smaller first
+  obtain ⟨turn, pre, tip, rfl, final, drawn, _, _, read, port, prefixChecked, stations, reaches, bands⟩ := shape
+  exact exists_layout_of_terminal_beneath_ceiling order inj (fun {_ _} => stations) checked final high lower drawn
+    prefixChecked read port reaches bands smaller first
 
 /-- A second-highest final run can be deleted when the highest gap
 is interior and nonadjacent. An overlapping final run lies beneath
@@ -497,16 +562,14 @@ theorem TerminalBeneathCeiling.of_interior_highest {w : List Junction}
     (terminal : turn.succ = Fin.last w.length) (port : turn.castSucc ≠ g)
     (high : h (gapRun w turn.succ) < h (gapRun w g))
     (lower : ∀ i : Gap w, i ≠ g → i ≠ turn.succ → h (gapRun w i) < h (gapRun w turn.succ))
-    (overlaps : ∀ i : Gap w, i ≠ g → i ≠ turn.succ → GapOverlap x i g)
-    (bands : ∀ k : Fin w.length, k ≠ turn → k.val % 2 = turn.val % 2 →
-      (k.castSucc = g ∧ w.get k = .east ∧ Rising x h k.succ turn.castSucc) ∨
-      (k.succ = g ∧ w.get k = .west ∧ Rising x h k.castSucc turn.castSucc) ∨
-      (k.castSucc ≠ g ∧ k.succ ≠ g ∧ PortSeparatedFromLink x h turn.castSucc k)) :
+    (reaches : ∀ i : Gap w, i ≠ g → i ≠ turn.succ → ReachesRetainedCeiling x h g turn.succ i)
+    (bands : NestedCeilingClearPorts x h g turn) :
     TerminalBeneathCeiling x h g turn.succ := by
   obtain ⟨pre, tip, drawn, nonempty, blank, read, prefixChecked⟩ :=
     exists_checked_final_prefix_of_interior_highest order inj (fun {_ _} => stations)
       checked interior terminal port high lower
-  exact ⟨turn, pre, tip, rfl, terminal, drawn, nonempty, blank, read, port, prefixChecked, overlaps, bands⟩
+  exact ⟨turn, pre, tip, rfl, terminal, drawn, nonempty, blank, read, port, prefixChecked,
+    fun {_ _} => stations, reaches, bands⟩
 
 /-- The same interior-slot certificate can be read from the initial end
 by reversing columns, which preserves levels and overlap obligations. -/
