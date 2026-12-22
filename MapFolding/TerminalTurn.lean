@@ -552,4 +552,62 @@ theorem terminal_turn_deletion_can_lose_balance :
     RayDiagram.word (nwePrefix ++ [⟨6, 0, 1, []⟩]) = [.north, .west, .east, .east] := by
   decide
 
+/-- Two terminal turns can add nested tunnels inside a terminal roof.
+Every old tunnel inside the roof lies inside both new tunnels. -/
+theorem TunnelWallOrder.exists_layout_after_terminal_east_west
+    {n : Nat} {first : Bool} {word : Fin (n + 2) → Junction}
+    (base : TunnelWallOrder first (word ∘ Fin.castSucc ∘ Fin.castSucc))
+    (east : word (Fin.last n).castSucc = .east) (west : word (Fin.last (n + 1)) = .west) :
+    let outer : Fin (n + 3) := (Fin.last n).castSucc.castSucc
+    let trough : Fin (n + 3) := (Fin.last (n + 1)).castSucc
+    let tip : Fin (n + 3) := Fin.last (n + 2)
+    ∃ full : TunnelWallOrder first word,
+      (∀ a b : Wall n, full.wallRank (a.1, a.2.castSucc.castSucc) <
+        full.wallRank (b.1, b.2.castSucc.castSucc) ↔ base.wallRank a < base.wallRank b) ∧
+      InsideTunnel (wallInterval full.wallRank trough) (wallInterval full.wallRank tip) ∧
+      InsideTunnel (wallInterval full.wallRank tip) (wallInterval full.wallRank outer) ∧
+      ∀ p : Fin (n + 1), p ≠ Fin.last n →
+        InsideTunnel (wallInterval base.wallRank p) (wallInterval base.wallRank (Fin.last n)) →
+        InsideTunnel (wallInterval full.wallRank p.castSucc.castSucc) (wallInterval full.wallRank trough) ∧
+        InsideTunnel (wallInterval full.wallRank p.castSucc.castSucc) (wallInterval full.wallRank tip) := by
+  obtain ⟨middle, firstOrder, firstIn⟩ :=
+    exists_layout_after_terminal_turn (word := word ∘ Fin.castSucc) base true east
+  obtain ⟨full, secondOrder, secondIn⟩ := exists_layout_after_terminal_turn (word := word) middle false west
+  let outer := (Fin.last n).castSucc.castSucc
+  let trough := (Fin.last (n + 1)).castSucc
+  let tip := Fin.last (n + 2)
+  let I := wallInterval full.wallRank
+  have middleIn : InsideTunnel (wallInterval middle.wallRank (Fin.last (n + 1)))
+      (wallInterval middle.wallRank (Fin.last n).castSucc) := by
+    have step := middle.step (Fin.last n)
+    change TunnelStep (word (Fin.last n).castSucc) _ _ _ at step
+    rw [east] at step
+    exact step
+  have westTurn : InsideTunnel (I trough) (I tip) := by
+    have step := full.step (Fin.last (n + 1))
+    rw [west] at step
+    exact step
+  have underOuter : InsideTunnel (I trough) (I outer) :=
+    ⟨(secondOrder (false,(Fin.last n).castSucc) (false,Fin.last (n + 1))).mpr middleIn.1,
+      (secondOrder (true,Fin.last (n + 1)) (true,(Fin.last n).castSucc)).mpr middleIn.2⟩
+  have underTip : InsideTunnel (I tip) (I outer) := by
+    have ne : tip ≠ outer := (Fin.castSucc_ne_last (Fin.last n).castSucc).symm
+    rcases full.laminar ne with separate | separate | inside | contains
+    · have valid := full.ordered trough
+      simp only [I, InsideTunnel, BelowTunnel, wallInterval] at underOuter westTurn separate ⊢
+      omega
+    · have valid := full.ordered trough
+      simp only [I, InsideTunnel, BelowTunnel, wallInterval] at underOuter westTurn separate ⊢
+      omega
+    · exact inside
+    · have middleContains := (secondIn (Fin.last n).castSucc (Fin.castSucc_ne_last _)).mp contains
+      exact (Nat.lt_asymm middleContains.1 middleIn.1).elim
+  refine ⟨full, fun a b => (secondOrder (a.1,a.2.castSucc) (b.1,b.2.castSucc)).trans (firstOrder a b),
+    westTurn, underTip, ?_⟩
+  intro p ne under
+  have inMiddle := (firstIn p ne).mpr under
+  exact ⟨⟨(secondOrder (false,Fin.last (n + 1)) (false,p.castSucc)).mpr inMiddle.1,
+    (secondOrder (true,p.castSucc) (true,Fin.last (n + 1))).mpr inMiddle.2⟩,
+    (secondIn p.castSucc (Fin.castSucc_ne_last _)).mpr inMiddle⟩
+
 end MapFolding

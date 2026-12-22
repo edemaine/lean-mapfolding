@@ -885,16 +885,16 @@ theorem check_repairFinish {past : List Run} {r : Run}
         (List.mem_cons_of_mem _ (List.mem_map_of_mem hs))
 
 
-/-- Removing a lower terminal run preserves the centerline and matching
-conditions. If it can affect only the last gap of the surviving roof,
+/-- Removing a suffix of higher runs preserves the centerline and matching
+conditions of the prefix. If it can affect only the last gap of the surviving roof,
 extending that gap gives a checked drawing of the shorter word. -/
-theorem check_repairFinish_of_two_highest_last_runs {pre : List Run} {roof tip : Run}
-    (checked : check (pre ++ [roof, tip]) = true)
-    (unmarked : roof.marks = []) (upper : ∀ s ∈ pre, s.height < tip.height)
-    (low : tip.height < roof.height) :
+theorem check_repairFinish_of_higher_suffix {pre tail : List Run} {roof : Run}
+    (full : check ((pre ++ [roof]) ++ tail) = true)
+    (unmarked : roof.marks = [])
+    (highest : ∀ s ∈ pre, s.height ≤ roof.height)
+    (upper : ∀ s ∈ pre, ∀ r ∈ tail, s.height ≤ r.height) :
     check (repairFinish pre roof) = true := by
   let keep := pre ++ [roof]
-  have full : check (keep ++ [tip]) = true := by simpa only [keep, List.append_assoc, List.singleton_append] using checked
   have facts := RunConditions.of_check full
   have path := (RunConnections.of_check full).prefix
   have joined : (keep.zip keep.tail).all (fun p => joins keep p.1 p.2) = true :=
@@ -914,8 +914,8 @@ theorem check_repairFinish_of_two_highest_last_runs {pre : List Run} {roof tip :
     rw [List.map_append, List.nodup_append] at this
     exact this.1
   have simple : simpleCenterline keep = true := by
-    simp [simpleCenterline, nonempty, head, ordered, heights, path.stations, joined]
-    exact fun s mem a b mark => path.marks s mem (a,b) mark
+    simp [simpleCenterline, nonempty, head, ordered, heights, joined]
+    exact ⟨path.stations, fun s mem a b mark => path.marks s mem (a,b) mark⟩
   have matched : matchingRays keep = true := by
     have onFull := facts.matched
     unfold matchingRays at onFull ⊢
@@ -927,12 +927,23 @@ theorem check_repairFinish_of_two_highest_last_runs {pre : List Run} {roof tip :
     have lowChecks := List.all_eq_true.mp rChecks m hm
     rw [List.all_append, Bool.and_eq_true] at lowChecks
     exact lowChecks.1
-  have highest (s : Run) (mem : s ∈ pre) : s.height ≤ roof.height := (upper s mem).le.trans low.le
   refine check_repairFinish simple matched highest ⟨?_, ?_⟩
   · intro s mem a b seg covered
-    have original := balance_of_check full (List.mem_append_left _ (List.mem_append_left _ mem)) seg
-      ((constrained_without_highest keep a b (upper s mem).le).trans covered)
-    rwa [visibleBalance_without_highest keep a b (upper s mem).le] at original
+    have dropped (tail : List Run) (upper : ∀ r ∈ tail, s.height ≤ r.height) :
+        constrained (keep ++ tail) s a b = constrained keep s a b ∧
+          visibleBalance (keep ++ tail) s a b = visibleBalance keep s a b := by
+      induction tail using List.reverseRecOn with
+      | nil => simp
+      | append_singleton tail r ih =>
+        have bound := upper r (by simp)
+        have earlier := ih (fun r rm => upper r (List.mem_append_left _ rm))
+        rw [← List.append_assoc, constrained_without_highest _ _ _ bound,
+          visibleBalance_without_highest _ _ _ bound]
+        exact earlier
+    have eq := dropped tail (upper s mem)
+    have original := balance_of_check full (List.mem_append_left _ (List.mem_append_left _ mem))
+      seg (eq.1.trans covered)
+    exact eq.2.symm.trans original
   · intro a b seg awayA awayB _
     simp only [Run.segments, Run.forward, Run.points, unmarked, List.map_nil] at seg
     split at seg <;> simp_all
@@ -965,56 +976,87 @@ theorem repairFinish_extends {pre : List Run} {roof : Run} :
   rw [oldValues.1, oldValues.2] at cover
   omega
 
-/-- The last run of a checked path lies inside the horizontal span
-of the preceding run if its height lies strictly between the heights
-at the preceding turn. -/
-theorem final_run_span_within_of_between_heights {pre : List Run} {roof tip : Run}
-    (checked : check (pre ++ [roof, tip]) = true) (nonempty : pre ≠ [])
-    (upper : ∀ s ∈ pre, s.height < tip.height) (low : tip.height < roof.height) :
-    roof.left ≤ tip.left ∧ tip.right ≤ roof.right := by
-  have adjacent (pre post : List Run) (a b : Run) :
-      (a,b) ∈ (pre ++ a :: b :: post).zip (pre ++ a :: b :: post).tail := by
-    induction pre with
+private theorem adjacent_in_zip (pre post : List Run) (a b : Run) :
+    (a,b) ∈ (pre ++ a :: b :: post).zip (pre ++ a :: b :: post).tail := by
+  induction pre with
+  | nil => simp
+  | cons p pre ih =>
+    cases pre with
     | nil => simp
-    | cons p pre ih =>
-      cases pre with
-      | nil => simp
-      | cons q tail =>
-        simp only [List.cons_append, List.tail_cons, List.zip_cons_cons, List.mem_cons] at ih ⊢
-        exact Or.inr ih
-  let port := pre.getLast nonempty
-  have split : pre = pre.dropLast ++ [port] := (List.dropLast_append_getLast nonempty).symm
-  have before : (port, roof) ∈ (pre ++ [roof, tip]).zip (pre ++ [roof, tip]).tail := by
-    have eq : pre ++ [roof,tip] = pre.dropLast ++ [port,roof,tip] := calc
-      _ = (pre.dropLast ++ [port]) ++ [roof,tip] := congrArg (· ++ [roof,tip]) split
-      _ = _ := by simp
-    rw [eq]
-    exact adjacent pre.dropLast [tip] port roof
-  have after : (roof, tip) ∈ (pre ++ [roof, tip]).zip (pre ++ [roof, tip]).tail := adjacent pre [] roof tip
-  have previous := joins_of_check checked before
-  have final := joins_of_check checked after
-  simp only [joins, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at previous final
-  have lower := upper port (List.getLast_mem nonempty)
-  have clear := List.all_eq_true.mp previous.2 tip (by simp)
-  rw [min_eq_left (lower.trans low).le, max_eq_right (lower.trans low).le, previous.1.1] at clear
-  have misses : tip.covers roof.start = false := by
-    simpa [lower,low] using clear
-  have joined : roof.finish = tip.start := final.1.1
-  have different : roof.forward ≠ tip.forward := final.1.2
-  cases turn : roof.forward <;> cases terminal : tip.forward <;>
-    rw [turn,terminal] at different <;> try contradiction
-  · have leftwards : ¬ roof.start < roof.finish := of_decide_eq_false turn
-    have rightwards : tip.start < tip.finish := of_decide_eq_true terminal
+    | cons q tail =>
+      simp only [List.cons_append, List.tail_cons, List.zip_cons_cons, List.mem_cons] at ih ⊢
+      exact Or.inr ih
+
+/-- A run cannot extend past the start of its predecessor when it
+lies between the heights at the preceding turn. -/
+theorem span_within_of_three_joined_runs {runs : List Run} {a b c : Run}
+    (first : joins runs a b = true) (second : joins runs b c = true) (member : c ∈ runs)
+    (below : min a.height b.height < c.height) (above : c.height < max a.height b.height) :
+    b.left ≤ c.left ∧ c.right ≤ b.right := by
+  simp only [joins, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at first second
+  have clear := List.all_eq_true.mp first.2 c member
+  rw [first.1.1] at clear
+  have misses : c.covers b.start = false := by simpa [below,above] using clear
+  have connected : b.finish = c.start := second.1.1
+  have different : b.forward ≠ c.forward := second.1.2
+  cases dir : b.forward <;> cases next : c.forward <;> rw [dir,next] at different <;> try contradiction
+  · have leftwards : ¬ b.start < b.finish := of_decide_eq_false dir
+    have rightwards : c.start < c.finish := of_decide_eq_true next
     simp only [Run.covers, Run.left, Run.right, min_eq_left rightwards.le, max_eq_right rightwards.le,
       min_eq_right (Nat.le_of_not_gt leftwards), max_eq_left (Nat.le_of_not_gt leftwards),
       Bool.and_eq_false_iff, decide_eq_false_iff_not] at misses ⊢
     omega
-  · have rightwards : roof.start < roof.finish := of_decide_eq_true turn
-    have leftwards : ¬ tip.start < tip.finish := of_decide_eq_false terminal
+  · have rightwards : b.start < b.finish := of_decide_eq_true dir
+    have leftwards : ¬ c.start < c.finish := of_decide_eq_false next
     simp only [Run.covers, Run.left, Run.right, min_eq_right (Nat.le_of_not_gt leftwards),
       max_eq_left (Nat.le_of_not_gt leftwards), min_eq_left rightwards.le, max_eq_right rightwards.le,
       Bool.and_eq_false_iff, decide_eq_false_iff_not] at misses ⊢
     omega
+
+theorem final_run_span_within_of_between_heights {pre : List Run} {roof tip : Run}
+    (checked : check (pre ++ [roof, tip]) = true) (nonempty : pre ≠ [])
+    (upper : ∀ s ∈ pre, s.height < tip.height) (low : tip.height < roof.height) :
+    roof.left ≤ tip.left ∧ tip.right ≤ roof.right := by
+  let port := pre.getLast nonempty
+  have before : (port, roof) ∈ (pre ++ [roof,tip]).zip (pre ++ [roof,tip]).tail := by
+    have split : pre ++ [roof,tip] = pre.dropLast ++ [port,roof,tip] := calc
+      _ = (pre.dropLast ++ [port]) ++ [roof,tip] :=
+        congrArg (· ++ [roof,tip]) (List.dropLast_append_getLast nonempty).symm
+      _ = _ := by simp
+    rw [split]
+    exact adjacent_in_zip pre.dropLast [tip] port roof
+  have after : (roof, tip) ∈ (pre ++ [roof,tip]).zip (pre ++ [roof,tip]).tail :=
+    adjacent_in_zip pre [] roof tip
+  exact span_within_of_three_joined_runs (joins_of_check checked before) (joins_of_check checked after)
+    (by simp) ((min_le_left _ _).trans_lt (upper _ (List.getLast_mem nonempty)))
+    (low.trans_le (le_max_right _ _))
+
+/-- Two final runs whose heights lie between the preceding roof and
+the retained prefix have horizontal spans contained in that roof. -/
+theorem final_pair_spans_within {pre : List Run} {roof trough tip : Run}
+    (checked : check (pre ++ [roof,trough,tip]) = true) (nonempty : pre ≠ [])
+    (upper : ∀ s ∈ pre, s.height < trough.height)
+    (middle : trough.height < tip.height) (low : tip.height < roof.height) :
+    (roof.left ≤ trough.left ∧ trough.right ≤ roof.right) ∧
+      (roof.left ≤ tip.left ∧ tip.right ≤ roof.right) := by
+  let port := pre.getLast nonempty
+  have split : pre = pre.dropLast ++ [port] := (List.dropLast_append_getLast nonempty).symm
+  have before : (port, roof) ∈ (pre ++ [roof,trough,tip]).zip (pre ++ [roof,trough,tip]).tail := by
+    have eq : pre ++ [roof,trough,tip] = pre.dropLast ++ [port,roof,trough,tip] := calc
+      _ = (pre.dropLast ++ [port]) ++ [roof,trough,tip] := congrArg (· ++ [roof,trough,tip]) split
+      _ = _ := by simp
+    rw [eq]
+    exact adjacent_in_zip pre.dropLast [trough,tip] port roof
+  have center : (roof, trough) ∈ (pre ++ [roof,trough,tip]).zip (pre ++ [roof,trough,tip]).tail :=
+    adjacent_in_zip pre [tip] roof trough
+  have after : (trough, tip) ∈ (pre ++ [roof,trough,tip]).zip (pre ++ [roof,trough,tip]).tail := by
+    simpa only [List.append_assoc, List.singleton_append] using adjacent_in_zip (pre ++ [roof]) [] trough tip
+  have first := span_within_of_three_joined_runs (joins_of_check checked before) (joins_of_check checked center)
+    (List.mem_append_right _ (by simp)) ((min_le_left _ _).trans_lt (upper port (List.getLast_mem nonempty)))
+    ((middle.trans low).trans_le (le_max_right _ _))
+  have second := span_within_of_three_joined_runs (joins_of_check checked center) (joins_of_check checked after)
+    (List.mem_append_right _ (by simp)) ((min_le_right _ _).trans_lt middle) (low.trans_le (le_max_left _ _))
+  exact ⟨first, first.1.trans second.1, second.2.trans first.2⟩
 
 /-- The highest run of a checked drawing can be extended to a final
 endpoint strictly beyond all previous runs. -/

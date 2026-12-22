@@ -864,6 +864,10 @@ These rules apply when the terminal ceiling overlaps a retained interior gap.
 When the two highest gaps are consecutive at an endpoint, extending
 the higher run after removing the terminal one gives a shorter drawing.
 Reattaching the lower ceiling preserves the order of the retained walls.
+The same construction handles three consecutive terminal gaps when they
+are the highest three, starting with the highest and ending with the
+second highest. The two removed runs fit inside the original roof,
+and two terminal turns restore their nesting and the retained wall order.
 A ceiling can span two anchors with the same strict
 containers when the slots agree with the ports on each folded page.
 Every insertion that encloses a retained tunnel has such anchors at

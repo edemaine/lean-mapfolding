@@ -212,6 +212,124 @@ private theorem gapHeights_drawWord {w : List Junction} {x : WordPoint w → Nat
   funext r
   simp [List.map_map, Function.comp_def, List.length_zip, Run.points]
 
+/-- If the last two gap heights differ, the final run is unmarked
+and removing it deletes exactly the last height in the ledger. -/
+private theorem gapHeights_unsnoc_of_distinct {runs : List Run} {earlier : List Nat} {a b : Nat}
+    (ledger : gapHeights runs = earlier ++ [a,b]) (different : a ≠ b) :
+    ∃ pre last, runs = pre ++ [last] ∧ last.marks = [] ∧ last.height = b ∧
+      gapHeights pre = earlier ++ [a] := by
+  have nonempty : runs ≠ [] := by
+    intro eq
+    simp [eq, gapHeights] at ledger
+  let pre := runs.dropLast
+  let last := runs.getLast nonempty
+  have split : runs = pre ++ [last] := (List.dropLast_append_getLast nonempty).symm
+  have data : gapHeights pre ++ List.replicate (last.marks.length + 1) last.height = earlier ++ [a,b] := by
+    rw [split] at ledger
+    simpa only [gapHeights, List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil] using ledger
+  have count : (gapHeights pre).length + (last.marks.length + 1) = earlier.length + 2 := by
+    simpa only [List.length_append, List.length_replicate, List.length_cons, List.length_nil] using congrArg List.length data
+  have limit {i : Nat} (lo : (gapHeights pre).length ≤ i) (hi : i < earlier.length + 2) :
+      (earlier ++ [a,b])[i]? = some last.height := by
+    rw [← data, List.getElem?_append_right lo]
+    have bound : i - (gapHeights pre).length < last.marks.length + 1 := by omega
+    simp only [List.getElem?_replicate, ite_eq_left bound]
+  have atB := limit (i := earlier.length + 1) (by omega) (by omega)
+  rw [List.getElem?_append_right (by omega), show earlier.length + 1 - earlier.length = 1 by omega] at atB
+  change some b = some last.height at atB
+  have lastHeight := (Option.some.inj atB).symm
+  have empty : last.marks = [] := by
+    by_contra marked
+    have positive := List.length_pos_iff.mpr marked
+    have atA := limit (i := earlier.length) (by omega) (by omega)
+    rw [List.getElem?_append_right (by rfl), Nat.sub_self] at atA
+    change some a = some last.height at atA
+    exact different ((Option.some.inj atA).trans lastHeight)
+  refine ⟨pre,last,split,empty,lastHeight, List.append_cancel_right (bs := [b]) ?_⟩
+  simpa only [empty, List.length_nil, List.replicate_succ, List.replicate_zero,
+    lastHeight, List.append_assoc, List.singleton_append] using data
+
+/-- Read three consecutive unmarked high gaps at the end of a drawing. -/
+theorem three_higher_final_runs {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (long : 2 < w.length)
+    {g p : Gap w} (roofAt : g.val + 2 = w.length) (troughAt : p.val + 1 = w.length)
+    (mid : h (gapRun w p) < h (gapRun w (Fin.last w.length)))
+    (high : h (gapRun w (Fin.last w.length)) < h (gapRun w g))
+    (below : ∀ i : Gap w, i.val < g.val → h (gapRun w i) < h (gapRun w p)) :
+    ∃ (pre : List Run) (roof trough tip : Run),
+      drawWord x h = pre ++ [roof,trough,tip] ∧ pre ≠ [] ∧
+      roof.marks = [] ∧ trough.marks = [] ∧ tip.marks = [] ∧
+      h (gapRun w g) = roof.height ∧ h (gapRun w p) = trough.height ∧
+      h (gapRun w (Fin.last w.length)) = tip.height ∧
+      trough.height < tip.height ∧ tip.height < roof.height ∧
+      ∀ s ∈ pre, s.height < trough.height := by
+  let q := Fin.last w.length
+  let before : Gap w := ⟨w.length - 3, by omega⟩
+  let H := h ∘ gapRun w
+  let columns := (List.finRange (w.length + 1)).map H
+  let earlier := columns.take before.val
+  have count : columns.length = w.length + 1 := by simp [columns]
+  have atColumn (i : Gap w) : columns[i.val]? = some (H i) := by
+    have atIndex : (List.finRange (w.length + 1))[i.val]? = some i := by
+      rw [List.getElem?_eq_getElem (by simpa using i.isLt)]
+      exact congrArg some (Fin.ext (by simp))
+    rw [show columns = _ from rfl, List.getElem?_map, atIndex, Option.map_some]
+  have atDrop (i : Gap w) (k : Nat) (atK : i.val = before.val + k) :
+      (columns.drop before.val)[k]? = some (H i) := by
+    rw [List.getElem?_drop, ← atK, atColumn]
+  have lastFour : columns.drop before.val = [H before, H g, H p, H q] := by
+    apply List.ext_getElem
+    · simp only [List.length_drop, count, List.length_cons, List.length_nil]
+      change w.length + 1 - (w.length - 3) = 4
+      omega
+    intro i hi hj
+    have lt : i < 4 := by simpa using hj
+    have idx : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
+    have get (s : Gap w) (eq : s.val = before.val + i) : (columns.drop before.val)[i] = H s :=
+      Option.some.inj ((List.getElem?_eq_getElem hi).symm.trans (atDrop s i eq))
+    rcases idx with rfl | rfl | rfl | rfl
+    · exact get before (by omega)
+    · exact get g (by change g.val = w.length - 3 + 1; omega)
+    · exact get p (by change p.val = w.length - 3 + 2; omega)
+    · exact get q (by change w.length = w.length - 3 + 3; omega)
+  have data : gapHeights (drawWord x h) = earlier ++ [H before,H g,H p,H q] := by
+    rw [gapHeights_drawWord order, ← lastFour]
+    exact (List.take_append_drop before.val columns).symm
+  have beforeLow : H before < H p := below before (by change w.length - 3 < g.val; omega)
+  obtain ⟨uv,tip,final,tipEmpty,tipLevel,dataTip⟩ := gapHeights_unsnoc_of_distinct
+    (earlier := earlier ++ [H before,H g]) (a := H p) (b := H q)
+    (by simpa only [List.append_assoc, List.cons_append, List.nil_append] using data) mid.ne
+  obtain ⟨u,trough,behind,troughEmpty,troughLevel,dataTrough⟩ := gapHeights_unsnoc_of_distinct
+    (earlier := earlier ++ [H before]) (a := H g) (b := H p)
+    (by simpa only [List.append_assoc, List.cons_append, List.nil_append] using dataTip) (mid.trans high).ne.symm
+  obtain ⟨pre,roof,front,roofEmpty,roofLevel,dataPre⟩ :=
+    gapHeights_unsnoc_of_distinct (a := H before) (b := H g) (by simpa only [List.append_assoc, List.cons_append, List.nil_append] using dataTrough) (beforeLow.trans (mid.trans high)).ne
+  have nonempty : pre ≠ [] := by
+    intro eq
+    simp [eq, gapHeights] at dataPre
+  have draw : drawWord x h = pre ++ [roof,trough,tip] := by
+    rw [final, behind, front]
+    simp only [List.append_assoc, List.cons_append, List.nil_append]
+  refine ⟨pre,roof,trough,tip,draw,nonempty,roofEmpty,troughEmpty,tipEmpty,
+    roofLevel.symm,troughLevel.symm,tipLevel.symm,?_,?_,?_⟩
+  · rwa [troughLevel, tipLevel]
+  · rwa [tipLevel, roofLevel]
+  intro s sm
+  have mem : s.height ∈ gapHeights pre := List.mem_flatMap.mpr ⟨s,sm,by simp⟩
+  obtain ⟨i, hi, atI⟩ := List.mem_iff_getElem.mp mem
+  have width : (gapHeights pre).length = before.val + 1 := by
+    rw [dataPre, List.length_append, List.length_singleton]
+    have le : before.val ≤ columns.length := by rw [count]; exact before.isLt.le
+    simp [earlier, List.length_take, min_eq_left le]
+  let k : Gap w := ⟨i, by have := before.isLt; omega⟩
+  have atHeight := atColumn k
+  have fromPre : columns = gapHeights pre ++ [H g,H p,H q] := by
+    rw [dataPre, List.append_assoc, List.singleton_append]
+    exact (gapHeights_drawWord order).symm.trans data
+  rw [fromPre, List.getElem?_append_left hi, List.getElem?_eq_getElem hi, atI] at atHeight
+  rw [Option.some.inj atHeight, troughLevel]
+  exact below k (by change i < g.val; change (gapHeights pre).length = w.length - 3 + 1 at width; omega)
+
 /-- The final two indexed gaps are distinct high runs, both unmarked,
 when the preceding gaps are all lower. -/
 theorem two_higher_final_runs {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
