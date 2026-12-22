@@ -1186,4 +1186,118 @@ theorem RaisableTerminalCap.exists_layout {w : List Junction} {x : WordPoint w �
   obtain ⟨layout, nested⟩ := raisedLayout
   exact ⟨layout, fun a b lt overlap => nested a b ((same.on_gap_overlap order overlap).mp lt) overlap⟩
 
+/-- At either endpoint, an unmarked chain climbs away from its cap.
+The cap can be raised above the retained runs because the retained
+runs that meet it are already at or below it. -/
+def RaisableTerminalRunChain {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat) : Prop :=
+  ∃ (kept : List Run) (roof : Run) (removed : List Run) (p : Gap w) (threshold : Nat),
+    kept ≠ [] ∧ removed ≠ [] ∧ roof.height = h (gapRun w p) ∧ roof.height < threshold ∧
+    roof.marks = [] ∧ (∀ r ∈ removed, r.marks = []) ∧
+    (∀ r ∈ kept, r.height < threshold) ∧ (∀ r ∈ removed, threshold ≤ r.height) ∧
+    (∀ i t, RunContains x p t → RunContains x i t → h (gapRun w i) < threshold →
+      h (gapRun w i) ≤ h (gapRun w p)) ∧
+    ((drawWord x h = kept ++ roof :: removed ∧
+      removed.Pairwise (fun a b => a.height < b.height) ∧
+      p.val = (word kept).length + 1 ∧ FinalCapContacts x p) ∨
+     (drawWord x h = removed ++ roof :: kept ∧
+      removed.Pairwise (fun a b => b.height < a.height) ∧
+      p.val = removed.length ∧ InitialCapContacts x p))
+
+/-- Redraw only the heights to make the cap the lowest run of the
+terminal chain and higher than every retained run. -/
+theorem RaisableTerminalRunChain.exists_layout {w : List Junction} {x : WordPoint w → Nat}
+    {h : RunIndex w → Nat} {order : WordDrawingOrder x h} {inj : Function.Injective h}
+    (shape : RaisableTerminalRunChain x h)
+    (stations : ∀ {a b}, IsStation w a → x a = x b → a = b)
+    (checked : check (drawWord x h) = true)
+    (smaller : ∀ v : List Junction, drawingSize v < drawingSize w → CompatibleDrawingOrders v)
+    (first : Bool) : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  obtain ⟨kept, roof, removed, p, threshold, keptNe, removedNe, atRoof, lowRoof,
+    blankRoof, blankRemoved, lowKept, highRemoved, maximal, placement⟩ := shape
+  obtain ⟨hs, injective, same, fixed, level⟩ :=
+    exists_run_height_just_below inj p (atRoof ▸ lowRoof) maximal
+  let rank (i : Nat) := if i = roof.height then 2 * threshold - 1 else 2 * i
+  let move := Run.reindex id rank
+  have levels : hs = rank ∘ h := by
+    funext i
+    by_cases eq : i = gapRun w p
+    · subst i
+      simpa [rank, atRoof] using level
+    · have ne : h i ≠ roof.height := fun hit => eq (inj (hit.trans atRoof))
+      simpa [rank, ne] using fixed i eq
+  have redrawn : drawWord x hs = (drawWord x h).map move := by
+    rw [levels]
+    exact drawWord_reindex x h id rank
+  have ord := same.drawingOrder order
+  have valid := same.check order inj injective (fun {_ _} => stations) checked
+  have keptDistinct (r : Run) (mem : r ∈ kept) : r.height ≠ roof.height := by
+    have heights := heights_nodup_of_check checked
+    rcases placement with ⟨drawn, _⟩ | ⟨drawn, _⟩
+    · rw [drawn, List.map_append, List.map_cons] at heights
+      exact (List.nodup_append.mp heights).2.2 _ (List.mem_map_of_mem mem) _ List.mem_cons_self
+    · rw [drawn, List.map_append, List.map_cons] at heights
+      have absent := (List.nodup_cons.mp (List.nodup_append.mp heights).2.1).1
+      exact fun eq => absent (eq ▸ List.mem_map_of_mem mem)
+  have roofRank : (move roof).height = 2 * threshold - 1 := ite_eq_left rfl
+  have keptRank (r : Run) (mem : r ∈ kept) : (move r).height = 2 * r.height :=
+    ite_eq_right (keptDistinct r mem)
+  have removedRank (r : Run) (mem : r ∈ removed) : (move r).height = 2 * r.height :=
+    ite_eq_right (ne_of_gt (lowRoof.trans_le (highRemoved r mem)))
+  have movedLow (r : Run) (mem : r ∈ kept.map move) : r.height < (move roof).height := by
+    obtain ⟨s, old, rfl⟩ := List.mem_map.mp mem
+    have bound := lowKept s old
+    rw [keptRank s old, roofRank]
+    omega
+  have movedHigh (r : Run) (mem : r ∈ removed.map move) : (move roof).height < r.height := by
+    obtain ⟨s, old, rfl⟩ := List.mem_map.mp mem
+    have bound := highRemoved s old
+    rw [removedRank s old, roofRank]
+    omega
+  have movedBlank {r : Run} (blank : r.marks = []) : (move r).marks = [] := by
+    simp [move, Run.reindex, blank]
+  have removedBlank (r : Run) (mem : r ∈ removed.map move) : r.marks = [] := by
+    obtain ⟨s, old, rfl⟩ := List.mem_map.mp mem
+    exact movedBlank (blankRemoved s old)
+  have raisedLayout : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x hs := by
+    rcases placement with ⟨drawn, rising, capAt, contacts⟩ | ⟨drawn, falling, capAt, contacts⟩
+    · have wordKept : word (kept.map move) = word kept := by
+        have moves : kept.map move = kept.map (Run.reindex id (fun k => 2 * k)) := by
+          apply List.map_congr_left
+          intro r mem
+          simp [move, Run.reindex, rank, keptDistinct r mem]
+        have scaling : CoordinateOrder kept id (fun k => 2 * k) := ⟨fun _ _ => Iff.rfl, fun _ _ => by omega⟩
+        rw [moves, scaling.word_reindex]
+      have ascending : AscendingFinalRuns x hs := by
+        refine ⟨kept.map move, move roof, removed.map move, p, ?_, by simpa using keptNe,
+          by simpa using removedNe, ?_, ?_, movedLow, by rwa [wordKept], contacts⟩
+        · rw [redrawn, drawn, List.map_append, List.map_cons]
+        · intro r mem
+          rcases List.mem_cons.mp mem with rfl | later
+          · exact movedBlank blankRoof
+          · exact removedBlank _ later
+        · refine List.pairwise_cons.mpr ⟨movedHigh, List.pairwise_map.mpr (rising.imp_of_mem ?_)⟩
+          intro a b aMem bMem ab
+          rw [removedRank a aMem, removedRank b bMem]
+          omega
+      exact ascending.exists_layout (order := ord) (inj := injective) valid smaller first
+    · have descending : DescendingInitialRuns x hs := by
+        refine ⟨removed.map move, move roof, kept.map move, p, ?_, by simpa using removedNe,
+          by simpa using keptNe, ?_, ?_, movedLow, by simpa using capAt, contacts⟩
+        · rw [redrawn, drawn, List.map_append, List.map_cons]
+        · intro r mem
+          rcases List.mem_append.mp mem with later | last
+          · exact removedBlank _ later
+          · rw [List.mem_singleton.mp last]
+            exact movedBlank blankRoof
+        · refine List.pairwise_append.mpr ⟨List.pairwise_map.mpr (falling.imp_of_mem ?_), by simp, ?_⟩
+          · intro a b aMem bMem ab
+            rw [removedRank a aMem, removedRank b bMem]
+            omega
+          · intro a aMem b bMem
+            rw [List.mem_singleton.mp bMem]
+            exact movedHigh a aMem
+      exact descending.exists_layout (order := ord) (inj := injective) valid smaller first
+  obtain ⟨layout, nested⟩ := raisedLayout
+  exact ⟨layout, fun a b lt overlap => nested a b ((same.on_gap_overlap order overlap).mp lt) overlap⟩
+
 end MapFolding.ComponentAssembly

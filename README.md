@@ -878,9 +878,10 @@ run's start in its direction of traversal. Extending that run preserves
 those overlaps, and the terminal west turns restore the entire chain.
 Reversing the run list gives the corresponding repair for descending initial
 chains of any length and preserves overlap nesting in the resulting wall order.
-The cap can start below disjoint runs. Raising it just below the second-highest
-run preserves the checks and the height order at every overlap, then the same
-three-run repair applies.
+At either endpoint, the cap can start below retained runs that miss it.
+Raising it above the retained runs and below the rest of the chain preserves
+the checks and the height order at every overlap. The repair then restores
+the whole chain.
 A second-highest terminal gap can be deleted when the highest gap is
 interior and nonadjacent. A disjoint terminal gap never hides rays from
 the higher run. An overlapping terminal gap lies entirely under it by
