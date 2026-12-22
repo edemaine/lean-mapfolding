@@ -4075,22 +4075,74 @@ def HasExposedSplitWithKnownTurnPatterns (w : List Junction) : Prop :=
     ∀ factor ∈ [u, v], TerminalExposureTurnPattern factor ∧
       ∃ (phase : Bool) (layout : TunnelWallOrder phase factor.get), layout.TerminalPageExposed
 
-theorem HasExposedSplitWithKnownTurnPatterns.accepted {w : List Junction}
-    (split : HasExposedSplitWithKnownTurnPatterns w) : solveWordCached w = true := by
-  obtain ⟨u, v, rfl, factors⟩ := split
+/-- Exposed factors that admit extreme finishes can meet across a word
+whose west turns precede its east turns. -/
+def HasExposedPeakSplice (w : List Junction) : Prop :=
+  ∃ u middle v, w = (u ++ middle) ++ reverseWord v ∧ ¬ [.east, .west] <+ middle ∧
+    ∀ factor ∈ [u, v], TerminalExposureTurnPattern factor ∧
+      ∃ (phase : Bool) (layout : TunnelWallOrder phase factor.get), layout.TerminalPageExposed
+
+theorem HasExposedSplitWithKnownTurnPatterns.toPeakSplice {w : List Junction}
+    (split : HasExposedSplitWithKnownTurnPatterns w) : HasExposedPeakSplice w := by
+  obtain ⟨u, v, read, factors⟩ := split
+  exact ⟨u, [], v, by simpa using read, by simp, factors⟩
+
+theorem HasExposedPeakSplice.accepted {w : List Junction}
+    (splice : HasExposedPeakSplice w) : solveWordCached w = true := by
+  obtain ⟨u, middle, v, rfl, peak, factors⟩ := splice
   obtain ⟨shapeU, exposedU⟩ := factors u (by simp)
   obtain ⟨shapeV, exposedV⟩ := factors v (by simp)
   obtain ⟨pre, a, checkedA, readA, outsideA⟩ := shapeU.extreme_finish exposedU
   obtain ⟨post, b, checkedB, readB, outsideB⟩ := shapeV.extreme_finish exposedV
+  obtain ⟨up, down, rfl, noEast, noWest⟩ := split_west_then_east peak
   have weak {earlier : List RayDiagram.Run} {last : RayDiagram.Run}
       (outside : ∀ s ∈ earlier, if last.forward then s.right < last.finish else last.finish < s.left)
       (s : RayDiagram.Run) (mem : s ∈ earlier) :
       if last.forward then s.right ≤ last.finish else last.finish ≤ s.left := by
     have strict := outside s mem
     cases dir : last.forward <;> simp only [dir, Bool.false_eq_true, ↓reduceIte] at strict ⊢ <;> exact strict.le
-  obtain ⟨runs, checked, read⟩ :=
-    RayDiagram.exists_check_splice_at_extreme_finish checkedA checkedB (weak outsideA) (weak outsideB)
-  exact (AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨runs, by rwa [readA, readB] at read, checked⟩
+  obtain ⟨runs, checked, read⟩ := RayDiagram.exists_check_splice_extreme_finishes_with_suffixes
+    checkedA checkedB (weak outsideA) (weak outsideB) up (reverseWord down) noEast
+    (no_east_in_reverseWord noWest)
+  exact (AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨runs, by
+    simpa only [readA, readB, reverseWord_reverseWord, List.append_assoc] using read, checked⟩
+
+theorem HasExposedSplitWithKnownTurnPatterns.accepted {w : List Junction}
+    (split : HasExposedSplitWithKnownTurnPatterns w) : solveWordCached w = true :=
+  split.toPeakSplice.accepted
+
+theorem HasExposedPeakSplice.flatFoldable {w : List Junction}
+    (splice : HasExposedPeakSplice w) (first : Bool) : FlatFoldable (Assignment.fromJunctions first w.get) := by
+  obtain ⟨u, middle, v, rfl, peak, factors⟩ := splice
+  obtain ⟨_, left⟩ := factors u (by simp)
+  obtain ⟨_, right⟩ := factors v (by simp)
+  obtain ⟨leftPhase, left⟩ := left
+  obtain ⟨rightPhase, right⟩ := right
+  exact (HasTerminalExposureSplit.of_exposed_peak left right peak).flatFoldable first
+
+/-- The boundary turns of the bridge can certify both exposures directly
+in the original wall order. -/
+theorem HasExposedPeakSplice.of_enclosing_turns {u middle v : List Junction} {first : Bool}
+    (shapeU : TerminalExposureTurnPattern u) (shapeV : TerminalExposureTurnPattern v)
+    (peak : ¬ [.east, .west] <+ (.west :: middle ++ [.east])) :
+    let w := u ++ .west :: (middle ++ .east :: reverseWord v)
+    ∀ layout : TunnelWallOrder first w.get,
+      (∀ q : Fin (w.length + 1), q.val ≤ u.length →
+        InsideTunnel (wallInterval layout.wallRank q)
+          (wallInterval layout.wallRank ⟨u.length + 1, by simp [w]⟩)) →
+      (∀ q : Fin (w.length + 1), u.length + middle.length + 2 ≤ q.val →
+        InsideTunnel (wallInterval layout.wallRank q)
+          (wallInterval layout.wallRank ⟨u.length + middle.length + 1, by simp [w]⟩)) →
+      HasExposedPeakSplice w := by
+  intro w layout left right
+  obtain ⟨exposedU, exposedV⟩ := layout.exists_exposed_prefixes_of_enclosing_turns left right
+  refine ⟨u, .west :: middle ++ [.east], v, ?_, peak, ?_⟩
+  · simp only [w, List.append_assoc, List.cons_append, List.nil_append]
+  · intro factor mem
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with rfl | rfl
+    · exact ⟨shapeU, first, exposedU⟩
+    · exact ⟨shapeV, exposedV⟩
 
 /-- Completeness follows from exposed splits of reduced ray-ended
 valleys and extreme finishes of reduced exposed factors with ray endpoints.

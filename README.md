@@ -902,9 +902,11 @@ port or be separated from that port by a retained ray.
 The remaining north-opening completeness cases have at least six ray
 letters and four turns. They exclude both double-descent valley orientations
 and the turn sequences EEWE, EEWW, and WEWW. They also exclude words
-that split into two terminally exposed factors with known extreme-finish
-constructions. These include factors with at most two turns, alternating
-three-turn factors, and the double descents with a leading west cone.
+with two terminally exposed factors joined by a bridge whose west turns
+precede its east turns. The factors need known extreme-finish constructions,
+which include factors with at most two turns, alternating three-turn factors,
+and double descents with a leading west cone. A west turn and an east turn
+at the bridge boundaries certify the exposures when each encloses its factor.
 [FourRayCompleteness.lean](MapFolding/FourRayCompleteness.lean) checks the
 reduced words with at most four rays using explicit diagrams and LRAT refutations.
 [FiveRayCompleteness.lean](MapFolding/FiveRayCompleteness.lean) reduces the

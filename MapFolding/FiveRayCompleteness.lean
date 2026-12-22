@@ -179,14 +179,14 @@ theorem solveAssignment_correct_of_remaining_ceiling_and_six_ray_cases
     solveAssignment_complete_iff_remaining_north_cases_with_six_rays.mpr complete mv⟩
 
 /-- The north-opening cases left after using the five-ray certificates
-and joining exposed factors that admit extreme finishes. -/
+and joining exposed extreme finishes across a peak. -/
 def RemainingNorthCompletenessAfterExposedSplits : Prop :=
   RemainingNorthCompletenessWith (fun w =>
     ¬ (DoubleDescentValleyTail w ∨ DoubleDescentValleyTail (reverseWord w)) →
     ¬ DoubleDescentFourTurns w →
     3 < (w.filter (fun j => !j.switchWalls)).length →
     5 < (w.filter Junction.switchWalls).length →
-    ¬ HasExposedSplitWithKnownTurnPatterns w →
+    ¬ HasExposedPeakSplice w →
     FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true)
 
 theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits :
@@ -199,7 +199,7 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
     apply solveAssignment_complete_iff_remaining_north_cases_with_six_rays.mpr
     intro w len obs chains turns cont splice alt right nested pairs unarranged rejected count adjusted
       reduced long separated highest smaller head last valley double pattern many rays folded
-    by_cases split : HasExposedSplitWithKnownTurnPatterns w
+    by_cases split : HasExposedPeakSplice w
     · exact split.accepted
     · exact complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
         count adjusted reduced long separated highest smaller head last valley double pattern many rays split folded
