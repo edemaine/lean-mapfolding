@@ -294,6 +294,44 @@ def CeilingAnchorInDrawing {w : List Junction} (x : WordPoint w → Nat) (h : Ru
       ∀ k, RetainedCut cols k → j.val % 2 = k.val % 2 →
         GapLinkRegionAgreement x h (portColumn roof j) anchor k
 
+/-- Rising paths put the two gaps in opposite incident tunnels of a
+ray whose columns occur in the inherited order. -/
+def SeparatedByRetainedRay {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (cols : Finset (Gap w)) (p q : Gap w) : Prop :=
+  ∃ k : Fin w.length, RetainedCut cols k ∧ (w.get k).switchWalls = true ∧
+    ((p = k.castSucc ∨ Rising x h p k.castSucc) ∧ (q = k.succ ∨ Rising x h q k.succ) ∨
+      (q = k.castSucc ∨ Rising x h q k.castSucc) ∧ (p = k.succ ∨ Rising x h p k.succ))
+
+private theorem SeparatedByRetainedRay.realize
+    (old : PartialWallOrder first w.get ((Finset.univ.erase g).erase c))
+    (lower : ∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w g) ∧
+      h (gapRun w p) < h (gapRun w c))
+    (nested : ∀ {a b}, a ∈ (Finset.univ.erase g).erase c → b ∈ (Finset.univ.erase g).erase c →
+      GapOverlap x a b → h (gapRun w a) < h (gapRun w b) →
+      InsideTunnel (coordinateInterval old.coord a) (coordinateInterval old.coord b))
+    {p q : Gap w} (separation : SeparatedByRetainedRay x h ((Finset.univ.erase g).erase c) p q) :
+    BelowTunnel (coordinateInterval old.coord p) (coordinateInterval old.coord q) ∨
+      BelowTunnel (coordinateInterval old.coord q) (coordinateInterval old.coord p) := by
+  let cols := (Finset.univ.erase g).erase c
+  have transfer {a b u v : Gap w} (um : u ∈ cols) (vm : v ∈ cols)
+      (below : BelowTunnel (coordinateInterval old.coord u) (coordinateInterval old.coord v))
+      (aFits : a = u ∨ Rising x h a u) (bFits : b = v ∨ Rising x h b v) :
+      BelowTunnel (coordinateInterval old.coord a) (coordinateInterval old.coord b) := by
+    have rightBound : old.coord (true, a) ≤ old.coord (true, u) :=
+      aFits.elim (fun eq => eq ▸ le_rfl)
+        (fun rise => (compare_rising_in_lower_order old lower (@nested) rise um).2.le)
+    have leftBound : old.coord (false, v) ≤ old.coord (false, b) :=
+      bFits.elim (fun eq => eq ▸ le_rfl)
+        (fun rise => (compare_rising_in_lower_order old lower (@nested) rise vm).1.le)
+    exact rightBound.trans_lt (below.trans_le leftBound)
+  obtain ⟨k, kept, ray, sides⟩ := separation
+  rcases sides with ⟨pLeft, qRight⟩ | ⟨qLeft, pRight⟩ <;>
+    rcases ray_columns_disjoint_in_partial_order old kept ray with lr | rl
+  · exact Or.inl (transfer kept.1 kept.2 lr pLeft qRight)
+  · exact Or.inr (transfer kept.2 kept.1 rl qRight pLeft)
+  · exact Or.inr (transfer kept.1 kept.2 lr qLeft pRight)
+  · exact Or.inl (transfer kept.2 kept.1 rl pRight qLeft)
+
 /-- Two anchors inferred from the drawing either belong to disjoint
 tunnels at a retained ray, or serve turns on different pages. -/
 def DisjointCeilingAnchorsInDrawing {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
@@ -301,9 +339,7 @@ def DisjointCeilingAnchorsInDrawing {w : List Junction} (x : WordPoint w → Nat
   let cols := (Finset.univ.erase g).erase c
   ∃ q ∈ cols, ∃ r ∈ cols,
     CeilingAnchorInDrawing x h cols g q ∧ CeilingAnchorInDrawing x h cols c r ∧
-    ((∃ k : Fin w.length, RetainedCut cols k ∧ (w.get k).switchWalls = true ∧
-      ((q = k.castSucc ∨ Rising x h q k.castSucc) ∧ (r = k.succ ∨ Rising x h r k.succ) ∨
-        (r = k.castSucc ∨ Rising x h r k.castSucc) ∧ (q = k.succ ∨ Rising x h q k.succ))) ∨
+    (SeparatedByRetainedRay x h cols q r ∨
       ∀ j k, IncidentCut cols g j → IncidentCut cols c k → j.val % 2 ≠ k.val % 2)
 
 /-- The rising paths and link regions in a drawing give valid
@@ -368,8 +404,6 @@ theorem DisjointCeilingAnchorsInDrawing.realize (order : WordDrawingOrder x h)
     DisjointCeilingAnchors first x h g c := by
   classical
   let cols := (Finset.univ.erase g).erase c
-  have nest {a b : Gap w} (path : Rising x h a b) (bm : b ∈ cols) :=
-    compare_rising_in_lower_order old lower (@nested) path bm
   obtain ⟨q, qm, r, rm, left, right, distinct⟩ := anchors
   have keepG : highestGapContacts x g ⊆ cols := by
     intro i im
@@ -385,23 +419,7 @@ theorem DisjointCeilingAnchorsInDrawing.realize (order : WordDrawingOrder x h)
       (by simp) qm keepG (fun _ pm => pm),
     right.realize order injective (fun {_ _} => stations) checked (fun _ => separate) lower old (@nested)
       (by simp) rm keepC (fun _ pm => pm), ?_⟩
-  rcases distinct with ⟨k, kept, ray, sides⟩ | differentPages
-  · have transfer {a b u v : Gap w} (um : u ∈ cols) (vm : v ∈ cols)
-        (below : BelowTunnel (coordinateInterval old.coord u) (coordinateInterval old.coord v))
-        (aFits : a = u ∨ Rising x h a u) (bFits : b = v ∨ Rising x h b v) :
-        BelowTunnel (coordinateInterval old.coord a) (coordinateInterval old.coord b) := by
-      have rightBound : old.coord (true, a) ≤ old.coord (true, u) :=
-        aFits.elim (fun eq => eq ▸ le_rfl) (fun rise => (nest rise um).2.le)
-      have leftBound : old.coord (false, v) ≤ old.coord (false, b) :=
-        bFits.elim (fun eq => eq ▸ le_rfl) (fun rise => (nest rise vm).1.le)
-      exact rightBound.trans_lt (below.trans_le leftBound)
-    rcases sides with ⟨qLeft, rRight⟩ | ⟨rLeft, qRight⟩ <;>
-      rcases ray_columns_disjoint_in_partial_order old kept ray with lr | rl
-    · exact Or.inl (transfer kept.1 kept.2 lr qLeft rRight)
-    · exact Or.inr (Or.inl (transfer kept.2 kept.1 rl rRight qLeft))
-    · exact Or.inr (Or.inl (transfer kept.1 kept.2 lr rLeft qRight))
-    · exact Or.inl (transfer kept.2 kept.1 rl qRight rLeft)
-  · exact Or.inr (Or.inr differentPages)
+  exact distinct.elim (fun ray => (ray.realize old lower (@nested)).imp_right Or.inl) (Or.inr ∘ Or.inr)
 
 /-- The two terminal ceilings can use the same anchor, or the lower
 ceiling's anchor can lie inside the higher one's. The turns must
@@ -413,9 +431,29 @@ def NestedTerminalCeilingAnchorsInDrawing {w : List Junction} (x : WordPoint w �
     CeilingAnchorInDrawing x h cols g q ∧ CeilingAnchorInDrawing x h cols c r ∧
     (r = q ∨ Rising x h r q)
 
-/-- For two terminal ceilings with nested anchors, induction orders
-the middle columns and the higher ceiling can enclose the lower. -/
-theorem NestedTerminalCeilingAnchorsInDrawing.exists_layout
+/-- On a shared page the lower anchor either rises to the higher
+port or a retained ray separates the two. -/
+def NestedTerminalCeilingAnchorsWithClearPorts {w : List Junction}
+    (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g c : Gap w) : Prop :=
+  let cols := (Finset.univ.erase g).erase c
+  ∃ q ∈ cols, ∃ r ∈ cols,
+    CeilingAnchorInDrawing x h cols g q ∧ CeilingAnchorInDrawing x h cols c r ∧
+    (r = q ∨ Rising x h r q) ∧
+    ∀ j k, IncidentCut cols c j → IncidentCut cols g k → j.val % 2 = k.val % 2 →
+      Rising x h r (portColumn g k) ∨ SeparatedByRetainedRay x h cols r (portColumn g k)
+
+theorem NestedTerminalCeilingAnchorsInDrawing.with_clear_ports
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat} {g c : Gap w}
+    (anchors : NestedTerminalCeilingAnchorsInDrawing x h g c)
+    (ends : (g = 0 ∧ c = Fin.last w.length) ∨ (c = 0 ∧ g = Fin.last w.length)) :
+    NestedTerminalCeilingAnchorsWithClearPorts x h g c := by
+  obtain ⟨even, q, qm, r, rm, outer, inner, wraps⟩ := anchors
+  exact ⟨q, qm, r, rm, outer, inner, wraps, fun j k jNew kNew same =>
+    (different_pages_at_even_terminal_ceilings even ends k j kNew jNew same.symm).elim⟩
+
+/-- Induction orders the middle columns. The lower ceiling's links
+stay in one region of the higher turn on any shared page. -/
+theorem NestedTerminalCeilingAnchorsWithClearPorts.exists_layout
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
     (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
     (checked : check (drawWord x h) = true)
@@ -424,7 +462,7 @@ theorem NestedTerminalCeilingAnchorsInDrawing.exists_layout
     (low : h (gapRun w c) < h (gapRun w g))
     (below : ∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w c))
     (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
-    (anchors : NestedTerminalCeilingAnchorsInDrawing x h g c) :
+    (anchors : NestedTerminalCeilingAnchorsWithClearPorts x h g c) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
   classical
   let cols := (Finset.univ.erase g).erase c
@@ -440,7 +478,7 @@ theorem NestedTerminalCeilingAnchorsInDrawing.exists_layout
       exact exists_lower_order_between_terminal_ceilings order injective checked long
         (fun p oldC oldG => (lower p oldG oldC).symm) smaller
   obtain ⟨old, nested⟩ := middle
-  obtain ⟨even, q, qm, r, rm, outer, inner, wraps⟩ := anchors
+  obtain ⟨q, qm, r, rm, outer, inner, wraps, clear⟩ := anchors
   have nested' {p q : Gap w} (pm : p ∈ cols) (qm : q ∈ cols)
       (ov : GapOverlap x p q) (lt : h (gapRun w p) < h (gapRun w q)) :
       InsideTunnel (coordinateInterval old.coord p) (coordinateInterval old.coord q) :=
@@ -466,7 +504,27 @@ theorem NestedTerminalCeilingAnchorsInDrawing.exists_layout
     · exact ⟨le_rfl, le_rfl⟩
     · have box := compare_rising_in_lower_order old lower (@nested') path qm
       exact ⟨box.1.le, box.2.le⟩
-  exact exists_layout_of_nested_terminal_ceiling_spans order even long ends low below old nested
+  apply exists_layout_of_nested_terminal_ceiling_spans_of_clear_ports order long ends low below old nested
     outerAnchor.as_span innerAnchor.as_span inside inside
+  intro j k jNew kNew same
+  rcases clear j k jNew kNew same with rise | ray
+  · exact Or.inr (Or.inr (compare_rising_in_lower_order old lower (@nested') rise (port_mem kNew)))
+  · exact (ray.realize old lower (@nested')).imp_right Or.inl
+
+/-- Induction orders the middle columns of two terminal ceilings.
+On opposite pages the higher ceiling can enclose the lower one. -/
+theorem NestedTerminalCeilingAnchorsInDrawing.exists_layout
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true)
+    (long : 1 < w.length)
+    (ends : (g = 0 ∧ c = Fin.last w.length) ∨ (c = 0 ∧ g = Fin.last w.length))
+    (low : h (gapRun w c) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w c))
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (anchors : NestedTerminalCeilingAnchorsInDrawing x h g c) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h :=
+  (anchors.with_clear_ports ends).exists_layout order injective (fun {_ _} => stations)
+    checked long ends low below smaller
 
 end MapFolding.ComponentAssembly

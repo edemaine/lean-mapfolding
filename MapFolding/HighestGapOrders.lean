@@ -1282,8 +1282,9 @@ def HasDisjointTopCeilingAnchors {w : List Junction} (first : Bool)
 run has an applicable endpoint attachment or a visible ray, and
 the top two ceilings have no disjoint anchor placement. If those
 ceilings do not overlap, their remaining gaps have one common base.
-Two terminal ceilings inherit a lower wall order by induction, and
-nested anchors can then fit their ceilings on opposite pages. -/
+Two terminal ceilings inherit a lower wall order by induction.
+Nested anchors can fit the ceilings on opposite pages or in a single
+region of the higher turn on a shared page. -/
 def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
     ∀ (w : List Junction),
       (∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) →
@@ -1308,7 +1309,7 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
         ¬ TerminalBeneathCeiling x h g q ∧ ¬ ReversedTerminalBeneathCeiling x h g q ∧
         (1 < w.length →
           ((g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length)) →
-          ¬ NestedTerminalCeilingAnchorsInDrawing x h g q) ∧
+          ¬ NestedTerminalCeilingAnchorsWithClearPorts x h g q) ∧
         (GapOverlap x g q ∨ ∃ base : Gap w,
           (gapSegment order injective base).height < (gapSegment order injective q).height ∧
           (∀ p : Gap w, p ≠ g → p ≠ q → (gapSegment order injective p).Within (gapSegment order injective base)) ∧
@@ -1361,7 +1362,7 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
     · exact revInner.exists_layout low belowQ smaller first
     by_cases nestedTerminals : 1 < w.length ∧
         ((g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length)) ∧
-        NestedTerminalCeilingAnchorsInDrawing x h g q
+        NestedTerminalCeilingAnchorsWithClearPorts x h g q
     · obtain ⟨long, ends, shape⟩ := nestedTerminals
       exact shape.exists_layout order injective (fun {_ _} => stations) checked
         long ends low belowQ smaller

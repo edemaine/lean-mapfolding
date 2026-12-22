@@ -36,10 +36,10 @@ theorem AnchorPlacement.as_span {old : PartialWallOrder first word columns} {req
     fun _ _ => Iff.rfl, fun i hi => bounds (placement.contains i hi), fun j inc => bounds (placement.ports j inc),
     by simpa only [ite_self] using placement.agrees⟩
 
-/-- Successive span placements preserve the lower wall order when
-the second ceiling does not split the first and new same-page links
-occupy separate spans. -/
-theorem exists_extension_of_compatible_spans (old : PartialWallOrder first word columns)
+/-- Two span placements preserve the lower order if their same-page
+links are separated or the second span fits in one region of the
+first turn. -/
+theorem exists_extension_of_spans_with_clear_ports (old : PartialWallOrder first word columns)
     (absentG : g ∉ columns) (absentC : c ∉ columns) (different : g ≠ c)
     (separateCuts : ∀ k : Fin n, ¬ (k.castSucc = g ∧ k.succ = c) ∧
       ¬ (k.castSucc = c ∧ k.succ = g))
@@ -52,7 +52,13 @@ theorem exists_extension_of_compatible_spans (old : PartialWallOrder first word 
       (old.coord (false, gLeft) ≤ old.coord (false, cLeft) ∧ old.coord (true, cLeft) ≤ old.coord (true, gRight)) ↔
       (old.coord (false, gLeft) ≤ old.coord (false, cRight) ∧ old.coord (true, cRight) ≤ old.coord (true, gRight)))
     (compatible : ∀ j k, IncidentCut columns c j → IncidentCut columns g k → j.val % 2 = k.val % 2 →
-      old.coord (true, gRight) < old.coord (false, cLeft)) :
+      old.coord (true, gRight) < old.coord (false, cLeft) ∨
+        (old.coord (false, gLeft) ≤ old.coord (false, cLeft) ∧
+          old.coord (true, cRight) ≤ old.coord (true, gRight) ∧
+          (old.coord (true, cRight) < old.coord (false, portColumn g k) ∨
+            old.coord (true, portColumn g k) < old.coord (false, cLeft) ∨
+            (old.coord (false, portColumn g k) < old.coord (false, cLeft) ∧
+              old.coord (true, cRight) < old.coord (true, portColumn g k))))) :
     ∃ full : PartialWallOrder first word (insert c (insert g columns)),
       SameComparisons columns full.coord old.coord ∧
       (∀ i ∈ requiredG, InsideTunnel (coordinateInterval full.coord i) (coordinateInterval full.coord g)) ∧
@@ -148,44 +154,51 @@ theorem exists_extension_of_compatible_spans (old : PartialWallOrder first word 
         · exact upper.right_mem
       rw [midOld e.1 oldCut.1, midOld e.2 oldCut.2, midOld _ mem, midOld _ (port_mem (cOld j inc))]
       cases a <;> simp only [BetweenOuterSlot, BetweenWalls, Bool.false_eq_true, ite_false, ite_true] at agreed ⊢ <;> omega
-    · have apart := compatible j k (cOld j inc) newCut side
-      have boundPort : ∀ d : Bool, mid.coord (d, portColumn g k) < mid.coord (false, cLeft) := by
-        intro d
-        have pm := port_mem newCut
-        have width := old.ordered _ pm
-        have top := (slots.turns k newCut).2
-        have separation := apart
-        rw [midOld _ pm, midOld _ upper.left_mem]
-        cases d <;> omega
-      have boundG : ∀ d : Bool, mid.coord (d, g) < mid.coord (false, cLeft) := by
-        intro d
-        cases d
-        · exact (mid.ordered g memG).trans (gBelow apart)
-        · exact gBelow apart
-      have left : mid.coord e.1 < mid.coord (false, cLeft) := by
-        change mid.coord (b, k.castSucc) < _
-        rcases newCut with ⟨eq, _⟩ | ⟨eq, _⟩
-        · rw [eq]
-          exact boundG b
-        · have ne : k.castSucc ≠ g := fun same => by
-            have vals := congrArg (fun i : Column n => i.val) (same.trans eq.symm)
-            simp only [Fin.val_castSucc, Fin.val_succ] at vals
-            omega
-          simpa only [portColumn, ite_eq_right ne] using boundPort b
-      have right : mid.coord e.2 < mid.coord (false, cLeft) := by
-        change mid.coord (b ^^ (word k).switchWalls, k.succ) < _
-        rcases newCut with ⟨eq, _⟩ | ⟨eq, _⟩
-        · simpa only [portColumn, ite_eq_left eq] using boundPort (b ^^ (word k).switchWalls)
-        · rw [eq]
-          exact boundG _
+    · let port := portColumn g k
+      have pm : port ∈ columns := port_mem newCut
+      have unflipped : (word k).switchWalls = false := by
+        rw [turnsG k newCut]
+        split <;> rfl
+      have ends : (e.1 = (b, g) ∧ e.2 = (b, port)) ∨
+          (e.1 = (b, port) ∧ e.2 = (b, g)) := by
+        rcases newCut with ⟨atG, _⟩ | ⟨atG, mem⟩
+        · exact Or.inl (by simp [e, link, unflipped, port, portColumn, atG])
+        · have ne : k.castSucc ≠ g := fun eq => absentG (eq ▸ mem)
+          exact Or.inr (by simp [e, link, unflipped, port, portColumn, ne, atG])
+      have gPort := (insideG pm).mpr (lower.ports k newCut)
+      have gLeftPort : mid.coord (false, g) < mid.coord (false, port) := gPort.1
+      have portGRight : mid.coord (true, port) < mid.coord (true, g) := gPort.2
+      have portWidth := mid.ordered port (keep _ pm)
       have spanWidth := (liftLe (false, cLeft) (true, cRight) upper.left_mem upper.right_mem).mpr upper.ordered
-      have atPort := mid.ordered _ (port_mem inc)
-      have belowPort : mid.coord (false, cLeft) ≤ mid.coord (a, portColumn c j) := by
-        have bound := (cPorts j inc).1
-        cases a <;> omega
+      have cPortWidth := mid.ordered _ (port_mem inc)
+      obtain ⟨loPort, hiPort⟩ := cPorts j inc
       change BetweenOuterSlot (mid.coord e.1) (mid.coord e.2) (mid.coord (a, if a then cRight else cLeft)) a ↔
         BetweenWalls (mid.coord e.1) (mid.coord e.2) (mid.coord (a, portColumn c j))
-      cases a <;> simp only [BetweenOuterSlot, BetweenWalls, Bool.false_eq_true, ite_false, ite_true] at * <;> omega
+      rcases compatible j k (cOld j inc) newCut side with apart | ⟨wrapLow, wrapHigh, region⟩
+      · have disjoint := gBelow apart
+        have gWidth := mid.ordered g memG
+        rcases ends with ⟨l, r⟩ | ⟨l, r⟩ <;> rw [l, r] <;> cases a <;> cases b <;>
+          simp only [BetweenOuterSlot, BetweenWalls, Bool.false_eq_true, ite_false, ite_true] <;> omega
+      · have enclosesLeft : mid.coord (false, g) < mid.coord (false, cLeft) := by
+          rw [midNew false, midOld _ upper.left_mem]
+          simp only [lo, Bool.false_eq_true, ite_false]
+          omega
+        have enclosesRight : mid.coord (true, cRight) < mid.coord (true, g) := by
+          rw [midNew true, midOld _ upper.right_mem]
+          simp only [hi, ite_true]
+          omega
+        have region' : mid.coord (true, cRight) < mid.coord (false, port) ∨
+            mid.coord (true, port) < mid.coord (false, cLeft) ∨
+            (mid.coord (false, port) < mid.coord (false, cLeft) ∧
+              mid.coord (true, cRight) < mid.coord (true, port)) := by
+          rcases region with below | above | ⟨insideLeft, insideRight⟩
+          · exact Or.inl ((cmp upper.right_mem pm).mpr below)
+          · exact Or.inr (Or.inl ((cmp pm upper.left_mem).mpr above))
+          · exact Or.inr (Or.inr ⟨(cmp pm upper.left_mem).mpr insideLeft,
+              (cmp upper.right_mem pm).mpr insideRight⟩)
+        rcases region' with below | above | ⟨insideLeft, insideRight⟩ <;>
+          rcases ends with ⟨l, r⟩ | ⟨l, r⟩ <;> rw [l, r] <;> cases a <;> cases b <;>
+          simp only [BetweenOuterSlot, BetweenWalls, Bool.false_eq_true, ite_false, ite_true] <;> omega
   let newSlots := InsertionSlots.across_anchors mid (keep _ upper.left_mem) (keep _ upper.right_mem)
     ((liftLe _ _ upper.left_mem upper.right_mem).mpr upper.ordered) cContainers cPorts cAgrees cContains
   let full := insertTunnel mid cAbsent turnC newSlots
@@ -213,6 +226,34 @@ theorem exists_extension_of_compatible_spans (old : PartialWallOrder first word 
     simp only [insertCoord, different, Bool.false_eq_true, ↓reduceIte]
     simp only [InsideTunnel, coordinateInterval] at left right
     omega
+
+/-- Successive span placements preserve the lower wall order when
+the second ceiling does not split the first and new same-page links
+occupy separate spans. -/
+theorem exists_extension_of_compatible_spans (old : PartialWallOrder first word columns)
+    (absentG : g ∉ columns) (absentC : c ∉ columns) (different : g ≠ c)
+    (separateCuts : ∀ k : Fin n, ¬ (k.castSucc = g ∧ k.succ = c) ∧
+      ¬ (k.castSucc = c ∧ k.succ = g))
+    (turnsG : EnclosingTurns columns g word) (turnsC : EnclosingTurns columns c word)
+    {requiredG requiredC : Finset (Column n)} {gLeft gRight cLeft cRight : Column n}
+    (lower : SpanAnchorPlacement old g requiredG gLeft gRight)
+    (upper : SpanAnchorPlacement old c requiredC cLeft cRight)
+    (keepG : requiredG ⊆ columns) (keepC : requiredC ⊆ columns)
+    (sameSide :
+      (old.coord (false, gLeft) ≤ old.coord (false, cLeft) ∧ old.coord (true, cLeft) ≤ old.coord (true, gRight)) ↔
+      (old.coord (false, gLeft) ≤ old.coord (false, cRight) ∧ old.coord (true, cRight) ≤ old.coord (true, gRight)))
+    (compatible : ∀ j k, IncidentCut columns c j → IncidentCut columns g k → j.val % 2 = k.val % 2 →
+      old.coord (true, gRight) < old.coord (false, cLeft)) :
+    ∃ full : PartialWallOrder first word (insert c (insert g columns)),
+      SameComparisons columns full.coord old.coord ∧
+      (∀ i ∈ requiredG, InsideTunnel (coordinateInterval full.coord i) (coordinateInterval full.coord g)) ∧
+      (∀ i ∈ requiredC, InsideTunnel (coordinateInterval full.coord i) (coordinateInterval full.coord c)) ∧
+      (old.coord (true, gRight) < old.coord (false, cLeft) →
+        BelowTunnel (coordinateInterval full.coord g) (coordinateInterval full.coord c)) ∧
+      (old.coord (false, gLeft) ≤ old.coord (false, cLeft) ∧ old.coord (true, cLeft) ≤ old.coord (true, gRight) →
+        InsideTunnel (coordinateInterval full.coord c) (coordinateInterval full.coord g)) :=
+  exists_extension_of_spans_with_clear_ports old absentG absentC different separateCuts turnsG turnsC
+    lower upper keepG keepC sameSide (fun j k left right side => Or.inl (compatible j k left right side))
 
 /-- Two anchor placements are compatible when their new links
 on the same page are separated by the anchors. -/
@@ -445,12 +486,11 @@ theorem DisjointCeilingAnchors.of_even_terminal_word {w : List Junction} {first 
     DisjointCeilingAnchors first x h g c := by
   exact ⟨old, q, r, nested, lo, hi, Or.inr (Or.inr (different_pages_at_even_terminal_ceilings even ends))⟩
 
-/-- The higher terminal ceiling spans both walls of the lower one.
-Their turns on opposite pages allow the two ceilings to be added
-while preserving the inherited lower wall comparisons. -/
-theorem exists_layout_of_nested_terminal_ceiling_spans {w : List Junction} {first : Bool}
+/-- The higher terminal ceiling spans the lower one. On a shared
+page the lower span stays in one region of the higher turn. -/
+theorem exists_layout_of_nested_terminal_ceiling_spans_of_clear_ports {w : List Junction} {first : Bool}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat} (order : WordDrawingOrder x h) {g c : Gap w}
-    (even : w.length % 2 = 0) (long : 1 < w.length)
+    (long : 1 < w.length)
     (ends : (g = 0 ∧ c = Fin.last w.length) ∨ (c = 0 ∧ g = Fin.last w.length))
     (low : h (gapRun w c) < h (gapRun w g))
     (below : ∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w c))
@@ -464,7 +504,13 @@ theorem exists_layout_of_nested_terminal_ceiling_spans {w : List Junction} {firs
     (wrapLeft : old.coord (false, gLeft) ≤ old.coord (false, cLeft) ∧
       old.coord (true, cLeft) ≤ old.coord (true, gRight))
     (wrapRight : old.coord (false, gLeft) ≤ old.coord (false, cRight) ∧
-      old.coord (true, cRight) ≤ old.coord (true, gRight)) :
+      old.coord (true, cRight) ≤ old.coord (true, gRight))
+    (clear : ∀ j k, IncidentCut ((Finset.univ.erase g).erase c) c j →
+      IncidentCut ((Finset.univ.erase g).erase c) g k → j.val % 2 = k.val % 2 →
+      old.coord (true, cRight) < old.coord (false, portColumn g k) ∨
+        old.coord (true, portColumn g k) < old.coord (false, cLeft) ∨
+        (old.coord (false, portColumn g k) < old.coord (false, cLeft) ∧
+          old.coord (true, cRight) < old.coord (true, portColumn g k))) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
   classical
   let cols := (Finset.univ.erase g).erase c
@@ -486,7 +532,6 @@ theorem exists_layout_of_nested_terminal_ceiling_spans {w : List Junction} {firs
       rcases ends with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
         simp only [Fin.val_castSucc, Fin.val_succ, Fin.val_last, Fin.val_zero] at left right <;> omega
     exact ⟨impossible g c ends, impossible c g ends.symm⟩
-  have pages := different_pages_at_even_terminal_ceilings (cols := cols) even ends
   have keepG : (highestGapContacts x g).erase c ⊆ cols := by
     intro p pm
     obtain ⟨notC, contact⟩ := Finset.mem_erase.mp pm
@@ -496,8 +541,33 @@ theorem exists_layout_of_nested_terminal_ceiling_spans {w : List Junction} {firs
     obtain ⟨notG, contact⟩ := Finset.mem_erase.mp pm
     exact Finset.mem_erase.mpr ⟨(mem_highestGapContacts.mp contact).1, Finset.mem_erase.mpr ⟨notG, Finset.mem_univ _⟩⟩
   obtain ⟨out, cmp, wrapsG, wrapsC, _, roofInside⟩ :=
-    exists_extension_of_compatible_spans old gAbsent cAbsent gNeC separate gTurns cTurns outside inside keepG keepC
-      (iff_of_true wrapLeft wrapRight) (fun j k jNew kNew same => (pages k j kNew jNew same.symm).elim)
+    exists_extension_of_spans_with_clear_ports old gAbsent cAbsent gNeC separate gTurns cTurns
+      outside inside keepG keepC (iff_of_true wrapLeft wrapRight)
+      (fun j k jNew kNew same => Or.inr ⟨wrapLeft.1, wrapRight.2, clear j k jNew kNew same⟩)
   exact complete_two_ceiling_order low below nested out cmp wrapsG wrapsC (fun _ => roofInside wrapLeft)
+
+/-- Opposite pages allow a terminal ceiling to span the lower one
+while preserving the inherited lower wall comparisons. -/
+theorem exists_layout_of_nested_terminal_ceiling_spans {w : List Junction} {first : Bool}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} (order : WordDrawingOrder x h) {g c : Gap w}
+    (even : w.length % 2 = 0) (long : 1 < w.length)
+    (ends : (g = 0 ∧ c = Fin.last w.length) ∨ (c = 0 ∧ g = Fin.last w.length))
+    (low : h (gapRun w c) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w c))
+    (old : PartialWallOrder first w.get ((Finset.univ.erase g).erase c))
+    (nested : ∀ p ∈ (Finset.univ.erase g).erase c, ∀ q ∈ (Finset.univ.erase g).erase c,
+      h (gapRun w p) < h (gapRun w q) → GapOverlap x p q →
+      InsideTunnel (coordinateInterval old.coord p) (coordinateInterval old.coord q))
+    {gLeft gRight cLeft cRight : Gap w}
+    (outside : SpanAnchorPlacement old g ((highestGapContacts x g).erase c) gLeft gRight)
+    (inside : SpanAnchorPlacement old c ((highestGapContacts x c).erase g) cLeft cRight)
+    (wrapLeft : old.coord (false, gLeft) ≤ old.coord (false, cLeft) ∧
+      old.coord (true, cLeft) ≤ old.coord (true, gRight))
+    (wrapRight : old.coord (false, gLeft) ≤ old.coord (false, cRight) ∧
+      old.coord (true, cRight) ≤ old.coord (true, gRight)) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h :=
+  exists_layout_of_nested_terminal_ceiling_spans_of_clear_ports order long ends low below old nested
+    outside inside wrapLeft wrapRight (fun j k jNew kNew same =>
+      (different_pages_at_even_terminal_ceilings even ends k j kNew jNew same.symm).elim)
 
 end MapFolding.ComponentAssembly
