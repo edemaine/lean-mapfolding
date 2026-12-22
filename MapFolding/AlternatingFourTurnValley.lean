@@ -14,36 +14,9 @@ private theorem reverse_labels (labels : List Ray) :
   intro ray _
   cases ray <;> rfl
 
-private theorem adjacent_on_start_page_of_odd_run {n length : Nat}
-    (interval : JunctionInterval n length) (odd : length % 2 = 1) (p : Fin (length + 1)) :
-    ∃ q, interval.AdjacentOnSide (interval.start % 2) p q := by
-  by_cases initial : p = 0
-  · subst p
-    let firstRay : Fin length := ⟨0, by omega⟩
-    refine ⟨firstRay.succ, firstRay, by simp [JunctionInterval.junction, firstRay], Or.inl ⟨?_, rfl⟩⟩
-    exact Fin.ext rfl
-  by_cases final : p = Fin.last length
-  · let lastRay : Fin length := ⟨length - 1, by omega⟩
-    refine ⟨lastRay.castSucc, lastRay, ?_, Or.inr ⟨?_, rfl⟩⟩
-    · change (interval.start + (length - 1)) % 2 = interval.start % 2
-      omega
-    · exact final.trans (Fin.ext (by simp only [Fin.val_succ, lastRay, Fin.val_last]; omega))
-  · have before : p.val < length := by
-      have le := Fin.le_last p
-      exact lt_of_le_of_ne le (fun eq => final (Fin.ext eq))
-    have after : 0 < p.val := Nat.pos_of_ne_zero fun eq => initial (Fin.ext eq)
-    exact interval.exists_adjacent_on_side_of_interior (Nat.mod_lt _ (by decide)) after before
-
-/-- A nested projection determines the opening tunnel if the later
-descent is longer, or if the ascent has an incident ray on the opening
-turn's page at either endpoint. -/
-def AlternatingValleyOpeningCondition (middle ascent right : List Ray) : Prop :=
-  middle.length < right.length ∨ (middle.length % 2 = 0 ∧ ascent.length % 2 = 1)
-
 private theorem alternating_four_turn_matches_of_nested_projection (first : Bool)
     (left middle ascent right finish : List Ray)
     (openingMarked : left ≠ []) (middleMarked : middle ≠ []) (ascentMarked : ascent ≠ [])
-    (openingCondition : AlternatingValleyOpeningCondition middle ascent right)
     (noFar : ¬ ∃ net, Arrangable 0 net finish right.reverse) :
     let triple := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
       valleyLabels ascent ++ [.east] ++ valleyLabels right
@@ -118,6 +91,55 @@ private theorem alternating_four_turn_matches_of_nested_projection (first : Bool
     simp only [span, JunctionInterval.gap, Nat.zero_add, Fin.val_rev, Fin.val_castSucc, Fin.val_succ, westVal,
       w, triple, valleyLabels, List.length_append, List.length_map, List.length_cons, List.length_nil]
     omega
+  have reflectedOpening : span.gap forward.e.succ.rev = lastWest.castSucc := by
+    have values := congrArg Fin.val reflectedWest
+    apply Fin.ext
+    simp only [span, JunctionInterval.gap, Nat.zero_add, Fin.val_rev, Fin.val_castSucc,
+      Fin.val_succ] at values ⊢
+    have := forward.e.isLt
+    omega
+  have reflectedFinal : span.gap forward.v.succ.rev = back.u.castSucc := by
+    have front := forward.aStart
+    have next := forward.aEnd
+    have bBeg := forward.bBeg
+    have bEnd := forward.bEnd
+    have cBeg := forward.cBeg
+    have cEnd := forward.cEnd
+    have backStart := back.bStart
+    have backEnd := back.bEnd
+    apply Fin.ext
+    simp only [span, JunctionInterval.gap, Nat.zero_add, Fin.val_rev, Fin.val_castSucc, Fin.val_succ,
+      w, triple, valleyLabels, List.length_append, List.length_map, List.length_cons,
+      List.length_nil, List.length_reverse] at backStart backEnd ⊢
+    omega
+  have longerOfInside :
+      InsideTunnel (wallInterval layout.wallRank forward.e.succ)
+        (wallInterval layout.wallRank forward.v.succ) → middle.length < right.length := by
+    intro opensInside
+    have countLe := nested.crossings.within
+    have used := nested.crossings.throughDescent.length_le_of_forward_endpoints
+      nested.crossings.atStart nested.crossings.atEnd
+    have split := congrArg List.length nested.split
+    simp only [List.length_reverse, List.length_append] at split used
+    by_contra! lengths
+    have countAll : nested.crossings.count = nested.tail.length := by omega
+    have floorPort : (nested.floor.takePrefix nested.crossings.count countLe).gap
+        (Fin.last nested.crossings.count) = back.u.castSucc :=
+      Fin.ext (by simpa only [JunctionInterval.gap, JunctionInterval.takePrefix, Fin.val_last,
+        Fin.val_castSucc, countAll] using nested.floorEnd)
+    have openingPort : back.d.gap (Fin.last middle.reverse.length) = lastWest.castSucc :=
+      Fin.ext (by simp only [JunctionInterval.gap, Fin.val_last, Fin.val_castSucc, bStart, westVal,
+        List.length_reverse]; omega)
+    have opposite := nested.crossings.throughDescent.contains (Fin.last nested.crossings.count)
+    rw [nested.crossings.atEnd, JunctionInterval.ContainsGap, floorPort, openingPort] at opposite
+    have frontInside :
+        (backLayout.wallRank (span.wall (false, forward.v.succ.rev))).val <
+          (backLayout.wallRank (span.wall (false, forward.e.succ.rev))).val :=
+      (compares _ _).mpr (by simpa only [wallInterval, TunnelWallOrder.reverse, Fin.rev_rev] using opensInside.1)
+    change (backLayout.wallRank (false, span.gap forward.v.succ.rev)).val <
+      (backLayout.wallRank (false, span.gap forward.e.succ.rev)).val at frontInside
+    rw [reflectedFinal, reflectedOpening] at frontInside
+    exact Nat.lt_asymm frontInside opposite.1
   have aligns {cLen bLen : Nat} (cSize : cLen = ascent.length) (bSize : bLen = middle.length)
       (c : JunctionInterval v.length cLen) (b : JunctionInterval v.length bLen)
       (cAt : c.start = finish.length + right.length + 2)
@@ -157,30 +179,11 @@ private theorem alternating_four_turn_matches_of_nested_projection (first : Bool
     have ends : route.host (Fin.last middle.length) = 0 := by
       change (backward.host (Fin.last middle.length).rev).rev = 0
       rw [Fin.rev_last, begins, Fin.rev_last]
-    have inside : forward.c.ContainsGap layout (route.host 0) forward.e.castSucc := by
-      rcases openingCondition with long | ⟨even, odd⟩
-      · exact JunctionInterval.ascent_hosts_opening_east_of_long_descent
-          forward.b forward.c forward.d layout (List.length_pos_of_ne_nil ascentMarked) long
-          (rays forward.readB) (rays forward.readC) (rays forward.readD)
-          forward.eKind forward.uKind forward.vKind forward.bBeg forward.bEnd forward.cBeg
-          forward.cEnd forward.dBeg route ends
-      · have side : forward.c.start % 2 = forward.e.val % 2 := by
-          have := forward.bBeg
-          have := forward.bEnd
-          have := forward.cBeg
-          omega
-        have different (j : Fin ascent.length) : forward.c.junction j ≠ forward.e := by
-          intro same
-          have index := congrArg Fin.val same
-          change forward.c.start + j.val = forward.e.val at index
-          have := forward.bBeg
-          have := forward.bEnd
-          have := forward.cBeg
-          omega
-        have adjacent := adjacent_on_start_page_of_odd_run forward.c odd (route.host 0)
-        rw [side] at adjacent
-        exact route.hosts_east_outer_of_incidence (rays forward.readC) forward.eKind
-          forward.bBeg different adjacent
+    have inside := JunctionInterval.ascent_hosts_opening_east_of_descent_order
+      forward.b forward.c forward.d layout (List.length_pos_of_ne_nil ascentMarked)
+      (rays forward.readB) (rays forward.readC) (rays forward.readD)
+      forward.eKind forward.uKind forward.vKind forward.bBeg forward.bEnd forward.cBeg
+      forward.cEnd forward.dBeg longerOfInside route ends
     have reflectedHost : span.gap (forward.c.gap (route.host 0)).rev =
         (forward.c.reversed.shiftedInto span).gap (backward.host (Fin.last middle.length)) := by
       simp only [JunctionInterval.shiftedInto_gap, JunctionInterval.reversed_gap,
@@ -213,7 +216,6 @@ private theorem alternating_four_turn_matches_of_nested_projection (first : Bool
     by simpa only [List.reverse_reverse] using openFit, descentFit,
     by simpa only [List.reverse_reverse] using ascentFit⟩
 
-
 /-- The four alternating turns, with the ray runs in traversal order. -/
 def alternatingFourTurnWord (left middle ascent right finish : List Ray) : List Junction :=
   (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
@@ -227,13 +229,12 @@ private theorem ray_labels_no_east {rays : List Ray} : Junction.east ∉ valleyL
 private theorem solveWordCached_complete_of_nested_alternating_four_turns (first : Bool)
     (left middle ascent right finish : List Ray)
     (openingMarked : left ≠ []) (middleMarked : middle ≠ []) (ascentMarked : ascent ≠ [])
-    (openingCondition : AlternatingValleyOpeningCondition middle ascent right)
     (noFar : ¬ ∃ net, Arrangable 0 net finish right.reverse)
     (folded : FlatFoldable
       (Assignment.fromJunctions first (alternatingFourTurnWord left middle ascent right finish).get)) :
     solveWordCached (alternatingFourTurnWord left middle ascent right finish) = true := by
   have fits := alternating_four_turn_matches_of_nested_projection first left middle ascent right finish
-    openingMarked middleMarked ascentMarked openingCondition noFar folded
+    openingMarked middleMarked ascentMarked noFar folded
   obtain ⟨before, last, valid, read, outside⟩ :=
     (east_west_east_extreme_finish_iff_matches left middle ascent right openingMarked).mpr fits
   have noEast : Junction.east ∉ [.west] ++ valleyLabels finish := by
@@ -243,18 +244,12 @@ private theorem solveWordCached_complete_of_nested_alternating_four_turns (first
   exact (AcceptedGap.solveWordCached_iff_diagram _).mpr
     ⟨pre ++ [final], by simpa only [alternatingFourTurnWord, read] using spelling, checked⟩
 
-/-- The alternating four-turn word is complete if an unmatched outer
-arm forces the needed opening containment in the other traversal.
-In particular, both descents may have any positive even lengths and
-the middle ascent any odd length. -/
+/-- Every alternating E-W-E-W word with nonempty ray runs is complete.
+An unmatched outer arm forces a nested projection in the other traversal. -/
 theorem solveWordCached_complete_of_alternating_four_turns (first : Bool)
     (left middle ascent right finish : List Ray)
     (openingMarked : left ≠ []) (middleMarked : middle ≠ []) (ascentMarked : ascent ≠ [])
     (rightMarked : right ≠ []) (finishMarked : finish ≠ [])
-    (fromLeft : (∃ net, Arrangable 0 net left.reverse middle) ∨
-      AlternatingValleyOpeningCondition right ascent middle)
-    (fromRight : (∃ net, Arrangable 0 net finish right.reverse) ∨
-      AlternatingValleyOpeningCondition middle ascent right)
     (folded : FlatFoldable
       (Assignment.fromJunctions first (alternatingFourTurnWord left middle ascent right finish).get)) :
     solveWordCached (alternatingFourTurnWord left middle ascent right finish) = true := by
@@ -280,33 +275,28 @@ theorem solveWordCached_complete_of_alternating_four_turns (first : Bool)
           List.append_assoc]
       have foldedBack : FlatFoldable (Assignment.fromJunctions first (reverseWord w).get) :=
         (flatFoldable_iff_reverseWord first w).mp folded
-      have condition := fromLeft.resolve_left near
       have accepted := solveWordCached_complete_of_nested_alternating_four_turns first
         finish.reverse right.reverse ascent.reverse middle.reverse left.reverse
         (by simpa using finishMarked)
         (by simpa using rightMarked)
         (by simpa using ascentMarked)
-        (by simpa only [AlternatingValleyOpeningCondition, List.length_reverse] using condition)
         (by simpa only [List.reverse_reverse] using near) (back ▸ foldedBack)
       exact (solveWordCached_reverseWord w).symm ▸ (back.symm ▸ accepted)
   · exact solveWordCached_complete_of_nested_alternating_four_turns first left middle ascent right finish
-      openingMarked middleMarked ascentMarked (fromRight.resolve_left far) far folded
+      openingMarked middleMarked ascentMarked far folded
 
-/-- The alternating four-turn family where each end either fits
-its floor or permits the nested construction in the opposite direction. -/
+/-- Four alternating E-W-E-W turns with nonempty ray runs between and around them. -/
 def AlternatingFourTurnValley (w : List Junction) : Prop :=
   ∃ left middle ascent right finish : List Ray,
     left ≠ [] ∧ middle ≠ [] ∧ ascent ≠ [] ∧ right ≠ [] ∧ finish ≠ [] ∧
-    ((∃ net, Arrangable 0 net left.reverse middle) ∨ AlternatingValleyOpeningCondition right ascent middle) ∧
-    ((∃ net, Arrangable 0 net finish right.reverse) ∨ AlternatingValleyOpeningCondition middle ascent right) ∧
     w = alternatingFourTurnWord left middle ascent right finish
 
 theorem AlternatingFourTurnValley.complete {w : List Junction} (shape : AlternatingFourTurnValley w)
     (first : Bool) (folded : FlatFoldable (Assignment.fromJunctions first w.get)) :
     solveWordCached w = true := by
   obtain ⟨left, middle, ascent, right, finish, openingMarked, middleMarked, ascentMarked, rightMarked,
-    finishMarked, fromLeft, fromRight, rfl⟩ := shape
+    finishMarked, rfl⟩ := shape
   exact solveWordCached_complete_of_alternating_four_turns first left middle ascent right finish
-    openingMarked middleMarked ascentMarked rightMarked finishMarked fromLeft fromRight folded
+    openingMarked middleMarked ascentMarked rightMarked finishMarked folded
 
 end MapFolding.GluingCandidate

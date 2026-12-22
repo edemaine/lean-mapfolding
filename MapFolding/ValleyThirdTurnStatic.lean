@@ -547,6 +547,7 @@ structure ThreeTurnNestedSuffix {w : List Junction} {first : Bool}
   tail : List Ray
   split : middle = before ++ tail
   floor : JunctionInterval w.length tail.length
+  floorEnd : floor.start + tail.length = pos.u.val
   hosts : pos.c.RayProjection floor layout
   starts : hosts.host 0 = Fin.last ascent.length
   finishes : hosts.host (Fin.last tail.length) = 0
@@ -588,7 +589,7 @@ theorem three_turn_projection_or_nested_crossings {w : List Junction} {first : B
       pos.readC pos.readD readFloor marked pos.uKind pos.vKind atEntry floorEnd pos.cBeg pos.cEnd
       pos.dBeg entrySide outside route starts finishes inside
     exact Or.inr ⟨⟨middle.take skip, tail, (List.take_append_drop _ _).symm.trans
-      (congrArg (middle.take skip ++ ·) tailEq), floor, route, starts, finishes, crossings⟩⟩
+      (congrArg (middle.take skip ++ ·) tailEq), floor, floorEnd, route, starts, finishes, crossings⟩⟩
 
 /-- On a marked three-turn valley, keep the opening projection in the given
 stack when the opening arm is reached. Otherwise the final arm matches

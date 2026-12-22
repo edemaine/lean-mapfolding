@@ -926,13 +926,12 @@ They exclude both double-descent valley orientations
 and the turn sequences EEWE, EEWW, and WEWW. The EEWE reduction also
 allows arbitrary leading west turns, in either traversal direction.
 [AlternatingFourTurnValley.lean](MapFolding/AlternatingFourTurnValley.lean)
-handles an east-west-east-west word by reading a nested match from the
-end whose outer ray run fails its match. In that direction, a longer
-final descent or same-page incidence of the ascent at both ends forces
-the three compatible matches for an extreme finish. In particular, both
-descents may have arbitrary positive even ray counts and the ascent any
-odd ray count. The two outside runs may have any positive ray counts.
-They also exclude words that splice at the final runs of two checked
+proves completeness for east-west-east-west words with a ray in every
+run. An outer run that cannot match its valley floor forces a nested
+projection in the opposite reading direction. If its two descents have
+equal lengths, the opposite projection rules out mutual containment of
+their opening tunnels. This yields the three matches for an extreme finish.
+The remaining cases also exclude words that splice at the final runs of two checked
 factors, with the second read backwards. Only runs higher than the join
 must stop short of it. The two diagrams may thus join at different
 types of endpoints, such as a highest run and a horizontal extreme.

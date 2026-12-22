@@ -1030,13 +1030,26 @@ theorem maximal_opening_projection_inside_ascent
   obtain ⟨factor, agrees⟩ := low.factor_of_nested_backward (high.takePrefix k within) cRays nested starts ends
   exact ⟨k, within, low, starts, ends, ⟨factor, agrees⟩, exit⟩
 
-/-- If the ascent hosts the first descent and the final descent is longer,
-the ascent host at the opening turn also contains its outer tunnel. -/
-theorem ascent_hosts_opening_east_of_long_descent
+/-- A projection that traverses a whole run has at least one crossing
+for each of its rays. -/
+theorem RayProjection.length_le_of_forward_endpoints {aLength bLength : Nat}
+    {outer : JunctionInterval n aLength} {inner : JunctionInterval n bLength}
+    {layout : TunnelWallOrder first word} (route : outer.RayProjection inner layout)
+    (starts : route.host 0 = 0) (ends : route.host (Fin.last bLength) = Fin.last aLength) :
+    aLength ≤ bLength := by
+  let crossings : Fin aLength ↪o Fin bLength := OrderEmbedding.ofStrictMono
+    (fun i => (route.forwardCrossing starts ends i).cut)
+    (fun _ _ early => RayProjection.ForwardCrossing.order route _ _ early)
+  simpa only [Fintype.card_fin] using Fintype.card_le_of_injective crossings crossings.injective
+
+/-- The opening outer tunnel lies inside its ascent host if the final
+descent is too long to fit inside the first, or its opening tunnel
+cannot contain the opening tunnel of the first descent. -/
+theorem ascent_hosts_opening_east_of_descent_order
     {bLength cLength dLength : Nat}
     (b : JunctionInterval n bLength) (c : JunctionInterval n cLength)
     (d : JunctionInterval n dLength) (layout : TunnelWallOrder first word)
-    (marked : 0 < cLength) (long : bLength < dLength)
+    (marked : 0 < cLength)
     (bRays : ∀ j, (word (b.junction j)).switchWalls = true)
     (cRays : ∀ j, (word (c.junction j)).switchWalls = true)
     (dRays : ∀ j, (word (d.junction j)).switchWalls = true)
@@ -1044,6 +1057,8 @@ theorem ascent_hosts_opening_east_of_long_descent
     (bStart : b.start = e.val + 1) (bEnd : b.start + bLength = u.val)
     (cStart : c.start = u.val + 1) (cEnd : c.start + cLength = v.val)
     (dStart : d.start = v.val + 1)
+    (long : InsideTunnel (wallInterval layout.wallRank e.succ) (wallInterval layout.wallRank v.succ) →
+      bLength < dLength)
     (route : c.RayProjection b layout) (ends : route.host (Fin.last bLength) = 0) :
     c.ContainsGap layout (route.host 0) e.castSucc := by
   let t := wallInterval layout.wallRank
@@ -1140,12 +1155,28 @@ theorem ascent_hosts_opening_east_of_long_descent
       uKind vKind bEnd cStart cEnd dStart before route atEnd ends begins
     obtain ⟨k, fits, through, starts, finishes⟩ := reaches_end_of_nested_descent c d b layout marked
       bRays dRays cRays uKind vKind bEnd cStart cEnd dStart before dHosts dAtStart route atEnd ends begins
-    let matchIndex : Fin dLength ↪o Fin k := OrderEmbedding.ofStrictMono
-      (fun i => (through.forwardCrossing starts finishes i).cut)
-      (fun _ _ early => RayProjection.ForwardCrossing.order through _ _ early)
-    have length : dLength ≤ k := by
-      simpa only [Fintype.card_fin] using Fintype.card_le_of_injective matchIndex matchIndex.injective
+    have length := through.length_le_of_forward_endpoints starts finishes
+    have strict := long (by simpa only [ContainsGap, dFirst, bFirst] using begins)
     omega
+
+/-- A longer final descent forces the ascent host to contain the opening
+outer tunnel. -/
+theorem ascent_hosts_opening_east_of_long_descent
+    {bLength cLength dLength : Nat}
+    (b : JunctionInterval n bLength) (c : JunctionInterval n cLength)
+    (d : JunctionInterval n dLength) (layout : TunnelWallOrder first word)
+    (marked : 0 < cLength) (long : bLength < dLength)
+    (bRays : ∀ j, (word (b.junction j)).switchWalls = true)
+    (cRays : ∀ j, (word (c.junction j)).switchWalls = true)
+    (dRays : ∀ j, (word (d.junction j)).switchWalls = true)
+    {e u v : Fin n} (eKind : word e = .east) (uKind : word u = .west) (vKind : word v = .east)
+    (bStart : b.start = e.val + 1) (bEnd : b.start + bLength = u.val)
+    (cStart : c.start = u.val + 1) (cEnd : c.start + cLength = v.val)
+    (dStart : d.start = v.val + 1)
+    (route : c.RayProjection b layout) (ends : route.host (Fin.last bLength) = 0) :
+    c.ContainsGap layout (route.host 0) e.castSucc :=
+  ascent_hosts_opening_east_of_descent_order b c d layout marked bRays cRays dRays eKind uKind vKind
+    bStart bEnd cStart cEnd dStart (fun _ => long) route ends
 
 /-- The entry link exposes the first wall against any same-page link
 whose endpoints remain inside the specified tunnel. -/
