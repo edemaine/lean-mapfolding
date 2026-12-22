@@ -951,6 +951,43 @@ def HasAttachableLocalMaximum {w : List Junction}
       EndpointAttachmentHasAnchor x h q ∨ EndpointAttachmentHasProtectingTurn x h q ∨
       ∃ j, VisibleToGap x h j q)
 
+/-- A ray at a separator would belong to the separator's ray set. -/
+private theorem no_separator_at_ray {w : List Junction} {x : WordPoint w → Nat}
+    (noRays : ∀ line, DiagramSeparator x line → raysAt x line = ∅)
+    (j : Fin w.length) (ray : (w.get j).switchWalls = true) :
+    ¬ DiagramSeparator x (x (markerPoint j)) := by
+  intro sep
+  have present : j ∈ raysAt x (x (markerPoint j)) := mem_raysAt.mpr ⟨ray, rfl⟩
+  exact Finset.notMem_empty _ ((noRays _ sep) ▸ present)
+
+/-- With no ray on a separator, a locally highest run can become the unique
+highest gap while all other heights and every overlap comparison stay fixed. -/
+theorem exists_highest_gap_redraw_of_local_maximum {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true)
+    (noRays : ∀ line, DiagramSeparator x line → raysAt x line = ∅)
+    {q : Gap w}
+    (maximal : ∀ p t, RunContains x q t → RunContains x p t → h (gapRun w p) ≤ h (gapRun w q)) :
+    ∃ (hs : RunIndex w → Nat) (inj : Function.Injective hs) (same : SameRunHeightOrder x h hs),
+      (∀ r, r ≠ gapRun w q → hs r = h r) ∧ check (drawWord x hs) = true ∧
+      (∀ p, p ≠ q → hs (gapRun w p) < hs (gapRun w q)) ∧
+      (gapSegment (same.drawingOrder order) inj q).run.marks = [] := by
+  obtain ⟨hs, inj, same, fixed, topRun⟩ := exists_highest_run_height_fixing_other_runs injective q maximal
+  let raisedOrder := same.drawingOrder order
+  have valid := same.check order injective inj (fun {_ _} => stations) checked
+  obtain ⟨p, marks, highest, _, _⟩ := highest_gap_decomposition raisedOrder inj
+    (fun {_ _} => stations) valid (no_separator_at_ray noRays)
+  have root : p = q := by
+    by_contra ne
+    have high := highest q (fun eq => ne eq.symm)
+    by_cases run : gapRun w p = gapRun w q
+    · exact (lt_irrefl _) (run ▸ high)
+    · exact high.not_gt (topRun p run)
+  subst p
+  exact ⟨hs, inj, same, fixed, valid, highest, marks⟩
+
 /-- Lift a local maximum and use its attachment or its visible ray
 to construct an order of the original drawing. -/
 theorem exists_layout_of_attachable_local_maximum {w : List Junction}
@@ -965,23 +1002,9 @@ theorem exists_layout_of_attachable_local_maximum {w : List Junction}
     (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
   obtain ⟨q, maximal, attach⟩ := attachable
-  obtain ⟨hs, inj, same, topRun⟩ := exists_highest_run_height_of_local_maximum injective q maximal
-  have ord := same.drawingOrder order
-  have valid := same.check order injective inj (fun {_ _} => stations) checked
-  have noSeparator (k : Fin w.length) (ray : (w.get k).switchWalls = true) :
-      ¬ DiagramSeparator x (x (markerPoint k)) := by
-    intro sep
-    have mem : k ∈ raysAt x (x (markerPoint k)) := mem_raysAt.mpr ⟨ray, rfl⟩
-    exact Finset.notMem_empty _ ((noRays _ sep) ▸ mem)
-  obtain ⟨p, marks, top, _, _⟩ := highest_gap_decomposition ord inj
-    (fun {_ _} => stations) valid noSeparator
-  have root : p = q := by
-    by_contra ne
-    have hlt := top q (fun eq => ne eq.symm)
-    by_cases run : gapRun w p = gapRun w q
-    · exact (lt_irrefl _) (run ▸ hlt)
-    · exact hlt.not_gt (topRun p run)
-  subst p
+  obtain ⟨hs, inj, same, _, valid, top, marks⟩ := exists_highest_gap_redraw_of_local_maximum
+    order injective (fun {_ _} => stations) checked noRays maximal
+  let ord := same.drawingOrder order
   have rising {a b : Gap w} (path : Rising x h a b) : Rising x hs a b := by
     induction path with
     | single edge => exact .single ⟨edge.1, (same.on_gap_overlap order edge.1).mp edge.2⟩
@@ -1032,7 +1055,8 @@ theorem exists_layout_of_attachable_local_maximum {w : List Junction}
         exact .oppositeTurns forward k t s r e kOld tOld sOld rOld eOld sequence ray labels tTurn sTurn
           eNe page probe (rising aIn) (rising bIn) (rising cIn) (rising dIn) atQ
     exact fun r old ne side => (separated r old ne side).imp preserveNonNesting preserveNonNesting
-  have connected := single_top_component_of_no_separator ord inj (fun {_ _} => stations) valid noSeparator
+  have connected := single_top_component_of_no_separator ord inj (fun {_ _} => stations) valid
+    (no_separator_at_ray noRays)
   have within := highest_owns_all_gaps (order := ord) (injective := inj) valid connected top
   have produce : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x hs := by
     rcases attach with paths | exposure | anchors | protectedPort | ⟨j, seen⟩
@@ -1227,6 +1251,42 @@ private theorem exists_layout_of_highest_ceiling_reduction
   have inside := localOrder.contains (all a) (all b) ov lt
   exact ⟨(compares (all b) (all a)).mpr inside.1, (compares (all a) (all b)).mpr inside.2⟩
 
+/-- Raising one locally highest run leaves the rest of the height assignment
+fixed. If the raised ceiling still cannot be assembled, some sublevel has
+an incompatible interior attachment. -/
+def RaisedCeilingObstruction {w : List Junction}
+    (x : WordPoint w → Nat) (h : RunIndex w → Nat) (q : Gap w) : Prop :=
+  ∃ (hs : RunIndex w → Nat) (order : WordDrawingOrder x hs) (injective : Function.Injective hs),
+    SameRunHeightOrder x h hs ∧ (∀ r, r ≠ gapRun w q → hs r = h r) ∧
+    check (drawWord x hs) = true ∧ (∀ p, p ≠ q → hs (gapRun w p) < hs (gapRun w q)) ∧
+    ¬ HighestCeilingReduction order injective q ∧ HasIncompatibleInteriorAttachment order injective q
+
+/-- The highest-ceiling constructions can be applied to any locally
+highest run. A resulting wall order preserves nesting in the original drawing. -/
+theorem exists_layout_or_raised_ceiling_obstruction_of_local_maximum
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true)
+    (noRays : ∀ line, DiagramSeparator x line → raysAt x line = ∅)
+    {q : Gap w}
+    (maximal : ∀ p t, RunContains x q t → RunContains x p t → h (gapRun w p) ≤ h (gapRun w q))
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (first : Bool) :
+    (∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h) ∨
+      RaisedCeilingObstruction x h q := by
+  classical
+  obtain ⟨hs, inj, same, fixed, valid, highest, _⟩ := exists_highest_gap_redraw_of_local_maximum order
+    injective (fun {_ _} => stations) checked noRays maximal
+  let raisedOrder := same.drawingOrder order
+  by_cases reduction : HighestCeilingReduction raisedOrder inj q
+  · obtain ⟨layout, nested⟩ := exists_layout_of_highest_ceiling_reduction raisedOrder inj
+      (fun {_ _} => stations) valid noRays highest reduction smaller first
+    exact Or.inl ⟨layout, fun p s lt touch => nested p s ((same.on_gap_overlap order touch).mp lt) touch⟩
+  · have failure := exists_incompatible_interior_attachment (order := raisedOrder)
+      (injective := inj) (fun {_ _} => stations) valid (fun shape => reduction (Or.inl ⟨q, shape⟩))
+    exact Or.inr ⟨hs, raisedOrder, inj, same, fixed, valid, highest, reduction, failure⟩
+
 /-- The second ceiling can be raised to the top while preserving the height
 order at overlaps, and the raised ceiling has no applicable decomposition. -/
 def RaisedSecondCeilingObstruction {w : List Junction}
@@ -1250,18 +1310,12 @@ theorem exists_layout_or_raised_second_ceiling_obstruction
     (first : Bool) :
     (∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h) ∨
       RaisedSecondCeilingObstruction x h q := by
-  classical
-  obtain ⟨alone, _, maximal⟩ := disjoint_second_ceiling_is_local_maximum order injective
+  obtain ⟨_, _, maximal⟩ := disjoint_second_ceiling_is_local_maximum order injective
     (fun {_ _} => stations) checked qLow within separate
-  obtain ⟨hs, inj, same, top⟩ := exists_highest_run_height_of_local_maximum injective q maximal
-  let raisedOrder := same.drawingOrder order
-  have valid := same.check order injective inj (fun {_ _} => stations) checked
-  have highest (p : Gap w) (ne : p ≠ q) := top p (fun eq => ne (alone p eq))
-  by_cases reduction : HighestCeilingReduction raisedOrder inj q
-  · obtain ⟨layout, nested⟩ := exists_layout_of_highest_ceiling_reduction raisedOrder inj
-      (fun {_ _} => stations) valid noRays highest reduction smaller first
-    exact Or.inl ⟨layout, fun p s lt touch => nested p s ((same.on_gap_overlap order touch).mp lt) touch⟩
-  · exact Or.inr ⟨hs, raisedOrder, inj, same, valid, highest, reduction⟩
+  refine (exists_layout_or_raised_ceiling_obstruction_of_local_maximum order injective
+    (fun {_ _} => stations) checked noRays maximal smaller first).imp_right ?_
+  rintro ⟨hs, ord, inj, same, _, valid, highest, reduction, _⟩
+  exact ⟨hs, ord, inj, same, valid, highest, reduction⟩
 
 /-- If neither of two disjoint top ceilings admits a local attachment,
 all remaining gaps form a common lower component. -/
@@ -1448,7 +1502,7 @@ When either of the nonadjacent ceilings is terminal, pruning supplies
 the lower wall order by induction. A terminal port that reaches the roof
 has a contact climbing to another retained local maximum. The same
 condition holds for a retained anchor that meets the roof and link tests.
-For disjoint ceilings the second ceiling remains unresolved when raised. -/
+Every locally highest run still has an incompatible attachment after raising it. -/
 def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
     ∀ (w : List Junction),
       (∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) →
@@ -1464,6 +1518,8 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
       (gapSegment order injective g).run.marks = [] →
       (∀ a, ¬ CeilingDecomposition order injective g a) →
       ¬ HasAttachableLocalMaximum x h →
+      (∀ q, (∀ p t, RunContains x q t → RunContains x p t → h (gapRun w p) ≤ h (gapRun w q)) →
+        RaisedCeilingObstruction x h q) →
       ¬ HasDisjointTopCeilingAnchors first x h g →
       ¬ ReversedDisjointTopCeilingAnchors x h g →
       ¬ RaisableCeilingAnchors x h →
@@ -1480,7 +1536,6 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
         (2 < w.length → ¬ RaisableTerminalCap x h g q) ∧
         ¬ TerminalBeneathCeiling x h g q ∧ ¬ ReversedTerminalBeneathCeiling x h g q ∧
         TerminalPortObstruction x h g q ∧ TerminalAnchorObstruction x h g q ∧
-        (¬ GapOverlap x g q → RaisedSecondCeilingObstruction x h q) ∧
         (SeparatedTerminalCeilings g q →
           ¬ NestedTerminalCeilingAnchorsWithClearPorts x h g q) ∧
         (SeparatedTerminalCeilings g q →
@@ -1527,6 +1582,13 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
   · exact initialChain.exists_layout (order := order) (inj := injective) checked smaller first
   by_cases raiseChain : RaisableMixedTerminalRuns x h
   · exact raiseChain.exists_layout (order := order) (inj := injective) (fun {_ _} => stations) checked smaller first
+  by_cases solved : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h
+  · exact solved
+  have raised (q : Gap w)
+      (maximal : ∀ p t, RunContains x q t → RunContains x p t → h (gapRun w p) ≤ h (gapRun w q)) :
+      RaisedCeilingObstruction x h q :=
+    (exists_layout_or_raised_ceiling_obstruction_of_local_maximum order injective
+      (fun {_ _} => stations) checked noRays maximal smaller first).resolve_left solved
   have noVisible (j : Fin w.length) : ¬ VisibleToGap x h j g := by
     intro sees
     refine promote ⟨g, fun p _ _ _ => ?_, Or.inr (Or.inr (Or.inr (Or.inr ⟨j, sees⟩)))⟩
@@ -1570,19 +1632,14 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
         NestedCeilingsWithExposedOuterPorts x h g q
     · exact exposedTerminals.2.exists_layout_of_terminal_ceiling order injective (fun {_ _} => stations)
         checked exposedTerminals.1 low belowQ smaller
-    by_cases solved : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h
-    · exact solved
-    have raised (apart : ¬ GapOverlap x g q) : RaisedSecondCeilingObstruction x h q :=
-      (exists_layout_or_raised_second_ceiling_obstruction order injective (fun {_ _} => stations)
-        checked noRays low owns apart smaller first).resolve_left solved
     have lowerOrder (ends : SeparatedTerminalCeilings g q) :=
       ends.exists_lower_order order injective checked low belowQ smaller first
     refine remaining w smaller first x h order injective (fun {_ _} => stations) checked noCut noRays
-      g within highest marks noDecomposition promote anchored reversedAnchors raisedPair reversedPair
+      g within highest marks noDecomposition promote raised anchored reversedAnchors raisedPair reversedPair
       finalChain initialChain raiseChain relevant
       ⟨q, low, owns, fun long shape => adjacent ⟨long, shape⟩, fun long shape => triple ⟨long, shape⟩,
         fun long shape => descending ⟨long, shape⟩,
-        fun long shape => raiseCap ⟨long, shape⟩, inner, revInner, portObstruction, anchorObstruction, raised,
+        fun long shape => raiseCap ⟨long, shape⟩, inner, revInner, portObstruction, anchorObstruction,
         fun ends shape => nestedTerminals ⟨ends, shape⟩,
         fun ends shape => exposedTerminals ⟨ends, shape⟩, lowerOrder, ?_⟩ noChildren
     by_cases overlap : GapOverlap x g q

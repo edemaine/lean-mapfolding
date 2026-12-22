@@ -1021,6 +1021,7 @@ def RaisableCeilingAnchors {w : List Junction} (x : WordPoint w → Nat) (h : Ru
     (∀ p t, RunContains x c t → RunContains x p t → p ≠ g → h (gapRun w p) ≤ h (gapRun w c)) ∧
     ((¬ GapOverlap x g c ∧ DisjointCeilingAnchorsInDrawing x h g c) ∨
       NestedTerminalCeilingAnchorsWithClearPorts x h g c ∨
+      NestedCeilingsWithExposedOuterPorts x h g c ∨
       (∃ turn : Fin w.length, turn.succ = c ∧ c = Fin.last w.length ∧
         (TerminalCeilingPlacement x h g turn ∨
           ((GapOverlap x g c ∨ InitialRoofReaches x g c) ∧
@@ -1097,7 +1098,7 @@ theorem RaisableCeilingAnchors.exists_layout
   have valid := same.check order injective inj (fun {_ _} => stations) checked
   have rises := rising_iff_of_same_run_height_order same order
   obtain ⟨layout, nested⟩ : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x hs := by
-    rcases anchors with ⟨apart, disjoint⟩ | enclosed | ⟨turn, rfl, terminal, fits⟩ |
+    rcases anchors with ⟨apart, disjoint⟩ | enclosed | exposed | ⟨turn, rfl, terminal, fits⟩ |
       ⟨turn, rfl, terminal, fits⟩
     · obtain ⟨old, lowerOrder⟩ := ends.exists_lower_order ord inj valid raisedLow below smaller first
       have moved : DisjointCeilingAnchorsInDrawing x hs g c := by
@@ -1112,6 +1113,12 @@ theorem RaisableCeilingAnchors.exists_layout
         simpa only [NestedTerminalCeilingAnchorsWithClearPorts, CeilingAnchorInDrawing,
           SeparatedByRetainedRays, SeparatedByRetainedRay, GapLinkRegionAgreement,
           GapExposesLink, RaySideExposure, ← rises] using enclosed
+      exact moved.exists_layout_of_terminal_ceiling ord inj (fun {_ _} => stations) valid
+        ends raisedLow below smaller
+    · have moved : NestedCeilingsWithExposedOuterPorts x hs g c := by
+        simpa only [NestedCeilingsWithExposedOuterPorts, CeilingPortsExposedInDrawing, CeilingAnchorInDrawing,
+          SeparatedByRetainedRays, SeparatedByRetainedRay, GapLinkRegionAgreement,
+          GapExposesLink, RaySideExposure, ← rises] using exposed
       exact moved.exists_layout_of_terminal_ceiling ord inj (fun {_ _} => stations) valid
         ends raisedLow below smaller
     · have port : turn.castSucc ≠ g := fun eq => (ends.separate turn).1 ⟨eq, rfl⟩
