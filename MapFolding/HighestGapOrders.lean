@@ -1252,14 +1252,15 @@ private theorem exists_layout_of_highest_ceiling_reduction
   exact ⟨(compares (all b) (all a)).mpr inside.1, (compares (all a) (all b)).mpr inside.2⟩
 
 /-- Raising one locally highest run leaves the rest of the height assignment
-fixed. If the raised ceiling still cannot be assembled, some sublevel has
-an incompatible interior attachment. -/
+fixed. Failure in the raised drawing yields a lowest sublevel where
+no enclosure supports all forced ports or a paired ceiling. -/
 def RaisedCeilingObstruction {w : List Junction}
     (x : WordPoint w → Nat) (h : RunIndex w → Nat) (q : Gap w) : Prop :=
   ∃ (hs : RunIndex w → Nat) (order : WordDrawingOrder x hs) (injective : Function.Injective hs),
     SameRunHeightOrder x h hs ∧ (∀ r, r ≠ gapRun w q → hs r = h r) ∧
     check (drawWord x hs) = true ∧ (∀ p, p ≠ q → hs (gapRun w p) < hs (gapRun w q)) ∧
-    ¬ HighestCeilingReduction order injective q ∧ HasIncompatibleInteriorAttachment order injective q
+    ¬ HighestCeilingReduction order injective q ∧ HasIncompatibleInteriorAttachment order injective q ∧
+    LowestCeilingObstruction order injective q
 
 /-- The highest-ceiling constructions can be applied to any locally
 highest run. A resulting wall order preserves nesting in the original drawing. -/
@@ -1285,7 +1286,9 @@ theorem exists_layout_or_raised_ceiling_obstruction_of_local_maximum
     exact Or.inl ⟨layout, fun p s lt touch => nested p s ((same.on_gap_overlap order touch).mp lt) touch⟩
   · have failure := exists_incompatible_interior_attachment (order := raisedOrder)
       (injective := inj) (fun {_ _} => stations) valid (fun shape => reduction (Or.inl ⟨q, shape⟩))
-    exact Or.inr ⟨hs, raisedOrder, inj, same, fixed, valid, highest, reduction, failure⟩
+    have lowest := exists_lowest_ceiling_obstruction (order := raisedOrder) (injective := inj)
+      (fun {_ _} => stations) valid (fun a shape => reduction (Or.inl ⟨a, shape⟩))
+    exact Or.inr ⟨hs, raisedOrder, inj, same, fixed, valid, highest, reduction, failure, lowest⟩
 
 /-- The second ceiling can be raised to the top while preserving the height
 order at overlaps, and the raised ceiling has no applicable decomposition. -/
@@ -1314,7 +1317,7 @@ theorem exists_layout_or_raised_second_ceiling_obstruction
     (fun {_ _} => stations) checked qLow within separate
   refine (exists_layout_or_raised_ceiling_obstruction_of_local_maximum order injective
     (fun {_ _} => stations) checked noRays maximal smaller first).imp_right ?_
-  rintro ⟨hs, ord, inj, same, _, valid, highest, reduction, _⟩
+  rintro ⟨hs, ord, inj, same, _, valid, highest, reduction, _, _⟩
   exact ⟨hs, ord, inj, same, valid, highest, reduction⟩
 
 /-- If neither of two disjoint top ceilings admits a local attachment,
@@ -1502,7 +1505,8 @@ When either of the nonadjacent ceilings is terminal, pruning supplies
 the lower wall order by induction. A terminal port that reaches the roof
 has a contact climbing to another retained local maximum. The same
 condition holds for a retained anchor that meets the roof and link tests.
-Every locally highest run still has an incompatible attachment after raising it. -/
+Every locally highest run still has a lowest sublevel with incompatible
+forced enclosures after raising it. -/
 def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
     ∀ (w : List Junction),
       (∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) →

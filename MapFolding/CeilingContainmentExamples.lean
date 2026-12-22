@@ -346,10 +346,10 @@ private theorem base_shape : CeilingDecomposition order inj (4 : Gap w) 4 := by
         (j.succ = p ∧ h (gapRun w j.castSucc) < h (gapRun w p)) → False := by decide
   exact (no p j le (turn.imp (fun cut => ⟨cut.1, low cut.2⟩) (fun cut => ⟨cut.1, low cut.2⟩))).elim
 
-private theorem base_order (first : Bool) :
-    ∃ out : SublevelWallOrder order inj first (seg 4), out.Encloses 4 := by
-  refine CeilingDecomposition.sublevelOrder stations checked 4 base_shape ?_
-  intro j p leaves inc own _
+private theorem base_ports {j : Fin w.length} {p : Gap w}
+    (leaves : ¬ RetainedCut (sub 4) j) (inc : GapIncident p j) (own : (seg p).Within (seg 4))
+    (_ : UsesPage (sub 4) (j.val % 2)) :
+    (x (markerPoint j) = (seg 4).spanLeft ∨ x (markerPoint j) = (seg 4).spanRight) ∨ (4 : Gap w) = p := by
   have at4 : ∀ (j : Fin w.length) (p : Gap w),
       ¬ RetainedCut baseCols j → GapIncident p j → p ∈ baseCols → p = 4 ∨ x (markerPoint j) = 16 := by
     unfold RetainedCut GapIncident
@@ -362,10 +362,8 @@ private theorem base_order (first : Bool) :
     have upper : ∀ q : Gap w, x (gapRight w q) ≤ 16 := by decide
     exact Or.inl (Or.inr (atRight.trans (le_antisymm (far.symm.trans_le (upper q)) reached).symm))
 
-private theorem lower_ceiling_order (first : Bool) :
-    ∃ out : SublevelWallOrder order inj first (seg 5), out.Encloses 5 := by
-  obtain ⟨base, anchor⟩ := base_order first
-  refine base.enclose_single_child anchor (by simp only [heights]; decide) ?_ ?_
+private theorem lower_insertion : CeilingOverSingleBase order inj (5 : Gap w) 4 4 := by
+  refine ⟨by simp only [heights]; decide, ?_, ?_⟩
   · change insert 5 (sub 4) = sub 5
     rw [cols4, cols5]
   · change ExteriorPortsFit (sub 4) 5 (FitsInBase order inj 4 4)
@@ -392,12 +390,8 @@ theorem interior_port_on_used_page :
     ⟨1, ⟨mem_sublevelColumns.mpr (own5 1 (by decide)), mem_sublevelColumns.mpr (own5 2 (by decide))⟩, rfl⟩,
     by decide⟩
 
-/-- The port at junction 3 remains exposed below the higher ceiling
-although the lower ceiling overlaps it and its page has a retained ray. -/
-theorem overlapping_ceilings (first : Bool) :
-    ∃ out : SublevelWallOrder order inj first (seg 3), out.Encloses 3 := by
-  obtain ⟨lower, anchor⟩ := lower_ceiling_order first
-  refine lower.enclose_single_child anchor (by simp only [heights]; decide) ?_ ?_
+private theorem upper_insertion : CeilingOverSingleBase order inj (3 : Gap w) 5 5 := by
+  refine ⟨by simp only [heights]; decide, ?_, ?_⟩
   · change insert 3 (sub 5) = sub 3
     rw [cols5, cols3]
   · change ExteriorPortsFit (sub 5) 3 (FitsInBase order inj 5 5)
@@ -406,6 +400,24 @@ theorem overlapping_ceilings (first : Bool) :
       unfold RetainedCut
       decide
     exact fun {_ k _} _ leaves => (leaves (allCuts k)).elim
+
+/-- The port at junction 3 remains exposed below the higher ceiling
+although the lower ceiling overlaps it and its page has a retained ray. -/
+theorem overlapping_ceiling_decomposition : CeilingDecomposition order inj (3 : Gap w) 3 :=
+  .singleBase (.extend upper_insertion (.single lower_insertion)) (fun {_ _} => base_ports) base_shape
+
+theorem overlapping_ceilings (first : Bool) :
+    ∃ out : SublevelWallOrder order inj first (seg 3), out.Encloses 3 := by
+  refine CeilingDecomposition.sublevelOrder stations checked 3 overlapping_ceiling_decomposition ?_
+  intro j _ leaves _ _ _
+  have kept : ∀ k : Fin w.length, RetainedCut (insert 3 (insert 5 baseCols)) k := by
+    unfold RetainedCut
+    decide
+  exfalso
+  apply leaves
+  change RetainedCut (sub 3) j
+  rw [cols3]
+  exact kept j
 
 theorem flatFoldable : FlatFoldable (Assignment.fromJunctions false w.get) := by
   apply flatFoldable_of_maximal_sublevel_orders order inj stations checked

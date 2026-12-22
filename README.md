@@ -1157,18 +1157,22 @@ run preserves both cached acceptance and static foldability.
   [CeilingPairOrders.lean](MapFolding/CeilingPairOrders.lean)
   [CeilingContainmentExamples.lean](MapFolding/CeilingContainmentExamples.lean)
 
-  An enclosing ceiling over one lower component can preserve
-  interior ports if they fit the new turn links. The **SNWEW**
-  example uses such a port on a page with a retained ray. For
-  soundness, maximal sublevel orders only need overlap comparisons
+  A recursive certificate can stack successive ceilings over one base.
+  Each insertion preserves exposure when the exterior ports fit the new
+  turn links. The **SNWEW** certificate uses an interior attachment on
+  a page with a retained ray. For soundness, maximal sublevel orders
+  only need overlap comparisons
   and exposed interfaces. Their enclosing tunnel may be below
   the highest gap.
   [CeilingPairOrders.lean](MapFolding/CeilingPairOrders.lean)
   [CeilingContainmentExamples.lean](MapFolding/CeilingContainmentExamples.lean)
 
-  If a component lacks a recursive certificate, some sublevel has an
-  interior attachment below the child root. Its page is used in the child or a same-page
-  exterior port fails the geometric containment condition.
+  If no enclosing gap gives a recursive certificate, Lean finds a
+  lowest failing sublevel whose strict sublevels already have certificates.
+  An ordinary assembly then has a child with two conflicting forced
+  ports or a forced port the child cannot enclose. The same obstruction
+  records the failed base conditions for the single-base and paired-ceiling
+  constructions.
   On a maximal final run, a covered gap after the first marker inherits
   its child orders from the shorter prefix. The final run's entering
   turn attaches to a different component.
