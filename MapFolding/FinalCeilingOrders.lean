@@ -331,6 +331,58 @@ theorem walls_exposed_of_turn_bands (layout : TunnelWallOrder first word)
   · rcases notInside _ lne l b with h | h <;> omega
   · rcases notInside _ rne r (b ^^ (word k).switchWalls) with h | h <;> omega
 
+/-- If both ray gaps are inside a turn on the same page, neither ray
+gap can enclose the inner tunnel of that turn. The ray links must stay
+in their respective intervals between the turn links. -/
+theorem turn_inner_not_inside_ray_gap (layout : TunnelWallOrder first word)
+    {j k : Fin n} (ne : j ≠ k) (page : j.val % 2 = k.val % 2)
+    (turn : (word j).switchWalls = false) (ray : (word k).switchWalls = true)
+    {outer inner : Fin (n + 1)}
+    (ends : (j.castSucc = outer ∧ j.succ = inner) ∨
+      (j.castSucc = inner ∧ j.succ = outer))
+    (left : InsideTunnel (wallInterval layout.wallRank k.castSucc) (wallInterval layout.wallRank outer))
+    (right : InsideTunnel (wallInterval layout.wallRank k.succ) (wallInterval layout.wallRank outer))
+    {p : Fin (n + 1)} (incident : p = k.castSucc ∨ p = k.succ) :
+    ¬ InsideTunnel (wallInterval layout.wallRank inner) (wallInterval layout.wallRank p) := by
+  let lo (g : Fin (n + 1)) := (layout.wallRank (false, g)).val
+  let hi (g : Fin (n + 1)) := (layout.wallRank (true, g)).val
+  have lower (b : Bool) : BetweenWalls (lo outer) (lo inner) (layout.wallRank (b, k.castSucc)).val ↔
+      BetweenWalls (lo outer) (lo inner) (layout.wallRank (!b, k.succ)).val := by
+    have flat := layout.link_between_iff ne page false b
+    dsimp only at flat
+    simp only [turn, ray, Bool.xor_false, Bool.xor_true] at flat
+    rcases ends with ⟨l, r⟩ | ⟨l, r⟩ <;> rw [l, r] at flat
+    · exact flat
+    · simpa only [BetweenWalls, or_comm] using flat
+  have upper (b : Bool) : BetweenWalls (hi inner) (hi outer) (layout.wallRank (b, k.castSucc)).val ↔
+      BetweenWalls (hi inner) (hi outer) (layout.wallRank (!b, k.succ)).val := by
+    have flat := layout.link_between_iff ne page true b
+    dsimp only at flat
+    simp only [turn, ray, Bool.xor_false, Bool.xor_true] at flat
+    rcases ends with ⟨l, r⟩ | ⟨l, r⟩ <;> rw [l, r] at flat
+    · simpa only [BetweenWalls, or_comm] using flat
+    · exact flat
+  have apart : BelowTunnel (wallInterval layout.wallRank k.castSucc) (wallInterval layout.wallRank k.succ) ∨
+      BelowTunnel (wallInterval layout.wallRank k.succ) (wallInterval layout.wallRank k.castSucc) := by
+    have step := layout.step k
+    cases jn : word k <;> simp [jn, Junction.switchWalls] at ray
+    all_goals
+      cases phase : tunnelPhase first word k.castSucc <;>
+        simp [jn, phase, TunnelStep] at step <;>
+        first | exact Or.inl step | exact Or.inr step
+  have lo0 := lower false
+  have lo1 := lower true
+  have hi0 := upper false
+  have hi1 := upper true
+  have width := layout.ordered inner
+  have leftOrdered := layout.ordered k.castSucc
+  have rightOrdered := layout.ordered k.succ
+  intro nests
+  rcases incident with rfl | rfl <;>
+    rcases apart with lr | rl <;>
+    simp only [lo, hi, Bool.not_true, Bool.not_false, BetweenWalls, BelowTunnel,
+      InsideTunnel, wallInterval] at * <;> omega
+
 end MapFolding.TunnelWallOrder
 
 namespace MapFolding.ComponentAssembly
@@ -1178,9 +1230,19 @@ def SeparatedByRay {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w
     (((p = j.castSucc ∨ Rising x h p j.castSucc) ∧ (q = j.succ ∨ Rising x h q j.succ)) ∨
       ((p = j.succ ∨ Rising x h p j.succ) ∧ (q = j.castSucc ∨ Rising x h q j.castSucc)))
 
+/-- A ray or a turn can rule out nesting one retained gap inside another. -/
+def GapCannotNest {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (removed : Fin w.length) (p q : Gap w) : Prop :=
+  SeparatedByRay x h q p ∨
+  ∃ (j k : Fin w.length) (outer : Gap w),
+    j ≠ removed ∧ k ≠ removed ∧ j.val % 2 = k.val % 2 ∧
+    (w.get j).switchWalls = false ∧ (w.get k).switchWalls = true ∧
+    ((j.castSucc = outer ∧ j.succ = p) ∨ (j.castSucc = p ∧ j.succ = outer)) ∧
+    (q = k.castSucc ∨ q = k.succ) ∧ Rising x h k.castSucc outer ∧ Rising x h k.succ outer
+
 /-- A retained turn on the attachment page can protect the port.
 Its outer tunnel covers the retained drawing. Every other junction
-on that page has an incident gap separated from the inner tunnel by a ray. -/
+on that page has an incident gap that cannot nest inside the inner tunnel. -/
 def EndpointTurnExposure {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
     (turn : Fin w.length) (roof port : Gap w) : Prop :=
   ∃ (j : Fin w.length) (outer inner : Gap w),
@@ -1189,7 +1251,7 @@ def EndpointTurnExposure {w : List Junction} (x : WordPoint w → Nat) (h : RunI
     Rising x h inner outer ∧ Rising x h port inner ∧
     (∀ p : Gap w, p ≠ roof → p ≠ outer → Rising x h p outer) ∧
     ∀ k : Fin w.length, k ≠ turn → k ≠ j → k.val % 2 = turn.val % 2 →
-      SeparatedByRay x h inner k.castSucc ∨ SeparatedByRay x h inner k.succ
+      GapCannotNest x h turn k.castSucc inner ∨ GapCannotNest x h turn k.succ inner
 
 /-- Insert a highest final turn using its port, an exposed page, an enclosing anchor, or a protecting turn. -/
 theorem exists_layout_of_final_gap_of_attachment_anchor_or_turn {w : List Junction}
@@ -1430,6 +1492,36 @@ theorem exists_layout_of_final_gap_of_attachment_anchor_or_turn {w : List Juncti
           simp only [BelowTunnel, InsideTunnel, wallInterval] at * <;> omega
       exact opposite.elim (fun e => disjoint e.1 e.2 pair)
         (fun e => disjoint e.1 e.2 (pair.elim Or.inr Or.inl))
+    have outsideInner {p q : Gap v}
+        (cert : GapCannotNest x h turn (embed q) (embed p)) :
+        ¬ InsideTunnel (wallInterval before.wallRank q) (wallInterval before.wallRank p) := by
+      rcases cert with apart | ⟨s, r, host, sOld, rOld, page, sTurn, rRay, arms, atRay, l, rr⟩
+      · exact separate apart
+      obtain ⟨s, rfl⟩ := prefixCut s sOld
+      obtain ⟨r, rfl⟩ := prefixCut r rOld
+      have hostOld : host ≠ g := by
+        rcases arms with ⟨link, _⟩ | ⟨_, link⟩
+        · exact ((left s).trans link) ▸ embedNe s.castSucc
+        · exact ((right s).trans link) ▸ embedNe s.succ
+      obtain ⟨host, rfl⟩ := isPrefix host hostOld
+      have unembed {a b : Gap v} (eq : embed a = embed b) : a = b :=
+        Fin.ext (congrArg (fun i : Gap w => i.val) eq)
+      have ends' : (s.castSucc = host ∧ s.succ = q) ∨ (s.castSucc = q ∧ s.succ = host) := by
+        rw [← left, ← right] at arms
+        exact arms.imp (fun e => ⟨unembed e.1, unembed e.2⟩) (fun e => ⟨unembed e.1, unembed e.2⟩)
+      have atRay' : p = r.castSucc ∨ p = r.succ := by
+        rw [← left, ← right] at atRay
+        exact atRay.imp unembed unembed
+      have sTurn' : (v.get s).switchWalls = false := cutLabel s ▸ sTurn
+      have rRay' : (v.get r).switchWalls = true := cutLabel r ▸ rRay
+      have ne : s ≠ r := by
+        rintro rfl
+        rw [sTurn'] at rRay'
+        contradiction
+      have page' : s.val % 2 = r.val % 2 := by
+        simpa only [cut, Fin.val_cast, Fin.val_castSucc] using page
+      exact before.turn_inner_not_inside_ray_gap ne page' sTurn' rRay' ends'
+        (nestAlong l r.castSucc host (left r) rfl) (nestAlong rr r.succ host (right r) rfl) atRay'
     intro k side a b
     by_cases same : k = j
     · subst k
@@ -1451,7 +1543,7 @@ theorem exists_layout_of_final_gap_of_attachment_anchor_or_turn {w : List Juncti
       have apart := sep (cut k) (oldCut k) (fun eq => same (Fin.ext (congrArg (fun i : Fin w.length => i.val) eq))) (cutSide k side)
       rw [← left, ← right] at apart
       exact before.walls_exposed_of_turn_bands (Ne.symm same) page turnLabel ends band portIn
-        (old _ kOldL) (old _ kOldR) (apart.imp separate separate) a b
+        (old _ kOldL) (old _ kOldR) (apart.imp outsideInner outsideInner) a b
   have attachPrefix :
       before.TerminalPageExposed ∨
       (∀ i : Gap v, needs i → i ≠ port →
@@ -1808,8 +1900,30 @@ theorem exists_layout_of_initial_gap_of_attachment_anchor_or_turn {w : List Junc
         exact otherSide.elim
           (fun s => Or.inr ⟨s.1.imp (congrArg e) pathReverse, s.2.imp (congrArg e) pathReverse⟩)
           (fun s => Or.inl ⟨s.1.imp (congrArg e) pathReverse, s.2.imp (congrArg e) pathReverse⟩)
+      have reverseNonNesting {a b : Gap w} (cert : GapCannotNest x h turn a b) :
+          GapCannotNest xs hs j (e a) (e b) := by
+        rcases cert with apart | ⟨s, r, host, sOld, rOld, page, sTurn, rRay, arms, atRay, l, rr⟩
+        · exact Or.inl (reverseSeparation apart)
+        have newPage : (reverseIndex length s).val % 2 = (reverseIndex length r).val % 2 := by
+          simp only [reverseIndex_val]
+          have := s.isLt
+          have := r.isLt
+          omega
+        refine Or.inr ⟨reverseIndex length s, reverseIndex length r, e host,
+          fun eq => sOld ((reverseIndex length).injective eq),
+          fun eq => rOld ((reverseIndex length).injective eq), newPage,
+          (reverseRay s).trans sTurn, (reverseRay r).trans rRay, ?_, ?_, ?_, ?_⟩
+        · rw [left, right]
+          exact arms.elim (fun e' => Or.inr ⟨congrArg e e'.2, congrArg e e'.1⟩)
+            (fun e' => Or.inl ⟨congrArg e e'.2, congrArg e e'.1⟩)
+        · rw [left, right]
+          exact atRay.elim (fun eq => Or.inr (congrArg e eq)) (fun eq => Or.inl (congrArg e eq))
+        · rw [left]
+          exact pathReverse rr
+        · rw [right]
+          exact pathReverse l
       rw [left, right]
-      exact parted.elim (fun l => Or.inr (reverseSeparation l)) (fun r => Or.inl (reverseSeparation r))
+      exact parted.elim (fun l => Or.inr (reverseNonNesting l)) (fun r => Or.inl (reverseNonNesting r))
   have reverseAttachment (attachCases : (((∀ p : Gap w, p ≠ turn.castSucc → p ≠ turn.succ → GapOverlap x p turn.castSucc →
       Rising x h p turn.succ) ∨
       ∀ k : Fin w.length, k ≠ turn → k.val % 2 = turn.val % 2 →

@@ -853,8 +853,10 @@ ceiling obligations for soundness with the remaining completeness case.
 The stronger reduction `solveAssignment_correct_of_highest_gaps_after_paired_caps`
 raises any locally highest run with a visible ray or an endpoint
 attachment. A turn on the attaching page can expose the terminal tunnel when
-it encloses the retained drawing and rays separate its inner tunnel from an
-incident gap of every other junction on the page. This applies when the
+it encloses the retained drawing and an incident gap of every other
+junction on the page lies outside its inner tunnel. A ray can certify
+this by separating the gaps. Another turn on the same page as a ray
+can rule out nesting through its two links. This applies when the
 terminal ceiling overlaps a retained interior gap.
 A ceiling can span two anchors with the same strict
 containers when the slots agree with the ports on each folded page.

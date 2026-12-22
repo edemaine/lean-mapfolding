@@ -911,7 +911,12 @@ theorem exists_layout_of_attachable_local_maximum {w : List Junction}
       obtain ⟨r, ray, sides⟩ := apart
       refine ⟨r, ray, sides.imp ?_ ?_⟩ <;>
         exact fun s => ⟨s.1.imp id rising, s.2.imp id rising⟩
-    exact fun r old ne side => (separated r old ne side).imp preserveRaySeparation preserveRaySeparation
+    have preserveNonNesting {a b : Gap w} (cert : GapCannotNest x h j a b) :
+        GapCannotNest x hs j a b := by
+      rcases cert with apart | ⟨s, r, host, sOld, rOld, samePage, turn, ray, arms, atRay, l, rr⟩
+      · exact Or.inl (preserveRaySeparation apart)
+      · exact Or.inr ⟨s, r, host, sOld, rOld, samePage, turn, ray, arms, atRay, rising l, rising rr⟩
+    exact fun r old ne side => (separated r old ne side).imp preserveNonNesting preserveNonNesting
   have connected := single_top_component_of_no_separator ord inj (fun {_ _} => stations) valid noSeparator
   have within := highest_owns_all_gaps (order := ord) (injective := inj) valid connected top
   have produce : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x hs := by
