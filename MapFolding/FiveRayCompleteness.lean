@@ -1,0 +1,181 @@
+import MapFolding.CorrectnessReduction
+import MapFolding.FiveRayCertificates
+
+/-! Reduce the five-ray completeness cases to a finite, checked classification. -/
+
+namespace MapFolding.GluingCandidate
+
+open List
+
+private def turnBlock (i : Fin 4) : List Junction := ![[], [.east], [.west], [.west, .east]] i
+
+private def rayLabel (north : Bool) : Junction := if north then .north else .south
+
+private def afterRays (blocks : List (Fin 4 × Bool)) : List Junction :=
+  blocks.flatMap fun (turns, north) => turnBlock turns ++ [rayLabel north]
+
+private theorem rayLabel_surjective {j : Junction} (ray : j.switchWalls = true) :
+    ∃ b, rayLabel b = j := by
+  cases j
+  · exact ⟨true, rfl⟩
+  · exact ⟨false, rfl⟩
+  · cases ray
+  · cases ray
+
+private theorem not_equal_turn_infix {w : List Junction} (reduced : TurnContraction.NoEqualTurnPair w)
+    (east : Bool) : ¬ [if east then .east else .west, if east then .east else .west] <:+: w := by
+  rintro ⟨pre, post, read⟩
+  exact reduced ⟨pre, post, east, by
+    simpa only [List.append_assoc, List.cons_append, List.nil_append] using read.symm⟩
+
+/-- Between successive rays the only possible nonempty turn blocks are
+E, W, and WE. -/
+private theorem turnBlock_of_factor {b w : List Junction} (part : b <:+: w)
+    (turns : ∀ j ∈ b, j.switchWalls = false) (reduced : TurnContraction.NoEqualTurnPair w)
+    (separated : ¬ [.east, .west] <:+: w) : ∃ k, turnBlock k = b := by
+  have kind (j : Junction) (turn : j.switchWalls = false) : j = .east ∨ j = .west := by
+    cases j <;> simp_all [Junction.switchWalls]
+  have pair {j k : Junction} (jTurn : j.switchWalls = false) (kTurn : k.switchWalls = false)
+      (inBlock : [j,k] <:+: b) : j = .west ∧ k = .east := by
+    have present := inBlock.trans part
+    rcases kind j jTurn with rfl | rfl <;> rcases kind k kTurn with rfl | rfl
+    · exact (not_equal_turn_infix reduced true present).elim
+    · exact (separated present).elim
+    · exact ⟨rfl, rfl⟩
+    · exact (not_equal_turn_infix reduced false present).elim
+  rcases b with _ | ⟨a, _ | ⟨b, _ | ⟨c, tail⟩⟩⟩
+  · exact ⟨0, rfl⟩
+  · rcases kind a (turns a (by simp)) with rfl | rfl
+    · exact ⟨1, rfl⟩
+    · exact ⟨2, rfl⟩
+  · obtain ⟨rfl,rfl⟩ := pair (turns a (by simp)) (turns b (by simp)) (List.infix_refl _)
+    exact ⟨3, rfl⟩
+  · have first := pair (turns a (by simp)) (turns b (by simp)) ⟨[], c :: tail, rfl⟩
+    have next := pair (turns b (by simp)) (turns c (by simp)) ⟨[a], tail, rfl⟩
+    exact (Junction.noConfusion (first.2.symm.trans next.1))
+
+private theorem split_next_ray (w : List Junction) (last : w.getLast?.any Junction.switchWalls = true) :
+    ∃ block j tail, w = block ++ j :: tail ∧ j.switchWalls = true ∧
+      ∀ k ∈ block, k.switchWalls = false := by
+  induction w with
+  | nil => contradiction
+  | cons j tail ih =>
+    cases ray : j.switchWalls
+    · cases tail with
+      | nil => simp [ray] at last
+      | cons next rest =>
+        obtain ⟨block, k, suffix, read, rayK, turns⟩ := ih (by simpa using last)
+        refine ⟨j :: block, k, suffix, by rw [read]; rfl, rayK, ?_⟩
+        intro p mem
+        rcases List.mem_cons.mp mem with rfl | more
+        · exact ray
+        · exact turns p more
+    · exact ⟨[], j, tail, rfl, ray, by simp⟩
+
+/-- A ray-ended suffix is determined by one turn block and one label per ray. -/
+private theorem exists_afterRays (w : List Junction)
+    (last : w ≠ [] → w.getLast?.any Junction.switchWalls = true)
+    (blocks : ∀ b, b <:+: w → (∀ j ∈ b, j.switchWalls = false) → ∃ k, turnBlock k = b) :
+    ∃ pieces, afterRays pieces = w ∧ pieces.length = (w.filter Junction.switchWalls).length := by
+  induction w using (measure (fun w : List Junction => w.length)).wf.induction with
+  | h w ih =>
+    by_cases empty : w = []
+    · subst w
+      exact ⟨[], rfl, rfl⟩
+    obtain ⟨block, j, tail, read, tag, pure⟩ := split_next_ray w (last empty)
+    obtain ⟨a, turns⟩ := blocks block ⟨[], j :: tail, by simp [read]⟩ pure
+    obtain ⟨b, rb⟩ := rayLabel_surjective tag
+    have shorter : tail.length < w.length := by rw [read]; simp; omega
+    have lastTail (ne : tail ≠ []) : tail.getLast?.any Junction.switchWalls = true := by
+      have old := last empty
+      rw [read, ← List.singleton_append, ← List.append_assoc,
+        List.getLast?_append_of_ne_nil _ ne] at old
+      exact old
+    obtain ⟨pieces, spells, number⟩ := ih tail shorter lastTail (fun u part kinds =>
+      blocks u (part.trans ⟨block ++ [j], [], by simp [read, List.append_assoc]⟩) kinds)
+    have zero : block.filter Junction.switchWalls = [] := List.filter_eq_nil_iff.mpr
+      (fun k km => Bool.eq_false_iff.mp (pure k km))
+    refine ⟨(a,b) :: pieces, ?_, ?_⟩
+    · simp [afterRays, turns, rb, show pieces.flatMap _ = tail from spells, read]
+    · simp [read, List.filter_append, zero, tag, number]
+
+private def fiveWord (a b c d : Fin 4) (r s t u : Bool) : List Junction :=
+  .north :: afterRays [(a,r), (b,s), (c,t), (d,u)]
+
+set_option maxRecDepth 65536 in
+set_option maxHeartbeats 0 in
+private theorem five_rays_classified : ∀ (a b c d : Fin 4) (r s t u : Bool),
+    let w := fiveWord a b c d r s t u
+    [.east, .west] <+ w → 3 < (w.filter (fun j => !j.switchWalls)).length → ¬ DoubleDescentFourTurns w →
+    fiveRayCertified w (fiveRayChoice a b c d r s t u) = true := by
+  simp only [DoubleDescentFourTurns]
+  decide +kernel
+
+/-- A reduced north-opening word with five rays satisfies completeness
+in the remaining four-or-more-turn cases. -/
+theorem solveWordCached_complete_of_reduced_five_rays {w : List Junction}
+    (count : (w.filter Junction.switchWalls).length = 5) (head : w.head? = some .north)
+    (last : w.getLast?.any Junction.switchWalls = true)
+    (reduced : TurnContraction.NoEqualTurnPair w) (separated : ¬ [.east, .west] <:+: w)
+    (valley : [.east, .west] <+ w) (many : 3 < (w.filter (fun j => !j.switchWalls)).length)
+    (other : ¬ DoubleDescentFourTurns w)
+    (folded : FlatFoldable (Assignment.fromJunctions false w.get)) : solveWordCached w = true := by
+  have nonempty : w ≠ [] := fun eq => by simp [eq] at head
+  obtain ⟨j, tail, rfl⟩ := List.exists_cons_of_ne_nil nonempty
+  have jNorth : j = .north := by simpa using head
+  subst j
+  have tailLast (ne : tail ≠ []) : tail.getLast?.any Junction.switchWalls = true := by
+    change ([Junction.north] ++ tail).getLast?.any Junction.switchWalls = true at last
+    rwa [List.getLast?_append_of_ne_nil _ ne] at last
+  obtain ⟨pieces, read, length⟩ := exists_afterRays tail tailLast (fun b part turns =>
+    turnBlock_of_factor (part.trans ⟨[.north], [], by simp⟩) turns reduced separated)
+  have four : pieces.length = 4 := by
+    simp only [List.filter_cons, Junction.switchWalls, ite_true, List.length_cons] at count
+    omega
+  obtain ⟨a,b,c,d,rfl⟩ : ∃ a b c d, pieces = [a,b,c,d] := by
+    rcases pieces with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, rest⟩⟩⟩⟩ <;> simp at four
+    obtain rfl := four
+    exact ⟨a,b,c,d,rfl⟩
+  have classified := five_rays_classified a.1 b.1 c.1 d.1 a.2 b.2 c.2 d.2
+  dsimp only at classified
+  have same : fiveWord a.1 b.1 c.1 d.1 a.2 b.2 c.2 d.2 = .north :: tail := by
+    simpa only [fiveWord, Prod.mk.eta] using congrArg (.north :: ·) read
+  rw [same] at classified
+  exact complete_of_fiveRayCertified (classified valley many other) folded
+
+/-- The remaining north-opening words have at least six rays and four turns. -/
+def RemainingNorthCompletenessAfterFiveRays : Prop :=
+  RemainingNorthCompletenessWith (fun w =>
+    ¬ (DoubleDescentValleyTail w ∨ DoubleDescentValleyTail (reverseWord w)) →
+    ¬ DoubleDescentFourTurns w →
+    3 < (w.filter (fun j => !j.switchWalls)).length →
+    5 < (w.filter Junction.switchWalls).length →
+    FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true)
+
+theorem solveAssignment_complete_iff_remaining_north_cases_with_six_rays :
+    (∀ {n : Nat} (mv : Assignment (n + 1)), FlatFoldable mv → solveAssignment mv = true) ↔
+      RemainingNorthCompletenessAfterFiveRays := by
+  constructor
+  · intro complete w _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ head last valley _ _ _ _
+    exact (solveAssignment_complete_iff_north_endpoint_with_east_before_west.mp complete) w head last valley
+  · intro complete
+    apply solveAssignment_complete_iff_remaining_north_cases_after_four_turn_patterns.mpr
+    intro w len obs chains turns cont splice alt right nested pairs unarranged rejected count adjusted
+      reduced long separated highest smaller head last valley double pattern many rays folded
+    by_cases five : (w.filter Junction.switchWalls).length = 5
+    · exact solveWordCached_complete_of_reduced_five_rays five head last reduced separated valley many pattern folded
+    · exact complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
+        count adjusted reduced long separated highest smaller head last valley double pattern many (by omega) folded
+
+/-- The remaining ceiling orders and north-opening cases suffice for
+correctness of the assignment solver. -/
+theorem solveAssignment_correct_of_remaining_ceiling_and_six_ray_cases
+    (orders : ComponentAssembly.RemainingHighestGapOrdersAfterPairedCaps)
+    (complete : RemainingNorthCompletenessAfterFiveRays)
+    {n : Nat} (mv : Assignment (n + 1)) :
+    solveAssignment mv = true ↔ FlatFoldable mv :=
+  ⟨ComponentAssembly.solveAssignment_sound_of_compatible_drawing_orders
+      (ComponentAssembly.compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps orders) mv,
+    solveAssignment_complete_iff_remaining_north_cases_with_six_rays.mpr complete mv⟩
+
+end MapFolding.GluingCandidate
