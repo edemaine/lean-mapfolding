@@ -872,9 +872,10 @@ The same construction handles three consecutive terminal gaps when they
 are the highest three, starting with the highest and ending with the
 second highest. The two removed runs fit inside the original roof,
 and two terminal turns restore their nesting and the retained wall order.
-It also handles three ascending final gaps when the higher two lie on the
-finish side of the lowest gap's start. Extending that lowest run covers
-overhangs, and two west turns restore both higher gaps around it.
+It also handles three ascending final gaps when every earlier gap that
+overlaps one of them reaches past the lowest gap's start in its direction
+of traversal. Extending that lowest run preserves those contacts even when
+the higher gaps overhang it, and two west turns restore both around it.
 Reversing the drawing gives the corresponding repair for three descending
 initial gaps and preserves the overlap nesting in the resulting wall order.
 A second-highest terminal gap can be deleted when the highest gap is
