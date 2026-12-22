@@ -4282,24 +4282,56 @@ theorem HasExposedPeakSplice.toBridgeSplice {w : List Junction}
   rw [read]
   simpa only [reverseWord_reverseWord, List.append_assoc] using split
 
+/-- The two factors have checked drawings whose joining runs can
+extend toward a common cut without entering higher runs. -/
+def HasClearFinishSplice (w : List Junction) : Prop :=
+  ∃ u v, w = u ++ reverseWord v ∧ RayDiagram.HasClearFinish u ∧ RayDiagram.HasClearFinish v
+
 open RayDiagram in
-theorem HasExtremeBridgeSplice.accepted {w : List Junction}
-    (splice : HasExtremeBridgeSplice w) : solveWordCached w = true := by
+theorem HasClearFinishSplice.accepted {w : List Junction}
+    (splice : HasClearFinishSplice w) : solveWordCached w = true := by
+  obtain ⟨u, v, rfl, ⟨pre, a, validA, readA, clearA⟩, ⟨post, b, validB, readB, clearB⟩⟩ := splice
+  obtain ⟨runs, checked, read⟩ := exists_check_splice_at_clear_finish validA validB clearA clearB
+  exact (AcceptedGap.solveWordCached_iff_diagram _).mpr
+    ⟨runs, by simpa only [readA, readB] using read, checked⟩
+
+open RayDiagram in
+theorem HasExtremeBridgeSplice.toClearFinishSplice {w : List Junction}
+    (splice : HasExtremeBridgeSplice w) : HasClearFinishSplice w := by
   obtain ⟨u, up, down, v, rfl, fromLeft, fromRight, factors⟩ := splice
   obtain ⟨pre, a, checkedA, readA, outsideA⟩ := factors u (by simp)
   obtain ⟨post, b, checkedB, readB, outsideB⟩ := factors v (by simp)
   obtain ⟨before, last, valid, read, outside⟩ := fromLeft.extend checkedA outsideA
   obtain ⟨after, final, good, tag, extreme⟩ := fromRight.extend checkedB outsideB
-  have weak {earlier : List Run} {last : Run}
-      (strict : ∀ s ∈ earlier, if last.forward then s.right < last.finish else last.finish < s.left)
-      (s : Run) (mem : s ∈ earlier) :
-      if last.forward then s.right ≤ last.finish else last.finish ≤ s.left := by
-    have h := strict s mem
-    cases dir : last.forward <;> simp only [dir, Bool.false_eq_true, ↓reduceIte] at h ⊢ <;> exact h.le
-  obtain ⟨runs, checked, reads⟩ :=
-    exists_check_splice_at_extreme_finish valid good (weak outside) (weak extreme)
-  exact (AcceptedGap.solveWordCached_iff_diagram _).mpr
-    ⟨runs, by simpa only [read, readA, tag, readB, reverseWord_append, List.append_assoc] using reads, checked⟩
+  refine ⟨u ++ up, v ++ down, by simp [reverseWord_append, List.append_assoc],
+    ⟨before, last, valid, read.trans (by rw [readA]), ClearFinish.of_strict_extreme outside⟩,
+    ⟨after, final, good, tag.trans (by rw [readB]), ClearFinish.of_strict_extreme extreme⟩⟩
+
+open RayDiagram in
+/-- The clearance certificate can also be converted to two extreme finishes.
+Joining an empty word extends each finish past its earlier runs. -/
+theorem hasClearFinishSplice_iff_extremeBridgeSplice {w : List Junction} : HasClearFinishSplice w ↔ HasExtremeBridgeSplice w := by
+  refine ⟨?_, HasExtremeBridgeSplice.toClearFinishSplice⟩
+  rintro ⟨u,v, read, left, right⟩
+  refine ⟨u, [], [], v, by simpa [reverseWord] using read, .noEast (by simp), .noEast (by simp), ?_⟩
+  have piece (factor : List Junction) (clear : HasClearFinish factor) :
+      ∃ pre last, check (pre ++ [last]) = true ∧ word (pre ++ [last]) = factor ∧
+        ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left := by
+    obtain ⟨pre,last,valid,read,bound⟩ := clear
+    let idRun : Run := ⟨0,1,0,[]⟩
+    have bridge : HasExtremeBridge [] :=
+      ⟨idRun,idRun,[],[],rfl,by decide,by decide,by decide,by simp,by simp⟩
+    obtain ⟨before, ending, joined, spelling, extreme⟩ := bridge.extend_clear_finish valid bound
+    exact ⟨before, ending, joined, by simpa only [List.append_nil, read] using spelling, extreme⟩
+  intro factor mem
+  simp only [List.mem_cons, List.mem_nil_iff, or_false] at mem
+  rcases mem with rfl | rfl
+  · exact piece _ left
+  · exact piece _ right
+
+theorem HasExtremeBridgeSplice.accepted {w : List Junction}
+    (splice : HasExtremeBridgeSplice w) : solveWordCached w = true :=
+  splice.toClearFinishSplice.accepted
 
 theorem HasExposedPeakSplice.flatFoldable {w : List Junction}
     (splice : HasExposedPeakSplice w) (first : Bool) : FlatFoldable (Assignment.fromJunctions first w.get) := by

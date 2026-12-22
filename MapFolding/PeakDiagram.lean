@@ -38,11 +38,40 @@ private theorem shifted_edges (r : Run) (dx : Nat) (f : Nat → Nat) :
   · have order := Nat.add_le_add_right hr dx
     simp [Run.reindex, Run.left, Run.right, min_eq_right hr, max_eq_left hr, min_eq_right order, max_eq_left order]
 
+/-- The endpoint can extend through the rest of its diagram without
+entering the span of a higher run. -/
+def ClearFinish (pre : List Run) (last : Run) : Prop :=
+  ∀ s ∈ pre, last.height < s.height →
+    if last.forward then s.right ≤ last.right else last.left ≤ s.left
+
+theorem ClearFinish.of_highest {pre : List Run} {last : Run}
+    (highest : ∀ s ∈ pre, s.height < last.height) : ClearFinish pre last :=
+  fun s sm higher => ((highest s sm).not_gt higher).elim
+
+theorem ClearFinish.of_extreme {pre : List Run} {last : Run}
+    (extreme : ∀ s ∈ pre, if last.forward then s.right ≤ last.finish else last.finish ≤ s.left) :
+    ClearFinish pre last := by
+  intro s sm _
+  have bound := extreme s sm
+  cases dir : last.forward <;> simp only [dir, Bool.false_eq_true, ↓reduceIte] at bound ⊢
+  · exact (min_le_right _ _).trans bound
+  · exact bound.trans (le_max_right _ _)
+
+theorem ClearFinish.of_strict_extreme {pre : List Run} {last : Run}
+    (extreme : ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left) :
+    ClearFinish pre last := by
+  apply ClearFinish.of_extreme
+  intro s sm
+  have bound := extreme s sm
+  cases dir : last.forward <;> simp only [dir, Bool.false_eq_true, ↓reduceIte] at bound ⊢ <;> exact bound.le
+
+/-- A word admits a checked drawing whose endpoint clears all higher runs. -/
+def HasClearFinish (w : List Junction) : Prop :=
+  ∃ pre last, check (pre ++ [last]) = true ∧ word (pre ++ [last]) = w ∧ ClearFinish pre last
+
 private theorem exists_check_splice_at_final_runs {as bs : List Run} {a b : Run}
     (validA : check (as ++ [a]) = true) (validB : check (bs ++ [b]) = true)
-    (canSplice : ((∀ r ∈ as, r.height < a.height) ∧ (∀ r ∈ bs, r.height < b.height)) ∨
-      ((∀ r ∈ as, if a.forward then r.right ≤ a.finish else a.finish ≤ r.left) ∧
-        (∀ r ∈ bs, if b.forward then r.right ≤ b.finish else b.finish ≤ r.left))) :
+    (clearA : ClearFinish as a) (clearB : ClearFinish bs b) :
     ∃ runs, check runs = true ∧ word runs = word (as ++ [a]) ++ reverseWord (word (bs ++ [b])) ∧
       (a.forward = true →
         (∃ head tail, as ++ [a] = head :: tail ∧ ∀ s ∈ tail, head.start < s.left) →
@@ -139,76 +168,56 @@ private theorem exists_check_splice_at_final_runs {as bs : List Run} {a b : Run}
     simpa only [List.map_append, List.map_cons, List.map_nil, pre, ma, adjustA] using aOrder.word_reindex
   have readB : word (old ++ [mb]) = word (bs ++ [b]) := by
     simpa only [List.map_append, List.map_cons, List.map_nil, old, mb, adjustB] using bOrder.word_reindex
-  have splice : check (pre ++ ma.splice first :: after) = true := by
-    rcases canSplice with ⟨highA, highB⟩ | ⟨extremeA, extremeB⟩
-    · have preHigh (s : Run) (sm : s ∈ pre) : s.height < ma.height := by
-        obtain ⟨p, hp, rfl⟩ := List.mem_map.mp sm
-        exact monoA (highA p hp)
-      have afterHigh (s : Run) (sm : s ∈ after) : s.height < first.height := by
-        obtain ⟨q, hq, eq⟩ := tailHeights s sm
-        obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hq
-        rw [eq, headHeight]
-        exact monoB (highB p hp)
-      exact check_splice_highest checkA conditions path firstDir.symm firstHeight.symm
-        sideA sideB preHigh afterHigh distinct
-    · have finishA (s : Run) (sm : s ∈ pre) :
-          if ma.forward then s.right ≤ ma.right else ma.left ≤ s.left := by
-        obtain ⟨p, hp, rfl⟩ := List.mem_map.mp sm
-        have edges := shifted_edges p dxA (reheight a.height cap 0)
-        have capEdges := shifted_edges a dxA (reheight a.height cap 0)
-        have input := extremeA p hp
-        have aEdge : if a.forward then a.right = a.finish else a.left = a.finish := by
-          cases hd : a.forward
-          · exact min_eq_right (Nat.le_of_not_gt (of_decide_eq_false hd))
-          · exact max_eq_right (of_decide_eq_true hd).le
-        rw [maDir]
-        cases hd : a.forward
-        · simp only [heading, hd, Bool.false_eq_true, ↓reduceIte] at input aEdge ⊢
-          exact (congrArg Prod.fst capEdges).trans_le (Nat.add_le_add_right (aEdge.trans_le input) _)
-            |>.trans_eq (congrArg Prod.fst edges).symm
-        · simp only [heading, hd, ↓reduceIte] at input aEdge ⊢
-          exact (congrArg Prod.snd edges).trans_le (Nat.add_le_add_right (input.trans_eq aEdge.symm) _)
-            |>.trans_eq (congrArg Prod.snd capEdges).symm
-      have firstEdges : (first.left,first.right) =
-          if mirror then (bound - mb.right,bound - mb.left) else (mb.left,mb.right) := by
-        obtain ⟨s, sm, eq, edges⟩ := spans first (by simp)
-        have same := List.inj_on_of_nodup_map (heights_nodup_of_check checkB)
-          sm (by simp : mb ∈ old ++ [mb]) (eq.symm.trans headHeight)
-        simpa only [same] using edges
-      have finishB (s : Run) (sm : s ∈ after) :
-          if ma.forward then first.left ≤ s.left else s.right ≤ first.right := by
-        obtain ⟨q, qm, _, edges⟩ := spans s (List.mem_cons_of_mem _ sm)
-        have input : if mb.forward then q.right ≤ mb.right else mb.left ≤ q.left := by
-          rcases List.mem_append.mp qm with older | same
-          · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp older
-            have src := extremeB p hp
-            have pEdges := shifted_edges p dxB (reheight b.height cap 1)
-            have bEdges := shifted_edges b dxB (reheight b.height cap 1)
-            rw [mbDir]
-            cases hd : b.forward
-            · simp only [hd, Bool.false_eq_true, ↓reduceIte] at src ⊢
-              have endEq : b.left = b.finish := min_eq_right (Nat.le_of_not_gt (of_decide_eq_false hd))
-              exact (congrArg Prod.fst bEdges).trans_le (Nat.add_le_add_right (endEq.trans_le src) _)
-                |>.trans_eq (congrArg Prod.fst pEdges).symm
-            · simp only [hd, ↓reduceIte] at src ⊢
-              have endEq : b.right = b.finish := max_eq_right (of_decide_eq_true hd).le
-              exact (congrArg Prod.snd pEdges).trans_le (Nat.add_le_add_right (src.trans_eq endEq.symm) _)
-                |>.trans_eq (congrArg Prod.snd bEdges).symm
-          · obtain rfl := List.mem_singleton.mp same
-            split <;> exact le_rfl
-        have qLeft := congrArg Prod.fst edges
-        have qRight := congrArg Prod.snd edges
-        have capLeft := congrArg Prod.fst firstEdges
-        have capRight := congrArg Prod.snd firstEdges
-        rw [mbDir] at input
-        rw [maDir]
-        cases aH : heading <;> cases bH : b.forward <;> simp [mirror, aH, bH] at input qLeft qRight capLeft capRight ⊢ <;> omega
-      have separated : if ma.forward then ma.right < first.left else first.right < ma.left := by
-        have aBound := sideA ma (by simp)
-        have bBound := sideB first (by simp)
-        cases hd : ma.forward <;> simp [hd] at aBound bBound ⊢ <;> omega
-      exact check_splice_at_extremes checkA conditions path firstDir.symm firstHeight.symm
-        separated finishA finishB distinct
+  have finishA (s : Run) (sm : s ∈ pre) (higher : ma.height < s.height) :
+      if ma.forward then s.right ≤ ma.right else ma.left ≤ s.left := by
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp sm
+    have input := clearA p hp (monoA.lt_iff_lt.mp higher)
+    have edges := shifted_edges p dxA (reheight a.height cap 0)
+    have capEdges := shifted_edges a dxA (reheight a.height cap 0)
+    rw [maDir]
+    cases hd : a.forward
+    · simp only [heading, hd, Bool.false_eq_true, ↓reduceIte] at input ⊢
+      exact (congrArg Prod.fst capEdges).trans_le (Nat.add_le_add_right input _)
+        |>.trans_eq (congrArg Prod.fst edges).symm
+    · simp only [heading, hd, ↓reduceIte] at input ⊢
+      exact (congrArg Prod.snd edges).trans_le (Nat.add_le_add_right input _)
+        |>.trans_eq (congrArg Prod.snd capEdges).symm
+  have firstEdges : (first.left,first.right) =
+      if mirror then (bound - mb.right,bound - mb.left) else (mb.left,mb.right) := by
+    obtain ⟨s, sm, eq, edges⟩ := spans first (by simp)
+    have same := List.inj_on_of_nodup_map (heights_nodup_of_check checkB)
+      sm (by simp : mb ∈ old ++ [mb]) (eq.symm.trans headHeight)
+    simpa only [same] using edges
+  have finishB (s : Run) (sm : s ∈ after) (higher : first.height < s.height) :
+      if ma.forward then first.left ≤ s.left else s.right ≤ first.right := by
+    obtain ⟨q, qm, level, edges⟩ := spans s (List.mem_cons_of_mem _ sm)
+    have higherB : mb.height < q.height := by rwa [← headHeight, ← level]
+    have input : if mb.forward then q.right ≤ mb.right else mb.left ≤ q.left := by
+      rcases List.mem_append.mp qm with older | same
+      · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp older
+        have src := clearB p hp (monoB.lt_iff_lt.mp higherB)
+        have pEdges := shifted_edges p dxB (reheight b.height cap 1)
+        have bEdges := shifted_edges b dxB (reheight b.height cap 1)
+        rw [mbDir]
+        cases hd : b.forward
+        · simp only [hd, Bool.false_eq_true, ↓reduceIte] at src ⊢
+          exact (congrArg Prod.fst bEdges).trans_le (Nat.add_le_add_right src _)
+            |>.trans_eq (congrArg Prod.fst pEdges).symm
+        · simp only [hd, ↓reduceIte] at src ⊢
+          exact (congrArg Prod.snd pEdges).trans_le (Nat.add_le_add_right src _)
+            |>.trans_eq (congrArg Prod.snd bEdges).symm
+      · obtain rfl := List.mem_singleton.mp same
+        exact (lt_irrefl _ higherB).elim
+    have qLeft := congrArg Prod.fst edges
+    have qRight := congrArg Prod.snd edges
+    have capLeft := congrArg Prod.fst firstEdges
+    have capRight := congrArg Prod.snd firstEdges
+    rw [mbDir] at input
+    rw [maDir]
+    cases aH : heading <;> cases bH : b.forward <;>
+      simp [mirror, aH, bH] at input qLeft qRight capLeft capRight ⊢ <;> omega
+  have splice := check_splice_at_clear_ends checkA conditions path firstDir.symm firstHeight.symm
+    sideA sideB finishA finishB distinct
   refine ⟨pre ++ ma.splice first :: after, splice,
     (word_splice pre after firstHeight.symm).trans (by rw [readA, reads, readB]), ?_⟩
   intro forward ⟨head, tail, original, extreme⟩
@@ -251,14 +260,22 @@ private theorem exists_check_splice_at_final_runs {as bs : List Run} {a b : Run}
       · exact joinedLeft.symm ▸ lastBeyond
       · exact lastBeyond.trans (((min_le_max : ma.left ≤ ma.right).trans maRight).trans_lt (beyond s appended))
 
+/-- Two diagrams can be separated and joined, reading the second
+backwards, if both final runs clear their higher runs. -/
+theorem exists_check_splice_at_clear_finish {as bs : List Run} {a b : Run}
+    (validA : check (as ++ [a]) = true) (validB : check (bs ++ [b]) = true)
+    (clearA : ClearFinish as a) (clearB : ClearFinish bs b) :
+    ∃ runs, check runs = true ∧ word runs = word (as ++ [a]) ++ reverseWord (word (bs ++ [b])) := by
+  obtain ⟨runs, valid, read, _⟩ := exists_check_splice_at_final_runs validA validB clearA clearB
+  exact ⟨runs, valid, read⟩
+
 /-- Two checked diagrams ending at highest runs can be placed apart
 and spliced after reversing one of them. -/
 theorem exists_check_splice_at_highest_finish {as bs : List Run} {a b : Run}
     (validA : check (as ++ [a]) = true) (validB : check (bs ++ [b]) = true)
     (highA : ∀ r ∈ as, r.height < a.height) (highB : ∀ r ∈ bs, r.height < b.height) :
     ∃ runs, check runs = true ∧ word runs = word (as ++ [a]) ++ reverseWord (word (bs ++ [b])) := by
-  obtain ⟨runs, valid, read, _⟩ := exists_check_splice_at_final_runs validA validB (Or.inl ⟨highA, highB⟩)
-  exact ⟨runs, valid, read⟩
+  exact exists_check_splice_at_clear_finish validA validB (.of_highest highA) (.of_highest highB)
 
 /-- Checked diagrams ending at horizontal extremes can be placed
 apart and joined along their final runs, regardless of their heights. -/
@@ -267,8 +284,7 @@ theorem exists_check_splice_at_extreme_finish {as bs : List Run} {a b : Run}
     (extremeA : ∀ r ∈ as, if a.forward then r.right ≤ a.finish else a.finish ≤ r.left)
     (extremeB : ∀ r ∈ bs, if b.forward then r.right ≤ b.finish else b.finish ≤ r.left) :
     ∃ runs, check runs = true ∧ word runs = word (as ++ [a]) ++ reverseWord (word (bs ++ [b])) := by
-  obtain ⟨runs, valid, read, _⟩ := exists_check_splice_at_final_runs validA validB (Or.inr ⟨extremeA, extremeB⟩)
-  exact ⟨runs, valid, read⟩
+  exact exists_check_splice_at_clear_finish validA validB (.of_extreme extremeA) (.of_extreme extremeB)
 
 /-- A bridge is read backwards from a checked drawing whose start is
 left of all later spans and whose forward finish is right of all
@@ -279,11 +295,11 @@ def HasExtremeBridge (w : List Junction) : Prop :=
     word (head :: tail) = reverseWord w ∧ last.forward = true ∧
     (∀ s ∈ tail, head.start < s.left) ∧ (∀ s ∈ pre, s.right < last.finish)
 
-/-- Joining an extreme finish to a bridge preserves an extreme
-finish at the far end of the bridge. -/
-theorem HasExtremeBridge.extend_finish {w : List Junction} (bridge : HasExtremeBridge w)
+/-- Joining a clear finish to a bridge produces an extreme finish at
+the bridge's far end. -/
+theorem HasExtremeBridge.extend_clear_finish {w : List Junction} (bridge : HasExtremeBridge w)
     {pre : List Run} {last : Run} (valid : check (pre ++ [last]) = true)
-    (extreme : ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left) :
+    (clear : ClearFinish pre last) :
     ∃ before ending, check (before ++ [ending]) = true ∧
       word (before ++ [ending]) = word (pre ++ [last]) ++ w ∧
       ∀ s ∈ before, if ending.forward then s.right < ending.finish else ending.finish < s.left := by
@@ -291,12 +307,8 @@ theorem HasExtremeBridge.extend_finish {w : List Junction} (bridge : HasExtremeB
   have endA (s : Run) (mem : s ∈ past) :
       if cap.forward then s.right ≤ cap.finish else cap.finish ≤ s.left := by
     simpa only [forward, ite_true] using (finish s mem).le
-  have endB (s : Run) (mem : s ∈ pre) :
-      if last.forward then s.right ≤ last.finish else last.finish ≤ s.left := by
-    have h := extreme s mem
-    cases dir : last.forward <;> simp only [dir, Bool.false_eq_true, ↓reduceIte] at h ⊢ <;> exact h.le
   obtain ⟨runs, joined, tag, preserves⟩ :=
-    exists_check_splice_at_final_runs (shape ▸ checked) valid (Or.inr ⟨endA, endB⟩)
+    exists_check_splice_at_final_runs (shape ▸ checked) valid (.of_extreme endA) clear
   obtain ⟨first, rest, rfl, separated⟩ := preserves forward ⟨head, tail, shape.symm, start⟩
   have heading : first.forward = true := by
     have simple := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp joined).1).1
@@ -307,6 +319,15 @@ theorem HasExtremeBridge.extend_finish {w : List Junction} (bridge : HasExtremeB
     (by simpa only [heading, ite_true] using separated)
   refine ⟨before, ending, valid', ?_, outside⟩
   rw [read', tag, ← shape, read, reverseWord_append, reverseWord_reverseWord, reverseWord_reverseWord]
+
+/-- Joining an extreme finish to a bridge preserves an extreme finish. -/
+theorem HasExtremeBridge.extend_finish {w : List Junction} (bridge : HasExtremeBridge w)
+    {pre : List Run} {last : Run} (valid : check (pre ++ [last]) = true)
+    (extreme : ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left) :
+    ∃ before ending, check (before ++ [ending]) = true ∧
+      word (before ++ [ending]) = word (pre ++ [last]) ++ w ∧
+      ∀ s ∈ before, if ending.forward then s.right < ending.finish else ending.finish < s.left :=
+  bridge.extend_clear_finish valid (.of_strict_extreme extreme)
 
 /-- Two extreme finishes can be extended towards one another through
 rays and west turns on each side, then joined along their final runs. -/
@@ -361,7 +382,7 @@ theorem exists_check_append_no_west_of_highest_forward_preserving_start {pre : L
     exact noWest (hw ▸ List.mem_reverse.mp hr)
   obtain ⟨before, ending, read, checked, high⟩ := exists_of_no_east_with_highest_finish (reverseWord v) reversed
   obtain ⟨runs, valid', tag, preserves⟩ :=
-    exists_check_splice_at_final_runs valid checked (Or.inl ⟨highest, high⟩)
+    exists_check_splice_at_final_runs valid checked (.of_highest highest) (.of_highest high)
   obtain ⟨first, rest, rfl, separated⟩ := preserves forward extreme
   have heading : first.forward = true := by
     have simple := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp valid').1).1

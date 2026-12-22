@@ -507,32 +507,42 @@ private theorem replaceRun_height {old new : Run} (height : new.height = old.hei
 
 private theorem ChecksAgainst.replaceRun_of_agreement {r old new : Run} {lower : List Run}
     (checks : ChecksAgainst r lower) (height : new.height = old.height)
-    (cover : ∀ x, r.left ≤ x → x ≤ r.right → new.covers x = old.covers x)
-    (units : ∀ x, r.left ≤ x → x < r.right →
+    (cover : old ∈ lower → ∀ x, r.left ≤ x → x ≤ r.right → new.covers x = old.covers x)
+    (units : old ∈ lower → ∀ x, r.left ≤ x → x < r.right →
       ((new.left ≤ x ∧ x < new.right) ↔ (old.left ≤ x ∧ x < old.right)))
-    (marks : (new.marks.filter fun m => r.left < m.1 && m.1 < r.right) =
+    (marks : old ∈ lower → (new.marks.filter fun m => r.left < m.1 && m.1 < r.right) =
       (old.marks.filter fun m => r.left < m.1 && m.1 < r.right)) :
     ChecksAgainst r (lower.map (replaceRun old new)) := by
   apply checks.map_of_agreement (fun s _ => replaceRun_height height s)
-  · intro s _ x lo hi
-    by_cases eq : s = old <;> simp [replaceRun, eq, cover x lo hi]
-  · intro s _ x lo hi
-    by_cases eq : s = old <;> simp [replaceRun, eq, units x lo hi]
-  · intro s _
-    by_cases eq : s = old <;> simp [replaceRun, eq, marks]
+  · intro s sm x lo hi
+    by_cases eq : s = old
+    · subst s
+      simpa only [replaceRun, ↓reduceIte] using cover sm x lo hi
+    · simp [replaceRun, eq]
+  · intro s sm x lo hi
+    by_cases eq : s = old
+    · subst s
+      simpa only [replaceRun, ↓reduceIte] using units sm x lo hi
+    · simp [replaceRun, eq]
+  · intro s sm
+    by_cases eq : s = old
+    · subst s
+      simpa only [replaceRun, ↓reduceIte] using marks sm
+    · simp [replaceRun, eq]
 
-/-- When the endpoints at the splice are the horizontal extremes of
-their diagrams, merging the two runs preserves the run checks at any
-height. -/
-theorem RunConditions.splice_at_extremes {left right : List Run} {l r : Run}
+/-- Across a separating cut, extending the merged run only needs to
+preserve its coverage of runs above it. The checks for lower runs depend only on what is below them. -/
+theorem RunConditions.splice_at_clear_ends {left right : List Run} {l r : Run} {cut : Nat}
     (lc : RunConditions (left ++ [l])) (rc : RunConditions (r :: right))
     (direction : l.forward = r.forward) (height : l.height = r.height)
-    (separated : l.right < r.left)
-    (leftSide : ∀ s ∈ left, s.right ≤ l.right)
-    (rightSide : ∀ s ∈ right, r.left ≤ s.left)
+    (leftTop : l.right ≤ cut) (rightTop : cut < r.left)
+    (leftSide : ∀ s ∈ left, s.right ≤ cut) (rightSide : ∀ s ∈ right, cut < s.left)
+    (leftClear : ∀ s ∈ left, l.height < s.height → s.right ≤ l.right)
+    (rightClear : ∀ s ∈ right, r.height < s.height → r.left ≤ s.left)
     (distinct : ∀ a ∈ left, ∀ b ∈ right, a.height ≠ b.height) :
     RunConditions (left ++ Run.spliceAcross l r :: right) := by
   let merged := Run.spliceAcross l r
+  have separated := leftTop.trans_lt rightTop
   obtain ⟨mergedL,mergedR,_⟩ := spliceAcross_left_right direction separated
   have mergedHeight : merged.height = l.height := by
     cases dir : l.forward <;> simp [merged, Run.spliceAcross, Run.splice, dir, height]
@@ -567,37 +577,45 @@ theorem RunConditions.splice_at_extremes {left right : List Run} {l r : Run}
   have leftChecks (s : Run) (sm : s ∈ left) : ChecksAgainst s (RayDiagram.belowHeight (left ++ [merged]) s.height) := by
     rw [← replaceLeft, preserveFilter _ _ _ mergedHeight]
     apply (lCheck s (List.mem_append_left _ sm)).replaceRun_of_agreement mergedHeight
-    · intro x lo hi
-      have within := hi.trans (leftSide s sm)
+    · intro below x lo hi
+      have bound := leftClear s sm (mem_belowHeight.mp below).2
+      have within := hi.trans bound
       have further : x ≤ r.right := within.trans (separated.le.trans
         (by unfold Run.left Run.right; omega : r.left ≤ r.right))
       simp [Run.covers, mergedL, mergedR, within, further]
-    · intro x lo hi
-      have within := hi.trans_le (leftSide s sm)
+    · intro below x lo hi
+      have bound := leftClear s sm (mem_belowHeight.mp below).2
+      have within := hi.trans_le bound
       have within' := within.trans_le (separated.le.trans (by unfold Run.left Run.right; omega : r.left ≤ r.right))
       simp [mergedL, mergedR, within, within']
-    · have miss : (r.marks.filter fun p => s.left < p.1 && p.1 < s.right) = [] := by
+    · intro below
+      have bound := leftClear s sm (mem_belowHeight.mp below).2
+      have miss : (r.marks.filter fun p => s.left < p.1 && p.1 < s.right) = [] := by
         apply List.filter_eq_nil_iff.mpr
         intro p pm
-        have out := (leftSide s sm).trans_lt (separated.trans (r.mark_inside (rCheck r (by simp)).ordered pm).1)
+        have out := bound.trans_lt (separated.trans (r.mark_inside (rCheck r (by simp)).ordered pm).1)
         simp [out.not_gt]
       rcases mergedMarks with marks | marks <;> rw [marks, List.filter_append, miss] <;> simp
   have rightChecks (s : Run) (sm : s ∈ right) : ChecksAgainst s (RayDiagram.belowHeight (merged :: right) s.height) := by
     rw [← replaceRight, preserveFilter _ _ _ mergedHeightR]
     apply (rCheck s (List.mem_cons_of_mem _ sm)).replaceRun_of_agreement mergedHeightR
-    · intro x lo hi
-      have within := (rightSide s sm).trans lo
+    · intro below x lo hi
+      have bound := rightClear s sm (mem_belowHeight.mp below).2
+      have within := bound.trans lo
       have within' := (by unfold Run.left Run.right; omega : l.left ≤ l.right).trans (separated.le.trans within)
       simp [mergedL, mergedR, Run.covers, within, within']
-    · intro x lo hi
-      have within := (rightSide s sm).trans lo
+    · intro below x lo hi
+      have bound := rightClear s sm (mem_belowHeight.mp below).2
+      have within := bound.trans lo
       have within' := (by unfold Run.left Run.right; omega : l.left ≤ l.right).trans (separated.le.trans within)
       simp [mergedL, mergedR, within, within']
-    · have miss : (l.marks.filter fun p => s.left < p.1 && p.1 < s.right) = [] := by
+    · intro below
+      have bound := rightClear s sm (mem_belowHeight.mp below).2
+      have miss : (l.marks.filter fun p => s.left < p.1 && p.1 < s.right) = [] := by
         apply List.filter_eq_nil_iff.mpr
         intro p pm
         have out := (l.mark_inside (lCheck l (by simp)).ordered pm).2.trans
-          (separated.trans_le (rightSide s sm))
+          (separated.trans_le bound)
         simp [out.not_gt]
       rcases mergedMarks with marks | marks <;> rw [marks, List.filter_append, miss] <;> simp
   refine (RunConditions.iff_checks_against_lower _).mpr ⟨?_, ?_⟩
@@ -622,7 +640,7 @@ theorem RunConditions.splice_at_extremes {left right : List Run} {l r : Run}
         (List.mem_cons_of_mem _ (mem_belowHeight.mp um).1))
       intro u um x _ hi
       exact covers_false_of_left (hi.trans_lt ((leftSide s onLeft).trans_lt
-        (separated.trans_le (rightSide u (mem_belowHeight.mp um).1))))
+        (rightSide u (mem_belowHeight.mp um).1)))
     · rcases List.mem_cons.mp onRight with rfl | onRight
       · have cutL : RayDiagram.belowHeight (left ++ [l]) l.height = RayDiagram.belowHeight left l.height := by
           simp [RayDiagram.belowHeight, List.filter_append]
@@ -632,9 +650,9 @@ theorem RunConditions.splice_at_extremes {left right : List Run} {l r : Run}
             RayDiagram.belowHeight left l.height ++ RayDiagram.belowHeight right r.height := by
           simp [RayDiagram.belowHeight, List.filter_append, mergedHeight, height]
         rw [whole]
-        exact spliceAcross_checks direction height le_rfl separated
+        exact spliceAcross_checks direction height leftTop rightTop
           (fun s sm => leftSide s (mem_belowHeight.mp sm).1)
-          (fun s sm => separated.trans_le (rightSide s (mem_belowHeight.mp sm).1))
+          (fun s sm => rightSide s (mem_belowHeight.mp sm).1)
           (fun s sm => List.all_eq_true.mp lc.ordered s (List.mem_append_left _ (mem_belowHeight.mp sm).1))
           (fun s sm => List.all_eq_true.mp rc.ordered s (List.mem_cons_of_mem _ (mem_belowHeight.mp sm).1))
           (cutL ▸ lCheck l (by simp)) (cutR ▸ rCheck r (by simp))
@@ -644,8 +662,21 @@ theorem RunConditions.splice_at_extremes {left right : List Run} {l r : Run}
         apply old.append_of_no_cover (fun u um => List.all_eq_true.mp lc.ordered u
           (List.mem_append_left _ (mem_belowHeight.mp um).1))
         intro u um x lo _
-        exact covers_false_of_right (((leftSide u (mem_belowHeight.mp um).1).trans_lt separated).trans_le
-          ((rightSide s onRight).trans lo))
+        exact covers_false_of_right (((leftSide u (mem_belowHeight.mp um).1).trans_lt
+          (rightSide s onRight)).trans_le lo)
+
+/-- A horizontal extreme also satisfies the clear-end condition. -/
+theorem RunConditions.splice_at_extremes {left right : List Run} {l r : Run}
+    (lc : RunConditions (left ++ [l])) (rc : RunConditions (r :: right))
+    (direction : l.forward = r.forward) (height : l.height = r.height)
+    (separated : l.right < r.left)
+    (leftSide : ∀ s ∈ left, s.right ≤ l.right)
+    (rightSide : ∀ s ∈ right, r.left ≤ s.left)
+    (distinct : ∀ a ∈ left, ∀ b ∈ right, a.height ≠ b.height) :
+    RunConditions (left ++ Run.spliceAcross l r :: right) :=
+  lc.splice_at_clear_ends rc direction height le_rfl separated leftSide
+    (fun s sm => separated.trans_le (rightSide s sm))
+    (fun s sm _ => leftSide s sm) (fun s sm _ => rightSide s sm) distinct
 
 /-- Joining the highest runs across a horizontal gap preserves all the
 run checks. This includes coverage and visible balance on both halves. -/
@@ -656,24 +687,10 @@ theorem RunConditions.splice_highest {left right : List Run} {l r : Run} {cut : 
     (leftSide : ∀ s ∈ left, s.right ≤ cut) (rightSide : ∀ s ∈ right, cut < s.left)
     (leftHigh : ∀ s ∈ left, s.height < l.height) (rightHigh : ∀ s ∈ right, s.height < r.height)
     (distinct : ∀ a ∈ left, ∀ b ∈ right, a.height ≠ b.height) :
-    RunConditions (left ++ Run.spliceAcross l r :: right) := by
-  have takeL := @RunConditions.insert_highest_iff left [] l (by simpa using leftHigh)
-  have takeR := @RunConditions.insert_highest_iff [] right r (by simpa using rightHigh)
-  obtain ⟨L, checkL⟩ := takeL.mp (by simpa using lc)
-  obtain ⟨R, checkR⟩ := takeR.mp (by simpa using rc)
-  simp only [List.append_nil] at L checkL
-  simp only [List.nil_append] at R checkR
-  have lower := L.append_of_separated R
-    (fun a ha b hb => (leftSide a ha).trans_lt (rightSide b hb)) distinct
-  have topHeight : (Run.spliceAcross l r).height = l.height := by
-    cases f : l.forward <;> simp [Run.spliceAcross, f, Run.splice, height]
-  have raise : ∀ s ∈ left ++ right, s.height < (Run.spliceAcross l r).height := by
-    intro s hs
-    rw [topHeight]
-    exact (List.mem_append.mp hs).elim (leftHigh s) (fun h => height ▸ rightHigh s h)
-  exact (RunConditions.insert_highest_iff raise).mpr
-    ⟨lower, spliceAcross_checks direction height leftTop rightTop leftSide rightSide
-      (List.all_eq_true.mp L.ordered) (List.all_eq_true.mp R.ordered) checkL checkR⟩
+    RunConditions (left ++ Run.spliceAcross l r :: right) :=
+  lc.splice_at_clear_ends rc direction height leftTop rightTop leftSide rightSide
+    (fun s sm greater => ((leftHigh s sm).not_gt greater).elim)
+    (fun s sm greater => ((rightHigh s sm).not_gt greater).elim) distinct
 
 /-- Relisting the runs preserves the conditions that do not depend
 on traversal order. -/
@@ -1125,81 +1142,36 @@ theorem RunConnections.splice {before after : List Run} {a b : Run}
     (fun _ _ mem => Or.inl (height.symm ▸ max_le (rightLe _ (List.of_mem_zip mem).1)
       (rightLe _ (List.mem_of_mem_tail (List.of_mem_zip mem).2)))) apart
 
-/-- Splice two separated diagrams along their equally high endpoint
-runs. The second half may begin in either direction, as long as it
-agrees with the first half at the splice. -/
-theorem check_splice_highest {before after : List Run} {a b : Run} {cut : Nat}
+private theorem splice_join_coverage {runs : List Run} {old merged : Run}
+    (path : RunConnections runs) (height : merged.height = old.height)
+    (agree : ∀ s ∈ runs, old.height < s.height → ∀ x, s.left ≤ x → x ≤ s.right →
+      merged.covers x = old.covers x)
+    {u v : Run} (adjacent : (u,v) ∈ runs.zip runs.tail) :
+    max u.height v.height ≤ merged.height ∨ merged.covers u.finish = old.covers u.finish := by
+  by_cases lower : max u.height v.height ≤ merged.height
+  · exact Or.inl lower
+  apply Or.inr
+  have higher : old.height < u.height ∨ old.height < v.height := by omega
+  obtain ⟨um,vm⟩ := List.of_mem_zip adjacent
+  rcases higher with high | high
+  · exact agree u um high _ (min_le_right _ _) (le_max_right _ _)
+  · have same := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (path.connectors u v adjacent)).1).1
+    have eq : u.finish = v.start := of_decide_eq_true same
+    rw [eq]
+    exact agree v (List.mem_of_mem_tail vm) high _ (min_le_left _ _) (le_max_left _ _)
+
+/-- Two diagrams can join across a horizontal gap when their joining
+runs can extend to it without entering any higher run on their side. -/
+theorem check_splice_at_clear_ends {before after : List Run} {a b : Run} {cut : Nat}
     (checked : check (before ++ [a]) = true)
     (rightRuns : RunConditions (b :: after)) (rightPath : RunConnections (b :: after))
     (direction : a.forward = b.forward) (height : a.height = b.height)
     (firstSide : ∀ s ∈ before ++ [a], if a.forward then s.right ≤ cut else cut < s.left)
     (secondSide : ∀ s ∈ b :: after, if a.forward then cut < s.left else s.right ≤ cut)
-    (leftHigh : ∀ s ∈ before, s.height < a.height) (rightHigh : ∀ s ∈ after, s.height < b.height)
-    (distinct : ∀ s ∈ before, ∀ t ∈ after, s.height ≠ t.height) :
-    check (before ++ a.splice b :: after) = true := by
-  have oldHeading : ((before ++ [a]).head?.map Run.forward).getD false = true := by
-    have simple := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).1
-    simp only [simpleCenterline, Bool.and_eq_true] at simple
-    exact simple.1.1.1.1.1.2
-  have leftRuns := RunConditions.of_check checked
-  have leftPath := RunConnections.of_check checked
-  have finish (merged : (a.splice b).forward = a.forward)
-      (apart : ∀ u ∈ before ++ [a], ∀ v ∈ b :: after, ∀ x,
-        u.left ≤ x → x ≤ u.right → v.left ≤ x → x ≤ v.right → False)
-      (conditions : RunConditions (before ++ a.splice b :: after)) :
-      check (before ++ a.splice b :: after) = true := by
-    apply (leftPath.splice rightPath leftRuns.ordered rightRuns.ordered height direction merged
-      leftHigh rightHigh apart).check conditions
-    cases before <;> simpa [merged] using oldHeading
-  cases forward : a.forward
-  · have bw : b.forward = false := direction.symm.trans forward
-    have onRight s (hs : s ∈ before ++ [a]) : cut < s.left := by
-      simpa only [forward, Bool.false_eq_true, ↓reduceIte] using firstSide s hs
-    have onLeft s (hs : s ∈ b :: after) : s.right ≤ cut := by
-      simpa only [forward, Bool.false_eq_true, ↓reduceIte] using secondSide s hs
-    have boundA := onRight a (by simp)
-    have boundB := onLeft b (by simp)
-    have mEq : b.spliceAcross a = a.splice b := by simp [Run.spliceAcross, bw]
-    have mDir := (spliceAcross_left_right direction.symm (boundB.trans_lt boundA)).2.2
-    rw [mEq, ← direction] at mDir
-    have lc : RunConditions (after ++ [b]) :=
-      rightRuns.perm (by simpa only [List.append_nil] using
-        (List.perm_middle (a := b) (l₁ := after) (l₂ := [])).symm)
-    have rc : RunConditions (a :: before) :=
-      leftRuns.perm (by simpa only [List.append_nil] using (List.perm_middle (a := a) (l₁ := before) (l₂ := [])))
-    have swap : List.Perm (after ++ a.splice b :: before) (before ++ a.splice b :: after) :=
-      List.perm_middle.trans ((List.Perm.cons _ List.perm_append_comm).trans List.perm_middle.symm)
-    have conditions := RunConditions.splice_highest lc rc direction.symm height.symm boundB boundA
-      (fun s hs => onLeft s (List.mem_cons_of_mem _ hs)) (fun s hs => onRight s (List.mem_append_left _ hs))
-      rightHigh leftHigh (fun s hs t ht => (distinct t ht s hs).symm)
-    rw [mEq] at conditions
-    exact finish mDir (fun u hu v hv _ ul _ _ vr =>
-      (onRight u hu).not_ge (ul.trans (vr.trans (onLeft v hv)))) (conditions.perm swap)
-  · have onLeft s (hs : s ∈ before ++ [a]) : s.right ≤ cut := by
-      simpa only [forward, ↓reduceIte] using firstSide s hs
-    have onRight s (hs : s ∈ b :: after) : cut < s.left := by
-      simpa only [forward, ↓reduceIte] using secondSide s hs
-    have boundA := onLeft a (by simp)
-    have boundB := onRight b (by simp)
-    have mEq : a.spliceAcross b = a.splice b := by simp [Run.spliceAcross, forward]
-    have mDir := (spliceAcross_left_right direction (boundA.trans_lt boundB)).2.2
-    rw [mEq] at mDir
-    have conditions := RunConditions.splice_highest leftRuns rightRuns direction height boundA boundB
-      (fun s hs => onLeft s (List.mem_append_left _ hs)) (fun s hs => onRight s (List.mem_cons_of_mem _ hs))
-      leftHigh rightHigh distinct
-    rw [mEq] at conditions
-    exact finish mDir (fun u hu v hv _ _ ur vl _ =>
-      (onRight v hv).not_ge (vl.trans (ur.trans (onLeft u hu)))) conditions
-
-/-- Separated drawings can join at equal-height runs that reach the
-facing horizontal extremes of their parts. -/
-theorem check_splice_at_extremes {before after : List Run} {a b : Run}
-    (checked : check (before ++ [a]) = true)
-    (rightRuns : RunConditions (b :: after)) (rightPath : RunConnections (b :: after))
-    (direction : a.forward = b.forward) (height : a.height = b.height)
-    (apart : if a.forward then a.right < b.left else b.right < a.left)
-    (firstSide : ∀ s ∈ before, if a.forward then s.right ≤ a.right else a.left ≤ s.left)
-    (secondSide : ∀ s ∈ after, if a.forward then b.left ≤ s.left else s.right ≤ b.right)
+    (firstClear : ∀ s ∈ before, a.height < s.height →
+      if a.forward then s.right ≤ a.right else a.left ≤ s.left)
+    (secondClear : ∀ s ∈ after, b.height < s.height →
+      if a.forward then b.left ≤ s.left else s.right ≤ b.right)
     (distinct : ∀ s ∈ before, ∀ t ∈ after, s.height ≠ t.height) :
     check (before ++ a.splice b :: after) = true := by
   let merged := a.splice b
@@ -1222,18 +1194,29 @@ theorem check_splice_at_extremes {before after : List Run} {a b : Run}
   have finish (heading : merged.forward = a.forward)
       (apart : ∀ u ∈ before ++ [a], ∀ v ∈ b :: after, ∀ x,
         u.left ≤ x → x ≤ u.right → v.left ≤ x → x ≤ v.right → False)
-      (sameA : ∀ s ∈ before ++ [a], merged.covers s.finish = a.covers s.finish)
-      (sameB : ∀ s ∈ b :: after, merged.covers s.finish = b.covers s.finish)
+      (sameA : ∀ s ∈ before, a.height < s.height → ∀ x, s.left ≤ x → x ≤ s.right →
+        merged.covers x = a.covers x)
+      (sameB : ∀ s ∈ after, b.height < s.height → ∀ x, s.left ≤ x → x ≤ s.right →
+        merged.covers x = b.covers x)
       (conditions : RunConditions (before ++ merged :: after)) :
       check (before ++ merged :: after) = true := by
+    have clearLeft (s : Run) (sm : s ∈ before ++ [a]) (high : a.height < s.height) :=
+      (List.mem_append.mp sm).elim (fun h => sameA s h high)
+        (fun h => ((lt_irrefl _) (List.mem_singleton.mp h ▸ high)).elim)
+    have clearRight (s : Run) (sm : s ∈ b :: after) (high : b.height < s.height) :=
+      (List.mem_cons.mp sm).elim (fun h => ((lt_irrefl _) (h ▸ high)).elim) (fun h => sameB s h high)
     apply (leftPath.splice_of_local_agreement rightPath leftRuns.ordered rightRuns.ordered height direction heading
-      beforeNe afterNe (fun _ _ pair => Or.inr (sameA _ (List.of_mem_zip pair).1))
-      (fun _ _ pair => Or.inr (sameB _ (List.of_mem_zip pair).1)) apart).check conditions
+      beforeNe afterNe
+      (fun _ _ pair => splice_join_coverage (old := a) (merged := merged) leftPath rfl clearLeft pair)
+      (fun _ _ pair => splice_join_coverage (old := b) (merged := merged) rightPath height clearRight pair) apart).check conditions
     change (a.splice b).forward = a.forward at heading
     cases before <;> simpa [merged, heading] using oldHeading
   cases forward : a.forward
   · have bw : b.forward = false := direction.symm.trans forward
-    simp only [forward, Bool.false_eq_true, ↓reduceIte] at apart firstSide secondSide
+    simp only [forward, Bool.false_eq_true, ↓reduceIte] at firstSide secondSide firstClear secondClear
+    have boundA := firstSide a (by simp)
+    have boundB := secondSide b (by simp)
+    have apart := boundB.trans_lt boundA
     have mEq : b.spliceAcross a = merged := by simp [merged, Run.spliceAcross, bw]
     obtain ⟨left,right,heading⟩ := spliceAcross_left_right direction.symm apart
     rw [mEq] at left right heading
@@ -1243,44 +1226,88 @@ theorem check_splice_at_extremes {before after : List Run} {a b : Run}
         (List.perm_middle (a := b) (l₁ := after) (l₂ := [])).symm)
     have rc : RunConditions (a :: before) :=
       leftRuns.perm (by simpa only [List.append_nil] using (List.perm_middle (a := a) (l₁ := before) (l₂ := [])))
-    have conditions := RunConditions.splice_at_extremes lc rc direction.symm height.symm apart secondSide firstSide
-      (fun s hs t ht => (distinct t ht s hs).symm)
+    have conditions := lc.splice_at_clear_ends rc direction.symm height.symm boundB boundA
+      (fun s sm => secondSide s (List.mem_cons_of_mem _ sm))
+      (fun s sm => firstSide s (List.mem_append_left _ sm))
+      secondClear firstClear (fun s hs t ht => (distinct t ht s hs).symm)
     rw [mEq] at conditions
     have swap : List.Perm (after ++ merged :: before) (before ++ merged :: after) :=
       List.perm_middle.trans ((List.Perm.cons _ List.perm_append_comm).trans List.perm_middle.symm)
-    have onRight (s : Run) (mem : s ∈ before ++ [a]) : a.left ≤ s.left :=
-      (List.mem_append.mp mem).elim (firstSide s) (fun eq => List.mem_singleton.mp eq ▸ le_rfl)
-    have onLeft (s : Run) (mem : s ∈ b :: after) : s.right ≤ b.right :=
-      (List.mem_cons.mp mem).elim (fun eq => eq ▸ le_rfl) (secondSide s)
     apply finish heading (fun s sm t tm x sx _ _ xt =>
-      (apart.trans_le (onRight s sm)).not_ge (sx.trans (xt.trans (onLeft t tm)))) _ _ (conditions.perm swap)
-    · intro s sm
-      have bound := (onRight s sm).trans (min_le_right _ _ : s.left ≤ s.finish)
+      (firstSide s sm).not_ge (sx.trans (xt.trans (secondSide t tm)))) _ _ (conditions.perm swap)
+    · intro s sm high x lo hi
+      have bound := (firstClear s sm high).trans lo
       have lower := (show b.left ≤ b.right from min_le_max).trans (apart.le.trans bound)
       simp [Run.covers, left, right, bound, lower]
-    · intro s sm
-      have bound := (le_max_right _ _ : s.finish ≤ s.right).trans (onLeft s sm)
+    · intro s sm high x lo hi
+      have bound := hi.trans (secondClear s sm high)
       have upper := bound.trans (apart.le.trans (show a.left ≤ a.right from min_le_max))
       simp [Run.covers, left, right, bound, upper]
-  · simp only [forward, ↓reduceIte] at apart firstSide secondSide
+  · simp only [forward, ↓reduceIte] at firstSide secondSide firstClear secondClear
+    have boundA := firstSide a (by simp)
+    have boundB := secondSide b (by simp)
+    have apart := boundA.trans_lt boundB
     have mEq : a.spliceAcross b = merged := by simp [merged, Run.spliceAcross, forward]
     obtain ⟨left,right,heading⟩ := spliceAcross_left_right direction apart
     rw [mEq] at left right heading
-    have conditions := RunConditions.splice_at_extremes leftRuns rightRuns direction height apart firstSide secondSide distinct
+    have conditions := leftRuns.splice_at_clear_ends rightRuns direction height boundA boundB
+      (fun s sm => firstSide s (List.mem_append_left _ sm))
+      (fun s sm => secondSide s (List.mem_cons_of_mem _ sm)) firstClear secondClear distinct
     rw [mEq] at conditions
-    have onLeft (s : Run) (mem : s ∈ before ++ [a]) : s.right ≤ a.right :=
-      (List.mem_append.mp mem).elim (firstSide s) (fun eq => List.mem_singleton.mp eq ▸ le_rfl)
-    have onRight (s : Run) (mem : s ∈ b :: after) : b.left ≤ s.left :=
-      (List.mem_cons.mp mem).elim (fun eq => eq ▸ le_rfl) (secondSide s)
     apply finish heading (fun s sm t tm x _ xs tx _ =>
-      (apart.trans_le (onRight t tm)).not_ge (tx.trans (xs.trans (onLeft s sm)))) _ _ conditions
-    · intro s sm
-      have bound := (le_max_right _ _ : s.finish ≤ s.right).trans (onLeft s sm)
+      (secondSide t tm).not_ge (tx.trans (xs.trans (firstSide s sm)))) _ _ conditions
+    · intro s sm high x lo hi
+      have bound := hi.trans (firstClear s sm high)
       have upper := bound.trans (apart.le.trans (show b.left ≤ b.right from min_le_max))
       simp [Run.covers, left, right, bound, upper]
-    · intro s sm
-      have bound := (onRight s sm).trans (min_le_right _ _ : s.left ≤ s.finish)
+    · intro s sm high x lo hi
+      have bound := (secondClear s sm high).trans lo
       have lower := (show a.left ≤ a.right from min_le_max).trans (apart.le.trans bound)
       simp [Run.covers, left, right, bound, lower]
+
+/-- The highest runs satisfy the clearance condition on both sides. -/
+theorem check_splice_highest {before after : List Run} {a b : Run} {cut : Nat}
+    (checked : check (before ++ [a]) = true)
+    (rightRuns : RunConditions (b :: after)) (rightPath : RunConnections (b :: after))
+    (direction : a.forward = b.forward) (height : a.height = b.height)
+    (firstSide : ∀ s ∈ before ++ [a], if a.forward then s.right ≤ cut else cut < s.left)
+    (secondSide : ∀ s ∈ b :: after, if a.forward then cut < s.left else s.right ≤ cut)
+    (leftHigh : ∀ s ∈ before, s.height < a.height) (rightHigh : ∀ s ∈ after, s.height < b.height)
+    (distinct : ∀ s ∈ before, ∀ t ∈ after, s.height ≠ t.height) :
+    check (before ++ a.splice b :: after) = true :=
+  check_splice_at_clear_ends checked rightRuns rightPath direction height firstSide secondSide
+    (fun s sm high => ((leftHigh s sm).not_gt high).elim)
+    (fun s sm high => ((rightHigh s sm).not_gt high).elim) distinct
+
+/-- Separated drawings can join along the runs at their facing horizontal extremes. -/
+theorem check_splice_at_extremes {before after : List Run} {a b : Run}
+    (checked : check (before ++ [a]) = true)
+    (rightRuns : RunConditions (b :: after)) (rightPath : RunConnections (b :: after))
+    (direction : a.forward = b.forward) (height : a.height = b.height)
+    (apart : if a.forward then a.right < b.left else b.right < a.left)
+    (firstSide : ∀ s ∈ before, if a.forward then s.right ≤ a.right else a.left ≤ s.left)
+    (secondSide : ∀ s ∈ after, if a.forward then b.left ≤ s.left else s.right ≤ b.right)
+    (distinct : ∀ s ∈ before, ∀ t ∈ after, s.height ≠ t.height) :
+    check (before ++ a.splice b :: after) = true := by
+  let cut := if a.forward then a.right else b.right
+  have leftBound (s : Run) (sm : s ∈ before ++ [a]) :
+      if a.forward then s.right ≤ cut else cut < s.left := by
+    rcases List.mem_append.mp sm with earlier | equal
+    · have bound := firstSide s earlier
+      cases dir : a.forward <;> simp [cut, dir] at apart bound ⊢ <;> omega
+    · rw [List.mem_singleton.mp equal]
+      cases dir : a.forward
+      · simpa [cut, dir] using apart
+      · simp [cut, dir]
+  have rightBound (s : Run) (sm : s ∈ b :: after) :
+      if a.forward then cut < s.left else s.right ≤ cut := by
+    rcases List.mem_cons.mp sm with rfl | later
+    · cases dir : a.forward
+      · simp [cut, dir]
+      · simpa [cut, dir] using apart
+    · have bound := secondSide s later
+      cases dir : a.forward <;> simp [cut, dir] at apart bound ⊢ <;> omega
+  exact check_splice_at_clear_ends checked rightRuns rightPath direction height leftBound rightBound
+    (fun s sm _ => firstSide s sm) (fun s sm _ => secondSide s sm) distinct
 
 end MapFolding.RayDiagram

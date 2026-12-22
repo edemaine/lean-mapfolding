@@ -924,11 +924,16 @@ The remaining north-opening completeness cases have at least six ray
 letters and four turns. They exclude both double-descent valley orientations
 and the turn sequences EEWE, EEWW, and WEWW. The EEWE reduction also
 allows arbitrary leading west turns, in either traversal direction.
-They also exclude words
-admitting a splice of factors with extreme finishes. Each factor can
-continue towards the splice through any sequence of checked bridges and
-words without east turns. A bridge has extreme endpoints at opposite
-horizontal ends, so attaching it leaves a new extreme finish.
+They also exclude words that splice at the final runs of two checked
+factors, with the second read backwards. Only runs higher than the join
+must stop short of it. The two diagrams may thus join at different
+types of endpoints, such as a highest run and a horizontal extreme.
+At the word level this certificate is equivalent to a splice at two
+extreme finishes, since a clear finish can extend to an extreme.
+A bridge with extreme endpoints at opposite horizontal ends converts
+a finish clear of higher runs into an extreme finish. From there, any
+sequence of checked bridges and words without east turns preserves
+the extreme finish.
 A matched double descent supplies a bridge for arbitrary ray-run lengths.
 Terminal exposure supplies extreme finishes for factors with at most two turns,
 alternating three-turn factors, and double descents with a leading west cone.

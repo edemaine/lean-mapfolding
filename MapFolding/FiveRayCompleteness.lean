@@ -179,7 +179,7 @@ theorem solveAssignment_correct_of_remaining_ceiling_and_six_ray_cases
     solveAssignment_complete_iff_remaining_north_cases_with_six_rays.mpr complete mv⟩
 
 /-- The north-opening cases left after using the five-ray certificates
-and joining extreme finishes across a bridge. -/
+and joining finishes that can extend towards a common cut. -/
 def RemainingNorthCompletenessAfterExposedSplits : Prop :=
   RemainingNorthCompletenessWith (fun w =>
     ¬ (DoubleDescentValleyTail w ∨ DoubleDescentValleyTail (reverseWord w)) →
@@ -187,7 +187,7 @@ def RemainingNorthCompletenessAfterExposedSplits : Prop :=
     3 < (w.filter (fun j => !j.switchWalls)).length →
     5 < (w.filter Junction.switchWalls).length →
     ¬ (DoubleDescentAscentDescent w ∨ DoubleDescentAscentDescent (reverseWord w)) →
-    ¬ HasExtremeBridgeSplice w →
+    ¬ HasClearFinishSplice w →
     FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true)
 
 theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits :
@@ -202,7 +202,7 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
       reduced long separated highest smaller head last valley double pattern many rays folded
     by_cases leading : DoubleDescentAscentDescent w ∨ DoubleDescentAscentDescent (reverseWord w)
     · exact DoubleDescentAscentDescent.complete_either_direction leading reduced false folded
-    by_cases split : HasExtremeBridgeSplice w
+    by_cases split : HasClearFinishSplice w
     · exact split.accepted
     · exact complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
         count adjusted reduced long separated highest smaller head last valley double pattern many rays leading split folded
