@@ -878,6 +878,9 @@ of traversal. Extending that lowest run preserves those contacts even when
 the higher gaps overhang it, and two west turns restore both around it.
 Reversing the drawing gives the corresponding repair for three descending
 initial gaps and preserves the overlap nesting in the resulting wall order.
+The cap can start below disjoint runs. Raising it just below the second-highest
+run preserves the checks and the height order at every overlap, then the same
+three-run repair applies.
 A second-highest terminal gap can be deleted when the highest gap is
 interior and nonadjacent. A disjoint terminal gap never hides rays from
 the higher run. An overlapping terminal gap lies entirely under it by

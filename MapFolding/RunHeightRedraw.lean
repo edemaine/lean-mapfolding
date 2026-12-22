@@ -163,4 +163,49 @@ theorem exists_highest_run_height_of_local_maximum (injective : Function.Injecti
   obtain ⟨hs, inj, same, _, top⟩ := exists_highest_run_height_fixing_other_runs injective q maximal
   exact ⟨hs, inj, same, top⟩
 
+/-- Raise a run above the other runs below a threshold when it is
+already highest wherever it meets those runs. -/
+theorem exists_run_height_just_below (injective : Function.Injective h)
+    (q : Fin (w.length + 1)) {threshold : Nat} (low : h (gapRun w q) < threshold)
+    (maximal : ∀ p t, RunContains x q t → RunContains x p t → h (gapRun w p) < threshold →
+      h (gapRun w p) ≤ h (gapRun w q)) :
+    ∃ hs : RunIndex w → Nat, Function.Injective hs ∧ SameRunHeightOrder x h hs ∧
+      (∀ s, s ≠ gapRun w q → hs s = 2 * h s) ∧ hs (gapRun w q) = 2 * threshold - 1 := by
+  classical
+  let r := gapRun w q
+  let hs (s : RunIndex w) := if s = r then 2 * threshold - 1 else 2 * h s
+  have newHeight : hs r = 2 * threshold - 1 := ite_eq_left rfl
+  have retained {s : RunIndex w} (ne : s ≠ r) : hs s = 2 * h s := ite_eq_right ne
+  refine ⟨hs, ?_, ?_, fun _ => retained, newHeight⟩
+  · intro a b eq
+    by_cases ar : a = r <;> by_cases br : b = r
+    · exact ar.trans br.symm
+    · rw [ar, newHeight, retained br] at eq
+      omega
+    · rw [br, retained ar, newHeight] at eq
+      omega
+    · rw [retained ar, retained br] at eq
+      exact injective (by omega)
+  · have comparison {a b : Fin (w.length + 1)} {t : Nat} (ar : gapRun w a = r) (br : gapRun w b ≠ r)
+        (aAt : RunContains x a t) (bAt : RunContains x b t) :
+        (h (gapRun w a) < h (gapRun w b) ↔ hs (gapRun w a) < hs (gapRun w b)) ∧
+        (h (gapRun w b) < h (gapRun w a) ↔ hs (gapRun w b) < hs (gapRun w a)) := by
+      have qAt : RunContains x q t := by
+        obtain ⟨left, right⟩ := run_endpoints_eq ar
+        simpa only [RunContains, left, right] using aAt
+      have distinct : h (gapRun w b) ≠ h r := fun eq => br (injective eq)
+      rw [ar, newHeight, retained br]
+      have lowR : h r < threshold := low
+      by_cases lower : h (gapRun w b) < threshold
+      · have bLe : h (gapRun w b) ≤ h r := maximal b t qAt bAt lower
+        omega
+      · omega
+    intro a b t aAt bAt
+    by_cases ar : gapRun w a = r <;> by_cases br : gapRun w b = r
+    · simp only [ar, br, lt_self_iff_false]
+    · exact (comparison ar br aAt bAt).1
+    · exact (comparison br ar bAt aAt).2
+    · rw [retained ar, retained br]
+      omega
+
 end MapFolding.RayDiagram

@@ -1301,6 +1301,7 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
         (2 < w.length → ¬ TerminalTripleCeiling h g q) ∧
         (2 < w.length → ¬ AscendingTerminalCeilings x h g q) ∧
         (2 < w.length → ¬ DescendingInitialCeilings x h g q) ∧
+        (2 < w.length → ¬ RaisableTerminalCap x h g q) ∧
         ¬ TerminalBeneathCeiling x h g q ∧ ¬ ReversedTerminalBeneathCeiling x h g q ∧
         (SeparatedTerminalCeilings g q →
           ¬ NestedTerminalCeilingAnchorsWithClearPorts x h g q) ∧
@@ -1354,6 +1355,9 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
     · exact ascending.2.exists_layout (order := order) (inj := injective) checked ascending.1 low smaller first
     by_cases descending : 2 < w.length ∧ DescendingInitialCeilings x h g q
     · exact descending.2.exists_layout (order := order) (inj := injective) checked descending.1 low smaller first
+    by_cases raiseCap : 2 < w.length ∧ RaisableTerminalCap x h g q
+    · exact raiseCap.2.exists_layout (order := order) (inj := injective) (fun {_ _} => stations)
+        checked raiseCap.1 low belowQ smaller first
     by_cases inner : TerminalBeneathCeiling x h g q
     · exact inner.exists_layout order injective checked low belowQ smaller first
     by_cases revInner : ReversedTerminalBeneathCeiling x h g q
@@ -1366,7 +1370,7 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
       g within highest marks noDecomposition promote anchored relevant
       ⟨q, low, owns, fun long shape => adjacent ⟨long, shape⟩, fun long shape => triple ⟨long, shape⟩,
         fun long shape => ascending ⟨long, shape⟩, fun long shape => descending ⟨long, shape⟩,
-        inner, revInner,
+        fun long shape => raiseCap ⟨long, shape⟩, inner, revInner,
         fun ends shape => nestedTerminals ⟨ends, shape⟩, ?_⟩ noChildren
     by_cases overlap : GapOverlap x g q
     · exact Or.inl overlap

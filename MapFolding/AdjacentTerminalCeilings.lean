@@ -2,6 +2,7 @@ import MapFolding.TerminalTurn
 import MapFolding.TerminalWindow
 import MapFolding.SeparatorInduction
 import MapFolding.FinalCeilingOrders
+import MapFolding.RunHeightRedraw
 
 /-! Consecutive high runs at an endpoint can be reduced to a spanning cap.
 The shorter drawing preserves the nesting constraints on the retained gaps. -/
@@ -716,17 +717,21 @@ private theorem order_after_two_terminal_west {n : Nat} {first : Bool} {tags : F
     ⟨(cmp₂ (false,Fin.last (n + 1)) (false,(Fin.last n).castSucc)).mpr inner.1,
       (cmp₂ (true,(Fin.last n).castSucc) (true,Fin.last (n + 1))).mpr inner.2⟩, outer⟩
 
-/-- The three highest gaps ascend at the final end. Every earlier gap
-that overlaps one of them reaches past the lowest one's starting station
-in the direction of traversal. -/
+/-- Earlier gaps touching the cap or a later gap reach past the cap's
+starting station in its direction of traversal. -/
+def FinalCapContacts {w : List Junction} (x : WordPoint w → Nat) (p : Gap w) : Prop :=
+  ∀ a b : Gap w, a.val < p.val → p.val ≤ b.val → GapOverlap x a b →
+    if x p.castSucc < x p.succ then x p.castSucc < x (gapRight w a)
+    else x (gapLeft w a) < x p.castSucc
+
+/-- The three highest gaps ascend at the final end and the cap reaches
+the required overlaps. -/
 def AscendingTerminalCeilings {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
     (g q : Gap w) : Prop :=
   ∃ p : Gap w, g = Fin.last w.length ∧ q.val + 1 = w.length ∧ p.val + 2 = w.length ∧
     h (gapRun w p) < h (gapRun w q) ∧
     (∀ i : Gap w, i.val < p.val → h (gapRun w i) < h (gapRun w p)) ∧
-    ∀ a b : Gap w, a.val < p.val → p.val ≤ b.val → GapOverlap x a b →
-      if x p.castSucc < x p.succ then x p.castSucc < x (gapRight w a)
-      else x (gapLeft w a) < x p.castSucc
+    FinalCapContacts x p
 
 /-- Extend the lowest of the three end runs across the retained contacts,
 then restore the two higher runs around it. -/
@@ -868,17 +873,21 @@ theorem AscendingTerminalCeilings.exists_layout {w : List Junction} {x : WordPoi
   · exact (top.not_gt lt).elim
   · exact ((lt_irrefl _) lt).elim
 
-/-- The three highest gaps descend from the initial end. Every later gap
-that overlaps one of them reaches past the lowest one's finishing station
-toward the start of that gap. -/
+/-- Later gaps touching the cap or an earlier gap reach past the cap's
+finishing station toward its start. -/
+def InitialCapContacts {w : List Junction} (x : WordPoint w → Nat) (p : Gap w) : Prop :=
+  ∀ a b : Gap w, p.val < a.val → b.val ≤ p.val → GapOverlap x a b →
+    if x p.succ < x p.castSucc then x p.succ < x (gapRight w a)
+    else x (gapLeft w a) < x p.succ
+
+/-- The three highest gaps descend from the initial end and the cap
+reaches the required overlaps. -/
 def DescendingInitialCeilings {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
     (g q : Gap w) : Prop :=
   ∃ p : Gap w, g = 0 ∧ q.val = 1 ∧ p.val = 2 ∧
     h (gapRun w p) < h (gapRun w q) ∧
     (∀ i : Gap w, p.val < i.val → h (gapRun w i) < h (gapRun w p)) ∧
-    ∀ a b : Gap w, p.val < a.val → b.val ≤ p.val → GapOverlap x a b →
-      if x p.succ < x p.castSucc then x p.succ < x (gapRight w a)
-      else x (gapLeft w a) < x p.succ
+    InitialCapContacts x p
 
 /-- Reverse the drawing to use the repair for three ascending final gaps. -/
 theorem DescendingInitialCeilings.exists_layout {w : List Junction} {x : WordPoint w → Nat}
@@ -947,5 +956,69 @@ theorem DescendingInitialCeilings.exists_layout {w : List Junction} {x : WordPoi
     (by rwa [levels, levels]) (fun u lt => smaller u (lt.trans_eq size)) first
   exact exists_layout_of_reversed_nesting read e index levels (fun a b => (overlaps a b).1.mpr)
     layout nested first
+
+/-- Below the two top gaps at an endpoint, the third gap can be raised
+past lower runs that it misses. Its run consists of just that gap. -/
+def RaisableTerminalCap {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (g q : Gap w) : Prop :=
+  ∃ p : Gap w, h (gapRun w p) < h (gapRun w q) ∧
+    (∀ i : Gap w, i ≠ p → gapRun w i ≠ gapRun w p) ∧
+    (∀ i t, RunContains x p t → RunContains x i t → h (gapRun w i) < h (gapRun w q) →
+      h (gapRun w i) ≤ h (gapRun w p)) ∧
+    ((g = Fin.last w.length ∧ q.val + 1 = w.length ∧ p.val + 2 = w.length ∧ FinalCapContacts x p) ∨
+      (g = 0 ∧ q.val = 1 ∧ p.val = 2 ∧ InitialCapContacts x p))
+
+/-- Raising the cap preserves every height comparison needed by the
+drawing and its tunnel nesting. The existing three-run repairs then apply. -/
+theorem RaisableTerminalCap.exists_layout {w : List Junction} {x : WordPoint w → Nat}
+    {h : RunIndex w → Nat} {g q : Gap w} {order : WordDrawingOrder x h} {inj : Function.Injective h}
+    (shape : RaisableTerminalCap x h g q)
+    (stations : ∀ {a b}, IsStation w a → x a = x b → a = b)
+    (checked : check (drawWord x h) = true) (long : 2 < w.length)
+    (top : h (gapRun w q) < h (gapRun w g))
+    (below : ∀ i : Gap w, i ≠ g → i ≠ q → h (gapRun w i) < h (gapRun w q))
+    (smaller : ∀ v : List Junction, drawingSize v < drawingSize w → CompatibleDrawingOrders v)
+    (first : Bool) : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  obtain ⟨p, low, separate, maximal, placement⟩ := shape
+  obtain ⟨hs, injective, same, fixed, level⟩ := exists_run_height_just_below inj p low maximal
+  have ord := same.drawingOrder order
+  have valid := same.check order inj injective (fun {_ _} => stations) checked
+  have reachesQ : hs (gapRun w p) < hs (gapRun w q) := by
+    rw [level, fixed _ (fun eq => low.not_ge (congrArg h eq).le)]
+    omega
+  have newTop : hs (gapRun w q) < hs (gapRun w g) := by
+    rw [fixed _ (fun eq => low.not_ge (congrArg h eq).le),
+      fixed _ (fun eq => (low.trans top).not_ge (congrArg h eq).le)]
+    omega
+  have belowCap {i : Gap w} (ip : i ≠ p) (ig : i ≠ g) (iq : i ≠ q) :
+      hs (gapRun w i) < hs (gapRun w p) := by
+    have ilow := below i ig iq
+    rw [fixed _ (separate _ ip), level]
+    omega
+  have raisedLayout : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x hs := by
+    rcases placement with ⟨rfl, qAt, pAt, contacts⟩ | ⟨rfl, qAt, pAt, contacts⟩
+    · have ascending : AscendingTerminalCeilings x hs (Fin.last w.length) q := by
+        refine ⟨p, rfl, qAt, pAt, reachesQ, fun i early => belowCap (early.ne ∘ congrArg Fin.val) ?_ ?_,
+          contacts⟩
+        · intro eq
+          rw [eq, Fin.val_last] at early
+          omega
+        · intro eq
+          rw [eq] at early
+          omega
+      exact ascending.exists_layout (order := ord) (inj := injective) valid long newTop smaller first
+    · have descending : DescendingInitialCeilings x hs 0 q := by
+        refine ⟨p, rfl, qAt, pAt, reachesQ, fun i late => belowCap (late.ne ∘ congrArg Fin.val ∘ Eq.symm) ?_ ?_,
+          contacts⟩
+        · intro eq
+          rw [eq] at late
+          change p.val < 0 at late
+          omega
+        · intro eq
+          rw [eq] at late
+          omega
+      exact descending.exists_layout (order := ord) (inj := injective) valid long newTop smaller first
+  obtain ⟨layout, nested⟩ := raisedLayout
+  exact ⟨layout, fun a b lt overlap => nested a b ((same.on_gap_overlap order overlap).mp lt) overlap⟩
 
 end MapFolding.ComponentAssembly
