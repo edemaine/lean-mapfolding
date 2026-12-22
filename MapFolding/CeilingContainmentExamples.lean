@@ -1158,20 +1158,40 @@ theorem rising_without_direct_overlap : Rising x h (6 : Gap w) 2 ∧ ¬ GapOverl
   have second : RisingOverlap x h (4 : Gap w) 2 := ⟨by unfold GapOverlap; decide, by decide⟩
   exact ⟨.tail (.single first) second, by unfold GapOverlap; decide⟩
 
+private theorem phase1 : (seg (1 : Gap w)).VisibleGapsHaveSpanPhase order inj := by
+  have bounds : ∀ p : Gap w, x (gapRight w p) ≤ 24 := by decide
+  have span : (seg (1 : Gap w)).spanRight = 24 := by
+    obtain ⟨s, _, right⟩ := (seg (1 : Gap w)).spanRight_attained
+    obtain ⟨q, rfl⟩ := (gapSegment_bijective order inj).2 s
+    exact le_antisymm (right.symm.trans_le (bounds q)) (span_bounds (own1 4 (by decide))).2
+  have visibleSide : ∀ (z : Fin 25) (p : Gap w), p ∈ levels 1 →
+      x (gapLeft w p) ≤ z.val → z.val ≤ x (gapRight w p) →
+      (∀ q ∈ levels 1, x (gapLeft w q) ≤ z.val → z.val ≤ x (gapRight w q) → level q ≤ level p) →
+      rightEndParity w p = 0 := by decide
+  have spanSide : ∀ s : WordPoint w, x s = 24 → (s.val + 1) % 2 = 0 := by decide
+  intro p own z lo hi visible s sr
+  have pointBound := hi.trans (bounds p)
+  have phase := visibleSide ⟨z, Nat.lt_succ_of_le pointBound⟩ p (columns own1 ▸ mem_sublevelColumns.mpr own)
+    lo hi (fun q mem left right => visible q (own1 q mem) left right)
+  exact (spanSide s (sr.trans span)).trans phase.symm
+
 private theorem insert1 : CeilingOverSingleBase order inj (1 : Gap w) 0 0 := by
-  apply insertion own0 own1 (by decide) (by decide)
-  intro j k p cut leaves inc mem side
-  have which : ∀ (j k : Fin w.length) (p : Gap w),
-      IncidentCut (levels 0) 1 j → ¬ RetainedCut (insert 1 (levels 0)) k →
-      GapIncident p k → p ∈ levels 0 → j.val % 2 = k.val % 2 →
-      (j = 0 ∧ (p = 2 ∨ p = 4)) ∨ (j = 1 ∧ (p = 4 ∨ p = 6)) := by
-    unfold IncidentCut RetainedCut GapIncident
+  apply CeilingOverSingleBase.of_visible_rising_turns stations checked (by simp only [heights]; decide)
+    (by change insert 1 (sub 0) = sub 1; rw [columns own0, columns own1]; decide) phase1
+  intro k p leaves inc own
+  have which : ∀ (k : Fin w.length) (p : Gap w), ¬ RetainedCut (levels 1) k →
+      GapIncident p k → p ∈ levels 0 →
+      (w.get k).switchWalls = false ∧ (p = 2 ∨ p = 4 ∨ p = 6) := by
+    unfold RetainedCut GapIncident
     decide
-  rcases which j k p cut leaves inc mem side with ⟨rfl, rfl | rfl⟩ | ⟨rfl, rfl | rfl⟩
-  · exact Or.inr ⟨own0 2 mem, Or.inr (by decide)⟩
-  · exact Or.inr ⟨own0 4 mem, Or.inr (by decide)⟩
-  · exact Or.inr ⟨own0 4 mem, Or.inl (.single ⟨by unfold GapOverlap; decide, by decide⟩)⟩
-  · exact Or.inr ⟨own0 6 mem, Or.inl rising_without_direct_overlap.1⟩
+  obtain ⟨turn, atPort⟩ := which k p (columns own1 ▸ leaves) inc
+    (columns own0 ▸ mem_sublevelColumns.mpr own)
+  have next : RisingOverlap x h (2 : Gap w) 1 := ⟨by unfold GapOverlap; decide, by decide⟩
+  refine ⟨turn, ?_⟩
+  rcases atPort with rfl | rfl | rfl
+  · exact .single next
+  · exact .tail (.single ⟨by unfold GapOverlap; decide, by decide⟩) next
+  · exact .tail rising_without_direct_overlap.1 next
 
 private theorem insert3 : CeilingOverSingleBase order inj (3 : Gap w) 1 1 := by
   apply insertion own1 own3 (by decide) (by decide)
