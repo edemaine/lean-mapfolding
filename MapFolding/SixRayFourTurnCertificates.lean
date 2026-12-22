@@ -873,13 +873,14 @@ private theorem sixFourTurnDiagrams_checked :
     (sixFourTurnDiagrams.all fun (w, runs) => RayDiagram.word runs == w && RayDiagram.check runs) = true := by
   decide +kernel
 
-private structure SixFourTurnRefutation where
+/-- A word whose static folding constraints have a checked refutation. -/
+structure RayWordRefutation where
   word : List Junction
   unsat : ¬ (DiagramSAT.stackProblem (Assignment.fromJunctions false word.get)).Satisfiable
 
 set_option maxRecDepth 65536 in
 set_option maxHeartbeats 0 in
-private def sixFourTurnRefutations : List SixFourTurnRefutation := [
+private def sixFourTurnRefutations : List RayWordRefutation := [
   ⟨[.north, .east, .south, .east, .north, .east, .north, .north, .west, .south], by refute_cnf_file "Certificates/SixRayFourTurns/NESENENNWS"⟩,
   ⟨[.north, .east, .south, .east, .north, .east, .north, .south, .west, .north], by refute_cnf_file "Certificates/SixRayFourTurns/NESENENSWN"⟩,
   ⟨[.north, .east, .south, .east, .north, .east, .north, .west, .north, .north], by refute_cnf_file "Certificates/SixRayFourTurns/NESENENWNN"⟩,
@@ -1152,15 +1153,13 @@ def sixFourTurnChoice (shape : Fin 90) (a b c d e : Bool) : Nat :=
   let rays := (((a.toNat * 2 + b.toNat) * 2 + c.toNat) * 2 + d.toNat) * 2 + e.toNat
   (sixFourTurnChoices shape)[rays]?.getD 0
 
-/-- The low bit selects the existing certificate table or the new data.
-The remaining bits use the format of the five-ray certificates. -/
-def sixFourTurnCertified (w : List Junction) (choice : Nat) : Bool :=
-  let code := choice / 2
-  if choice % 2 = 0 then fiveRayCertified w code
-  else
-    let word := fiveRayOrientedWord w code
-    if code / 4 % 2 = 0 then (sixFourTurnDiagrams[code / 8]?).any (fun d => d.1 == word)
-    else (sixFourTurnRefutations[code / 8]?).any (fun c => decide (c.word <:+: word))
+/-- Check a diagram or refuted factor at the indexed entry in the chosen orientation. -/
+def rayWordCertified
+    (diagram : Nat → Option (List Junction × List RayDiagram.Run))
+    (refutation : Nat → Option RayWordRefutation) (w : List Junction) (code : Nat) : Bool :=
+  let word := fiveRayOrientedWord w code
+  if code / 4 % 2 = 0 then (diagram (code / 8)).any (fun d => d.1 == word)
+  else (refutation (code / 8)).any (fun c => decide (c.word <:+: word))
 
 private def completeWord (w : List Junction) : Prop :=
   FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true
@@ -1176,36 +1175,49 @@ private theorem complete_after_orientation (w : List Junction) (code : Nat) :
   by_cases direction : code % 2 = 0 <;> by_cases side : code / 2 % 2 = 0 <;>
     simp [fiveRayOrientedWord, direction, side, reverse, reflect]
 
+theorem complete_of_rayWordCertified
+    {diagram : Nat → Option (List Junction × List RayDiagram.Run)}
+    {refutation : Nat → Option RayWordRefutation}
+    (valid : ∀ i d, diagram i = some d → (RayDiagram.word d.2 == d.1 && RayDiagram.check d.2) = true)
+    {w : List Junction} {code : Nat}
+    (certified : rayWordCertified diagram refutation w code = true) : completeWord w := by
+  let v := fiveRayOrientedWord w code
+  apply (complete_after_orientation w code).mp
+  change completeWord v
+  unfold rayWordCertified at certified
+  split at certified
+  · cases entry : diagram (code / 8) with
+    | none => simp [entry] at certified
+    | some d =>
+      have read : d.1 = v := by simpa only [entry, Option.any_some, beq_iff_eq] using certified
+      obtain ⟨same, checked⟩ := Bool.and_eq_true_iff.mp (valid _ d entry)
+      exact fun _ => (AcceptedGap.solveWordCached_iff_diagram _).mpr
+        ⟨d.2, (beq_iff_eq.mp same).trans read, checked⟩
+  · cases entry : refutation (code / 8) with
+    | none => simp [entry] at certified
+    | some c =>
+      have fact : c.word <:+: v := by
+        simpa only [entry, Option.any_some, decide_eq_true_eq] using certified
+      obtain ⟨leading, trailing, read⟩ := fact
+      rw [← read, List.append_assoc]
+      exact fun layout => (c.unsat ((DiagramSAT.stackProblem_satisfiable_iff _).mpr
+        (flatFoldable_of_factor false leading c.word trailing layout))).elim
+
+/-- The low bit selects the existing certificate table or the new data.
+The remaining bits use the format of the five-ray certificates. -/
+def sixFourTurnCertified (w : List Junction) (choice : Nat) : Bool :=
+  let code := choice / 2
+  if choice % 2 = 0 then fiveRayCertified w code
+  else rayWordCertified (fun i => sixFourTurnDiagrams[i]?) (fun i => sixFourTurnRefutations[i]?) w code
+
 theorem complete_of_sixFourTurnCertified {w : List Junction} {choice : Nat}
     (certified : sixFourTurnCertified w choice = true)
     (folded : FlatFoldable (Assignment.fromJunctions false w.get)) : solveWordCached w = true := by
   unfold sixFourTurnCertified at certified
   split at certified
   · exact complete_of_fiveRayCertified certified folded
-  · let code := choice / 2
-    let v := fiveRayOrientedWord w code
-    apply (complete_after_orientation w code).mp _ folded
-    change completeWord v
-    change (if code / 4 % 2 = 0 then (sixFourTurnDiagrams[code / 8]?).any (fun d => d.1 == v)
-      else (sixFourTurnRefutations[code / 8]?).any (fun c => decide (c.word <:+: v))) = true at certified
-    split at certified
-    · cases entry : sixFourTurnDiagrams[code / 8]? with
-      | none => simp [entry] at certified
-      | some d =>
-        have read : d.1 = v := by simpa only [entry, Option.any_some, beq_iff_eq] using certified
-        obtain ⟨bound, hit⟩ := List.getElem?_eq_some_iff.mp entry
-        have mem : d ∈ sixFourTurnDiagrams := List.mem_iff_getElem.mpr ⟨code / 8, bound, hit⟩
-        obtain ⟨same, checked⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp sixFourTurnDiagrams_checked d mem)
-        exact fun _ => (AcceptedGap.solveWordCached_iff_diagram _).mpr
-          ⟨d.2, (beq_iff_eq.mp same).trans read, checked⟩
-    · cases entry : sixFourTurnRefutations[code / 8]? with
-      | none => simp [entry] at certified
-      | some c =>
-        have fact : c.word <:+: v := by
-          simpa only [entry, Option.any_some, decide_eq_true_eq] using certified
-        obtain ⟨leading, trailing, read⟩ := fact
-        rw [← read, List.append_assoc]
-        exact fun layout => (c.unsat ((DiagramSAT.stackProblem_satisfiable_iff _).mpr
-          (flatFoldable_of_factor false leading c.word trailing layout))).elim
+  · refine complete_of_rayWordCertified (fun i d entry => ?_) certified folded
+    obtain ⟨bound, hit⟩ := List.getElem?_eq_some_iff.mp entry
+    exact List.all_eq_true.mp sixFourTurnDiagrams_checked d (List.mem_iff_getElem.mpr ⟨i, bound, hit⟩)
 
 end MapFolding.GluingCandidate

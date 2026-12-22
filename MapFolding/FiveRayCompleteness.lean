@@ -1,13 +1,14 @@
 import MapFolding.CorrectnessReduction
 import MapFolding.AlternatingFourTurnValley
-import MapFolding.SixRayFourTurnCertificates
+import MapFolding.SixRayManyTurnCertificates
+import MapFolding.SixRayManyTurnFactors
 import MapFolding.TripleDescentStaticProjection
 import MapFolding.TripleDescentContraction
 import MapFolding.ReflectedDescent
 import MapFolding.NestedFloorDescent
 import MapFolding.RayPairInsertion
 
-/-! Reduce the five-ray completeness cases to a finite, checked classification. -/
+/-! Reduce the five- and six-ray completeness cases to finite, checked classifications. -/
 
 namespace MapFolding.GluingCandidate
 
@@ -269,18 +270,11 @@ private theorem four_turn_pattern_after_known_cases {w : List Junction}
     | exact (pattern (Or.inr (Or.inr read))).elim
     | exact ((by decide : ¬ [Junction.east, Junction.west] <+ _) entersValley).elim
 
-/-- All reduced north-opening, ray-ended words with six rays and four
-turns satisfy completeness once the general double-descent families
-have been removed. -/
-theorem solveWordCached_complete_of_reduced_six_rays_four_turns {w : List Junction}
+private theorem exists_sixRayBlocks {w : List Junction}
     (count : (w.filter Junction.switchWalls).length = 6) (head : w.head? = some .north)
     (last : w.getLast?.any Junction.switchWalls = true)
-    (reduced : TurnContraction.NoEqualTurnPair w) (separated : ¬ [.east, .west] <:+: w)
-    (valley : [.east, .west] <+ w) (turns : (w.filter (fun j => !j.switchWalls)).length = 4)
-    (double : ¬ (DoubleDescentValleyTail w ∨ DoubleDescentValleyTail (reverseWord w)))
-    (known : ¬ DoubleDescentFourTurns w)
-    (folded : FlatFoldable (Assignment.fromJunctions false w.get)) : solveWordCached w = true := by
-  have pattern := four_turn_pattern_after_known_cases turns valley double known
+    (reduced : TurnContraction.NoEqualTurnPair w) (separated : ¬ [.east, .west] <:+: w) :
+    ∃ a b c d e, w = .north :: afterRays [a, b, c, d, e] := by
   have nonempty : w ≠ [] := fun eq => by simp [eq] at head
   obtain ⟨j, tail, rfl⟩ := List.exists_cons_of_ne_nil nonempty
   have jNorth : j = .north := by simpa using head
@@ -297,14 +291,29 @@ theorem solveWordCached_complete_of_reduced_six_rays_four_turns {w : List Juncti
     rcases pieces with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, _ | ⟨e, rest⟩⟩⟩⟩⟩ <;> simp at five
     obtain rfl := five
     exact ⟨a, b, c, d, e, rfl⟩
+  exact ⟨a, b, c, d, e, congrArg (Junction.north :: ·) read.symm⟩
+
+/-- All reduced north-opening, ray-ended words with six rays and four
+turns satisfy completeness once the general double-descent families
+have been removed. -/
+theorem solveWordCached_complete_of_reduced_six_rays_four_turns {w : List Junction}
+    (count : (w.filter Junction.switchWalls).length = 6) (head : w.head? = some .north)
+    (last : w.getLast?.any Junction.switchWalls = true)
+    (reduced : TurnContraction.NoEqualTurnPair w) (separated : ¬ [.east, .west] <:+: w)
+    (valley : [.east, .west] <+ w) (turns : (w.filter (fun j => !j.switchWalls)).length = 4)
+    (double : ¬ (DoubleDescentValleyTail w ∨ DoubleDescentValleyTail (reverseWord w)))
+    (known : ¬ DoubleDescentFourTurns w)
+    (folded : FlatFoldable (Assignment.fromJunctions false w.get)) : solveWordCached w = true := by
+  have pattern := four_turn_pattern_after_known_cases turns valley double known
+  obtain ⟨a, b, c, d, e, read⟩ := exists_sixRayBlocks count head last reduced separated
   have patternOfBlocks : remainingFourTurns ([a.1, b.1, c.1, d.1, e.1].flatMap turnBlock) := by
-    rw [← read] at pattern
+    rw [read] at pattern
     change remainingFourTurns ((afterRays [a, b, c, d, e]).filter (fun j => !j.switchWalls)) at pattern
     rw [afterRays_filter_turns] at pattern
     exact pattern
   obtain ⟨shape, blocks⟩ := six_four_turn_blocks_cover _ _ _ _ _ patternOfBlocks
-  have reads : sixFourTurnWord shape a.2 b.2 c.2 d.2 e.2 = .north :: tail := by
-    rw [sixFourTurnWord, blocks, ← read]
+  have reads : sixFourTurnWord shape a.2 b.2 c.2 d.2 e.2 = w := by
+    rw [sixFourTurnWord, blocks, read]
     cases a
     cases b
     cases c
@@ -314,6 +323,56 @@ theorem solveWordCached_complete_of_reduced_six_rays_four_turns {w : List Juncti
   have checked := six_four_turn_classified shape a.2 b.2 c.2 d.2 e.2
   rw [reads] at checked
   exact complete_of_sixFourTurnCertified checked folded
+
+private def sixManyTurnCertified (w : List Junction) (choice : Nat) : Bool :=
+  let code := choice / 2
+  if choice % 2 = 0 then sixFourTurnCertified w code
+  else rayWordCertified sixManyTurnDiagram
+    (fun i => (sixManyTurnFactor i).map fun c => ⟨c.val, c.property⟩) w code
+
+private theorem complete_of_sixManyTurnCertified {w : List Junction} {choice : Nat}
+    (certified : sixManyTurnCertified w choice = true)
+    (folded : FlatFoldable (Assignment.fromJunctions false w.get)) : solveWordCached w = true := by
+  unfold sixManyTurnCertified at certified
+  split at certified
+  · exact complete_of_sixFourTurnCertified certified folded
+  · exact complete_of_rayWordCertified sixManyTurnDiagram_checked certified folded
+
+private theorem fin_four_cases (a : Fin 4) : a = 0 ∨ a = 1 ∨ a = 2 ∨ a = 3 := by
+  have cases : ∀ i : Fin 4, i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by decide
+  exact cases a
+
+set_option maxRecDepth 65536 in
+set_option maxHeartbeats 0 in
+private theorem six_many_turn_classified (a b : Fin 4) :
+    ∀ (c d e : Fin 4) (p q r s t : Bool),
+      4 < ([a, b, c, d, e].flatMap turnBlock).length →
+      [.east, .west] <+ ([a, b, c, d, e].flatMap turnBlock) →
+      sixManyTurnCertified (.north :: afterRays [(a, p), (b, q), (c, r), (d, s), (e, t)])
+        (sixManyTurnChoice a b c d e p q r s t) = true := by
+  rcases fin_four_cases a with rfl | rfl | rfl | rfl <;>
+    rcases fin_four_cases b with rfl | rfl | rfl | rfl
+  all_goals decide +kernel
+
+/-- Completeness for reduced north-opening, ray-ended words with six rays
+and at least five turns. -/
+theorem solveWordCached_complete_of_reduced_six_rays_many_turns {w : List Junction}
+    (count : (w.filter Junction.switchWalls).length = 6) (head : w.head? = some .north)
+    (last : w.getLast?.any Junction.switchWalls = true)
+    (reduced : TurnContraction.NoEqualTurnPair w) (separated : ¬ [.east, .west] <:+: w)
+    (valley : [.east, .west] <+ w) (turns : 4 < (w.filter (fun j => !j.switchWalls)).length)
+    (folded : FlatFoldable (Assignment.fromJunctions false w.get)) : solveWordCached w = true := by
+  obtain ⟨⟨a, p⟩, ⟨b, q⟩, ⟨c, r⟩, ⟨d, s⟩, ⟨e, t⟩, rfl⟩ :=
+    exists_sixRayBlocks count head last reduced separated
+  have turnValley := valley.filter (fun j => !j.switchWalls)
+  have skipNorth : (!Junction.north.switchWalls) = false := rfl
+  have keepEast : (!Junction.east.switchWalls) = true := rfl
+  have keepWest : (!Junction.west.switchWalls) = true := rfl
+  simp only [List.filter_cons, skipNorth, keepEast, keepWest, ite_true, Bool.false_eq_true,
+    ite_false, List.filter_nil, afterRays_filter_turns, List.map_cons,
+    List.map_nil] at turnValley turns
+  exact complete_of_sixManyTurnCertified
+    (six_many_turn_classified a b c d e p q r s t turns turnValley) folded
 
 open RayDiagram IsolatedRayPair in
 /-- A shorter checked drawing can have an unconstrained gap where the
@@ -379,8 +438,7 @@ def RemainingNorthCompletenessAfterExposedSplits : Prop :=
     ¬ (DoubleDescentValleyTail w ∨ DoubleDescentValleyTail (reverseWord w)) →
     ¬ DoubleDescentFourTurns w →
     3 < (w.filter (fun j => !j.switchWalls)).length →
-    5 < (w.filter Junction.switchWalls).length →
-    (6 < (w.filter Junction.switchWalls).length ∨ 4 < (w.filter (fun j => !j.switchWalls)).length) →
+    6 < (w.filter Junction.switchWalls).length →
     ¬ (DoubleDescentAscentDescent w ∨ DoubleDescentAscentDescent (reverseWord w)) →
     ¬ AlternatingFourTurnValley w →
     ¬ (MatchedTripleDescentValley w ∨ MatchedTripleDescentValley (reverseWord w)) →
@@ -404,12 +462,13 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
     apply solveAssignment_complete_iff_remaining_north_cases_with_six_rays.mpr
     intro w len obs chains turns cont splice alt right nested pairs unarranged rejected count adjusted
       reduced long separated highest smaller head last valley double pattern many rays folded
-    by_cases small : (w.filter Junction.switchWalls).length = 6 ∧
-        (w.filter (fun j => !j.switchWalls)).length = 4
-    · exact solveWordCached_complete_of_reduced_six_rays_four_turns small.1 head last reduced separated
-        valley small.2 double pattern folded
-    have larger : 6 < (w.filter Junction.switchWalls).length ∨
-        4 < (w.filter (fun j => !j.switchWalls)).length := by omega
+    by_cases six : (w.filter Junction.switchWalls).length = 6
+    · by_cases four : (w.filter (fun j => !j.switchWalls)).length = 4
+      · exact solveWordCached_complete_of_reduced_six_rays_four_turns six head last reduced separated
+          valley four double pattern folded
+      · exact solveWordCached_complete_of_reduced_six_rays_many_turns six head last reduced separated
+          valley (by omega) folded
+    have larger : 6 < (w.filter Junction.switchWalls).length := by omega
     by_cases leading : DoubleDescentAscentDescent w ∨ DoubleDescentAscentDescent (reverseWord w)
     · exact DoubleDescentAscentDescent.complete_either_direction leading reduced false folded
     by_cases alternating : AlternatingFourTurnValley w
@@ -430,7 +489,7 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
     by_cases split : HasClearFinishSplice w
     · exact split.accepted
     · exact complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
-        count adjusted reduced long separated highest smaller head last valley double pattern many rays larger leading
+        count adjusted reduced long separated highest smaller head last valley double pattern many larger leading
         alternating triple combined reflected balancedReflect nestedFloor balancedInsertion split folded
 
 /-- Both residual obligations suffice for correctness of the cached solver. -/

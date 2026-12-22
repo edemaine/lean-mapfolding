@@ -920,8 +920,10 @@ roof must be highest wherever it meets another run, and its companion
 must be highest at each overlap among the remaining runs. Raising the
 pair preserves the drawing checks and the rising paths that certify
 the anchor slots or the placement of a final run just inside the roof.
-The remaining north-opening completeness cases have at least six ray
-letters and four turns, with at least five turns when there are six rays.
+A shared base also supports two ceilings whose attaching turns use
+different folded pages.
+The remaining north-opening completeness cases have at least seven ray
+letters and four turns.
 They exclude both double-descent valley orientations
 and the turn sequences EEWE, EEWW, and WEWW. The EEWE reduction also
 allows arbitrary leading west turns, in either traversal direction.
@@ -973,6 +975,8 @@ reduced words with at most four rays using explicit diagrams and LRAT refutation
 five-ray cases to checked drawings and refuted contiguous factors.
 [SixRayFourTurnCertificates.lean](MapFolding/SixRayFourTurnCertificates.lean)
 checks the remaining six-ray words with four turns by the same method.
+[SixRayManyTurnCertificates.lean](MapFolding/SixRayManyTurnCertificates.lean)
+extends that check to six-ray words with at least five turns.
 The correctness reduction combines these results and the exposed split
 construction with the remaining ceiling orders for soundness.
 The reduced-word criterion excludes adjacent EE and WW. Deleting
