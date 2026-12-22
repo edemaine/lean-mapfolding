@@ -858,7 +858,8 @@ links enclose them. The redraw preserves the checks and all overlap
 nesting requirements. Two disjoint highest gaps can also be added to a
 shared lower wall order using disjoint anchors. The remaining soundness
 cases have a highest gap with a single lower component and lack these
-attachment and two-ceiling certificates.
+attachment and two-ceiling certificates. When their top two gaps are
+disjoint, the remaining gaps belong to one common lower component.
 The remaining north-opening completeness cases have at least five ray
 letters and four turns. They exclude both double-descent valley orientations
 and the turn sequences EEWE, EEWW, and WEWW.

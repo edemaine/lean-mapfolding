@@ -113,11 +113,12 @@ end SameRunHeightOrder
 
 /-- A run with no higher run at any of its abscissas can be moved to
 the top while retaining the order wherever runs meet. -/
-theorem exists_highest_run_height_of_local_maximum (injective : Function.Injective h)
+theorem exists_highest_run_height_fixing_other_runs (injective : Function.Injective h)
     (q : Fin (w.length + 1))
     (maximal : ∀ p t, RunContains x q t → RunContains x p t →
       h (gapRun w p) ≤ h (gapRun w q)) :
     ∃ hs : RunIndex w → Nat, Function.Injective hs ∧ SameRunHeightOrder x h hs ∧
+      (∀ r, r ≠ gapRun w q → hs r = h r) ∧
       ∀ p, gapRun w p ≠ gapRun w q → hs (gapRun w p) < hs (gapRun w q) := by
   classical
   let r := gapRun w q
@@ -127,7 +128,7 @@ theorem exists_highest_run_height_of_local_maximum (injective : Function.Injecti
     Nat.lt_succ_of_le (Finset.le_sup (f := h) (Finset.mem_univ s))
   have atTop : hs r = ceiling := ite_eq_left rfl
   have retained {s : RunIndex w} (ne : s ≠ r) : hs s = h s := ite_eq_right ne
-  refine ⟨hs, ?_, ?_, fun p ne => by rw [retained ne, atTop]; exact bounded _⟩
+  refine ⟨hs, ?_, ?_, fun _ => retained, fun p ne => by rw [retained ne, atTop]; exact bounded _⟩
   · intro a b eq
     by_cases ar : a = r <;> by_cases br : b = r
     · exact ar.trans br.symm
@@ -152,5 +153,14 @@ theorem exists_highest_run_height_of_local_maximum (injective : Function.Injecti
       rw [br, atTop, retained ar]
       exact iff_of_true aLt (bounded _)
     · rw [retained ar, retained br]
+
+theorem exists_highest_run_height_of_local_maximum (injective : Function.Injective h)
+    (q : Fin (w.length + 1))
+    (maximal : ∀ p t, RunContains x q t → RunContains x p t →
+      h (gapRun w p) ≤ h (gapRun w q)) :
+    ∃ hs : RunIndex w → Nat, Function.Injective hs ∧ SameRunHeightOrder x h hs ∧
+      ∀ p, gapRun w p ≠ gapRun w q → hs (gapRun w p) < hs (gapRun w q) := by
+  obtain ⟨hs, inj, same, _, top⟩ := exists_highest_run_height_fixing_other_runs injective q maximal
+  exact ⟨hs, inj, same, top⟩
 
 end MapFolding.RayDiagram
