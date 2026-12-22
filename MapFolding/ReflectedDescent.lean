@@ -29,7 +29,9 @@ private theorem conditions_snoc_reflected_run {past : List Run} {last added : Ru
     (station : added.finish ∉ stationAbscissas (past ++ [last]))
     (clear : ∀ s ∈ past ++ [last], ∀ m ∈ s.marks, m.1 ≠ added.finish)
     (ordered : added.wellOrdered = true)
-    (copies : ∀ m, m ∈ added.marks ↔ m ∈ last.marks ∧ added.covers m.1 = true) :
+    (copies : ∀ m ∈ added.marks, m ∈ last.marks)
+    (required : ∀ s ∈ past ++ [last], added.height < s.height → ∀ m ∈ last.marks,
+      s.covers m.1 = true → added.covers m.1 = true → m ∈ added.marks) :
     RunConnections (past ++ [last] ++ [added]) ∧
       (balancedSegments (past ++ [last] ++ [added]) = true → RunConditions (past ++ [last] ++ [added])) := by
   let old := past ++ [last]
@@ -130,7 +132,7 @@ private theorem conditions_snoc_reflected_run {past : List Run} {last added : Ru
       rcases List.mem_append.mp sm with oldS | fresh
       · exact not_or.mpr ⟨oldPath.marks s oldS m hm, clear s oldS m hm⟩
       · obtain rfl := List.mem_singleton.mp fresh
-        have used := ((copies m).mp hm).1
+        have used := copies m hm
         exact not_or.mpr ⟨oldPath.marks last oldLast m used, clear last oldLast m used⟩
   have oldMatch := oldConds.matched
   have matched : matchingRays (old ++ [added]) = true := by
@@ -150,11 +152,13 @@ private theorem conditions_snoc_reflected_run {past : List Run} {last added : Ru
             · exact eq ▸ hm
             · exact match_of_matchingRays oldMatch oldS oldLast hm
                 ((above s oldS eq).mp reached.1) (covers reached.2)
-          exact (copies m).mpr ⟨lastMark, reached.2⟩
+          have bounds := s.mark_inside (List.all_eq_true.mp oldOrder s oldS) hm
+          exact required s oldS reached.1 m lastMark
+            (by simp [Run.covers, bounds.1.le, bounds.2.le]) reached.2
         · obtain rfl := List.mem_singleton.mp freshS
           by_cases eq : t = last
-          · exact eq.symm ▸ ((copies m).mp hm).1
-          · exact match_of_matchingRays oldMatch oldLast oldT ((copies m).mp hm).1
+          · exact eq.symm ▸ copies m hm
+          · exact match_of_matchingRays oldMatch oldLast oldT (copies m hm)
               ((below t oldT eq).mp reached.1) reached.2
         · obtain rfl := List.mem_singleton.mp freshS
           obtain rfl := List.mem_singleton.mp freshT
@@ -226,7 +230,8 @@ private theorem connections_snoc_reflected_lower_run {past : List Run} {last add
       s.height < min last.height added.height ∨ max last.height added.height < s.height := by
     simpa only [min_eq_right lower.le, max_eq_left lower.le] using levels s mem
   obtain ⟨path, retained⟩ := conditions_snoc_reflected_run oldPath oldConds lower.ne separated
-    start direction inside avoidsStart station clear ordered copies
+    start direction inside avoidsStart station clear ordered (fun m hm => ((copies m).mp hm).1)
+    (fun _ _ _ m hm _ covered => (copies m).mpr ⟨hm, covered⟩)
   have sameVisible (s t : Run) (x : Nat)
       (unblocked : (added.height < t.height ∧ added.covers x = true) →
         (s.height < added.height) →
@@ -380,8 +385,11 @@ private theorem balanced_snoc_reflected_upper_run {past : List Run} {last added 
     (higher : last.height < added.height)
     (levels : ∀ s ∈ past, s.height < last.height ∨ added.height < s.height)
     (inside : last.left ≤ added.left ∧ added.right ≤ last.right)
-    (ordered : added.wellOrdered = true)
-    (copied : added.marks = (last.marks.filter fun m => added.covers m.1).reverse) :
+    (ordered : added.wellOrdered = true) {select : Mark → Bool}
+    (copied : added.marks = (last.marks.filter select).reverse)
+    (required : ∀ s ∈ past ++ [last], added.height < s.height → ∀ m ∈ last.marks,
+      s.covers m.1 = true → added.covers m.1 = true → m ∈ added.marks)
+    (gaps : ∀ a b, (a, b) ∈ added.segments → gapBalance a b last.marks = 0) :
     balancedSegments (past ++ [last] ++ [added]) = true := by
   let old := past ++ [last]
   let extended := old ++ [added]
@@ -445,7 +453,29 @@ private theorem balanced_snoc_reflected_upper_run {past : List Run} {last added 
       let newPart (r : Run) :=
         balanceWhere (fun m => a < m.1 && m.1 < b && visible extended r t m.1) r.marks
       have copyPart : newPart added = balanceWhere (pred last) (last.marks.filter (fun m => added.covers m.1)) := by
-        simp only [newPart, addedVisibility t kept, copied, balanceWhere, List.filter_reverse, List.map_reverse, balance_reverse, pred]
+        simp only [newPart, addedVisibility t kept, copied, balanceWhere, List.filter_reverse,
+          List.map_reverse, balance_reverse, pred, List.filter_filter]
+        congr 2
+        apply List.filter_congr
+        intro m hm
+        change (pred last m && select m) = (pred last m && added.covers m.1)
+        by_cases seen : pred last m = true
+        · simp only [pred, Bool.and_eq_true, decide_eq_true_eq] at seen
+          have reaches : last.height < t.height ∧ t.covers m.1 = true := by
+            have visibleHere := seen.2
+            simp only [visible, Bool.and_eq_true, decide_eq_true_eq] at visibleHere
+            exact visibleHere.1
+          have same : select m = added.covers m.1 := by
+            apply Bool.eq_iff_iff.mpr
+            refine ⟨fun yes => ?_, fun hit => ?_⟩
+            · have keptMark : m ∈ added.marks := by rw [copied]; simp [hm, yes]
+              have bounds := added.mark_inside ordered keptMark
+              simp [Run.covers, bounds.1.le, bounds.2.le]
+            · have keptMark := required t kept ((above t kept).mp reaches.1) m hm reaches.2 hit
+              rw [copied, List.mem_reverse, List.mem_filter] at keptMark
+              exact keptMark.2
+          rw [same]
+        · simp [show pred last m = false from Bool.eq_false_iff.mpr seen]
       have lastPart : newPart last = balanceWhere (pred last) (last.marks.filter fun m => !added.covers m.1) := by
         simp [newPart, balanceWhere, pred, lastVisibility t kept, List.filter_filter, Bool.and_assoc]
       have paired : newPart last + newPart added = balanceWhere (pred last) last.marks := by
@@ -469,15 +499,11 @@ private theorem balanced_snoc_reflected_upper_run {past : List Run} {last added 
       exact previous
     · have final : t = added := List.mem_singleton.mp new
       subst t
-      have noInterior (m : Mark) (mm : m ∈ last.marks) (lo : a < m.1) (hi : m.1 < b) : False := by
-        have bounds : added.left ≤ a ∧ b ≤ added.right :=
-          ⟨(added.point_between_edges ordered (Run.segment_endpoints_mem segment).1).1,
-          (added.point_between_edges ordered (Run.segment_endpoints_mem segment).2).2⟩
-        have hit : added.covers m.1 = true := by simp [Run.covers, bounds.1.trans lo.le, hi.le.trans bounds.2]
-        have inCopy : m ∈ added.marks := by rw [copied]; simp [mm, hit]
-        exact added.no_point_inside_segment ordered segment
-          (by simp [Run.points, List.mem_map_of_mem inCopy]) ⟨lo, hi⟩
-      have noLow (r : Run) (rm : r ∈ extended) : balanceWhere
+      have coveredPoint (x : Nat) (lo : a < x) (hi : x < b) : added.covers x = true := by
+        have first := (added.point_between_edges ordered (Run.segment_endpoints_mem segment).1).1
+        have last := (added.point_between_edges ordered (Run.segment_endpoints_mem segment).2).2
+        simp [Run.covers, first.trans lo.le, hi.le.trans last]
+      have noLow (r : Run) (rm : r ∈ past) : balanceWhere
           (fun m => a < m.1 && m.1 < b && visible extended r added m.1) r.marks = 0 := by
         unfold balanceWhere
         rw [List.filter_eq_nil_iff.mpr]
@@ -485,32 +511,165 @@ private theorem balanced_snoc_reflected_upper_run {past : List Run} {last added 
         intro m mm
         by_cases around : a < m.1 ∧ m.1 < b
         · have blocked : visible extended r added m.1 = false := by
-            rcases List.mem_append.mp rm with kept | new
-            · by_cases final : r = last
-              · subst r
-                exact (noInterior m mm around.1 around.2).elim
-              · have span : added.left ≤ a ∧ b ≤ added.right :=
-                  ⟨(added.point_between_edges ordered (Run.segment_endpoints_mem segment).1).1,
-                    (added.point_between_edges ordered (Run.segment_endpoints_mem segment).2).2⟩
-                have hit : added.covers m.1 = true :=
-                  by simp [Run.covers, span.1.trans around.1.le, around.2.le.trans span.2]
-                rcases side r kept final with low | high
-                · have screen : extended.any
-                    (fun s => r.height < s.height && s.height < added.height && s.covers m.1) = true :=
-                    List.any_eq_true.mpr ⟨last, by simp [extended, old], by simp [low, higher, covers hit]⟩
-                  simp [visible, screen]
-                · simp [visible, high.not_gt]
-            · have eq : r = added := List.mem_singleton.mp new
-              subst r
-              simp [visible]
+            rcases levels r rm with low | high
+            · have screen : extended.any
+                  (fun s => r.height < s.height && s.height < added.height && s.covers m.1) = true :=
+                  List.any_eq_true.mpr ⟨last, by simp [extended, old],
+                    by simp [low, higher, covers (coveredPoint m.1 around.1 around.2)]⟩
+              simp [visible, screen]
+            · simp [visible, high.not_gt]
           simp [blocked]
         · simpa only [Bool.and_eq_true, decide_eq_true_eq] using
             (fun h : (a < m.1 ∧ m.1 < b) ∧ visible extended r added m.1 = true => around h.1)
+      have clear (x : Nat) : extended.any
+          (fun r => last.height < r.height && r.height < added.height && r.covers x) = false := by
+        apply List.any_eq_false.mpr
+        intro r rm
+        rcases List.mem_append.mp rm with kept | final
+        · rcases List.mem_append.mp kept with before | host
+          · rcases levels r before with lo | hi
+            · simp [lo.not_gt]
+            · simp [hi.not_gt]
+          · obtain rfl := List.mem_singleton.mp host
+            simp
+        · obtain rfl := List.mem_singleton.mp final
+          simp
+      have visibleLast : balanceWhere
+          (fun m => a < m.1 && m.1 < b && visible extended last added m.1) last.marks = gapBalance a b last.marks := by
+        unfold balanceWhere gapBalance
+        congr 2
+        apply List.filter_congr
+        intro m _
+        by_cases lo : a < m.1 <;> by_cases hi : m.1 < b
+        · simp [lo, hi, visible, higher, coveredPoint m.1 lo hi, clear]
+        · simp [hi]
+        · simp [lo]
+        · simp [lo]
       unfold visibleBalance
-      rw [List.map_congr_left (g := fun _ => (0 : Int)) noLow]
-      simp
+      simp only [extended, old, List.map_append, List.map_singleton, List.sum_append, List.sum_singleton]
+      rw [List.map_congr_left (g := fun _ => (0 : Int)) noLow, visibleLast, gaps a b segment]
+      simp [visible, balanceWhere, balance]
   · rw [Bool.eq_false_iff.mpr constrainedNew]
     simp
+
+/-- A west turn reflects the selected rays in the layer just above their run. -/
+def Run.balancedWestReflection (last : Run) (stop : Nat) (select : Mark → Bool) : Run :=
+  ⟨last.finish, stop, last.height + 1, (last.marks.filter select).reverse⟩
+
+/-- The selected rays divide the reflected interval into balanced gaps.
+Any earlier higher run covering a reflected ray's position keeps its match. -/
+structure BalancedWestReflection (past : List Run) (last : Run) (stop : Nat) (select : Mark → Bool) : Prop where
+  interior : last.left < stop ∧ stop < last.right
+  freeLevel : ∀ r ∈ past, r.height < last.height ∨ last.height + 1 < r.height
+  fresh : ∀ r ∈ past ++ [last], stop ∉ r.points
+  selected : ∀ m ∈ last.marks, select m = true →
+    (last.balancedWestReflection stop select).left < m.1 ∧ m.1 < (last.balancedWestReflection stop select).right
+  required : ∀ s ∈ past, last.height < s.height → ∀ m ∈ last.marks,
+    s.covers m.1 = true → (last.balancedWestReflection stop select).covers m.1 = true → select m = true
+  gaps : ∀ a b, (a, b) ∈ (last.balancedWestReflection stop select).segments → gapBalance a b last.marks = 0
+
+theorem BalancedWestReflection.check {past : List Run} {last : Run} {stop : Nat} {select : Mark → Bool}
+    (shape : BalancedWestReflection past last stop select) (valid : RayDiagram.check (past ++ [last]) = true) :
+    RayDiagram.check (past ++ [last] ++ [last.balancedWestReflection stop select]) = true := by
+  let added := last.balancedWestReflection stop select
+  let old := past ++ [last]
+  have path := RunConnections.of_check valid
+  have conditions := RunConditions.of_check valid
+  have oldOrder := List.all_eq_true.mp conditions.ordered last (by simp)
+  have higher : last.height < added.height := Nat.lt_succ_self _
+  have oldSpan := shape.interior
+  have ⟨direction, inside, avoids⟩ : added.forward = !last.forward ∧
+      (last.left ≤ added.left ∧ added.right ≤ last.right) ∧ added.covers last.start = false := by
+    cases heading : last.forward
+    · have back := Nat.le_of_not_gt (of_decide_eq_false heading)
+      change last.finish ≤ last.start at back
+      simp only [Run.left, Run.right, min_eq_right back, max_eq_left back] at oldSpan
+      have newHeading : last.finish < stop := oldSpan.1
+      simp [added, Run.balancedWestReflection, Run.forward, Run.covers, Run.left, Run.right,
+        min_eq_right back, max_eq_left back, min_eq_left newHeading.le, max_eq_right newHeading.le,
+        newHeading, oldSpan.2.not_ge, oldSpan.2.le]
+    · have fwd := of_decide_eq_true heading
+      change last.start < last.finish at fwd
+      simp only [Run.left, Run.right, min_eq_left fwd.le, max_eq_right fwd.le] at oldSpan
+      have newHeading : stop < last.finish := oldSpan.2
+      simp [added, Run.balancedWestReflection, Run.forward, Run.covers, Run.left, Run.right,
+        min_eq_left fwd.le, max_eq_right fwd.le, min_eq_right newHeading.le, max_eq_left newHeading.le,
+        newHeading.le.not_gt, oldSpan.1.not_ge, oldSpan.1.le]
+  have station : stop ∉ stationAbscissas old := by
+    intro atEnd
+    rcases List.mem_append.mp atEnd with initial | ending
+    · obtain ⟨r, hr, atStart⟩ := Option.mem_toList.mp initial |> Option.mem_map.mp
+      exact shape.fresh r (List.mem_of_mem_head? hr) (by simp [← atStart, Run.points])
+    · obtain ⟨r, hr, finish⟩ := List.mem_map.mp ending
+      exact shape.fresh r hr (by simp [← finish, Run.points])
+  have clear (r : Run) (rm : r ∈ old) (m : Mark) (mm : m ∈ r.marks) : m.1 ≠ stop := by
+    intro eq
+    exact shape.fresh r rm (by rw [← eq]; simp [Run.points, List.mem_map_of_mem mm])
+  have markRead : added.marksLeftToRight = last.marksLeftToRight.filter select := by
+    simp only [Run.marksLeftToRight, direction]
+    cases last.forward <;> simp [added, Run.balancedWestReflection, List.filter_reverse]
+  have ascending : added.pointsLeftToRight.Pairwise (· < ·) := by
+    have oldPoints := last.pointsLeftToRight_increasing oldOrder
+    rw [Run.pointsLeftToRight_eq] at oldPoints ⊢
+    have sorted := List.pairwise_append.mp (List.pairwise_cons.mp oldPoints).2 |>.1
+    rw [markRead, List.pairwise_cons, List.pairwise_append]
+    have bounds (m : Mark) (hm : m ∈ last.marksLeftToRight.filter select) : added.left < m.1 ∧ m.1 < added.right := by
+      rw [List.mem_filter] at hm
+      have oldMark : m ∈ last.marks := by
+        cases heading : last.forward <;> simpa [Run.marksLeftToRight, heading] using hm.1
+      exact shape.selected m oldMark hm.2
+    have width : added.left < added.right := by
+      have different : last.finish ≠ stop := by
+        have atEdge : last.finish = last.left ∨ last.finish = last.right := by
+          rcases le_total last.start last.finish with le | ge
+          · exact Or.inr (by simp [Run.right, max_eq_right le])
+          · exact Or.inl (by simp [Run.left, min_eq_right ge])
+        exact fun eq => atEdge.elim (fun left => oldSpan.1.ne (left.symm.trans eq))
+          (fun right => oldSpan.2.ne (eq.symm.trans right))
+      exact lt_of_le_of_ne min_le_max (fun equal => different (by
+        change min last.finish stop = max last.finish stop at equal
+        omega))
+    have selectedSub : (last.marksLeftToRight.filter select).Sublist last.marksLeftToRight := List.filter_sublist
+    refine ⟨?_, sorted.sublist (selectedSub.map Prod.fst), by simp, ?_⟩
+    · intro x hx
+      rcases List.mem_append.mp hx with mark | endpoint
+      · obtain ⟨m, hm, rfl⟩ := List.mem_map.mp mark
+        exact (bounds m hm).1
+      · exact (List.mem_singleton.mp endpoint).symm ▸ width
+    · intro x hx y hy
+      obtain ⟨m, hm, rfl⟩ := List.mem_map.mp hx
+      exact (List.mem_singleton.mp hy).symm ▸ (bounds m hm).2
+  have ordered : added.wellOrdered = true := by
+    apply List.all_eq_true.mpr
+    intro p pm
+    cases heading : added.forward
+    · have points : added.points.Pairwise (fun a b => b < a) :=
+        List.pairwise_reverse.mp (by simpa [Run.pointsLeftToRight, heading] using ascending)
+      simpa [heading] using rel_of_adjacent points pm
+    · have points : added.points.Pairwise (· < ·) := by
+        simpa [Run.pointsLeftToRight, heading] using ascending
+      simpa [heading] using rel_of_adjacent points pm
+  have required (r : Run) (rm : r ∈ old) (above : added.height < r.height)
+      (m : Mark) (mm : m ∈ last.marks) (cover : r.covers m.1 = true) (hit : added.covers m.1 = true) :
+      m ∈ added.marks := by
+    rcases List.mem_append.mp rm with pastRun | finalRun
+    · have keep := shape.required r pastRun (higher.trans above) m mm cover hit
+      simp [added, Run.balancedWestReflection, mm, keep]
+    · obtain rfl := List.mem_singleton.mp finalRun
+      exact (higher.not_gt above).elim
+  have separated (r : Run) (rm : r ∈ past) :
+      r.height < min last.height added.height ∨ max last.height added.height < r.height := by
+    rw [min_eq_left higher.le, max_eq_right higher.le]
+    exact shape.freeLevel r rm
+  obtain ⟨connections, finish⟩ := conditions_snoc_reflected_run path conditions higher.ne.symm separated
+    rfl direction inside avoids station clear ordered (fun m hm => by
+      exact (List.mem_filter.mp (List.mem_reverse.mp hm)).1) required
+  have balanced := balanced_snoc_reflected_upper_run conditions higher shape.freeLevel inside ordered rfl
+    required shape.gaps
+  apply connections.check (finish balanced)
+  have starts := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp valid).1).1
+  simp only [simpleCenterline, Bool.and_eq_true] at starts
+  cases past <;> simpa using starts.1.1.1.1.1.2
 
 private theorem zip_tail_join {α : Type*} (xs ys : List α) :
     (xs ++ ys).zip (xs ++ ys).tail = xs.zip xs.tail ++
@@ -705,7 +864,8 @@ private theorem append_reflected_turn_on_grid {past' : List Run} {last' : Run} (
           s.height < min last'.height added.height ∨ max last'.height added.height < s.height := by
         simpa only [min_eq_left higher.le, max_eq_right higher.le] using levels s sm
       obtain ⟨joined, checked⟩ := conditions_snoc_reflected_run path conditions higher.ne.symm
-        separated rfl direction inside avoids freshStation noOldMark newOrdering copied
+        separated rfl direction inside avoids freshStation noOldMark newOrdering
+        (fun m hm => ((copied m).mp hm).1) (fun _ _ _ m hm _ covered => (copied m).mpr ⟨hm, covered⟩)
       have copyList : added.marks = (last'.marks.filter fun m => added.covers m.1).reverse := by
         rw [← List.filter_reverse, markSplit, List.filter_append, List.filter_eq_self.mpr, List.filter_eq_nil_iff.mpr]
         · simp [added]
@@ -714,7 +874,21 @@ private theorem append_reflected_turn_on_grid {past' : List Run} {last' : Run} (
           simp [Run.covers, eRight, beyond.not_ge]
         · intro m mm
           exact ((copied m).mp mm).2
-      exact ⟨joined, checked (balanced_snoc_reflected_upper_run conditions higher levels inside newOrdering copyList)⟩
+      have gaps (a b : Nat) (ab : (a, b) ∈ added.segments) : gapBalance a b last'.marks = 0 := by
+        have low := (added.point_between_edges newOrdering (Run.segment_endpoints_mem ab).1).1
+        have high := (added.point_between_edges newOrdering (Run.segment_endpoints_mem ab).2).2
+        unfold gapBalance balanceWhere
+        rw [List.filter_eq_nil_iff.mpr]
+        · rfl
+        intro m hm between
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at between
+        have covered : added.covers m.1 = true := by
+          simp [Run.covers, low.trans between.1.le, between.2.le.trans high]
+        have inCopy := (copied m).mpr ⟨hm, covered⟩
+        exact added.no_point_inside_segment newOrdering ab
+          (by simp [Run.points, List.mem_map_of_mem inCopy]) between
+      exact ⟨joined, checked (balanced_snoc_reflected_upper_run conditions higher levels inside
+        newOrdering copyList (fun _ _ _ m hm _ covered => (copied m).mpr ⟨hm, covered⟩) gaps)⟩
     · have lower : added.height < last'.height := by
         simp only [added, descend, ite_true]
         omega
@@ -851,6 +1025,29 @@ end MapFolding.RayDiagram
 namespace MapFolding.GluingCandidate
 
 open RayMatching RayDiagram List
+
+/-- A checked prefix can turn west into a balanced reflection of part of
+its final run, with earlier higher runs keeping their matches. -/
+def BalancedReflectedWestSuffix (w : List Junction) : Prop :=
+  ∃ (past : List Run) (last : Run) (stop : Nat) (select : Mark → Bool),
+    w = word (past ++ [last]) ++ [.west] ++ valleyLabels ((last.marks.filter select).map Prod.snd).reverse ∧
+    check (past ++ [last]) = true ∧ BalancedWestReflection past last stop select
+
+theorem BalancedReflectedWestSuffix.accepted {w : List Junction} (shape : BalancedReflectedWestSuffix w) :
+    solveWordCached w = true := by
+  obtain ⟨past, last, stop, select, rfl, checked, reflection⟩ := shape
+  refine (AcceptedGap.solveWordCached_iff_diagram _).mpr
+    ⟨past ++ [last] ++ [last.balancedWestReflection stop select], ?_, reflection.check checked⟩
+  rw [word_snoc_run]
+  simp [Run.balancedWestReflection, valleyLabels, List.map_reverse, List.map_map, Function.comp_def]
+
+theorem BalancedReflectedWestSuffix.accepted_either_direction {w : List Junction}
+    (shape : BalancedReflectedWestSuffix w ∨ BalancedReflectedWestSuffix (reverseWord w)) :
+    solveWordCached w = true := by
+  rcases shape with direct | backward
+  · exact direct.accepted
+  · rw [← solveWordCached_reverseWord w]
+    exact backward.accepted
 
 /-- A terminal turn whose new rays reverse a suffix of the preceding
 run's rays. -/

@@ -328,6 +328,7 @@ def RemainingNorthCompletenessAfterExposedSplits : Prop :=
     ¬ (MatchedTripleDescentValley w ∨ MatchedTripleDescentValley (reverseWord w)) →
     ¬ (CombinedTripleDescentFloor w ∨ CombinedTripleDescentFloor (reverseWord w)) →
     ¬ (ReflectedTurnSuffix w ∨ ReflectedTurnSuffix (reverseWord w)) →
+    ¬ (BalancedReflectedWestSuffix w ∨ BalancedReflectedWestSuffix (reverseWord w)) →
     ¬ (NestedFloorDescent w ∨ NestedFloorDescent (reverseWord w)) →
     ¬ HasClearFinishSplice w →
     FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true)
@@ -360,13 +361,15 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
     · exact CombinedTripleDescentFloor.accepted_either_direction combined
     by_cases reflected : ReflectedTurnSuffix w ∨ ReflectedTurnSuffix (reverseWord w)
     · exact ReflectedTurnSuffix.accepted_either_direction_of_smaller reflected smaller folded
+    by_cases balancedReflect : BalancedReflectedWestSuffix w ∨ BalancedReflectedWestSuffix (reverseWord w)
+    · exact BalancedReflectedWestSuffix.accepted_either_direction balancedReflect
     by_cases nestedFloor : NestedFloorDescent w ∨ NestedFloorDescent (reverseWord w)
     · exact NestedFloorDescent.accepted_either_direction nestedFloor
     by_cases split : HasClearFinishSplice w
     · exact split.accepted
     · exact complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
         count adjusted reduced long separated highest smaller head last valley double pattern many rays larger leading
-        alternating triple combined reflected nestedFloor split folded
+        alternating triple combined reflected balancedReflect nestedFloor split folded
 
 /-- Both residual obligations suffice for correctness of the cached solver. -/
 theorem solveAssignment_correct_of_remaining_ceiling_and_exposed_split_cases
