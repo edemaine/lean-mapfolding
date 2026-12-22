@@ -375,19 +375,18 @@ private theorem extends_floor_window {lo hi grid : Nat} {marks : List Mark} {ray
   rw [same]
   exact gapBalance_with_endpoints inside ends gaps p (by simpa using used)
 
-/-- A terminal descent can copy the last run and then continue matching rays
-on the exposed floor of a nested three-turn valley. -/
-theorem exists_check_nested_floor_descent
+private theorem exists_check_nested_floor_descent_at_extreme_start
     (left pre underLast beyondLast ascent right extension : List Ray)
     (fitLast : Arrangable 0 0 right underLast)
     (fitAscent : Arrangable 0 0 ascent.reverse (right ++ beyondLast))
     {net : Int} (fitExtension : Arrangable 0 net extension pre.reverse)
     (continues : extension ≠ []) :
-    ∃ runs, check runs = true ∧
-      word runs = GluingCandidate.valleyLabels left ++ [.east] ++
+    ∃ head tail, check (head :: tail) = true ∧
+      word (head :: tail) = GluingCandidate.valleyLabels left ++ [.east] ++
         GluingCandidate.valleyLabels (pre ++ (underLast ++ beyondLast)) ++ [.west] ++
         GluingCandidate.valleyLabels ascent ++ [.east] ++ GluingCandidate.valleyLabels right ++
-        [.east] ++ GluingCandidate.valleyLabels (right.reverse ++ extension) := by
+        [.east] ++ GluingCandidate.valleyLabels (right.reverse ++ extension) ∧
+      ∀ s ∈ tail, if head.forward then head.start < s.left else s.right < head.start := by
   obtain ⟨floor, foot, entry, far, rising, descending, valid, reads, floorEq, floorPos,
     floorFoot, footEntry, entryFar, entryEq, farEq, descendingRead⟩ :=
     exists_positioned_three_turn_rays_of_nested_match_with_floor_window
@@ -529,7 +528,7 @@ theorem exists_check_nested_floor_descent
     intro p used
     rw [← oldPoints] at used
     exact floorGaps p.1 p.2 used
-  refine ⟨old ++ [e], ?_, ?_⟩
+  refine ⟨⟨0,far,6,upper⟩, [b,⟨floor,entry,4,rising⟩,d,e], ?_, ?_, ?_⟩
   · apply check_nested_floor_descent floorPos floorFoot footEntry entryStop stopFar upperWindow checkOld ordered
     · intro m mm eq
       have markGrid := ((floorMarks_data floor (pre ++ suffix)).2.2 m mm).2.2
@@ -547,11 +546,37 @@ theorem exists_check_nested_floor_descent
     · exact joinedGaps
   · have labels : added.map Prod.snd = right.reverse ++ extension := by
       simp [added, descendingRead, selectedRead]
+    change word (old ++ [e]) = _
     have sameWord : word (old ++ [e]) =
         word [⟨0,far,3,upper⟩,b,⟨floor,entry,2,rising⟩,⟨entry,foot,1,descending⟩] ++
           [.east] ++ GluingCandidate.valleyLabels (added.map Prod.snd) := by
       simp [old, b, d, e, word, GluingCandidate.valleyLabels, List.map_map, Function.comp_def, List.append_assoc]
     rw [sameWord, labels, reads]
+  · intro s mem
+    have floorFar := floorFoot.trans (footEntry.trans entryFar)
+    have forward : 0 < far := floorPos.trans floorFar
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with rfl | rfl | rfl | rfl <;>
+      simp [Run.forward, forward, Run.left, b, d, e, floorPos,
+        floorPos.trans floorFoot, floorPos.trans (floorFoot.trans footEntry),
+        floorPos.trans (floorFoot.trans (footEntry.trans entryStop))]
+
+/-- A terminal descent can copy the last run and then continue matching rays
+on the exposed floor of a nested three-turn valley. -/
+theorem exists_check_nested_floor_descent
+    (left pre underLast beyondLast ascent right extension : List Ray)
+    (fitLast : Arrangable 0 0 right underLast)
+    (fitAscent : Arrangable 0 0 ascent.reverse (right ++ beyondLast))
+    {net : Int} (fitExtension : Arrangable 0 net extension pre.reverse)
+    (continues : extension ≠ []) :
+    ∃ runs, check runs = true ∧
+      word runs = GluingCandidate.valleyLabels left ++ [.east] ++
+        GluingCandidate.valleyLabels (pre ++ (underLast ++ beyondLast)) ++ [.west] ++
+        GluingCandidate.valleyLabels ascent ++ [.east] ++ GluingCandidate.valleyLabels right ++
+        [.east] ++ GluingCandidate.valleyLabels (right.reverse ++ extension) := by
+  obtain ⟨head, tail, checked, read, _⟩ := exists_check_nested_floor_descent_at_extreme_start
+    left pre underLast beyondLast ascent right extension fitLast fitAscent fitExtension continues
+  exact ⟨head :: tail, checked, read⟩
 
 end MapFolding.RayDiagram
 
@@ -576,6 +601,30 @@ theorem NestedFloorDescent.accepted {w : List Junction} (family : NestedFloorDes
   obtain ⟨runs, check, read⟩ := RayDiagram.exists_check_nested_floor_descent
     left pre underLast beyondLast ascent right extension fitLast fitAscent fitExtension continues
   exact (AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨runs, read, check⟩
+
+/-- Reversing the nested descent gives a checked drawing whose final run can
+extend beyond the rest of the diagram. -/
+theorem NestedFloorDescent.reverse_extreme_finish {w : List Junction} (family : NestedFloorDescent w) :
+    ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
+      RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = reverseWord w ∧
+        ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left := by
+  obtain ⟨left, pre, underLast, beyondLast, ascent, right, extension, rfl, fitLast, fitAscent,
+    continues, net, fitExtension⟩ := family
+  obtain ⟨head, tail, checked, read, extreme⟩ := RayDiagram.exists_check_nested_floor_descent_at_extreme_start
+    left pre underLast beyondLast ascent right extension fitLast fitAscent fitExtension continues
+  obtain ⟨past, last, valid, reversed, finish⟩ := RayDiagram.exists_check_reverseWord_of_extreme_start
+    (RayDiagram.RunConnections.of_check checked) (RayDiagram.RunConditions.of_check checked) extreme
+  exact ⟨past, last, valid, reversed.trans (congrArg reverseWord read), finish⟩
+
+/-- A prefix with a clear finish can be joined to the exposed start of the
+nested descent. -/
+theorem NestedFloorDescent.accepted_after_clear_finish {front suffix : List Junction}
+    (family : NestedFloorDescent suffix) (clear : RayDiagram.HasClearFinish front) :
+    solveWordCached (front ++ suffix) = true := by
+  obtain ⟨pre, last, checked, read, extreme⟩ := family.reverse_extreme_finish
+  exact HasClearFinishSplice.accepted
+    ⟨front, reverseWord suffix, by rw [reverseWord_reverseWord], clear,
+      ⟨pre, last, checked, read, RayDiagram.ClearFinish.of_strict_extreme extreme⟩⟩
 
 theorem NestedFloorDescent.accepted_either_direction {w : List Junction}
     (family : NestedFloorDescent w ∨ NestedFloorDescent (reverseWord w)) : solveWordCached w = true := by
