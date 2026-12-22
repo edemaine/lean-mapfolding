@@ -653,6 +653,104 @@ theorem NestedTerminalCeilingAnchorsInDrawing.exists_layout
   (anchors.with_clear_ports ends).exists_layout order injective (fun {_ _} => stations)
     checked long ends low below smaller
 
+/-- Every attaching port avoids the retained links on its folded page. -/
+def CeilingPortsExposedInDrawing {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (cols : Finset (Gap w)) (roof : Gap w) : Prop :=
+  ∀ j k, IncidentCut cols roof j → RetainedCut cols k → j.val % 2 = k.val % 2 →
+    GapExposesLink x h (portColumn roof j) k
+
+private theorem CeilingPortsExposedInDrawing.span (order : WordDrawingOrder x h)
+    (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true) (low : h (gapRun w c) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w c))
+    (old : PartialWallOrder first w.get ((Finset.univ.erase g).erase c))
+    (nested : ∀ p ∈ (Finset.univ.erase g).erase c, ∀ q ∈ (Finset.univ.erase g).erase c,
+      h (gapRun w p) < h (gapRun w q) → GapOverlap x p q →
+      InsideTunnel (coordinateInterval old.coord p) (coordinateInterval old.coord q))
+    {roof : Gap w} (absent : roof ∉ (Finset.univ.erase g).erase c)
+    (turns : EnclosingTurns ((Finset.univ.erase g).erase c) roof w.get)
+    (nonempty : ((Finset.univ.erase g).erase c).Nonempty)
+    (free : CeilingPortsExposedInDrawing x h ((Finset.univ.erase g).erase c) roof) :
+    ∃ l r, SpanAnchorPlacement old roof ((Finset.univ.erase g).erase c) l r := by
+  refine (exists_extension_iff_span_anchors old absent turns (fun _ mem => mem) nonempty).mp
+    ((outermost_extension_iff_exposed old absent turns).mpr ?_)
+  intro j k port kept same a b
+  exact exposed_by_gap_geometry order injective (fun {_ _} => stations) checked
+    (fun lt => (low.not_gt lt).elim) (fun p pg pc => ⟨(below p pg pc).trans low, below p pg pc⟩)
+    old (fun pm qm ov lt => nested _ pm _ qm lt ov) (port_mem port) kept (free j k port kept same) a b
+
+/-- A ceiling can enclose the entire retained order when its ports
+are exposed. The lower ceiling can use an anchor on a clear region of
+each shared page, or enclose the same retained order on different pages. -/
+def NestedCeilingsWithExposedOuterPorts {w : List Junction}
+    (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g c : Gap w) : Prop :=
+  let cols := (Finset.univ.erase g).erase c
+  CeilingPortsExposedInDrawing x h cols g ∧
+  ((∃ r ∈ cols, CeilingAnchorInDrawing x h cols c r ∧
+      ∀ j k, IncidentCut cols c j → IncidentCut cols g k → j.val % 2 = k.val % 2 →
+        Rising x h r (portColumn g k) ∨ SeparatedByRetainedRays x h cols r (portColumn g k)) ∨
+    (CeilingPortsExposedInDrawing x h cols c ∧
+      ∀ j k, IncidentCut cols c j → IncidentCut cols g k → j.val % 2 ≠ k.val % 2))
+
+theorem NestedCeilingsWithExposedOuterPorts.exists_layout_of_terminal_ceiling
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true) (ends : SeparatedTerminalCeilings g c)
+    (low : h (gapRun w c) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w c))
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (shape : NestedCeilingsWithExposedOuterPorts x h g c) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  classical
+  let cols := (Finset.univ.erase g).erase c
+  have keep {p : Gap w} : p ∈ cols ↔ p ≠ g ∧ p ≠ c := by simp [cols, and_comm]
+  have long : 1 < w.length := by
+    have bound := g.isLt
+    have other := c.isLt
+    rcases ends with (⟨_, away⟩ | ⟨_, _, away⟩) | (⟨_, away⟩ | ⟨_, away, _⟩) <;> omega
+  have distinct : c ≠ g := fun eq => (lt_irrefl _) (eq ▸ low)
+  have nonempty : cols.Nonempty := by
+    dsimp only [cols]
+    rw [← Finset.card_pos, Finset.card_erase_of_mem (by simp [distinct]),
+      Finset.card_erase_of_mem (Finset.mem_univ _), Finset.card_univ]
+    change 0 < Fintype.card (Fin (w.length + 1)) - 1 - 1
+    rw [Fintype.card_fin]
+    omega
+  obtain ⟨old, nested⟩ := ends.exists_lower_order order injective checked low below smaller first
+  have lowAt (p : Gap w) (pm : p ∈ cols) : h (gapRun w p) < h (gapRun w c) :=
+    below p (keep.mp pm).1 (keep.mp pm).2
+  have lower (p : Gap w) (pg : p ≠ g) (pc : p ≠ c) :
+      h (gapRun w p) < h (gapRun w g) ∧ h (gapRun w p) < h (gapRun w c) :=
+    ⟨(below p pg pc).trans low, below p pg pc⟩
+  have lowNested {p q : Gap w} (pm : p ∈ cols) (qm : q ∈ cols)
+      (ov : GapOverlap x p q) (lt : h (gapRun w p) < h (gapRun w q)) := nested _ pm _ qm lt ov
+  have keepG : (highestGapContacts x g).erase c ⊆ cols := fun _ pm =>
+    keep.mpr ⟨(mem_highestGapContacts.mp (Finset.mem_of_mem_erase pm)).1, (Finset.mem_erase.mp pm).1⟩
+  have keepC : (highestGapContacts x c).erase g ⊆ cols := fun _ pm =>
+    keep.mpr ⟨(Finset.mem_erase.mp pm).1, (mem_highestGapContacts.mp (Finset.mem_of_mem_erase pm)).1⟩
+  obtain ⟨freeG, inner⟩ := shape
+  obtain ⟨l, r, outer⟩ := freeG.span order injective (fun {_ _} => stations) checked low below old nested
+    (by simp) (enclosing_turns_of_lower_gaps order (by simp) (fun {p} pm => (lowAt p pm).trans low)) nonempty
+  have outside : SpanAnchorPlacement old g ((highestGapContacts x g).erase c) l r :=
+    { outer with contains := fun i im => outer.contains i (keepG im) }
+  rcases inner with ⟨a, am, anchor, clear⟩ | ⟨freeC, apart⟩
+  · have place := anchor.realize order injective (fun {_ _} => stations) checked
+      (fun lt => (low.not_gt lt).elim) lower old (@lowNested) (by simp) am keepC
+      (fun _ pm => Finset.mem_of_mem_erase pm)
+    refine exists_layout_of_nested_ceiling_spans_of_clear_ports order ends.separate low below old nested
+      outside place.as_span (outer.contains a am) (outer.contains a am) ?_
+    intro j k jNew kNew same
+    rcases clear j k jNew kNew same with rise | ray
+    · exact Or.inr (Or.inr (compare_rising_in_lower_order old lower (@lowNested) rise (port_mem kNew)))
+    · exact (ray.realize old lower (@lowNested)).imp_right Or.inl
+  · obtain ⟨a, b, span⟩ := freeC.span order injective (fun {_ _} => stations) checked low below old nested
+      (by simp) (enclosing_turns_of_lower_gaps order (by simp) (fun {p} => lowAt p)) nonempty
+    exact exists_layout_of_nested_ceiling_spans_of_clear_ports order ends.separate low below old nested
+      outside { span with contains := fun i im => span.contains i (keepC im) }
+      (outer.contains a span.left_mem) (outer.contains b span.right_mem)
+      (fun j k jNew kNew same => (apart j k jNew kNew same).elim)
+
 /-- Two singleton runs have compatible anchors. The roof is locally
 highest and the lower ceiling is locally highest among the other runs.
 One of the ceilings is terminal so that pruning gives the retained order. -/
