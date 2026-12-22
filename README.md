@@ -1161,10 +1161,12 @@ run preserves both cached acceptance and static foldability.
   Each insertion preserves exposure when the exterior ports fit the new
   turn links. The **SNWEW** certificate uses an interior attachment on
   a page with a retained ray. In **WEWEWENE**, a rising chain of overlaps
-  supplies the required containment for two disjoint gaps. A common
-  visible phase aligns the exterior turns with the attaching turns
-  on their pages. If the second ceiling overlaps every local maximum
-  below the top two ceilings, the required rising paths exist. Maximal
+  supplies the required containment for two disjoint gaps. An attaching
+  turn transfers a common phase on the base's exterior turns to the
+  second ceiling. A spanning base supplies that phase and its exterior
+  endpoints. Only the ports of cuts to the highest ceiling need rising
+  paths. In **NWEEW**, one lower local maximum is disjoint from the second
+  ceiling, but the required port overlaps it. Maximal
   sublevel orders only need overlap comparisons and exposed interfaces.
   Their enclosing tunnel may be below the highest gap.
   [CeilingPairOrders.lean](MapFolding/CeilingPairOrders.lean)

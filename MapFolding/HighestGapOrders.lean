@@ -5,6 +5,7 @@ import MapFolding.PairedCeilingContraction
 import MapFolding.RunHeightRedraw
 import MapFolding.DisjointAnchors
 import MapFolding.AnchorGeometry
+import MapFolding.CeilingBaseGeometry
 
 /-! At the unique highest gap, a turn-only child can expose a wall for
 an attaching turn by sweeping the child together with the highest gap. -/
@@ -1495,6 +1496,155 @@ theorem ReversedDisjointTopCeilingAnchors.exists_layout {w : List Junction}
   obtain ⟨layout, nested⟩ := exists_layout_of_disjoint_ceiling_anchors reversed.order apart low below anchors
   exact reversed.restore_layout layout nested first
 
+private theorem exists_incident_cut_of_second_ceiling {w : List Junction} {g q : Gap w}
+    {columns : Finset (Gap w)} (different : g ≠ q) (nonadjacent : ¬ AdjacentHighestCeilings g q)
+    (mem : ∀ p : Gap w, p ≠ g → p ≠ q → p ∈ columns) :
+    ∃ j, IncidentCut columns q j := by
+  have len : 0 < w.length := by
+    by_contra! zero
+    have gZero : g.val = 0 := by have bound := g.isLt; omega
+    have qZero : q.val = 0 := by have bound := q.isLt; omega
+    exact different (Fin.ext (gZero.trans qZero.symm))
+  by_cases first : q = 0
+  · let j : Fin w.length := ⟨0, len⟩
+    have start : j.castSucc = q := first.symm
+    have other : j.succ ≠ g := fun eq =>
+      nonadjacent (Or.inr ⟨(congrArg Fin.val eq).symm, first⟩)
+    exact ⟨j, Or.inl ⟨start, mem _ other (fun eq => Fin.castSucc_lt_succ.ne (start.trans eq.symm))⟩⟩
+  have nonzero : 0 < q.val := Nat.pos_of_ne_zero fun eq => first (Fin.ext eq)
+  let j : Fin w.length := ⟨q.val - 1, by have := q.isLt; omega⟩
+  have before : j.succ = q := Fin.ext (by change q.val - 1 + 1 = q.val; omega)
+  by_cases other : j.castSucc = g
+  swap
+  · exact ⟨j, Or.inr ⟨before, mem _ other (fun eq => Fin.castSucc_lt_succ.ne (eq.trans before.symm))⟩⟩
+  have interior : q.val < w.length := by
+    have gv := congrArg Fin.val other
+    change q.val - 1 = g.val at gv
+    have qv := q.isLt
+    by_contra! last
+    have atEnd : q = Fin.last w.length := Fin.ext (by simpa using (show q.val = w.length by omega))
+    exact nonadjacent (Or.inl ⟨by omega, atEnd⟩)
+  let k : Fin w.length := ⟨q.val, interior⟩
+  have after : k.castSucc = q := Fin.ext rfl
+  have ne : k.succ ≠ g := by
+    intro eq
+    have val := congrArg Fin.val (eq.trans other.symm)
+    change q.val + 1 = q.val - 1 at val
+    omega
+  exact ⟨k, Or.inl ⟨after, mem _ ne (fun eq => Fin.castSucc_lt_succ.ne (after.trans eq.symm))⟩⟩
+
+/-- If all local maxima below the two roofs overlap the second roof,
+every gap below both roofs has a rising path to the second roof. -/
+theorem rising_to_second_ceiling_of_local_maxima
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat} {g q p : Gap w}
+    (maxima : ∀ r, RetainedGapLocalMaximum x h g q r → GapOverlap x r q)
+    (lower : ∀ r : Gap w, r ≠ g → r ≠ q → h (gapRun w r) < h (gapRun w q))
+    (pNeG : p ≠ g) (pNeQ : p ≠ q) : Rising x h p q := by
+  obtain ⟨r, maximal, path⟩ := exists_rising_to_retained_local_maximum (x := x) (h := h) pNeG pNeQ
+  have edge : RisingOverlap x h r q := ⟨maxima r maximal, lower r maximal.1 maximal.2.1⟩
+  exact path.elim (fun eq => eq.symm ▸ Relation.TransGen.single edge) (fun reaches => reaches.tail edge)
+
+/-- The exterior turns from the second ceiling to the highest one
+have rising paths to the second ceiling when their ports lie below it.
+The common base supplies its exterior exposure and the folded sides. -/
+def HasSecondCeilingWithRisingPorts {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h) (g q : Gap w) : Prop :=
+  let seg := gapSegment order injective
+  let cols := fun p => sublevelColumns (order := order) (injective := injective) (seg p)
+  (∀ j, IncidentCut (cols q) g j → portColumn g j ≠ q → Rising x h (portColumn g j) q) ∧
+    ∃ b a : Gap w, (seg b).height < (seg q).height ∧ insert q (cols b) = cols q ∧
+      CeilingDecomposition order injective b a ∧
+      (((∀ {j p}, ¬ RetainedCut (cols b) j → GapIncident p j → (seg p).Within (seg b) →
+        UsesPage (cols b) (j.val % 2) →
+        (x (markerPoint j) = (seg b).spanLeft ∨ x (markerPoint j) = (seg b).spanRight) ∨ a = p) ∧
+        (ExteriorTurnsHavePhase order injective q (rightEndParity w q) ∨
+          (¬ AdjacentHighestCeilings g q ∧ ∃ phase, ExteriorTurnsHavePhase order injective b phase))) ∨
+        (¬ AdjacentHighestCeilings g q ∧ (seg b).spanLeft = x (gapLeft w b) ∧
+          (seg b).spanRight = x (gapRight w b)))
+
+/-- The rising paths suffice for insertion under the highest ceiling,
+regardless of whether the two ceiling gaps share a turn or overlap. -/
+theorem HasSecondCeilingWithRisingPorts.decomposition
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    {order : WordDrawingOrder x h} {injective : Function.Injective h} {g q : Gap w}
+    (shape : HasSecondCeilingWithRisingPorts order injective g q)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true)
+    (all : ∀ p : Gap w, (gapSegment order injective p).Within (gapSegment order injective g))
+    (low : h (gapRun w q) < h (gapRun w g))
+    (owns : ∀ p : Gap w, p ≠ g → (gapSegment order injective p).Within (gapSegment order injective q)) :
+    CeilingDecomposition order injective g g := by
+  classical
+  let seg := gapSegment order injective
+  let cols (p : Gap w) := sublevelColumns (order := order) (injective := injective) (seg p)
+  obtain ⟨paths, b, a, below, atQ, base, ports⟩ := shape
+  change insert q (cols b) = cols q at atQ
+  have gAbsent : g ∉ cols q := by
+    intro mem
+    have le := (mem_sublevelColumns.mp mem).height_le
+    exact low.not_ge (by simpa only [seg, Segment.height, gapSegment_height] using le)
+  have member {p : Gap w} : p ∈ cols q ↔ p ≠ g :=
+    ⟨fun mem eq => gAbsent (eq ▸ mem), fun ne => mem_sublevelColumns.mpr (owns p ne)⟩
+  have baseMember (p : Gap w) (neG : p ≠ g) (neQ : p ≠ q) : p ∈ cols b :=
+    (Finset.mem_insert.mp (atQ.symm ▸ member.mpr neG)).resolve_left neQ
+  have inheritPhase (nonadjacent : ¬ AdjacentHighestCeilings g q)
+      {phase : Nat} (fromBase : ExteriorTurnsHavePhase order injective b phase) :
+      ExteriorTurnsHavePhase order injective q (rightEndParity w q) := by
+    obtain ⟨j, atTurn⟩ := exists_incident_cut_of_second_ceiling
+      (fun eq => low.ne.symm (congrArg (h ∘ gapRun w) eq)) nonadjacent baseMember
+    exact ExteriorTurnsHavePhase.of_single_base below atQ fromBase atTurn
+  have prepared :
+      (∀ {j p}, ¬ RetainedCut (cols b) j → GapIncident p j → (seg p).Within (seg b) →
+        UsesPage (cols b) (j.val % 2) →
+        (x (markerPoint j) = (seg b).spanLeft ∨ x (markerPoint j) = (seg b).spanRight) ∨ a = p) ∧
+      ExteriorTurnsHavePhase order injective q (rightEndParity w q) := by
+    rcases ports with ⟨basePorts, phase | ⟨nonadjacent, _, phase⟩⟩ | ⟨nonadjacent, left, right⟩
+    · exact ⟨fun {_ _} => basePorts, phase⟩
+    · exact ⟨fun {_ _} => basePorts, inheritPhase nonadjacent phase⟩
+    · refine ⟨?_, inheritPhase nonadjacent (phase := rightEndParity w b) ?_⟩
+      · intro j p leaves incident own _
+        exact Or.inl (exterior_port_at_spanning_root (fun {_ _} => stations) checked left right leaves incident own)
+      · exact ExteriorTurnsHavePhase.of_visible_phase (fun {_ _} => stations) checked
+          (Segment.visibleGapsHaveSpanPhase_of_endpoint_span checked left right)
+  have inserted : insert g (cols q) = cols g := by
+    ext p
+    refine ⟨fun _ => mem_sublevelColumns.mpr (all p), fun _ => ?_⟩
+    by_cases eq : p = g
+    · exact Finset.mem_insert.mpr (Or.inl eq)
+    · exact Finset.mem_insert_of_mem (member.mpr eq)
+  have turns : EnclosingTurns (cols q) g w.get :=
+    enclosing_turns_of_lower_gaps order gAbsent (fun {p} mem => by
+      have le := (mem_sublevelColumns.mp mem).height_le
+      exact (show h (gapRun w p) ≤ h (gapRun w q) by
+        simpa only [seg, Segment.height, gapSegment_height] using le).trans_lt low)
+  have inner : CeilingOverSingleBase order injective q b a := by
+    apply CeilingOverSingleBase.of_rising_turns (fun {_ _} => stations) checked below atQ prepared.2
+    intro k p leaves inc own
+    have inBase : p ∈ cols b := mem_sublevelColumns.mpr own
+    have inQ : p ∈ cols q := atQ ▸ Finset.mem_insert_of_mem inBase
+    have pNeG := member.mp inQ
+    have pNeQ : p ≠ q := by
+      intro eq
+      have less := own.height_le.trans_lt below
+      exact (lt_irrefl _) (eq ▸ less)
+    have atPort : IncidentCut (cols q) g k ∧ p = portColumn g k := by
+      rcases inc with rfl | rfl
+      · have roof : k.succ = g := Classical.byContradiction (fun ne => leaves ⟨inQ, member.mpr ne⟩)
+        exact ⟨Or.inr ⟨roof, inQ⟩, by simp [portColumn, pNeG]⟩
+      · have roof : k.castSucc = g := Classical.byContradiction (fun ne => leaves ⟨member.mpr ne, inQ⟩)
+        exact ⟨Or.inl ⟨roof, inQ⟩, by simp [portColumn, roof]⟩
+    have kind := turns k atPort.1
+    have turn : (w.get k).switchWalls = false := by split at kind <;> rw [kind] <;> rfl
+    have different : portColumn g k ≠ q := fun eq => pNeQ (atPort.2.trans eq)
+    exact ⟨turn, atPort.2.symm ▸ paths k atPort.1 different⟩
+  have outer : CeilingOverSingleBase order injective g q q := by
+    refine ⟨by simpa only [seg, Segment.height, gapSegment_height] using low, inserted, ?_⟩
+    intro j k p cut leaves inc pm page
+    have allKept : RetainedCut (cols g) k :=
+      ⟨mem_sublevelColumns.mpr (all _), mem_sublevelColumns.mpr (all _)⟩
+    exact (leaves (inserted.symm ▸ allKept)).elim
+  exact .singleBase (.extend outer (.single inner)) (fun {_ _} => prepared.1) base
+
 /-- The second ceiling has a common lower base and a phase for its
 visible gaps. Every locally highest gap of the base overlaps the
 second ceiling, so every exterior port of the base can rise to it. -/
@@ -1523,61 +1673,21 @@ theorem HasRisingSecondCeilingAssembly.decomposition
     (owns : ∀ p : Gap w, p ≠ g → (gapSegment order injective p).Within (gapSegment order injective q))
     (lower : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q)) :
     CeilingDecomposition order injective g g := by
-  classical
-  let seg := gapSegment order injective
-  let cols (p : Gap w) := sublevelColumns (order := order) (injective := injective) (seg p)
   obtain ⟨phase, maxima, b, a, below, atQ, base, basePorts⟩ := shape
-  change insert q (cols b) = cols q at atQ
-  have gAbsent : g ∉ cols q := by
-    intro mem
-    have le := (mem_sublevelColumns.mp mem).height_le
-    exact low.not_ge (by simpa only [seg, Segment.height, gapSegment_height] using le)
-  have member {p : Gap w} : p ∈ cols q ↔ p ≠ g :=
-    ⟨fun mem eq => gAbsent (eq ▸ mem), fun ne => mem_sublevelColumns.mpr (owns p ne)⟩
-  have inserted : insert g (cols q) = cols g := by
-    ext p
-    refine ⟨fun _ => mem_sublevelColumns.mpr (all p), fun _ => ?_⟩
-    by_cases eq : p = g
-    · exact Finset.mem_insert.mpr (Or.inl eq)
-    · exact Finset.mem_insert_of_mem (member.mpr eq)
-  have turns : EnclosingTurns (cols q) g w.get :=
-    enclosing_turns_of_lower_gaps order gAbsent (fun {p} mem => by
-      have le := (mem_sublevelColumns.mp mem).height_le
-      exact (show h (gapRun w p) ≤ h (gapRun w q) by
-        simpa only [seg, Segment.height, gapSegment_height] using le).trans_lt low)
-  have inner : CeilingOverSingleBase order injective q b a := by
-    apply CeilingOverSingleBase.of_visible_rising_turns (fun {_ _} => stations) checked below atQ phase
-    intro k p leaves inc own
-    have inBase : p ∈ cols b := mem_sublevelColumns.mpr own
-    have inQ : p ∈ cols q := atQ ▸ Finset.mem_insert_of_mem inBase
-    have pNeG := member.mp inQ
-    have pNeQ : p ≠ q := by
-      intro eq
-      have less := own.height_le.trans_lt below
-      exact (lt_irrefl _) (eq ▸ less)
-    have cut : IncidentCut (cols q) g k := by
-      rcases inc with rfl | rfl
-      · exact Or.inr ⟨Classical.byContradiction (fun ne => leaves ⟨inQ, member.mpr ne⟩), inQ⟩
-      · exact Or.inl ⟨Classical.byContradiction (fun ne => leaves ⟨member.mpr ne, inQ⟩), inQ⟩
-    have kind := turns k cut
-    have turn : (w.get k).switchWalls = false := by split at kind <;> rw [kind] <;> rfl
-    obtain ⟨r, maximal, path⟩ := exists_rising_to_retained_local_maximum (x := x) (h := h) pNeG pNeQ
-    have edge : RisingOverlap x h r q := ⟨maxima r maximal, lower r maximal.1 maximal.2.1⟩
-    exact ⟨turn, path.elim (fun eq => eq.symm ▸ Relation.TransGen.single edge)
-      (fun reaches => reaches.tail edge)⟩
-  have outer : CeilingOverSingleBase order injective g q q := by
-    refine ⟨by simpa only [seg, Segment.height, gapSegment_height] using low, inserted, ?_⟩
-    intro j k p cut leaves inc pm page
-    have allKept : RetainedCut (cols g) k :=
-      ⟨mem_sublevelColumns.mpr (all _), mem_sublevelColumns.mpr (all _)⟩
-    exact (leaves (inserted.symm ▸ allKept)).elim
-  exact .singleBase (.extend outer (.single inner)) (fun {_ _} => basePorts) base
+  apply HasSecondCeilingWithRisingPorts.decomposition ?_ (fun {_ _} => stations) checked all low owns
+  refine ⟨?_, b, a, below, atQ, base, Or.inl ⟨fun {_ _} => basePorts, Or.inl ?_⟩⟩
+  · intro j cut ne
+    have bound := (mem_sublevelColumns.mp (port_mem cut)).height_le
+    have le : h (gapRun w (portColumn g j)) ≤ h (gapRun w q) := by
+      simpa only [Segment.height, gapSegment_height] using bound
+    exact rising_to_second_ceiling_of_local_maxima maxima lower (fun eq => low.not_ge (eq ▸ le)) ne
+  · exact ExteriorTurnsHavePhase.of_visible_phase (fun {_ _} => stations) checked phase
 
 /-- The highest gap has a single lower component. No locally highest
 run has an applicable endpoint attachment or a visible ray, and
 neither traversal direction supplies a two-ceiling anchor repair.
 A second ceiling over a common base still lacks the assembly from
-its visible phase and rising exterior ports. Disjoint ceilings have
+its exterior phase and rising ports to the highest ceiling. Disjoint ceilings have
 one common base. Overlapping terminal
 ceilings also have a common base, or a ray visible to the lower
 ceiling lies on a separator of the retained gaps.
@@ -1614,7 +1724,7 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
       (GapCovered x h g ∨ g = 0 ∨ g = Fin.last w.length) →
       (∃ q : Gap w, h (gapRun w q) < h (gapRun w g) ∧
         (∀ p : Gap w, p ≠ g → (gapSegment order injective p).Within (gapSegment order injective q)) ∧
-        ¬ HasRisingSecondCeilingAssembly order injective g q ∧
+        ¬ HasSecondCeilingWithRisingPorts order injective g q ∧
         (1 < w.length → ¬ AdjacentHighestCeilings g q) ∧
         (2 < w.length → ¬ TerminalTripleCeiling h g q) ∧
         (2 < w.length → ¬ DescendingInitialCeilings x h g q) ∧
@@ -1690,8 +1800,8 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
       have lower := lt_of_le_of_ne belongs.height_le
         (fun level => oldQ (gapSegment_injective order injective (belongs.eq_of_height_eq checked level)))
       simpa only [Segment.height, gapSegment_height] using lower
-    have noRisingAssembly : ¬ HasRisingSecondCeilingAssembly order injective g q :=
-      fun shape => noDecomposition g (shape.decomposition (fun {_ _} => stations) checked within low owns belowQ)
+    have noRisingAssembly : ¬ HasSecondCeilingWithRisingPorts order injective g q :=
+      fun shape => noDecomposition g (shape.decomposition (fun {_ _} => stations) checked within low owns)
     by_cases adjacent : 1 < w.length ∧ AdjacentHighestCeilings g q
     · exact adjacent.2.exists_layout order injective checked adjacent.1 low belowQ smaller first
     by_cases triple : 2 < w.length ∧ TerminalTripleCeiling h g q

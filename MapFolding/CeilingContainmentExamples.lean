@@ -1,6 +1,7 @@
 import MapFolding.TerminalRayCeiling
 import MapFolding.TurnContraction
 import MapFolding.NestedTerminalCeilings
+import MapFolding.HighestGapOrders
 
 /-! A checked drawing can force component containments that no stack
 can realize simultaneously. Direct overlap nesting and enclosure by
@@ -1238,3 +1239,134 @@ theorem flatFoldable : FlatFoldable (Assignment.fromJunctions false w.get) := by
   exact ⟨out⟩
 
 end MapFolding.RisingPortExample
+
+namespace MapFolding.SecondCeilingPortExample
+
+open GluingCandidate RayDiagram RayDiagram.Segment RayFaceAccounting ComponentAssembly TunnelInsertion
+
+private abbrev w : List Junction := [.north, .west, .east, .east, .west]
+private def x : WordPoint w → Nat := ![3, 12, 17, 11, 16, 2, 8]
+private def h : RunIndex w → Nat := ![0, 4, 3, 1, 2]
+private theorem order : WordDrawingOrder x h := ⟨by decide, by decide, by decide⟩
+private theorem inj : Function.Injective h := by unfold Function.Injective; decide
+private theorem checked : check (drawWord x h) = true := by decide
+private theorem stations : ∀ {s t}, IsStation w s → x s = x t → s = t :=
+  drawWord_stations_separate_of_check order checked
+private noncomputable abbrev seg := gapSegment order inj
+private noncomputable abbrev sub (p : Gap w) := sublevelColumns (order := order) (injective := inj) (seg p)
+private abbrev level (p : Gap w) := h (gapRun w p)
+private abbrev baseCols : Finset (Gap w) := {0, 1, 4, 5}
+
+private theorem heights (p : Gap w) : (seg p).height = level p := gapSegment_height order inj p
+
+private theorem compared {p q : Gap w} (low : level p ≤ level q) (overlap : GapOverlap x p q) :
+    (seg p).Within (seg q) := Within.of_overlap (by simpa only [heights] using low) overlap
+
+private theorem own4 (p : Gap w) (low : level p ≤ level 4) : (seg p).Within (seg 4) := by
+  have which : ∀ p : Gap w, level p ≤ level 4 → p = 4 ∨ p = 0 ∨ p = 1 := by decide
+  rcases which p low with rfl | rfl | rfl
+  · exact Within.refl _
+  all_goals exact compared (by decide) (by unfold GapOverlap; decide)
+
+private theorem own5 (p : Gap w) (low : level p ≤ level 5) : (seg p).Within (seg 5) := by
+  have which : ∀ p : Gap w, level p ≤ level 5 → p = 5 ∨ level p ≤ level 4 := by decide
+  rcases which p low with rfl | old
+  · exact Within.refl _
+  · exact (own4 p old).trans (compared (by decide) (by unfold GapOverlap; decide))
+
+private theorem own3 (p : Gap w) (notHighest : p ≠ 2) : (seg p).Within (seg 3) := by
+  have which : ∀ p : Gap w, p ≠ 2 → p = 3 ∨ level p ≤ level 5 := by decide
+  rcases which p notHighest with rfl | low
+  · exact Within.refl _
+  · have at4 : (seg 4).Within (seg 3) := compared (by decide) (by unfold GapOverlap; decide)
+    have path : ConnectedBelow (seg 3).height (seg 5) (seg 4) :=
+      (own5 4 (by decide)).symm.mono (by simp only [heights]; decide)
+    exact (own5 p low).trans (path.trans at4)
+
+private theorem own2 (p : Gap w) : (seg p).Within (seg 2) := by
+  by_cases atTop : p = 2
+  · exact atTop ▸ Within.refl _
+  · exact (own3 p atTop).trans (compared (by decide) (by unfold GapOverlap; decide))
+
+private theorem cols5 : sub 5 = baseCols := by
+  have iffLow : ∀ p : Gap w, p ∈ baseCols ↔ level p ≤ level 5 := by decide
+  ext p
+  rw [mem_sublevelColumns, iffLow p]
+  exact ⟨fun own => by simpa only [heights] using own.height_le, own5 p⟩
+
+private theorem cols3 : sub 3 = insert 3 baseCols := by
+  have iffMem : ∀ p : Gap w, p ∈ insert 3 baseCols ↔ p ≠ 2 := by decide
+  ext p
+  rw [mem_sublevelColumns, iffMem p]
+  refine ⟨fun own eq => ?_, own3 p⟩
+  have low := own.height_le
+  rw [eq, heights, heights] at low
+  exact (by decide : ¬ level 2 ≤ level 3) low
+
+private theorem spans5 : (seg (5 : Gap w)).spanLeft = 2 ∧ (seg (5 : Gap w)).spanRight = 17 := by
+  have left : (seg (5 : Gap w)).spanLeft ≤ 2 := (span_bounds (Within.refl (seg 5))).1
+  have right : 17 ≤ (seg (5 : Gap w)).spanRight := (span_bounds (own5 1 (by decide))).2
+  obtain ⟨l, _, atL⟩ := (seg (5 : Gap w)).spanLeft_attained
+  obtain ⟨p, rfl⟩ := (gapSegment_bijective order inj).2 l
+  obtain ⟨r, _, atR⟩ := (seg (5 : Gap w)).spanRight_attained
+  obtain ⟨q, rfl⟩ := (gapSegment_bijective order inj).2 r
+  exact ⟨le_antisymm left ((show ∀ p : Gap w, 2 ≤ x (gapLeft w p) by decide) p |>.trans_eq atL),
+    le_antisymm (atR.symm.trans_le ((show ∀ q : Gap w, x (gapRight w q) ≤ 17 by decide) q)) right⟩
+
+private theorem base : CeilingDecomposition order inj (5 : Gap w) 5 := by
+  apply CeilingDecomposition.of_compatible_attaching_turns stations checked
+  intro p own j cut
+  have pLow : level p ≤ level 5 := by simpa only [heights] using own.height_le
+  have lower {q : Gap w} (qm : q ∈ strictLowerColumns order inj p) : level q < level p := by
+    simpa only [heights] using (mem_strictLowerColumns.mp qm).1
+  have endCut : ∀ (p : Gap w) (j : Fin w.length), level p ≤ level 5 →
+      ((j.castSucc = p ∧ level j.succ < level p) ∨
+        (j.succ = p ∧ level j.castSucc < level p)) → p = 5 ∧ j = 4 := by decide
+  obtain ⟨rfl, rfl⟩ := endCut p j pLow
+    (cut.imp (fun vm => ⟨vm.1, lower vm.2⟩) (fun vm => ⟨vm.1, lower vm.2⟩))
+  exact Or.inl (Or.inl (spans5.1.symm))
+
+/-- Gap 5 is locally highest below both ceilings, but it is disjoint
+from the second ceiling, gap 3. -/
+theorem no_common_maximum_rule :
+    ¬ ∀ r, RetainedGapLocalMaximum x h 2 3 r → GapOverlap x r 3 := by
+  intro maxima
+  have localTop : RetainedGapLocalMaximum x h (2 : Gap w) 3 5 := by
+    unfold RetainedGapLocalMaximum GapOverlap
+    decide
+  exact (show ¬ GapOverlap x (5 : Gap w) 3 by unfold GapOverlap; decide) (maxima _ localTop)
+
+/-- The only relevant lower port of the top ceiling is gap 1, which
+overlaps gap 3 directly. The base supplies the phase at its exterior
+turns without a phase certificate for the entire second sublevel. -/
+theorem decomposition : CeilingDecomposition order inj (2 : Gap w) 2 := by
+  apply HasSecondCeilingWithRisingPorts.decomposition (q := 3) ?_ stations checked own2 (by decide) own3
+  refine ⟨?_, 5, 5, by simp only [heights]; decide, ?_, base, Or.inl ⟨?_, Or.inr ⟨?_, 1, ?_⟩⟩⟩
+  · intro j cut ne
+    change IncidentCut (sub 3) 2 j at cut
+    rw [cols3] at cut
+    have which : ∀ j : Fin w.length, IncidentCut (insert 3 baseCols) 2 j → j = 1 ∨ j = 2 := by
+      unfold IncidentCut
+      decide
+    rcases which j cut with rfl | rfl
+    · exact .single ⟨by unfold GapOverlap; decide, by decide⟩
+    · exact (ne (by decide)).elim
+  · change insert 3 (sub 5) = sub 3
+    rw [cols5, cols3]
+  · intro j p leaves inc own page
+    have which : ∀ (j : Fin w.length) (p : Gap w), ¬ RetainedCut baseCols j →
+        GapIncident p j → p ∈ baseCols → UsesPage baseCols (j.val % 2) → j = 1 := by
+      unfold UsesPage RetainedCut GapIncident
+      decide
+    obtain rfl := which j p (cols5 ▸ leaves) inc (cols5 ▸ mem_sublevelColumns.mpr own) (cols5 ▸ page)
+    exact Or.inl (Or.inr spans5.2.symm)
+  · unfold AdjacentHighestCeilings
+    decide
+  · intro j p leaves inc own _
+    have which : ∀ (j : Fin w.length) (p : Gap w), ¬ RetainedCut baseCols j →
+        GapIncident p j → p ∈ baseCols → rightEndParity w p = 1 := by
+      unfold RetainedCut GapIncident
+      decide
+    exact which j p (cols5 ▸ leaves) inc (cols5 ▸ mem_sublevelColumns.mpr own)
+
+end MapFolding.SecondCeilingPortExample

@@ -8813,9 +8813,9 @@ private theorem rising_stays_at_visible_end {p q : Gap word} {line : Nat}
 
 private theorem outside_of_visible_rising_port
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
-    (phase : (gapSegment order injective g).VisibleGapsHaveSpanPhase order injective)
     {j k : Fin word.length} {p : Gap word} (atG : GapIncident g j) (atP : GapIncident p k)
     (jTurn : (word.get j).switchWalls = false)
+    (aligned : rightEndParity word p = rightEndParity word g)
     (different : j ≠ k) (page : j.val % 2 = k.val % 2) (path : Rising x height p g)
     (visible : ∀ q : Gap word, (gapSegment order injective q).Within (gapSegment order injective g) →
       x (gapLeft word q) ≤ x (markerPoint k) → x (markerPoint k) ≤ x (gapRight word q) →
@@ -8823,19 +8823,6 @@ private theorem outside_of_visible_rising_port
     (x (gapLeft word p) < x (markerPoint j) ∧ gapLeft word g = markerPoint j) ∨
       (x (markerPoint j) < x (gapRight word p) ∧ gapRight word g = markerPoint j) := by
   let seg := gapSegment order injective
-  obtain ⟨s, atSpan⟩ := span_right_word_point order injective (seg g)
-  have top (q : Gap word) (own : (seg q).Within (seg g)) : height (gapRun word q) ≤ height (gapRun word g) := by
-    simpa only [seg, Segment.height, gapSegment_height] using own.height_le
-  have gPhase := phase g (Within.refl _) _ le_rfl (order.gaps g).le
-    (fun q own _ _ => top q own) s atSpan
-  have bounds : x (gapLeft word p) ≤ x (markerPoint k) ∧ x (markerPoint k) ≤ x (gapRight word p) := by
-    rcases incident_end atP with l | r
-    · rw [← l]
-      exact ⟨le_rfl, (order.gaps p).le⟩
-    · rw [← r]
-      exact ⟨(order.gaps p).le, le_rfl⟩
-  have pPhase := phase p (Rising.within order injective path) _ bounds.1 bounds.2 visible s atSpan
-  have aligned := gPhase.symm.trans pPhase
   have atRight : gapRight word g = markerPoint j ↔ gapRight word p = markerPoint k := by
     rw [right_end_iff_parity atG, right_end_iff_parity atP, aligned, page]
   have noCross {q : Gap word} (rises : Rising x height p q)
@@ -8866,16 +8853,73 @@ private theorem outside_of_visible_rising_port
     rw [pRight]
     exact lt_of_le_of_ne le distinct
 
-/-- A sole lower component accepts an enclosing ceiling if each
-remaining exterior port is a turn that reaches the ceiling by rising
-overlaps. The visible phase aligns each such port with the new turn
-on its page. -/
-theorem CeilingOverSingleBase.of_visible_rising_turns
+/-- All turns that leave a sublevel have the indicated right-end
+parity on their retained gap. -/
+def ExteriorTurnsHavePhase (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (g : Gap word) (phase : Nat) : Prop :=
+  ∀ {k p}, ¬ RetainedCut (sublevelColumns (order := order) (injective := injective)
+      (gapSegment order injective g)) k → GapIncident p k →
+    (gapSegment order injective p).Within (gapSegment order injective g) →
+    (word.get k).switchWalls = false → rightEndParity word p = phase
+
+private theorem visible_exterior_turn
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    {k : Fin word.length} {p : Gap word}
+    (outside : ¬ RetainedCut (sublevelColumns (order := order) (injective := injective)
+      (gapSegment order injective g)) k) (inc : GapIncident p k)
+    (own : (gapSegment order injective p).Within (gapSegment order injective g))
+    (turn : (word.get k).switchWalls = false) :
+    ∀ q : Gap word, (gapSegment order injective q).Within (gapSegment order injective g) →
+      x (gapLeft word q) ≤ x (markerPoint k) → x (markerPoint k) ≤ x (gapRight word q) →
+      height (gapRun word q) ≤ height (gapRun word p) := by
+  let seg := gapSegment order injective
+  have above {r : Gap word} (rm : ¬ (seg r).Within (seg g)) (overlap : GapOverlap x r p) :
+      (seg g).height < height (gapRun word r) := by
+    by_contra! le
+    have connected : ConnectedBelow (seg g).height (seg r) (seg p) :=
+      ConnectedBelow.of_overlap (by simpa only [seg, Segment.height, gapSegment_height] using le)
+        own.height_le overlap
+    exact rm (connected.trans own)
+  have geom := RayStationStack.incident_gaps_overlap_of_turn order turn
+  rcases inc with rfl | rfl
+  · have low := above (r := k.succ) (fun ownR => outside
+        ⟨mem_sublevelColumns.mpr own, mem_sublevelColumns.mpr ownR⟩) geom.symm
+    exact visible_lower_port_of_turn (fun {_ _} => stations) checked turn (Or.inl ⟨rfl, rfl⟩) low
+  · have low := above (r := k.castSucc) (fun ownR => outside
+        ⟨mem_sublevelColumns.mpr ownR, mem_sublevelColumns.mpr own⟩) geom
+    exact visible_lower_port_of_turn (fun {_ _} => stations) checked turn (Or.inr ⟨rfl, rfl⟩) low
+
+theorem ExteriorTurnsHavePhase.of_visible_phase
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t)
+    (checked : check (drawWord x height) = true)
+    (phase : (gapSegment order injective g).VisibleGapsHaveSpanPhase order injective) :
+    ExteriorTurnsHavePhase order injective g (rightEndParity word g) := by
+  intro k p outside atP own turn
+  let seg := gapSegment order injective
+  have visible := visible_exterior_turn (fun {_ _} => stations) checked outside atP own turn
+  obtain ⟨s, atSpan⟩ := span_right_word_point order injective (seg g)
+  have top (q : Gap word) (own : (seg q).Within (seg g)) : height (gapRun word q) ≤ height (gapRun word g) := by
+    simpa only [seg, Segment.height, gapSegment_height] using own.height_le
+  have gPhase := phase g (Within.refl _) _ le_rfl (order.gaps g).le
+    (fun q own _ _ => top q own) s atSpan
+  have bounds : x (gapLeft word p) ≤ x (markerPoint k) ∧ x (markerPoint k) ≤ x (gapRight word p) := by
+    rcases incident_end atP with l | r
+    · rw [← l]
+      exact ⟨le_rfl, (order.gaps p).le⟩
+    · rw [← r]
+      exact ⟨(order.gaps p).le, le_rfl⟩
+  have pPhase := phase p own _ bounds.1 bounds.2 visible s atSpan
+  exact pPhase.symm.trans gPhase
+
+/-- Exterior turns reaching the ceiling by rising overlaps fit the
+attaching tunnel when their folded sides agree with the ceiling. -/
+theorem CeilingOverSingleBase.of_rising_turns
     (stations : ∀ {s t}, IsStation word s → x s = x t → s = t) (checked : check (drawWord x height) = true)
     (below : (gapSegment order injective b).height < (gapSegment order injective g).height)
     (columns : insert g (sublevelColumns (order := order) (injective := injective) (gapSegment order injective b)) =
       sublevelColumns (order := order) (injective := injective) (gapSegment order injective g))
-    (phase : (gapSegment order injective g).VisibleGapsHaveSpanPhase order injective)
+    (phase : ExteriorTurnsHavePhase order injective g (rightEndParity word g))
     (exterior : ∀ {k p}, ¬ RetainedCut (sublevelColumns (order := order) (injective := injective)
         (gapSegment order injective g)) k → GapIncident p k →
       (gapSegment order injective p).Within (gapSegment order injective b) →
@@ -8897,26 +8941,27 @@ theorem CeilingOverSingleBase.of_visible_rising_turns
     · exact ⟨Finset.mem_insert_of_mem mem, eq.symm ▸ Finset.mem_insert_self _ _⟩
   have distinct : j ≠ k := fun eq => leaves (eq ▸ kept)
   have atG : GapIncident g j := (cut.imp And.left And.left).imp Eq.symm Eq.symm
-  have above {r : Gap word} (rm : ¬ (seg r).Within (seg g)) (overlap : GapOverlap x r p) :
-      (seg g).height < height (gapRun word r) := by
-    by_contra! le
-    have connected : ConnectedBelow (seg g).height (seg r) (seg p) :=
-      ConnectedBelow.of_overlap (by simpa only [seg, Segment.height, gapSegment_height] using le)
-        own.height_le overlap
-    exact rm (connected.trans own)
-  have geom := RayStationStack.incident_gaps_overlap_of_turn order turn
-  have visible : ∀ q : Gap word, (seg q).Within (seg g) →
-      x (gapLeft word q) ≤ x (markerPoint k) → x (markerPoint k) ≤ x (gapRight word q) →
-      height (gapRun word q) ≤ height (gapRun word p) := by
-    rcases inc with rfl | rfl
-    · have low := above (r := k.succ) (fun ownR => outside
-        ⟨mem_sublevelColumns.mpr own, mem_sublevelColumns.mpr ownR⟩) geom.symm
-      exact visible_lower_port_of_turn (fun {_ _} => stations) checked turn (Or.inl ⟨rfl, rfl⟩) low
-    · have low := above (r := k.castSucc) (fun ownR => outside
-        ⟨mem_sublevelColumns.mpr ownR, mem_sublevelColumns.mpr own⟩) geom
-      exact visible_lower_port_of_turn (fun {_ _} => stations) checked turn (Or.inr ⟨rfl, rfl⟩) low
   exact Or.inr ⟨path, outside_of_visible_rising_port (fun {_ _} => stations)
-    phase atG inc jTurn distinct side path visible⟩
+    atG inc jTurn (phase outside inc own turn) distinct side path
+    (visible_exterior_turn (fun {_ _} => stations) checked outside inc own turn)⟩
+
+/-- A sole lower component accepts an enclosing ceiling if each
+remaining exterior port is a turn that reaches the ceiling by rising
+overlaps. The visible phase aligns each such port with the new turn
+on its page. -/
+theorem CeilingOverSingleBase.of_visible_rising_turns
+    (stations : ∀ {s t}, IsStation word s → x s = x t → s = t) (checked : check (drawWord x height) = true)
+    (below : (gapSegment order injective b).height < (gapSegment order injective g).height)
+    (columns : insert g (sublevelColumns (order := order) (injective := injective) (gapSegment order injective b)) =
+      sublevelColumns (order := order) (injective := injective) (gapSegment order injective g))
+    (phase : (gapSegment order injective g).VisibleGapsHaveSpanPhase order injective)
+    (exterior : ∀ {k p}, ¬ RetainedCut (sublevelColumns (order := order) (injective := injective)
+        (gapSegment order injective g)) k → GapIncident p k →
+      (gapSegment order injective p).Within (gapSegment order injective b) →
+      (word.get k).switchWalls = false ∧ Rising x height p g) :
+    CeilingOverSingleBase order injective g b a :=
+  .of_rising_turns (fun {_ _} => stations) checked below columns
+    (ExteriorTurnsHavePhase.of_visible_phase (fun {_ _} => stations) checked phase) (fun {_ _} => exterior)
 
 end
 
