@@ -288,4 +288,35 @@ theorem TerminalBeneathCeiling.exists_layout {w : List Junction}
     (check_prefix_of_unconstrained_upper_runs (drawn ▸ checked) nonempty unmarked free)
     read port overlaps bands smaller first
 
+/-- The same interior-slot certificate can be read from the initial end
+by reversing columns, which preserves levels and overlap obligations. -/
+def ReversedTerminalBeneathCeiling {w : List Junction}
+    (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g q : Gap w) : Prop :=
+  ∃ (v : List Junction) (xs : WordPoint v → Nat) (hs : RunIndex v → Nat) (e : Gap w ≃ Gap v),
+    v = reverseWord w ∧
+    (∀ i : Gap w, (e i).val = w.length - i.val) ∧
+    (∀ i : Gap w, hs (gapRun v (e i)) = h (gapRun w i)) ∧
+    (∀ i j : Gap w, GapOverlap x i j → GapOverlap xs (e i) (e j)) ∧
+    WordDrawingOrder xs hs ∧ Function.Injective hs ∧ check (drawWord xs hs) = true ∧
+    TerminalBeneathCeiling xs hs (e g) (e q)
+
+theorem ReversedTerminalBeneathCeiling.exists_layout {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {g q : Gap w}
+    (shape : ReversedTerminalBeneathCeiling x h g q)
+    (high : h (gapRun w q) < h (gapRun w g))
+    (lower : ∀ i : Gap w, i ≠ g → i ≠ q → h (gapRun w i) < h (gapRun w q))
+    (smaller : ∀ v, drawingSize v < drawingSize w → CompatibleDrawingOrders v) (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  obtain ⟨v,xs,hs,e,read,index,levels,overlaps,order,inj,checked,inside⟩ := shape
+  have size : drawingSize v = drawingSize w := by
+    rw [read]
+    simp [drawingSize, reverseWord, List.countP_map, Function.comp_def]
+  obtain ⟨layout, nested⟩ := inside.exists_layout order inj checked
+    (by rwa [levels, levels]) (by
+      intro p oldG oldQ
+      obtain ⟨i, rfl⟩ := e.surjective p
+      rw [levels, levels]
+      exact lower i (oldG ∘ congrArg e) (oldQ ∘ congrArg e)) (fun u lt => smaller u (lt.trans_eq size)) first
+  exact exists_layout_of_reversed_nesting read e index levels overlaps layout nested first
+
 end MapFolding.ComponentAssembly

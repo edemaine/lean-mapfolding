@@ -875,7 +875,8 @@ and two terminal turns restore their nesting and the retained wall order.
 A second-highest terminal run can also be removed if the retained runs
 above it are unconstrained after removal. When the highest retained gap
 encloses the prefix, slots just inside its walls can restore the deleted run
-using the retained turns and separation at rays.
+using the retained turns and separation at rays. Reversing the traversal
+gives the same reduction at the other endpoint.
 A ceiling can span two anchors with the same strict
 containers when the slots agree with the ports on each folded page.
 Every insertion that encloses a retained tunnel has such anchors at
