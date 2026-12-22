@@ -49,7 +49,7 @@ private theorem exposed_by_gap_geometry
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
     (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
     (checked : check (drawWord x h) = true)
-    (separate : ¬ GapOverlap x g c)
+    (topCompatible : h (gapRun w g) < h (gapRun w c) → ¬ GapOverlap x g c)
     (lower : ∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w g) ∧
       h (gapRun w p) < h (gapRun w c))
     (old : PartialWallOrder first w.get ((Finset.univ.erase g).erase c))
@@ -67,15 +67,23 @@ private theorem exposed_by_gap_geometry
   have nest {i j : Gap w} (walk : Rising x h i j) (jm : j ∈ cols) :=
     compare_rising_in_lower_order old lower (@nested) walk jm
   rcases free with through | ⟨l, r⟩ | ⟨l, r⟩
-  · let bound := (Finset.univ : Finset (Wall w.length)).sup old.coord + 2
+  · let bound := (Finset.univ : Finset (Wall w.length)).sup old.coord + 3
     let coord (wall : Wall w.length) : Nat :=
-      if wall.2 ∈ cols then old.coord wall + 1 else if wall.1 then bound else 0
-    have before (wall : Wall w.length) : old.coord wall + 1 < bound :=
-      Nat.succ_lt_succ (Nat.lt_succ_of_le (Finset.le_sup (f := old.coord) (Finset.mem_univ wall)))
+      if wall.2 ∈ cols then old.coord wall + 2
+      else if wall.2 = g then (if wall.1 then bound + 1 else 0)
+      else if wall.1 then bound else 1
+    have before (wall : Wall w.length) : old.coord wall + 2 < bound := by
+      have le := Finset.le_sup (f := old.coord) (Finset.mem_univ wall)
+      omega
+    have gAbsent : g ∉ cols := by simp [cols]
+    have cAbsent : c ∉ cols := by simp [cols]
     have ordered (i : Gap w) : coord (false, i) < coord (true, i) := by
       by_cases mem : i ∈ cols
       · simpa only [coord, ite_eq_left mem, Nat.add_lt_add_iff_right] using old.ordered i mem
-      · simp [coord, mem, bound]
+      · by_cases atG : i = g
+        · subst i
+          simp [coord, gAbsent, bound]
+        · simp [coord, mem, atG, bound]
     have cap {i : Gap w} (outside : i ∉ cols) : i = g ∨ i = c := by
       by_contra! no
       exact outside (by simp [cols, no.1, no.2])
@@ -86,8 +94,15 @@ private theorem exposed_by_gap_geometry
       · by_cases jm : j ∈ cols
         · simpa only [InsideTunnel, coordinateInterval, coord, ite_eq_left hm, ite_eq_left jm,
             Nat.add_lt_add_iff_right] using nested hm jm overlap low
-        · simpa only [InsideTunnel, coordinateInterval, coord, ite_eq_left hm, ite_eq_right jm,
-            Bool.false_eq_true, ite_false, ite_true] using ⟨Nat.zero_lt_succ _, before (true, i)⟩
+        · have upperBound := before (true, i)
+          by_cases atG : j = g
+          · subst j
+            simp only [InsideTunnel, coordinateInterval, coord, ite_eq_left hm, ite_eq_right gAbsent,
+              ↓reduceIte, Bool.false_eq_true]
+            omega
+          · simp only [InsideTunnel, coordinateInterval, coord, ite_eq_left hm, ite_eq_right jm, atG,
+              Bool.false_eq_true, ite_false, ite_true]
+            omega
       · have outside := cap hm
         by_cases jm : j ∈ cols
         · have ne : j ≠ c ∧ j ≠ g := by simpa only [cols, Finset.mem_erase, Finset.mem_univ, and_true] using jm
@@ -95,11 +110,20 @@ private theorem exposed_by_gap_geometry
           rcases outside with rfl | rfl
           · exact (lg.not_gt low).elim
           · exact (lc.not_gt low).elim
-        · rcases outside with rfl | rfl <;> rcases cap jm with rfl | rfl
-          · exact ((lt_irrefl _) low).elim
-          · exact (separate overlap).elim
-          · exact (separate overlap.symm).elim
-          · exact ((lt_irrefl _) low).elim
+        · rcases outside with iG | iC <;> rcases cap jm with jG | jC
+          · subst i
+            subst j
+            exact ((lt_irrefl _) low).elim
+          · subst i
+            subst j
+            exact (topCompatible low overlap).elim
+          · subst i
+            subst j
+            have different : c ≠ g := fun eq => (lt_irrefl _) (eq ▸ low)
+            simp [InsideTunnel, coordinateInterval, coord, gAbsent, cAbsent, different, bound]
+          · subst i
+            subst j
+            exact ((lt_irrefl _) low).elim
     have avoided := RayStationStack.through_gap_exposed order injective (fun {_ _} => stations) checked
       coord ordered (fun {_ _} => nesting) through b a
     change ¬ BetweenWalls (coord e.1) (coord e.2) (coord (a, p)) at avoided
@@ -126,7 +150,7 @@ private theorem link_region_in_lower_order
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
     (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
     (checked : check (drawWord x h) = true)
-    (separate : ¬ GapOverlap x g c)
+    (topCompatible : h (gapRun w g) < h (gapRun w c) → ¬ GapOverlap x g c)
     (lower : ∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w g) ∧
       h (gapRun w p) < h (gapRun w c))
     (old : PartialWallOrder first w.get ((Finset.univ.erase g).erase c))
@@ -183,9 +207,9 @@ private theorem link_region_in_lower_order
   rcases agreement with ⟨⟨neL, neR⟩, relation⟩ | ⟨atL, own, around⟩ | ⟨atR, own, around⟩
   · rcases relation with ⟨pFree, qFree⟩ | ⟨ray, host⟩ | ⟨lo, hi⟩ | ⟨lo, hi⟩
     · have pOutside := exposed_by_gap_geometry order injective (fun {_ _} => stations) checked
-        separate lower old (@nested) pm kept pFree a b
+        topCompatible lower old (@nested) pm kept pFree a b
       have qOutside := exposed_by_gap_geometry order injective (fun {_ _} => stations) checked
-        separate lower old (@nested) qm kept qFree a b
+        topCompatible lower old (@nested) qm kept qFree a b
       have left : old.coord e.1 ≠ old.coord (a, q) := fun eq =>
         neL.symm (congrArg Prod.snd (old.distinct kept.1 qm eq))
       have right : old.coord e.2 ≠ old.coord (a, q) := fun eq =>
@@ -212,7 +236,7 @@ private theorem link_region_in_lower_order
 anchor, and gives the port and anchor the same link intervals. -/
 def CeilingAnchorInDrawing {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
     (cols : Finset (Gap w)) (roof anchor : Gap w) : Prop :=
-  (∀ i ∈ highestGapContacts x roof, i = anchor ∨ Rising x h i anchor) ∧
+  (∀ i ∈ cols, GapOverlap x i roof → i = anchor ∨ Rising x h i anchor) ∧
   ∀ j, IncidentCut cols roof j →
     portColumn roof j = anchor ∨
       Rising x h (portColumn roof j) anchor ∧
@@ -230,6 +254,52 @@ def DisjointCeilingAnchorsInDrawing {w : List Junction} (x : WordPoint w → Nat
       ((q = k.castSucc ∨ Rising x h q k.castSucc) ∧ (r = k.succ ∨ Rising x h r k.succ) ∨
         (r = k.castSucc ∨ Rising x h r k.castSucc) ∧ (q = k.succ ∨ Rising x h q k.succ))) ∨
       ∀ j k, IncidentCut cols g j → IncidentCut cols c k → j.val % 2 ≠ k.val % 2)
+
+/-- The rising paths and link regions in a drawing give valid
+insertion slots in any wall order of the retained gaps. -/
+theorem CeilingAnchorInDrawing.realize (order : WordDrawingOrder x h)
+    (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true)
+    (topCompatible : h (gapRun w g) < h (gapRun w c) → ¬ GapOverlap x g c)
+    (lower : ∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w g) ∧
+      h (gapRun w p) < h (gapRun w c))
+    (old : PartialWallOrder first w.get ((Finset.univ.erase g).erase c))
+    (nested : ∀ {p q}, p ∈ (Finset.univ.erase g).erase c → q ∈ (Finset.univ.erase g).erase c →
+      GapOverlap x p q → h (gapRun w p) < h (gapRun w q) →
+      InsideTunnel (coordinateInterval old.coord p) (coordinateInterval old.coord q))
+    {roof anchor : Gap w} (absent : roof ∉ (Finset.univ.erase g).erase c)
+    (am : anchor ∈ (Finset.univ.erase g).erase c)
+    {required : Finset (Gap w)} (kept : required ⊆ (Finset.univ.erase g).erase c)
+    (contacts : required ⊆ highestGapContacts x roof)
+    (fits : CeilingAnchorInDrawing x h ((Finset.univ.erase g).erase c) roof anchor) :
+    AnchorPlacement old roof anchor required := by
+  classical
+  let cols := (Finset.univ.erase g).erase c
+  have nest {a b : Gap w} (path : Rising x h a b) (bm : b ∈ cols) :=
+    compare_rising_in_lower_order old lower (@nested) path bm
+  refine ⟨am, kept, fun p im => (fits.1 p (kept im) (mem_highestGapContacts.mp (contacts im)).2).imp
+      id (fun path => nest path am),
+    fun j inc => (fits.2 j inc).imp id (fun path => nest path.1 am), ?_⟩
+  intro j k inc kept side a b
+  rcases fits.2 j inc with same | ⟨path, links⟩
+  · have different : j ≠ k := by
+      intro eq
+      subst k
+      exact absent (inc.elim (fun atRoof => atRoof.1 ▸ kept.1) (fun atRoof => atRoof.1 ▸ kept.2))
+    have portNe : portColumn roof j ≠ k.castSucc ∧ portColumn roof j ≠ k.succ := by
+      have jVals : j.val ≠ k.val := fun eq => different (Fin.ext eq)
+      unfold portColumn
+      split <;> constructor <;> intro eq <;>
+        have vals := congrArg Fin.val eq <;> simp only [Fin.val_castSucc, Fin.val_succ] at vals <;> omega
+    let e := link w.get k b
+    have l : old.coord e.1 ≠ old.coord (a, anchor) := fun eq =>
+      portNe.1.symm ((congrArg Prod.snd (old.distinct kept.1 am eq)).trans same.symm)
+    have r : old.coord e.2 ≠ old.coord (a, anchor) := fun eq =>
+      portNe.2.symm ((congrArg Prod.snd (old.distinct kept.2 am eq)).trans same.symm)
+    simpa only [same, e] using betweenOuterSlot_iff_of_ne a l r
+  · exact link_region_in_lower_order order injective (fun {_ _} => stations) checked topCompatible lower
+      old (@nested) am (port_mem inc) path kept (links k kept side) a b
 
 /-- Any compatible order on the lower gaps realizes the two anchor
 placements certified by the drawing. -/
@@ -249,40 +319,21 @@ theorem DisjointCeilingAnchorsInDrawing.realize (order : WordDrawingOrder x h)
   let cols := (Finset.univ.erase g).erase c
   have nest {a b : Gap w} (path : Rising x h a b) (bm : b ∈ cols) :=
     compare_rising_in_lower_order old lower (@nested) path bm
-  have older {a b : Gap w} (inside : a = b ∨ Rising x h a b) (bm : b ∈ cols) : a ∈ cols := by
-    rcases inside with rfl | path
-    · exact bm
-    · have ne : b ≠ c ∧ b ≠ g := by simpa only [cols, Finset.mem_erase, Finset.mem_univ, and_true] using bm
-      obtain ⟨lowG, lowC⟩ := lower b ne.2 ne.1
-      simp only [cols, Finset.mem_erase, Finset.mem_univ, and_true]
-      exact ⟨fun eq => lowC.not_gt (eq ▸ path.height_lt), fun eq => lowG.not_gt (eq ▸ path.height_lt)⟩
   obtain ⟨q, qm, r, rm, left, right, distinct⟩ := anchors
-  have placement {roof anchor : Gap w} (absent : roof ∉ cols) (am : anchor ∈ cols)
-      (fits : CeilingAnchorInDrawing x h cols roof anchor) :
-      AnchorPlacement old roof anchor (highestGapContacts x roof) := by
-    refine ⟨am, fun _ im => older (fits.1 _ im) am, fun p im => (fits.1 p im).imp id (fun path => nest path am),
-      fun j inc => (fits.2 j inc).imp id (fun path => nest path.1 am), ?_⟩
-    intro j k inc kept side a b
-    rcases fits.2 j inc with same | ⟨path, links⟩
-    · have different : j ≠ k := by
-        intro eq
-        subst k
-        exact absent (inc.elim (fun atRoof => atRoof.1 ▸ kept.1) (fun atRoof => atRoof.1 ▸ kept.2))
-      have portNe : portColumn roof j ≠ k.castSucc ∧ portColumn roof j ≠ k.succ := by
-        have jVals : j.val ≠ k.val := fun eq => different (Fin.ext eq)
-        unfold portColumn
-        split <;> constructor <;> intro eq <;>
-          have vals := congrArg Fin.val eq <;> simp only [Fin.val_castSucc, Fin.val_succ] at vals <;> omega
-      let e := link w.get k b
-      have l : old.coord e.1 ≠ old.coord (a, anchor) := fun eq =>
-        portNe.1.symm ((congrArg Prod.snd (old.distinct kept.1 am eq)).trans same.symm)
-      have r : old.coord e.2 ≠ old.coord (a, anchor) := fun eq =>
-        portNe.2.symm ((congrArg Prod.snd (old.distinct kept.2 am eq)).trans same.symm)
-      simpa only [same, e] using betweenOuterSlot_iff_of_ne a l r
-    · exact link_region_in_lower_order order injective (fun {_ _} => stations) checked separate lower
-        old (@nested) am (port_mem inc) path kept (links k kept side) a b
+  have keepG : highestGapContacts x g ⊆ cols := by
+    intro i im
+    obtain ⟨ne, contact⟩ := mem_highestGapContacts.mp im
+    exact Finset.mem_erase.mpr ⟨fun eq => separate (eq ▸ contact.symm),
+      Finset.mem_erase.mpr ⟨ne, Finset.mem_univ _⟩⟩
+  have keepC : highestGapContacts x c ⊆ cols := by
+    intro i im
+    obtain ⟨ne, contact⟩ := mem_highestGapContacts.mp im
+    exact Finset.mem_erase.mpr ⟨ne, Finset.mem_erase.mpr ⟨fun eq => separate (eq ▸ contact), Finset.mem_univ _⟩⟩
   refine ⟨old, q, r, fun _ pm _ sm low overlap => nested pm sm overlap low,
-    placement (by simp [cols]) qm left, placement (by simp [cols]) rm right, ?_⟩
+    left.realize order injective (fun {_ _} => stations) checked (fun _ => separate) lower old (@nested)
+      (by simp) qm keepG (fun _ pm => pm),
+    right.realize order injective (fun {_ _} => stations) checked (fun _ => separate) lower old (@nested)
+      (by simp) rm keepC (fun _ pm => pm), ?_⟩
   rcases distinct with ⟨k, kept, ray, sides⟩ | differentPages
   · have transfer {a b u v : Gap w} (um : u ∈ cols) (vm : v ∈ cols)
         (below : BelowTunnel (coordinateInterval old.coord u) (coordinateInterval old.coord v))
@@ -300,5 +351,71 @@ theorem DisjointCeilingAnchorsInDrawing.realize (order : WordDrawingOrder x h)
     · exact Or.inr (Or.inl (transfer kept.1 kept.2 lr rLeft qRight))
     · exact Or.inl (transfer kept.2 kept.1 rl qRight rLeft)
   · exact Or.inr (Or.inr differentPages)
+
+/-- The two terminal ceilings can use the same anchor, or the lower
+ceiling's anchor can lie inside the higher one's. The turns must
+use different folded pages. -/
+def NestedTerminalCeilingAnchorsInDrawing {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (g c : Gap w) : Prop :=
+  let cols := (Finset.univ.erase g).erase c
+  w.length % 2 = 0 ∧ ∃ q ∈ cols, ∃ r ∈ cols,
+    CeilingAnchorInDrawing x h cols g q ∧ CeilingAnchorInDrawing x h cols c r ∧
+    (r = q ∨ Rising x h r q)
+
+/-- For two terminal ceilings with nested anchors, induction orders
+the middle columns and the higher ceiling can enclose the lower. -/
+theorem NestedTerminalCeilingAnchorsInDrawing.exists_layout
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true)
+    (long : 1 < w.length)
+    (ends : (g = 0 ∧ c = Fin.last w.length) ∨ (c = 0 ∧ g = Fin.last w.length))
+    (low : h (gapRun w c) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w c))
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (anchors : NestedTerminalCeilingAnchorsInDrawing x h g c) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  classical
+  let cols := (Finset.univ.erase g).erase c
+  have lower (p : Gap w) (oldG : p ≠ g) (oldC : p ≠ c) :
+      h (gapRun w p) < h (gapRun w g) ∧ h (gapRun w p) < h (gapRun w c) :=
+    ⟨(below p oldG oldC).trans low, below p oldG oldC⟩
+  have middle : ∃ old : PartialWallOrder first w.get cols,
+      ∀ p ∈ cols, ∀ q ∈ cols, h (gapRun w p) < h (gapRun w q) → GapOverlap x p q →
+        InsideTunnel (coordinateInterval old.coord p) (coordinateInterval old.coord q) := by
+    rcases ends with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · exact exists_lower_order_between_terminal_ceilings order injective checked long lower smaller
+    · rw [show cols = (Finset.univ.erase 0).erase (Fin.last w.length) from Finset.erase_right_comm]
+      exact exists_lower_order_between_terminal_ceilings order injective checked long
+        (fun p oldC oldG => (lower p oldG oldC).symm) smaller
+  obtain ⟨old, nested⟩ := middle
+  obtain ⟨even, q, qm, r, rm, outer, inner, wraps⟩ := anchors
+  have nested' {p q : Gap w} (pm : p ∈ cols) (qm : q ∈ cols)
+      (ov : GapOverlap x p q) (lt : h (gapRun w p) < h (gapRun w q)) :
+      InsideTunnel (coordinateInterval old.coord p) (coordinateInterval old.coord q) :=
+    nested p pm q qm lt ov
+  have compatible (lt : h (gapRun w g) < h (gapRun w c)) : ¬ GapOverlap x g c := (low.not_gt lt).elim
+  have keepG : (highestGapContacts x g).erase c ⊆ cols := by
+    intro p pm
+    obtain ⟨notC, contact⟩ := Finset.mem_erase.mp pm
+    exact Finset.mem_erase.mpr ⟨notC, Finset.mem_erase.mpr ⟨(mem_highestGapContacts.mp contact).1, Finset.mem_univ _⟩⟩
+  have keepC : (highestGapContacts x c).erase g ⊆ cols := by
+    intro p pm
+    obtain ⟨notG, contact⟩ := Finset.mem_erase.mp pm
+    exact Finset.mem_erase.mpr ⟨(mem_highestGapContacts.mp contact).1, Finset.mem_erase.mpr ⟨notG, Finset.mem_univ _⟩⟩
+  have outerAnchor : AnchorPlacement old g q ((highestGapContacts x g).erase c) :=
+    outer.realize order injective (fun {_ _} => stations) checked compatible lower old (@nested')
+      (by simp) qm keepG (fun _ pm => Finset.mem_of_mem_erase pm)
+  have innerAnchor : AnchorPlacement old c r ((highestGapContacts x c).erase g) :=
+    inner.realize order injective (fun {_ _} => stations) checked compatible lower old (@nested')
+      (by simp) rm keepC (fun _ pm => Finset.mem_of_mem_erase pm)
+  have inside : old.coord (false, q) ≤ old.coord (false, r) ∧
+      old.coord (true, r) ≤ old.coord (true, q) := by
+    rcases wraps with rfl | path
+    · exact ⟨le_rfl, le_rfl⟩
+    · have box := compare_rising_in_lower_order old lower (@nested') path qm
+      exact ⟨box.1.le, box.2.le⟩
+  exact exists_layout_of_nested_terminal_ceiling_spans order even long ends low below old nested
+    outerAnchor.as_span innerAnchor.as_span inside inside
 
 end MapFolding.ComponentAssembly

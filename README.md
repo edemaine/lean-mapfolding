@@ -852,10 +852,11 @@ the remaining obligations in `solveAssignment_correct_iff_no_long_alternating_ru
 ceiling obligations for soundness with the remaining completeness case.
 The stronger reduction `solveAssignment_correct_of_highest_gaps_after_paired_caps`
 raises any locally highest run with a visible ray or an endpoint
-attachment. An enclosing tunnel can supply the slots for an endpoint
-attachment when its outer slots and the attaching port agree on which
-links enclose them. The redraw preserves the checks and all overlap
-nesting requirements. Two disjoint highest gaps can also be added to a
+attachment. A ceiling can span two anchors with the same strict
+containers when the slots agree with the ports on each folded page.
+Every insertion that encloses a retained tunnel has such anchors at
+its extreme enclosed walls. The redraw preserves the checks and all
+overlap nesting requirements. Two disjoint highest gaps can also be added to a
 shared lower order using disjoint anchors or links on different pages.
 The remaining soundness cases have a highest gap with a single lower
 component and lack these attachment and two-ceiling certificates. When their top two gaps are
@@ -863,7 +864,9 @@ disjoint, the remaining gaps belong to one common lower component.
 When both top gaps are terminal, the order of the lower walls follows
 by induction on the word with those two terminal turns removed.
 For two disjoint terminal gaps, rising overlaps and link intervals in
-the drawing can then certify the placements of both ceilings.
+the drawing can certify the placements of both ceilings. Two terminal
+ceilings on different pages can also use nested anchors, with the
+higher ceiling enclosing the lower one.
 The remaining north-opening completeness cases have at least five ray
 letters and four turns. They exclude both double-descent valley orientations
 and the turn sequences EEWE, EEWW, and WEWW.

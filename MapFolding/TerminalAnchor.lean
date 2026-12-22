@@ -21,6 +21,190 @@ theorem betweenOuterSlot_iff_of_ne {a b wall : Nat} (upper : Bool)
     BetweenOuterSlot a b wall upper ↔ BetweenWalls a b wall := by
   cases upper <;> simp only [BetweenOuterSlot, BetweenWalls, Bool.false_eq_true, ite_false, ite_true] <;> omega
 
+theorem betweenSlot_iff_betweenOuterSlot (lo hi wall : Nat) (upper : Bool) :
+    BetweenSlot lo hi (if upper then wall + 1 else wall) ↔ BetweenOuterSlot lo hi wall upper := by
+  cases upper
+  · rfl
+  · simp only [BetweenSlot, BetweenOuterSlot, ite_true]
+    omega
+
+/-- The slot just outside an anchor is inside exactly its strict
+containing tunnels. -/
+theorem PartialWallOrder.between_outer_anchor_slot (old : PartialWallOrder first word columns)
+    {a i : Column n} (am : a ∈ columns) (im : i ∈ columns) (upper : Bool) :
+    BetweenSlot (old.coord (false, i)) (old.coord (true, i))
+        (if upper then old.coord (true, a) + 1 else old.coord (false, a)) ↔
+      InsideTunnel (coordinateInterval old.coord a) (coordinateInterval old.coord i) := by
+  have widthA := old.ordered a am
+  have widthI := old.ordered i im
+  by_cases eq : a = i
+  · subst i
+    cases upper <;> simp only [BetweenSlot, InsideTunnel, coordinateInterval, Bool.false_eq_true,
+      ite_false, ite_true] <;> omega
+  · rcases old.laminar am im eq with ab | ba | inside | encloses <;> cases upper <;>
+      simp only [BelowTunnel, InsideTunnel, coordinateInterval, BetweenSlot, Bool.false_eq_true,
+        ite_false, ite_true] at * <;> omega
+
+/-- A ceiling can span two anchors with the same strict containers
+when both attaching ports and the required tunnels fit between their
+outer walls. Each new wall must match the retained link intervals of
+its attaching wall. -/
+theorem InsertionSlots.across_anchors (old : PartialWallOrder first word columns)
+    {lo hi : Column n} (lm : lo ∈ columns) (hm : hi ∈ columns)
+    (before : old.coord (false, lo) ≤ old.coord (true, hi))
+    (containers : ∀ i ∈ columns,
+      InsideTunnel (coordinateInterval old.coord lo) (coordinateInterval old.coord i) ↔
+        InsideTunnel (coordinateInterval old.coord hi) (coordinateInterval old.coord i))
+    (ports : ∀ j, IncidentCut columns g j → old.coord (false, lo) ≤ old.coord (false, portColumn g j) ∧
+      old.coord (true, portColumn g j) ≤ old.coord (true, hi))
+    (agree : ∀ j k, IncidentCut columns g j → RetainedCut columns k → j.val % 2 = k.val % 2 →
+      ∀ a b, let e := link word k b
+        BetweenOuterSlot (old.coord e.1) (old.coord e.2)
+            (old.coord (a, if a then hi else lo)) a ↔
+          BetweenWalls (old.coord e.1) (old.coord e.2) (old.coord (a, portColumn g j)))
+    {required : Finset (Column n)}
+    (fits : ∀ i ∈ required, old.coord (false, lo) ≤ old.coord (false, i) ∧
+      old.coord (true, i) ≤ old.coord (true, hi)) :
+    InsertionSlots old g required (old.coord (false, lo)) (old.coord (true, hi) + 1) := by
+  refine ⟨before.trans (Nat.le_succ _), ?_, ?_, ?_, ?_⟩
+  · intro i im
+    exact (old.between_outer_anchor_slot lm im false).trans
+      ((containers i im).trans (old.between_outer_anchor_slot hm im true).symm)
+  · exact fun i im => (fits i im).imp_right Nat.lt_succ_of_le
+  · exact fun j inc => (ports j inc).imp_right Nat.lt_succ_of_le
+  · intro j k inc kept side a b
+    let e := link word k b
+    refine Iff.trans ?_ (agree j k inc kept side a b)
+    change BetweenSlot (old.coord e.1) (old.coord e.2)
+        (if a then old.coord (true, hi) + 1 else old.coord (false, lo)) ↔
+      BetweenOuterSlot (old.coord e.1) (old.coord e.2) (old.coord (a, if a then hi else lo)) a
+    cases a
+    · rfl
+    · exact betweenSlot_iff_betweenOuterSlot _ _ _ true
+
+
+/-- Two anchors specify the span of a ceiling in the retained order. -/
+structure SpanAnchorPlacement (old : PartialWallOrder first word columns)
+    (g : Column n) (required : Finset (Column n)) (left right : Column n) : Prop where
+  left_mem : left ∈ columns
+  right_mem : right ∈ columns
+  ordered : old.coord (false, left) ≤ old.coord (true, right)
+  containers : ∀ i ∈ columns,
+    InsideTunnel (coordinateInterval old.coord left) (coordinateInterval old.coord i) ↔
+      InsideTunnel (coordinateInterval old.coord right) (coordinateInterval old.coord i)
+  contains : ∀ i ∈ required, old.coord (false, left) ≤ old.coord (false, i) ∧
+    old.coord (true, i) ≤ old.coord (true, right)
+  ports : ∀ j, IncidentCut columns g j → old.coord (false, left) ≤ old.coord (false, portColumn g j) ∧
+    old.coord (true, portColumn g j) ≤ old.coord (true, right)
+  agrees : ∀ j k, IncidentCut columns g j → RetainedCut columns k → j.val % 2 = k.val % 2 →
+    ∀ a b, let e := link word k b
+      BetweenOuterSlot (old.coord e.1) (old.coord e.2)
+          (old.coord (a, if a then right else left)) a ↔
+        BetweenWalls (old.coord e.1) (old.coord e.2) (old.coord (a, portColumn g j))
+
+theorem SpanAnchorPlacement.slots {old : PartialWallOrder first word columns}
+    {required : Finset (Column n)} {left right : Column n}
+    (placement : SpanAnchorPlacement old g required left right) :
+    InsertionSlots old g required (old.coord (false, left)) (old.coord (true, right) + 1) :=
+  InsertionSlots.across_anchors old placement.left_mem placement.right_mem placement.ordered
+    placement.containers placement.ports placement.agrees placement.contains
+
+/-- If a placement encloses an old tunnel, each slot can be taken
+next to an extreme wall of the enclosed tunnels. -/
+theorem InsertionSlots.exists_span_anchors {old : PartialWallOrder first word columns}
+    {required : Finset (Column n)} {lo hi : Nat} (slots : InsertionSlots old g required lo hi)
+    (kept : required ⊆ columns) (someRequired : required.Nonempty) :
+    ∃ left right, SpanAnchorPlacement old g required left right := by
+  classical
+  let enclosed := columns.filter (fun i => lo ≤ old.coord (false, i) ∧ old.coord (true, i) < hi)
+  have requiredMem (i : Column n) (im : i ∈ required) : i ∈ enclosed :=
+    Finset.mem_filter.mpr ⟨kept im, slots.contains i im⟩
+  obtain ⟨p, pm⟩ := someRequired
+  have nonempty : enclosed.Nonempty := ⟨p, requiredMem p pm⟩
+  obtain ⟨left, lm, earliest⟩ := Finset.exists_min_image enclosed (fun i => old.coord (false, i)) nonempty
+  obtain ⟨right, rm, latest⟩ := Finset.exists_max_image enclosed (fun i => old.coord (true, i)) nonempty
+  have leftOld := (Finset.mem_filter.mp lm).1
+  have rightOld := (Finset.mem_filter.mp rm).1
+  have leftBounds := (Finset.mem_filter.mp lm).2
+  have rightBounds := (Finset.mem_filter.mp rm).2
+  have inSpan {i : Column n} (im : i ∈ columns) (a : Bool)
+      (below : lo ≤ old.coord (a, i)) (above : old.coord (a, i) < hi) :
+      i ∈ enclosed := by
+    have same := slots.seams i im
+    have width := old.ordered _ im
+    refine Finset.mem_filter.mpr ⟨im, ?_⟩
+    cases a <;> unfold BetweenSlot at same <;> omega
+  have before (wall : Wall n) (wm : wall.2 ∈ columns) :
+      lo ≤ old.coord wall ↔ old.coord (false, left) ≤ old.coord wall := by
+    constructor
+    · intro lower
+      by_cases atTop : hi ≤ old.coord wall
+      · exact (old.ordered _ leftOld).le.trans (leftBounds.2.le.trans atTop)
+      · have m := inSpan wm wall.1 lower (Nat.lt_of_not_ge atTop)
+        obtain ⟨a, i⟩ := wall
+        have min := earliest i m
+        have width := old.ordered i wm
+        cases a
+        · exact min
+        · exact min.trans width.le
+    · exact leftBounds.1.trans
+  have after (wall : Wall n) (wm : wall.2 ∈ columns) :
+      old.coord wall < hi ↔ old.coord wall ≤ old.coord (true, right) := by
+    constructor
+    · intro upper
+      by_cases atBottom : old.coord wall < lo
+      · exact atBottom.le.trans (rightBounds.1.trans (old.ordered _ rightOld).le)
+      · have m := inSpan wm wall.1 (Nat.le_of_not_gt atBottom) upper
+        obtain ⟨a, i⟩ := wall
+        have max := latest i m
+        have width := old.ordered i wm
+        cases a
+        · exact width.le.trans max
+        · exact max
+    · exact (·.trans_lt rightBounds.2)
+  have lowSlot (a b : Wall n) (am : a.2 ∈ columns) (bm : b.2 ∈ columns) :
+      BetweenSlot (old.coord a) (old.coord b) lo ↔
+        BetweenSlot (old.coord a) (old.coord b) (old.coord (false, left)) := by
+    simp only [BetweenSlot, ← not_le, before a am, before b bm]
+  have highSlot (a b : Wall n) (am : a.2 ∈ columns) (bm : b.2 ∈ columns) :
+      BetweenSlot (old.coord a) (old.coord b) hi ↔
+        BetweenSlot (old.coord a) (old.coord b) (old.coord (true, right) + 1) := by
+    simp only [BetweenSlot, ← not_lt, after a am, after b bm, Nat.lt_succ_iff]
+  refine ⟨left, right, leftOld, rightOld, (earliest _ rm).trans (old.ordered _ rightOld).le, ?_, ?_, ?_, ?_⟩
+  · intro i im
+    exact (old.between_outer_anchor_slot leftOld im false).symm.trans
+      ((lowSlot (false, i) (true, i) im im).symm.trans
+        ((slots.seams i im).trans ((highSlot (false, i) (true, i) im im).trans
+          (old.between_outer_anchor_slot rightOld im true))))
+  · intro i im
+    exact ⟨(before _ (kept im)).mp (slots.contains i im).1, (after _ (kept im)).mp (slots.contains i im).2⟩
+  · intro j inc
+    exact ⟨(before _ (port_mem inc)).mp (slots.turns j inc).1, (after _ (port_mem inc)).mp (slots.turns j inc).2⟩
+  · intro j k inc retained side a b
+    let e := link word k b
+    have left := lowSlot e.1 e.2 retained.1 retained.2
+    have right := highSlot e.1 e.2 retained.1 retained.2
+    have region := slots.links j k inc retained side a b
+    cases a
+    · exact left.symm.trans region
+    · exact (betweenSlot_iff_betweenOuterSlot _ _ _ true).symm.trans (right.symm.trans region)
+
+/-- A ceiling that encloses a required old tunnel can be inserted
+exactly when its two extreme enclosed walls furnish anchor slots. -/
+theorem exists_extension_iff_span_anchors (old : PartialWallOrder first word columns)
+    (absent : g ∉ columns) (turns : EnclosingTurns columns g word) {required : Finset (Column n)}
+    (kept : required ⊆ columns) (someRequired : required.Nonempty) :
+    (∃ extension : PartialWallOrder first word (insert g columns),
+      SameComparisons columns extension.coord old.coord ∧
+      ∀ i ∈ required, InsideTunnel (coordinateInterval extension.coord i) (coordinateInterval extension.coord g)) ↔
+    ∃ left right, SpanAnchorPlacement old g required left right := by
+  rw [exists_extension_iff_slots old absent turns kept]
+  constructor
+  · rintro ⟨_, _, slots⟩
+    exact slots.exists_span_anchors kept someRequired
+  · rintro ⟨_, _, placement⟩
+    exact ⟨_, _, placement.slots⟩
+
 /-- An anchor supplies the slots for an enclosing tunnel whenever it
 contains the ports and its walls agree with theirs on incident pages. -/
 theorem InsertionSlots.around_anchor (old : PartialWallOrder first word columns)
@@ -38,32 +222,14 @@ theorem InsertionSlots.around_anchor (old : PartialWallOrder first word columns)
   have width := old.ordered q qm
   have bounds {i : Column n} (box : i = q ∨
       InsideTunnel (coordinateInterval old.coord i) (coordinateInterval old.coord q)) :
-      old.coord (false, q) ≤ old.coord (false, i) ∧ old.coord (true, i) < old.coord (true, q) + 1 := by
+      old.coord (false, q) ≤ old.coord (false, i) ∧ old.coord (true, i) ≤ old.coord (true, q) := by
     rcases box with rfl | contained
-    · exact ⟨le_rfl, Nat.lt_succ_self _⟩
-    · exact ⟨contained.1.le, contained.2.trans_le (Nat.le_succ _)⟩
-  refine ⟨by omega, ?_, fun i hi => bounds (inside i hi), fun j inc => bounds (ports j inc), ?_⟩
-  · intro i im
-    have iWidth := old.ordered i im
-    by_cases eq : i = q
-    · subst i
-      unfold BetweenSlot
-      omega
-    · rcases old.laminar im qm eq with apart | apart | nest | nest <;>
-        unfold BelowTunnel InsideTunnel coordinateInterval BetweenSlot at * <;> omega
-  · intro j k inc kept side a b
-    let e := link word k b
-    change BetweenSlot (old.coord e.1) (old.coord e.2)
-        (if a then old.coord (true, q) + 1 else old.coord (false, q)) ↔
-      BetweenWalls (old.coord e.1) (old.coord e.2) (old.coord (a, portColumn g j))
-    refine Iff.trans ?_ (agree j k inc kept side a b)
-    change BetweenSlot (old.coord (link word k b).1) (old.coord (link word k b).2)
-      (if a then old.coord (true, q) + 1 else old.coord (false, q)) ↔
-      BetweenOuterSlot (old.coord (link word k b).1) (old.coord (link word k b).2) (old.coord (a, q)) a
-    cases a
-    · rfl
-    · simp only [BetweenSlot, BetweenOuterSlot, ite_true]
-      omega
+    · exact ⟨le_rfl, le_rfl⟩
+    · exact ⟨contained.1.le, contained.2.le⟩
+  apply InsertionSlots.across_anchors old qm qm width.le (fun _ _ => Iff.rfl)
+    (fun j inc => bounds (ports j inc))
+  · simpa only [ite_self] using agree
+  · exact fun i im => bounds (inside i im)
 
 end MapFolding.TunnelInsertion
 
@@ -73,21 +239,24 @@ open StackAssembly TunnelInsertion
 
 variable {n : Nat} {first : Bool} {word : Fin (n + 1) → Junction}
 
-/-- A final west turn can enclose an anchor and the tunnels inside
-it while preserving the order of all prefix walls. -/
-theorem exists_layout_after_terminal_west_around_anchor
+/-- A final west turn can span two anchors with the same strict
+containers, preserving the order of all prefix walls. -/
+theorem exists_layout_after_terminal_west_across_anchors
     (old : TunnelWallOrder first (word ∘ Fin.castSucc)) (west : word (Fin.last n) = .west)
-    (q : Fin (n + 1))
-    (port : Fin.last n = q ∨
-      InsideTunnel (wallInterval old.wallRank (Fin.last n)) (wallInterval old.wallRank q))
+    (lo hi : Fin (n + 1))
+    (containers : ∀ i : Fin (n + 1),
+      InsideTunnel (wallInterval old.wallRank lo) (wallInterval old.wallRank i) ↔
+        InsideTunnel (wallInterval old.wallRank hi) (wallInterval old.wallRank i))
+    (port : old.wallRank (false, lo) ≤ old.wallRank (false, Fin.last n) ∧
+      old.wallRank (true, Fin.last n) ≤ old.wallRank (true, hi))
     (agree : ∀ k : Fin n, k.val % 2 = n % 2 → ∀ a b,
       let e := link (word ∘ Fin.castSucc) k b
-      BetweenOuterSlot (old.wallRank e.1).val (old.wallRank e.2).val (old.wallRank (a, q)).val a ↔
+      BetweenOuterSlot (old.wallRank e.1).val (old.wallRank e.2).val (old.wallRank (a, if a then hi else lo)).val a ↔
         BetweenWalls (old.wallRank e.1).val (old.wallRank e.2).val (old.wallRank (a, Fin.last n)).val) :
     ∃ full : TunnelWallOrder first word,
       (∀ a b : Wall n, full.wallRank (a.1, a.2.castSucc) < full.wallRank (b.1, b.2.castSucc) ↔
         old.wallRank a < old.wallRank b) ∧
-      ∀ i : Fin (n + 1), (i = q ∨ InsideTunnel (wallInterval old.wallRank i) (wallInterval old.wallRank q)) →
+      ∀ i : Fin (n + 1), (old.wallRank (false, lo) ≤ old.wallRank (false, i) ∧ old.wallRank (true, i) ≤ old.wallRank (true, hi)) →
         InsideTunnel (wallInterval full.wallRank i.castSucc) (wallInterval full.wallRank (Fin.last (n + 1))) := by
   classical
   obtain ⟨prior, prefixCmp, _⟩ := old.exists_layout_after_terminal_turn false west
@@ -96,7 +265,7 @@ theorem exists_layout_after_terminal_west_around_anchor
   let base := PartialWallOrder.restrict prior cols
   let lift (a : Wall n) : Wall (n + 1) := (a.1, a.2.castSucc)
   let copies := Finset.univ.filter (fun i : Fin (n + 1) =>
-    i = q ∨ InsideTunnel (wallInterval old.wallRank i) (wallInterval old.wallRank q))
+    old.wallRank (false, lo) ≤ old.wallRank (false, i) ∧ old.wallRank (true, i) ≤ old.wallRank (true, hi))
   let required := copies.image Fin.castSucc
   have keep (p : Fin (n + 1)) : p.castSucc ∈ cols := by simp [cols, g, Fin.castSucc_ne_last]
   have kept : required ⊆ cols := by
@@ -122,25 +291,48 @@ theorem exists_layout_after_terminal_west_around_anchor
     exact west
   have cmp (a b : Wall n) : base.coord (lift a) < base.coord (lift b) ↔ old.wallRank a < old.wallRank b :=
     prefixCmp a b
-  have box (i : Fin (n + 1)) (fits : InsideTunnel (wallInterval old.wallRank i) (wallInterval old.wallRank q)) :
-      InsideTunnel (coordinateInterval base.coord i.castSucc) (coordinateInterval base.coord q.castSucc) :=
-    ⟨(cmp (false, q) (false, i)).mpr fits.1, (cmp (true, i) (true, q)).mpr fits.2⟩
-  have slots : InsertionSlots base g required (base.coord (false, q.castSucc))
-      (base.coord (true, q.castSucc) + 1) := by
-    apply InsertionSlots.around_anchor base (keep q)
-      (fun j inc => by rw [endPort inc]; exact port.imp (congrArg Fin.castSucc) (box _))
+  have box (p q : Fin (n + 1)) :
+      InsideTunnel (coordinateInterval base.coord p.castSucc) (coordinateInterval base.coord q.castSucc) ↔
+        InsideTunnel (wallInterval old.wallRank p) (wallInterval old.wallRank q) :=
+    and_congr (cmp (false, q) (false, p)) (cmp (true, p) (true, q))
+  have width (p q : Wall n) : base.coord (lift p) ≤ base.coord (lift q) ↔
+      old.wallRank p ≤ old.wallRank q := by
+    simpa only [not_lt] using not_congr (cmp q p)
+  have fits (i : Fin (n + 1))
+      (bounds : old.wallRank (false, lo) ≤ old.wallRank (false, i) ∧
+        old.wallRank (true, i) ≤ old.wallRank (true, hi)) :
+      base.coord (false, lo.castSucc) ≤ base.coord (false, i.castSucc) ∧
+        base.coord (true, i.castSucc) ≤ base.coord (true, hi.castSucc) :=
+    ⟨(width _ _).mpr bounds.1, (width _ _).mpr bounds.2⟩
+  have between : base.coord (false, lo.castSucc) ≤ base.coord (true, hi.castSucc) :=
+    (fits (Fin.last n) port).1.trans
+      ((base.ordered _ (keep (Fin.last n))).le.trans (fits (Fin.last n) port).2)
+  have slots : InsertionSlots base g required (base.coord (false, lo.castSucc))
+      (base.coord (true, hi.castSucc) + 1) := by
+    apply InsertionSlots.across_anchors base (keep lo) (keep hi) between
+    · intro i m
+      have ne : i ≠ Fin.last (n + 1) := fun eq => absent (show Fin.last (n + 1) ∈ cols from eq ▸ m)
+      obtain ⟨r, rfl⟩ := Fin.eq_castSucc_of_ne_last ne
+      exact (box lo r).trans ((containers r).trans (box hi r).symm)
+    · intro j inc
+      rw [endPort inc]
+      exact fits _ port
     · intro j k inc keptCut same a b
       obtain ⟨t, rfl⟩ := castCut keptCut
       have region := agree t (by simpa only [endCut inc, Fin.val_last, Fin.val_castSucc] using same.symm) a b
       rw [endPort inc]
       let e := link (word ∘ Fin.castSucc) t b
-      change BetweenOuterSlot (base.coord (lift e.1)) (base.coord (lift e.2)) (base.coord (lift (a, q))) a ↔
-        BetweenWalls (base.coord (lift e.1)) (base.coord (lift e.2)) (base.coord (lift (a, Fin.last n)))
-      cases a <;> simpa only [BetweenOuterSlot, BetweenWalls, Bool.false_eq_true, ite_false, ite_true,
-        ← not_lt, cmp, ← Fin.lt_def, e] using region
+      cases a
+      · change BetweenOuterSlot (base.coord (lift e.1)) (base.coord (lift e.2)) (base.coord (lift (false, lo))) false ↔
+          BetweenWalls (base.coord (lift e.1)) (base.coord (lift e.2)) (base.coord (lift (false, Fin.last n)))
+        simpa only [BetweenOuterSlot, BetweenWalls, Bool.false_eq_true, ite_false, ← not_lt,
+          cmp, ← Fin.lt_def, e] using region
+      · change BetweenOuterSlot (base.coord (lift e.1)) (base.coord (lift e.2)) (base.coord (lift (true, hi))) true ↔
+          BetweenWalls (base.coord (lift e.1)) (base.coord (lift e.2)) (base.coord (lift (true, Fin.last n)))
+        simpa only [BetweenOuterSlot, BetweenWalls, ite_true, ← not_lt, cmp, ← Fin.lt_def, e] using region
     · intro i hm
       obtain ⟨p, hp, rfl⟩ := Finset.mem_image.mp hm
-      exact ((Finset.mem_filter.mp hp).2).imp (congrArg Fin.castSucc) (box p)
+      exact fits p (Finset.mem_filter.mp hp).2
   obtain ⟨next, preserves, encloses⟩ := (exists_extension_iff_slots base absent turns kept).mpr ⟨_, _, slots⟩
   have all (i : Column (n + 1)) : i ∈ insert g cols := by simp [cols]
   obtain ⟨full, fullCmp⟩ := next.complete all
@@ -152,6 +344,32 @@ theorem exists_layout_after_terminal_west_around_anchor
       Finset.mem_image.mpr ⟨i, Finset.mem_filter.mpr ⟨Finset.mem_univ i, fits⟩, rfl⟩
     have wrapped := encloses _ req
     exact ⟨(fullCmp (all _) (all _)).mpr wrapped.1, (fullCmp (all _) (all _)).mpr wrapped.2⟩
+
+/-- A final west turn can enclose an anchor and the tunnels inside
+it while preserving the order of all prefix walls. -/
+theorem exists_layout_after_terminal_west_around_anchor
+    (old : TunnelWallOrder first (word ∘ Fin.castSucc)) (west : word (Fin.last n) = .west)
+    (q : Fin (n + 1))
+    (port : Fin.last n = q ∨
+      InsideTunnel (wallInterval old.wallRank (Fin.last n)) (wallInterval old.wallRank q))
+    (agree : ∀ k : Fin n, k.val % 2 = n % 2 → ∀ a b,
+      let e := link (word ∘ Fin.castSucc) k b
+      BetweenOuterSlot (old.wallRank e.1).val (old.wallRank e.2).val (old.wallRank (a, q)).val a ↔
+        BetweenWalls (old.wallRank e.1).val (old.wallRank e.2).val (old.wallRank (a, Fin.last n)).val) :
+    ∃ full : TunnelWallOrder first word,
+      (∀ a b : Wall n, full.wallRank (a.1, a.2.castSucc) < full.wallRank (b.1, b.2.castSucc) ↔
+        old.wallRank a < old.wallRank b) ∧
+      ∀ i : Fin (n + 1), (i = q ∨ InsideTunnel (wallInterval old.wallRank i) (wallInterval old.wallRank q)) →
+        InsideTunnel (wallInterval full.wallRank i.castSucc) (wallInterval full.wallRank (Fin.last (n + 1))) := by
+
+  have bounds (i : Fin (n + 1)) (fits : i = q ∨ InsideTunnel (wallInterval old.wallRank i) (wallInterval old.wallRank q)) :
+      old.wallRank (false, q) ≤ old.wallRank (false, i) ∧ old.wallRank (true, i) ≤ old.wallRank (true, q) := by
+    rcases fits with rfl | inside
+    · exact ⟨le_rfl, le_rfl⟩
+    · exact ⟨inside.1.le, inside.2.le⟩
+  obtain ⟨full, compares, encloses⟩ := old.exists_layout_after_terminal_west_across_anchors west q q
+    (fun _ => Iff.rfl) (bounds _ port) (by simpa only [ite_self] using agree)
+  exact ⟨full, compares, fun i hi => encloses i (bounds i hi)⟩
 
 /-- Walls inside the same tunnel at a ray meet the same link intervals.
 The slots just outside either contained tunnel meet those intervals too. -/
