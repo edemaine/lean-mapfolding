@@ -894,7 +894,7 @@ private theorem fits : NestedCeilingSlots x h roof turn := by
   · intro k old same away _
     rcases samePage k old same with rfl | rfl
     · exact (away rfl).elim
-    · exact Or.inr ⟨1, by decide, Or.inl rfl, by decide, Or.inl (by unfold InGap; decide)⟩
+    · exact Or.inr ⟨1, by decide, Or.inl rfl, by decide, Or.inr (Or.inl (by unfold InGap; decide))⟩
 
 theorem layout (first : Bool)
     (smaller : ∀ v : List Junction, drawingSize v < drawingSize w → CompatibleDrawingOrders v) :
@@ -911,3 +911,98 @@ theorem layout (first : Bool)
   exact shape.exists_layout ord inj checked high lower smaller first
 
 end MapFolding.RemoteCeilingLinkExample
+
+namespace MapFolding.CeilingAroundPortExample
+
+open GluingCandidate RayDiagram RayFaceAccounting ComponentAssembly TunnelInsertion
+
+private abbrev w : List Junction := [.west, .east, .west, .west, .west]
+private def x : WordPoint w → Nat := ![5, 6, 0, 4, 1, 3, 2]
+private def h : RunIndex w → Nat := ![3, 5, 0, 1, 2, 4]
+
+/-- The roof turn's other gap is higher than the terminal port, so the
+slots directly inside the roof have no turn-band certificate. -/
+theorem inner_roof_slots_unavailable : ¬ NestedCeilingSlots x h 1 4 := by
+  intro fits
+  have band := fits.bands 0 (by decide) (by decide)
+  rcases band with ⟨same, _, _⟩ | ⟨_, _, path⟩ | ⟨_, away, _⟩
+  · exact (by decide : (0 : Fin w.length).castSucc ≠ (1 : Gap w)) same
+  · exact (by decide : ¬ (h (gapRun w 0) < h (gapRun w 4))) path.height_lt
+  · exact away rfl
+
+theorem shape : TerminalBeneathCeiling x h 1 5 := by
+  have ord : WordDrawingOrder x h := ⟨by decide, by decide, by decide⟩
+  have inj : Function.Injective h := by unfold Function.Injective; decide
+  have checked : check (drawWord x h) = true := by decide +kernel
+  apply TerminalBeneathCeiling.of_interior_highest_of_placement (turn := 4)
+    ord inj (drawWord_stations_separate_of_check ord checked) checked
+    ⟨by decide, by decide⟩ rfl (by decide) (by decide) (by decide)
+  refine Or.inr ⟨Or.inl (by unfold GapOverlap; decide), ?_⟩
+  intro i ig iq ip ov
+  have rises : ∀ i : Gap w, i ≠ 1 → i ≠ 5 → i ≠ 4 → GapOverlap x i 5 →
+      RisingOverlap x h i 4 := by
+    unfold RisingOverlap GapOverlap
+    decide +kernel
+  exact .single (rises i ig iq ip ov)
+
+end MapFolding.CeilingAroundPortExample
+
+namespace MapFolding.IsolatedRoofPortExample
+
+open GluingCandidate RayDiagram RayFaceAccounting ComponentAssembly TunnelInsertion
+
+private abbrev w : List Junction := [.west, .east, .north, .west, .north, .west]
+private def x : WordPoint w → Nat := ![5, 7, 0, 12, 13, 12, 3, 6]
+private def h : RunIndex w → Nat := ![2, 4, 0, 1, 3]
+
+private theorem separated (p : Gap w) (near : p = 5 ∨ Rising x h p 5) :
+    PortSeparatedFromLink x h p 3 :=
+  ⟨4, true, by decide, near, Or.inr (.single ⟨by unfold GapOverlap; decide, by decide⟩), Or.inl rfl⟩
+
+theorem remote_gap : ¬ ReachesRetainedCeiling x h 1 6 4 := by
+  have noStep : ∀ i : Gap w, ¬ RisingOverlap x h 4 i := by
+    unfold RisingOverlap GapOverlap
+    decide +kernel
+  have noRise (i : Gap w) (path : Rising x h 4 i) : False := by
+    induction path with
+    | single edge => exact noStep _ edge
+    | tail _ _ ih => exact ih
+  rintro (overlap | ⟨i, _, _, _, path⟩)
+  · exact (by unfold GapOverlap; decide : ¬ GapOverlap x 4 1) overlap
+  · exact noRise i path
+
+/-- Ray 4 separates the roof's port from turn 3. The direct geometric
+exposure certificate does not apply. -/
+theorem not_geometrically_exposed : ¬ GapExposesLink x h 2 3 := by
+  rintro (through | ⟨l, _⟩ | ⟨l, _⟩ | ⟨_, _, _, ray, _⟩)
+  · exact (by unfold InGap; decide : ¬ InGap x (markerPoint 3) 2) through
+  · exact (by decide : ¬ (h (gapRun w 3) < h (gapRun w 2))) l.height_lt
+  · exact (by decide : ¬ (h (gapRun w 2) < h (gapRun w 3))) l.height_lt
+  · cases ray
+
+theorem shape : TerminalBeneathCeiling x h 1 6 := by
+  have ord : WordDrawingOrder x h := ⟨by decide, by decide, by decide⟩
+  have inj : Function.Injective h := by unfold Function.Injective; decide
+  have checked : check (drawWord x h) = true := by decide +kernel
+  apply TerminalBeneathCeiling.of_interior_highest_of_slots (turn := 5)
+    ord inj (drawWord_stations_separate_of_check ord checked) checked
+    ⟨by decide, by decide⟩ rfl (by decide) (by decide) (by decide)
+  have kinds : ∀ k : Fin w.length, k ≠ 5 → k.val % 2 = 1 → k = 1 ∨ k = 3 := by decide
+  have path : Rising x h 2 5 := .single ⟨by unfold GapOverlap; decide, by decide⟩
+  refine ⟨?_, ?_, ?_⟩
+  · intro i ig iq contact
+    have overlap : ∀ i : Gap w, i ≠ 1 → i ≠ 6 →
+        (i = 5 ∨ GapOverlap x i 6) → GapOverlap x i 1 := by
+      unfold GapOverlap
+      decide +kernel
+    exact Or.inl (overlap i ig iq contact)
+  · intro k old page
+    rcases kinds k old page with rfl | rfl
+    · exact Or.inl ⟨rfl, rfl, path⟩
+    · exact Or.inr (Or.inr ⟨by decide, by decide, Or.inl (separated 5 (Or.inl rfl))⟩)
+  · intro k old page away _
+    rcases kinds k old page with rfl | rfl
+    · exact (away rfl).elim
+    · exact Or.inr ⟨1, by decide, Or.inl rfl, by decide, Or.inl (separated 2 (Or.inr path))⟩
+
+end MapFolding.IsolatedRoofPortExample

@@ -895,8 +895,9 @@ The deleted run can be restored just inside the roof when its port and
 its lower overlap contacts reach the roof by rising overlaps. The roof's
 own turn on the attaching page can certify that these slots avoid a
 retained link even when one of its gaps does not reach the roof.
-Turn bands, gaps passing through a junction, and ray separation certify
-that the attaching links do not cross the retained links.
+A retained ray can separate the roof's port from that link. If the
+terminal port already encloses all the required lower contacts, the
+restored tunnel can sit immediately around that port, inside the roof.
 Reversing the traversal gives the same reduction at the other endpoint.
 A ceiling can span two anchors with the same strict
 containers when the slots agree with the ports on each folded page.

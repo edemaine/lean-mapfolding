@@ -666,7 +666,7 @@ def RaisableCeilingAnchors {w : List Junction} (x : WordPoint w → Nat) (h : Ru
       NestedTerminalCeilingAnchorsWithClearPorts x h g c ∨
       ∃ turn : Fin w.length, turn.succ = c ∧ c = Fin.last w.length ∧
         (0 < g.val ∧ g.val < w.length) ∧
-        NestedCeilingSlots x h g turn)
+        TerminalCeilingPlacement x h g turn)
 
 private theorem rising_iff_of_same_run_height_order {hs : RunIndex w → Nat}
     (same : SameRunHeightOrder x h hs) (order : WordDrawingOrder x h) (p q : Gap w) :
@@ -735,13 +735,16 @@ theorem RaisableCeilingAnchors.exists_layout
       exact moved.exists_layout_of_terminal_ceiling ord inj (fun {_ _} => stations) valid
         ends raisedLow below smaller
     · have port : turn.castSucc ≠ g := fun eq => (ends.separate turn).1 ⟨eq, rfl⟩
-      have moved : NestedCeilingSlots x hs g turn := by
-        constructor
-        · simpa only [ReachesRetainedCeiling, ← rises] using fits.reaches
-        · simpa only [NestedCeilingClearPorts, PortSeparatedFromLink, GapExposesLink,
-            RaySideExposure, ← rises] using fits.bands
-        · simpa only [ReachesRetainedCeiling, GapExposesLink, RaySideExposure, ← rises] using fits.roofLinks
-      exact (TerminalBeneathCeiling.of_interior_highest_of_slots ord inj (fun {_ _} => stations) valid
+      have moved : TerminalCeilingPlacement x hs g turn := by
+        rcases fits with fits | aroundPort
+        · refine Or.inl ⟨?_, ?_, ?_⟩
+          · simpa only [ReachesRetainedCeiling, ← rises] using fits.reaches
+          · simpa only [NestedCeilingClearPorts, PortSeparatedFromLink, GapExposesLink,
+              RaySideExposure, ← rises] using fits.bands
+          · simpa only [ReachesRetainedCeiling, PortSeparatedFromLink, GapExposesLink, RaySideExposure,
+              ← rises] using fits.roofLinks
+        · exact Or.inr (by simpa only [ReachesRetainedCeiling, ← rises] using aroundPort)
+      exact (TerminalBeneathCeiling.of_interior_highest_of_placement ord inj (fun {_ _} => stations) valid
         interior terminal port raisedLow below moved).exists_layout ord inj valid raisedLow below smaller first
   exact ⟨layout, fun a b lt overlap => nested a b ((same.on_gap_overlap order overlap).mp lt) overlap⟩
 
