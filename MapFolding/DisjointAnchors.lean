@@ -36,6 +36,14 @@ theorem AnchorPlacement.as_span {old : PartialWallOrder first word columns} {req
     fun _ _ => Iff.rfl, fun i hi => bounds (placement.contains i hi), fun j inc => bounds (placement.ports j inc),
     by simpa only [ite_self] using placement.agrees⟩
 
+/-- The lower span lies in one region of the higher turn, or the lower
+port encloses the higher port so each link stays in its own band. -/
+def SpanClearsCeilingPort (coord : Wall n → Nat) (left right higherPort lowerPort : Column n) : Prop :=
+  coord (true, right) < coord (false, higherPort) ∨
+    coord (true, higherPort) < coord (false, left) ∨
+    InsideTunnel (coord (false, left), coord (true, right)) (coordinateInterval coord higherPort) ∨
+    InsideTunnel (coordinateInterval coord higherPort) (coordinateInterval coord lowerPort)
+
 /-- Two span placements preserve the lower order if their same-page
 links are separated or the second span fits in one region of the
 first turn. -/
@@ -55,10 +63,7 @@ theorem exists_extension_of_spans_with_clear_ports (old : PartialWallOrder first
       old.coord (true, gRight) < old.coord (false, cLeft) ∨
         (old.coord (false, gLeft) ≤ old.coord (false, cLeft) ∧
           old.coord (true, cRight) ≤ old.coord (true, gRight) ∧
-          (old.coord (true, cRight) < old.coord (false, portColumn g k) ∨
-            old.coord (true, portColumn g k) < old.coord (false, cLeft) ∨
-            (old.coord (false, portColumn g k) < old.coord (false, cLeft) ∧
-              old.coord (true, cRight) < old.coord (true, portColumn g k))))) :
+          SpanClearsCeilingPort old.coord cLeft cRight (portColumn g k) (portColumn c j))) :
     ∃ full : PartialWallOrder first word (insert c (insert g columns)),
       SameComparisons columns full.coord old.coord ∧
       (∀ i ∈ requiredG, InsideTunnel (coordinateInterval full.coord i) (coordinateInterval full.coord g)) ∧
@@ -187,16 +192,15 @@ theorem exists_extension_of_spans_with_clear_ports (old : PartialWallOrder first
           rw [midNew true, midOld _ upper.right_mem]
           simp only [hi, ite_true]
           omega
-        have region' : mid.coord (true, cRight) < mid.coord (false, port) ∨
-            mid.coord (true, port) < mid.coord (false, cLeft) ∨
-            (mid.coord (false, port) < mid.coord (false, cLeft) ∧
-              mid.coord (true, cRight) < mid.coord (true, port)) := by
-          rcases region with below | above | ⟨insideLeft, insideRight⟩
+        have region' : SpanClearsCeilingPort mid.coord cLeft cRight port (portColumn c j) := by
+          rcases region with below | above | ⟨insideLeft, insideRight⟩ | wrapsPort
           · exact Or.inl ((cmp upper.right_mem pm).mpr below)
           · exact Or.inr (Or.inl ((cmp pm upper.left_mem).mpr above))
-          · exact Or.inr (Or.inr ⟨(cmp pm upper.left_mem).mpr insideLeft,
-              (cmp upper.right_mem pm).mpr insideRight⟩)
-        rcases region' with below | above | ⟨insideLeft, insideRight⟩ <;>
+          · exact Or.inr (Or.inr (Or.inl ⟨(cmp pm upper.left_mem).mpr insideLeft,
+              (cmp upper.right_mem pm).mpr insideRight⟩))
+          · exact Or.inr (Or.inr (Or.inr ((liftInside pm (port_mem (cOld j inc))).mpr wrapsPort)))
+        simp only [SpanClearsCeilingPort, InsideTunnel, coordinateInterval] at region'
+        rcases region' with below | above | ⟨insideLeft, insideRight⟩ | ⟨portLeft, portRight⟩ <;>
           rcases ends with ⟨l, r⟩ | ⟨l, r⟩ <;> rw [l, r] <;> cases a <;> cases b <;>
           simp only [BetweenOuterSlot, BetweenWalls, Bool.false_eq_true, ite_false, ite_true] <;> omega
   let newSlots := InsertionSlots.across_anchors mid (keep _ upper.left_mem) (keep _ upper.right_mem)
@@ -506,10 +510,7 @@ theorem exists_layout_of_nested_ceiling_spans_of_clear_ports {w : List Junction}
       old.coord (true, cRight) ≤ old.coord (true, gRight))
     (clear : ∀ j k, IncidentCut ((Finset.univ.erase g).erase c) c j →
       IncidentCut ((Finset.univ.erase g).erase c) g k → j.val % 2 = k.val % 2 →
-      old.coord (true, cRight) < old.coord (false, portColumn g k) ∨
-        old.coord (true, portColumn g k) < old.coord (false, cLeft) ∨
-        (old.coord (false, portColumn g k) < old.coord (false, cLeft) ∧
-          old.coord (true, cRight) < old.coord (true, portColumn g k))) :
+      SpanClearsCeilingPort old.coord cLeft cRight (portColumn g k) (portColumn c j)) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
   classical
   let cols := (Finset.univ.erase g).erase c

@@ -489,8 +489,9 @@ def NestedTerminalCeilingAnchorsInDrawing {w : List Junction} (x : WordPoint w �
     CeilingAnchorInDrawing x h cols g q ∧ CeilingAnchorInDrawing x h cols c r ∧
     (r = q ∨ Rising x h r q)
 
-/-- On a shared page the lower anchor either rises to the higher
-port or retained rays separate the two. -/
+/-- On a shared page the lower anchor can lie inside the higher port
+or be separated from it by retained rays. The lower port can also
+contain the higher port. -/
 def NestedTerminalCeilingAnchorsWithClearPorts {w : List Junction}
     (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g c : Gap w) : Prop :=
   let cols := (Finset.univ.erase g).erase c
@@ -498,7 +499,8 @@ def NestedTerminalCeilingAnchorsWithClearPorts {w : List Junction}
     CeilingAnchorInDrawing x h cols g q ∧ CeilingAnchorInDrawing x h cols c r ∧
     (r = q ∨ Rising x h r q) ∧
     ∀ j k, IncidentCut cols c j → IncidentCut cols g k → j.val % 2 = k.val % 2 →
-      Rising x h r (portColumn g k) ∨ SeparatedByRetainedRays x h cols r (portColumn g k)
+      Rising x h r (portColumn g k) ∨ SeparatedByRetainedRays x h cols r (portColumn g k) ∨
+        Rising x h (portColumn g k) (portColumn c j)
 
 theorem NestedTerminalCeilingAnchorsInDrawing.with_clear_ports
     {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat} {g c : Gap w}
@@ -558,9 +560,10 @@ theorem NestedTerminalCeilingAnchorsWithClearPorts.exists_layout_of_lower_order
   apply exists_layout_of_nested_ceiling_spans_of_clear_ports order separate low below old nested
     outerAnchor.as_span innerAnchor.as_span inside inside
   intro j k jNew kNew same
-  rcases clear j k jNew kNew same with rise | ray
-  · exact Or.inr (Or.inr (compare_rising_in_lower_order old lower (@nested') rise (port_mem kNew)))
+  rcases clear j k jNew kNew same with rise | ray | aroundPort
+  · exact Or.inr (Or.inr (Or.inl (compare_rising_in_lower_order old lower (@nested') rise (port_mem kNew))))
   · exact (ray.realize old lower (@nested')).imp_right Or.inl
+  · exact Or.inr (Or.inr (Or.inr (compare_rising_in_lower_order old lower (@nested') aroundPort (port_mem jNew))))
 
 /-- Both end runs can be pruned together to give the lower order. -/
 theorem NestedTerminalCeilingAnchorsWithClearPorts.exists_layout
@@ -682,16 +685,19 @@ private theorem CeilingPortsExposedInDrawing.span (order : WordDrawingOrder x h)
 
 /-- A ceiling can enclose the entire retained order when its ports
 are exposed. The lower ceiling can use an anchor on a clear region of
-each shared page, or enclose the same retained order on different pages. -/
+each shared page, or enclose the same retained order when the shared
+pages have nested ports. -/
 def NestedCeilingsWithExposedOuterPorts {w : List Junction}
     (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g c : Gap w) : Prop :=
   let cols := (Finset.univ.erase g).erase c
   CeilingPortsExposedInDrawing x h cols g ∧
   ((∃ r ∈ cols, CeilingAnchorInDrawing x h cols c r ∧
       ∀ j k, IncidentCut cols c j → IncidentCut cols g k → j.val % 2 = k.val % 2 →
-        Rising x h r (portColumn g k) ∨ SeparatedByRetainedRays x h cols r (portColumn g k)) ∨
+        Rising x h r (portColumn g k) ∨ SeparatedByRetainedRays x h cols r (portColumn g k) ∨
+          Rising x h (portColumn g k) (portColumn c j)) ∨
     (CeilingPortsExposedInDrawing x h cols c ∧
-      ∀ j k, IncidentCut cols c j → IncidentCut cols g k → j.val % 2 ≠ k.val % 2))
+      ∀ j k, IncidentCut cols c j → IncidentCut cols g k →
+        j.val % 2 ≠ k.val % 2 ∨ Rising x h (portColumn g k) (portColumn c j)))
 
 theorem NestedCeilingsWithExposedOuterPorts.exists_layout_of_terminal_ceiling
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
@@ -741,15 +747,19 @@ theorem NestedCeilingsWithExposedOuterPorts.exists_layout_of_terminal_ceiling
     refine exists_layout_of_nested_ceiling_spans_of_clear_ports order ends.separate low below old nested
       outside place.as_span (outer.contains a am) (outer.contains a am) ?_
     intro j k jNew kNew same
-    rcases clear j k jNew kNew same with rise | ray
-    · exact Or.inr (Or.inr (compare_rising_in_lower_order old lower (@lowNested) rise (port_mem kNew)))
+    rcases clear j k jNew kNew same with rise | ray | aroundPort
+    · exact Or.inr (Or.inr (Or.inl (compare_rising_in_lower_order old lower (@lowNested) rise (port_mem kNew))))
     · exact (ray.realize old lower (@lowNested)).imp_right Or.inl
+    · exact Or.inr (Or.inr (Or.inr (compare_rising_in_lower_order old lower (@lowNested) aroundPort (port_mem jNew))))
   · obtain ⟨a, b, span⟩ := freeC.span order injective (fun {_ _} => stations) checked low below old nested
       (by simp) (enclosing_turns_of_lower_gaps order (by simp) (fun {p} => lowAt p)) nonempty
-    exact exists_layout_of_nested_ceiling_spans_of_clear_ports order ends.separate low below old nested
+    refine exists_layout_of_nested_ceiling_spans_of_clear_ports order ends.separate low below old nested
       outside { span with contains := fun i im => span.contains i (keepC im) }
-      (outer.contains a span.left_mem) (outer.contains b span.right_mem)
-      (fun j k jNew kNew same => (apart j k jNew kNew same).elim)
+      (outer.contains a span.left_mem) (outer.contains b span.right_mem) ?_
+    intro j k jNew kNew same
+    rcases apart j k jNew kNew with different | aroundPort
+    · exact (different same).elim
+    · exact Or.inr (Or.inr (Or.inr (compare_rising_in_lower_order old lower (@lowNested) aroundPort (port_mem jNew))))
 
 /-- Two singleton runs have compatible anchors. The roof is locally
 highest and the lower ceiling is locally highest among the other runs.
