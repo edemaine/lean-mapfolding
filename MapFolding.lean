@@ -218,6 +218,7 @@ import MapFolding.BoundaryCapTraversal
 import MapFolding.BoundaryCapOrders
 import MapFolding.RaySeparatorInduction
 import MapFolding.FinalCeilingOrders
+import MapFolding.DisjointAnchors
 import MapFolding.HighestGapOrders
 import MapFolding.CoveredCeilingSlices
 import MapFolding.CoveredCeilingSideCaps

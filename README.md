@@ -855,9 +855,10 @@ raises any locally highest run with a visible ray or an endpoint
 attachment. An enclosing tunnel can supply the slots for an endpoint
 attachment when its outer slots and the attaching port agree on which
 links enclose them. The redraw preserves the checks and all overlap
-nesting requirements. The remaining soundness cases have a highest gap
-with a single lower component and no locally highest run with any of
-these attachments.
+nesting requirements. Two disjoint highest gaps can also be added to a
+shared lower wall order using disjoint anchors. The remaining soundness
+cases have a highest gap with a single lower component and lack these
+attachment and two-ceiling certificates.
 The remaining north-opening completeness cases have at least five ray
 letters and four turns. They exclude both double-descent valley orientations
 and the turn sequences EEWE, EEWW, and WEWW.

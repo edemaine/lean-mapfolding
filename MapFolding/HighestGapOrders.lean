@@ -2,6 +2,7 @@ import MapFolding.FinalCeilingOrders
 import MapFolding.CoveredCeilingSideCaps
 import MapFolding.PairedCeilingContraction
 import MapFolding.RunHeightRedraw
+import MapFolding.DisjointAnchors
 
 /-! At the unique highest gap, a turn-only child can expose a wall for
 an attaching turn by sweeping the child together with the highest gap. -/
@@ -756,6 +757,35 @@ theorem single_lower_gap_of_highest_endpoint_without_visible_ray
   · exact together p q ends ne qOther
   · exact (together q p ends qOther ne).symm
 
+/-- A covered gap without visible rays has one lower component. -/
+theorem lower_component_of_invisible_covered_gap
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true) {g : Gap w}
+    (covered : GapCovered x h g) (invisible : ∀ j, ¬ VisibleToGap x h j g) :
+    ∃ q : Gap w, (gapSegment order injective q).height < (gapSegment order injective g).height ∧
+      ∀ p : Gap w, (gapSegment order injective p).height < (gapSegment order injective g).height →
+        (gapSegment order injective p).Within (gapSegment order injective g) →
+        (gapSegment order injective p).Within (gapSegment order injective q) := by
+  obtain ⟨m, ⟨chain⟩⟩ := exists_covered_ceiling_chain order injective (fun {_ _} => stations) checked covered
+  have zero : m = 0 := by
+    by_contra ne
+    let i : Fin m := ⟨0, Nat.pos_of_ne_zero ne⟩
+    exact invisible (chain.ray i).val (chain.ray i).property
+  obtain ⟨q, read⟩ := (gapSegment_bijective order injective).surjective (chain.component 0).val.val.ofBelowHeight
+  have own : chain.Owns 0 q := by
+    unfold CoveredCeilingChain.Owns
+    rw [read]
+    exact Within.refl _
+  have qLow := ((chain.mem_lowerColumns_iff_within checked).mp (chain.mem_lowerColumns.mpr ⟨0, own⟩)).1
+  refine ⟨q, qLow, ?_⟩
+  intro p low within
+  obtain ⟨t, pt⟩ := chain.mem_lowerColumns.mp ((chain.mem_lowerColumns_iff_within checked).mpr ⟨low, within⟩)
+  have first : t = 0 := Fin.ext (by have bound := t.isLt; omega)
+  unfold CoveredCeilingChain.Owns at pt
+  rwa [first, ← read] at pt
+
 /-- A covered highest gap with no visible rays has one lower
 component. The remaining gaps are all below its highest gap. -/
 theorem single_lower_gap_of_covered_highest_without_visible_ray
@@ -768,26 +798,10 @@ theorem single_lower_gap_of_covered_highest_without_visible_ray
     (noRay : ∀ j, ¬ VisibleToGap x h j g) :
     ∃ q : Gap w, h (gapRun w q) < h (gapRun w g) ∧
       ∀ p : Gap w, p ≠ g → (gapSegment order injective p).Within (gapSegment order injective q) := by
-  obtain ⟨m, ⟨chain⟩⟩ := exists_covered_ceiling_chain order injective (fun {_ _} => stations) checked covered
-  have zero : m = 0 := by
-    by_contra ne
-    let i : Fin m := ⟨0, Nat.pos_of_ne_zero ne⟩
-    exact noRay (chain.ray i).val (chain.ray i).property
-  obtain ⟨q, read⟩ := (gapSegment_bijective order injective).surjective (chain.component 0).val.val.ofBelowHeight
-  have own : chain.Owns 0 q := by
-    unfold CoveredCeilingChain.Owns
-    rw [read]
-    exact Within.refl _
-  have qLow := ((chain.mem_lowerColumns_iff_within checked).mp (chain.mem_lowerColumns.mpr ⟨0, own⟩)).1
-  refine ⟨q, by simpa only [Segment.height, gapSegment_height] using qLow, ?_⟩
-  intro p ne
-  have pLow : (gapSegment order injective p).height < (gapSegment order injective g).height := by
-    simpa only [Segment.height, gapSegment_height] using highest p ne
-  obtain ⟨t, pt⟩ := chain.mem_lowerColumns.mp
-    ((chain.mem_lowerColumns_iff_within checked).mpr ⟨pLow, within p⟩)
-  have first : t = 0 := Fin.ext (by have bound := t.isLt; omega)
-  unfold CoveredCeilingChain.Owns at pt
-  rwa [first, ← read] at pt
+  obtain ⟨q, qLow, owns⟩ := lower_component_of_invisible_covered_gap order injective
+    (fun {_ _} => stations) checked covered noRay
+  exact ⟨q, by simpa only [Segment.height, gapSegment_height] using qLow, fun p ne => owns p
+    (by simpa only [Segment.height, gapSegment_height] using highest p ne) (within p)⟩
 
 /-- Every other gap overlapping an endpoint ceiling reaches its
 attaching gap along strictly rising overlaps. -/
@@ -923,8 +937,58 @@ theorem exists_layout_of_attachable_local_maximum {w : List Junction}
   obtain ⟨layout, nested⟩ := produce
   exact ⟨layout, fun a b lt ov => nested a b ((same.on_gap_overlap order ov).mp lt) ov⟩
 
+/-- If the second highest gap is an interior gap remote from the highest
+run, the remaining columns form one sublevel below both ceilings. -/
+theorem common_base_of_disjoint_upper_gaps
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true)
+    (noCut : ∀ p : Gap w, 0 < p.val → p.val < w.length → ¬ Nonempty (CeilingCut x p))
+    (noRaise : ¬ HasAttachableLocalMaximum x h) {g q : Gap w}
+    (within : ∀ p : Gap w, p ≠ g → (gapSegment order injective p).Within (gapSegment order injective q))
+    (interior : 0 < q.val ∧ q.val < w.length)
+    (apart : ∀ t, RunContains x q t → ¬ RunContains x g t) :
+    ∃ base : Gap w, (gapSegment order injective base).height < (gapSegment order injective q).height ∧
+      ∀ p : Gap w, p ≠ g → p ≠ q → (gapSegment order injective p).Within (gapSegment order injective base) := by
+  have weak (p : Gap w) (ne : p ≠ g) : h (gapRun w p) ≤ h (gapRun w q) := by
+    simpa only [Segment.height, gapSegment_height] using (within p ne).height_le
+  have strict (p : Gap w) (ne : p ≠ g) (other : p ≠ q) :
+      (gapSegment order injective p).height < (gapSegment order injective q).height :=
+    lt_of_le_of_ne (within p ne).height_le
+      (fun eq => other (gapSegment_injective order injective ((within p ne).eq_of_height_eq checked eq)))
+  have invisible (j : Fin w.length) : ¬ VisibleToGap x h j q := by
+    intro sees
+    refine noRaise ⟨q, fun p t inQ inP => ?_, Or.inr (Or.inr (Or.inr ⟨j, sees⟩))⟩
+    exact weak p (fun eq => apart t inQ (eq ▸ inP))
+  have covered : GapCovered x h q := by
+    intro s lo hi
+    have other : ∃ p : Gap w, p ≠ q ∧ x (gapLeft w p) ≤ x s ∧ x s < x (gapRight w p) := by
+      by_contra! absent
+      apply noCut q interior.1 interior.2
+      exact ⟨⟨x s, ⟨lo, hi⟩, fun p ne => by have out := absent p ne; omega⟩⟩
+    obtain ⟨p, ne, pl, pr⟩ := other
+    have range := Horizontal.gap_in_run_span_of_gaps order.gaps p
+    have qRange := Horizontal.gap_in_run_span_of_gaps order.gaps q
+    have old : p ≠ g := fun eq => apart (x s) ⟨qRange.1.trans lo, hi.le.trans qRange.2⟩
+      (eq ▸ ⟨range.1.trans pl, pr.le.trans range.2⟩)
+    exact ⟨p, by simpa only [Segment.height, gapSegment_height] using strict p old ne,
+      range.1.trans pl, pr.trans_le range.2⟩
+  obtain ⟨base, low, owns⟩ := lower_component_of_invisible_covered_gap order injective
+    (fun {_ _} => stations) checked covered invisible
+  exact ⟨base, low, fun p ne nq => owns p (strict p ne nq) (within p ne)⟩
+
+/-- The top two ceilings can be inserted into one lower order using
+disjoint anchors. -/
+def HasDisjointTopCeilingAnchors {w : List Junction} (first : Bool)
+    (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g : Gap w) : Prop :=
+  ∃ c : Gap w, ¬ GapOverlap x g c ∧ h (gapRun w c) < h (gapRun w g) ∧
+    (∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w c)) ∧
+    DisjointCeilingAnchors first x h g c
+
 /-- The highest gap has a single lower component. No locally highest
-run has an applicable endpoint attachment or a visible ray. -/
+run has an applicable endpoint attachment or a visible ray, and
+the top two ceilings have no disjoint anchor placement. -/
 def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
     ∀ (w : List Junction),
       (∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) →
@@ -940,6 +1004,7 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
       (gapSegment order injective g).run.marks = [] →
       (∀ a, ¬ CeilingDecomposition order injective g a) →
       ¬ HasAttachableLocalMaximum x h →
+      ¬ HasDisjointTopCeilingAnchors first x h g →
       (GapCovered x h g ∨ g = 0 ∨ g = Fin.last w.length) →
       (∃ q : Gap w, h (gapRun w q) < h (gapRun w g) ∧
         ∀ p : Gap w, p ≠ g → (gapSegment order injective p).Within (gapSegment order injective q)) →
@@ -960,6 +1025,9 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
   by_cases promote : HasAttachableLocalMaximum x h
   · exact exists_layout_of_attachable_local_maximum order injective (fun {_ _} => stations)
       checked noCut noRays promote smaller first
+  by_cases anchored : HasDisjointTopCeilingAnchors first x h g
+  · obtain ⟨c, apart, lower, below, anchors⟩ := anchored
+    exact exists_layout_of_disjoint_ceiling_anchors order apart lower below anchors
   have noVisible (j : Fin w.length) : ¬ VisibleToGap x h j g := by
     intro sees
     refine promote ⟨g, fun p _ _ _ => ?_, Or.inr (Or.inr (Or.inr ⟨j, sees⟩))⟩
@@ -967,7 +1035,7 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
     · rw [eq]
     · exact (highest p eq).le
   have finish := remaining w smaller first x h order injective (fun {_ _} => stations) checked noCut noRays
-    g within highest marks noDecomposition promote
+    g within highest marks noDecomposition promote anchored
   by_cases relevant : GapCovered x h g
   · exact finish (Or.inl relevant)
       (single_lower_gap_of_covered_highest_without_visible_ray order injective
