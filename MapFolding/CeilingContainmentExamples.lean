@@ -1,5 +1,6 @@
 import MapFolding.TerminalRayCeiling
 import MapFolding.TurnContraction
+import MapFolding.NestedTerminalCeilings
 
 /-! A checked drawing can force component containments that no stack
 can realize simultaneously. Direct overlap nesting and enclosure by
@@ -850,3 +851,63 @@ theorem checked_and_no_root_enclosure :
     omega
 
 end MapFolding.ReducedReversedCeilingExample
+
+namespace MapFolding.RemoteCeilingLinkExample
+
+open GluingCandidate RayDiagram RayFaceAccounting ComponentAssembly TunnelInsertion
+
+private abbrev w : List Junction := [.west, .east, .west, .east, .east, .west]
+private def x : WordPoint w → Nat := ![2, 4, 0, 7, 5, 6, 1, 3]
+private def h : RunIndex w → Nat := ![3, 6, 0, 4, 2, 1, 5]
+private def roof : Gap w := 1
+private def turn : Fin w.length := 5
+
+/-- A link on the attaching page can have a gap with no rising path
+into the roof. -/
+theorem remote_gap : ¬ ReachesRetainedCeiling x h roof turn.succ 3 := by
+  rintro (touch | ⟨p, pg, pq, touch, rise⟩)
+  · exact (by unfold GapOverlap; decide : ¬ GapOverlap x 3 roof) touch
+  · have higher : ∀ p : Gap w, p ≠ roof → p ≠ turn.succ →
+        GapOverlap x p roof → ¬ (h (gapRun w 3) < h (gapRun w p)) := by
+      unfold GapOverlap
+      decide +kernel
+    exact higher p pg pq touch rise.height_lt
+
+private theorem fits : NestedCeilingSlots x h roof turn := by
+  have samePage : ∀ k : Fin w.length, k ≠ turn → k.val % 2 = turn.val % 2 →
+      k = 1 ∨ k = 3 := by decide
+  refine ⟨?_, ?_, ?_⟩
+  · intro p pg pq contact
+    apply Or.inl
+    rcases contact with rfl | overlap
+    · unfold GapOverlap
+      decide
+    · have touches : ∀ p : Gap w, p ≠ roof → p ≠ turn.succ →
+          GapOverlap x p turn.succ → GapOverlap x p roof := by
+        unfold GapOverlap
+        decide +kernel
+      exact touches p pg pq overlap
+  · intro k old same
+    rcases samePage k old same with rfl | rfl
+    · exact Or.inl ⟨rfl, rfl, .single ⟨by unfold GapOverlap; decide, by decide⟩⟩
+    · exact Or.inr (Or.inr ⟨by decide, by decide, Or.inr (Or.inl (by unfold InGap; decide))⟩)
+  · intro k old same away _
+    rcases samePage k old same with rfl | rfl
+    · exact (away rfl).elim
+    · exact Or.inr ⟨1, by decide, Or.inl rfl, by decide, Or.inl (by unfold InGap; decide)⟩
+
+theorem layout (first : Bool)
+    (smaller : ∀ v : List Junction, drawingSize v < drawingSize w → CompatibleDrawingOrders v) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  have ord : WordDrawingOrder x h := ⟨by decide, by decide, by decide⟩
+  have inj : Function.Injective h := by unfold Function.Injective; decide
+  have checked : check (drawWord x h) = true := by decide +kernel
+  have high : h (gapRun w turn.succ) < h (gapRun w roof) := by decide
+  have lower : ∀ i : Gap w, i ≠ roof → i ≠ turn.succ →
+      h (gapRun w i) < h (gapRun w turn.succ) := by decide
+  have shape : TerminalBeneathCeiling x h roof turn.succ :=
+    .of_interior_highest_of_slots ord inj (drawWord_stations_separate_of_check ord checked) checked
+      ⟨by decide, by decide⟩ rfl (by decide) high lower fits
+  exact shape.exists_layout ord inj checked high lower smaller first
+
+end MapFolding.RemoteCeilingLinkExample

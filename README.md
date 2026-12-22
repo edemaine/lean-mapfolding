@@ -891,10 +891,12 @@ the higher run. An overlapping terminal gap lies entirely under it by
 connector clearance. If the retained roof stays covered, the rays
 revealed by deletion have the balanced sum of the deleted run.
 This gives a shorter accepted word for the terminal pruning induction.
-When retained gaps reach the roof by rising overlaps within the prefix,
-slots just inside its walls can restore the deleted run. Retained turns,
-gaps passing through a junction, and ray separation certify that the
-attaching links do not cross the retained links.
+The deleted run can be restored just inside the roof when its port and
+its lower overlap contacts reach the roof by rising overlaps. The roof's
+own turn on the attaching page can certify that these slots avoid a
+retained link even when one of its gaps does not reach the roof.
+Turn bands, gaps passing through a junction, and ray separation certify
+that the attaching links do not cross the retained links.
 Reversing the traversal gives the same reduction at the other endpoint.
 A ceiling can span two anchors with the same strict
 containers when the slots agree with the ports on each folded page.

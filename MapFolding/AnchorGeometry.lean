@@ -666,8 +666,7 @@ def RaisableCeilingAnchors {w : List Junction} (x : WordPoint w → Nat) (h : Ru
       NestedTerminalCeilingAnchorsWithClearPorts x h g c ∨
       ∃ turn : Fin w.length, turn.succ = c ∧ c = Fin.last w.length ∧
         (0 < g.val ∧ g.val < w.length) ∧
-        (∀ p : Gap w, p ≠ g → p ≠ c → ReachesRetainedCeiling x h g c p) ∧
-        NestedCeilingClearPorts x h g turn)
+        NestedCeilingSlots x h g turn)
 
 private theorem rising_iff_of_same_run_height_order {hs : RunIndex w → Nat}
     (same : SameRunHeightOrder x h hs) (order : WordDrawingOrder x h) (p q : Gap w) :
@@ -719,7 +718,7 @@ theorem RaisableCeilingAnchors.exists_layout
   have valid := same.check order injective inj (fun {_ _} => stations) checked
   have rises := rising_iff_of_same_run_height_order same order
   obtain ⟨layout, nested⟩ : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x hs := by
-    rcases anchors with ⟨apart, disjoint⟩ | enclosed | ⟨turn, rfl, terminal, interior, reaches, bands⟩
+    rcases anchors with ⟨apart, disjoint⟩ | enclosed | ⟨turn, rfl, terminal, interior, fits⟩
     · obtain ⟨old, lowerOrder⟩ := ends.exists_lower_order ord inj valid raisedLow below smaller first
       have moved : DisjointCeilingAnchorsInDrawing x hs g c := by
         simpa only [DisjointCeilingAnchorsInDrawing, CeilingAnchorInDrawing,
@@ -736,13 +735,14 @@ theorem RaisableCeilingAnchors.exists_layout
       exact moved.exists_layout_of_terminal_ceiling ord inj (fun {_ _} => stations) valid
         ends raisedLow below smaller
     · have port : turn.castSucc ≠ g := fun eq => (ends.separate turn).1 ⟨eq, rfl⟩
-      have reaches' : ∀ p : Gap w, p ≠ g → p ≠ turn.succ → ReachesRetainedCeiling x hs g turn.succ p := by
-        simpa only [ReachesRetainedCeiling, ← rises] using reaches
-      have bands' : NestedCeilingClearPorts x hs g turn := by
-        simpa only [NestedCeilingClearPorts, PortSeparatedFromLink, GapExposesLink,
-          RaySideExposure, ← rises] using bands
-      exact (TerminalBeneathCeiling.of_interior_highest ord inj (fun {_ _} => stations) valid
-        interior terminal port raisedLow below reaches' bands').exists_layout ord inj valid raisedLow below smaller first
+      have moved : NestedCeilingSlots x hs g turn := by
+        constructor
+        · simpa only [ReachesRetainedCeiling, ← rises] using fits.reaches
+        · simpa only [NestedCeilingClearPorts, PortSeparatedFromLink, GapExposesLink,
+            RaySideExposure, ← rises] using fits.bands
+        · simpa only [ReachesRetainedCeiling, GapExposesLink, RaySideExposure, ← rises] using fits.roofLinks
+      exact (TerminalBeneathCeiling.of_interior_highest_of_slots ord inj (fun {_ _} => stations) valid
+        interior terminal port raisedLow below moved).exists_layout ord inj valid raisedLow below smaller first
   exact ⟨layout, fun a b lt overlap => nested a b ((same.on_gap_overlap order overlap).mp lt) overlap⟩
 
 end MapFolding.ComponentAssembly
