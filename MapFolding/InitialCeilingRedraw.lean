@@ -382,16 +382,16 @@ theorem TerminalCeilingPlacement.exists_layout_below_highest_initial {w : List J
   exists_layout_of_extended_initial_placement fits.of_extended_initial_roof order injective checked
     terminal separate high lower smaller first
 
-/-- An overlapping second-highest gap cannot pass through the downward
-turn after the highest initial gap. Extending the initial gap therefore
-covers the second-highest gap from end to end. -/
+/-- A second-highest gap cannot pass through the downward turn after
+the highest initial gap. If it starts before that turn, extending the
+initial gap covers it from end to end. -/
 private theorem terminal_gap_inside_extended_initial {w : List Junction}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat} {turn : Fin w.length}
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
     (checked : check (drawWord x h) = true) (separate : turn.castSucc ≠ 0)
     (high : h (gapRun w turn.succ) < h (gapRun w 0))
     (lower : ∀ i : Gap w, i ≠ 0 → i ≠ turn.succ → h (gapRun w i) < h (gapRun w turn.succ))
-    (overlap : GapOverlap x 0 turn.succ) :
+    (reaches : x (gapLeft w turn.succ) < x (gapRight w 0)) :
     extendOrigin x (gapLeft w 0) ≤ extendOrigin x (gapLeft w turn.succ) ∧
       extendOrigin x (gapRight w turn.succ) ≤ extendOrigin x (gapRight w 0) := by
   let j : Fin w.length := ⟨0, Nat.zero_lt_of_lt turn.isLt⟩
@@ -405,7 +405,7 @@ private theorem terminal_gap_inside_extended_initial {w : List Junction}
   have right : x (gapRight w turn.succ) ≤ x (gapRight w 0) := by
     by_contra outside
     have pass : InGap x (markerPoint j) turn.succ :=
-      endpoint.symm ▸ ⟨overlap.2, Nat.lt_of_not_ge outside⟩
+      endpoint.symm ▸ ⟨reaches, Nat.lt_of_not_ge outside⟩
     have levels := height_outside_turn_of_through order injective (fun {_ _} => stations)
       clear (j := j) (by rw [east]; rfl) pass
     rw [first] at levels
@@ -424,6 +424,16 @@ private theorem TerminalCeilingPlacement.of_enclosed_port_contacts {w : List Jun
       GapOverlap x i turn.succ → Rising x h i turn.castSucc) : TerminalCeilingPlacement x h g turn :=
   Or.inr (Or.inl ⟨Or.inl ⟨across.1.trans_le inside.2, inside.1.trans_lt across.2⟩, contacts⟩)
 
+/-- Extending the initial roof to the left can reach the other ceiling. -/
+def InitialRoofReaches {w : List Junction} (x : WordPoint w → Nat) (g q : Gap w) : Prop :=
+  g = 0 ∧ x (gapLeft w q) < x (gapRight w g)
+
+/-- Extending the final roof in its direction of travel can reach the other ceiling. -/
+def FinalRoofReaches {w : List Junction} (x : WordPoint w → Nat) (g q : Gap w) : Prop :=
+  g = Fin.last w.length ∧
+    if goingRight w g.val then x (gapLeft w g) < x (gapRight w q)
+    else x (gapLeft w q) < x (gapRight w g)
+
 /-- When the contacts below a final ceiling rise to its port, the port
 overlaps the roof after extending an initial roof. For an interior roof,
 connector clearance already encloses the final ceiling under it. -/
@@ -434,7 +444,7 @@ theorem exists_layout_below_highest_of_final_port_contacts {w : List Junction}
     (terminal : turn.succ = Fin.last w.length) (separate : turn.castSucc ≠ g)
     (high : h (gapRun w turn.succ) < h (gapRun w g))
     (lower : ∀ i : Gap w, i ≠ g → i ≠ turn.succ → h (gapRun w i) < h (gapRun w turn.succ))
-    (overlap : GapOverlap x g turn.succ)
+    (reach : GapOverlap x g turn.succ ∨ InitialRoofReaches x g turn.succ)
     (contacts : ∀ i : Gap w, i ≠ g → i ≠ turn.succ → i ≠ turn.castSucc →
       GapOverlap x i turn.succ → Rising x h i turn.castSucc)
     (smaller : ∀ v, drawingSize v < drawingSize w → CompatibleDrawingOrders v) (first : Bool) :
@@ -448,7 +458,8 @@ theorem exists_layout_below_highest_of_final_port_contacts {w : List Junction}
   have across := RayStationStack.incident_gaps_overlap_of_turn order kind
   by_cases atStart : g = 0
   · subst g
-    have inside := terminal_gap_inside_extended_initial order injective checked separate high lower overlap
+    have inside := terminal_gap_inside_extended_initial order injective checked separate high lower
+      (reach.elim (fun overlap => overlap.2) And.right)
     have fits := TerminalCeilingPlacement.of_enclosed_port_contacts across.extendOrigin inside (by
       intro i old tip attaching contact
       exact (contacts i old tip attaching
@@ -456,6 +467,7 @@ theorem exists_layout_below_highest_of_final_port_contacts {w : List Junction}
     exact exists_layout_of_extended_initial_placement fits order injective checked terminal separate
       high lower smaller first
   · have distinct : turn.succ ≠ g := fun same => (lt_irrefl _) (same ▸ high)
+    have overlap := reach.resolve_right (fun reaches => atStart reaches.1)
     have interior : 0 < g.val ∧ g.val < w.length := by
       refine ⟨Nat.pos_of_ne_zero (fun eq => atStart (Fin.ext eq)), ?_⟩
       exact lt_of_le_of_ne (Nat.le_of_lt_succ g.isLt) (fun eq => distinct (terminal.trans (Fin.ext eq).symm))
@@ -486,7 +498,7 @@ theorem exists_layout_below_highest_of_initial_port_contacts {w : List Junction}
     (high : h (gapRun w turn.castSucc) < h (gapRun w g))
     (lower : ∀ i : Gap w, i ≠ g → i ≠ turn.castSucc →
       h (gapRun w i) < h (gapRun w turn.castSucc))
-    (overlap : GapOverlap x g turn.castSucc)
+    (reach : GapOverlap x g turn.castSucc ∨ FinalRoofReaches x g turn.castSucc)
     (contacts : ∀ i : Gap w, i ≠ g → i ≠ turn.castSucc → i ≠ turn.succ →
       GapOverlap x i turn.castSucc → Rising x h i turn.succ)
     (smaller : ∀ v, drawingSize v < drawingSize w → CompatibleDrawingOrders v) (first : Bool) :
@@ -535,8 +547,45 @@ theorem exists_layout_below_highest_of_initial_port_contacts {w : List Junction}
   have size : drawingSize v = drawingSize w := by
     rw [show v = reverseWord w from read]
     simp [drawingSize, reverseWord, List.countP_map, Function.comp_def]
+  have span : GapOverlap xs (e g) j.succ ∨ InitialRoofReaches xs (e g) j.succ := by
+    rw [jt]
+    rcases reach with overlap | ⟨rfl, reaches⟩
+    · exact Or.inl ((across _ _).mpr overlap)
+    · have roof : e (Fin.last w.length) = (0 : Gap v) := Fin.ext (by rw [index]; simp)
+      rw [roof]
+      refine Or.inr ⟨rfl, ?_⟩
+      have attach : points (Fin.last w.length).castSucc = gapRight v 0 := Fin.ext (by
+        rw [(pointData _).1]
+        change w.length + 1 - w.length = 1
+        omega)
+      have free : points (Fin.last w.length).succ = gapLeft v 0 := Fin.ext (by
+        rw [(pointData _).1]
+        simp [show gapLeft v 0 = 0 by rfl])
+      have right := (pointData (Fin.last w.length).castSucc).2
+      have left := (pointData (Fin.last w.length).succ).2
+      rw [attach] at right
+      rw [free] at left
+      have oldOrder := order.gaps (Fin.last w.length)
+      have newOrder := ord.gaps (0 : Gap v)
+      change xs (gapLeft v 0) < xs (gapRight v 0) at newOrder
+      change xs (gapLeft v (e turn.castSucc)) < xs (gapRight v 0)
+      have roofLeft : gapLeft w (Fin.last w.length) =
+          if goingRight w w.length then (Fin.last w.length).castSucc else (Fin.last w.length).succ := rfl
+      have roofRight : gapRight w (Fin.last w.length) =
+          if goingRight w w.length then (Fin.last w.length).succ else (Fin.last w.length).castSucc := rfl
+      have ends := (gapData turn.castSucc).2.2.2
+      have leftBound := (gapData turn.castSucc).2.1
+      have rightBound := (gapData turn.castSucc).2.2.1
+      change (xs (gapLeft v (e turn.castSucc)), xs (gapRight v (e turn.castSucc))) =
+        (if mirror then (bound - x (gapRight w turn.castSucc), bound - x (gapLeft w turn.castSucc))
+          else (x (gapLeft w turn.castSucc), x (gapRight w turn.castSucc))) at ends
+      change x (gapLeft w turn.castSucc) ≤ bound at leftBound
+      change x (gapRight w turn.castSucc) ≤ bound at rightBound
+      cases dir : goingRight w w.length <;> cases mirror <;>
+        simp only [Fin.val_last, roofLeft, roofRight, dir, Bool.false_eq_true, ↓reduceIte] at reaches oldOrder <;>
+        simp only [Bool.false_eq_true, ↓reduceIte, Prod.mk.injEq] at right left ends <;> omega
   obtain ⟨layout, nesting⟩ := exists_layout_below_highest_of_final_port_contacts ord inj valid final notRoof
-    (by rwa [jt, level, level]) below (by rw [jt]; exact (across _ _).mpr overlap)
+    (by rwa [jt, level, level]) below span
     portContacts (fun u lt => smaller u (lt.trans_eq size)) first
   exact exists_layout_of_reversed_nesting read e index level (fun a b => (across a b).mpr) layout nesting first
 
