@@ -2,6 +2,7 @@ import MapFolding.FinalCeilingOrders
 import MapFolding.DisjointAnchors
 import MapFolding.TerminalWindow
 import MapFolding.NestedTerminalCeilings
+import MapFolding.InitialCeilingRedraw
 import MapFolding.RunHeightRedraw
 
 namespace MapFolding.ComponentAssembly
@@ -677,7 +678,6 @@ def RaisableCeilingAnchors {w : List Junction} (x : WordPoint w → Nat) (h : Ru
     ((¬ GapOverlap x g c ∧ DisjointCeilingAnchorsInDrawing x h g c) ∨
       NestedTerminalCeilingAnchorsWithClearPorts x h g c ∨
       ∃ turn : Fin w.length, turn.succ = c ∧ c = Fin.last w.length ∧
-        ((0 < g.val ∧ g.val < w.length) ∨ GapUncoveredAfterRemovingCeiling x g c) ∧
         TerminalCeilingPlacement x h g turn)
 
 private theorem rising_iff_of_same_run_height_order {hs : RunIndex w → Nat}
@@ -730,7 +730,7 @@ theorem RaisableCeilingAnchors.exists_layout
   have valid := same.check order injective inj (fun {_ _} => stations) checked
   have rises := rising_iff_of_same_run_height_order same order
   obtain ⟨layout, nested⟩ : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x hs := by
-    rcases anchors with ⟨apart, disjoint⟩ | enclosed | ⟨turn, rfl, terminal, supported, fits⟩
+    rcases anchors with ⟨apart, disjoint⟩ | enclosed | ⟨turn, rfl, terminal, fits⟩
     · obtain ⟨old, lowerOrder⟩ := ends.exists_lower_order ord inj valid raisedLow below smaller first
       have moved : DisjointCeilingAnchorsInDrawing x hs g c := by
         simpa only [DisjointCeilingAnchorsInDrawing, CeilingAnchorInDrawing,
@@ -761,8 +761,16 @@ theorem RaisableCeilingAnchors.exists_layout
             (rises _ _).mp fit.port,
             by simpa only [← rises] using fit.covers,
             by simpa only [GapLinkRegionAgreement, GapExposesLink, RaySideExposure, ← rises] using fit.links⟩
-      exact (TerminalBeneathCeiling.of_nonadjacent_highest ord inj (fun {_ _} => stations) valid
-        supported terminal port raisedLow below moved).exists_layout ord inj valid raisedLow below smaller first
+      by_cases atStart : g = 0
+      · subst g
+        exact moved.exists_layout_below_highest_initial ord inj valid terminal port raisedLow below smaller first
+      · have interior : 0 < g.val ∧ g.val < w.length := by
+          refine ⟨Nat.pos_of_ne_zero (fun eq => atStart (Fin.ext eq)), ?_⟩
+          apply lt_of_le_of_ne (Nat.le_of_lt_succ g.isLt)
+          intro atEnd
+          exact distinct ((Fin.ext atEnd).trans terminal.symm)
+        exact (TerminalBeneathCeiling.of_interior_highest_of_placement ord inj (fun {_ _} => stations) valid
+          interior terminal port raisedLow below moved).exists_layout ord inj valid raisedLow below smaller first
   exact ⟨layout, fun a b lt overlap => nested a b ((same.on_gap_overlap order overlap).mp lt) overlap⟩
 
 end MapFolding.ComponentAssembly
