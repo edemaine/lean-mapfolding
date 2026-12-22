@@ -1469,3 +1469,102 @@ theorem decomposition : CeilingDecomposition order inj (4 : Gap w) 4 := by
     decide
 
 end MapFolding.SecondCeilingSeparatePageExample
+
+namespace MapFolding.SecondCeilingEnclosingPortExample
+
+open GluingCandidate RayDiagram RayDiagram.Segment RayFaceAccounting ComponentAssembly TunnelInsertion
+
+private abbrev w : List Junction := [.west, .east, .east, .east, .east, .west]
+private def x : WordPoint w → Nat := ![6, 8, 1, 4, 3, 7, 0, 5]
+private def h : RunIndex w → Nat := ![3, 6, 5, 4, 2, 0, 1]
+private theorem order : WordDrawingOrder x h := ⟨by decide, by decide, by decide⟩
+private theorem inj : Function.Injective h := by unfold Function.Injective; decide
+private noncomputable abbrev seg := gapSegment order inj
+private noncomputable abbrev sub (p : Gap w) := sublevelColumns (order := order) (injective := inj) (seg p)
+private abbrev level (p : Gap w) := h (gapRun w p)
+private abbrev baseCols : Finset (Gap w) := {0, 3, 4, 5, 6}
+
+theorem checked : check (drawWord x h) = true := by decide
+
+private theorem heights (p : Gap w) : (seg p).height = level p := gapSegment_height order inj p
+
+private theorem compared {p q : Gap w} (lo : level p ≤ level q) (ov : GapOverlap x p q) :
+    (seg p).Within (seg q) := Within.of_overlap (by simpa only [heights] using lo) ov
+
+private theorem baseOwns (p : Gap w) (lo : level p ≤ level 3) : (seg p).Within (seg 3) := by
+  have cases : ∀ p : Gap w, level p ≤ level 3 → p = 0 ∨ p = 3 ∨ p = 4 ∨ p = 5 ∨ p = 6 := by decide
+  rcases cases p lo with rfl | rfl | rfl | rfl | rfl
+  · have join : (seg 4).Within (seg 0) := compared (by decide) (by unfold GapOverlap; decide)
+    have path : ConnectedBelow (seg 3).height (seg 0) (seg 4) :=
+      join.symm.mono (by simp only [heights]; decide)
+    exact path.trans (compared (by decide) (by unfold GapOverlap; decide))
+  · exact Within.refl _
+  all_goals exact compared (by decide) (by unfold GapOverlap; decide)
+
+private theorem secondOwns (p : Gap w) (ne : p ≠ 1) : (seg p).Within (seg 2) := by
+  have cases : ∀ p : Gap w, p ≠ 1 → p = 2 ∨ level p ≤ level 3 := by decide
+  rcases cases p ne with rfl | lo
+  · exact Within.refl _
+  · exact (baseOwns p lo).trans (compared (by decide) (by unfold GapOverlap; decide))
+
+private theorem highestOwns (p : Gap w) : (seg p).Within (seg 1) := by
+  by_cases eq : p = 1
+  · exact eq ▸ Within.refl _
+  · exact (secondOwns p eq).trans (compared (by decide) (by unfold GapOverlap; decide))
+
+private theorem columnsBase : sub 3 = baseCols := by
+  have iffLow : ∀ p : Gap w, p ∈ baseCols ↔ level p ≤ level 3 := by decide
+  ext p
+  rw [mem_sublevelColumns, iffLow p]
+  exact ⟨fun own => by simpa only [heights] using own.height_le, baseOwns p⟩
+
+private theorem columnsSecond : sub 2 = insert 2 baseCols := by
+  have iffMem : ∀ p : Gap w, p ∈ insert 2 baseCols ↔ p ≠ 1 := by decide
+  ext p
+  rw [mem_sublevelColumns, iffMem p]
+  refine ⟨fun own eq => ?_, secondOwns p⟩
+  have lo := own.height_le
+  rw [eq, heights, heights] at lo
+  exact (by decide : ¬ level 1 ≤ level 2) lo
+
+private theorem rightSpan : (seg (3 : Gap w)).spanRight = 8 := by
+  have lower : 8 ≤ (seg (3 : Gap w)).spanRight := (span_bounds (baseOwns 0 (by decide))).2
+  obtain ⟨edge, _, atRight⟩ := (seg (3 : Gap w)).spanRight_attained
+  obtain ⟨p, rfl⟩ := (gapSegment_bijective order inj).2 edge
+  exact le_antisymm (atRight.symm.trans_le ((show ∀ p : Gap w, x (gapRight w p) ≤ 8 by decide) p)) lower
+
+/-- The highest ceiling's port at gap 0 does not rise to the second ceiling. -/
+theorem no_rising_path : ¬ Rising x h (0 : Gap w) 2 := by
+  intro path
+  obtain ⟨p, step, rest⟩ := Relation.TransGen.head'_iff.mp path
+  have bound : level p ≤ level 2 :=
+    (Relation.reflTransGen_iff_eq_or_transGen.mp rest).elim
+      (fun eq => eq ▸ le_rfl) (fun path => (Rising.height_lt path).le)
+  have noStep : ∀ p : Gap w, level p ≤ level 2 → ¬ RisingOverlap x h 0 p := by
+    unfold RisingOverlap GapOverlap
+    decide
+  exact noStep p bound step
+
+/-- Both turns use page zero. The second ceiling attaches to gap 3,
+which is the base's enclosing tunnel. -/
+theorem decomposition : CeilingDecomposition order inj (1 : Gap w) 1 := by
+  apply HasSecondCeilingWithFittingPorts.decomposition (q := 2) ?_ highestOwns (by decide) secondOwns
+  refine ⟨3, 3, by simp only [heights]; decide, ?_, .turns (fun j _ _ => ?_), ?_, ?_⟩
+  · change insert 2 (sub 3) = sub 2
+    rw [columnsBase, columnsSecond]
+  · exact (show ∀ j : Fin w.length, (w.get j).switchWalls = false by decide) j
+  · intro j p leaves inc own _
+    have which : ∀ (j : Fin w.length) (p : Gap w), ¬ RetainedCut baseCols j →
+        GapIncident p j → p ∈ baseCols → j = 0 ∨ p = 3 := by
+      unfold RetainedCut GapIncident
+      decide
+    rcases which j p (columnsBase ▸ leaves) inc (columnsBase ▸ mem_sublevelColumns.mpr own) with rfl | rfl
+    · exact Or.inl (Or.inr rightSpan.symm)
+    · exact Or.inr rfl
+  · intro j k cut _ _ _
+    have anchor : ∀ j : Fin w.length, IncidentCut baseCols 2 j → portColumn 2 j = 3 := by
+      unfold IncidentCut portColumn
+      decide
+    exact Or.inr (Or.inr (anchor j (columnsBase ▸ cut)).symm)
+
+end MapFolding.SecondCeilingEnclosingPortExample

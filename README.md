@@ -920,8 +920,11 @@ roof must be highest wherever it meets another run, and its companion
 must be highest at each overlap among the remaining runs. Raising the
 pair preserves the drawing checks and the rising paths that certify
 the anchor slots or the placement of a final run just inside the roof.
-A shared base also supports two ceilings whose attaching turns use
-different folded pages.
+Two ceilings on different folded pages can attach to a shared base.
+On the same page, the exterior port can fit the second ceiling through
+a rising path to its attaching tunnel or through the base enclosure.
+When the base root spans its component, the two exterior turns
+are at opposite ends and use different folded pages.
 The remaining north-opening completeness cases have at least seven ray
 letters and four turns.
 They exclude both double-descent valley orientations

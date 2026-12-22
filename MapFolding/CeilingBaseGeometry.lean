@@ -77,6 +77,29 @@ theorem exterior_port_at_spanning_root
   · exact impossible (Or.inl ⟨rfl, rfl⟩) (fun mem => outside ⟨pm, mem_sublevelColumns.mpr mem⟩)
   · exact impossible (Or.inr ⟨rfl, rfl⟩) (fun mem => outside ⟨mem_sublevelColumns.mpr mem, pm⟩)
 
+/-- Distinct exterior ports at the ends of the same span use opposite
+folded pages when one port is a turn. -/
+theorem span_end_ports_use_opposite_pages
+    (checked : check (drawWord x h) = true) {j k : Fin w.length}
+    (different : j ≠ k) (turn : (w.get j).switchWalls = false)
+    (atJ : x (markerPoint j) = (gapSegment order inj b).spanLeft ∨
+      x (markerPoint j) = (gapSegment order inj b).spanRight)
+    (atK : x (markerPoint k) = (gapSegment order inj b).spanLeft ∨
+      x (markerPoint k) = (gapSegment order inj b).spanRight) :
+    j.val % 2 ≠ k.val % 2 := by
+  have apart : x (markerPoint j) ≠ x (markerPoint k) := fun eq =>
+    different (markerPoint_injective (drawWord_stations_separate_of_check order checked (station_of_turn turn) eq))
+  have sides := spanSidesOpposite_of_check order inj checked b
+  intro page
+  have parity : (markerPoint j).val % 2 = (markerPoint k).val % 2 := by
+    change (j.val + 1) % 2 = (k.val + 1) % 2
+    omega
+  rcases atJ with leftJ | rightJ <;> rcases atK with leftK | rightK
+  · exact apart (leftJ.trans leftK.symm)
+  · exact sides _ _ leftJ rightK parity
+  · exact sides _ _ leftK rightJ parity.symm
+  · exact apart (rightJ.trans rightK.symm)
+
 /-- An attaching turn transfers a common exterior phase of a base to
 the new ceiling. The remaining turns either leave at the ceiling or
 were already exterior to the base. -/
