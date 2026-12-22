@@ -588,6 +588,64 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_left_cap
 
 open DiagramSeparator RayParity
 
+private theorem exists_visible_ray_at_of_no_lower_straddler
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    {g : Gap w} {j : Fin w.length} (ray : (w.get j).switchWalls = true)
+    (through : InGap x (markerPoint j) g)
+    (above : ∀ k : Fin w.length, (w.get k).switchWalls = true →
+      InGap x (markerPoint k) g → h (gapRun w k.castSucc) < h (gapRun w g))
+    (noLower : ∀ p : Gap w, h (gapRun w p) < h (gapRun w g) → ¬ InGap x (markerPoint j) p) :
+    ∃ k, x (markerPoint k) = x (markerPoint j) ∧ VisibleToGap x h k g := by
+  classical
+  let line := x (markerPoint j)
+  have marked : j ∈ raysAt x line := mem_raysAt.mpr ⟨ray, rfl⟩
+  have fresh {p : WordPoint w} (atLine : x p = line) : ¬ IsStation w p := by
+    intro station
+    have atJ := stations station atLine
+    exact markerPoint_not_station ((switchWalls_eq_isRay j).symm.trans ray) (atJ ▸ station)
+  obtain ⟨k, kMem, greatest⟩ := Finset.exists_max_image (raysAt x line)
+    (fun k => h (gapRun w k.castSucc)) ⟨j, marked⟩
+  obtain ⟨kRay, kLine⟩ := mem_raysAt.mp kMem
+  have crosses : InGap x (markerPoint k) g := by
+    change x (gapLeft w g) < x (markerPoint k) ∧ x (markerPoint k) < x (gapRight w g)
+    rwa [kLine]
+  refine ⟨k, kLine, kRay, crosses, above k kRay crosses, ?_⟩
+  · rintro ⟨m, lower, upper, lo, hi⟩
+    rw [kLine] at lo hi
+    obtain ⟨r, mem, height, left, right⟩ := drawWord_run_of_gap_of_order order.gaps injective m
+    have rightStrict : line < r.right := by
+      rcases hi.lt_or_eq with less | eq
+      · exact less.trans_eq right.symm
+      · exact (fresh eq.symm (runRightPoint m).property).elim
+    obtain ⟨a, b, piece, leftOf, rightOf⟩ := r.segment_covering_unit (left.trans_le lo) rightStrict
+    obtain ⟨p, pHeight, pLeft, pRight⟩ := gap_of_segment order injective mem piece
+    have sameHeight := pHeight.symm.trans height
+    have endOnLine : x (gapLeft w p) = line := by
+      apply le_antisymm (pLeft ▸ leftOf)
+      by_contra! before
+      exact noLower p (sameHeight.trans_lt upper) ⟨before, pRight ▸ rightOf⟩
+    obtain ⟨t, endAt, isRay⟩ := exists_ray_of_not_station (fresh endOnLine)
+    have side : t.castSucc = p ∨ t.succ = p := by
+      cases forward : goingRight w p.val
+      · left
+        apply Fin.ext
+        have eq := congrArg Fin.val endAt
+        simpa [markerPoint, gapLeft, forward] using eq
+      · right
+        apply Fin.ext
+        have eq := congrArg Fin.val endAt
+        simpa [markerPoint, gapLeft, forward] using eq
+    have tHeight : h (gapRun w t.castSucc) = h (gapRun w p) := by
+      rcases side with eq | eq
+      · rw [eq]
+      · rw [← eq, ray_same_run t isRay]
+    have atLine : x (markerPoint t) = line := endAt ▸ endOnLine
+    have le := greatest t (mem_raysAt.mpr ⟨isRay, atLine⟩)
+    rw [tHeight, sameHeight] at le
+    exact lower.not_ge le
+
 /-- If a gap lies above every ray it crosses and sees no ray, each ray line in a drawing without
 ray separators still crosses a lower gap. -/
 private theorem exists_other_gap_straddling_ray_of_no_visible
@@ -614,54 +672,9 @@ private theorem exists_other_gap_straddling_ray_of_no_visible
       change ¬ (x (gapLeft w p) < line ∧ line < x (gapRight w p)) at none
       omega⟩
     exact Finset.notMem_empty _ (noSeparator _ sep ▸ marked)
-  have fresh {p : WordPoint w} (atLine : x p = line) : ¬ IsStation w p := by
-    intro station
-    have atJ := stations station atLine
-    exact markerPoint_not_station ((switchWalls_eq_isRay j).symm.trans ray) (atJ ▸ station)
-  obtain ⟨k, kMem, greatest⟩ := Finset.exists_max_image (raysAt x line)
-    (fun k => h (gapRun w k.castSucc)) ⟨j, marked⟩
-  obtain ⟨kRay, kLine⟩ := mem_raysAt.mp kMem
-  have crosses : InGap x (markerPoint k) g := by
-    change x (gapLeft w g) < x (markerPoint k) ∧ x (markerPoint k) < x (gapRight w g)
-    rwa [kLine]
-  apply noVisible k
-  refine ⟨kRay, crosses, above k kRay crosses, ?_⟩
-  · rintro ⟨m, lower, upper, lo, hi⟩
-    rw [kLine] at lo hi
-    obtain ⟨r, mem, height, left, right⟩ := drawWord_run_of_gap_of_order order.gaps injective m
-    have rightStrict : line < r.right := by
-      rcases hi.lt_or_eq with less | eq
-      · exact less.trans_eq right.symm
-      · exact (fresh eq.symm (runRightPoint m).property).elim
-    obtain ⟨a, b, piece, leftOf, rightOf⟩ := r.segment_covering_unit (left.trans_le lo) rightStrict
-    obtain ⟨p, pHeight, pLeft, pRight⟩ := gap_of_segment order injective mem piece
-    have sameHeight := pHeight.symm.trans height
-    have ne : p ≠ g := by
-      intro eq
-      exact upper.not_ge (eq ▸ sameHeight).le
-    have endOnLine : x (gapLeft w p) = line := by
-      apply le_antisymm (pLeft ▸ leftOf)
-      by_contra! before
-      exact cannot ⟨p, ne, before, pRight ▸ rightOf⟩
-    obtain ⟨t, endAt, isRay⟩ := exists_ray_of_not_station (fresh endOnLine)
-    have side : t.castSucc = p ∨ t.succ = p := by
-      cases forward : goingRight w p.val
-      · left
-        apply Fin.ext
-        have eq := congrArg Fin.val endAt
-        simpa [markerPoint, gapLeft, forward] using eq
-      · right
-        apply Fin.ext
-        have eq := congrArg Fin.val endAt
-        simpa [markerPoint, gapLeft, forward] using eq
-    have tHeight : h (gapRun w t.castSucc) = h (gapRun w p) := by
-      rcases side with eq | eq
-      · rw [eq]
-      · rw [← eq, ray_same_run t isRay]
-    have atLine : x (markerPoint t) = line := endAt ▸ endOnLine
-    have le := greatest t (mem_raysAt.mpr ⟨isRay, atLine⟩)
-    rw [tHeight, sameHeight] at le
-    exact lower.not_ge le
+  obtain ⟨k, _, sees⟩ := exists_visible_ray_at_of_no_lower_straddler order injective
+    (fun {_ _} => stations) ray through above (fun p lt inside => cannot ⟨p, fun eq => (lt_irrefl _) (eq ▸ lt), inside⟩)
+  exact noVisible k sees
 
 /-- If the highest gap sees no ray, each ray line in a drawing without
 ray separators still crosses a lower gap. -/
@@ -731,6 +744,76 @@ private theorem exists_component_of_consecutive_gaps
   rcases le_total p q with ends | ends
   · exact walk p q ends (consecutive pm qm)
   · exact (walk q p ends (consecutive qm pm)).symm
+
+/-- Below two terminal ceilings, the remaining gaps share a component
+unless a ray visible to the lower ceiling lies on a separator of the
+retained gaps. -/
+theorem common_base_or_visible_ray_of_terminal_ceilings
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (noRays : ∀ line, DiagramSeparator x line → raysAt x line = ∅)
+    {g q : Gap w} (long : 1 < w.length)
+    (ends : (g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length))
+    (low : h (gapRun w q) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
+    (invisible : ∀ j, ¬ VisibleToGap x h j g) :
+    (∃ base : Gap w, (gapSegment order injective base).height < (gapSegment order injective q).height ∧
+      ∀ p : Gap w, p ≠ g → p ≠ q → (gapSegment order injective p).Within (gapSegment order injective base)) ∨
+    ∃ j : Fin w.length, VisibleToGap x h j q ∧
+      ∀ p : Gap w, p ≠ g → p ≠ q → ¬ InGap x (markerPoint j) p := by
+  classical
+  let cols := Finset.univ.filter fun p : Gap w => 0 < p.val ∧ p.val < w.length
+  have bounds {p : Gap w} : p ∈ cols ↔ 0 < p.val ∧ p.val < w.length := by simp [cols]
+  have keep {p : Gap w} : p ∈ cols ↔ p ≠ g ∧ p ≠ q := by
+    rw [bounds]
+    have bound := p.isLt
+    rcases ends with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+      simp only [ne_eq, ← Fin.val_inj, Fin.val_zero, Fin.val_last] <;> omega
+  have atRay (j : Fin w.length) (ray : (w.get j).switchWalls = true) :
+      h (gapRun w j.castSucc) < h (gapRun w q) := by
+    have same := congrArg h (ray_same_run j ray)
+    have neq : j.castSucc ≠ j.succ := fun eq =>
+      Nat.succ_ne_self j.val (congrArg Fin.val eq.symm)
+    by_cases left : j.castSucc = q
+    · have rightQ : j.succ ≠ q := fun right => neq (left.trans right.symm)
+      have rightG : j.succ ≠ g := fun right => low.ne (left ▸ right ▸ same)
+      exact False.elim ((lt_irrefl (h (gapRun w q)))
+        ((left ▸ same).trans_lt (below _ rightG rightQ)))
+    · apply below _ _ left
+      intro atG
+      have rightG : j.succ ≠ g := fun right => neq (atG.trans right.symm)
+      have rightQ : j.succ ≠ q := fun right => low.ne (atG ▸ right ▸ same.symm)
+      exact low.not_gt ((atG ▸ same).trans_lt (below _ rightG rightQ))
+  have highest (p : Gap w) (pg : p ≠ g) : h (gapRun w p) < h (gapRun w g) := by
+    by_cases pq : p = q
+    · exact pq ▸ low
+    · exact (below p pg pq).trans low
+  by_cases every : ∀ j : Fin w.length, (w.get j).switchWalls = true →
+      ∃ p ∈ cols, InGap x (markerPoint j) p
+  · left
+    have nonempty : cols.Nonempty := ⟨⟨1, by omega⟩, bounds.mpr ⟨Nat.zero_lt_succ _, long⟩⟩
+    obtain ⟨base, bm, conn⟩ := exists_component_of_consecutive_gaps order injective nonempty
+      (by
+        intro a b am bm p ap pb
+        exact bounds.mpr ⟨Nat.lt_of_lt_of_le (bounds.mp am).1 ap, Nat.lt_of_le_of_lt pb (bounds.mp bm).2⟩)
+      (fun {j} _ _ ray => every j ray)
+    refine ⟨base, ?_, fun p pg pq => conn p (keep.mpr ⟨pg, pq⟩)⟩
+    simpa only [Segment.height, gapSegment_height] using below base (keep.mp bm).1 (keep.mp bm).2
+  · right
+    push Not at every
+    obtain ⟨j, ray, none⟩ := every
+    obtain ⟨p, pg, through⟩ := exists_lower_gap_straddling_ray_of_highest_without_visible_ray
+      order injective (fun {_ _} => stations) noRays highest invisible ray
+    have pq : p = q := by
+      by_contra other
+      exact none p (keep.mpr ⟨pg, other⟩) through
+    have noLower (p : Gap w) (lt : h (gapRun w p) < h (gapRun w q)) :
+        ¬ InGap x (markerPoint j) p :=
+      none p (keep.mpr ⟨fun eq => low.not_gt (eq ▸ lt), fun eq => (lt_irrefl _) (eq ▸ lt)⟩)
+    obtain ⟨k, same, sees⟩ := exists_visible_ray_at_of_no_lower_straddler order injective
+      (fun {_ _} => stations) ray (pq ▸ through) (fun k ray _ => atRay k ray) noLower
+    exact ⟨k, sees, fun p pg pq => by simpa only [InGap, same] using none p (keep.mpr ⟨pg, pq⟩)⟩
 
 /-- With no ray separator and no ray visible to the highest endpoint,
 all surviving gaps belong to the same lower overlap component. -/
@@ -1029,93 +1112,39 @@ theorem disjoint_run_spans_of_disjoint_single_gap_runs {w : List Junction}
       exact apart (overlap_of_common_endpoint_of_distinct_runs order different
         (stations station same.symm))⟩
 
-private theorem common_base_of_disjoint_upper_gaps_of_no_visible_rays
+private theorem common_base_of_disjoint_interior_lower_gap
     {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
     (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
     (checked : check (drawWord x h) = true)
     (noCut : ∀ p : Gap w, 0 < p.val → p.val < w.length → ¬ Nonempty (CeilingCut x p))
-    (noRays : ∀ line, DiagramSeparator x line → raysAt x line = ∅)
     {g q : Gap w}
-    (qLow : h (gapRun w q) < h (gapRun w g))
     (within : ∀ p : Gap w, p ≠ g → (gapSegment order injective p).Within (gapSegment order injective q))
-    (placement : (0 < q.val ∧ q.val < w.length) ∨
-      (g = 0 ∨ g = Fin.last w.length) ∧ (q = 0 ∨ q = Fin.last w.length))
-    (separate : ¬ GapOverlap x g q) (apart : ∀ t, RunContains x q t → ¬ RunContains x g t)
-    (topInvisible : ∀ j, ¬ VisibleToGap x h j g) (invisible : ∀ j, ¬ VisibleToGap x h j q)
-    (hasBase : ∃ p : Gap w, p ≠ g ∧ p ≠ q) :
+    (interior : 0 < q.val ∧ q.val < w.length)
+    (apart : ∀ t, RunContains x q t → ¬ RunContains x g t)
+    (invisible : ∀ j, ¬ VisibleToGap x h j q) :
     ∃ base : Gap w, (gapSegment order injective base).height < (gapSegment order injective q).height ∧
       ∀ p : Gap w, p ≠ g → p ≠ q → (gapSegment order injective p).Within (gapSegment order injective base) := by
-  classical
-  have weak (p : Gap w) (ne : p ≠ g) : h (gapRun w p) ≤ h (gapRun w q) := by
-    simpa only [Segment.height, gapSegment_height] using (within p ne).height_le
   have strict (p : Gap w) (ne : p ≠ g) (other : p ≠ q) :
       (gapSegment order injective p).height < (gapSegment order injective q).height :=
     lt_of_le_of_ne (within p ne).height_le
       (fun eq => other (gapSegment_injective order injective ((within p ne).eq_of_height_eq checked eq)))
-  have highest (p : Gap w) (ne : p ≠ g) := (weak p ne).trans_lt qLow
-  rcases placement with interior | ⟨gEnd, qEnd⟩
-  · have covered : GapCovered x h q := by
-      intro s lo hi
-      have other : ∃ p : Gap w, p ≠ q ∧ x (gapLeft w p) ≤ x s ∧ x s < x (gapRight w p) := by
-        by_contra! absent
-        apply noCut q interior.1 interior.2
-        exact ⟨⟨x s, ⟨lo, hi⟩, fun p ne => by have out := absent p ne; omega⟩⟩
-      obtain ⟨p, ne, pl, pr⟩ := other
-      have range := Horizontal.gap_in_run_span_of_gaps order.gaps p
-      have qRange := Horizontal.gap_in_run_span_of_gaps order.gaps q
-      have old : p ≠ g := fun eq => apart (x s) ⟨qRange.1.trans lo, hi.le.trans qRange.2⟩
-        (eq ▸ ⟨range.1.trans pl, pr.le.trans range.2⟩)
-      exact ⟨p, by simpa only [Segment.height, gapSegment_height] using strict p old ne,
-        range.1.trans pl, pr.trans_le range.2⟩
-    obtain ⟨base, low, owns⟩ := lower_component_of_invisible_covered_gap order injective
-      (fun {_ _} => stations) checked covered invisible
-    exact ⟨base, low, fun p ne nq => owns p (strict p ne nq) (within p ne)⟩
-  · let cols := (Finset.univ.erase g).erase q
-    have mem {p : Gap w} : p ∈ cols ↔ p ≠ g ∧ p ≠ q := by simp [cols, and_comm]
-    have convex (a b p endGap : Gap w) (lo : a ≤ p) (hi : p ≤ b)
-        (aOld : a ≠ endGap) (bOld : b ≠ endGap)
-        (endAt : endGap = 0 ∨ endGap = Fin.last w.length) : p ≠ endGap := by
-      intro eq
-      subst p
-      rcases endAt with rfl | rfl
-      · exact aOld (Fin.ext (Nat.eq_zero_of_le_zero lo))
-      · exact bOld (Fin.ext (Nat.le_antisymm (Nat.le_of_lt_succ b.isLt) hi))
-    have aboveQ (j : Fin w.length) (ray : (w.get j).switchWalls = true)
-        (inside : InGap x (markerPoint j) q) : h (gapRun w j.castSucc) < h (gapRun w q) := by
-      have leftNe : j.castSucc ≠ g := fun eq => separate
-        (eq ▸ (gap_overlap_at_end inside (order.gaps j.castSucc) (Or.inr rfl)).symm)
-      have rightNe : j.succ ≠ g := fun eq => separate
-        (eq ▸ (gap_overlap_at_end inside (order.gaps j.succ) (Or.inl rfl)).symm)
-      by_cases atQ : j.castSucc = q
-      · have notQ : j.succ ≠ q := fun eq =>
-          Nat.succ_ne_self j.val (congrArg Fin.val (eq.trans atQ.symm))
-        have low := strict _ rightNe notQ
-        have low' : h (gapRun w j.succ) < h (gapRun w q) := by
-          simpa only [Segment.height, gapSegment_height] using low
-        simpa only [ray_same_run j ray] using low'
-      · simpa only [Segment.height, gapSegment_height] using strict _ leftNe atQ
-    have straddles (j : Fin w.length) (ray : (w.get j).switchWalls = true) :
-        ∃ p ∈ cols, InGap x (markerPoint j) p := by
-      obtain ⟨p, pOld, inside⟩ := exists_lower_gap_straddling_ray_of_highest_without_visible_ray
-        order injective (fun {_ _} => stations) noRays highest topInvisible ray
-      by_cases atQ : p = q
-      · subst p
-        obtain ⟨a, notQ, hit⟩ := exists_other_gap_straddling_ray_of_no_visible order injective
-          (fun {_ _} => stations) noRays aboveQ invisible ray
-        have notG : a ≠ g := by
-          intro eq
-          subst a
-          exact separate ⟨hit.1.trans inside.2, inside.1.trans hit.2⟩
-        exact ⟨a, mem.mpr ⟨notG, notQ⟩, hit⟩
-      · exact ⟨p, mem.mpr ⟨pOld, atQ⟩, inside⟩
-    obtain ⟨base, bm, owns⟩ := exists_component_of_consecutive_gaps order injective
-      (hasBase.imp fun _ ne => mem.mpr ne) (by
-        intro a b am bm p lo hi
-        exact mem.mpr ⟨convex a b p g lo hi (mem.mp am).1 (mem.mp bm).1 gEnd,
-          convex a b p q lo hi (mem.mp am).2 (mem.mp bm).2 qEnd⟩)
-      (fun {j} _ _ ray => straddles j ray)
-    exact ⟨base, strict _ (mem.mp bm).1 (mem.mp bm).2, fun p old ne => owns p (mem.mpr ⟨old, ne⟩)⟩
+  have covered : GapCovered x h q := by
+    intro s lo hi
+    have other : ∃ p : Gap w, p ≠ q ∧ x (gapLeft w p) ≤ x s ∧ x s < x (gapRight w p) := by
+      by_contra! absent
+      apply noCut q interior.1 interior.2
+      exact ⟨⟨x s, ⟨lo, hi⟩, fun p ne => by have out := absent p ne; omega⟩⟩
+    obtain ⟨p, ne, pl, pr⟩ := other
+    have range := Horizontal.gap_in_run_span_of_gaps order.gaps p
+    have qRange := Horizontal.gap_in_run_span_of_gaps order.gaps q
+    have old : p ≠ g := fun eq => apart (x s) ⟨qRange.1.trans lo, hi.le.trans qRange.2⟩
+      (eq ▸ ⟨range.1.trans pl, pr.le.trans range.2⟩)
+    exact ⟨p, by simpa only [Segment.height, gapSegment_height] using strict p old ne,
+      range.1.trans pl, pr.trans_le range.2⟩
+  obtain ⟨base, low, owns⟩ := lower_component_of_invisible_covered_gap order injective
+    (fun {_ _} => stations) checked covered invisible
+  exact ⟨base, low, fun p ne nq => owns p (strict p ne nq) (within p ne)⟩
 
 /-- If neither of two disjoint top ceilings admits a local attachment,
 all remaining gaps form a common lower component. -/
@@ -1182,8 +1211,8 @@ theorem common_base_of_disjoint_upper_gaps
       intro eq
       exact Nat.succ_ne_self _ (congrArg Fin.val (eq.trans atG.symm))
   by_cases interior : 0 < q.val ∧ q.val < w.length
-  · exact common_base_of_disjoint_upper_gaps_of_no_visible_rays order injective (fun {_ _} => stations)
-      checked noCut noRays qLow within (Or.inl interior) separate apart topInvisible invisible hasBase
+  · exact common_base_of_disjoint_interior_lower_gap order injective (fun {_ _} => stations)
+      checked noCut within interior apart invisible
   have endpoint (p : Gap w) (outside : ¬ (0 < p.val ∧ p.val < w.length)) :
       p = 0 ∨ p = Fin.last w.length := by
     by_cases zero : p.val = 0
@@ -1191,8 +1220,27 @@ theorem common_base_of_disjoint_upper_gaps
     · exact Or.inr (Fin.ext (by have := p.isLt; simp only [Fin.val_last]; omega))
   have qEnd := endpoint q interior
   by_cases gEnd : g = 0 ∨ g = Fin.last w.length
-  · exact common_base_of_disjoint_upper_gaps_of_no_visible_rays order injective (fun {_ _} => stations)
-      checked noCut noRays qLow within (Or.inr ⟨gEnd, qEnd⟩) separate apart topInvisible invisible hasBase
+  · have ends : (g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length) := by
+      have ne : g ≠ q := fun eq => different (congrArg (gapRun w) eq)
+      rcases gEnd with gZero | gLast <;> rcases qEnd with qZero | qLast
+      · exact (ne (gZero.trans qZero.symm)).elim
+      · exact Or.inl ⟨gZero, qLast⟩
+      · exact Or.inr ⟨qZero, gLast⟩
+      · exact (ne (gLast.trans qLast.symm)).elim
+    have long : 1 < w.length := by
+      obtain ⟨p, pg, pq⟩ := hasBase
+      have bound := p.isLt
+      rcases ends with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+        simp only [ne_eq, ← Fin.val_inj, Fin.val_zero, Fin.val_last] at pg pq <;> omega
+    have below (p : Gap w) (pg : p ≠ g) (pq : p ≠ q) : h (gapRun w p) < h (gapRun w q) := by
+      have rel := within p pg
+      have lt := lt_of_le_of_ne rel.height_le
+        (fun eq => pq (gapSegment_injective order injective (rel.eq_of_height_eq checked eq)))
+      simpa only [Segment.height, gapSegment_height] using lt
+    rcases common_base_or_visible_ray_of_terminal_ceilings order injective (fun {_ _} => stations)
+        noRays long ends qLow below topInvisible with base | ⟨j, seen, _⟩
+    · exact base
+    · exact (invisible j seen).elim
   have gInterior : 0 < g.val ∧ g.val < w.length := by
     by_contra notInterior
     exact gEnd (endpoint g notInterior)
@@ -1221,10 +1269,8 @@ theorem common_base_of_disjoint_upper_gaps
     simp only [Segment.height, gapSegment_height] at level
     exact (gHighest root ne rootOther).not_ge level
   subst root
-  obtain ⟨base, lowBase, holds⟩ := common_base_of_disjoint_upper_gaps_of_no_visible_rays
-    newOrder inj (fun {_ _} => stations) valid noCut noRays (qHighest g gOther) owns
-    (Or.inl gInterior) (fun overlap => separate overlap.symm) (fun t a b => apart t b a)
-    unseenQ unseenG (hasBase.imp fun _ ne => ne.symm)
+  obtain ⟨base, lowBase, holds⟩ := common_base_of_disjoint_interior_lower_gap
+    newOrder inj (fun {_ _} => stations) valid noCut owns gInterior (fun t a b => apart t b a) unseenG
   let seg := gapSegment order injective
   let draw : Gap w ≃ Segment (drawWord x hs) :=
     Equiv.ofBijective (gapSegment newOrder inj) (gapSegment_bijective newOrder inj)
@@ -1273,12 +1319,11 @@ def HasDisjointTopCeilingAnchors {w : List Junction} (first : Bool)
 /-- The highest gap has a single lower component. No locally highest
 run has an applicable endpoint attachment or a visible ray, and
 no locally highest pair admits the two-ceiling anchor repair after raising.
-The top two ceilings have no disjoint anchor placement. If those
-ceilings do not overlap, their remaining gaps have one common base.
+Disjoint ceilings have one common base. Overlapping terminal
+ceilings also have a common base, or a ray visible to the lower
+ceiling lies on a separator of the retained gaps.
 When either of the nonadjacent ceilings is terminal, pruning supplies
-the lower wall order by induction.
-Nested anchors can fit the ceilings on opposite pages or in a single
-region of the higher turn on a shared page. -/
+the lower wall order by induction. -/
 def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
     ∀ (w : List Junction),
       (∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) →
@@ -1311,11 +1356,15 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
           ¬ NestedTerminalCeilingAnchorsWithClearPorts x h g q) ∧
         (SeparatedTerminalCeilings g q →
           ¬ NestedCeilingsWithExposedOuterPorts x h g q) ∧
-        (GapOverlap x g q ∨ ∃ base : Gap w,
-          (gapSegment order injective base).height < (gapSegment order injective q).height ∧
-          (∀ p : Gap w, p ≠ g → p ≠ q → (gapSegment order injective p).Within (gapSegment order injective base)) ∧
-          (SeparatedTerminalCeilings g q →
-            HasLowerOrderBelowCeilings first x h g q ∧
+        (SeparatedTerminalCeilings g q → HasLowerOrderBelowCeilings first x h g q) ∧
+        ((GapOverlap x g q ∧
+          (1 < w.length → ((g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length)) →
+            ∃ j : Fin w.length, VisibleToGap x h j q ∧
+              ∀ p : Gap w, p ≠ g → p ≠ q → ¬ InGap x (markerPoint j) p)) ∨
+          ∃ base : Gap w,
+            (gapSegment order injective base).height < (gapSegment order injective q).height ∧
+            (∀ p : Gap w, p ≠ g → p ≠ q → (gapSegment order injective p).Within (gapSegment order injective base)) ∧
+            (¬ GapOverlap x g q → SeparatedTerminalCeilings g q →
               ¬ DisjointCeilingAnchorsInDrawing x h g q))) →
       (∀ m (chain : CoveredCeilingChain order injective g m), GapCovered x h g →
         ∃ t j, chain.Owns t j.castSucc ∧ chain.Owns t j.succ ∧ (w.get j).switchWalls = true ∧
@@ -1382,21 +1431,29 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
         NestedCeilingsWithExposedOuterPorts x h g q
     · exact exposedTerminals.2.exists_layout_of_terminal_ceiling order injective (fun {_ _} => stations)
         checked exposedTerminals.1 low belowQ smaller
+    have lowerOrder (ends : SeparatedTerminalCeilings g q) :=
+      ends.exists_lower_order order injective checked low belowQ smaller first
     refine remaining w smaller first x h order injective (fun {_ _} => stations) checked noCut noRays
       g within highest marks noDecomposition promote anchored raisedPair finalChain initialChain raiseChain relevant
       ⟨q, low, owns, fun long shape => adjacent ⟨long, shape⟩, fun long shape => triple ⟨long, shape⟩,
         fun long shape => descending ⟨long, shape⟩,
         fun long shape => raiseCap ⟨long, shape⟩, inner, revInner,
         fun ends shape => nestedTerminals ⟨ends, shape⟩,
-        fun ends shape => exposedTerminals ⟨ends, shape⟩, ?_⟩ noChildren
+        fun ends shape => exposedTerminals ⟨ends, shape⟩, lowerOrder, ?_⟩ noChildren
     by_cases overlap : GapOverlap x g q
-    · exact Or.inl overlap
+    · by_cases terminal : 1 < w.length ∧
+          ((g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length))
+      · rcases common_base_or_visible_ray_of_terminal_ceilings order injective (fun {_ _} => stations)
+            noRays terminal.1 terminal.2 low belowQ noVisible with ⟨base, baseLow, connected⟩ | seen
+        · exact Or.inr ⟨base, baseLow, connected, fun apart => (apart overlap).elim⟩
+        · exact Or.inl ⟨overlap, fun _ _ => seen⟩
+      · exact Or.inl ⟨overlap, fun long ends => (terminal ⟨long, ends⟩).elim⟩
     · obtain ⟨base, baseLow, connected⟩ := common_base_of_disjoint_upper_gaps order injective
         (fun {_ _} => stations) checked noCut noRays promote low owns overlap
-      refine Or.inr ⟨base, baseLow, connected, fun ends => ?_⟩
-      have lowerOrder := ends.exists_lower_order order injective checked low belowQ smaller first
-      refine ⟨lowerOrder, fun geometry => anchored ⟨q, overlap, low, belowQ, ?_⟩⟩
-      obtain ⟨walls, nested⟩ := lowerOrder
+      refine Or.inr ⟨base, baseLow, connected, fun _ ends => ?_⟩
+      intro geometry
+      refine anchored ⟨q, overlap, low, belowQ, ?_⟩
+      obtain ⟨walls, nested⟩ := lowerOrder ends
       exact geometry.realize order injective (fun {_ _} => stations) checked overlap
         (fun p oldG oldQ => ⟨(belowQ p oldG oldQ).trans low, belowQ p oldG oldQ⟩)
         walls (fun pm sm ov lt => nested _ pm _ sm lt ov)
