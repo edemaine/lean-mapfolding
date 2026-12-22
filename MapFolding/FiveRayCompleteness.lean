@@ -5,6 +5,7 @@ import MapFolding.TripleDescentStaticProjection
 import MapFolding.TripleDescentContraction
 import MapFolding.ReflectedDescent
 import MapFolding.NestedFloorDescent
+import MapFolding.RayPairInsertion
 
 /-! Reduce the five-ray completeness cases to a finite, checked classification. -/
 
@@ -314,6 +315,28 @@ theorem solveWordCached_complete_of_reduced_six_rays_four_turns {w : List Juncti
   rw [reads] at checked
   exact complete_of_sixFourTurnCertified checked folded
 
+/-- A nonempty balanced suffix can fit inside the final gap of a shorter
+checked drawing when no lower run reaches that endpoint. -/
+def HasBalancedSuffixAtUncoveredFinish (w : List Junction) : Prop :=
+  ∃ (past : List RayDiagram.Run) (last : RayDiagram.Run) (rays : List RayMatching.Ray),
+    w = RayDiagram.word (past ++ [last]) ++ valleyLabels rays ∧ rays ≠ [] ∧
+    RayMatching.balance rays = 0 ∧ RayDiagram.check (past ++ [last]) = true ∧
+    ∀ s ∈ past, s.height < last.height → s.covers last.finish = false
+
+theorem HasBalancedSuffixAtUncoveredFinish.accepted {w : List Junction}
+    (shape : HasBalancedSuffixAtUncoveredFinish w) : solveWordCached w = true := by
+  obtain ⟨past, last, rays, rfl, _, balanced, checked, exposed⟩ := shape
+  obtain ⟨runs, valid, read⟩ := RayDiagram.exists_check_append_balanced_rays checked exposed rays balanced
+  exact (AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨runs, read, valid⟩
+
+theorem HasBalancedSuffixAtUncoveredFinish.accepted_either_direction {w : List Junction}
+    (shape : HasBalancedSuffixAtUncoveredFinish w ∨ HasBalancedSuffixAtUncoveredFinish (reverseWord w)) :
+    solveWordCached w = true := by
+  rcases shape with direct | backward
+  · exact direct.accepted
+  · rw [← solveWordCached_reverseWord w]
+    exact backward.accepted
+
 /-- The north-opening cases left after the finite certificates, the
 alternating four-turn valley construction, and the finish splices. -/
 def RemainingNorthCompletenessAfterExposedSplits : Prop :=
@@ -330,6 +353,7 @@ def RemainingNorthCompletenessAfterExposedSplits : Prop :=
     ¬ (ReflectedTurnSuffix w ∨ ReflectedTurnSuffix (reverseWord w)) →
     ¬ (BalancedReflectedWestSuffix w ∨ BalancedReflectedWestSuffix (reverseWord w)) →
     ¬ (NestedFloorDescent w ∨ NestedFloorDescent (reverseWord w)) →
+    ¬ (HasBalancedSuffixAtUncoveredFinish w ∨ HasBalancedSuffixAtUncoveredFinish (reverseWord w)) →
     ¬ HasClearFinishSplice w →
     FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true)
 
@@ -365,11 +389,13 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
     · exact BalancedReflectedWestSuffix.accepted_either_direction balancedReflect
     by_cases nestedFloor : NestedFloorDescent w ∨ NestedFloorDescent (reverseWord w)
     · exact NestedFloorDescent.accepted_either_direction nestedFloor
+    by_cases balancedSuffix : HasBalancedSuffixAtUncoveredFinish w ∨ HasBalancedSuffixAtUncoveredFinish (reverseWord w)
+    · exact HasBalancedSuffixAtUncoveredFinish.accepted_either_direction balancedSuffix
     by_cases split : HasClearFinishSplice w
     · exact split.accepted
     · exact complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
         count adjusted reduced long separated highest smaller head last valley double pattern many rays larger leading
-        alternating triple combined reflected balancedReflect nestedFloor split folded
+        alternating triple combined reflected balancedReflect nestedFloor balancedSuffix split folded
 
 /-- Both residual obligations suffice for correctness of the cached solver. -/
 theorem solveAssignment_correct_of_remaining_ceiling_and_exposed_split_cases
