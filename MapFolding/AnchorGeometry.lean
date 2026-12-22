@@ -27,13 +27,8 @@ private theorem compare_rising_in_lower_order
     obtain ⟨againstG, againstC⟩ := lower q ne.2 ne.1
     simp only [Finset.mem_erase, Finset.mem_univ, and_true]
     exact ⟨fun eq => againstC.not_gt (eq ▸ lt), fun eq => againstG.not_gt (eq ▸ lt)⟩
-  induction path with
-  | single edge => exact nested (keep edge.2 qm) qm edge.1 edge.2
-  | tail _ edge ih =>
-    have mm := keep edge.2 qm
-    have inside := ih mm
-    have encloses := nested mm qm edge.1 edge.2
-    exact ⟨encloses.1.trans inside.1, inside.2.trans encloses.2⟩
+  exact path.inside_of_closed (fun edge mem => keep edge.2 mem)
+    (fun pm atQ edge => nested pm atQ edge.1 edge.2) qm
 
 /-- Fill in ordered coordinates for the two removed ceilings solely
 to apply the geometric exposure lemma to retained walls. -/

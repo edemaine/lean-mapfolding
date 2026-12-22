@@ -44,6 +44,16 @@ structure SublevelWallOrder (order : WordDrawingOrder x height) (injective : Fun
     GapIncident p j → (gapSegment order injective p).Within root →
     ∀ a, walls.Exposed (j.val % 2) (a, p)
 
+/-- Rising overlaps force containment even when the endpoints of the
+path are horizontally disjoint. -/
+theorem SublevelWallOrder.nested_of_rising {root : Segment (drawWord x height)}
+    (out : SublevelWallOrder order injective first root) {p q : Gap word}
+    (path : Rising x height p q) (owns : (gapSegment order injective q).Within root) :
+    InsideTunnel (coordinateInterval out.walls.coord p) (coordinateInterval out.walls.coord q) :=
+  path.inside_of_closed
+    (fun edge own => ((Rising.within order injective (.single edge)).trans own))
+    (fun a b edge => out.nested a b edge.1 edge.2) owns
+
 /-- The root walls enclose all the other gaps in this sublevel component. -/
 def SublevelWallOrder.RootEnclosed {root : Segment (drawWord x height)}
     (out : SublevelWallOrder order injective first root) : Prop :=

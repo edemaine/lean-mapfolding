@@ -116,12 +116,23 @@ theorem SublevelWallOrder.enclose_ceiling
   rw [coords]
   exact encloses p ((Finset.mem_insert.mp (columns.symm ▸ mem_sublevelColumns.mpr own)).resolve_left ne)
 
-/-- The base order supplies a requested containment either by
-geometric nesting or by its distinguished enclosing tunnel. -/
+/-- The base order supplies a requested containment by a rising
+chain of overlaps or by its distinguished enclosing tunnel. -/
 def FitsInBase (order : WordDrawingOrder x height) (injective : Function.Injective height)
     (base : Gap word) (enclosing : Gap word) (p q : Gap word) : Prop :=
   (gapSegment order injective p).Within (gapSegment order injective base) ∧
-    ((GapOverlap x p q ∧ height (gapRun word p) < height (gapRun word q)) ∨ enclosing = q)
+    (Rising x height p q ∨ enclosing = q)
+
+theorem FitsInBase.inside {base enclosing p q : Gap word}
+    (fit : FitsInBase order injective base enclosing p q)
+    (lower : SublevelWallOrder order injective first (gapSegment order injective base))
+    (anchor : lower.Encloses enclosing)
+    (owned : (gapSegment order injective q).Within (gapSegment order injective base))
+    (different : p ≠ q) :
+    InsideTunnel (coordinateInterval lower.walls.coord p) (coordinateInterval lower.walls.coord q) := by
+  rcases fit.2 with path | eq
+  · exact lower.nested_of_rising path owned
+  · exact (eq ▸ anchor).inside fit.1 different
 
 /-- The sublevel at `g` consists of a lower component and two
 horizontally disjoint ceilings. The wall order can place `c`
@@ -181,19 +192,14 @@ theorem CeilingsWithCommonBase.assemble {g c base : Gap word} {enclosing : Gap w
         noShared (Or.inr ⟨atG, Finset.mem_singleton.mpr left⟩))⟩
     · exact Or.inr ⟨right, (Finset.mem_insert.mp left).resolve_left (fun atG =>
         noShared (Or.inl ⟨atG, Finset.mem_singleton.mpr right⟩))⟩
-  have fromBase {p q} (qm : q ∈ cols) (ne : p ≠ q)
-      (fit : FitsInBase order injective base enclosing p q) :
-      InsideTunnel (coordinateInterval lower.walls.coord p) (coordinateInterval lower.walls.coord q) := by
-    rcases fit.2 with ⟨ov, low⟩ | eq
-    · exact lower.nested fit.1 (mem_sublevelColumns.mp qm) ov low
-    · exact (eq ▸ anchor).inside fit.1 ne
   have firstFit {j k p} (turn : IncidentCut cols g j) (leaves : ¬ RetainedCut mid k)
       (atP : GapIncident p k) (pm : p ∈ cols) (side : j.val % 2 = k.val % 2) :
       p = portColumn g j ∨ InsideTunnel (coordinateInterval lower.walls.coord p)
         (coordinateInterval lower.walls.coord (portColumn g j)) := by
     by_cases eq : p = portColumn g j
     · exact Or.inl eq
-    · exact Or.inr (fromBase (port_mem turn) eq ((shape.innerFits turn leaves atP pm side).resolve_left eq))
+    · have fit := (shape.innerFits turn leaves atP pm side).resolve_left eq
+      exact Or.inr (fit.inside lower anchor (mem_sublevelColumns.mp (port_mem turn)) eq)
   obtain ⟨inner, compare, wrapInner, freeInner⟩ := insert_outermost_with_exterior_ports lower.walls absentG
     (enclosing_turns_of_lower_gaps order absentG (fun {_} pm => (low pm).trans shape.lowerCeiling))
     (fun {_ _} leaves inc pm => lower.exposed leaves inc (mem_sublevelColumns.mp pm))
@@ -207,7 +213,7 @@ theorem CeilingsWithCommonBase.assemble {g c base : Gap word} {enclosing : Gap w
     · have fit := (shape.outerFits turn leaves atP pm side).resolve_left eq
       have oldP := mem_sublevelColumns.mpr fit.1
       have oldPort := port_mem (oldC turn)
-      have nest := fromBase oldPort eq fit
+      have nest := fit.inside lower anchor (mem_sublevelColumns.mp oldPort) eq
       exact Or.inr ⟨(compare oldPort oldP).mpr nest.1, (compare oldP oldPort).mpr nest.2⟩
   have cTurns : EnclosingTurns mid c word.get :=
     fun j turn => enclosing_turns_of_lower_gaps order (fun h => absentC (Finset.mem_insert_of_mem h))
@@ -273,9 +279,8 @@ theorem SublevelWallOrder.enclose_single_child
   intro j k p cut leaves inc pm side
   by_cases atPort : p = portColumn g j
   · exact Or.inl atPort
-  · obtain ⟨owns, ⟨overlap, less⟩ | eq⟩ := (portsFit cut leaves inc pm side).resolve_left atPort
-    · exact Or.inr (lower.nested owns (mem_sublevelColumns.mp (port_mem cut)) overlap less)
-    · exact Or.inr ((eq ▸ anchor).inside owns atPort)
+  · have fit := (portsFit cut leaves inc pm side).resolve_left atPort
+    exact Or.inr (fit.inside lower anchor (mem_sublevelColumns.mp (port_mem cut)) atPort)
 
 theorem sublevelColumns_eq_insert_strictLowerColumns {g : Gap word}
     (checked : check (drawWord x height) = true) :

@@ -1160,8 +1160,9 @@ run preserves both cached acceptance and static foldability.
   A recursive certificate can stack successive ceilings over one base.
   Each insertion preserves exposure when the exterior ports fit the new
   turn links. The **SNWEW** certificate uses an interior attachment on
-  a page with a retained ray. For soundness, maximal sublevel orders
-  only need overlap comparisons
+  a page with a retained ray. In **WEWEWENE**, a rising chain of overlaps
+  supplies the required containment for two disjoint gaps. Maximal
+  sublevel orders only need overlap comparisons
   and exposed interfaces. Their enclosing tunnel may be below
   the highest gap.
   [CeilingPairOrders.lean](MapFolding/CeilingPairOrders.lean)

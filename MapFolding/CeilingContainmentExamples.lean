@@ -375,7 +375,7 @@ private theorem lower_insertion : CeilingOverSingleBase order inj (5 : Gap w) 4 
       unfold IncidentCut RetainedCut GapIncident
       decide
     obtain ⟨rfl, rfl⟩ := classify j k p turn leaves inc pm same
-    exact Or.inr ⟨own4 2 (by decide), Or.inl ⟨by unfold GapOverlap; decide, by decide⟩⟩
+    exact Or.inr ⟨own4 2 (by decide), Or.inl (.single ⟨by unfold GapOverlap; decide, by decide⟩)⟩
 
 /-- The higher ceiling attaches inside the lower component's span
 and on a page used by a retained ray. The attaching gap is below
@@ -1018,3 +1018,203 @@ theorem shape : TerminalBeneathCeiling x h 1 6 := by
     · exact Or.inr ⟨1, by decide, Or.inl rfl, by decide, Or.inl (separated 2 (Or.inr path))⟩
 
 end MapFolding.IsolatedRoofPortExample
+
+namespace MapFolding.RisingPortExample
+
+open GluingCandidate RayDiagram RayDiagram.Segment RayFaceAccounting
+  ComponentAssembly TunnelInsertion
+
+private abbrev w : List Junction := [.west, .east, .west, .east, .west, .east, .north, .east]
+private def x : WordPoint w → Nat := ![20, 21, 15, 23, 7, 24, 4, 14, 19, 18]
+private def h : RunIndex w → Nat := ![4, 5, 3, 6, 2, 7, 1, 0]
+private theorem order : WordDrawingOrder x h := ⟨by decide, by decide, by decide⟩
+private theorem inj : Function.Injective h := by unfold Function.Injective; decide
+private theorem checked : check (drawWord x h) = true := by decide
+private theorem stations : ∀ {s t}, IsStation w s → x s = x t → s = t :=
+  drawWord_stations_separate_of_check order checked
+
+private noncomputable abbrev seg := gapSegment order inj
+private noncomputable abbrev sub (g : Gap w) :=
+  sublevelColumns (order := order) (injective := inj) (seg g)
+private abbrev level (p : Gap w) := h (gapRun w p)
+private abbrev levels (g : Gap w) : Finset (Gap w) := Finset.univ.filter fun p => level p ≤ level g
+private abbrev Reaches (g : Gap w) := ∀ p ∈ levels g, (seg p).Within (seg g)
+
+private theorem heights (p : Gap w) : (seg p).height = level p := gapSegment_height order inj p
+
+private theorem own4 : Reaches 4 := by
+  intro p mem
+  have which : ∀ p ∈ levels 4, p = 4 ∨ RisingOverlap x h p 4 := by
+    unfold RisingOverlap GapOverlap
+    decide
+  rcases which p mem with rfl | rises
+  · exact Within.refl _
+  · exact Rising.within order inj (.single rises)
+
+private theorem extend_reaches {g b : Gap w} (reach : Reaches b)
+    (edge : RisingOverlap x h b g) (levelsEq : insert g (levels b) = levels g) : Reaches g := by
+  intro p mem
+  rcases Finset.mem_insert.mp (levelsEq.symm ▸ mem) with rfl | lower
+  · exact Within.refl _
+  · exact (reach p lower).trans (Rising.within order inj (.single edge))
+
+private theorem own2 : Reaches 2 :=
+  extend_reaches own4 ⟨by unfold GapOverlap; decide, by decide⟩ (by decide)
+private theorem own0 : Reaches 0 :=
+  extend_reaches own2 ⟨by unfold GapOverlap; decide, by decide⟩ (by decide)
+private theorem own1 : Reaches 1 :=
+  extend_reaches own0 ⟨by unfold GapOverlap; decide, by decide⟩ (by decide)
+private theorem own3 : Reaches 3 :=
+  extend_reaches own1 ⟨by unfold GapOverlap; decide, by decide⟩ (by decide)
+private theorem own5 : Reaches 5 :=
+  extend_reaches own3 ⟨by unfold GapOverlap; decide, by decide⟩ (by decide)
+
+private theorem columns {g : Gap w} (reach : Reaches g) : sub g = levels g := by
+  ext p
+  rw [mem_sublevelColumns]
+  exact ⟨fun own => by simpa only [levels, Finset.mem_filter, Finset.mem_univ, true_and, heights]
+    using own.height_le, fun mem => reach p mem⟩
+
+private theorem base_shape : CeilingDecomposition order inj (4 : Gap w) 4 := by
+  apply CeilingDecomposition.of_forced_enclosures stations checked
+  intro A
+  obtain ⟨q, root⟩ := (gapSegment_bijective order inj).2 A.val.val.ofBelowHeight
+  change seg q = A.val.val.ofBelowHeight at root
+  have low : (seg q).height < (seg 4).height := by
+    rw [root]
+    exact (mem_belowHeight.mp A.val.val.runMem).2
+  refine ⟨q, ?_, ?_⟩
+  · intro r eq
+    have same : r = q := gapSegment_injective order inj (eq.trans root.symm)
+    subst r
+    apply CeilingDecomposition.turns
+    intro j left right
+    apply Bool.eq_false_iff.mpr
+    intro ray
+    have unique : ∀ j : Fin w.length, (w.get j).switchWalls = true → j = 6 := by decide
+    obtain rfl := unique j ray
+    have h6 : (seg (6 : Gap w)).height = 1 := by simp only [heights]; decide
+    have h7 : (seg (7 : Gap w)).height = 1 := by simp only [heights]; decide
+    have h4 : (seg (4 : Gap w)).height = 2 := by simp only [heights]; decide
+    have ge := left.height_le
+    change (seg (6 : Gap w)).height ≤ (seg q).height at ge
+    rw [h6] at ge
+    have level : (seg q).height = 1 := by omega
+    have same := gapSegment_injective order inj
+      ((left.eq_of_height_eq checked (h6.trans level.symm)).trans
+        (right.eq_of_height_eq checked (h7.trans level.symm)).symm)
+    exact (by decide : (6 : Gap w) ≠ 7) same
+  · intro j forced
+    have cut := forced.1
+    have noCut : ∀ j : Fin w.length,
+        ¬ ((j.castSucc = 4 ∧ level j.succ < level 4) ∨
+          (j.succ = 4 ∧ level j.castSucc < level 4)) := by decide
+    have lowGap {p : Gap w} (mem : p ∈ strictLowerColumns order inj 4) : level p < level 4 := by
+      simpa only [heights] using (mem_strictLowerColumns.mp mem).1
+    exact (noCut j (cut.imp (fun m => ⟨m.1, lowGap m.2⟩) (fun m => ⟨m.1, lowGap m.2⟩))).elim
+
+private theorem base_ports {j : Fin w.length} {p : Gap w}
+    (leaves : ¬ RetainedCut (sub 4) j) (inc : GapIncident p j) (own : (seg p).Within (seg 4))
+    (_ : UsesPage (sub 4) (j.val % 2)) :
+    (x (markerPoint j) = (seg 4).spanLeft ∨ x (markerPoint j) = (seg 4).spanRight) ∨ (4 : Gap w) = p := by
+  have which : ∀ (j : Fin w.length) (p : Gap w),
+      ¬ RetainedCut (levels 4) j → GapIncident p j → p ∈ levels 4 → p = 4 ∨ j = 5 := by
+    unfold RetainedCut GapIncident
+    decide
+  rcases which j p (columns own4 ▸ leaves) inc (columns own4 ▸ mem_sublevelColumns.mpr own) with rfl | rfl
+  · exact Or.inr rfl
+  · have reaches : (seg 4).spanLeft ≤ 4 := (span_bounds (own4 6 (by decide))).1
+    obtain ⟨s, _, left⟩ := (seg 4).spanLeft_attained
+    obtain ⟨p, rfl⟩ := (gapSegment_bijective order inj).2 s
+    have lower : ∀ p : Gap w, 4 ≤ x (gapLeft w p) := by decide
+    exact Or.inl (Or.inl (le_antisymm reaches (left ▸ lower p)).symm)
+
+
+private theorem insertion {g b : Gap w} (base : Reaches b) (roof : Reaches g)
+    (below : level b < level g) (next : insert g (levels b) = levels g)
+    (fit : ExteriorPortsFit (levels b) g (FitsInBase order inj b b)) :
+    CeilingOverSingleBase order inj g b b := by
+  refine ⟨by simpa only [heights] using below, ?_, ?_⟩
+  · change insert g (sub b) = sub g
+    rw [columns base, columns roof, next]
+  · change ExteriorPortsFit (sub b) g (FitsInBase order inj b b)
+    rw [columns base]
+    exact fit
+
+private theorem insert2 : CeilingOverSingleBase order inj (2 : Gap w) 4 4 := by
+  apply insertion own4 own2 (by decide) (by decide)
+  intro j _ _ cut
+  exact ((show ∀ j, ¬ IncidentCut (levels 4) 2 j by unfold IncidentCut; decide) j cut).elim
+
+private theorem insert0 : CeilingOverSingleBase order inj (0 : Gap w) 2 2 := by
+  apply insertion own2 own0 (by decide) (by decide)
+  intro j _ _ cut
+  exact ((show ∀ j, ¬ IncidentCut (levels 2) 0 j by unfold IncidentCut; decide) j cut).elim
+
+/-- Gap 6 and the attaching gap 2 are disjoint, but gap 4
+transmits the required containment comparison. -/
+theorem rising_without_direct_overlap : Rising x h (6 : Gap w) 2 ∧ ¬ GapOverlap x 6 2 := by
+  have first : RisingOverlap x h (6 : Gap w) 4 := ⟨by unfold GapOverlap; decide, by decide⟩
+  have second : RisingOverlap x h (4 : Gap w) 2 := ⟨by unfold GapOverlap; decide, by decide⟩
+  exact ⟨.tail (.single first) second, by unfold GapOverlap; decide⟩
+
+private theorem insert1 : CeilingOverSingleBase order inj (1 : Gap w) 0 0 := by
+  apply insertion own0 own1 (by decide) (by decide)
+  intro j k p cut leaves inc mem side
+  have which : ∀ (j k : Fin w.length) (p : Gap w),
+      IncidentCut (levels 0) 1 j → ¬ RetainedCut (insert 1 (levels 0)) k →
+      GapIncident p k → p ∈ levels 0 → j.val % 2 = k.val % 2 →
+      (j = 0 ∧ (p = 2 ∨ p = 4)) ∨ (j = 1 ∧ (p = 4 ∨ p = 6)) := by
+    unfold IncidentCut RetainedCut GapIncident
+    decide
+  rcases which j k p cut leaves inc mem side with ⟨rfl, rfl | rfl⟩ | ⟨rfl, rfl | rfl⟩
+  · exact Or.inr ⟨own0 2 mem, Or.inr (by decide)⟩
+  · exact Or.inr ⟨own0 4 mem, Or.inr (by decide)⟩
+  · exact Or.inr ⟨own0 4 mem, Or.inl (.single ⟨by unfold GapOverlap; decide, by decide⟩)⟩
+  · exact Or.inr ⟨own0 6 mem, Or.inl rising_without_direct_overlap.1⟩
+
+private theorem insert3 : CeilingOverSingleBase order inj (3 : Gap w) 1 1 := by
+  apply insertion own1 own3 (by decide) (by decide)
+  intro j k p cut leaves inc mem side
+  have which : ∀ (j k : Fin w.length) (p : Gap w),
+      IncidentCut (levels 1) 3 j → ¬ RetainedCut (insert 3 (levels 1)) k →
+      GapIncident p k → p ∈ levels 1 → j.val % 2 = k.val % 2 →
+      (j = 2 ∧ p = 4) ∨ (j = 3 ∧ p = 6) := by
+    unfold IncidentCut RetainedCut GapIncident
+    decide
+  rcases which j k p cut leaves inc mem side with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+  · exact Or.inr ⟨own1 4 mem, Or.inl (.single ⟨by unfold GapOverlap; decide, by decide⟩)⟩
+  · exact Or.inr ⟨own1 6 mem, Or.inl (.single ⟨by unfold GapOverlap; decide, by decide⟩)⟩
+
+private theorem allKept : ∀ k : Fin w.length, RetainedCut (levels 5) k := by
+  unfold RetainedCut
+  decide
+
+private theorem insert5 : CeilingOverSingleBase order inj (5 : Gap w) 3 3 := by
+  apply insertion own3 own5 (by decide) (by decide)
+  intro _ k _ _ leaves _ _ _
+  have all : insert 5 (levels 3) = levels 5 := by decide
+  exact (leaves (all.symm ▸ allKept k)).elim
+
+/-- The overlapping interior ceilings of WEWEWENE assemble over
+one base while preserving the exterior port below gap 2. -/
+theorem decomposition : CeilingDecomposition order inj (5 : Gap w) 5 :=
+  .singleBase (.extend insert5 (.extend insert3 (.extend insert1 (.extend insert0 (.single insert2)))))
+    (fun {_ _} => base_ports) base_shape
+
+theorem flatFoldable : FlatFoldable (Assignment.fromJunctions false w.get) := by
+  apply flatFoldable_of_maximal_sublevel_orders order inj stations checked
+  intro g maximal
+  have every : ∀ p : Gap w, p ∈ levels 5 := by decide
+  have eq : g = 5 := gapSegment_injective order inj (maximal _ (own5 g (every g)))
+  subst g
+  obtain ⟨out, _⟩ := CeilingDecomposition.sublevelOrder stations checked 5 decomposition (by
+    intro j _ leaves _ _ _
+    exfalso
+    apply leaves
+    change RetainedCut (sub 5) j
+    rw [columns own5]
+    exact allKept j)
+  exact ⟨out⟩
+
+end MapFolding.RisingPortExample

@@ -6,7 +6,7 @@ crossing the connector while it stays between the incident heights. -/
 
 namespace MapFolding.ComponentAssembly
 
-open GluingCandidate RayDiagram RayStationStack TunnelForest TunnelWallOrder
+open GluingCandidate RayDiagram RayFaceAccounting RayStationStack TunnelForest TunnelWallOrder
 
 variable {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
 
@@ -25,6 +25,33 @@ theorem height_lt {a b : Gap word} (path : Rising x height a b) :
   induction path with
   | single h => exact h.2
   | tail _ edge ih => exact ih.trans edge.2
+
+/-- A rising path stays within the sublevel at its upper endpoint. -/
+theorem within (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    {a b : Gap word} (path : Rising x height a b) :
+    (gapSegment order injective a).Within (gapSegment order injective b) := by
+  have step {i j : Gap word} (edge : RisingOverlap x height i j) :
+      (gapSegment order injective i).Within (gapSegment order injective j) :=
+    Segment.Within.of_overlap (by simpa only [Segment.height, gapSegment_height] using edge.2.le) edge.1
+  induction path with
+  | single edge => exact step edge
+  | tail _ edge ih => exact ih.trans (step edge)
+
+/-- If the retained gaps contain every rising predecessor of a
+retained gap, the wall containment comparisons extend along rising paths. -/
+theorem inside_of_closed {a b : Gap word} (path : Rising x height a b)
+    {retained : Gap word → Prop} {interval : Gap word → Nat × Nat}
+    (closed : ∀ {p q}, RisingOverlap x height p q → retained q → retained p)
+    (nested : ∀ {p q}, retained p → retained q → RisingOverlap x height p q →
+      InsideTunnel (interval p) (interval q))
+    (mem : retained b) : InsideTunnel (interval a) (interval b) := by
+  induction path with
+  | single edge => exact nested (closed edge mem) mem edge
+  | tail _ edge ih =>
+    have atMiddle := closed edge mem
+    have inside := ih atMiddle
+    have encloses := nested atMiddle mem edge
+    exact ⟨encloses.1.trans inside.1, inside.2.trans encloses.2⟩
 
 private theorem crossing_left {a b : Gap word} (path : Rising x height a b) {cut : Nat}
     (startSide : x (gapLeft word a) < cut) (finishSide : cut ≤ x (gapLeft word b)) :
