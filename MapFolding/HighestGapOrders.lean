@@ -3,6 +3,7 @@ import MapFolding.CoveredCeilingSideCaps
 import MapFolding.PairedCeilingContraction
 import MapFolding.RunHeightRedraw
 import MapFolding.DisjointAnchors
+import MapFolding.TerminalWindow
 
 /-! At the unique highest gap, a turn-only child can expose a wall for
 an attaching turn by sweeping the child together with the highest gap. -/
@@ -1241,7 +1242,8 @@ def HasDisjointTopCeilingAnchors {w : List Junction} (first : Bool)
 /-- The highest gap has a single lower component. No locally highest
 run has an applicable endpoint attachment or a visible ray, and
 the top two ceilings have no disjoint anchor placement. If those
-ceilings do not overlap, their remaining gaps have one common base. -/
+ceilings do not overlap, their remaining gaps have one common base.
+Two terminal ceilings also inherit a lower wall order by induction. -/
 def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
     ∀ (w : List Junction),
       (∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) →
@@ -1263,7 +1265,9 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
         (∀ p : Gap w, p ≠ g → (gapSegment order injective p).Within (gapSegment order injective q)) ∧
         (GapOverlap x g q ∨ ∃ base : Gap w,
           (gapSegment order injective base).height < (gapSegment order injective q).height ∧
-          ∀ p : Gap w, p ≠ g → p ≠ q → (gapSegment order injective p).Within (gapSegment order injective base))) →
+          (∀ p : Gap w, p ≠ g → p ≠ q → (gapSegment order injective p).Within (gapSegment order injective base)) ∧
+          ((g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length) →
+            HasLowerOrderBetweenTerminalCeilings first x h))) →
       (∀ m (chain : CoveredCeilingChain order injective g m), GapCovered x h g →
         ∃ t j, chain.Owns t j.castSucc ∧ chain.Owns t j.succ ∧ (w.get j).switchWalls = true ∧
           ¬ (t = 0 ∧ 0 < m ∧ x (gapLeft w g) ≤ (chain.component 0).val.val.spanLeft)) →
@@ -1299,8 +1303,30 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
       g within highest marks noDecomposition promote anchored relevant ⟨q, low, owns, ?_⟩ noChildren
     by_cases overlap : GapOverlap x g q
     · exact Or.inl overlap
-    · exact Or.inr (common_base_of_disjoint_upper_gaps order injective (fun {_ _} => stations)
-        checked noCut noRays promote low owns overlap)
+    · obtain ⟨base, baseLow, connected⟩ := common_base_of_disjoint_upper_gaps order injective
+        (fun {_ _} => stations) checked noCut noRays promote low owns overlap
+      refine Or.inr ⟨base, baseLow, connected, fun ends => ?_⟩
+      have belowBase : h (gapRun w base) < h (gapRun w q) := by
+        simpa only [Segment.height, gapSegment_height] using baseLow
+      have baseNotG : base ≠ g := (belowBase.trans low).ne ∘ congrArg (h ∘ gapRun w)
+      have baseNotQ : base ≠ q := belowBase.ne ∘ congrArg (h ∘ gapRun w)
+      have belowQ (p : Gap w) (oldG : p ≠ g) (oldQ : p ≠ q) : h (gapRun w p) < h (gapRun w q) := by
+        have belongs := owns p oldG
+        have lower := lt_of_le_of_ne belongs.height_le
+          (fun level => oldQ (gapSegment_injective order injective (belongs.eq_of_height_eq checked level)))
+        simpa only [Segment.height, gapSegment_height] using lower
+      have long (left : base ≠ 0) (right : base ≠ Fin.last w.length) : 1 < w.length := by
+        have nz : base.val ≠ 0 := fun eq => left (Fin.ext eq)
+        have nd : base.val ≠ w.length := fun eq => right (Fin.ext eq)
+        have := base.isLt
+        omega
+      rcases ends with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · exact exists_lower_order_between_terminal_ceilings order injective checked
+          (long baseNotG baseNotQ) (fun p oldG oldQ =>
+            ⟨(belowQ p oldG oldQ).trans low, belowQ p oldG oldQ⟩) smaller
+      · exact exists_lower_order_between_terminal_ceilings order injective checked
+          (long baseNotQ baseNotG) (fun p oldQ oldG =>
+            ⟨belowQ p oldG oldQ, (belowQ p oldG oldQ).trans low⟩) smaller
   by_cases relevant : GapCovered x h g
   · exact finish (Or.inl relevant)
       (single_lower_gap_of_covered_highest_without_visible_ray order injective

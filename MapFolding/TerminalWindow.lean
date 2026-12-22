@@ -1,0 +1,330 @@
+import MapFolding.InitialRunCeiling
+import MapFolding.CeilingCapOrders
+
+namespace MapFolding.ComponentAssembly
+
+open GluingCandidate RayDiagram RayDiagram.Segment RayFaceAccounting StackAssembly TunnelInsertion
+
+private theorem middle_run_conditions {lead trail : Run} {middle : List Run}
+    (checked : check (lead :: middle ++ [trail]) = true)
+    (upper : ∀ s ∈ middle, s.height < lead.height ∧ s.height < trail.height) :
+    RunConditions middle := by
+  have rearrange : (lead :: middle ++ [trail]).Perm (middle ++ [lead, trail]) := by
+    simpa only [List.singleton_append, List.append_assoc] using
+      (List.perm_append_comm (l₁ := [lead]) (l₂ := middle)).append_right [trail]
+  apply ((RunConditions.of_check checked).perm rearrange).prefix_of_no_lower_overlap
+  intro r rm s sm low
+  have heights := upper r rm
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at sm
+  rcases sm with rfl | rfl
+  · exact (heights.1.not_gt low).elim
+  · exact (heights.2.not_gt low).elim
+
+private theorem word_append_higher_run {middle : List Run} {r : Run}
+    (nonempty : middle ≠ []) (unmarked : r.marks = [])
+    (upper : ∀ s ∈ middle, s.height < r.height) :
+    word (middle ++ [r]) = word middle ++ [.west] := by
+  induction middle with
+  | nil => contradiction
+  | cons s tail ih =>
+    cases tail with
+    | nil =>
+      have low : s.height < r.height := upper s (by simp)
+      simp [word, unmarked, ite_eq_right low.not_gt]
+    | cons t tail =>
+      have rest := ih (by simp) (fun seg sm => upper seg (by simp [sm]))
+      simp only [List.cons_append, word] at rest ⊢
+      rw [rest]
+      simp only [List.append_assoc]
+
+private theorem word_of_two_higher_ends {lead trail : Run} {middle : List Run}
+    (nonempty : middle ≠ []) (left : lead.marks = []) (right : trail.marks = [])
+    (upper : ∀ s ∈ middle, s.height < lead.height ∧ s.height < trail.height) :
+    word (lead :: middle ++ [trail]) = [.east] ++ word middle ++ [.west] := by
+  have suffix := word_append_higher_run nonempty right (fun s sm => (upper s sm).2)
+  cases middle with
+  | nil => contradiction
+  | cons r rest =>
+    have top : r.height < lead.height := (upper r (by simp)).1
+    change lead.marks.map _ ++ [if r.height < lead.height then Junction.east else Junction.west] ++ (word (r :: rest ++ [trail])) = _
+    rw [left, ite_eq_left top, suffix]
+    simp only [List.map_nil, List.nil_append, List.append_assoc]
+
+private theorem ofColumn_of_middle {lead trail : Run} {middle : List Run}
+    (checked : check (lead :: middle ++ [trail]) = true) (unmarked : lead.marks = [])
+    {i : Nat} (im : i < (all middle).length)
+    (p : Gap (word (lead :: middle ++ [trail]))) (atP : p.val = 1 + i) :
+    (((all middle)[i]'im).ofPrefix (post := [trail])).ofTail (r := lead) = ofColumn checked p := by
+  let data {runs : List Run} (s : Segment runs) := (s.run.height, s.traversalEndpoints)
+  let headData := (lead.height, lead.start, lead.finish)
+  let tailData := ([trail] : List Run).flatMap (fun r => (r.points.zip r.points.tail).map (r.height, ·))
+  have read : (all (lead :: middle ++ [trail])).map data =
+      headData :: ((all middle).map data ++ tailData) := by
+    unfold data headData tailData
+    rw [all_traversalData, all_traversalData]
+    simp only [List.flatMap_cons, List.flatMap_append, Run.points, unmarked, List.map_nil, List.nil_append,
+      List.tail_cons, List.zip_cons_cons, List.zip_nil_right, List.map_cons, List.cons_append]
+  have fullBound : p.val < (all (lead :: middle ++ [trail])).length := by
+    rw [all_length (by simp)]
+    exact p.isLt
+  have indexed := congrArg (fun xs : List (Nat × Nat × Nat) => xs[p.val]?) read
+  have old : ((all (lead :: middle ++ [trail])).map data)[p.val]? = some (data (ofColumn checked p)) := by
+    rw [List.getElem?_map, List.getElem?_eq_getElem fullBound]
+    rfl
+  have inside : (headData :: ((all middle).map data ++ tailData))[p.val]? = some (data ((all middle)[i]'im)) := by
+    rw [atP, Nat.add_comm 1 i, List.getElem?_cons_succ,
+      List.getElem?_append_left (by simpa only [List.length_map] using im),
+      List.getElem?_map, List.getElem?_eq_getElem im]
+    rfl
+  have equal := Option.some.inj (old.symm.trans (indexed.trans inside))
+  exact eq_of_traversalData (RunConditions.of_check checked) (congrArg Prod.fst equal.symm)
+    (congrArg Prod.snd equal.symm)
+
+/-- A partial wall order on the interior columns preserves the
+nesting of their overlapping gaps. -/
+def HasLowerOrderBetweenTerminalCeilings {w : List Junction} (first : Bool)
+    (x : WordPoint w → Nat) (h : RunIndex w → Nat) : Prop :=
+  let cols := (Finset.univ.erase 0).erase (Fin.last w.length)
+  ∃ base : PartialWallOrder first w.get cols,
+    ∀ p ∈ cols, ∀ q ∈ cols, h (gapRun w p) < h (gapRun w q) → GapOverlap x p q →
+      InsideTunnel (coordinateInterval base.coord p) (coordinateInterval base.coord q)
+
+/-- Removing two higher unmarked terminal runs gives an inductively
+smaller word whose wall order preserves all retained overlap nesting. -/
+private theorem exists_lower_order_between_higher_terminal_runs {w : List Junction} {first : Bool}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true)
+    {lead trail : Run} {middle : List Run}
+    (drawn : drawWord x h = lead :: middle ++ [trail]) (someRun : middle ≠ [])
+    (left : lead.marks = []) (right : trail.marks = [])
+    (upper : ∀ s ∈ middle, s.height < lead.height ∧ s.height < trail.height)
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) :
+    HasLowerOrderBetweenTerminalCeilings first x h := by
+  classical
+  have whole := drawn ▸ checked
+  let bound := (abscissas middle).toFinset.sup id
+  have bounds (r : Run) (rm : r ∈ middle) (a : Nat) (am : a ∈ r.points) : a ≤ bound :=
+    Finset.le_sup (f := id) (List.mem_toFinset.mpr (List.mem_flatMap.mpr ⟨r, rm, am⟩))
+  have path := (RunConnections.of_check whole).tail.prefix
+  have conditions := middle_run_conditions whole upper
+  let normalized := orientRight middle bound
+  let v := word normalized
+  have valid : check normalized = true := check_orientRight bounds path conditions someRun
+  have read : w = [.east] ++ v ++ [.west] := by
+    rw [← word_drawWord_of_order order, drawn, word_of_two_higher_ends someRun left right upper,
+      show v = word middle from word_orientRight middle bound]
+  have length : w.length = 1 + v.length + 1 := by simp [read, Nat.add_comm]
+  have size : drawingSize v < drawingSize w := by
+    simp only [drawingSize, read, List.length_append, List.length_singleton, List.countP_append,
+      List.countP_cons, Junction.switchWalls, Bool.false_eq_true, ↓reduceIte, List.countP_nil, Nat.add_zero]
+    omega
+  let interval : JunctionInterval w.length v.length := ⟨1, by omega⟩
+  have letters : interval.letters w.get = v.get := by
+    funext k
+    have position : (interval.junction k).val = 1 + k.val := rfl
+    simp only [JunctionInterval.letters, Function.comp_apply, List.get_eq_getElem]
+    rw [List.getElem_of_eq read, List.getElem_append_left (show (interval.junction k).val < ([Junction.east] ++ v).length by
+      simp only [position, List.length_append, List.length_singleton]
+      exact Nat.add_lt_add_left k.isLt _), List.getElem_append_right (by simp [position])]
+    simp only [position, List.length_singleton, Nat.add_sub_cancel_left]
+  obtain ⟨xs, hs, ord, inj, stations, drawing⟩ := exists_indexed_drawing_of_check valid
+  obtain ⟨rank, nested⟩ := smaller v size xs hs ord inj (fun {_ _} => stations) (drawing.symm ▸ valid)
+    (tunnelPhase first w.get (interval.gap 0))
+  let adjusted : TunnelWallOrder (tunnelPhase first w.get (interval.gap 0)) (interval.letters w.get) :=
+    cast (congrArg (TunnelWallOrder (tunnelPhase first w.get (interval.gap 0))) letters.symm) rank
+  obtain ⟨base, coords⟩ := interval.exists_partial_wall_order adjusted
+  have keep : interval.columns = (Finset.univ.erase 0).erase (Fin.last w.length) := by
+    ext p
+    rw [JunctionInterval.mem_columns_iff_bounds]
+    simp only [Finset.mem_erase, Finset.mem_univ, and_true]
+    change (1 ≤ p.val ∧ p.val ≤ 1 + v.length) ↔ p ≠ Fin.last w.length ∧ p ≠ 0
+    simp only [ne_eq, ← Fin.val_inj, Fin.val_last, Fin.val_zero]
+    have := p.isLt
+    omega
+  suffices pair : ∃ base : PartialWallOrder first w.get interval.columns,
+      ∀ p ∈ interval.columns, ∀ q ∈ interval.columns, h (gapRun w p) < h (gapRun w q) → GapOverlap x p q →
+        InsideTunnel (coordinateInterval base.coord p) (coordinateInterval base.coord q) by
+    rwa [keep] at pair
+  obtain ⟨e, levels, overlaps, _, traversal⟩ :=
+    exists_orientRight_equiv bounds path conditions someRun
+  have inNormalized (p : Gap v) : p.val < (all normalized).length := by
+    rw [all_length (fun eq => by simp [eq, check, simpleCenterline] at valid)]
+    exact p.isLt
+  have inMiddle (p : Gap v) : p.val < (all middle).length :=
+    orientRight_length middle bound ▸ inNormalized p
+  let seg (p : Gap v) : Segment middle := (all middle)[p.val]'(inMiddle p)
+  have atNew (p : Gap v) : cast (congrArg Segment drawing) (gapSegment ord inj p) = e (seg p) := by
+    rw [CeilingCut.cast_gapSegment_eq_ofColumn ord inj valid drawing]
+    exact (traversal p.val (inMiddle p) (inNormalized p)).symm
+  have atOld (p : Gap v) :
+      cast (congrArg Segment drawn) (gapSegment order injective (interval.gap p)) =
+        ((seg p).ofPrefix (post := [trail])).ofTail (r := lead) := by
+    rw [CeilingCut.cast_gapSegment_eq_ofColumn order injective whole drawn]
+    apply (ofColumn_of_middle whole left (inMiddle p) _ ?_).symm
+    exact rfl
+  have castHeight {a b : List Run} (eq : a = b) (s : Segment a) :
+      (cast (congrArg Segment eq) s).height = s.height := by cases eq; rfl
+  have castOverlap {a b : List Run} (eq : a = b) (s t : Segment a) :
+      (cast (congrArg Segment eq) s).Overlaps (cast (congrArg Segment eq) t) ↔ s.Overlaps t := by
+    cases eq
+    rfl
+  have heights (p : Gap v) : hs (gapRun v p) = h (gapRun w (interval.gap p)) := by
+    calc
+      hs (gapRun v p) = (gapSegment ord inj p).height := (gapSegment_height ord inj p).symm
+      _ = (e (seg p)).height := (castHeight drawing _).symm.trans (congrArg Segment.height (atNew p))
+      _ = (seg p).height := levels _
+      _ = (gapSegment order injective (interval.gap p)).height :=
+        (congrArg Segment.height (atOld p)).symm.trans (castHeight drawn _)
+      _ = h (gapRun w (interval.gap p)) := gapSegment_height order injective _
+  have commonOverlap (p q : Gap v) :
+      GapOverlap x (interval.gap p) (interval.gap q) → GapOverlap xs p q := by
+    change (gapSegment order injective (interval.gap p)).Overlaps (gapSegment order injective (interval.gap q)) →
+      (gapSegment ord inj p).Overlaps (gapSegment ord inj q)
+    rw [← castOverlap drawn, atOld, atOld, ← castOverlap drawing, atNew, atNew, overlaps]
+    exact id
+  refine ⟨base, ?_⟩
+  intro a am b bm low ov
+  obtain ⟨p, rfl⟩ := interval.mem_columns.mp am
+  obtain ⟨q, rfl⟩ := interval.mem_columns.mp bm
+  have inside := nested p q (by rwa [heights, heights]) (commonOverlap p q ov)
+  have castRanks {a b : Fin v.length → Junction} (eq : a = b)
+      (layout : TunnelWallOrder (tunnelPhase first w.get (interval.gap 0)) a) :
+      (cast (congrArg (TunnelWallOrder (tunnelPhase first w.get (interval.gap 0))) eq) layout).wallRank =
+        layout.wallRank := by cases eq; rfl
+  have sameRanks : adjusted.wallRank = rank.wallRank := castRanks letters.symm rank
+  change base.coord (interval.wall (false, q)) < base.coord (interval.wall (false, p)) ∧
+    base.coord (interval.wall (true, p)) < base.coord (interval.wall (true, q))
+  simpa only [coords, sameRanks, wallInterval, InsideTunnel] using inside
+
+private def gapHeights (runs : List Run) : List Nat :=
+  runs.flatMap fun r => List.replicate (r.marks.length + 1) r.height
+
+private theorem gapHeights_drawWord {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) :
+    gapHeights (drawWord x h) = (List.finRange (w.length + 1)).map (h ∘ gapRun w) := by
+  have data := congrArg (List.map (Prod.fst : Nat × Nat × Nat → Nat)) (drawWord_traversalData order)
+  rw [List.map_flatMap, List.map_map] at data
+  change _ = (List.finRange (w.length + 1)).map (h ∘ gapRun w) at data
+  rw [← data]
+  unfold gapHeights
+  congr 1
+  funext r
+  simp [List.map_map, Function.comp_def, List.length_zip, Run.points]
+
+private theorem terminal_runs_unmarked
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (long : 1 < w.length)
+    (below : ∀ p : Gap w, p ≠ 0 → p ≠ Fin.last w.length →
+      h (gapRun w p) < h (gapRun w 0) ∧ h (gapRun w p) < h (gapRun w (Fin.last w.length)))
+    {lead trail : Run} {middle : List Run} (drawn : drawWord x h = lead :: middle ++ [trail]) :
+    lead.marks = [] ∧ trail.marks = [] ∧
+      ∀ s ∈ middle, s.height < lead.height ∧ s.height < trail.height := by
+  let enumerated := (List.finRange (w.length + 1)).map (h ∘ gapRun w)
+  have data : List.replicate (lead.marks.length + 1) lead.height ++ gapHeights middle ++
+      List.replicate (trail.marks.length + 1) trail.height = enumerated := by
+    simpa [drawn, gapHeights, List.flatMap_append, List.append_assoc] using gapHeights_drawWord order
+  have atColumn (p : Gap w) : enumerated[p.val]? = some (h (gapRun w p)) := by
+    have bound : p.val < (List.finRange (w.length + 1)).length := by simpa using p.isLt
+    have atP : (List.finRange (w.length + 1))[p.val] = p := Fin.ext (by simp)
+    simp only [enumerated]
+    rw [List.getElem?_map, List.getElem?_eq_getElem bound, atP]
+    rfl
+  have len : 1 + lead.marks.length + (gapHeights middle).length + (trail.marks.length + 1) =
+      w.length + 1 := by
+    have eq := congrArg List.length data
+    simp only [List.length_append, List.length_replicate, enumerated, List.length_map, List.length_finRange] at eq
+    omega
+  have heightLead : lead.height = h (gapRun w 0) := by
+    have eq := atColumn (0 : Gap w)
+    rw [← data] at eq
+    simpa [List.replicate_succ] using eq
+  have heightTrail : trail.height = h (gapRun w (Fin.last w.length)) := by
+    have eq := atColumn (Fin.last w.length)
+    have pos : (Fin.last w.length).val =
+        (List.replicate (lead.marks.length + 1) lead.height ++ gapHeights middle).length +
+          trail.marks.length := by simp; omega
+    rw [← data, pos, List.getElem?_append_right (by omega), Nat.add_sub_cancel_left] at eq
+    simpa using eq
+  have leadEmpty : lead.marks = [] := by
+    by_contra nonempty
+    let p : Gap w := ⟨1, by omega⟩
+    have strict := (below p (by intro bad; have := congrArg Fin.val bad; simp [p] at this)
+      (by intro bad; have := congrArg Fin.val bad; simp [p] at this; omega)).1
+    have eq := atColumn p
+    have pBound : p.val < (List.replicate (lead.marks.length + 1) lead.height).length := by
+      have positive := List.length_pos_iff.mpr nonempty
+      simp [p, positive]
+    rw [← data, List.append_assoc, List.getElem?_append_left pBound] at eq
+    have ht : lead.height = h (gapRun w p) := by simpa [p, List.length_pos_iff.mpr nonempty] using eq
+    exact strict.ne (ht.symm.trans heightLead)
+  have trailEmpty : trail.marks = [] := by
+    by_contra nonempty
+    let p : Gap w := ⟨w.length - 1, by omega⟩
+    have strict := (below p (by intro bad; have := congrArg Fin.val bad; simp [p] at this; omega)
+      (by intro bad; have := congrArg Fin.val bad; simp [p] at this; omega)).2
+    have eq := atColumn p
+    have positive := List.length_pos_iff.mpr nonempty
+    have pos : p.val = (List.replicate (lead.marks.length + 1) lead.height ++ gapHeights middle).length +
+        (trail.marks.length - 1) := by simp [p]; omega
+    rw [← data, pos, List.getElem?_append_right (by omega), Nat.add_sub_cancel_left] at eq
+    have ht : trail.height = h (gapRun w p) := by simpa [show trail.marks.length - 1 < trail.marks.length + 1 by omega] using eq
+    exact strict.ne (ht.symm.trans heightTrail)
+  refine ⟨leadEmpty, trailEmpty, ?_⟩
+  intro s sm
+  have ht : s.height ∈ gapHeights middle :=
+    List.mem_flatMap.mpr ⟨s, sm, by simp⟩
+  obtain ⟨i, index, atI⟩ := List.mem_iff_getElem.mp ht
+  have length : (gapHeights middle).length + 1 = w.length := by
+    simp only [leadEmpty, trailEmpty, List.length_nil] at len
+    omega
+  let p : Gap w := ⟨1 + i, by omega⟩
+  have recorded : enumerated[p.val]? = some s.height := by
+    rw [← data, leadEmpty, List.length_nil, List.replicate_succ, List.replicate_zero,
+      List.singleton_append, List.cons_append]
+    change (lead.height :: (gapHeights middle ++ List.replicate (trail.marks.length + 1) trail.height))[1+i]? = _
+    rw [Nat.add_comm 1 i, List.getElem?_cons_succ, List.getElem?_append_left index,
+      List.getElem?_eq_getElem index, atI]
+  have eq := Option.some.inj (recorded.symm.trans (atColumn p))
+  have low := below p (fun bad => by have := congrArg Fin.val bad; simp [p] at this)
+    (fun bad => by have := congrArg Fin.val bad; simp [p] at this; omega)
+  simpa only [← eq, heightLead, heightTrail] using low
+
+/-- If the two endpoint gaps are higher than every interior gap,
+induction supplies a wall order on all interior gaps. -/
+theorem exists_lower_order_between_terminal_ceilings {w : List Junction} {first : Bool}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true) (long : 1 < w.length)
+    (below : ∀ p : Gap w, p ≠ 0 → p ≠ Fin.last w.length →
+      h (gapRun w p) < h (gapRun w 0) ∧ h (gapRun w p) < h (gapRun w (Fin.last w.length)))
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) :
+    HasLowerOrderBetweenTerminalCeilings first x h := by
+  obtain ⟨lead, tail, starts⟩ := List.exists_cons_of_ne_nil (l := drawWord x h)
+    (fun empty => by simp [empty, check, simpleCenterline] at checked)
+  have tailNonempty : tail ≠ [] := by
+    intro empty
+    subst tail
+    let p : Gap w := ⟨1, by omega⟩
+    have atLead (a : Gap w) : (gapSegment order injective a).run = lead :=
+      List.mem_singleton.mp (starts ▸ (gapSegment order injective a).runMem)
+    have same := congrArg Run.height ((atLead p).trans (atLead 0).symm)
+    rw [gapSegment_height order injective, gapSegment_height order injective] at same
+    exact (below p (by intro eq; have := congrArg Fin.val eq; simp [p] at this)
+      (by intro eq; have := congrArg Fin.val eq; simp [p] at this; omega)).1.ne same
+  let middle := tail.dropLast
+  let trail := tail.getLast tailNonempty
+  have drawn : drawWord x h = lead :: middle ++ [trail] := by
+    rw [starts, ← List.dropLast_append_getLast tailNonempty]
+    rfl
+  obtain ⟨left, right, upper⟩ := terminal_runs_unmarked order long below drawn
+  have nonempty : middle ≠ [] := by
+    intro empty
+    have read : word [lead, trail] = w := by
+      simpa [drawn, empty] using word_drawWord_of_order order
+    have one := congrArg List.length read
+    simp [RayDiagram.word, left, right] at one
+    omega
+  exact exists_lower_order_between_higher_terminal_runs order injective checked drawn nonempty left right upper smaller
+
+end MapFolding.ComponentAssembly

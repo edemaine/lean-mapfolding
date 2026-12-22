@@ -860,6 +860,8 @@ shared lower wall order using disjoint anchors. The remaining soundness
 cases have a highest gap with a single lower component and lack these
 attachment and two-ceiling certificates. When their top two gaps are
 disjoint, the remaining gaps belong to one common lower component.
+When both top gaps are terminal, the order of the lower walls follows
+by induction on the word with those two terminal turns removed.
 The remaining north-opening completeness cases have at least five ray
 letters and four turns. They exclude both double-descent valley orientations
 and the turn sequences EEWE, EEWW, and WEWW.
