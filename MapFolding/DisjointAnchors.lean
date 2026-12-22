@@ -23,21 +23,23 @@ structure AnchorPlacement (old : PartialWallOrder first word columns)
       BetweenOuterSlot (old.coord e.1) (old.coord e.2) (old.coord (a, q)) a ↔
         BetweenWalls (old.coord e.1) (old.coord e.2) (old.coord (a, portColumn g j))
 
-/-- Two disjoint anchors can supply the slots for two ceilings on
-the same retained columns, preserving all old wall comparisons. -/
-theorem exists_extension_of_disjoint_anchors (old : PartialWallOrder first word columns)
+/-- Two anchor placements are compatible when their new links
+on the same page are separated by the anchors. -/
+private theorem exists_extension_of_compatible_anchors (old : PartialWallOrder first word columns)
     (absentG : g ∉ columns) (absentC : c ∉ columns) (different : g ≠ c)
     (separateCuts : ∀ k : Fin n, ¬ (k.castSucc = g ∧ k.succ = c) ∧
       ¬ (k.castSucc = c ∧ k.succ = g))
     (turnsG : EnclosingTurns columns g word) (turnsC : EnclosingTurns columns c word)
     {requiredG requiredC : Finset (Column n)}
     (lower : AnchorPlacement old g q requiredG) (upper : AnchorPlacement old c r requiredC)
-    (apart : BelowTunnel (coordinateInterval old.coord q) (coordinateInterval old.coord r)) :
+    (compatible : ∀ j k, IncidentCut columns c j → IncidentCut columns g k → j.val % 2 = k.val % 2 →
+      BelowTunnel (coordinateInterval old.coord q) (coordinateInterval old.coord r)) :
     ∃ full : PartialWallOrder first word (insert c (insert g columns)),
       SameComparisons columns full.coord old.coord ∧
       (∀ i ∈ requiredG, InsideTunnel (coordinateInterval full.coord i) (coordinateInterval full.coord g)) ∧
       (∀ i ∈ requiredC, InsideTunnel (coordinateInterval full.coord i) (coordinateInterval full.coord c)) ∧
-      BelowTunnel (coordinateInterval full.coord g) (coordinateInterval full.coord c) := by
+      (BelowTunnel (coordinateInterval old.coord q) (coordinateInterval old.coord r) →
+        BelowTunnel (coordinateInterval full.coord g) (coordinateInterval full.coord c)) := by
   let slots := InsertionSlots.around_anchor old lower.anchor_mem lower.ports lower.agrees lower.contains
   let mid := insertTunnel old absentG turnsG slots
   let lo := old.coord (false, q)
@@ -67,7 +69,8 @@ theorem exists_extension_of_disjoint_anchors (old : PartialWallOrder first word 
     simp only [mid, insertTunnel, insertCoord, ite_eq_right ne]
   have midNew (a : Bool) : mid.coord (a, g) = if a then 3 * hi + 2 else 3 * lo + 1 := by
     simp only [mid, insertTunnel, insertCoord, lo, hi, ↓reduceIte]
-  have gBelow : mid.coord (true, g) < mid.coord (false, r) := by
+  have gBelow (apart : BelowTunnel (coordinateInterval old.coord q) (coordinateInterval old.coord r)) :
+      mid.coord (true, g) < mid.coord (false, r) := by
     rw [midNew, midOld _ upper.anchor_mem]
     have ordered := apart
     simp only [BelowTunnel, coordinateInterval] at ordered
@@ -98,7 +101,8 @@ theorem exists_extension_of_disjoint_anchors (old : PartialWallOrder first word 
         BetweenWalls (mid.coord e.1) (mid.coord e.2) (mid.coord (a, portColumn c j))
       rw [midOld e.1 oldCut.1, midOld e.2 oldCut.2, midOld _ upper.anchor_mem, midOld _ (port_mem (cOld j inc))]
       cases a <;> simp only [BetweenOuterSlot, BetweenWalls, Bool.false_eq_true, ite_false, ite_true] at agreed ⊢ <;> omega
-    · have boundPort : ∀ d : Bool, mid.coord (d, portColumn g k) < mid.coord (false, r) := by
+    · have apart := compatible j k (cOld j inc) newCut side
+      have boundPort : ∀ d : Bool, mid.coord (d, portColumn g k) < mid.coord (false, r) := by
         intro d
         have pm := port_mem newCut
         have width := old.ordered _ pm
@@ -110,8 +114,8 @@ theorem exists_extension_of_disjoint_anchors (old : PartialWallOrder first word 
       have boundG : ∀ d : Bool, mid.coord (d, g) < mid.coord (false, r) := by
         intro d
         cases d
-        · exact (mid.ordered g memG).trans gBelow
-        · exact gBelow
+        · exact (mid.ordered g memG).trans (gBelow apart)
+        · exact gBelow apart
       have left : mid.coord e.1 < mid.coord (false, r) := by
         change mid.coord (b, k.castSucc) < _
         rcases newCut with ⟨eq, _⟩ | ⟨eq, _⟩
@@ -148,10 +152,51 @@ theorem exists_extension_of_disjoint_anchors (old : PartialWallOrder first word 
     have wraps := gWraps i im
     have kept := keep i (lower.required_subset im)
     exact ⟨(finalCmp memG kept).mpr wraps.1, (finalCmp kept memG).mpr wraps.2⟩
-  · change insertCoord mid.coord c (mid.coord (false, r)) (mid.coord (true, r) + 1) (true, g) <
+  · intro apart
+    have before := gBelow apart
+    change insertCoord mid.coord c (mid.coord (false, r)) (mid.coord (true, r) + 1) (true, g) <
       insertCoord mid.coord c (mid.coord (false, r)) (mid.coord (true, r) + 1) (false, c)
     simp only [insertCoord, different, Bool.false_eq_true, ↓reduceIte]
     omega
+
+/-- Two disjoint anchors can supply the slots for two ceilings on
+the same retained columns, preserving all old wall comparisons. -/
+theorem exists_extension_of_disjoint_anchors (old : PartialWallOrder first word columns)
+    (absentG : g ∉ columns) (absentC : c ∉ columns) (different : g ≠ c)
+    (separateCuts : ∀ k : Fin n, ¬ (k.castSucc = g ∧ k.succ = c) ∧
+      ¬ (k.castSucc = c ∧ k.succ = g))
+    (turnsG : EnclosingTurns columns g word) (turnsC : EnclosingTurns columns c word)
+    {requiredG requiredC : Finset (Column n)}
+    (lower : AnchorPlacement old g q requiredG) (upper : AnchorPlacement old c r requiredC)
+    (apart : BelowTunnel (coordinateInterval old.coord q) (coordinateInterval old.coord r)) :
+    ∃ full : PartialWallOrder first word (insert c (insert g columns)),
+      SameComparisons columns full.coord old.coord ∧
+      (∀ i ∈ requiredG, InsideTunnel (coordinateInterval full.coord i) (coordinateInterval full.coord g)) ∧
+      (∀ i ∈ requiredC, InsideTunnel (coordinateInterval full.coord i) (coordinateInterval full.coord c)) ∧
+      BelowTunnel (coordinateInterval full.coord g) (coordinateInterval full.coord c) := by
+  obtain ⟨full, compares, lowerInside, upperInside, separates⟩ :=
+    exists_extension_of_compatible_anchors old absentG absentC different separateCuts turnsG turnsC
+      lower upper (fun _ _ _ _ _ => apart)
+  exact ⟨full, compares, lowerInside, upperInside, separates apart⟩
+
+/-- Ceilings whose turns use different pages can be inserted even
+when their anchors are nested or coincide. -/
+theorem exists_extension_of_anchors_on_different_pages (old : PartialWallOrder first word columns)
+    (absentG : g ∉ columns) (absentC : c ∉ columns) (different : g ≠ c)
+    (separateCuts : ∀ k : Fin n, ¬ (k.castSucc = g ∧ k.succ = c) ∧
+      ¬ (k.castSucc = c ∧ k.succ = g))
+    (turnsG : EnclosingTurns columns g word) (turnsC : EnclosingTurns columns c word)
+    {requiredG requiredC : Finset (Column n)}
+    (lower : AnchorPlacement old g q requiredG) (upper : AnchorPlacement old c r requiredC)
+    (pages : ∀ j k, IncidentCut columns g j → IncidentCut columns c k → j.val % 2 ≠ k.val % 2) :
+    ∃ full : PartialWallOrder first word (insert c (insert g columns)),
+      SameComparisons columns full.coord old.coord ∧
+      (∀ i ∈ requiredG, InsideTunnel (coordinateInterval full.coord i) (coordinateInterval full.coord g)) ∧
+      ∀ i ∈ requiredC, InsideTunnel (coordinateInterval full.coord i) (coordinateInterval full.coord c) := by
+  obtain ⟨full, compares, lowerInside, upperInside, _⟩ :=
+    exists_extension_of_compatible_anchors old absentG absentC different separateCuts turnsG turnsC
+      lower upper (fun k j hk hj same => (pages j k hj hk same.symm).elim)
+  exact ⟨full, compares, lowerInside, upperInside⟩
 
 end MapFolding.TunnelInsertion
 
@@ -159,8 +204,9 @@ namespace MapFolding.ComponentAssembly
 
 open GluingCandidate RayDiagram StackAssembly TunnelInsertion
 
-/-- Shared lower wall order and two disjoint anchors for the top
-two tunnels of a drawing. -/
+/-- A shared lower wall order and anchor placements for two
+horizontally disjoint ceilings. Their anchors can share walls when
+the new links use different pages. -/
 def DisjointCeilingAnchors {w : List Junction} (first : Bool)
     (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g c : Gap w) : Prop :=
   let cols := (Finset.univ.erase g).erase c
@@ -170,7 +216,8 @@ def DisjointCeilingAnchors {w : List Junction} (first : Bool)
     AnchorPlacement old g q (highestGapContacts x g) ∧
     AnchorPlacement old c r (highestGapContacts x c) ∧
     (BelowTunnel (coordinateInterval old.coord q) (coordinateInterval old.coord r) ∨
-      BelowTunnel (coordinateInterval old.coord r) (coordinateInterval old.coord q))
+      BelowTunnel (coordinateInterval old.coord r) (coordinateInterval old.coord q) ∨
+      ∀ j k, IncidentCut cols g j → IncidentCut cols c k → j.val % 2 ≠ k.val % 2)
 
 /-- Add two horizontally disjoint ceilings to the shared lower order.
 The two placements preserve every nesting forced by overlap. -/
@@ -207,13 +254,15 @@ theorem exists_layout_of_disjoint_ceiling_anchors {w : List Junction} {first : B
       SameComparisons cols out.coord old.coord ∧
       (∀ p ∈ highestGapContacts x g, InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord g)) ∧
       (∀ p ∈ highestGapContacts x c, InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord c)) := by
-    rcases separation with qr | rq
+    rcases separation with qr | rq | pages
     · obtain ⟨out, cmp, wrapG, wrapC, _⟩ := exists_extension_of_disjoint_anchors old gAbsent cAbsent different
         cutSeparation gTurns cTurns firstPlace secondPlace qr
       exact ⟨out, cmp, wrapG, wrapC⟩
     · obtain ⟨out, cmp, wrapC, wrapG, _⟩ := exists_extension_of_disjoint_anchors old cAbsent gAbsent different.symm
         (fun k => (cutSeparation k).symm) cTurns gTurns secondPlace firstPlace rq
       exact (Finset.insert_comm g c cols) ▸ ⟨out, cmp, wrapG, wrapC⟩
+    · exact exists_extension_of_anchors_on_different_pages old gAbsent cAbsent different
+        cutSeparation gTurns cTurns firstPlace secondPlace pages
   obtain ⟨out, cmp, wrapG, wrapC⟩ := placement
   have all (i : Gap w) : i ∈ insert c (insert g cols) := by
     simp only [cols, Finset.mem_insert, Finset.mem_erase, Finset.mem_univ, and_true]
@@ -236,5 +285,51 @@ theorem exists_layout_of_disjoint_ceiling_anchors {w : List Junction} {first : B
   have pm : p ∈ cols := by simp [cols, pNeC, pNeG]
   have inside := nested p pm s sm low ov
   exact ⟨(cmp sm pm).mpr inside.1, (cmp pm sm).mpr inside.2⟩
+
+end MapFolding.ComponentAssembly
+
+namespace MapFolding.ComponentAssembly
+
+open GluingCandidate RayDiagram StackAssembly TunnelInsertion
+
+/-- The attaching turns at opposite endpoints use different pages
+when the word has an even number of junctions. In that case the
+ceilings can use any pair of compatible anchors in the lower layout. -/
+theorem DisjointCeilingAnchors.of_even_terminal_word {w : List Junction} {first : Bool}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} (even : w.length % 2 = 0)
+    {g c q r : Gap w}
+    (ends : (g = 0 ∧ c = Fin.last w.length) ∨ (c = 0 ∧ g = Fin.last w.length))
+    (old : PartialWallOrder first w.get ((Finset.univ.erase g).erase c))
+    (nested : ∀ p ∈ (Finset.univ.erase g).erase c,
+      ∀ s ∈ (Finset.univ.erase g).erase c, h (gapRun w p) < h (gapRun w s) → GapOverlap x p s →
+        InsideTunnel (coordinateInterval old.coord p) (coordinateInterval old.coord s))
+    (lo : AnchorPlacement old g q (highestGapContacts x g))
+    (hi : AnchorPlacement old c r (highestGapContacts x c)) :
+    DisjointCeilingAnchors first x h g c := by
+  refine ⟨old, q, r, nested, lo, hi, Or.inr (Or.inr ?_)⟩
+  have initial {cols : Finset (Gap w)} (j : Fin w.length) (inc : IncidentCut cols 0 j) :
+      j.val % 2 = 0 := by
+    rcases inc with ⟨eq, _⟩ | ⟨eq, _⟩
+    · have index := congrArg Fin.val eq
+      simp only [Fin.val_castSucc, Fin.val_zero] at index
+      simp [index]
+    · have index := congrArg Fin.val eq
+      simp only [Fin.val_succ, Fin.val_zero] at index
+      omega
+  have final {cols : Finset (Gap w)} (j : Fin w.length) (inc : IncidentCut cols (Fin.last w.length) j) :
+      j.val % 2 = 1 := by
+    rcases inc with ⟨eq, _⟩ | ⟨eq, _⟩
+    · have index := congrArg Fin.val eq
+      simp only [Fin.val_castSucc, Fin.val_last] at index
+      exact (j.isLt.ne index).elim
+    · have index := congrArg Fin.val eq
+      simp only [Fin.val_succ, Fin.val_last] at index
+      omega
+  intro j k left right
+  rcases ends with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+  · rw [initial j left, final k right]
+    decide
+  · rw [final j left, initial k right]
+    decide
 
 end MapFolding.ComponentAssembly

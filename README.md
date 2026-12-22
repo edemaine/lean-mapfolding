@@ -856,9 +856,9 @@ attachment. An enclosing tunnel can supply the slots for an endpoint
 attachment when its outer slots and the attaching port agree on which
 links enclose them. The redraw preserves the checks and all overlap
 nesting requirements. Two disjoint highest gaps can also be added to a
-shared lower wall order using disjoint anchors. The remaining soundness
-cases have a highest gap with a single lower component and lack these
-attachment and two-ceiling certificates. When their top two gaps are
+shared lower order using disjoint anchors or links on different pages.
+The remaining soundness cases have a highest gap with a single lower
+component and lack these attachment and two-ceiling certificates. When their top two gaps are
 disjoint, the remaining gaps belong to one common lower component.
 When both top gaps are terminal, the order of the lower walls follows
 by induction on the word with those two terminal turns removed.
