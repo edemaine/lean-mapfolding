@@ -891,102 +891,106 @@ theorem check_insert_balanced_marks {before after : List Run} {r : Run}
         exact Bool.false_ne_true (clearAtLeft.symm.trans hitOld)
       exact diagram ▸ pair.check_insert valid (update.symm ▸ ordered) clearPair exposedPair
 
-/-- A terminal ray block of total balance zero can be placed next to an
-endpoint that no lower run reaches, even when higher runs overhang it. -/
-theorem exists_check_append_balanced_rays {past : List Run} {last : Run}
-    (checked : check (past ++ [last]) = true)
-    (exposed : ∀ s ∈ past, s.height < last.height → s.covers last.finish = false)
+/-- A balanced ray block fits in a unit window between two successive
+points of a run, provided no lower run crosses that window. -/
+theorem exists_check_insert_balanced_rays_in_window {past future : List Run} {r : Run}
+    (checked : check (past ++ r :: future) = true)
+    (pre post : List Mark) (readMarks : r.marks = pre ++ post) (anchor : Nat)
+    (starts : ∀ p ∈ r.start :: pre.map Prod.fst, if r.forward then p ≤ anchor else anchor < p)
+    (finishes : ∀ p ∈ post.map Prod.fst ++ [r.finish], if r.forward then anchor < p else p ≤ anchor)
+    (uncovered : ∀ s ∈ past ++ r :: future, s.height < r.height → s.left ≤ anchor → s.right ≤ anchor)
     (rays : List Ray) (balanced : balance rays = 0) :
-    ∃ runs, check runs = true ∧
-      word runs = word (past ++ [last]) ++ rays.map (fun j => if j = .north then .north else .south) := by
+    let left := word (past ++ [{r with marks := []}]) ++ IsolatedRayPair.markWord pre
+    let right := IsolatedRayPair.markWord post ++ IsolatedRayPair.nextTurn r future ++ word future
+    word (past ++ r :: future) = left ++ right ∧
+      ∃ runs, check runs = true ∧
+        word runs = left ++ rays.map (fun j => if j = .north then .north else .south) ++ right := by
+  intro left right
+  have wordSplit : word (past ++ r :: future) = left ++ right := by
+    rw [IsolatedRayPair.word_through_run, readMarks]
+    simp [left, right, IsolatedRayPair.markWord, List.append_assoc]
+  refine ⟨wordSplit, ?_⟩
   by_cases empty : rays = []
   · subst rays
-    exact ⟨past ++ [last], checked, by simp⟩
+    exact ⟨past ++ r :: future, checked, by simpa using wordSplit⟩
   let scale := rays.length + 1
   have wide : 1 < scale := Nat.succ_lt_succ (List.length_pos_iff.mpr empty)
   let place (p : Nat) := scale * p
   let reindex := Run.reindex place id
-  let tip := reindex last
+  let host := reindex r
   let before := past.map reindex
-  let anchor := if last.forward then last.finish - 1 else last.finish
+  let after := future.map reindex
+  let shift (m : Mark) := (place m.1, m.2)
+  let preMarks := pre.map shift
+  let postMarks := post.map shift
   let base := place anchor
   let marks := List.ofFn fun (i : Fin rays.length) =>
-    (base + (if last.forward then i.val + 1 else rays.length - i.val), rays.get i)
-  let extended := {tip with marks := tip.marks ++ marks}
+    (base + (if r.forward then i.val + 1 else rays.length - i.val), rays.get i)
+  let extended := {host with marks := preMarks ++ marks ++ postMarks}
   have positive : 0 < scale := by simp [scale]
   have mono : StrictMono place := fun _ _ lt => Nat.mul_lt_mul_of_pos_left lt positive
-  have geom : CoordinateOrder (past ++ [last]) place id := ⟨fun _ _ => mono.lt_iff_lt, fun _ _ => Iff.rfl⟩
-  have scaled : before ++ [tip] = (past ++ [last]).map reindex := by simp [before, tip]
-  have valid : check (before ++ [tip]) = true := scaled ▸ geom.check_reindex.trans checked
-  have direction : tip.forward = last.forward := by
-    change decide (place last.start < place last.finish) = decide (last.start < last.finish)
+  have geom : CoordinateOrder (past ++ r :: future) place id := ⟨fun _ _ => mono.lt_iff_lt, fun _ _ => Iff.rfl⟩
+  have scaled : before ++ host :: after = (past ++ r :: future).map reindex := by simp [before, host, after]
+  have valid : check (before ++ host :: after) = true := scaled ▸ geom.check_reindex.trans checked
+  have direction : host.forward = r.forward := by
+    change decide (place r.start < place r.finish) = decide (r.start < r.finish)
     simp [mono.lt_iff_lt]
   have next : place (anchor + 1) = base + scale := Nat.mul_succ _ _
   have bound (m : Mark) (mem : m ∈ marks) : base + 1 ≤ m.1 ∧ m.1 ≤ base + rays.length := by
     obtain ⟨i, rfl⟩ := List.mem_ofFn.mp mem
     have index := i.isLt
-    change base + 1 ≤ base + (if last.forward then i.val + 1 else rays.length - i.val) ∧ _
-    cases last.forward <;> simp <;> omega
+    change base + 1 ≤ base + (if r.forward then i.val + 1 else rays.length - i.val) ∧ _
+    cases r.forward
+    · simp only [Bool.false_eq_true, ite_false]
+      omega
+    · simp only [ite_true]
+      omega
   have labels : marks.map Prod.snd = rays := by
     simp [marks, List.map_ofFn, Function.comp_def]
   have markPoints (s : Run) : (reindex s).marks.map Prod.fst = (s.marks.map Prod.fst).map place := by
     change (s.marks.map fun m => (place m.1, m.2)).map Prod.fst = _
     rw [List.map_map, List.map_map]
     rfl
-  have oldOrder := List.all_eq_true.mp (ordered_of_check valid) tip (by simp)
-  let travel (p q : Nat) : Prop := if last.forward then p < q else q < p
-  have sorted : tip.points.Pairwise travel := by simpa only [travel, direction] using Run.travel_order oldOrder
-  let points := tip.start :: tip.marks.map Prod.fst
-  have oldPoints : tip.points = points ++ [tip.finish] := by simp [points, Run.points]
-  have prefixOrder := (List.pairwise_append.mp (oldPoints ▸ sorted)).1
-  have ends (p : Nat) (mem : p ∈ points) : travel p tip.finish :=
-    (List.pairwise_append.mp (oldPoints ▸ sorted)).2.2 _ mem _ (by simp)
-  have backwards : anchor = last.finish ∨ anchor + 1 = last.finish := by
-    cases dir : last.forward
-    · exact Or.inl (by simp [anchor, dir])
-    · have nonzero := of_decide_eq_true dir
-      change last.start < last.finish at nonzero
-      exact Or.inr (by simp [anchor, dir]; omega)
-  have finishEdge (m : Mark) (mem : m ∈ marks) : travel m.1 tip.finish := by
-    have bounds := bound m mem
-    change (if last.forward then m.1 < place last.finish else place last.finish < m.1)
-    cases dir : last.forward
-    · have edge : anchor = last.finish := by simp [anchor, dir]
-      rw [← edge]
-      exact bounds.1
-    · have edge : anchor + 1 = last.finish := by
-        have lt := of_decide_eq_true dir
-        change last.start < last.finish at lt
-        simp [anchor, dir]
-        omega
-      rw [← edge, next]
-      change m.1 < base + scale
-      exact bounds.2.trans_lt (Nat.lt_succ_self _)
-  have prefixEdge (p : Nat) (mem : p ∈ points) (m : Mark) (atMark : m ∈ marks) :
+  have oldOrder := List.all_eq_true.mp (ordered_of_check valid) host (by simp)
+  let travel (p q : Nat) : Prop := if r.forward then p < q else q < p
+  let leading := host.start :: preMarks.map Prod.fst
+  let trailing := postMarks.map Prod.fst ++ [host.finish]
+  have prefixScaled : leading = (r.start :: pre.map Prod.fst).map place := by
+    simp [leading, preMarks, shift, host, reindex, Run.reindex, List.map_map, Function.comp_def]
+  have suffixScaled : trailing = (post.map Prod.fst ++ [r.finish]).map place := by
+    simp [trailing, postMarks, shift, host, reindex, Run.reindex, List.map_map, Function.comp_def]
+  have oldMarks : host.marks = preMarks ++ postMarks := by
+    change r.marks.map shift = _
+    rw [readMarks, List.map_append]
+  have oldPoints : host.points = leading ++ trailing := by
+    simp [leading, trailing, Run.points, oldMarks, List.append_assoc]
+  have sorted : (leading ++ trailing).Pairwise travel := by
+    rw [← oldPoints]
+    simpa only [travel, direction] using Run.travel_order oldOrder
+  obtain ⟨prefixOrder, suffixOrder, oldAcross⟩ := List.pairwise_append.mp sorted
+  have prefixEdge (p : Nat) (mem : p ∈ leading) (m : Mark) (atMark : m ∈ marks) :
       travel p m.1 := by
-    obtain ⟨old, _, rfl⟩ : ∃ old ∈ last.start :: last.marks.map Prod.fst, place old = p := by
-      apply List.mem_map.mp
-      have read : points = (last.start :: last.marks.map Prod.fst).map place := by
-        change place last.start :: (reindex last).marks.map Prod.fst = _
-        rw [markPoints, List.map_cons]
-      exact read ▸ mem
-    have oldEnd := ends (place old) mem
+    obtain ⟨old, kept, rfl⟩ := List.mem_map.mp (prefixScaled ▸ mem)
+    have pos := starts old kept
     have bounds := bound m atMark
-    cases dir : last.forward
-    · have beyond : last.finish + 1 ≤ old := Nat.succ_le_of_lt
-        (mono.lt_iff_lt.mp (by simpa [travel, dir, tip, reindex, Run.reindex] using oldEnd))
-      have gap := (mono.monotone beyond)
-      rw [show last.finish + 1 = anchor + 1 by simp [anchor, dir], next] at gap
-      simp [travel, dir, scale] at gap ⊢
+    cases dir : r.forward
+    · have above := mono.monotone (Nat.succ_le_of_lt (by simpa [dir] using pos))
+      rw [next] at above
+      simp [travel, dir, scale] at above ⊢
       omega
-    · have earlier : old ≤ anchor := by
-        have lt := mono.lt_iff_lt.mp (by simpa [travel, dir, tip, reindex, Run.reindex] using oldEnd :
-          place old < place last.finish)
-        simp [anchor, dir]
-        omega
-      have gap := mono.monotone earlier
-      simp [travel, dir]
-      change place old ≤ base at gap
+    · have below := mono.monotone (show old ≤ anchor by simpa [dir] using pos)
+      simpa [travel, dir] using (Nat.lt_succ_of_le below).trans_le bounds.1
+  have suffixEdge (m : Mark) (atMark : m ∈ marks) (p : Nat) (mem : p ∈ trailing) :
+      travel m.1 p := by
+    obtain ⟨old, kept, rfl⟩ := List.mem_map.mp (suffixScaled ▸ mem)
+    have pos := finishes old kept
+    have bounds := bound m atMark
+    cases dir : r.forward
+    · have below := mono.monotone (show old ≤ anchor by simpa [dir] using pos)
+      simpa [travel, dir] using (Nat.lt_succ_of_le below).trans_le bounds.1
+    · have above := mono.monotone (Nat.succ_le_of_lt (by simpa [dir] using pos))
+      rw [next] at above
+      simp [travel, dir, scale] at above ⊢
       omega
   have markOrder : (marks.map Prod.fst).Pairwise travel := by
     rw [List.pairwise_iff_getElem, List.map_ofFn]
@@ -994,33 +998,32 @@ theorem exists_check_append_balanced_rays {past : List Run} {last : Run}
     rw [List.getElem_ofFn, List.getElem_ofFn]
     have ib : i < rays.length := by simpa [marks] using ilt
     have jb : j < rays.length := by simpa [marks] using jlt
-    change travel (base + (if last.forward then i + 1 else rays.length - i))
-      (base + (if last.forward then j + 1 else rays.length - j))
-    cases heading : last.forward <;> simp [travel, heading] <;> omega
-  have newPoints : extended.points = points ++ marks.map Prod.fst ++ [tip.finish] := by
-    simp [extended, points, Run.points, List.map_append, List.append_assoc]
+    change travel (base + (if r.forward then i + 1 else rays.length - i))
+      (base + (if r.forward then j + 1 else rays.length - j))
+    cases heading : r.forward <;> simp [travel, heading] <;> omega
+  have newPoints : extended.points = leading ++ marks.map Prod.fst ++ trailing := by
+    simp [extended, leading, trailing, Run.points, List.map_append, List.append_assoc]
   have ordered : extended.wellOrdered = true := by
     have all : extended.points.Pairwise travel := by
       rw [newPoints, List.pairwise_append]
-      refine ⟨List.pairwise_append.mpr ⟨prefixOrder, markOrder, ?_⟩, by simp, ?_⟩
+      refine ⟨List.pairwise_append.mpr ⟨prefixOrder, markOrder, ?_⟩, suffixOrder, ?_⟩
       · intro p hp q hq
         obtain ⟨m, hm, rfl⟩ := List.mem_map.mp hq
         exact prefixEdge p hp m hm
       · intro p hp q hq
-        rw [List.mem_singleton.mp hq]
         rcases List.mem_append.mp hp with old | new
-        · exact ends p old
+        · exact oldAcross p old q hq
         · obtain ⟨m, hm, rfl⟩ := List.mem_map.mp new
-          exact finishEdge m hm
+          exact suffixEdge m hm q hq
     unfold Run.wellOrdered
     rw [List.all_eq_true]
     rintro ⟨p, q⟩ adjacent
     have lt := rel_of_adjacent all adjacent
-    change (if tip.forward then decide (p < q) else decide (q < p)) = true
-    change (if last.forward then p < q else q < p) at lt
+    change (if host.forward then decide (p < q) else decide (q < p)) = true
+    change (if r.forward then p < q else q < p) at lt
     rw [direction]
-    cases heading : last.forward <;> simp_all
-  have clear (s : Run) (mem : s ∈ before ++ [tip]) (p : Nat) (point : p ∈ s.points) :
+    cases heading : r.forward <;> simp_all
+  have clear (s : Run) (mem : s ∈ before ++ host :: after) (p : Nat) (point : p ∈ s.points) :
       p < base + 1 ∨ base + rays.length < p := by
     obtain ⟨old, _, rfl⟩ := List.mem_map.mp (scaled ▸ mem)
     have pointsMap : (reindex old).points = old.points.map place := by
@@ -1029,16 +1032,13 @@ theorem exists_check_append_balanced_rays {past : List Run} {last : Run}
     obtain ⟨q, _, rfl⟩ := List.mem_map.mp (pointsMap ▸ point)
     by_cases low : q ≤ anchor
     · exact Or.inl (Nat.lt_succ_of_le (mono.monotone low))
-    · have high := mono.monotone (Nat.lt_of_not_ge low : anchor < q).le
-      have above := mono.monotone (Nat.succ_le_of_lt (Nat.lt_of_not_ge low))
+    · have above := mono.monotone (Nat.succ_le_of_lt (Nat.lt_of_not_ge low))
       rw [next] at above
       exact Or.inr (by have : rays.length < scale := Nat.lt_succ_self _; omega)
-  have coverFree (s : Run) (mem : s ∈ before ++ [tip]) (low : s.height < tip.height) :
+  have coverFree (s : Run) (mem : s ∈ before ++ host :: after) (low : s.height < host.height) :
       s.covers (base + 1) = false := by
     obtain ⟨old, oldMem, rfl⟩ := List.mem_map.mp (scaled ▸ mem)
-    have lower : old.height < last.height := low
-    have earlier := (List.mem_append.mp oldMem).resolve_right (fun eq =>
-      (lt_irrefl _) (List.mem_singleton.mp eq ▸ lower))
+    have lower : old.height < r.height := low
     have leftScale : (reindex old).left = place old.left := by
       change min (place old.start) (place old.finish) = place (min old.start old.finish)
       exact (mono.monotone.map_min).symm
@@ -1058,21 +1058,133 @@ theorem exists_check_append_balanced_rays {past : List Run} {last : Run}
       have limit := mono.monotone (Nat.le_of_lt_succ smaller)
       change place old.right ≤ base at limit
       omega
-    have oldHits : old.covers last.finish = true := by
-      rcases backwards with eq | eq <;> simp [Run.covers, ← eq, oldLo, oldHi, oldLo.trans (Nat.le_succ _),
-        (Nat.le_succ _).trans oldHi]
-    exact Bool.false_ne_true ((exposed old earlier lower).symm.trans oldHits)
-  have newChecked := check_insert_balanced_marks (after := []) valid tip.marks [] (by simp)
-    marks (labels.symm ▸ balanced) (by simpa [extended] using ordered) bound clear coverFree
-  refine ⟨before ++ [extended], by simpa [extended] using newChecked, ?_⟩
-  have readOld := (congrArg word scaled).trans geom.word_reindex
-  have rayWords : IsolatedRayPair.markWord marks = rays.map (fun j => if j = .north then .north else .south) := by
-    rw [← labels]
-    simp [IsolatedRayPair.markWord, List.map_map, Function.comp_def]
-  rw [← readOld, ← rayWords]
-  rw [IsolatedRayPair.word_through_run before extended [], IsolatedRayPair.word_through_run before tip []]
-  simp only [IsolatedRayPair.nextTurn, show word [] = [] from rfl, List.append_nil]
-  simp [extended, IsolatedRayPair.markWord, List.map_append, List.append_assoc]
+    exact (Nat.not_succ_le_self _) (oldHi.trans (uncovered old oldMem lower oldLo))
+  have newChecked := check_insert_balanced_marks valid preMarks postMarks oldMarks
+    marks (labels.symm ▸ balanced) ordered bound clear coverFree
+  refine ⟨before ++ extended :: after, newChecked, ?_⟩
+  have emptyHost : {extended with marks := []} = reindex {r with marks := []} := rfl
+  have leftRead : word (before ++ [{extended with marks := []}]) = word (past ++ [{r with marks := []}]) := by
+    rw [emptyHost, show before ++ [reindex {r with marks := []}] =
+      (past ++ [{r with marks := []}]).map reindex by simp [before]]
+    exact (show CoordinateOrder (past ++ [{r with marks := []}]) place id from
+      ⟨fun _ _ => mono.lt_iff_lt, fun _ _ => Iff.rfl⟩).word_reindex
+  have rightRead : word after = word future :=
+    (show CoordinateOrder future place id from ⟨fun _ _ => mono.lt_iff_lt, fun _ _ => Iff.rfl⟩).word_reindex
+  have nextRead : IsolatedRayPair.nextTurn extended after = IsolatedRayPair.nextTurn r future := by
+    cases future <;> rfl
+  rw [IsolatedRayPair.word_through_run, leftRead, rightRead, nextRead]
+  simp [left, right, extended, preMarks, postMarks, IsolatedRayPair.markWord, List.map_append, List.append_assoc,
+    ← labels, List.map_map, Function.comp_def, shift]
+
+/-- The ordered abscissas between the two halves of a run's marker list. -/
+def Run.gapBetweenMarks (r : Run) (pre post : List Mark) : Nat × Nat :=
+  let a := (r.start :: pre.map Prod.fst).getLast (by simp)
+  let b := (post.map Prod.fst ++ [r.finish]).head (by simp)
+  (min a b, max a b)
+
+/-- Every unconstrained segment can be subdivided by a balanced ray block.
+The split of the marker list specifies the gap and the insertion index. -/
+theorem exists_check_insert_balanced_rays_in_unconstrained_gap {past future : List Run} {r : Run}
+    (checked : check (past ++ r :: future) = true)
+    (pre post : List Mark) (readMarks : r.marks = pre ++ post)
+    (unconstrained : constrained (past ++ r :: future) r
+      (r.gapBetweenMarks pre post).1 (r.gapBetweenMarks pre post).2 = false)
+    (rays : List Ray) (balanced : balance rays = 0) :
+    let left := word (past ++ [{r with marks := []}]) ++ IsolatedRayPair.markWord pre
+    let right := IsolatedRayPair.markWord post ++ IsolatedRayPair.nextTurn r future ++ word future
+    word (past ++ r :: future) = left ++ right ∧
+      ∃ runs, check runs = true ∧
+        word runs = left ++ rays.map (fun j => if j = .north then .north else .south) ++ right := by
+  classical
+  let leading := r.start :: pre.map Prod.fst
+  let trailing := post.map Prod.fst ++ [r.finish]
+  let a := leading.getLast (by simp [leading])
+  let b := trailing.head (by simp [trailing])
+  change constrained (past ++ r :: future) r (min a b) (max a b) = false at unconstrained
+  obtain ⟨anchor, lo, hi, uncovered⟩ :
+      ∃ t, min a b ≤ t ∧ t < max a b ∧
+        ∀ s ∈ past ++ r :: future, s.height < r.height → s.left ≤ t → s.right ≤ t := by
+    by_contra! absent
+    exact Bool.false_ne_true (unconstrained.symm.trans
+      ((constrained_iff _ _ _ _).mpr fun t tl tr => absent t tl tr))
+  have ordered := List.all_eq_true.mp (ordered_of_check checked) r (List.mem_append_right _ List.mem_cons_self)
+  have points : r.points = leading ++ trailing := by
+    simp [Run.points, leading, trailing, readMarks, List.append_assoc]
+  obtain ⟨leadOrder, trailOrder, across⟩ := List.pairwise_append.mp (points ▸ Run.travel_order ordered)
+  have lastPoint : leading = leading.dropLast ++ [a] := (List.dropLast_append_getLast (by simp [leading])).symm
+  have firstPoint : trailing = b :: trailing.tail := (List.cons_head_tail (by simp [trailing])).symm
+  have ab := across a (by rw [lastPoint]; simp) b (by rw [firstPoint]; simp)
+  have firstBound (p : Nat) (mem : p ∈ leading) : if r.forward then p ≤ a else a ≤ p := by
+    rw [lastPoint] at mem leadOrder
+    rcases List.mem_append.mp mem with before | final
+    · have rel := (List.pairwise_append.mp leadOrder).2.2 _ before a (by simp)
+      cases dir : r.forward <;> simp [dir] at rel ⊢ <;> exact rel.le
+    · rw [List.mem_singleton.mp final]
+      split <;> exact le_rfl
+  have lastBound (p : Nat) (mem : p ∈ trailing) : if r.forward then b ≤ p else p ≤ b := by
+    rw [firstPoint] at mem trailOrder
+    rcases List.mem_cons.mp mem with initial | after
+    · rw [initial]
+      split <;> exact le_rfl
+    · have rel := (List.pairwise_cons.mp trailOrder).1 _ after
+      cases dir : r.forward <;> simp [dir] at rel ⊢ <;> exact rel.le
+  refine exists_check_insert_balanced_rays_in_window checked pre post readMarks anchor ?_ ?_ uncovered rays balanced
+  · intro p mem
+    have bound := firstBound p mem
+    cases dir : r.forward
+    · simp only [dir, Bool.false_eq_true, ↓reduceIte] at ab bound ⊢
+      exact (by simpa only [max_eq_left ab.le] using hi : anchor < a).trans_le bound
+    · simp only [dir, ↓reduceIte] at ab bound ⊢
+      exact bound.trans (by simpa only [min_eq_left ab.le] using lo)
+  · intro p mem
+    have bound := lastBound p mem
+    cases dir : r.forward
+    · simp only [dir, Bool.false_eq_true, ↓reduceIte] at ab bound ⊢
+      exact bound.trans (by simpa only [min_eq_right ab.le] using lo)
+    · simp only [dir, ↓reduceIte] at ab bound ⊢
+      exact (by simpa only [max_eq_right ab.le] using hi : anchor < b).trans_le bound
+
+/-- If no lower run reaches the terminal endpoint, its last gap is
+unconstrained. This can hold with higher runs over the endpoint. -/
+theorem final_gap_unconstrained_of_exposed_finish {past : List Run} {last : Run}
+    (checked : check (past ++ [last]) = true)
+    (exposed : ∀ s ∈ past, s.height < last.height → s.covers last.finish = false) :
+    constrained (past ++ [last]) last
+      (last.gapBetweenMarks last.marks []).1 (last.gapBetweenMarks last.marks []).2 = false := by
+  let points := last.start :: last.marks.map Prod.fst
+  let penultimate := points.getLast (by simp [points])
+  have ordered := List.all_eq_true.mp (ordered_of_check checked) last (by simp)
+  have travel := Run.travel_order ordered
+  change (points ++ [last.finish]).Pairwise _ at travel
+  have lt := (List.pairwise_append.mp travel).2.2 penultimate (List.getLast_mem _) last.finish (by simp)
+  change constrained (past ++ [last]) last (min penultimate last.finish) (max penultimate last.finish) = false
+  apply IsolatedRayPair.not_constrained_of_exposed_end (p := last.finish)
+  · cases dir : last.forward
+    · have ahead : last.finish < penultimate := by simpa [dir] using lt
+      simpa only [min_eq_right ahead.le, max_eq_left ahead.le] using ahead
+    · have ahead : penultimate < last.finish := by simpa [dir] using lt
+      simpa only [min_eq_left ahead.le, max_eq_right ahead.le] using ahead
+  · rcases le_total penultimate last.finish with left | right
+    · exact Or.inr (max_eq_right left).symm
+    · exact Or.inl (min_eq_right right).symm
+  · intro s mem low
+    rcases List.mem_append.mp mem with earlier | eq
+    · exact exposed s earlier low
+    · exact (lt_irrefl _ (List.mem_singleton.mp eq ▸ low)).elim
+
+/-- At the final gap it suffices that no lower run reaches the endpoint. -/
+theorem exists_check_append_balanced_rays {past : List Run} {last : Run}
+    (checked : check (past ++ [last]) = true)
+    (exposed : ∀ s ∈ past, s.height < last.height → s.covers last.finish = false)
+    (rays : List Ray) (balanced : balance rays = 0) :
+    ∃ runs, check runs = true ∧
+      word runs = word (past ++ [last]) ++ rays.map (fun j => if j = .north then .north else .south) := by
+  obtain ⟨read, runs, valid, insertion⟩ := exists_check_insert_balanced_rays_in_unconstrained_gap
+    (future := []) checked last.marks [] (by simp)
+    (final_gap_unconstrained_of_exposed_finish checked exposed) rays balanced
+  simp only [IsolatedRayPair.nextTurn, IsolatedRayPair.markWord, List.map_nil,
+    show word [] = [] from rfl, List.append_nil] at read insertion
+  exact ⟨runs, valid, read.symm ▸ insertion⟩
 
 /-- Remove two consecutive opposite markers from a checked diagram if
 the closed interval between them contains no point of another run. -/

@@ -315,6 +315,33 @@ theorem solveWordCached_complete_of_reduced_six_rays_four_turns {w : List Juncti
   rw [reads] at checked
   exact complete_of_sixFourTurnCertified checked folded
 
+open RayDiagram IsolatedRayPair in
+/-- A shorter checked drawing can have an unconstrained gap where the
+word needs a nonempty balanced block of new rays. -/
+def HasBalancedInsertionAtUnconstrainedGap (w : List Junction) : Prop :=
+  ∃ (past future : List Run) (r : Run) (pre post : List RayMatching.Mark) (rays : List RayMatching.Ray),
+    let left := word (past ++ [{r with marks := []}]) ++ markWord pre
+    let right := markWord post ++ nextTurn r future ++ word future
+    let gap := r.gapBetweenMarks pre post
+    w = left ++ valleyLabels rays ++ right ∧ rays ≠ [] ∧ RayMatching.balance rays = 0 ∧
+    check (past ++ r :: future) = true ∧ r.marks = pre ++ post ∧
+    constrained (past ++ r :: future) r gap.1 gap.2 = false
+
+theorem HasBalancedInsertionAtUnconstrainedGap.accepted {w : List Junction}
+    (shape : HasBalancedInsertionAtUnconstrainedGap w) : solveWordCached w = true := by
+  obtain ⟨past, future, r, pre, post, rays, rfl, _, balanced, checked, readMarks, uncovered⟩ := shape
+  obtain ⟨runs, valid, read⟩ := (RayDiagram.exists_check_insert_balanced_rays_in_unconstrained_gap
+    checked pre post readMarks uncovered rays balanced).2
+  exact (AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨runs, read, valid⟩
+
+theorem HasBalancedInsertionAtUnconstrainedGap.accepted_either_direction {w : List Junction}
+    (shape : HasBalancedInsertionAtUnconstrainedGap w ∨ HasBalancedInsertionAtUnconstrainedGap (reverseWord w)) :
+    solveWordCached w = true := by
+  rcases shape with direct | backward
+  · exact direct.accepted
+  · rw [← solveWordCached_reverseWord w]
+    exact backward.accepted
+
 /-- A nonempty balanced suffix can fit inside the final gap of a shorter
 checked drawing when no lower run reaches that endpoint. -/
 def HasBalancedSuffixAtUncoveredFinish (w : List Junction) : Prop :=
@@ -323,11 +350,19 @@ def HasBalancedSuffixAtUncoveredFinish (w : List Junction) : Prop :=
     RayMatching.balance rays = 0 ∧ RayDiagram.check (past ++ [last]) = true ∧
     ∀ s ∈ past, s.height < last.height → s.covers last.finish = false
 
+open RayDiagram IsolatedRayPair in
+theorem HasBalancedSuffixAtUncoveredFinish.toHasBalancedInsertionAtUnconstrainedGap
+    {w : List Junction} (shape : HasBalancedSuffixAtUncoveredFinish w) :
+    HasBalancedInsertionAtUnconstrainedGap w := by
+  obtain ⟨past, last, rays, rfl, nonempty, balanced, checked, exposed⟩ := shape
+  refine ⟨past, [], last, last.marks, [], rays, ?_, nonempty, balanced, checked, by simp,
+    final_gap_unconstrained_of_exposed_finish checked exposed⟩
+  rw [word_through_run past last []]
+  simp [nextTurn, markWord, show word [] = [] from rfl]
+
 theorem HasBalancedSuffixAtUncoveredFinish.accepted {w : List Junction}
     (shape : HasBalancedSuffixAtUncoveredFinish w) : solveWordCached w = true := by
-  obtain ⟨past, last, rays, rfl, _, balanced, checked, exposed⟩ := shape
-  obtain ⟨runs, valid, read⟩ := RayDiagram.exists_check_append_balanced_rays checked exposed rays balanced
-  exact (AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨runs, read, valid⟩
+  exact shape.toHasBalancedInsertionAtUnconstrainedGap.accepted
 
 theorem HasBalancedSuffixAtUncoveredFinish.accepted_either_direction {w : List Junction}
     (shape : HasBalancedSuffixAtUncoveredFinish w ∨ HasBalancedSuffixAtUncoveredFinish (reverseWord w)) :
@@ -353,7 +388,7 @@ def RemainingNorthCompletenessAfterExposedSplits : Prop :=
     ¬ (ReflectedTurnSuffix w ∨ ReflectedTurnSuffix (reverseWord w)) →
     ¬ (BalancedReflectedWestSuffix w ∨ BalancedReflectedWestSuffix (reverseWord w)) →
     ¬ (NestedFloorDescent w ∨ NestedFloorDescent (reverseWord w)) →
-    ¬ (HasBalancedSuffixAtUncoveredFinish w ∨ HasBalancedSuffixAtUncoveredFinish (reverseWord w)) →
+    ¬ (HasBalancedInsertionAtUnconstrainedGap w ∨ HasBalancedInsertionAtUnconstrainedGap (reverseWord w)) →
     ¬ HasClearFinishSplice w →
     FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true)
 
@@ -389,13 +424,14 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
     · exact BalancedReflectedWestSuffix.accepted_either_direction balancedReflect
     by_cases nestedFloor : NestedFloorDescent w ∨ NestedFloorDescent (reverseWord w)
     · exact NestedFloorDescent.accepted_either_direction nestedFloor
-    by_cases balancedSuffix : HasBalancedSuffixAtUncoveredFinish w ∨ HasBalancedSuffixAtUncoveredFinish (reverseWord w)
-    · exact HasBalancedSuffixAtUncoveredFinish.accepted_either_direction balancedSuffix
+    by_cases balancedInsertion :
+        HasBalancedInsertionAtUnconstrainedGap w ∨ HasBalancedInsertionAtUnconstrainedGap (reverseWord w)
+    · exact HasBalancedInsertionAtUnconstrainedGap.accepted_either_direction balancedInsertion
     by_cases split : HasClearFinishSplice w
     · exact split.accepted
     · exact complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
         count adjusted reduced long separated highest smaller head last valley double pattern many rays larger leading
-        alternating triple combined reflected balancedReflect nestedFloor balancedSuffix split folded
+        alternating triple combined reflected balancedReflect nestedFloor balancedInsertion split folded
 
 /-- Both residual obligations suffice for correctness of the cached solver. -/
 theorem solveAssignment_correct_of_remaining_ceiling_and_exposed_split_cases
