@@ -677,6 +677,9 @@ structure ReversedIndexedDrawing {w : List Junction} (x : WordPoint w → Nat) (
   index : ∀ p, (gaps p).val = w.length - p.val
   level : ∀ p, heights (gapRun word (gaps p)) = h (gapRun w p)
   overlap : ∀ p q, GapOverlap coordinates (gaps p) (gaps q) ↔ GapOverlap x p q
+  markerInside : ∀ p (k : Fin w.length), InGap x (markerPoint k) p →
+    InGap coordinates (markerPoint (reverseIndex ((congrArg List.length read).trans (reverseWord_length w)) k))
+      (gaps p)
   order : WordDrawingOrder coordinates heights
   injective : Function.Injective heights
   checked : check (drawWord coordinates heights) = true
@@ -687,11 +690,87 @@ theorem exists_reversed_indexed_drawing (order : WordDrawingOrder x h) (injectiv
     (fun empty => by rw [empty] at checked; contradiction)
   obtain ⟨pre, tip, bound, mirror, coordinates, heights, ord, inj, gaps, points, valid, _, read, _,
     index, pointData, gapData⟩ := exists_indexed_reversal_geometry order injective checked drawn
-  refine ⟨⟨word (pre ++ [tip]), coordinates, heights, gaps, read, index, ?_, ?_, ord, inj, valid⟩⟩
+  refine ⟨⟨word (pre ++ [tip]), coordinates, heights, gaps, read, index, ?_, ?_, ?_, ord, inj, valid⟩⟩
   · intro p
     simpa only [Segment.height, RayFaceAccounting.gapSegment_height] using (gapData p).1
   · intro p q
     exact ((reversed_gap_span_parity p gaps points bound mirror pointData gapData).2.2.2.2 p q).1
+  · intro p k through
+    have length := (congrArg List.length read).trans (reverseWord_length w)
+    have same : markerPoint (reverseIndex length k) = points (markerPoint k) := Fin.ext (by
+      simp only [markerPoint, Fin.val_castSucc, Fin.val_succ, reverseIndex_val, (pointData _).1]
+      have bound := k.isLt
+      omega)
+    have markerBound : x (markerPoint k) ≤ bound := through.2.le.trans (gapData p).2.2.1
+    rw [same]
+    exact (inGap_iff_of_reversal_geometry order injective ord inj gaps bound mirror gapData
+      (pointData (markerPoint k)).2 markerBound p).mpr through
+
+theorem ReversedIndexedDrawing.length_eq (reversed : ReversedIndexedDrawing x h) :
+    reversed.word.length = w.length := (congrArg List.length reversed.read).trans (reverseWord_length w)
+
+def ReversedIndexedDrawing.junction (reversed : ReversedIndexedDrawing x h) :
+    Fin w.length ≃ Fin reversed.word.length := reverseIndex reversed.length_eq
+
+theorem ReversedIndexedDrawing.castSucc_junction (reversed : ReversedIndexedDrawing x h) (k : Fin w.length) :
+    (reversed.junction k).castSucc = reversed.gaps k.succ := Fin.ext (by
+  simp only [junction, Fin.val_castSucc, reversed.index, Fin.val_succ, reverseIndex_val])
+
+theorem ReversedIndexedDrawing.succ_junction (reversed : ReversedIndexedDrawing x h) (k : Fin w.length) :
+    (reversed.junction k).succ = reversed.gaps k.castSucc := Fin.ext (by
+  simp only [junction, Fin.val_succ, reversed.index, Fin.val_castSucc, reverseIndex_val]
+  have bound := k.isLt
+  omega)
+
+theorem ReversedIndexedDrawing.junction_label (reversed : ReversedIndexedDrawing x h) (k : Fin w.length) :
+    reversed.word.get (reversed.junction k) = (w.get k).reverseTurn := by
+  have index : w.length - 1 - (reversed.junction k).val = k.val := by
+    simp only [junction, reverseIndex_val]
+    have bound := k.isLt
+    omega
+  change reversed.word[(reversed.junction k).val] = (w.get k).reverseTurn
+  rw [List.getElem_of_eq reversed.read]
+  simp only [reverseWord, List.getElem_map, List.getElem_reverse]
+  congr 1
+  exact congrArg w.get (Fin.ext (by simpa only [List.length_reverse] using index))
+
+theorem ReversedIndexedDrawing.junction_ray (reversed : ReversedIndexedDrawing x h) (k : Fin w.length) :
+    (reversed.word.get (reversed.junction k)).switchWalls = (w.get k).switchWalls :=
+  (congrArg Junction.switchWalls (reversed.junction_label k)).trans (Junction.switchWalls_reverseTurn _)
+
+theorem ReversedIndexedDrawing.junction_page (reversed : ReversedIndexedDrawing x h) {j k : Fin w.length} :
+    (reversed.junction j).val % 2 = (reversed.junction k).val % 2 ↔ j.val % 2 = k.val % 2 := by
+  simp only [junction, reverseIndex_val]
+  have first := j.isLt
+  have second := k.isLt
+  omega
+
+theorem ReversedIndexedDrawing.junction_incident (reversed : ReversedIndexedDrawing x h) {g : Gap w}
+    {k : Fin w.length} (incident : GapIncident g k) : GapIncident (reversed.gaps g) (reversed.junction k) := by
+  unfold GapIncident at incident ⊢
+  rw [reversed.castSucc_junction, reversed.succ_junction]
+  exact incident.elim (fun eq => Or.inr (congrArg reversed.gaps eq)) (fun eq => Or.inl (congrArg reversed.gaps eq))
+
+theorem ReversedIndexedDrawing.junction_port (reversed : ReversedIndexedDrawing x h) {g : Gap w}
+    {k : Fin w.length} (incident : GapIncident g k) :
+    portColumn (reversed.gaps g) (reversed.junction k) = reversed.gaps (portColumn g k) := by
+  have distinct : k.castSucc ≠ k.succ := by
+    intro eq
+    have different : k.val = k.val + 1 := congrArg Fin.val eq
+    omega
+  unfold portColumn
+  rw [reversed.castSucc_junction, reversed.succ_junction]
+  rcases incident with eq | eq
+  · rw [eq]
+    simp [Ne.symm distinct]
+  · rw [eq]
+    simp [distinct]
+
+theorem ReversedIndexedDrawing.junction_ray_end (reversed : ReversedIndexedDrawing x h) (k : Fin w.length)
+    (side : Bool) : rayEnd (reversed.junction k) (!side) = reversed.gaps (rayEnd k side) := by
+  cases side
+  · exact reversed.succ_junction k
+  · exact reversed.castSucc_junction k
 
 theorem ReversedIndexedDrawing.drawingSize_eq (reversed : ReversedIndexedDrawing x h) :
     drawingSize reversed.word = drawingSize w := by
@@ -720,6 +799,134 @@ theorem ReversedIndexedDrawing.reaches_retained_ceiling (reversed : ReversedInde
   · exact Or.inr ⟨reversed.gaps a, (fun eq => roof (reversed.gaps.injective eq)), (fun eq => deleted (reversed.gaps.injective eq)),
       (reversed.overlap _ _).mpr contact, reversed.rising path⟩
 
+theorem ReversedIndexedDrawing.exposes_link (reversed : ReversedIndexedDrawing x h)
+    {p : Gap w} {k : Fin w.length} (exposed : GapExposesLink x h p k) :
+    GapExposesLink reversed.coordinates reversed.heights (reversed.gaps p) (reversed.junction k) := by
+  unfold GapExposesLink at exposed ⊢
+  rw [reversed.castSucc_junction, reversed.succ_junction]
+  rcases exposed with through | ⟨l, r⟩ | ⟨l, r⟩ | ⟨j, far, host, kRay, jRay, opposite, ⟨q, side, up⟩, along, apart⟩
+  · exact Or.inl (reversed.markerInside p k through)
+  · exact Or.inr (Or.inl ⟨reversed.rising r, reversed.rising l⟩)
+  · exact Or.inr (Or.inr (Or.inl ⟨reversed.rising r, reversed.rising l⟩))
+  · refine Or.inr (Or.inr (Or.inr ⟨reversed.junction j, !far, !host, (reversed.junction_ray k).trans kRay,
+      (reversed.junction_ray j).trans jRay, ?_, ?_, ?_, ?_⟩))
+    · intro first
+      exact (reverse_ray_end_below reversed.length_eq w.get reversed.word.get reversed.junction_label
+          first k kRay far).trans ((opposite _).trans (congrArg Bool.not
+            (reverse_ray_end_below reversed.length_eq w.get reversed.word.get reversed.junction_label
+              first j jRay host).symm))
+    · refine ⟨reversed.gaps q, !side, ?_⟩
+      rw [reversed.junction_ray_end]
+      exact reversed.rising up
+    · rw [reversed.junction_ray_end, reversed.junction_ray_end]
+      exact along.imp (congrArg reversed.gaps) reversed.rising
+    · have placed := apart.imp (congrArg reversed.gaps) reversed.rising
+      simpa only [← reversed.junction_ray_end j (!host)] using placed
+
+theorem ReversedIndexedDrawing.port_separated (reversed : ReversedIndexedDrawing x h)
+    {p : Gap w} {k : Fin w.length} (apart : PortSeparatedFromLink x h p k) :
+    PortSeparatedFromLink reversed.coordinates reversed.heights (reversed.gaps p) (reversed.junction k) := by
+  obtain ⟨j, side, ray, near, l, r⟩ := apart
+  refine ⟨reversed.junction j, !side, (reversed.junction_ray j).trans ray, ?_, ?_, ?_⟩
+  · rw [reversed.junction_ray_end]
+    exact near.imp (congrArg reversed.gaps) reversed.rising
+  · rw [reversed.castSucc_junction, reversed.junction_ray_end j (!side)]
+    exact r.imp (congrArg reversed.gaps) reversed.rising
+  · rw [reversed.succ_junction, reversed.junction_ray_end j (!side)]
+    exact l.imp (congrArg reversed.gaps) reversed.rising
+
+theorem ReversedIndexedDrawing.link_regions (reversed : ReversedIndexedDrawing x h)
+    {p a : Gap w} {k : Fin w.length} (regions : GapLinkRegionAgreement x h p a k) :
+    GapLinkRegionAgreement reversed.coordinates reversed.heights
+      (reversed.gaps p) (reversed.gaps a) (reversed.junction k) := by
+  unfold GapLinkRegionAgreement at regions ⊢
+  rw [reversed.castSucc_junction, reversed.succ_junction]
+  rcases regions with ⟨⟨neL, neR⟩, free⟩ | ⟨endL, ownR, aroundR⟩ | ⟨endR, ownL, aroundL⟩
+  · refine Or.inl ⟨⟨fun eq => neR (reversed.gaps.injective eq), fun eq => neL (reversed.gaps.injective eq)⟩, ?_⟩
+    rcases free with ⟨portFree, anchorFree⟩ | ⟨ray, host⟩ | ⟨l, r⟩ | ⟨l, r⟩
+    · exact Or.inl ⟨reversed.exposes_link portFree, reversed.exposes_link anchorFree⟩
+    · exact Or.inr (Or.inl ⟨(reversed.junction_ray k).trans ray,
+        host.elim (fun l => Or.inr (reversed.rising l)) (fun r => Or.inl (reversed.rising r))⟩)
+    · exact Or.inr (Or.inr (Or.inr ⟨reversed.rising l, reversed.rising r⟩))
+    · exact Or.inr (Or.inr (Or.inl ⟨reversed.rising l, reversed.rising r⟩))
+  · exact Or.inr (Or.inr ⟨congrArg reversed.gaps endL, reversed.rising ownR, reversed.rising aroundR⟩)
+  · exact Or.inr (Or.inl ⟨congrArg reversed.gaps endR, reversed.rising ownL, reversed.rising aroundL⟩)
+
+theorem ReversedIndexedDrawing.terminal_anchor (reversed : ReversedIndexedDrawing x h)
+    {g q p a : Gap w} {turn : Fin w.length} (anchor : TerminalCeilingAnchor x h g q p turn a) :
+    TerminalCeilingAnchor reversed.coordinates reversed.heights (reversed.gaps g) (reversed.gaps q)
+      (reversed.gaps p) (reversed.junction turn) (reversed.gaps a) := by
+  refine ⟨⟨fun eq => anchor.belowRoof.1 (reversed.gaps.injective eq),
+    fun eq => anchor.belowRoof.2.1 (reversed.gaps.injective eq),
+    reversed.reaches_retained_ceiling anchor.belowRoof.2.2⟩, reversed.rising anchor.port, ?_, ?_⟩
+  · intro i old notTip contact
+    obtain ⟨i, rfl⟩ := reversed.gaps.surjective i
+    exact (anchor.covers i (old ∘ congrArg reversed.gaps) (notTip ∘ congrArg reversed.gaps)
+      ((reversed.overlap _ _).mp contact)).imp (congrArg reversed.gaps) reversed.rising
+  · intro k old page
+    obtain ⟨k, rfl⟩ := reversed.junction.surjective k
+    rcases anchor.links k (fun eq => old (congrArg reversed.junction eq)) (reversed.junction_page.mp page) with
+      ⟨incident, bands⟩ | ⟨awayL, awayR, agree⟩
+    · refine Or.inl ⟨reversed.junction_incident incident, ?_⟩
+      · rw [reversed.junction_port incident]
+        exact bands.imp reversed.rising reversed.rising
+    · refine Or.inr ⟨?_, ?_, reversed.link_regions agree⟩
+      · rw [reversed.castSucc_junction]
+        exact fun eq => awayR (reversed.gaps.injective eq)
+      · rw [reversed.succ_junction]
+        exact fun eq => awayL (reversed.gaps.injective eq)
+
+theorem ReversedIndexedDrawing.terminal_clear_ports (reversed : ReversedIndexedDrawing x h)
+    {g p : Gap w} {turn : Fin w.length} (clear : TerminalCeilingClearPorts x h g p turn) :
+    TerminalCeilingClearPorts reversed.coordinates reversed.heights
+      (reversed.gaps g) (reversed.gaps p) (reversed.junction turn) := by
+  intro j old page
+  obtain ⟨k, rfl⟩ := reversed.junction.surjective j
+  rw [reversed.castSucc_junction, reversed.succ_junction, reversed.junction_label]
+  rcases clear k (fun eq => old (congrArg reversed.junction eq)) (reversed.junction_page.mp page) with
+    ⟨atLeft, east, path⟩ | ⟨atRight, west, path⟩ | ⟨awayL, awayR, free⟩
+  · exact Or.inr (Or.inl ⟨congrArg reversed.gaps atLeft, by rw [east]; rfl, reversed.rising path⟩)
+  · exact Or.inl ⟨congrArg reversed.gaps atRight, by rw [west]; rfl, reversed.rising path⟩
+  · exact Or.inr (Or.inr ⟨fun eq => awayR (reversed.gaps.injective eq),
+      fun eq => awayL (reversed.gaps.injective eq), free.imp reversed.port_separated reversed.exposes_link⟩)
+
+theorem ReversedIndexedDrawing.terminal_slots (reversed : ReversedIndexedDrawing x h)
+    {g q p : Gap w} {turn : Fin w.length} (slots : TerminalCeilingSlots x h g q p turn) :
+    TerminalCeilingSlots reversed.coordinates reversed.heights
+      (reversed.gaps g) (reversed.gaps q) (reversed.gaps p) (reversed.junction turn) := by
+  refine ⟨?_, reversed.terminal_clear_ports slots.bands, ?_⟩
+  · intro i roof tip reaches
+    obtain ⟨i, rfl⟩ := reversed.gaps.surjective i
+    apply reversed.reaches_retained_ceiling
+    exact slots.reaches i (roof ∘ congrArg reversed.gaps) (tip ∘ congrArg reversed.gaps)
+      (reaches.imp (fun eq => reversed.gaps.injective eq) ((reversed.overlap i q).mp))
+  · intro j old page awayL awayR
+    obtain ⟨k, rfl⟩ := reversed.junction.surjective j
+    rw [reversed.castSucc_junction] at awayL
+    rw [reversed.succ_junction] at awayR
+    rcases slots.roofLinks k (fun eq => old (congrArg reversed.junction eq)) (reversed.junction_page.mp page)
+      (awayR ∘ congrArg reversed.gaps) (awayL ∘ congrArg reversed.gaps) with
+      ⟨reachL, reachR⟩ | ⟨r, retained, incident, samePage, free⟩
+    · rw [reversed.castSucc_junction, reversed.succ_junction]
+      exact Or.inl ⟨reversed.reaches_retained_ceiling reachR, reversed.reaches_retained_ceiling reachL⟩
+    · refine Or.inr ⟨reversed.junction r, fun eq => retained (reversed.junction.injective eq),
+        reversed.junction_incident incident, reversed.junction_page.mpr samePage, ?_⟩
+      rw [reversed.junction_port incident]
+      exact free.imp reversed.port_separated reversed.exposes_link
+
+theorem ReversedIndexedDrawing.terminal_placement (reversed : ReversedIndexedDrawing x h)
+    {g q p : Gap w} {turn : Fin w.length} (placement : TerminalCeilingPlacementAt x h g q p turn) :
+    TerminalCeilingPlacementAt reversed.coordinates reversed.heights
+      (reversed.gaps g) (reversed.gaps q) (reversed.gaps p) (reversed.junction turn) := by
+  rcases placement with slots | ⟨reach, contacts⟩ | ⟨anchor, fit⟩
+  · exact Or.inl (reversed.terminal_slots slots)
+  · refine Or.inr (Or.inl ⟨reversed.reaches_retained_ceiling reach, ?_⟩)
+    intro i roof tip port touch
+    obtain ⟨i, rfl⟩ := reversed.gaps.surjective i
+    exact reversed.rising (contacts i (roof ∘ congrArg reversed.gaps) (tip ∘ congrArg reversed.gaps)
+      (port ∘ congrArg reversed.gaps) ((reversed.overlap i q).mp touch))
+  · exact Or.inr (Or.inr ⟨reversed.gaps anchor, reversed.terminal_anchor fit⟩)
+
 /-- A final ceiling with an attachment beneath the highest roof can be
 restored after shortening the drawing. An initial roof may extend away
 from its downward turn before removing the lower ceiling. -/
@@ -745,10 +952,52 @@ theorem TerminalCeilingPlacement.exists_layout_below_highest_of_final
       (fun {_ _} => stations) checked interior terminal separate high lower placement
     exact shape.exists_layout order injective checked high lower smaller first
 
+private theorem exists_layout_of_reversed_initial_placement
+    {g : Gap w} {turn : Fin w.length}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h) (checked : check (drawWord x h) = true)
+    (initial : turn.castSucc = 0) (separate : turn.succ ≠ g)
+    (high : h (gapRun w turn.castSucc) < h (gapRun w g))
+    (lower : ∀ i : Gap w, i ≠ g → i ≠ turn.castSucc → h (gapRun w i) < h (gapRun w turn.castSucc))
+    (place : ∀ back : ReversedIndexedDrawing x h,
+      TerminalCeilingPlacement back.coordinates back.heights (back.gaps g) (back.junction turn))
+    (smaller : ∀ u, drawingSize u < drawingSize w → CompatibleDrawingOrders u) (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  obtain ⟨back⟩ := exists_reversed_indexed_drawing order injective checked
+  have tip := back.succ_junction turn
+  have terminal : (back.junction turn).succ = Fin.last back.word.length :=
+    Fin.ext (by rw [tip, back.index, initial]; simp [back.length_eq])
+  have away : (back.junction turn).castSucc ≠ back.gaps g := by
+    rw [back.castSucc_junction]
+    exact fun eq => separate (back.gaps.injective eq)
+  have below (i : Gap back.word) (roof : i ≠ back.gaps g) (retained : i ≠ (back.junction turn).succ) :
+      back.heights (gapRun back.word i) < back.heights (gapRun back.word (back.junction turn).succ) := by
+    obtain ⟨p, rfl⟩ := back.gaps.surjective i
+    rw [tip, back.level, back.level]
+    exact lower p (roof ∘ congrArg back.gaps) (by rw [tip] at retained; exact retained ∘ congrArg back.gaps)
+  obtain ⟨layout, nested⟩ := (place back).exists_layout_below_highest_of_final back.order back.injective
+    back.checked terminal away (by rwa [tip, back.level, back.level]) below
+    (fun u lt => smaller u (lt.trans_eq back.drawingSize_eq)) first
+  exact back.restore_layout layout nested first
+
+/-- Initial ceilings admit the same slot and anchor placements as final
+ceilings, with the two incident gaps exchanged. -/
+theorem InitialTerminalCeilingPlacement.exists_layout {g : Gap w} {turn : Fin w.length}
+    (placement : InitialTerminalCeilingPlacement x h g turn)
+    (order : WordDrawingOrder x h) (injective : Function.Injective h) (checked : check (drawWord x h) = true)
+    (initial : turn.castSucc = 0) (separate : turn.succ ≠ g)
+    (high : h (gapRun w turn.castSucc) < h (gapRun w g))
+    (lower : ∀ i : Gap w, i ≠ g → i ≠ turn.castSucc → h (gapRun w i) < h (gapRun w turn.castSucc))
+    (smaller : ∀ u, drawingSize u < drawingSize w → CompatibleDrawingOrders u) (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  apply exists_layout_of_reversed_initial_placement order injective checked initial separate high lower _ smaller first
+  intro back
+  unfold TerminalCeilingPlacement
+  rw [back.succ_junction, back.castSucc_junction]
+  exact back.terminal_placement placement
+
 /-- The port of an initial ceiling may reach the roof through retained
 rising overlaps. All other lower contacts fit inside the port. -/
-theorem exists_layout_of_initial_ceiling_reaching_roof
-    {g : Gap w} {turn : Fin w.length}
+theorem exists_layout_of_initial_ceiling_reaching_roof {g : Gap w} {turn : Fin w.length}
     (order : WordDrawingOrder x h) (injective : Function.Injective h) (checked : check (drawWord x h) = true)
     (initial : turn.castSucc = 0) (separate : turn.succ ≠ g)
     (high : h (gapRun w turn.castSucc) < h (gapRun w g))
@@ -757,44 +1006,9 @@ theorem exists_layout_of_initial_ceiling_reaching_roof
     (contacts : ∀ i : Gap w, i ≠ g → i ≠ turn.castSucc → i ≠ turn.succ →
       GapOverlap x i turn.castSucc → Rising x h i turn.succ)
     (smaller : ∀ u, drawingSize u < drawingSize w → CompatibleDrawingOrders u) (first : Bool) :
-    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
-  obtain ⟨back⟩ := exists_reversed_indexed_drawing order injective checked
-  have length : back.word.length = w.length := (congrArg List.length back.read).trans (reverseWord_length w)
-  let j := reverseIndex length turn
-  have tip : j.succ = back.gaps turn.castSucc := Fin.ext (by
-    change j.val + 1 = (back.gaps turn.castSucc).val
-    rw [back.index]
-    simp only [j, reverseIndex_val, Fin.val_castSucc]
-    have bound := turn.isLt
-    omega)
-  have port : j.castSucc = back.gaps turn.succ := Fin.ext (by
-    change j.val = (back.gaps turn.succ).val
-    rw [back.index]
-    simp [j, reverseIndex_val])
-  have terminal : j.succ = Fin.last back.word.length :=
-    Fin.ext (by rw [tip, back.index, initial]; simp [length])
-  have away : j.castSucc ≠ back.gaps g := by
-    rw [port]
-    exact fun eq => separate (back.gaps.injective eq)
-  have placement : TerminalCeilingPlacement back.coordinates back.heights (back.gaps g) j := by
-    refine Or.inr (Or.inl ⟨?_, ?_⟩)
-    · rw [tip, port]
-      exact back.reaches_retained_ceiling reach
-    · intro i old deleted attaching touch
-      obtain ⟨p, rfl⟩ := back.gaps.surjective i
-      rw [tip] at deleted touch
-      rw [port] at attaching ⊢
-      exact back.rising (contacts p (old ∘ congrArg back.gaps) (deleted ∘ congrArg back.gaps)
-        (attaching ∘ congrArg back.gaps) ((back.overlap _ _).mp touch))
-  have below (i : Gap back.word) (roof : i ≠ back.gaps g) (retained : i ≠ j.succ) :
-      back.heights (gapRun back.word i) < back.heights (gapRun back.word j.succ) := by
-    obtain ⟨p, rfl⟩ := back.gaps.surjective i
-    rw [tip, back.level, back.level]
-    exact lower p (roof ∘ congrArg back.gaps) (by rw [tip] at retained; exact retained ∘ congrArg back.gaps)
-  obtain ⟨layout, nested⟩ := placement.exists_layout_below_highest_of_final back.order back.injective back.checked
-    terminal away (by rwa [tip, back.level, back.level]) below
-    (fun u lt => smaller u (lt.trans_eq back.drawingSize_eq)) first
-  exact back.restore_layout layout nested first
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h :=
+  InitialTerminalCeilingPlacement.exists_layout (Or.inr (Or.inl ⟨reach, contacts⟩))
+    order injective checked initial separate high lower smaller first
 
 /-- Two singleton runs have compatible anchors. The roof is locally
 highest and the lower ceiling is locally highest among the other runs.
@@ -813,8 +1027,9 @@ def RaisableCeilingAnchors {w : List Junction} (x : WordPoint w → Nat) (h : Ru
             ∀ i : Gap w, i ≠ g → i ≠ c → i ≠ turn.castSucc → GapOverlap x i c →
               Rising x h i turn.castSucc))) ∨
       ∃ turn : Fin w.length, turn.castSucc = c ∧ c = 0 ∧
-        ((GapOverlap x g c ∨ FinalRoofReaches x g c) ∨ ReachesRetainedCeiling x h g c turn.succ) ∧
-        ∀ i : Gap w, i ≠ g → i ≠ c → i ≠ turn.succ → GapOverlap x i c → Rising x h i turn.succ)
+        (((GapOverlap x g c ∨ FinalRoofReaches x g c) ∧
+          ∀ i : Gap w, i ≠ g → i ≠ c → i ≠ turn.succ → GapOverlap x i c → Rising x h i turn.succ) ∨
+          InitialTerminalCeilingPlacement x h g turn))
 
 private theorem rising_iff_of_same_run_height_order {hs : RunIndex w → Nat}
     (same : SameRunHeightOrder x h hs) (order : WordDrawingOrder x h) (p q : Gap w) :
@@ -823,6 +1038,22 @@ private theorem rising_iff_of_same_run_height_order {hs : RunIndex w → Nat}
     and_congr_right fun overlap => same.on_gap_overlap order overlap
   exact ⟨Relation.TransGen.lift id (fun _ _ edge => step.mp edge) _ _,
     Relation.TransGen.lift id (fun _ _ edge => step.mpr edge) _ _⟩
+
+private theorem TerminalCeilingPlacementAt.of_same_run_height_order {hs : RunIndex w → Nat}
+    (same : SameRunHeightOrder x h hs) (order : WordDrawingOrder x h) {g q p : Gap w} {turn : Fin w.length}
+    (placement : TerminalCeilingPlacementAt x h g q p turn) : TerminalCeilingPlacementAt x hs g q p turn := by
+  have rises := rising_iff_of_same_run_height_order same order
+  rcases placement with slots | aroundPort | ⟨a, anchor⟩
+  · refine Or.inl ⟨?_, ?_, ?_⟩
+    · simpa only [ReachesRetainedCeiling, ← rises] using slots.reaches
+    · simpa only [TerminalCeilingClearPorts, PortSeparatedFromLink, GapExposesLink,
+        RaySideExposure, ← rises] using slots.bands
+    · simpa only [ReachesRetainedCeiling, PortSeparatedFromLink, GapExposesLink, RaySideExposure,
+        ← rises] using slots.roofLinks
+  · exact Or.inr (Or.inl (by simpa only [ReachesRetainedCeiling, ← rises] using aroundPort))
+  · exact Or.inr (Or.inr ⟨a, ⟨by simpa only [ReachesRetainedCeiling, ← rises] using anchor.belowRoof,
+      (rises _ _).mp anchor.port, by simpa only [← rises] using anchor.covers,
+      by simpa only [GapLinkRegionAgreement, GapExposesLink, RaySideExposure, ← rises] using anchor.links⟩⟩)
 
 /-- Raise the pair above the other runs, order the retained
 tunnels by pruning, and then attach the two ceilings. -/
@@ -867,7 +1098,7 @@ theorem RaisableCeilingAnchors.exists_layout
   have rises := rising_iff_of_same_run_height_order same order
   obtain ⟨layout, nested⟩ : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x hs := by
     rcases anchors with ⟨apart, disjoint⟩ | enclosed | ⟨turn, rfl, terminal, fits⟩ |
-      ⟨turn, rfl, terminal, reach, contacts⟩
+      ⟨turn, rfl, terminal, fits⟩
     · obtain ⟨old, lowerOrder⟩ := ends.exists_lower_order ord inj valid raisedLow below smaller first
       have moved : DisjointCeilingAnchorsInDrawing x hs g c := by
         simpa only [DisjointCeilingAnchorsInDrawing, CeilingAnchorInDrawing,
@@ -885,32 +1116,20 @@ theorem RaisableCeilingAnchors.exists_layout
         ends raisedLow below smaller
     · have port : turn.castSucc ≠ g := fun eq => (ends.separate turn).1 ⟨eq, rfl⟩
       rcases fits with fits | ⟨reach, contacts⟩
-      · have moved : TerminalCeilingPlacement x hs g turn := by
-          rcases fits with fits | aroundPort | ⟨anchor, fit⟩
-          · refine Or.inl ⟨?_, ?_, ?_⟩
-            · simpa only [ReachesRetainedCeiling, ← rises] using fits.reaches
-            · simpa only [NestedCeilingClearPorts, PortSeparatedFromLink, GapExposesLink,
-                RaySideExposure, ← rises] using fits.bands
-            · simpa only [ReachesRetainedCeiling, PortSeparatedFromLink, GapExposesLink, RaySideExposure,
-                ← rises] using fits.roofLinks
-          · exact Or.inr (Or.inl (by simpa only [ReachesRetainedCeiling, ← rises] using aroundPort))
-          · refine Or.inr (Or.inr ⟨anchor, ?_⟩)
-            exact ⟨by simpa only [ReachesRetainedCeiling, ← rises] using fit.belowRoof,
-              (rises _ _).mp fit.port,
-              by simpa only [← rises] using fit.covers,
-              by simpa only [GapLinkRegionAgreement, GapExposesLink, RaySideExposure, ← rises] using fit.links⟩
+      · have moved : TerminalCeilingPlacement x hs g turn :=
+          TerminalCeilingPlacementAt.of_same_run_height_order same order fits
         exact moved.exists_layout_below_highest_of_final ord inj valid terminal port raisedLow below smaller first
       · apply exists_layout_below_highest_of_final_port_contacts ord inj valid terminal port
           raisedLow below reach _ smaller first
         simpa only [← rises] using contacts
     · have port : turn.succ ≠ g := fun eq => (ends.separate turn).2 ⟨rfl, eq⟩
-      have moved : ∀ i : Gap w, i ≠ g → i ≠ turn.castSucc → i ≠ turn.succ → GapOverlap x i turn.castSucc →
-          Rising x hs i turn.succ := by simpa only [← rises] using contacts
-      rcases reach with span | viaPort
-      · exact exists_layout_below_highest_of_initial_port_contacts ord inj valid terminal port
-          raisedLow below span moved smaller first
-      · exact exists_layout_of_initial_ceiling_reaching_roof ord inj valid terminal port
-          raisedLow below (by simpa only [ReachesRetainedCeiling, ← rises] using viaPort) moved smaller first
+      rcases fits with ⟨reach, contacts⟩ | placement
+      · apply exists_layout_below_highest_of_initial_port_contacts ord inj valid terminal port
+          raisedLow below reach _ smaller first
+        simpa only [← rises] using contacts
+      · have moved : InitialTerminalCeilingPlacement x hs g turn :=
+          TerminalCeilingPlacementAt.of_same_run_height_order same order placement
+        exact moved.exists_layout ord inj valid terminal port raisedLow below smaller first
   exact ⟨layout, fun a b lt overlap => nested a b ((same.on_gap_overlap order overlap).mp lt) overlap⟩
 
 /-- A pair of terminal ceilings can use the anchor repair after reading

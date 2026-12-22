@@ -1143,7 +1143,7 @@ theorem ray_side_exposes_link {n : Nat} {first : Bool} {tags : Fin n → Junctio
     simp only [link, rayK, Bool.xor_true, Bool.not_true, Bool.not_false, Bool.false_eq_true,
       ite_false, ite_true, rayEnd, coordinateInterval, BelowTunnel, TunnelWallOrder.BetweenWalls] at kCmp jCmp kIn pIn farWide nearWide ⊢ <;> omega
 
-private theorem reverse_ray_end_below {m n : Nat} (length : m = n)
+theorem reverse_ray_end_below {m n : Nat} (length : m = n)
     (old : Fin n → Junction) (rev : Fin m → Junction)
     (label : ∀ i, rev (reverseIndex length i) = (old i).reverseTurn)
     (first : Bool) (j : Fin n) (ray : (old j).switchWalls = true) (side : Bool) :

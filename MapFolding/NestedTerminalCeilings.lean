@@ -182,51 +182,75 @@ def ReachesRetainedCeiling {w : List Junction} (x : WordPoint w → Nat) (h : Ru
 
 /-- A same-page retained link either follows the roof's turn bands or
 leaves both port walls outside the link. -/
-def NestedCeilingClearPorts {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
-    (g : Gap w) (turn : Fin w.length) : Prop :=
+def TerminalCeilingClearPorts {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (g port : Gap w) (turn : Fin w.length) : Prop :=
   ∀ k : Fin w.length, k ≠ turn → k.val % 2 = turn.val % 2 →
-    (k.castSucc = g ∧ w.get k = .east ∧ Rising x h k.succ turn.castSucc) ∨
-    (k.succ = g ∧ w.get k = .west ∧ Rising x h k.castSucc turn.castSucc) ∨
+    (k.castSucc = g ∧ w.get k = .east ∧ Rising x h k.succ port) ∨
+    (k.succ = g ∧ w.get k = .west ∧ Rising x h k.castSucc port) ∨
     (k.castSucc ≠ g ∧ k.succ ≠ g ∧
-      (PortSeparatedFromLink x h turn.castSucc k ∨ GapExposesLink x h turn.castSucc k))
+      (PortSeparatedFromLink x h port k ∨ GapExposesLink x h port k))
+
+abbrev NestedCeilingClearPorts {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (g : Gap w) (turn : Fin w.length) : Prop :=
+  TerminalCeilingClearPorts x h g turn.castSucc turn
 
 /-- Only the port and lower overlap contacts must lie inside the roof.
 A retained link away from the roof either has both incident gaps inside
 it or is exposed at the port of a same-page roof turn. -/
-structure NestedCeilingSlots {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
-    (g : Gap w) (turn : Fin w.length) : Prop where
-  reaches : ∀ i : Gap w, i ≠ g → i ≠ turn.succ →
-    (i = turn.castSucc ∨ GapOverlap x i turn.succ) → ReachesRetainedCeiling x h g turn.succ i
-  bands : NestedCeilingClearPorts x h g turn
+structure TerminalCeilingSlots {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (g removed port : Gap w) (turn : Fin w.length) : Prop where
+  reaches : ∀ i : Gap w, i ≠ g → i ≠ removed →
+    (i = port ∨ GapOverlap x i removed) → ReachesRetainedCeiling x h g removed i
+  bands : TerminalCeilingClearPorts x h g port turn
   roofLinks : ∀ k : Fin w.length, k ≠ turn → k.val % 2 = turn.val % 2 →
     k.castSucc ≠ g → k.succ ≠ g →
-    (ReachesRetainedCeiling x h g turn.succ k.castSucc ∧
-      ReachesRetainedCeiling x h g turn.succ k.succ) ∨
+    (ReachesRetainedCeiling x h g removed k.castSucc ∧
+      ReachesRetainedCeiling x h g removed k.succ) ∨
     ∃ j : Fin w.length, j ≠ turn ∧ GapIncident g j ∧ j.val % 2 = k.val % 2 ∧
       (PortSeparatedFromLink x h (portColumn g j) k ∨ GapExposesLink x h (portColumn g j) k)
+
+abbrev NestedCeilingSlots {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (g : Gap w) (turn : Fin w.length) : Prop :=
+  TerminalCeilingSlots x h g turn.succ turn.castSucc turn
 
 /-- A retained tunnel inside the roof can supply the slots for the
 terminal ceiling. On a shared roof turn, the anchor and attaching
 port must stay in the same link regions. -/
-structure TerminalCeilingAnchorInside {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
-    (g : Gap w) (turn : Fin w.length) (anchor : Gap w) : Prop where
-  belowRoof : anchor ≠ g ∧ anchor ≠ turn.succ ∧ ReachesRetainedCeiling x h g turn.succ anchor
-  port : Rising x h turn.castSucc anchor
-  covers : ∀ i : Gap w, i ≠ g → i ≠ turn.succ → GapOverlap x i turn.succ →
+structure TerminalCeilingAnchor {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (g removed attachingPort : Gap w) (turn : Fin w.length) (anchor : Gap w) : Prop where
+  belowRoof : anchor ≠ g ∧ anchor ≠ removed ∧ ReachesRetainedCeiling x h g removed anchor
+  port : Rising x h attachingPort anchor
+  covers : ∀ i : Gap w, i ≠ g → i ≠ removed → GapOverlap x i removed →
     i = anchor ∨ Rising x h i anchor
   links : ∀ k : Fin w.length, k ≠ turn → k.val % 2 = turn.val % 2 →
-    (GapIncident g k ∧ (Rising x h anchor (portColumn g k) ∨ Rising x h (portColumn g k) turn.castSucc)) ∨
-    (k.castSucc ≠ g ∧ k.succ ≠ g ∧ GapLinkRegionAgreement x h turn.castSucc anchor k)
+    (GapIncident g k ∧ (Rising x h anchor (portColumn g k) ∨ Rising x h (portColumn g k) attachingPort)) ∨
+    (k.castSucc ≠ g ∧ k.succ ≠ g ∧ GapLinkRegionAgreement x h attachingPort anchor k)
+
+abbrev TerminalCeilingAnchorInside {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (g : Gap w) (turn : Fin w.length) (anchor : Gap w) : Prop :=
+  TerminalCeilingAnchor x h g turn.succ turn.castSucc turn anchor
+
+abbrev InitialTerminalCeilingAnchorInside {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (g : Gap w) (turn : Fin w.length) (anchor : Gap w) : Prop :=
+  TerminalCeilingAnchor x h g turn.castSucc turn.succ turn anchor
 
 /-- The terminal ceiling may use the slots just inside the roof or
 enclose a retained tunnel strictly inside the roof. -/
-def TerminalCeilingPlacement {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+def TerminalCeilingPlacementAt {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (g removed port : Gap w) (turn : Fin w.length) : Prop :=
+  TerminalCeilingSlots x h g removed port turn ∨
+  (ReachesRetainedCeiling x h g removed port ∧
+    (∀ i : Gap w, i ≠ g → i ≠ removed → i ≠ port → GapOverlap x i removed →
+      Rising x h i port)) ∨
+  ∃ anchor, TerminalCeilingAnchor x h g removed port turn anchor
+
+abbrev TerminalCeilingPlacement {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
     (g : Gap w) (turn : Fin w.length) : Prop :=
-  NestedCeilingSlots x h g turn ∨
-  (ReachesRetainedCeiling x h g turn.succ turn.castSucc ∧
-    (∀ i : Gap w, i ≠ g → i ≠ turn.succ → i ≠ turn.castSucc → GapOverlap x i turn.succ →
-      Rising x h i turn.castSucc)) ∨
-  ∃ anchor, TerminalCeilingAnchorInside x h g turn anchor
+  TerminalCeilingPlacementAt x h g turn.succ turn.castSucc turn
+
+abbrev InitialTerminalCeilingPlacement {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (g : Gap w) (turn : Fin w.length) : Prop :=
+  TerminalCeilingPlacementAt x h g turn.castSucc turn.succ turn
 
 theorem NestedCeilingSlots.of_reaches {w : List Junction} {x : WordPoint w → Nat}
     {h : RunIndex w → Nat} {g : Gap w} {turn : Fin w.length}
