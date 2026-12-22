@@ -2770,10 +2770,11 @@ private theorem final_rays_of_word_suffix {pre : List Run} {last : Run}
   simpa only [List.reverse_reverse] using congrArg List.reverse readRays
 
 open RayDiagram RayMatching in
-/-- A balanced opening match lets the third descent retain an extreme
-endpoint. In reverse, the balanced match is a new highest ascent. -/
-theorem three_east_extreme_finish_of_matches (left middle inner floor : List Ray) (marked : inner ≠ [])
-    {net : Int} (opening : Arrangable 0 0 left middle.reverse)
+/-- An anchored opening match lets the third descent retain an extreme
+endpoint. The new highest ascent in reverse stops at the matched suffix. -/
+theorem three_east_extreme_finish_of_anchored_matches (left middle inner floor : List Ray)
+    (marked : inner ≠ []) {openingNet net : Int}
+    (opening : Arrangable 0 openingNet left.reverse middle)
     (closing : Arrangable 0 net inner.reverse floor) :
     ∃ (pre : List Run) (last : Run), check (pre ++ [last]) = true ∧
       word (pre ++ [last]) = valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.east] ++
@@ -2791,8 +2792,17 @@ theorem three_east_extreme_finish_of_matches (left middle inner floor : List Ray
     simp only [reverseWord_append, reverseWord_valleyLabels,
       show reverseWord [.east] = [.west] from rfl, List.append_assoc]
   have marks := final_rays_of_word_suffix (turn := .west) rfl readLast
-  obtain ⟨head, tail, checked, tag, start⟩ := exists_check_append_matched_west_of_highest_forward
-    valid high forward extreme (by rw [marks]; exact opening)
+  have cut : ∃ suffix, suffix <:+ middle.reverse ∧ Arrangable 0 0 left suffix := by
+    by_cases empty : left = []
+    · exact ⟨[], ⟨middle.reverse, by simp⟩, empty.symm ▸ Arrangable.done rfl⟩
+    · obtain ⟨kept, lastRay, beyond, parts, fit⟩ :=
+        opening.prefix_ending_at_match (by simpa using empty)
+      refine ⟨(kept ++ [lastRay]).reverse, ⟨beyond.reverse, ?_⟩, ?_⟩
+      · simp only [parts, List.reverse_append, List.append_assoc]
+      · simpa only [List.reverse_reverse] using fit.reverse
+  obtain ⟨suffix, part, fits⟩ := cut
+  obtain ⟨head, tail, checked, tag, start⟩ := exists_check_append_matched_suffix_west_of_highest_forward
+    valid high forward extreme (marks.symm ▸ part) fits
   have reversed : word (head :: tail) = reverseWord whole := by
     rw [tag, show word (pre ++ [last]) = reverseWord descent from read]
     change reverseWord descent ++ [.west] ++ valleyLabels left.reverse = reverseWord whole
@@ -2806,6 +2816,18 @@ theorem three_east_extreme_finish_of_matches (left middle inner floor : List Ray
     (by simpa only [heading, ite_true] using start)
   rw [reversed, reverseWord_reverseWord] at read'
   exact ⟨before, ending, valid', by simpa only [whole, descent, List.append_assoc] using read', outside⟩
+
+open RayDiagram RayMatching in
+/-- The whole-run balanced match is an anchored match with zero final balance. -/
+theorem three_east_extreme_finish_of_matches (left middle inner floor : List Ray) (marked : inner ≠ [])
+    {net : Int} (opening : Arrangable 0 0 left middle.reverse)
+    (closing : Arrangable 0 net inner.reverse floor) :
+    ∃ (pre : List Run) (last : Run), check (pre ++ [last]) = true ∧
+      word (pre ++ [last]) = valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.east] ++
+        valleyLabels inner ++ [.east] ++ valleyLabels floor ∧
+      ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left :=
+  three_east_extreme_finish_of_anchored_matches left middle inner floor marked
+    (by simpa only [List.reverse_reverse] using opening.reverse) closing
 
 open RayDiagram RayMatching in
 private theorem two_east_then_west_extreme_finish_of_left_match
@@ -2977,12 +2999,12 @@ private theorem no_valley_append_of_no_east_of_no_west
     exact noEast (same ▸ before.subset (List.mem_cons_self : a ∈ a :: rest))
 
 open RayDiagram RayMatching in
-/-- An opening balanced match suffices for completeness of an
+/-- An anchored opening match suffices for completeness of an
 east-east-east-west valley. Either the final arm matches its floor,
 or the first three turns draw an extreme finish before the last ascent. -/
-theorem solveWordCached_complete_of_three_descents_and_ascent (first : Bool)
+theorem solveWordCached_complete_of_anchored_three_descents_and_ascent (first : Bool)
     (left middle inner floor right : List Ray) (marked : inner ≠ []) (ends : right ≠ [])
-    (opening : Arrangable 0 0 left middle.reverse) :
+    {openingNet : Int} (opening : Arrangable 0 openingNet left.reverse middle) :
     let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.east] ++
       valleyLabels inner ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right
     FlatFoldable (Assignment.fromJunctions first w.get) → solveWordCached w = true := by
@@ -2999,7 +3021,7 @@ theorem solveWordCached_complete_of_three_descents_and_ascent (first : Bool)
     cases ray <;> cases h
   rcases alternatives with ⟨net, closing⟩ | ⟨net, closing⟩
   · obtain ⟨pre, last, valid, read, outside⟩ :=
-      three_east_extreme_finish_of_matches left middle inner floor marked opening closing
+      three_east_extreme_finish_of_anchored_matches left middle inner floor marked opening closing
     have noEast : .east ∉ [.west] ++ valleyLabels right := by simp [raysNoEast]
     obtain ⟨before, ending, checked, read', _⟩ :=
       check_append_no_east_of_extreme_finish valid outside ([.west] ++ valleyLabels right) noEast
@@ -3021,10 +3043,21 @@ theorem solveWordCached_complete_of_three_descents_and_ascent (first : Bool)
     exact accepted.1
 
 open RayMatching in
-/-- Three descents followed by an ascent with a balanced opening match. -/
+/-- A whole-run balanced opening match also gives completeness. -/
+theorem solveWordCached_complete_of_three_descents_and_ascent (first : Bool)
+    (left middle inner floor right : List Ray) (marked : inner ≠ []) (ends : right ≠ [])
+    (opening : Arrangable 0 0 left middle.reverse) :
+    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.east] ++
+      valleyLabels inner ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right
+    FlatFoldable (Assignment.fromJunctions first w.get) → solveWordCached w = true :=
+  solveWordCached_complete_of_anchored_three_descents_and_ascent first left middle inner floor right marked ends
+    (by simpa only [List.reverse_reverse] using opening.reverse)
+
+open RayMatching in
+/-- Three descents followed by an ascent with an anchored opening match. -/
 def MatchedTripleDescentValley (w : List Junction) : Prop :=
   ∃ left middle inner floor right : List Ray, inner ≠ [] ∧ right ≠ [] ∧
-    Arrangable 0 0 left middle.reverse ∧
+    (∃ net, Arrangable 0 net left.reverse middle) ∧
     w = valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.east] ++
       valleyLabels inner ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right
 
@@ -3032,14 +3065,14 @@ theorem MatchedTripleDescentValley.complete_either_direction {w : List Junction}
     (shape : MatchedTripleDescentValley w ∨ MatchedTripleDescentValley (reverseWord w))
     (first : Bool) (folded : FlatFoldable (Assignment.fromJunctions first w.get)) :
     solveWordCached w = true := by
-  rcases shape with ⟨left, middle, inner, floor, right, marked, ends, opening, rfl⟩ | shape
-  · exact solveWordCached_complete_of_three_descents_and_ascent first left middle inner floor right
+  rcases shape with ⟨left, middle, inner, floor, right, marked, ends, ⟨_, opening⟩, rfl⟩ | shape
+  · exact solveWordCached_complete_of_anchored_three_descents_and_ascent first left middle inner floor right
       marked ends opening folded
   · rw [← solveWordCached_reverseWord w]
     have foldBack := (flatFoldable_iff_reverseWord first w).mp folded
-    obtain ⟨left, middle, inner, floor, right, marked, ends, opening, read⟩ := shape
+    obtain ⟨left, middle, inner, floor, right, marked, ends, ⟨_, opening⟩, read⟩ := shape
     rw [read] at foldBack ⊢
-    exact solveWordCached_complete_of_three_descents_and_ascent first left middle inner floor right
+    exact solveWordCached_complete_of_anchored_three_descents_and_ascent first left middle inner floor right
       marked ends opening foldBack
 
 open RayMatching in
