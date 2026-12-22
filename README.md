@@ -872,12 +872,12 @@ The same construction handles three consecutive terminal gaps when they
 are the highest three, starting with the highest and ending with the
 second highest. The two removed runs fit inside the original roof,
 and two terminal turns restore their nesting and the retained wall order.
-It also handles three ascending final gaps when every earlier gap that
-overlaps one of them reaches past the lowest gap's start in its direction
-of traversal. Extending that lowest run preserves those contacts even when
-the higher gaps overhang it, and two west turns restore both around it.
-Reversing the drawing gives the corresponding repair for three descending
-initial gaps and preserves the overlap nesting in the resulting wall order.
+It also handles an ascending chain of unmarked final runs above all earlier
+runs. Every earlier gap that overlaps the chain must reach past the lowest
+run's start in its direction of traversal. Extending that run preserves
+those overlaps, and the terminal west turns restore the entire chain.
+For three runs, reversing the drawing gives the corresponding repair at the
+initial end and preserves the overlap nesting in the resulting wall order.
 The cap can start below disjoint runs. Raising it just below the second-highest
 run preserves the checks and the height order at every overlap, then the same
 three-run repair applies.

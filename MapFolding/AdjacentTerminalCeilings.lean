@@ -47,12 +47,13 @@ private theorem indexed_prefix_geometry
   · simpa only [data, gapSegment_traversalEndpoints ord inj' (prefixDrawn.symm ▸ prefixValid),
       gapSegment_traversalEndpoints order inj (drawn.symm ▸ valid)] using congrArg (fun a => a.2.2.2.2) same
 
-/-- An unmarked terminal run gives both endpoints of its indexed gap. -/
-private theorem terminal_run_ends {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+/-- An unmarked terminal run gives the height and both endpoints of its indexed gap. -/
+private theorem terminal_run_data {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
     (order : WordDrawingOrder x h) {pre tail : List Run} (drawn : drawWord x h = pre ++ tail)
     (unmarked : ∀ r ∈ tail, r.marks = []) (j : Fin tail.length) (a : Gap w)
     (column : a.val + tail.length = w.length + 1 + j.val) :
-    tail[j].left = x (gapLeft w a) ∧ tail[j].right = x (gapRight w a) := by
+    tail[j].height = h (gapRun w a) ∧
+      tail[j].left = x (gapLeft w a) ∧ tail[j].right = x (gapRight w a) := by
   let data (runs : List Run) := runs.flatMap fun r => (r.points.zip r.points.tail).map (r.height, ·)
   let entry (r : Run) := (r.height, r.start, r.finish)
   have tailData (rs : List Run) (blank : ∀ r ∈ rs, r.marks = []) : data rs = rs.map entry := by
@@ -76,7 +77,9 @@ private theorem terminal_run_ends {w : List Junction} {x : WordPoint w → Nat} 
   rw [List.getElem?_map, atA, Option.map_some, List.getElem?_append_right (by omega),
     show a.val - (data pre).length = j.val by omega, List.getElem?_map, List.getElem?_eq_getElem j.isLt,
     Option.map_some] at found
-  have same := congrArg Prod.snd (Option.some.inj found)
+  have datum := Option.some.inj found
+  refine ⟨congrArg Prod.fst datum, ?_⟩
+  have same := congrArg Prod.snd datum
   have left : tail[j].start = x a.castSucc := congrArg Prod.fst same
   have right : tail[j].finish = x a.succ := congrArg Prod.snd same
   have ordered := order.gaps a
@@ -84,6 +87,13 @@ private theorem terminal_run_ends {w : List Junction} {x : WordPoint w → Nat} 
     simp only [gapLeft, gapRight, dir, Bool.false_eq_true, ite_false, ite_true] at ordered ⊢
   · simp only [Run.left, Run.right, left, right, min_eq_right ordered.le, max_eq_left ordered.le, and_self]
   · simp only [Run.left, Run.right, left, right, min_eq_left ordered.le, max_eq_right ordered.le, and_self]
+
+private theorem terminal_run_ends {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) {pre tail : List Run} (drawn : drawWord x h = pre ++ tail)
+    (unmarked : ∀ r ∈ tail, r.marks = []) (j : Fin tail.length) (a : Gap w)
+    (column : a.val + tail.length = w.length + 1 + j.val) :
+    tail[j].left = x (gapLeft w a) ∧ tail[j].right = x (gapRight w a) :=
+  (terminal_run_data order drawn unmarked j a column).2
 
 private theorem repaired_roof_bounds {pre : List Run} {roof cap : Run}
     (repaired : repairFinish pre roof = pre.map (Run.reindex Nat.succ id) ++ [cap]) :
@@ -154,9 +164,10 @@ private theorem exists_terminal_roof_order {w : List Junction}
         h (gapRun w (embed a)) < h (gapRun w (embed b)) →
         GapOverlap x (embed a) (embed b) →
         InsideTunnel (wallInterval base.wallRank a) (wallInterval base.wallRank b)) ∧
-      ∀ a : Gap short, a ≠ last → ∀ b : Gap w, short.length ≤ b.val →
+      (∀ a : Gap short, a ≠ last → ∀ b : Gap w, short.length ≤ b.val →
         GapOverlap x (embed a) b →
-        InsideTunnel (wallInterval base.wallRank a) (wallInterval base.wallRank last) := by
+        InsideTunnel (wallInterval base.wallRank a) (wallInterval base.wallRank last)) ∧
+      ∀ a : Gap short, a ≠ last → h (gapRun w (embed a)) < roof.height := by
   let v := word pre
   let short := v ++ [.west]
   let last := Fin.last short.length
@@ -242,7 +253,7 @@ private theorem exists_terminal_roof_order {w : List Junction}
       (congrArg (fun a => a.2.2) data).symm.trans (congrArg Prod.snd coords)⟩
   obtain ⟨base, nested⟩ := smaller short size ys ks ord' inj'' (fun {_ _} => station)
     (newDrawn.symm ▸ shortValid) first
-  refine ⟨base, ?_, ?_⟩
+  refine ⟨base, ?_, ?_, ?_⟩
   · intro a b oldA oldB lt ov
     obtain ⟨p, rfl⟩ := lower a oldA
     obtain ⟨q, rfl⟩ := lower b oldB
@@ -270,6 +281,9 @@ private theorem exists_terminal_roof_order {w : List Junction}
     · simp only [direction, ite_true] at bounds near
       exact ⟨(Nat.succ_le_succ (width.trans range.2)).trans_lt (bounds.2 r (prefixDrawn ▸ mem)),
         bounds.1 ▸ Nat.succ_lt_succ near⟩
+  · intro a oldA
+    obtain ⟨p, rfl⟩ := lower a oldA
+    exact belowRoof p
 
 /-- Replace the two top runs by their extended roof. The terminal east
 turn can then restore the lower run using the roof's interior slots. -/
@@ -333,7 +347,7 @@ private theorem exists_layout_of_two_higher_final_runs {w : List Junction} {g : 
     · rw [eq, ← gEnds.1, ← gEnds.2]
       exact ⟨le_rfl, le_rfl⟩
     · rwa [eq, ← qEnds.1, ← qEnds.2]
-  obtain ⟨base, prefixNest, capNest⟩ := exists_terminal_roof_order order inj checked
+  obtain ⟨base, prefixNest, capNest, _⟩ := exists_terminal_roof_order order inj checked
     (by simpa only [List.append_assoc, List.singleton_append] using drawn)
     nonempty roofEmpty (fun r mem => ⟨(upper r mem).trans low, by simpa using upper r mem⟩)
     (fun _ b _ late overlap => roof_contact_of_span (span b late) overlap)
@@ -534,7 +548,7 @@ private theorem exists_layout_of_three_higher_final_runs {w : List Junction}
       exact ⟨le_rfl, le_rfl⟩
     · rwa [eq, ← troughEnds.1, ← troughEnds.2]
     · rwa [eq, ← tipEnds.1, ← tipEnds.2]
-  obtain ⟨base, prefixNest, capNest⟩ := exists_terminal_roof_order order inj checked
+  obtain ⟨base, prefixNest, capNest, _⟩ := exists_terminal_roof_order order inj checked
     (by simpa only [List.append_assoc, List.singleton_append] using drawn)
     nonempty roofEmpty (fun r mem => ⟨(upper r mem).trans (midRaw.trans highRaw), by
       simp only [List.mem_cons, List.not_mem_nil, or_false]
@@ -690,32 +704,49 @@ theorem TerminalTripleCeiling.exists_layout {w : List Junction} {x : WordPoint w
   exact exists_layout_of_reversed_nesting read e index levels (fun a b => (overlaps a b).1.mpr)
     layout nested first
 
-private theorem order_after_two_terminal_west {n : Nat} {first : Bool} {tags : Fin (n + 2) → Junction}
-    (base : TunnelWallOrder first (tags ∘ Fin.castSucc ∘ Fin.castSucc))
-    (west₁ : tags (Fin.last n).castSucc = .west) (west₂ : tags (Fin.last (n + 1)) = .west) :
-    let embed (i : Fin (n + 1)) := i.castSucc.castSucc
-    let mid := (Fin.last (n + 1)).castSucc
-    let last := Fin.last (n + 2)
+/-- Appending west turns preserves the order of the prefix walls and
+nests each added tunnel around all the previous tunnels in the chain. -/
+private theorem order_after_terminal_wests {n m : Nat} {first : Bool} {tags : Fin (n + m) → Junction}
+    (base : TunnelWallOrder first (tags ∘ Fin.castLE (Nat.le_add_right n m)))
+    (west : ∀ j : Fin (n + m), n ≤ j.val → tags j = .west) :
+    let embed := Fin.castLE (Nat.succ_le_succ (Nat.le_add_right n m))
     ∃ out : TunnelWallOrder first tags,
-      (∀ i j, InsideTunnel (wallInterval base.wallRank i) (wallInterval base.wallRank j) →
-        InsideTunnel (wallInterval out.wallRank (embed i)) (wallInterval out.wallRank (embed j))) ∧
-      InsideTunnel (wallInterval out.wallRank (embed (Fin.last n))) (wallInterval out.wallRank mid) ∧
-      InsideTunnel (wallInterval out.wallRank mid) (wallInterval out.wallRank last) := by
-  obtain ⟨middle, cmp₁, _⟩ := base.exists_layout_after_terminal_turn (word := tags ∘ Fin.castSucc) false west₁
-  obtain ⟨out, cmp₂, _⟩ := middle.exists_layout_after_terminal_turn (word := tags) false west₂
-  have cmp (a b : Wall n) :
-      out.wallRank (a.1, a.2.castSucc.castSucc) < out.wallRank (b.1, b.2.castSucc.castSucc) ↔
-        base.wallRank a < base.wallRank b :=
-    (cmp₂ (a.1,a.2.castSucc) (b.1,b.2.castSucc)).trans (cmp₁ a b)
-  have inner := middle.step (Fin.last n)
-  change TunnelStep (tags (Fin.last n).castSucc) _ _ _ at inner
-  rw [west₁] at inner
-  have outer := out.step (Fin.last (n + 1))
-  rw [west₂] at outer
-  exact ⟨out, fun i j inside => ⟨(cmp (false,j) (false,i)).mpr inside.1,
-      (cmp (true,i) (true,j)).mpr inside.2⟩,
-    ⟨(cmp₂ (false,Fin.last (n + 1)) (false,(Fin.last n).castSucc)).mpr inner.1,
-      (cmp₂ (true,(Fin.last n).castSucc) (true,Fin.last (n + 1))).mpr inner.2⟩, outer⟩
+      (∀ a b : Wall n, out.wallRank (a.1, embed a.2) < out.wallRank (b.1, embed b.2) ↔
+        base.wallRank a < base.wallRank b) ∧
+      ∀ i j : Fin (n + m + 1), n ≤ i.val → i < j →
+        InsideTunnel (wallInterval out.wallRank i) (wallInterval out.wallRank j) := by
+  induction m with
+  | zero =>
+      refine ⟨base, ?_, ?_⟩
+      · rintro ⟨a, i⟩ ⟨b, j⟩; rfl
+      · intro i j lo lt
+        have bound := j.isLt
+        change i.val < j.val at lt
+        omega
+  | succ m ih =>
+      obtain ⟨middle, compare₁, nested⟩ := ih (tags := tags ∘ Fin.castSucc) base
+        (fun j late => west j.castSucc late)
+      have lastWest : tags (Fin.last (n + m)) = .west := west _ (Nat.le_add_right _ _)
+      obtain ⟨out, compare₂, _⟩ := middle.exists_layout_after_terminal_turn (word := tags) false lastWest
+      have lift {i j : Fin (n + m + 1)}
+          (inside : InsideTunnel (wallInterval middle.wallRank i) (wallInterval middle.wallRank j)) :
+          InsideTunnel (wallInterval out.wallRank i.castSucc) (wallInterval out.wallRank j.castSucc) :=
+        ⟨(compare₂ (false, j) (false, i)).mpr inside.1, (compare₂ (true, i) (true, j)).mpr inside.2⟩
+      have step := out.step (Fin.last (n + m))
+      rw [lastWest] at step
+      refine ⟨out, fun a b => (compare₂ _ _).trans (compare₁ a b), ?_⟩
+      intro i j lo lt
+      induction i using Fin.lastCases with
+      | last => exact (not_lt_of_ge (Fin.le_last _ ) lt).elim
+      | cast i =>
+          induction j using Fin.lastCases with
+          | last =>
+              by_cases eq : i = Fin.last (n + m)
+              · exact eq ▸ step
+              · have before : i < Fin.last (n + m) := lt_of_le_of_ne (Fin.le_last _) eq
+                have inside := lift (nested i _ lo before)
+                exact ⟨step.1.trans inside.1, inside.2.trans step.2⟩
+          | cast j => exact lift (nested i j lo (Fin.castSucc_lt_castSucc_iff.mp lt))
 
 /-- Earlier gaps touching the cap or a later gap reach past the cap's
 starting station in its direction of traversal. -/
@@ -723,6 +754,158 @@ def FinalCapContacts {w : List Junction} (x : WordPoint w → Nat) (p : Gap w) :
   ∀ a b : Gap w, a.val < p.val → p.val ≤ b.val → GapOverlap x a b →
     if x p.castSucc < x p.succ then x p.castSucc < x (gapRight w a)
     else x (gapLeft w a) < x p.castSucc
+
+private theorem word_append_ascending_unmarked (pre : List Run) (roof : Run) (tail : List Run)
+    (blank : ∀ r ∈ tail, r.marks = [])
+    (rising : (roof :: tail).Pairwise (fun a b => a.height < b.height)) :
+    word (pre ++ roof :: tail) = word (pre ++ [roof]) ++ List.replicate tail.length .west := by
+  induction tail generalizing pre roof with
+  | nil => simp
+  | cons next tail ih =>
+      obtain ⟨above, below⟩ := List.pairwise_cons.mp rising
+      have nextRead := word_snoc_unmarked pre roof next (blank next List.mem_cons_self)
+      rw [ite_eq_right (above next List.mem_cons_self).not_gt] at nextRead
+      calc
+        word (pre ++ roof :: next :: tail) = word ((pre ++ [roof]) ++ next :: tail) := by
+          rw [List.append_assoc]; rfl
+        _ = word ((pre ++ [roof]) ++ [next]) ++ List.replicate tail.length .west :=
+          ih (pre ++ [roof]) next (fun r mem => blank r (List.mem_cons_of_mem _ mem)) below
+        _ = word (pre ++ [roof]) ++ List.replicate (next :: tail).length .west := by
+          rw [nextRead, List.append_assoc, List.length_cons, List.replicate_succ]; rfl
+
+/-- Any ascending, unmarked suffix can be replaced by its lowest run
+when the earlier overlaps all reach the extended cap. -/
+def AscendingFinalRuns {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat) : Prop :=
+  ∃ (pre : List Run) (roof : Run) (tail : List Run) (p : Gap w),
+    drawWord x h = pre ++ roof :: tail ∧ pre ≠ [] ∧ tail ≠ [] ∧
+    (∀ r ∈ roof :: tail, r.marks = []) ∧
+    (roof :: tail).Pairwise (fun a b => a.height < b.height) ∧
+    (∀ r ∈ pre, r.height < roof.height) ∧
+    p.val = (word pre).length + 1 ∧ FinalCapContacts x p
+
+theorem AscendingFinalRuns.exists_layout {w : List Junction} {x : WordPoint w → Nat}
+    {h : RunIndex w → Nat} {order : WordDrawingOrder x h} {inj : Function.Injective h}
+    (shape : AscendingFinalRuns x h) (checked : check (drawWord x h) = true)
+    (smaller : ∀ v : List Junction, drawingSize v < drawingSize w → CompatibleDrawingOrders v)
+    (first : Bool) : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  obtain ⟨pre, roof, tail, p, drawn, nonempty, drops, blank, rising, low, pAt, contacts⟩ := shape
+  let short := word pre ++ [.west]
+  let cap := Fin.last short.length
+  let k := tail.length
+  have roofEmpty : roof.marks = [] := blank _ List.mem_cons_self
+  have preRoof : word (pre ++ [roof]) = short := by
+    have snoc := word_snoc_unmarked pre.dropLast (pre.getLast nonempty) roof roofEmpty
+    rwa [List.dropLast_append_getLast nonempty,
+      ite_eq_right (low _ (List.getLast_mem nonempty)).not_gt] at snoc
+  have read : w = short ++ List.replicate k .west := by
+    rw [← word_drawWord_of_order order, drawn,
+      word_append_ascending_unmarked pre roof tail (fun r mem => blank r (List.mem_cons_of_mem _ mem)) rising,
+      preRoof]
+  have length : short.length + k = w.length := by simp [read]
+  have small : drawingSize short < drawingSize w := by
+    have positive : 0 < k := List.length_pos_iff.mpr drops
+    rw [read]
+    simp only [drawingSize, List.length_append, List.length_replicate, List.countP_append]
+    omega
+  have pCol : p.val = short.length := by simpa [short] using pAt
+  let embed (i : Gap short) : Gap w :=
+    (i.castLE (Nat.succ_le_succ (Nat.le_add_right short.length k))).cast (congrArg (· + 1) length)
+  have atP : embed cap = p := Fin.ext pCol.symm
+  let cutoff (i : Gap w) (late : p.val ≤ i.val) : Fin (roof :: tail).length :=
+    ⟨i.val - p.val, by have := i.isLt; simp only [List.length_cons]; omega⟩
+  have suffixHeight (i : Gap w) (late : p.val ≤ i.val) :
+      (roof :: tail)[cutoff i late].height = h (gapRun w i) :=
+    (terminal_run_data order drawn blank (cutoff i late) i (by
+      simp only [cutoff, List.length_cons]; omega)).1
+  have pHeight : roof.height = h (gapRun w p) := by
+    simpa [cutoff] using suffixHeight p le_rfl
+  have roofRead : (gapSegment order inj p).run = roof := by
+    apply drawWord_run_eq_of_height inj (gapSegment order inj p).runMem
+      (drawn.symm ▸ List.mem_append_right _ List.mem_cons_self)
+    exact (gapSegment_height order inj p).trans pHeight.symm
+  obtain ⟨_, ends, points⟩ := unmarked_gap_run_endpoints order inj checked (roofRead.symm ▸ roofEmpty)
+  obtain ⟨start, finish⟩ := Prod.mk.inj (ends.symm.trans points)
+  rw [roofRead] at start finish
+  obtain ⟨base, prefixNest, capNest, prefixLow⟩ := exists_terminal_roof_order order inj checked
+    (by simpa only [List.append_assoc, List.singleton_append] using drawn) nonempty roofEmpty
+    (fun r mem => ⟨low r mem, fun s sm => (low r mem).trans ((List.pairwise_cons.mp rising).1 s sm)⟩)
+    (fun a b earlier later overlap => by
+      have before : a.val < p.val := by simpa [pAt] using earlier
+      have after : p.val ≤ b.val := by simpa [pAt] using later
+      simpa only [Run.forward, start, finish, decide_eq_true_eq] using contacts a b before after overlap)
+    smaller small first embed (fun _ => rfl)
+  let tags : Fin (short.length + k) → Junction := w.get ∘ Fin.cast length
+  let incl := Fin.castLE (Nat.le_add_right short.length k)
+  have labels : tags ∘ incl = short.get := by
+    funext i
+    change w[i.val] = short[i.val]
+    rw [List.getElem_of_eq read, List.getElem_append_left i.isLt]
+  have west (i : Fin (short.length + k)) (late : short.length ≤ i.val) : tags i = .west := by
+    change w[i.val] = .west
+    rw [List.getElem_of_eq read, List.getElem_append_right late, List.getElem_replicate]
+  let shifted : TunnelWallOrder first (tags ∘ incl) :=
+    cast (congrArg (TunnelWallOrder first) labels.symm) base
+  have castRank {u v : Fin short.length → Junction} (eq : u = v) (a : TunnelWallOrder first u) :
+      (cast (congrArg (TunnelWallOrder first) eq) a).wallRank = a.wallRank := by cases eq; rfl
+  obtain ⟨out, compared, chain⟩ := order_after_terminal_wests shifted west
+  have shiftedRanks : shifted.wallRank = base.wallRank := castRank labels.symm base
+  rw [shiftedRanks] at compared
+  have assemble {m : Nat} (len : short.length + k = m) (tags : Fin m → Junction)
+      (out : TunnelWallOrder first (tags ∘ Fin.cast len)) :
+      ∃ layout : TunnelWallOrder first tags, ∀ i j : Fin (short.length + k + 1),
+        InsideTunnel (wallInterval out.wallRank i) (wallInterval out.wallRank j) →
+        InsideTunnel (wallInterval layout.wallRank (i.cast (congrArg (· + 1) len)))
+          (wallInterval layout.wallRank (j.cast (congrArg (· + 1) len))) := by
+    subst m
+    exact ⟨out, fun _ _ h => h⟩
+  obtain ⟨layout, transport⟩ := assemble length w.get out
+  have keep (i j : Gap short) (inside : InsideTunnel (wallInterval base.wallRank i)
+      (wallInterval base.wallRank j)) :
+      InsideTunnel (wallInterval layout.wallRank (embed i)) (wallInterval layout.wallRank (embed j)) :=
+    transport _ _ ⟨(compared (false, j) (false, i)).mpr inside.1, (compared (true, i) (true, j)).mpr inside.2⟩
+  have earlier (i : Gap w) (lt : i.val < p.val) : ∃ j : Gap short, embed j = i ∧ j ≠ cap := by
+    let j : Gap short := ⟨i.val, by omega⟩
+    exact ⟨j, Fin.ext rfl, fun eq => lt.ne ((congrArg Fin.val eq).trans pCol.symm)⟩
+  have risingHeight {a b : Gap w} (aLate : p.val ≤ a.val) (bLate : p.val ≤ b.val)
+      (ab : a.val < b.val) : h (gapRun w a) < h (gapRun w b) := by
+    have aBefore : (cutoff a aLate).val < (cutoff b bLate).val := by simp only [cutoff]; omega
+    rw [← suffixHeight a aLate, ← suffixHeight b bLate]
+    exact List.pairwise_iff_getElem.mp rising _ _ (cutoff a aLate).isLt (cutoff b bLate).isLt aBefore
+  have suffixNest {a b : Gap w} (late : p.val ≤ a.val) (ab : a.val < b.val) :
+      InsideTunnel (wallInterval layout.wallRank a) (wallInterval layout.wallRank b) := by
+    let uncast := Fin.cast (congrArg (· + 1) length.symm)
+    have aCast : (uncast a).cast (congrArg (· + 1) length) = a := Fin.ext rfl
+    have bCast : (uncast b).cast (congrArg (· + 1) length) = b := Fin.ext rfl
+    have inside := chain (uncast a) (uncast b) (pCol.symm.trans_le late) ab
+    rw [← aCast, ← bCast]
+    exact transport _ _ inside
+  refine ⟨layout, fun a b lt overlap => ?_⟩
+  by_cases aOld : a.val < p.val
+  · obtain ⟨i, rfl, early⟩ := earlier a aOld
+    by_cases bOld : b.val < p.val
+    · obtain ⟨j, rfl, before⟩ := earlier b bOld
+      exact keep i j (prefixNest i j early before lt overlap)
+    have inCap := atP ▸ keep i cap (capNest i early b (by change short.length ≤ b.val; omega) overlap)
+    by_cases eq : p = b
+    · exact eq ▸ inCap
+    · have pBefore : p.val < b.val := lt_of_le_of_ne (by omega) (fun eqVal => eq (Fin.ext eqVal))
+      have capInB := suffixNest le_rfl pBefore
+      exact ⟨capInB.1.trans inCap.1, inCap.2.trans capInB.2⟩
+  · have aLate := Nat.le_of_not_gt aOld
+    have bLate : p.val ≤ b.val := by
+      by_contra! oldB
+      obtain ⟨j, rfl, early⟩ := earlier b oldB
+      have smaller := (prefixLow j early).trans_eq pHeight
+      have fromCap : h (gapRun w p) ≤ h (gapRun w a) := by
+        rcases aLate.lt_or_eq with earlier | eq
+        · exact (risingHeight le_rfl aLate earlier).le
+        · exact (congrArg (h ∘ gapRun w) (Fin.ext eq)).le
+      exact (smaller.trans_le fromCap).not_gt lt
+    apply suffixNest aLate
+    rcases lt_trichotomy a.val b.val with ab | eq | ba
+    · exact ab
+    · exact (lt.ne (congrArg (h ∘ gapRun w) (Fin.ext eq))).elim
+    · exact ((risingHeight bLate aLate ba).not_gt lt).elim
 
 /-- The three highest gaps ascend at the final end and the cap reaches
 the required overlaps. -/
@@ -733,8 +916,8 @@ def AscendingTerminalCeilings {w : List Junction} (x : WordPoint w → Nat) (h :
     (∀ i : Gap w, i.val < p.val → h (gapRun w i) < h (gapRun w p)) ∧
     FinalCapContacts x p
 
-/-- Extend the lowest of the three end runs across the retained contacts,
-then restore the two higher runs around it. -/
+/-- A chain consisting of the three highest runs is one instance of
+the ascending suffix reduction. -/
 theorem AscendingTerminalCeilings.exists_layout {w : List Junction} {x : WordPoint w → Nat}
     {h : RunIndex w → Nat} {g q : Gap w} {order : WordDrawingOrder x h} {inj : Function.Injective h}
     (shape : AscendingTerminalCeilings x h g q) (checked : check (drawWord x h) = true)
@@ -742,136 +925,31 @@ theorem AscendingTerminalCeilings.exists_layout {w : List Junction} {x : WordPoi
     (smaller : ∀ v : List Junction, drawingSize v < drawingSize w → CompatibleDrawingOrders v)
     (first : Bool) : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
   obtain ⟨p, rfl, qAt, pAt, mid, lower, contacts⟩ := shape
-  let tip := Fin.last w.length
   obtain ⟨pre, roof, higher, last, drawn, nonempty, rb, hb, lb, hp, hq, ht, old⟩ :=
     three_final_runs_above order long pAt qAt le_rfl mid.ne top.ne lower
   have firstUp : roof.height < higher.height := by rwa [← hp, ← hq]
   have secondUp : higher.height < last.height := by rwa [← hq, ← ht]
-  let short := word pre ++ [.west]
-  have prefixRead : word (pre ++ [roof]) = short := by
+  have blank : ∀ r ∈ [roof, higher, last], r.marks = [] := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false]
+    rintro r (rfl | rfl | rfl)
+    · exact rb
+    · exact hb
+    · exact lb
+  have rising : [roof, higher, last].Pairwise (fun a b => a.height < b.height) := by
+    simp [List.pairwise_cons, firstUp, secondUp, firstUp.trans secondUp]
+  have low (r : Run) (mem : r ∈ pre) : r.height < roof.height := hp ▸ old r mem
+  have prefixRead : word (pre ++ [roof]) = word pre ++ [.west] := by
     have snoc := word_snoc_unmarked pre.dropLast (pre.getLast nonempty) roof rb
-    rwa [List.dropLast_append_getLast nonempty, ite_eq_right (by
-      exact (hp ▸ old _ (List.getLast_mem nonempty)).not_gt)] at snoc
-  have nextRead : word (pre ++ [roof,higher]) = short ++ [.west] := by
-    have snoc := word_snoc_unmarked pre roof higher hb
-    rw [ite_eq_right firstUp.not_gt, prefixRead] at snoc
-    simpa only [List.append_assoc, List.cons_append, List.nil_append] using snoc
-  have read : w = short ++ [.west,.west] := by
-    have snoc := word_snoc_unmarked (pre ++ [roof]) higher last lb
-    rw [ite_eq_right secondUp.not_gt] at snoc
-    have full : word (pre ++ [roof,higher,last]) = word (pre ++ [roof,higher]) ++ [.west] := by
-      simpa only [List.append_assoc, List.cons_append, List.nil_append] using snoc
-    rw [nextRead, List.append_assoc, List.singleton_append] at full
-    exact (word_drawWord_of_order order).symm.trans ((congrArg word drawn).trans full)
-  have length : short.length + 2 = w.length := by simp [read]
-  have small : drawingSize short < drawingSize w := by rw [read]; simp [drawingSize, Junction.switchWalls]
-  have pCol : p.val = short.length := by omega
-  let embed (i : Gap short) : Gap w := i.castSucc.castSucc.cast (congrArg (· + 1) length)
-  let cap := Fin.last short.length
-  have atP : embed cap = p := Fin.ext pCol.symm
-  have atQ : (Fin.last (short.length + 1)).castSucc.cast (congrArg (· + 1) length) = q :=
-    Fin.ext (by simp only [Fin.val_cast, Fin.val_castSucc, Fin.val_last]; omega)
-  have roofRead : (gapSegment order inj p).run = roof := by
-    apply drawWord_run_eq_of_height inj (gapSegment order inj p).runMem
-      (drawn.symm ▸ List.mem_append_right _ (by simp))
-    exact (gapSegment_height order inj p).trans hp
-  have unmarked : (gapSegment order inj p).run.marks = [] := roofRead.symm ▸ rb
-  obtain ⟨_, ends, points⟩ := unmarked_gap_run_endpoints order inj checked unmarked
-  obtain ⟨start, finish⟩ := Prod.mk.inj (ends.symm.trans points)
-  rw [roofRead] at start finish
-  obtain ⟨base, prefixNest, capNest⟩ := exists_terminal_roof_order order inj checked
-    (by simpa only [List.append_assoc, List.singleton_append] using drawn) nonempty rb
-    (fun r rm => ⟨hp ▸ old r rm, by
-      intro s sm
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at sm
-      rcases sm with rfl | rfl
-      · exact (hp ▸ old r rm).trans firstUp
-      · exact ((hp ▸ old r rm).trans firstUp).trans secondUp⟩)
-    (fun a b earlier later overlap => by
-      have before : a.val < short.length := by simpa [short] using earlier
-      have after : short.length ≤ b.val := by simpa [short] using later
-      simpa only [Run.forward, start, finish, decide_eq_true_eq] using
-        contacts a b (before.trans_le pCol.symm.le) (pCol.trans_le after) overlap)
-    smaller small first embed (fun _ => rfl)
-  have labels : (w.get ∘ Fin.cast length ∘ Fin.castSucc ∘ Fin.castSucc) = short.get := by
-    funext i
-    change w[i.val] = short[i.val]
-    rw [List.getElem_of_eq read, List.getElem_append_left i.isLt]
-  let tags : Fin (short.length + 2) → Junction := w.get ∘ Fin.cast length
-  have west₁ : tags (Fin.last short.length).castSucc = .west := by
-    change w[short.length] = .west
-    simp [List.getElem_of_eq read, List.getElem_append_right]
-  have west₂ : tags (Fin.last (short.length + 1)) = .west := by
-    change w[short.length + 1] = .west
-    simp [List.getElem_of_eq read, List.getElem_append_right]
-  let shifted : TunnelWallOrder first (tags ∘ Fin.castSucc ∘ Fin.castSucc) :=
-    cast (congrArg (TunnelWallOrder first) labels.symm) base
-  have castRank {u v : Fin short.length → Junction} (eq : u = v) (a : TunnelWallOrder first u) :
-      (cast (congrArg (TunnelWallOrder first) eq) a).wallRank = a.wallRank := by cases eq; rfl
-  obtain ⟨out, preserves, capInQ, qInTip⟩ := order_after_two_terminal_west shifted west₁ west₂
-  have keepRanks : shifted.wallRank = base.wallRank := castRank labels.symm base
-  rw [keepRanks] at preserves
-  have assemble {k : Nat} (len : short.length + 2 = k) (tags : Fin k → Junction)
-      (out : TunnelWallOrder first (tags ∘ Fin.cast len)) :
-      ∃ layout : TunnelWallOrder first tags, ∀ i j : Fin (short.length + 3),
-        InsideTunnel (wallInterval out.wallRank i) (wallInterval out.wallRank j) →
-        InsideTunnel (wallInterval layout.wallRank (i.cast (congrArg (· + 1) len)))
-          (wallInterval layout.wallRank (j.cast (congrArg (· + 1) len))) := by
-    subst k
-    exact ⟨out, fun _ _ h => h⟩
-  obtain ⟨layout, transport⟩ := assemble length w.get out
-  have keep {i j : Gap short} (inside : InsideTunnel (wallInterval base.wallRank i) (wallInterval base.wallRank j)) :
-      InsideTunnel (wallInterval layout.wallRank (embed i)) (wallInterval layout.wallRank (embed j)) :=
-    transport _ _ (preserves i j inside)
-  have pInQ : InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank q) := by
-    rw [← atP, ← atQ]
-    exact transport _ _ capInQ
-  have qInTip : InsideTunnel (wallInterval layout.wallRank q) (wallInterval layout.wallRank tip) := by
-    have tipAt : (Fin.last (short.length + 2)).cast (congrArg (· + 1) length) = tip := Fin.cast_last
-    rw [← atQ, ← tipAt]
-    exact transport _ _ qInTip
-  have compose {i j k : Gap w}
-      (ab : InsideTunnel (wallInterval layout.wallRank i) (wallInterval layout.wallRank j))
-      (bc : InsideTunnel (wallInterval layout.wallRank j) (wallInterval layout.wallRank k)) :
-      InsideTunnel (wallInterval layout.wallRank i) (wallInterval layout.wallRank k) :=
-    ⟨bc.1.trans ab.1, ab.2.trans bc.2⟩
-  have earlier (a : Gap w) (lt : a.val < p.val) : ∃ i : Gap short, embed i = a ∧ i ≠ cap := by
-    let i : Gap short := ⟨a.val, by omega⟩
-    exact ⟨i, Fin.ext rfl, fun eq => lt.ne ((congrArg Fin.val eq).trans pCol.symm)⟩
-  have late (a : Gap w) (le : p.val ≤ a.val) : a = p ∨ a = q ∨ a = tip := by
-    have bound := a.isLt
-    have : a.val = p.val ∨ a.val = q.val ∨ a.val = tip.val := by
-      simp only [tip, Fin.val_last]
-      omega
-    exact this.imp Fin.ext (fun h => h.imp Fin.ext Fin.ext)
-  refine ⟨layout, fun a b lt ov => ?_⟩
-  by_cases aOld : a.val < p.val
-  · obtain ⟨i, rfl, oldI⟩ := earlier a aOld
-    by_cases bOld : b.val < p.val
-    · obtain ⟨j, rfl, oldJ⟩ := earlier b bOld
-      exact keep (prefixNest i j oldI oldJ lt ov)
-    have inP := atP ▸ keep (capNest i oldI b (pCol.symm.trans_le (le_of_not_gt bOld)) ov)
-    rcases late b (by omega) with rfl | rfl | rfl
-    · exact inP
-    · exact compose inP pInQ
-    · exact compose (compose inP pInQ) qInTip
-  have bLate : p.val ≤ b.val := by
-    by_contra! early
-    have bLow := lower b early
-    rcases late a (by omega) with rfl | rfl | rfl
-    · exact bLow.not_gt lt
-    · exact (bLow.trans mid).not_gt lt
-    · exact (bLow.trans (mid.trans top)).not_gt lt
-  rcases late a (by omega) with rfl | rfl | rfl <;> rcases late b bLate with rfl | rfl | rfl
-  · exact ((lt_irrefl _) lt).elim
-  · exact pInQ
-  · exact compose pInQ qInTip
-  · exact (mid.not_gt lt).elim
-  · exact ((lt_irrefl _) lt).elim
-  · exact qInTip
-  · exact ((mid.trans top).not_gt lt).elim
-  · exact (top.not_gt lt).elim
-  · exact ((lt_irrefl _) lt).elim
+    rwa [List.dropLast_append_getLast nonempty,
+      ite_eq_right (low _ (List.getLast_mem nonempty)).not_gt] at snoc
+  have read := word_append_ascending_unmarked pre roof [higher, last]
+    (fun r mem => blank r (List.mem_cons_of_mem _ mem)) rising
+  have n : w.length = (word pre).length + 3 := by
+    rw [← word_drawWord_of_order order, drawn, read, prefixRead]
+    simp
+  have chain : AscendingFinalRuns x h :=
+    ⟨pre, roof, [higher, last], p, drawn, nonempty, by simp, blank, rising, low, by omega, contacts⟩
+  exact chain.exists_layout (order := order) (inj := inj) checked smaller first
 
 /-- Later gaps touching the cap or an earlier gap reach past the cap's
 finishing station toward its start. -/

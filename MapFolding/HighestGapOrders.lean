@@ -1294,12 +1294,12 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
       (∀ a, ¬ CeilingDecomposition order injective g a) →
       ¬ HasAttachableLocalMaximum x h →
       ¬ HasDisjointTopCeilingAnchors first x h g →
+      ¬ AscendingFinalRuns x h →
       (GapCovered x h g ∨ g = 0 ∨ g = Fin.last w.length) →
       (∃ q : Gap w, h (gapRun w q) < h (gapRun w g) ∧
         (∀ p : Gap w, p ≠ g → (gapSegment order injective p).Within (gapSegment order injective q)) ∧
         (1 < w.length → ¬ AdjacentHighestCeilings g q) ∧
         (2 < w.length → ¬ TerminalTripleCeiling h g q) ∧
-        (2 < w.length → ¬ AscendingTerminalCeilings x h g q) ∧
         (2 < w.length → ¬ DescendingInitialCeilings x h g q) ∧
         (2 < w.length → ¬ RaisableTerminalCap x h g q) ∧
         ¬ TerminalBeneathCeiling x h g q ∧ ¬ ReversedTerminalBeneathCeiling x h g q ∧
@@ -1331,6 +1331,8 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
   by_cases anchored : HasDisjointTopCeilingAnchors first x h g
   · obtain ⟨c, apart, lower, below, anchors⟩ := anchored
     exact exists_layout_of_disjoint_ceiling_anchors order apart lower below anchors
+  by_cases risingFinal : AscendingFinalRuns x h
+  · exact risingFinal.exists_layout (order := order) (inj := injective) checked smaller first
   have noVisible (j : Fin w.length) : ¬ VisibleToGap x h j g := by
     intro sees
     refine promote ⟨g, fun p _ _ _ => ?_, Or.inr (Or.inr (Or.inr (Or.inr ⟨j, sees⟩)))⟩
@@ -1351,8 +1353,6 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
     · exact adjacent.2.exists_layout order injective checked adjacent.1 low belowQ smaller first
     by_cases triple : 2 < w.length ∧ TerminalTripleCeiling h g q
     · exact triple.2.exists_layout order injective checked triple.1 low smaller first
-    by_cases ascending : 2 < w.length ∧ AscendingTerminalCeilings x h g q
-    · exact ascending.2.exists_layout (order := order) (inj := injective) checked ascending.1 low smaller first
     by_cases descending : 2 < w.length ∧ DescendingInitialCeilings x h g q
     · exact descending.2.exists_layout (order := order) (inj := injective) checked descending.1 low smaller first
     by_cases raiseCap : 2 < w.length ∧ RaisableTerminalCap x h g q
@@ -1367,9 +1367,9 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
     · exact nestedTerminals.2.exists_layout_of_terminal_ceiling order injective (fun {_ _} => stations)
         checked nestedTerminals.1 low belowQ smaller
     refine remaining w smaller first x h order injective (fun {_ _} => stations) checked noCut noRays
-      g within highest marks noDecomposition promote anchored relevant
+      g within highest marks noDecomposition promote anchored risingFinal relevant
       ⟨q, low, owns, fun long shape => adjacent ⟨long, shape⟩, fun long shape => triple ⟨long, shape⟩,
-        fun long shape => ascending ⟨long, shape⟩, fun long shape => descending ⟨long, shape⟩,
+        fun long shape => descending ⟨long, shape⟩,
         fun long shape => raiseCap ⟨long, shape⟩, inner, revInner,
         fun ends shape => nestedTerminals ⟨ends, shape⟩, ?_⟩ noChildren
     by_cases overlap : GapOverlap x g q
