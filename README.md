@@ -947,6 +947,11 @@ entering host across the matched section, one projection reaches its far
 end. The matched section contributes zero to the adjusted prefix balance,
 so its deletion preserves the labels and balances at the retained crossings.
 [TripleDescentStaticProjection.lean](MapFolding/TripleDescentStaticProjection.lean)
+A static fold can also contract the matched section by placing two new
+seam walls while preserving the order of all other walls. The placement
+must satisfy the two adjacent junctions and preserve their crease regions
+on each folded side. The resulting two-turn valley supplies the match.
+[TripleDescentContraction.lean](MapFolding/TripleDescentContraction.lean)
 The remaining cases also exclude words that splice at the final runs of two checked
 factors, with the second read backwards. Only runs higher than the join
 must stop short of it. The two diagrams may thus join at different

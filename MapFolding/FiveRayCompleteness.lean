@@ -2,6 +2,7 @@ import MapFolding.CorrectnessReduction
 import MapFolding.AlternatingFourTurnValley
 import MapFolding.SixRayFourTurnCertificates
 import MapFolding.TripleDescentStaticProjection
+import MapFolding.TripleDescentContraction
 
 /-! Reduce the five-ray completeness cases to a finite, checked classification. -/
 
