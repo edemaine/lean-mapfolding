@@ -872,11 +872,15 @@ The same construction handles three consecutive terminal gaps when they
 are the highest three, starting with the highest and ending with the
 second highest. The two removed runs fit inside the original roof,
 and two terminal turns restore their nesting and the retained wall order.
-A second-highest terminal run can also be removed if the retained runs
-above it are unconstrained after removal. When the highest retained gap
-encloses the prefix, slots just inside its walls can restore the deleted run
-using the retained turns and separation at rays. Reversing the traversal
-gives the same reduction at the other endpoint.
+A second-highest terminal gap can be deleted when the highest gap is
+interior and nonadjacent. A disjoint terminal gap never hides rays from
+the higher run. An overlapping terminal gap lies entirely under it by
+connector clearance. If the retained roof stays covered, the rays
+revealed by deletion have the balanced sum of the deleted run.
+This gives a shorter accepted word for the terminal pruning induction.
+When the retained roof encloses the prefix, slots just inside its walls
+can restore the deleted run using the retained turns and separation at rays.
+Reversing the traversal gives the same reduction at the other endpoint.
 A ceiling can span two anchors with the same strict
 containers when the slots agree with the ports on each folded page.
 Every insertion that encloses a retained tunnel has such anchors at

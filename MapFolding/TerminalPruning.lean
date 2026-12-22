@@ -88,19 +88,14 @@ private theorem visible_snoc {pre : List Run} (r low top : Run) (x : Nat) :
       (visible pre low top x && !(low.height < r.height && r.height < top.height && r.covers x)) := by
   simp [visible, List.any_append, Bool.not_or, Bool.and_assoc]
 
-/-- A terminal unmarked run may be deleted when every retained run
-above it is unconstrained after deletion. All other balances are unchanged. -/
-theorem check_prefix_of_unconstrained_upper_runs {pre : List Run} {r : Run}
+private theorem check_prefix_of_unmarked_terminal_of_clear_constrained_gaps {pre : List Run} {r : Run}
     (checked : check (pre ++ [r]) = true) (nonempty : pre ≠ []) (unmarked : r.marks = [])
-    (free : ∀ top ∈ pre, r.height < top.height →
-      ∀ a b, (a,b) ∈ top.segments → constrained pre top a b = false) :
+    (clear : ∀ top ∈ pre, r.height < top.height →
+      ∀ a b, (a,b) ∈ top.segments → constrained pre top a b = true →
+        ∀ x, a < x → x < b → r.covers x = false) :
     check pre = true := by
   apply check_prefix_of_unchanged_balances checked nonempty
   intro top mem a b seg covered
-  have bound : top.height ≤ r.height := by
-    by_contra! upper
-    rw [free top mem upper a b seg] at covered
-    contradiction
   simp only [visibleBalance, List.map_append, List.sum_append, List.map_cons, List.map_nil, List.sum_cons,
     List.sum_nil, unmarked, balanceWhere, List.filter_nil, balance, List.map_nil, List.sum_nil, Int.add_zero]
   congr 1
@@ -109,7 +104,40 @@ theorem check_prefix_of_unconstrained_upper_runs {pre : List Run} {r : Run}
   congr 2
   apply List.filter_congr
   rintro ⟨x, ray⟩ _
-  simp [visible_snoc, bound.not_gt]
+  by_cases above : r.height < top.height
+  · by_cases left : a < x
+    · by_cases right : x < b
+      · simp [visible_snoc, clear top mem above a b seg covered x left right]
+      · simp [right]
+    · simp [left]
+  · simp [visible_snoc, above]
+
+/-- A terminal unmarked run may be deleted when every retained run
+above it is unconstrained after deletion. All other balances are unchanged. -/
+theorem check_prefix_of_unconstrained_upper_runs {pre : List Run} {r : Run}
+    (checked : check (pre ++ [r]) = true) (nonempty : pre ≠ []) (unmarked : r.marks = [])
+    (free : ∀ top ∈ pre, r.height < top.height →
+      ∀ a b, (a,b) ∈ top.segments → constrained pre top a b = false) :
+    check pre = true := by
+  apply check_prefix_of_unmarked_terminal_of_clear_constrained_gaps checked nonempty unmarked
+  intro top mem above a b seg covered
+  exact (Bool.false_ne_true ((free top mem above a b seg).symm.trans covered)).elim
+
+/-- Deleting an unmarked terminal run preserves the ray checks when
+it is horizontally disjoint from every run above it. -/
+theorem check_prefix_of_unmarked_terminal_separate_from_upper_runs {pre : List Run} {r : Run}
+    (checked : check (pre ++ [r]) = true) (nonempty : pre ≠ []) (unmarked : r.marks = [])
+    (separate : ∀ top ∈ pre, r.height < top.height → r.right ≤ top.left ∨ top.right ≤ r.left) :
+    check pre = true := by
+  apply check_prefix_of_unmarked_terminal_of_clear_constrained_gaps checked nonempty unmarked
+  intro top mem above a b seg _ x lo hi
+  have ordered := List.all_eq_true.mp (ordered_of_check checked) top (List.mem_append_left _ mem)
+  obtain ⟨first, last⟩ := top.segment_endpoints_mem seg
+  have left := (top.point_between_edges ordered first).1.trans_lt lo
+  have right := hi.trans_le (top.point_between_edges ordered last).2
+  rcases separate top mem above with before | after
+  · simp [Run.covers, Nat.not_le_of_gt (before.trans_lt left)]
+  · simp [Run.covers, Nat.not_le_of_gt (right.trans_le after)]
 
 private theorem upper_of_hidden_ray {pre : List Run} {r low top : Run} {x : Nat}
     (seen : visible pre low top x = true) (hidden : visible (pre ++ [r]) low top x = false) :
@@ -269,14 +297,49 @@ theorem check_prefix_of_unmarked_terminal_in_strip {pre : List Run} {r cap : Run
   · exact List.any_eq_false.mp seen.2 t (List.mem_append_left _ tm) (by simp [blocks.1.1, under, blocks.2])
   · exact Bool.false_ne_true ((clear t tm above blocks.1.2 _ left right).symm.trans blocks.2)
 
+/-- A terminal run within the only higher gap can be removed. If
+that gap remains covered, the removed run was covered too and
+releases a balanced set of rays. -/
+theorem check_prefix_of_unmarked_terminal_beneath_only_ceiling {pre : List Run} {r cap : Run}
+    (checked : check (pre ++ [r]) = true) (unmarked : r.marks = [])
+    (capMem : cap ∈ pre) (below : r.height < cap.height) {lo hi : Nat}
+    (capGap : cap.segments = [(lo, hi)]) (bounds : lo ≤ r.left ∧ r.right ≤ hi)
+    (onlyUpper : ∀ t ∈ pre, r.height < t.height → t = cap) :
+    check pre = true := by
+  by_cases covered : constrained (pre ++ [r]) r r.left r.right = true
+  · apply check_prefix_of_unmarked_terminal_in_strip checked unmarked capMem below
+      (by simp [capGap]) bounds covered
+    intro t tm above lower
+    exact (lower.ne (congrArg Run.height (onlyUpper t tm above))).elim
+  · apply check_prefix_of_unconstrained_upper_runs checked (List.ne_nil_of_mem capMem) unmarked
+    intro t tm above a b segment
+    have eq := onlyUpper t tm above
+    subst t
+    rw [capGap] at segment
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp segment)
+    apply Bool.eq_false_iff.mpr
+    intro retained
+    apply covered
+    refine (constrained_iff _ _ _ _).mpr fun x loX hiX => ?_
+    obtain ⟨s, sm, belowCap, left, right⟩ := (constrained_iff _ _ _ _).mp retained x
+      (bounds.1.trans loX) (hiX.trans_le bounds.2)
+    have different : s.height ≠ r.height := by
+      have distinct := heights_nodup_of_check checked
+      rw [List.map_append, List.nodup_append] at distinct
+      exact distinct.2.2 _ (List.mem_map_of_mem sm) _ (by simp)
+    have low : s.height < r.height := lt_of_le_of_ne (by
+      by_contra! higher
+      exact belowCap.ne (congrArg Run.height (onlyUpper s sm higher))) different
+    exact ⟨s, List.mem_append_left _ sm, low, left, right⟩
+
 end MapFolding.RayDiagram
 
 namespace MapFolding.GluingCandidate
 
 open RayDiagram
 
-/-- A witness whose last run can be removed without changing the
-balances of retained gaps. -/
+/-- A witness whose last run can be removed while retaining a
+checked drawing. -/
 def PrunableLastTurn (w : List Junction) : Prop :=
   ∃ (pre : List Run) (r : Run), pre ≠ [] ∧ r.marks = [] ∧ word (pre ++ [r]) = w ∧
     check (pre ++ [r]) = true ∧
@@ -285,14 +348,15 @@ def PrunableLastTurn (w : List Junction) : Prop :=
       (∃ cap ∈ pre, ∃ lo hi, r.height < cap.height ∧ (lo,hi) ∈ cap.segments ∧
         (lo ≤ r.left ∧ r.right ≤ hi) ∧ constrained (pre ++ [r]) r r.left r.right = true ∧
         ∀ t ∈ pre, r.height < t.height → t.height < cap.height →
-          ∀ x, r.left < x → x < r.right → t.covers x = false))
+          ∀ x, r.left < x → x < r.right → t.covers x = false) ∨
+      check pre = true)
 
 private theorem PrunableLastTurn.exists_shorter {w : List Junction} (shape : PrunableLastTurn w) (first : Bool) :
     ∃ short : List Junction, short.length < w.length ∧ solveWordCached short = true ∧
       (FlatFoldable (Assignment.fromJunctions first short.get) → FlatFoldable (Assignment.fromJunctions first w.get)) := by
   obtain ⟨pre, r, nonempty, empty, rfl, checked, removable⟩ := shape
   have prefixChecked : check pre = true := by
-    rcases removable with maximal | clear | ⟨cap, capMem, lo, hi, below, gap, bounds, covered, clear⟩
+    rcases removable with maximal | clear | ⟨cap, capMem, lo, hi, below, gap, bounds, covered, clear⟩ | valid
     · exact check_prefix_of_maximal_final_run checked nonempty maximal
     · apply check_prefix_of_unmarked_suffix (post := [r]) checked nonempty
       · intro s mem
@@ -302,6 +366,7 @@ private theorem PrunableLastTurn.exists_shorter {w : List Junction} (shape : Pru
         obtain rfl := List.mem_singleton.mp here
         exact clear low mem m marked high
     · exact check_prefix_of_unmarked_terminal_in_strip checked empty capMem below gap bounds covered clear
+    · exact valid
   obtain ⟨before, last, rfl⟩ : ∃ before last, pre = before ++ [last] :=
     ⟨pre.dropLast, pre.getLast nonempty, (List.dropLast_append_getLast nonempty).symm⟩
   have read := word_snoc_unmarked before last r empty

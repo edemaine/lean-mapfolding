@@ -258,16 +258,87 @@ private theorem exists_layout_of_terminal_beneath_ceiling {w : List Junction}
   have under := nested _ aMem _ bMem lt ov
   exact ⟨(cmp (false,b) (false,a) bMem aMem).mpr under.1, (cmp (true,a) (true,b) aMem bMem).mpr under.2⟩
 
-/-- The second-highest tunnel ends at a west turn. The retained highest
-gap overlaps every other retained gap, and any run whose balance can
-change on deletion is unconstrained in the remaining drawing. -/
+/-- A nonadjacent second-highest gap cannot straddle either turn of
+an interior highest gap. If the gaps overlap, the higher span
+contains the lower one. -/
+theorem second_highest_span_inside_of_overlap
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat} {g q : Gap w}
+    (order : WordDrawingOrder x h) (inj : Function.Injective h)
+    (stations : ∀ {a b}, IsStation w a → x a = x b → a = b)
+    (checked : check (drawWord x h) = true)
+    (interior : 0 < g.val ∧ g.val < w.length)
+    (notAdjacent : q.val + 1 ≠ g.val ∧ g.val + 1 ≠ q.val)
+    (high : h (gapRun w q) < h (gapRun w g))
+    (lower : ∀ i : Gap w, i ≠ g → i ≠ q → h (gapRun w i) < h (gapRun w q))
+    (overlap : GapOverlap x g q) :
+    x (gapLeft w g) ≤ x (gapLeft w q) ∧ x (gapRight w q) ≤ x (gapRight w g) := by
+  have highest (p : Gap w) (ne : p ≠ g) : h (gapRun w p) < h (gapRun w g) := by
+    by_cases same : p = q
+    · exact same ▸ high
+    · exact (lower p ne same).trans high
+  obtain ⟨west, east⟩ := highest_column_incident_turns order highest
+  have clear := (simpleCenterline_drawWord_iff_of_order order inj stations).mp
+    (geometryValid_of_check checked).1
+  let before : Fin w.length := ⟨g.val - 1, by omega⟩
+  let after : Fin w.length := ⟨g.val, interior.2⟩
+  have beforeAt : before.succ = g := Fin.ext (by simp only [before, Fin.val_succ]; omega)
+  have afterAt : after.castSucc = g := rfl
+  have beforeLow : h (gapRun w before.castSucc) < h (gapRun w q) := by
+    apply lower
+    · intro eq
+      have vals := congrArg Fin.val eq
+      simp only [Fin.val_castSucc, before] at vals
+      omega
+    · intro eq
+      have vals := congrArg Fin.val eq
+      simp only [Fin.val_castSucc, before] at vals
+      omega
+  have afterLow : h (gapRun w after.succ) < h (gapRun w q) := by
+    apply lower
+    · intro eq
+      have vals := congrArg Fin.val eq
+      simp only [Fin.val_succ, after] at vals
+      omega
+    · intro eq
+      exact notAdjacent.2 (congrArg Fin.val eq)
+  have beforeStation : markerPoint before = g.castSucc :=
+    congrArg Fin.castSucc beforeAt
+  have afterStation : markerPoint after = g.succ :=
+    congrArg Fin.succ afterAt
+  have notBefore : ¬ InGap x g.castSucc q := by
+    intro pass
+    have outside := height_outside_turn_of_through order inj stations clear
+      (by rw [west before beforeAt]; rfl) (beforeStation.symm ▸ pass)
+    rw [beforeAt] at outside
+    exact outside.elim (fun h => high.not_gt h.2) (fun h => beforeLow.not_gt h.1)
+  have notAfter : ¬ InGap x g.succ q := by
+    intro pass
+    have outside := height_outside_turn_of_through order inj stations clear
+      (by rw [east after afterAt]; rfl) (afterStation.symm ▸ pass)
+    rw [afterAt] at outside
+    exact outside.elim (fun h => high.not_gt h.1) (fun h => afterLow.not_gt h.2)
+  unfold GapOverlap at overlap
+  have left : ¬ InGap x (gapLeft w g) q := by
+    cases dir : goingRight w g.val
+    · simpa only [gapLeft, dir, Bool.false_eq_true, ite_false] using notAfter
+    · simpa only [gapLeft, dir, ite_true] using notBefore
+  have right : ¬ InGap x (gapRight w g) q := by
+    cases dir : goingRight w g.val
+    · simpa only [gapRight, dir, Bool.false_eq_true, ite_false] using notBefore
+    · simpa only [gapRight, dir, ite_true] using notAfter
+  unfold InGap at left right
+  omega
+
+/-- The second-highest tunnel ends at a west turn. Its deletion leaves
+a checked drawing, and the retained highest gap contains the wall
+slots needed to restore the deleted tunnel. -/
 def TerminalBeneathCeiling {w : List Junction}
     (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g q : Gap w) : Prop :=
   ∃ (turn : Fin w.length) (pre : List Run) (tip : Run),
     turn.succ = q ∧ q = Fin.last w.length ∧
     drawWord x h = pre ++ [tip] ∧ pre ≠ [] ∧ tip.marks = [] ∧
     w = word pre ++ [.west] ∧ turn.castSucc ≠ g ∧
-    (∀ top ∈ pre, tip.height < top.height → ∀ a b, (a,b) ∈ top.segments → constrained pre top a b = false) ∧
+    check pre = true ∧
     (∀ i : Gap w, i ≠ g → i ≠ q → GapOverlap x i g) ∧
     ∀ k : Fin w.length, k ≠ turn → k.val % 2 = turn.val % 2 →
       (k.castSucc = g ∧ w.get k = .east ∧ Rising x h k.succ turn.castSucc) ∨
@@ -283,10 +354,159 @@ theorem TerminalBeneathCeiling.exists_layout {w : List Junction}
     (lower : ∀ i : Gap w, i ≠ g → i ≠ q → h (gapRun w i) < h (gapRun w q))
     (smaller : ∀ v, drawingSize v < drawingSize w → CompatibleDrawingOrders v) (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
-  obtain ⟨turn, pre, tip, rfl, final, drawn, nonempty, unmarked, read, port, free, overlaps, bands⟩ := shape
+  obtain ⟨turn, pre, tip, rfl, final, drawn, _, _, read, port, prefixChecked, overlaps, bands⟩ := shape
   exact exists_layout_of_terminal_beneath_ceiling order inj checked final high lower drawn
-    (check_prefix_of_unconstrained_upper_runs (drawn ▸ checked) nonempty unmarked free)
-    read port overlaps bands smaller first
+    prefixChecked read port overlaps bands smaller first
+
+/-- A second-highest final run can be deleted when the highest gap
+is interior and nonadjacent. An overlapping final run lies beneath
+the highest gap by connector clearance. -/
+theorem exists_checked_final_prefix_of_interior_highest {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {g : Gap w} {turn : Fin w.length}
+    (order : WordDrawingOrder x h) (inj : Function.Injective h)
+    (stations : ∀ {a b}, IsStation w a → x a = x b → a = b)
+    (checked : check (drawWord x h) = true)
+    (interior : 0 < g.val ∧ g.val < w.length)
+    (terminal : turn.succ = Fin.last w.length) (port : turn.castSucc ≠ g)
+    (high : h (gapRun w turn.succ) < h (gapRun w g))
+    (lower : ∀ i : Gap w, i ≠ g → i ≠ turn.succ → h (gapRun w i) < h (gapRun w turn.succ)) :
+    ∃ (pre : List Run) (tip : Run), drawWord x h = pre ++ [tip] ∧ pre ≠ [] ∧
+      tip.marks = [] ∧ w = word pre ++ [.west] ∧ check pre = true := by
+  let q := turn.succ
+  let cap := (gapSegment order inj g).run
+  have notAdjacent : q.val + 1 ≠ g.val ∧ g.val + 1 ≠ q.val := by
+    have index := congrArg Fin.val terminal
+    simp only [Fin.val_succ, Fin.val_last] at index
+    change turn.val + 1 + 1 ≠ g.val ∧ g.val + 1 ≠ turn.val + 1
+    exact ⟨by omega, fun eq => port (Fin.ext (by simp only [Fin.val_castSucc]; omega))⟩
+  have aloneQ (i : Gap w) (same : gapRun w i = gapRun w q) : i = q := by
+    by_contra ne
+    have heightEq := congrArg h same
+    by_cases sameG : i = g
+    · rw [sameG] at heightEq
+      exact high.ne heightEq.symm
+    · exact (lower i sameG ne).ne heightEq
+  have aloneG (i : Gap w) (same : gapRun w i = gapRun w g) : i = g := by
+    by_contra ne
+    have heightEq := congrArg h same
+    by_cases sameQ : i = q
+    · rw [sameQ] at heightEq
+      exact high.ne heightEq
+    · exact ((lower i ne sameQ).trans high).ne heightEq
+  have emptyQ := gapSegment_unmarked_of_unique_gap order inj checked aloneQ
+  have emptyG := gapSegment_unmarked_of_unique_gap order inj checked aloneG
+  obtain ⟨pre, tip, drawn, tipEq⟩ := final_run_of_unmarked_gap order inj checked (terminal ▸ emptyQ)
+  rw [← terminal] at tipEq
+  have emptyTip : tip.marks = [] := tipEq ▸ emptyQ
+  have qLevel : tip.height = h (gapRun w q) := tipEq ▸ gapSegment_height order inj q
+  have gLevel : cap.height = h (gapRun w g) := gapSegment_height order inj g
+  have capMem : cap ∈ pre := by
+    have mem : cap ∈ pre ++ [tip] := Eq.mp (congrArg (fun runs : List Run => cap ∈ runs) drawn)
+      (gapSegment order inj g).runMem
+    rcases List.mem_append.mp mem with kept | removed
+    · exact kept
+    · have eq : cap = tip := List.mem_singleton.mp removed
+      exact (high.ne (qLevel.symm.trans ((congrArg Run.height eq).symm.trans gLevel))).elim
+  have notEmpty := List.ne_nil_of_mem capMem
+  have capBounds : cap.left = x (gapLeft w g) ∧ cap.right = x (gapRight w g) :=
+    ⟨(unmarked_gap_run_endpoints order inj checked emptyG).1.1.symm,
+      (unmarked_gap_run_endpoints order inj checked emptyG).1.2.symm⟩
+  have tipBounds : tip.left = x (gapLeft w q) ∧ tip.right = x (gapRight w q) := by
+    obtain ⟨edges, _, _⟩ := unmarked_gap_run_endpoints order inj checked emptyQ
+    rw [tipEq] at edges
+    exact ⟨edges.1.symm, edges.2.symm⟩
+  have capGap : cap.segments = [(cap.left, cap.right)] := by
+    have blank : cap.marks = [] := emptyG
+    simp only [Run.segments, Run.forward, Run.points, blank, List.map_nil, Run.left, Run.right,
+      Nat.min_def, Nat.max_def]
+    split <;> simp_all <;> omega
+  have onlyUpper (s : Run) (mem : s ∈ pre) (above : tip.height < s.height) : s = cap := by
+    have member : s ∈ drawWord x h := drawn.symm ▸ List.mem_append_left _ mem
+    obtain ⟨i, level, _, _⟩ := drawWord_run_span_of_gaps order.gaps member
+    have atG : i = g := by
+      by_contra ne
+      have notQ : i ≠ q := fun eq => above.ne (qLevel.trans ((congrArg (h ∘ gapRun w) eq).symm.trans level.symm))
+      exact above.not_gt (level.trans_lt ((lower i ne notQ).trans_eq qLevel.symm))
+    apply drawWord_run_eq_of_height inj member (gapSegment order inj g).runMem
+    rw [level, atG, gLevel]
+  have prefixChecked : check pre = true := by
+    by_cases overlap : GapOverlap x g q
+    · have spans := second_highest_span_inside_of_overlap order inj (fun {_ _} => stations)
+        checked interior notAdjacent high lower overlap
+      exact check_prefix_of_unmarked_terminal_beneath_only_ceiling
+        (drawn ▸ checked) emptyTip capMem (by rwa [qLevel, gLevel]) capGap
+        (by rwa [capBounds.1, capBounds.2, tipBounds.1, tipBounds.2]) onlyUpper
+    · apply check_prefix_of_unmarked_terminal_separate_from_upper_runs (drawn ▸ checked) notEmpty emptyTip
+      intro t mem above
+      have eq := onlyUpper t mem above
+      subst t
+      rw [tipBounds.1, tipBounds.2, capBounds.1, capBounds.2]
+      unfold GapOverlap at overlap
+      omega
+  have rising : h (gapRun w turn.castSucc) < h (gapRun w turn.succ) := by
+    refine lower _ port (fun eq => Nat.succ_ne_self turn.val (congrArg Fin.val eq).symm)
+  have west : w.get turn = .west := by
+    have notRay : ¬ (w.get turn).switchWalls = true :=
+      fun ray => rising.ne (congrArg h (ray_same_run turn ray))
+    cases letter : w.get turn with
+    | north => exact (notRay (by rw [letter]; rfl)).elim
+    | south => exact (notRay (by rw [letter]; rfl)).elim
+    | east => exact (rising.not_gt (order.east turn letter)).elim
+    | west => rfl
+  let tag := if tip.height < (pre.getLast notEmpty).height then Junction.east else .west
+  have rawRead : w = word pre ++ [tag] := by
+    have snoc := word_snoc_unmarked pre.dropLast (pre.getLast notEmpty) tip emptyTip
+    rw [List.dropLast_append_getLast notEmpty] at snoc
+    exact (word_drawWord_of_order order).symm.trans ((congrArg word drawn).trans snoc)
+  have index : turn.val = (word pre).length := by
+    have endIndex := congrArg Fin.val terminal
+    have length := congrArg List.length rawRead
+    simp only [Fin.val_succ, Fin.val_last, List.length_append, List.length_singleton] at endIndex length
+    omega
+  have readsTag : w.get turn = tag := by
+    change w[turn.val] = tag
+    simp [List.getElem_of_eq rawRead, List.getElem_append_right, index]
+  exact ⟨pre, tip, drawn, notEmpty, emptyTip, by rwa [← readsTag, west] at rawRead, prefixChecked⟩
+
+/-- The second-highest terminal run gives a shorter accepted word without
+requiring a wall order for the original drawing. -/
+theorem prunableLastTurn_of_interior_highest {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {g : Gap w} {turn : Fin w.length}
+    (order : WordDrawingOrder x h) (inj : Function.Injective h)
+    (stations : ∀ {a b}, IsStation w a → x a = x b → a = b)
+    (checked : check (drawWord x h) = true)
+    (interior : 0 < g.val ∧ g.val < w.length)
+    (terminal : turn.succ = Fin.last w.length) (port : turn.castSucc ≠ g)
+    (high : h (gapRun w turn.succ) < h (gapRun w g))
+    (lower : ∀ i : Gap w, i ≠ g → i ≠ turn.succ → h (gapRun w i) < h (gapRun w turn.succ)) :
+    PrunableLastTurn w := by
+  obtain ⟨pre, tip, drawn, nonempty, blank, _, prefixChecked⟩ :=
+    exists_checked_final_prefix_of_interior_highest order inj (fun {_ _} => stations)
+      checked interior terminal port high lower
+  exact ⟨pre, tip, nonempty, blank, drawn ▸ word_drawWord_of_order order, drawn ▸ checked,
+    Or.inr (Or.inr (Or.inr prefixChecked))⟩
+
+/-- The two ceiling spans supply a checked prefix for the inner
+slot construction, including when the retained roof stays covered. -/
+theorem TerminalBeneathCeiling.of_interior_highest {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {g : Gap w} {turn : Fin w.length}
+    (order : WordDrawingOrder x h) (inj : Function.Injective h)
+    (stations : ∀ {a b}, IsStation w a → x a = x b → a = b)
+    (checked : check (drawWord x h) = true)
+    (interior : 0 < g.val ∧ g.val < w.length)
+    (terminal : turn.succ = Fin.last w.length) (port : turn.castSucc ≠ g)
+    (high : h (gapRun w turn.succ) < h (gapRun w g))
+    (lower : ∀ i : Gap w, i ≠ g → i ≠ turn.succ → h (gapRun w i) < h (gapRun w turn.succ))
+    (overlaps : ∀ i : Gap w, i ≠ g → i ≠ turn.succ → GapOverlap x i g)
+    (bands : ∀ k : Fin w.length, k ≠ turn → k.val % 2 = turn.val % 2 →
+      (k.castSucc = g ∧ w.get k = .east ∧ Rising x h k.succ turn.castSucc) ∨
+      (k.succ = g ∧ w.get k = .west ∧ Rising x h k.castSucc turn.castSucc) ∨
+      (k.castSucc ≠ g ∧ k.succ ≠ g ∧ PortSeparatedFromLink x h turn.castSucc k)) :
+    TerminalBeneathCeiling x h g turn.succ := by
+  obtain ⟨pre, tip, drawn, nonempty, blank, read, prefixChecked⟩ :=
+    exists_checked_final_prefix_of_interior_highest order inj (fun {_ _} => stations)
+      checked interior terminal port high lower
+  exact ⟨turn, pre, tip, rfl, terminal, drawn, nonempty, blank, read, port, prefixChecked, overlaps, bands⟩
 
 /-- The same interior-slot certificate can be read from the initial end
 by reversing columns, which preserves levels and overlap obligations. -/

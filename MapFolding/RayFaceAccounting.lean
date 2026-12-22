@@ -23,6 +23,35 @@ theorem gapSegment_height (order : RayDiagram.WordDrawingOrder x height)
     (gapSegment order injective g).run.height = height (gapRun word g) :=
   (Classical.choose_spec (RayDiagram.drawWord_run_of_gap_of_order order.gaps injective g)).2.1
 
+/-- A gap that exhausts its run has the same endpoints as that run. -/
+theorem run_points_of_unique_gap {g : Fin (word.length + 1)}
+    (alone : ∀ p, gapRun word p = gapRun word g → p = g) :
+    (runLeftPoint g).val = gapLeft word g ∧ (runRightPoint g).val = gapRight word g := by
+  have starts := alone _ (firstRunGap_same g)
+  have ends := alone _ (lastRunGap_same g)
+  cases dir : goingRight word g.val <;>
+    simp [runLeftPoint, runRightPoint, gapLeft, gapRight, starts, ends, dir]
+
+/-- A run with a single word gap has no ray markers. -/
+theorem gapSegment_unmarked_of_unique_gap (order : RayDiagram.WordDrawingOrder x height)
+    (injective : Function.Injective height) (checked : RayDiagram.check (RayDiagram.drawWord x height) = true)
+    {g : Fin (word.length + 1)} (alone : ∀ p, gapRun word p = gapRun word g → p = g) :
+    (gapSegment order injective g).run.marks = [] := by
+  let seg := gapSegment order injective g
+  have endpoints := (Classical.choose_spec (RayDiagram.drawWord_run_of_gap_of_order order.gaps injective g)).2.2
+  change seg.run.left = x (runLeftPoint g).val ∧ seg.run.right = x (runRightPoint g).val at endpoints
+  obtain ⟨left, right⟩ := run_points_of_unique_gap alone
+  rw [left, right] at endpoints
+  have segment : (seg.run.left, seg.run.right) ∈ seg.run.segments := by
+    rw [endpoints.1, endpoints.2]
+    exact seg.segmentMem
+  have ordered := List.all_eq_true.mp (RayDiagram.ordered_of_check checked) seg.run seg.runMem
+  apply List.eq_nil_iff_forall_not_mem.mpr
+  intro mark mem
+  exact seg.run.no_point_inside_segment ordered segment
+    (List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_map_of_mem mem)))
+    (seg.run.mark_inside ordered mem)
+
 private theorem gapSegment_eq_of_bounds (order : RayDiagram.WordDrawingOrder x height)
     (injective : Function.Injective height) {g : Fin (word.length + 1)}
     {s : RayDiagram.Segment (RayDiagram.drawWord x height)}

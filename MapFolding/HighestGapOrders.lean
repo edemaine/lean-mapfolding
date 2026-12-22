@@ -980,14 +980,6 @@ theorem exists_layout_of_attachable_local_maximum {w : List Junction}
   obtain ⟨layout, nested⟩ := produce
   exact ⟨layout, fun a b lt ov => nested a b ((same.on_gap_overlap order ov).mp lt) ov⟩
 
-private theorem run_points_of_unique_gap {w : List Junction} {g : Gap w}
-    (alone : ∀ p : Gap w, gapRun w p = gapRun w g → p = g) :
-    (runLeftPoint g).val = gapLeft w g ∧ (runRightPoint g).val = gapRight w g := by
-  have starts := alone _ (firstRunGap_same g)
-  have ends := alone _ (lastRunGap_same g)
-  cases dir : goingRight w g.val <;>
-    simp [runLeftPoint, runRightPoint, gapLeft, gapRight, starts, ends, dir]
-
 private theorem overlap_of_common_endpoint_of_distinct_runs {w : List Junction}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat} (order : WordDrawingOrder x h)
     {a b : Gap w} (ne : gapRun w a ≠ gapRun w b)

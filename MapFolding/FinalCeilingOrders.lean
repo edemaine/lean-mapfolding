@@ -618,7 +618,7 @@ private theorem gap_endpoint_extrema {w : List Junction} {x : WordPoint w → Na
   · exact ⟨min_eq_right width.le, max_eq_left width.le⟩
   · exact ⟨min_eq_left width.le, max_eq_right width.le⟩
 
-private theorem unmarked_gap_run_endpoints {w : List Junction}
+theorem unmarked_gap_run_endpoints {w : List Junction}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat} {g : Gap w}
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
     (checked : check (drawWord x h) = true)
@@ -650,16 +650,14 @@ private theorem unmarked_gap_run_endpoints {w : List Junction}
         min_eq_left le, max_eq_right le]
   exact ⟨roofBounds, traversal, roofEnds⟩
 
-/-- Identify the unmarked maximum at the final traversal index with the last run. -/
-private theorem final_run_of_unmarked_highest_gap {w : List Junction}
+/-- The run of an unmarked final gap is the last run in traversal order. -/
+theorem final_run_of_unmarked_gap {w : List Junction}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat}
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
     (checked : check (drawWord x h) = true)
-    (highest : ∀ p : Gap w, p ≠ Fin.last w.length → h (gapRun w p) < h (gapRun w (Fin.last w.length)))
     (unmarked : (gapSegment order injective (Fin.last w.length)).run.marks = []) :
     ∃ (past : List Run) (last : Run), drawWord x h = past ++ [last] ∧
-      (gapSegment order injective (Fin.last w.length)).run = last ∧
-      ∀ s ∈ past, s.height < last.height := by
+      (gapSegment order injective (Fin.last w.length)).run = last := by
   let g := Fin.last w.length
   let roof := gapSegment order injective g
   let runs := drawWord x h
@@ -681,6 +679,21 @@ private theorem final_run_of_unmarked_highest_gap {w : List Junction}
     have distinct := (RunConnections.of_check checked).stations.sublist
       (List.sublist_append_right _ _)
     exact List.inj_on_of_nodup_map distinct roof.runMem (List.getLast_mem nonempty) finishEq
+  exact ⟨past, last, drawn, atLast⟩
+
+/-- Identify the unmarked maximum at the final traversal index with the last run. -/
+private theorem final_run_of_unmarked_highest_gap {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true)
+    (highest : ∀ p : Gap w, p ≠ Fin.last w.length → h (gapRun w p) < h (gapRun w (Fin.last w.length)))
+    (unmarked : (gapSegment order injective (Fin.last w.length)).run.marks = []) :
+    ∃ (past : List Run) (last : Run), drawWord x h = past ++ [last] ∧
+      (gapSegment order injective (Fin.last w.length)).run = last ∧
+      ∀ s ∈ past, s.height < last.height := by
+  let g := Fin.last w.length
+  let roof := gapSegment order injective g
+  obtain ⟨past, last, drawn, atLast⟩ := final_run_of_unmarked_gap order injective checked unmarked
   have lastHighest (s : Run) (sm : s ∈ past) : s.height < last.height := by
     have mem : s ∈ drawWord x h := drawn.symm ▸ List.mem_append_left _ sm
     obtain ⟨p, atHeight, _, _⟩ := drawWord_run_span_of_gaps order.gaps mem
