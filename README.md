@@ -933,6 +933,10 @@ projection in the opposite reading direction. If its two descents have
 equal lengths, the opposite projection rules out mutual containment of
 their opening tunnels. With a ray-free ascent, the two traversals force
 at least one outer run to match its valley floor.
+An east-east-east-west word also satisfies completeness when the opening
+run has a balanced match into the second run. In reverse, this match
+places a new highest run above the second run while preserving the
+opposite extreme endpoint. The proof applies in either traversal direction.
 The remaining cases also exclude words that splice at the final runs of two checked
 factors, with the second read backwards. Only runs higher than the join
 must stop short of it. The two diagrams may thus join at different
