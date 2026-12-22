@@ -678,7 +678,10 @@ def RaisableCeilingAnchors {w : List Junction} (x : WordPoint w → Nat) (h : Ru
     ((¬ GapOverlap x g c ∧ DisjointCeilingAnchorsInDrawing x h g c) ∨
       NestedTerminalCeilingAnchorsWithClearPorts x h g c ∨
       ∃ turn : Fin w.length, turn.succ = c ∧ c = Fin.last w.length ∧
-        TerminalCeilingPlacement x h g turn)
+        (TerminalCeilingPlacement x h g turn ∨
+          (g = 0 ∧ GapOverlap x g c ∧
+            ∀ i : Gap w, i ≠ g → i ≠ c → i ≠ turn.castSucc → GapOverlap x i c →
+              Rising x h i turn.castSucc)))
 
 private theorem rising_iff_of_same_run_height_order {hs : RunIndex w → Nat}
     (same : SameRunHeightOrder x h hs) (order : WordDrawingOrder x h) (p q : Gap w) :
@@ -747,30 +750,35 @@ theorem RaisableCeilingAnchors.exists_layout
       exact moved.exists_layout_of_terminal_ceiling ord inj (fun {_ _} => stations) valid
         ends raisedLow below smaller
     · have port : turn.castSucc ≠ g := fun eq => (ends.separate turn).1 ⟨eq, rfl⟩
-      have moved : TerminalCeilingPlacement x hs g turn := by
-        rcases fits with fits | aroundPort | ⟨anchor, fit⟩
-        · refine Or.inl ⟨?_, ?_, ?_⟩
-          · simpa only [ReachesRetainedCeiling, ← rises] using fits.reaches
-          · simpa only [NestedCeilingClearPorts, PortSeparatedFromLink, GapExposesLink,
-              RaySideExposure, ← rises] using fits.bands
-          · simpa only [ReachesRetainedCeiling, PortSeparatedFromLink, GapExposesLink, RaySideExposure,
-              ← rises] using fits.roofLinks
-        · exact Or.inr (Or.inl (by simpa only [ReachesRetainedCeiling, ← rises] using aroundPort))
-        · refine Or.inr (Or.inr ⟨anchor, ?_⟩)
-          exact ⟨by simpa only [ReachesRetainedCeiling, ← rises] using fit.belowRoof,
-            (rises _ _).mp fit.port,
-            by simpa only [← rises] using fit.covers,
-            by simpa only [GapLinkRegionAgreement, GapExposesLink, RaySideExposure, ← rises] using fit.links⟩
-      by_cases atStart : g = 0
+      rcases fits with fits | ⟨atStart, overlap, contacts⟩
+      · have moved : TerminalCeilingPlacement x hs g turn := by
+          rcases fits with fits | aroundPort | ⟨anchor, fit⟩
+          · refine Or.inl ⟨?_, ?_, ?_⟩
+            · simpa only [ReachesRetainedCeiling, ← rises] using fits.reaches
+            · simpa only [NestedCeilingClearPorts, PortSeparatedFromLink, GapExposesLink,
+                RaySideExposure, ← rises] using fits.bands
+            · simpa only [ReachesRetainedCeiling, PortSeparatedFromLink, GapExposesLink, RaySideExposure,
+                ← rises] using fits.roofLinks
+          · exact Or.inr (Or.inl (by simpa only [ReachesRetainedCeiling, ← rises] using aroundPort))
+          · refine Or.inr (Or.inr ⟨anchor, ?_⟩)
+            exact ⟨by simpa only [ReachesRetainedCeiling, ← rises] using fit.belowRoof,
+              (rises _ _).mp fit.port,
+              by simpa only [← rises] using fit.covers,
+              by simpa only [GapLinkRegionAgreement, GapExposesLink, RaySideExposure, ← rises] using fit.links⟩
+        by_cases atStart : g = 0
+        · subst g
+          exact moved.exists_layout_below_highest_initial ord inj valid terminal port raisedLow below smaller first
+        · have interior : 0 < g.val ∧ g.val < w.length := by
+            refine ⟨Nat.pos_of_ne_zero (fun eq => atStart (Fin.ext eq)), ?_⟩
+            apply lt_of_le_of_ne (Nat.le_of_lt_succ g.isLt)
+            intro atEnd
+            exact distinct ((Fin.ext atEnd).trans terminal.symm)
+          exact (TerminalBeneathCeiling.of_interior_highest_of_placement ord inj (fun {_ _} => stations) valid
+            interior terminal port raisedLow below moved).exists_layout ord inj valid raisedLow below smaller first
       · subst g
-        exact moved.exists_layout_below_highest_initial ord inj valid terminal port raisedLow below smaller first
-      · have interior : 0 < g.val ∧ g.val < w.length := by
-          refine ⟨Nat.pos_of_ne_zero (fun eq => atStart (Fin.ext eq)), ?_⟩
-          apply lt_of_le_of_ne (Nat.le_of_lt_succ g.isLt)
-          intro atEnd
-          exact distinct ((Fin.ext atEnd).trans terminal.symm)
-        exact (TerminalBeneathCeiling.of_interior_highest_of_placement ord inj (fun {_ _} => stations) valid
-          interior terminal port raisedLow below moved).exists_layout ord inj valid raisedLow below smaller first
+        apply exists_layout_below_extended_initial_of_port_contacts ord inj valid terminal port
+          raisedLow below overlap _ smaller first
+        simpa only [← rises] using contacts
   exact ⟨layout, fun a b lt overlap => nested a b ((same.on_gap_overlap order overlap).mp lt) overlap⟩
 
 end MapFolding.ComponentAssembly

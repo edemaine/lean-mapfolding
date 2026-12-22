@@ -270,7 +270,11 @@ end MapFolding.RayDiagram
 
 namespace MapFolding.ComponentAssembly
 
-open GluingCandidate RayDiagram StackAssembly TunnelInsertion
+open GluingCandidate RayDiagram RayFaceAccounting StackAssembly TunnelInsertion
+
+private theorem Rising.extendOrigin {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    {a b : Gap w} (path : Rising x h a b) : Rising (extendOrigin x) h a b :=
+  Relation.TransGen.lift id (fun _ _ step => ⟨step.1.extendOrigin, step.2⟩) a b path
 
 /-- Extending the first gap preserves a certificate for attaching the
 lower terminal ceiling. The lower ceiling's contacts among the retained
@@ -282,9 +286,7 @@ theorem TerminalCeilingPlacement.of_extended_initial_roof {w : List Junction}
   have oldContacts {i : Gap w} (old : i ≠ 0) (contact : GapOverlap (extendOrigin x) i turn.succ) :
       GapOverlap x i turn.succ := (gapOverlap_extendOrigin_iff old tip).mp contact
   have rises {a b : Gap w} (path : Rising x h a b) : Rising (extendOrigin x) h a b := by
-    induction path with
-    | single step => exact .single ⟨step.1.extendOrigin, step.2⟩
-    | tail _ step ih => exact .tail ih ⟨step.1.extendOrigin, step.2⟩
+    exact path.extendOrigin
   have reaches {i : Gap w} (path : ReachesRetainedCeiling x h 0 turn.succ i) :
       ReachesRetainedCeiling (extendOrigin x) h 0 turn.succ i := by
     rcases path with touch | ⟨a, roof, tip, touch, path⟩
@@ -339,6 +341,32 @@ theorem TerminalCeilingPlacement.of_extended_initial_roof {w : List Junction}
       · exact Or.inl ⟨incident, paths.imp rises rises⟩
       · exact Or.inr ⟨left, right, agrees agree⟩
 
+private theorem initial_gap_highest_of_terminal_pair {w : List Junction} {h : RunIndex w → Nat}
+    {q : Gap w} (high : h (gapRun w q) < h (gapRun w 0))
+    (lower : ∀ i : Gap w, i ≠ 0 → i ≠ q → h (gapRun w i) < h (gapRun w q))
+    (i : Gap w) (old : i ≠ 0) : h (gapRun w i) < h (gapRun w 0) := by
+  by_cases same : i = q
+  · exact same ▸ high
+  · exact (lower i old same).trans high
+
+private theorem exists_layout_of_extended_initial_placement {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {turn : Fin w.length}
+    (fits : TerminalCeilingPlacement (extendOrigin x) h 0 turn)
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true)
+    (terminal : turn.succ = Fin.last w.length) (separate : turn.castSucc ≠ 0)
+    (high : h (gapRun w turn.succ) < h (gapRun w 0))
+    (lower : ∀ i : Gap w, i ≠ 0 → i ≠ turn.succ → h (gapRun w i) < h (gapRun w turn.succ))
+    (smaller : ∀ v, drawingSize v < drawingSize w → CompatibleDrawingOrders v) (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  obtain ⟨newOrder, drawn, uncovered⟩ := check_extendOrigin_of_highest order injective checked
+    (initial_gap_highest_of_terminal_pair high lower)
+  have shape := TerminalBeneathCeiling.of_nonadjacent_highest newOrder injective
+    (fun {_ _} => drawWord_stations_separate_of_check newOrder drawn) drawn
+    (Or.inr (uncovered _)) terminal separate high lower fits
+  obtain ⟨layout, nested⟩ := shape.exists_layout newOrder injective drawn high lower smaller first
+  exact ⟨layout, fun _ _ lt overlap => nested _ _ lt overlap.extendOrigin⟩
+
 /-- Extend the highest initial gap to an extreme, prune the lower terminal
 ceiling there, and transport the restored order back to the original drawing. -/
 theorem TerminalCeilingPlacement.exists_layout_below_highest_initial {w : List Junction}
@@ -350,16 +378,73 @@ theorem TerminalCeilingPlacement.exists_layout_below_highest_initial {w : List J
     (high : h (gapRun w turn.succ) < h (gapRun w 0))
     (lower : ∀ i : Gap w, i ≠ 0 → i ≠ turn.succ → h (gapRun w i) < h (gapRun w turn.succ))
     (smaller : ∀ v, drawingSize v < drawingSize w → CompatibleDrawingOrders v) (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h :=
+  exists_layout_of_extended_initial_placement fits.of_extended_initial_roof order injective checked
+    terminal separate high lower smaller first
+
+/-- An overlapping second-highest gap cannot pass through the downward
+turn after the highest initial gap. Extending the initial gap therefore
+covers the second-highest gap from end to end. -/
+private theorem terminal_gap_inside_extended_initial {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {turn : Fin w.length}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true) (separate : turn.castSucc ≠ 0)
+    (high : h (gapRun w turn.succ) < h (gapRun w 0))
+    (lower : ∀ i : Gap w, i ≠ 0 → i ≠ turn.succ → h (gapRun w i) < h (gapRun w turn.succ))
+    (overlap : GapOverlap x 0 turn.succ) :
+    extendOrigin x (gapLeft w 0) ≤ extendOrigin x (gapLeft w turn.succ) ∧
+      extendOrigin x (gapRight w turn.succ) ≤ extendOrigin x (gapRight w 0) := by
+  let j : Fin w.length := ⟨0, Nat.zero_lt_of_lt turn.isLt⟩
+  have first : j.castSucc = (0 : Gap w) := rfl
+  have endpoint : markerPoint j = gapRight w 0 := rfl
+  have next : j.succ ≠ turn.succ := fun eq => separate ((Fin.succ_injective _ eq).symm ▸ first)
+  have east := (highest_column_incident_turns order (initial_gap_highest_of_terminal_pair high lower)).2 j first
+  have stations {s t} := drawWord_stations_separate_of_check order checked (s := s) (t := t)
+  have clear := (simpleCenterline_drawWord_iff_of_order order injective (fun {_ _} => stations)).mp
+    (geometryValid_of_check checked).1
+  have right : x (gapRight w turn.succ) ≤ x (gapRight w 0) := by
+    by_contra outside
+    have pass : InGap x (markerPoint j) turn.succ :=
+      endpoint.symm ▸ ⟨overlap.2, Nat.lt_of_not_ge outside⟩
+    have levels := height_outside_turn_of_through order injective (fun {_ _} => stations)
+      clear (j := j) (by rw [east]; rfl) pass
+    rw [first] at levels
+    exact levels.elim (fun levels => high.not_gt levels.1)
+      (fun levels => (lower j.succ (Fin.succ_ne_zero _) next).not_gt levels.2)
+  refine ⟨?_, ?_⟩
+  · simp [show gapLeft w 0 = 0 by rfl, extendOrigin]
+  · simpa [extendOrigin, gapRight_ne_origin] using right
+
+/-- When the contacts below the terminal ceiling rise to its port, extending
+the highest initial gap gives the port a place to attach. -/
+theorem exists_layout_below_extended_initial_of_port_contacts {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {turn : Fin w.length}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true)
+    (terminal : turn.succ = Fin.last w.length) (separate : turn.castSucc ≠ 0)
+    (high : h (gapRun w turn.succ) < h (gapRun w 0))
+    (lower : ∀ i : Gap w, i ≠ 0 → i ≠ turn.succ → h (gapRun w i) < h (gapRun w turn.succ))
+    (overlap : GapOverlap x 0 turn.succ)
+    (contacts : ∀ i : Gap w, i ≠ 0 → i ≠ turn.succ → i ≠ turn.castSucc →
+      GapOverlap x i turn.succ → Rising x h i turn.castSucc)
+    (smaller : ∀ v, drawingSize v < drawingSize w → CompatibleDrawingOrders v) (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
-  have highest (i : Gap w) (old : i ≠ 0) : h (gapRun w i) < h (gapRun w 0) := by
-    by_cases same : i = turn.succ
-    · exact same ▸ high
-    · exact (lower i old same).trans high
-  obtain ⟨newOrder, drawn, uncovered⟩ := check_extendOrigin_of_highest order injective checked highest
-  have shape := TerminalBeneathCeiling.of_nonadjacent_highest newOrder injective
-    (fun {_ _} => drawWord_stations_separate_of_check newOrder drawn) drawn
-    (Or.inr (uncovered _)) terminal separate high lower fits.of_extended_initial_roof
-  obtain ⟨layout, nested⟩ := shape.exists_layout newOrder injective drawn high lower smaller first
-  exact ⟨layout, fun _ _ lt overlap => nested _ _ lt overlap.extendOrigin⟩
+  have portBelow := lower turn.castSucc separate (by
+    intro eq
+    have index : turn.val = turn.val + 1 := congrArg Fin.val eq
+    omega)
+  have kind : (w.get turn).switchWalls = false := Bool.eq_false_iff.mpr fun ray =>
+    portBelow.ne (congrArg h (ray_same_run turn ray))
+  have across := (RayStationStack.incident_gaps_overlap_of_turn order kind).extendOrigin
+  have inside := terminal_gap_inside_extended_initial order injective checked separate high lower overlap
+  have port : GapOverlap (extendOrigin x) turn.castSucc 0 :=
+    ⟨across.1.trans_le inside.2, inside.1.trans_lt across.2⟩
+  have fits : TerminalCeilingPlacement (extendOrigin x) h 0 turn := by
+    refine Or.inr (Or.inl ⟨Or.inl port, ?_⟩)
+    intro i old tip attaching contact
+    exact (contacts i old tip attaching
+      ((gapOverlap_extendOrigin_iff old (Fin.succ_ne_zero _)).mp contact)).extendOrigin
+  exact exists_layout_of_extended_initial_placement fits order injective checked terminal separate
+    high lower smaller first
 
 end MapFolding.ComponentAssembly
