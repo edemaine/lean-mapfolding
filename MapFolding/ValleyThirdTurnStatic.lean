@@ -177,7 +177,8 @@ private theorem anchored_right_match_in_floor_suffix
     (outside :
       (layout.wallRank ((w.get entry).switchWalls,entry.castSucc)).val < (wallInterval layout.wallRank east.castSucc).1 ∨
         (wallInterval layout.wallRank east.castSucc).2 < (layout.wallRank ((w.get entry).switchWalls,entry.castSucc)).val) :
-    ∃ v, Arrangable 0 v right suffix := by
+    ∃ v, Arrangable 0 v right suffix ∧ right.length ≤ suffix.length ∧
+      (right.length = suffix.length → outer.ContainsGap layout (Fin.last right.length) west.castSucc) := by
   have raysM (j : Fin suffix.length) : (w.get (middle.junction j)).switchWalls = true := by
     rw [readM]
     cases suffix.get j <;> rfl
@@ -198,8 +199,15 @@ private theorem anchored_right_match_in_floor_suffix
     layout raysA raysM westKind eastKind adjacent outerStarts middleEnds inside enters
   have exposed := start_exposed_of_external_entry (middle.takePrefix n within) layout middleStarts east.castSucc
     (fun p => inside (p.castLE (Nat.succ_le_succ within))) outside
-  exact ⟨_,RayProjection.arrangable_of_forward_projection outer middle layout readA readM side phase
-    route begins reaches exposed⟩
+  have bound := route.length_le_of_forward_endpoints begins reaches
+  refine ⟨_, RayProjection.arrangable_of_forward_projection outer middle layout readA readM side phase
+    route begins reaches exposed, bound.trans within, fun same => ?_⟩
+  have full : n = suffix.length := by omega
+  have reachesWest : (middle.takePrefix n within).gap (Fin.last n) = west.castSucc :=
+    Fin.ext (by simpa only [JunctionInterval.takePrefix, JunctionInterval.gap, Fin.val_last,
+      Fin.val_castSucc, full] using middleEnds)
+  have contains := route.contains (Fin.last n)
+  rwa [reaches, reachesWest] at contains
 
 private theorem ray_intervals (left middle right : List Ray)
     (nonempty : right ≠ []) :
@@ -281,22 +289,25 @@ private theorem ray_intervals (left middle right : List Ray)
     by simp [a,e],rfl,rfl,rfl,rfl,rfl⟩
 
 
-/-- A static fold of a three-turn valley matches the left arm to the
-floor or the last arm to a balanced suffix of the floor. -/
-theorem three_turn_valley_matches_of_flatFoldable (first : Bool)
-    (left middle right : List Ray) (lastMarked : right ≠ [])
-    (folded : FlatFoldable (Assignment.fromJunctions first
-      (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west,Junction.east] ++ valleyLabels right).get)) :
+private theorem three_turn_unmarked_matches {w : List Junction} {first : Bool}
+    {left middle right : List Ray}
+    (a : JunctionInterval w.length left.length) (b : JunctionInterval w.length middle.length)
+    (c : JunctionInterval w.length right.length) (layout : TunnelWallOrder first w.get)
+    (readA : ∀ j, w.get (a.junction j) = (left.get j).junction)
+    (readB : ∀ j, w.get (b.junction j) = (middle.get j).junction)
+    (readC : ∀ j, w.get (c.junction j) = (right.get j).junction)
+    {e u d r : Fin w.length} (eKind : w.get e = .east) (uKind : w.get u = .west)
+    (dKind : w.get d = .east) (rKind : (w.get r).switchWalls = true)
+    (aEnd : a.start + left.length = e.val) (bStart : b.start = e.val + 1)
+    (bEnd : b.start + middle.length = u.val) (uEnd : u.val + 1 = d.val)
+    (dEnd : d.val + 1 = r.val) (cStart : c.start = d.val + 1) :
     (∃ v, Arrangable 0 v left.reverse middle) ∨
       ∃ suffix : List Ray, suffix <:+ middle ∧ balance suffix = 0 ∧
-        ∃ v, Arrangable 0 v right suffix := by
+        (∃ v, Arrangable 0 v right suffix) ∧ right.length ≤ middle.length ∧
+        (right.length = middle.length →
+          InsideTunnel (wallInterval layout.wallRank e.succ) (wallInterval layout.wallRank d.succ) ∧
+          c.ContainsGap layout (Fin.last right.length) u.castSucc) := by
   classical
-  let w : List Junction := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west,Junction.east] ++ valleyLabels right
-  change FlatFoldable (Assignment.fromJunctions first w.get) at folded
-  obtain ⟨a,b,c,e,u,d,r,readA,readB,readC,eKind,uKind,dKind,rKind,aEnd,bStart,bEnd,uEnd,dEnd,cStart⟩ :=
-    ray_intervals left middle right lastMarked
-  obtain ⟨layout⟩ : Nonempty (TunnelWallOrder first w.get) :=
-    (flatFoldable_iff_tunnelWallOrder _ _).mp folded
   let inside (i : Fin (middle.length+1)) :=
     InsideTunnel (wallInterval layout.wallRank (b.gap i)) (wallInterval layout.wallRank u.succ)
   have rayA (j : Fin left.length) : (w.get (a.junction j)).switchWalls = true := by
@@ -334,9 +345,12 @@ theorem three_turn_valley_matches_of_flatFoldable (first : Bool)
       have outerLeft : (layout.wallRank ((w.get e).switchWalls,e.castSucc)).val < (t d.castSucc).1 := by
         rw [eTurn]
         exact (gapC ▸ insideOuter).1
-      have remaining := anchored_right_match_in_floor_suffix b c layout readB readC uKind dKind bStart bEnd
+      obtain ⟨net, remaining, bound, endInside⟩ :=
+        anchored_right_match_in_floor_suffix b c layout readB readC uKind dKind bStart bEnd
         uEnd cStart even (fun p => gapC ▸ allIn p) enters (Or.inl outerLeft)
-      exact Or.inr ⟨middle,⟨[],rfl⟩,reads ▸ balanced,remaining⟩
+      have cPort : c.gap 0 = d.succ := Fin.ext (by simpa [JunctionInterval.gap] using cStart)
+      exact Or.inr ⟨middle, ⟨[], rfl⟩, reads ▸ balanced, ⟨net, remaining⟩, bound,
+        fun same => ⟨by simpa only [ContainsGap, cPort, gapB] using enters, endInside same⟩⟩
   · let exits := (Finset.univ : Finset (Fin (middle.length+1))).filter (fun i => ¬ inside i)
     have existsExit : exits.Nonempty := by
       obtain ⟨i,yes⟩ := not_forall.mp allIn
@@ -435,10 +449,30 @@ theorem three_turn_valley_matches_of_flatFoldable (first : Bool)
       change balance (middle.drop skip) = 0
       rw [← reads]
       exact balanced
-    have remaining := anchored_right_match_in_floor_suffix suffixRun c layout readsSuffix readC uKind dKind
+    obtain ⟨net, remaining, bound, _⟩ :=
+      anchored_right_match_in_floor_suffix suffixRun c layout readsSuffix readC uKind dKind
       offset.symm (by change b.start+skip+suffix.length = u.val; omega)
       uEnd cStart (size ▸ even) inSuffix enters outsideWall
-    exact Or.inr ⟨suffix,⟨middle.take skip,List.take_append_drop skip middle⟩,balancedSuffix,remaining⟩
+    have positive : 0 < skip := Nat.succ_pos _
+    exact Or.inr ⟨suffix, ⟨middle.take skip, List.take_append_drop skip middle⟩, balancedSuffix,
+      ⟨net, remaining⟩, by omega, fun same => False.elim (by omega)⟩
+
+/-- A static fold of a three-turn valley matches the left arm to the
+floor or the last arm to a balanced suffix of the floor. -/
+theorem three_turn_valley_matches_of_flatFoldable (first : Bool)
+    (left middle right : List Ray) (lastMarked : right ≠ [])
+    (folded : FlatFoldable (Assignment.fromJunctions first
+      (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west,Junction.east] ++ valleyLabels right).get)) :
+    (∃ v, Arrangable 0 v left.reverse middle) ∨
+      ∃ suffix : List Ray, suffix <:+ middle ∧ balance suffix = 0 ∧
+        ∃ v, Arrangable 0 v right suffix := by
+  obtain ⟨a, b, c, e, u, d, r, readA, readB, readC, eKind, uKind, dKind, rKind,
+    aEnd, bStart, bEnd, uEnd, dEnd, cStart⟩ := ray_intervals left middle right lastMarked
+  obtain ⟨layout⟩ := (flatFoldable_iff_tunnelWallOrder _ _).mp folded
+  rcases three_turn_unmarked_matches a b c layout readA readB readC eKind uKind dKind rKind
+      aEnd bStart bEnd uEnd dEnd cStart with fits | ⟨suffix, part, zero, fits, _, _⟩
+  · exact Or.inl fits
+  · exact Or.inr ⟨suffix, part, zero, fits⟩
 
 /-- A static fold supplies one of the two checked matchings of a
 three-turn valley, so Morgan's solver accepts it. -/
@@ -537,6 +571,26 @@ theorem three_turn_ray_positions {w trailing : List Junction} (left middle ascen
   have dBeg : d.start = v.val+1 := by simp [dStart,vAt,preD,Nat.add_assoc]
   exact ⟨⟨a, b, c, d, e, u, v, readA, readB, readC, readD, eKind, uKind, vKind, aStart,
     by simpa [preB, valleyLabels] using bStart, aEnd, bBeg, bEnd, cBeg, cEnd, dBeg⟩⟩
+
+/-- When the ascent is empty, a nested match between equal-length runs
+contains both floor endpoints in the corresponding descent tunnels. -/
+theorem ThreeTurnRayPositions.unmarked_matches {w : List Junction} {first : Bool}
+    {left middle right : List Ray} (pos : ThreeTurnRayPositions w left middle [] right)
+    (layout : TunnelWallOrder first w.get) (marked : right ≠ []) :
+    (∃ v, Arrangable 0 v left.reverse middle) ∨
+      ∃ suffix : List Ray, suffix <:+ middle ∧ balance suffix = 0 ∧
+        (∃ v, Arrangable 0 v right suffix) ∧ right.length ≤ middle.length ∧
+        (right.length = middle.length →
+          InsideTunnel (wallInterval layout.wallRank pos.e.succ) (wallInterval layout.wallRank pos.v.succ) ∧
+          pos.d.ContainsGap layout (Fin.last right.length) pos.u.castSucc) := by
+  let ray : Fin right.length := ⟨0, List.length_pos_of_ne_nil marked⟩
+  have kind : (w.get (pos.d.junction ray)).switchWalls = true := by
+    rw [pos.readD]
+    cases right.get ray <;> rfl
+  exact three_turn_unmarked_matches pos.a pos.b pos.d layout pos.readA pos.readB pos.readD
+    pos.eKind pos.uKind pos.vKind kind pos.aEnd pos.bBeg pos.bEnd
+    (pos.cBeg.symm.trans (by simpa using pos.cEnd))
+    (by simpa [JunctionInterval.junction, ray] using pos.dBeg.symm) pos.dBeg
 
 /-- A nested valley has an unoccupied floor prefix before the two
 projected matches. -/

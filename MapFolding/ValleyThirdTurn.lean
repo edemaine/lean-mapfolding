@@ -72,7 +72,7 @@ theorem Arrangable.trim_end_gaps {top lower : List Ray} {v : Int}
 
 /-- End a nonempty match at its last paired lower ray. Every gap in the
 retained prefix keeps its balance, and the final gap is empty. -/
-private theorem Arrangable.prefix_ending_at_match {left right : Int} {upper lower : List Ray}
+theorem Arrangable.prefix_ending_at_match {left right : Int} {upper lower : List Ray}
     (fits : Arrangable left right upper lower) (nonempty : upper ≠ []) :
     ∃ (before : List Ray) (ray : Ray) (after : List Ray), lower = (before ++ [ray]) ++ after ∧
       Arrangable left 0 upper (before ++ [ray]) := by

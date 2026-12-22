@@ -221,10 +221,47 @@ def alternatingFourTurnWord (left middle ascent right finish : List Ray) : List 
   (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
     valleyLabels ascent ++ [.east] ++ valleyLabels right) ++ ([.west] ++ valleyLabels finish)
 
+private theorem reverse_alternatingFourTurnWord (left middle ascent right finish : List Ray) :
+    reverseWord (alternatingFourTurnWord left middle ascent right finish) =
+      alternatingFourTurnWord finish.reverse right.reverse ascent.reverse middle.reverse left.reverse := by
+  simp only [alternatingFourTurnWord, reverseWord_append, reverse_labels,
+    show reverseWord [.east] = [.west] from rfl, show reverseWord [.west] = [.east] from rfl,
+    List.append_assoc]
+
 private theorem ray_labels_no_east {rays : List Ray} : Junction.east ∉ valleyLabels rays := by
   intro mem
   obtain ⟨ray, _, eq⟩ := List.mem_map.mp mem
   cases ray <;> cases eq
+
+private theorem accepted_of_alternating_four_turns_of_two_matches (first : Bool)
+    {left middle ascent right finish : List Ray} (openingMarked : left ≠ []) (finishMarked : finish ≠ [])
+    {leftNet rightNet : Int} (leftFit : Arrangable 0 leftNet left.reverse middle)
+    (rightFit : Arrangable 0 rightNet finish right.reverse) :
+    solveWordCached (alternatingFourTurnWord left middle ascent right finish) = true := by
+  have bridge : ¬ [Junction.east, Junction.west] <+ valleyLabels ascent := by
+    intro h
+    exact ray_labels_no_east (h.subset (by simp))
+  have both := accepted_and_folded_of_opposite_anchored_valleys first
+    (right := finish.reverse) (rightMiddle := right.reverse)
+    openingMarked (by simpa using finishMarked)
+    leftFit (by simpa only [List.reverse_reverse] using rightFit) (valleyLabels ascent) bridge
+  simpa only [alternatingFourTurnWord, reverseWord_append, reverse_labels, List.reverse_reverse,
+    show reverseWord [.east] = [.west] from rfl, show reverseWord [.west] = [.east] from rfl,
+    List.append_assoc] using both.1
+
+private theorem accepted_of_alternating_four_turn_extreme
+    {left middle ascent right finish : List Ray} {before : List Run} {last : Run}
+    (valid : check (before ++ [last]) = true)
+    (read : word (before ++ [last]) = valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
+      valleyLabels ascent ++ [.east] ++ valleyLabels right)
+    (outside : ∀ s ∈ before, if last.forward then s.right < last.finish else last.finish < s.left) :
+    solveWordCached (alternatingFourTurnWord left middle ascent right finish) = true := by
+  have noEast : Junction.east ∉ [.west] ++ valleyLabels finish := by
+    simp [ray_labels_no_east]
+  obtain ⟨pre, final, checked, spelling, _⟩ :=
+    check_append_no_east_of_extreme_finish valid outside ([.west] ++ valleyLabels finish) noEast
+  exact (AcceptedGap.solveWordCached_iff_diagram _).mpr
+    ⟨pre ++ [final], by simpa only [alternatingFourTurnWord, read] using spelling, checked⟩
 
 private theorem solveWordCached_complete_of_nested_alternating_four_turns (first : Bool)
     (left middle ascent right finish : List Ray)
@@ -237,12 +274,7 @@ private theorem solveWordCached_complete_of_nested_alternating_four_turns (first
     openingMarked middleMarked ascentMarked noFar folded
   obtain ⟨before, last, valid, read, outside⟩ :=
     (east_west_east_extreme_finish_iff_matches left middle ascent right openingMarked).mpr fits
-  have noEast : Junction.east ∉ [.west] ++ valleyLabels finish := by
-    simp [ray_labels_no_east]
-  obtain ⟨pre, final, checked, spelling, _⟩ :=
-    check_append_no_east_of_extreme_finish valid outside ([.west] ++ valleyLabels finish) noEast
-  exact (AcceptedGap.solveWordCached_iff_diagram _).mpr
-    ⟨pre ++ [final], by simpa only [alternatingFourTurnWord, read] using spelling, checked⟩
+  exact accepted_of_alternating_four_turn_extreme valid read outside
 
 /-- Every alternating E-W-E-W word with nonempty ray runs is complete.
 An unmatched outer arm forces a nested projection in the other traversal. -/
@@ -258,21 +290,8 @@ theorem solveWordCached_complete_of_alternating_four_turns (first : Bool)
   · by_cases near : ∃ net, Arrangable 0 net left.reverse middle
     · obtain ⟨leftNet, leftFit⟩ := near
       obtain ⟨rightNet, rightFit⟩ := far
-      have bridge : ¬ [Junction.east, Junction.west] <+ valleyLabels ascent := by
-        intro h
-        exact ray_labels_no_east (h.subset (by simp))
-      have both := accepted_and_folded_of_opposite_anchored_valleys first
-        (right := finish.reverse) (rightMiddle := right.reverse)
-        openingMarked (by simpa using finishMarked)
-        leftFit (by simpa only [List.reverse_reverse] using rightFit) (valleyLabels ascent) bridge
-      simpa only [alternatingFourTurnWord, reverseWord_append, reverse_labels, List.reverse_reverse,
-        show reverseWord [.east] = [.west] from rfl, show reverseWord [.west] = [.east] from rfl,
-        List.append_assoc] using both.1
-    · have back : reverseWord w =
-          alternatingFourTurnWord finish.reverse right.reverse ascent.reverse middle.reverse left.reverse := by
-        simp only [w, alternatingFourTurnWord, reverseWord_append, reverse_labels,
-          show reverseWord [.east] = [.west] from rfl, show reverseWord [.west] = [.east] from rfl,
-          List.append_assoc]
+      exact accepted_of_alternating_four_turns_of_two_matches first openingMarked finishMarked leftFit rightFit
+    · have back := reverse_alternatingFourTurnWord left middle ascent right finish
       have foldedBack : FlatFoldable (Assignment.fromJunctions first (reverseWord w).get) :=
         (flatFoldable_iff_reverseWord first w).mp folded
       have accepted := solveWordCached_complete_of_nested_alternating_four_turns first
@@ -285,18 +304,129 @@ theorem solveWordCached_complete_of_alternating_four_turns (first : Bool)
   · exact solveWordCached_complete_of_nested_alternating_four_turns first left middle ascent right finish
       openingMarked middleMarked ascentMarked far folded
 
-/-- Four alternating E-W-E-W turns with nonempty ray runs between and around them. -/
+private theorem accepted_of_unmarked_ascent_and_matches {left middle right finish suffix : List Ray}
+    (marked : left ≠ []) (part : suffix <:+ right.reverse) (zero : balance suffix = 0)
+    {leftNet rightNet : Int} (leftFit : Arrangable 0 leftNet left.reverse middle)
+    (rightFit : Arrangable 0 rightNet middle.reverse suffix) (middleMarked : middle ≠ []) :
+    solveWordCached (alternatingFourTurnWord left middle [] right finish) = true := by
+  obtain ⟨pre, rightRead⟩ := part
+  obtain ⟨before, ray, beyond, suffixRead, paired⟩ :=
+    rightFit.prefix_ending_at_match (by simpa using middleMarked)
+  have rightSplit : right.reverse = pre ++ ((before ++ [ray]) ++ beyond) := by
+    rw [← suffixRead, rightRead]
+  have upper : Arrangable 0 0 ([] : List Ray) (middle.reverse ++ beyond) := by
+    apply Arrangable.done
+    rw [suffixRead, balance_append, paired.total_balance] at zero
+    simpa only [balance_append, Int.zero_add, Int.add_zero] using zero
+  obtain ⟨headRuns, last, checked, read, extreme⟩ := exists_extreme_finish_of_unmarked_ascent_matches
+    left pre (before ++ [ray]) beyond middle.reverse marked
+    (by simpa only [List.reverse_reverse] using leftFit) paired upper
+  rw [← rightSplit, List.reverse_reverse, List.reverse_reverse] at read
+  exact accepted_of_alternating_four_turn_extreme checked
+    (by simpa only [valleyLabels, List.map_nil, List.append_nil, List.append_assoc,
+      List.cons_append, List.nil_append] using read) extreme
+
+/-- The two traversals also give completeness when the central ascent
+has no rays. The nested alternatives cannot both hold because they would
+put the first tunnels of the descents strictly inside each other. -/
+theorem solveWordCached_complete_of_alternating_four_turns_unmarked_ascent (first : Bool)
+    (left middle right finish : List Ray) (leftMarked : left ≠ []) (middleMarked : middle ≠ [])
+    (rightMarked : right ≠ []) (finishMarked : finish ≠ [])
+    (folded : FlatFoldable (Assignment.fromJunctions first
+      (alternatingFourTurnWord left middle [] right finish).get)) :
+    solveWordCached (alternatingFourTurnWord left middle [] right finish) = true := by
+  let w := alternatingFourTurnWord left middle [] right finish
+  let v := alternatingFourTurnWord finish.reverse right.reverse [] middle.reverse left.reverse
+  have reverseRead : reverseWord w = v := reverse_alternatingFourTurnWord left middle [] right finish
+  obtain ⟨layout⟩ := (flatFoldable_iff_tunnelWallOrder first w.get).mp folded
+  obtain ⟨backLayout, ranks⟩ := exists_reverseWord_with_ranks layout reverseRead
+  obtain ⟨forward⟩ := three_turn_ray_positions (w := w) (trailing := [.west] ++ valleyLabels finish)
+    left middle [] right (by simp only [w, alternatingFourTurnWord, List.append_assoc])
+  obtain ⟨back⟩ := three_turn_ray_positions (w := v) (trailing := [.west] ++ valleyLabels left.reverse)
+    finish.reverse right.reverse [] middle.reverse (by simp only [v, alternatingFourTurnWord, List.append_assoc])
+  have readBack := back.unmarked_matches backLayout (by simpa using middleMarked)
+  rcases forward.unmarked_matches layout rightMarked with ⟨leftNet, leftFit⟩ |
+      ⟨forwardSuffix, forwardPart, forwardZero, ⟨forwardNet, forwardFit⟩, forwardBound, forwardEq⟩
+  · rcases readBack with ⟨rightNet, rightFit⟩ |
+        ⟨backSuffix, backPart, backZero, ⟨backNet, backFit⟩, _, _⟩
+    · exact accepted_of_alternating_four_turns_of_two_matches first leftMarked finishMarked leftFit
+        (by simpa only [List.reverse_reverse] using rightFit)
+    · exact accepted_of_unmarked_ascent_and_matches leftMarked backPart backZero leftFit backFit middleMarked
+  · rcases readBack with ⟨rightNet, rightFit⟩ |
+        ⟨_, _, _, _, backBound, backEq⟩
+    · have accepted : solveWordCached v = true := accepted_of_unmarked_ascent_and_matches
+        (by simpa using finishMarked)
+        (by simpa only [List.reverse_reverse] using forwardPart) forwardZero rightFit
+        (by simpa only [List.reverse_reverse] using forwardFit)
+        (by simpa using rightMarked)
+      exact (solveWordCached_reverseWord w).symm ▸ (reverseRead.symm ▸ accepted)
+    · exfalso
+      have equal : right.length = middle.length :=
+        forwardBound.antisymm (by simpa only [List.length_reverse] using backBound)
+      have frontInside := (forwardEq equal).1
+      have backInside := (backEq (by simpa only [List.length_reverse] using equal.symm)).2
+      let reflect (p : Fin (w.length + 1)) : Fin (v.length + 1) :=
+        p.rev.cast (congrArg (· + 1) ((reverseWord_length w).symm.trans (congrArg List.length reverseRead)))
+      have reflectedIndex (p : Fin (w.length + 1)) : (reflect p).val = w.length - p.val := by
+        change w.length + 1 - (p.val + 1) = _
+        omega
+      have size : w.length = left.length + middle.length + right.length + finish.length + 4 := by
+        simp only [w, alternatingFourTurnWord, valleyLabels, List.length_append, List.length_map,
+          List.length_cons, List.length_nil]
+        omega
+      have leftPort : reflect forward.e.succ = back.d.gap (Fin.last middle.reverse.length) := by
+        have opening := forward.aStart
+        have openingEnd := forward.aEnd
+        have backFloor := back.bStart
+        have backFloorEnd := back.bEnd
+        have backAscent := back.cBeg
+        have backAscentEnd := back.cEnd
+        have backDescent := back.dBeg
+        apply Fin.ext
+        rw [reflectedIndex]
+        simp only [Fin.val_succ, JunctionInterval.gap, Fin.val_last, List.length_reverse]
+        simp only [List.length_nil, List.length_reverse] at backFloor backFloorEnd backAscentEnd
+        have := forward.e.isLt
+        omega
+      have rightPort : reflect forward.v.succ = back.u.castSucc := by
+        have frontFloor := forward.bStart
+        have frontFloorEnd := forward.bEnd
+        have frontAscent := forward.cBeg
+        have frontAscentEnd := forward.cEnd
+        have backFloor := back.bStart
+        have backFloorEnd := back.bEnd
+        apply Fin.ext
+        rw [reflectedIndex]
+        simp only [Fin.val_succ, Fin.val_castSucc]
+        simp only [List.length_nil, List.length_reverse] at frontAscentEnd backFloor backFloorEnd
+        have := forward.v.isLt
+        omega
+      rw [JunctionInterval.ContainsGap, ← leftPort, ← rightPort] at backInside
+      have smaller := backInside.1
+      change (backLayout.wallRank (false, reflect forward.e.succ)).val <
+        (backLayout.wallRank (false, reflect forward.v.succ)).val at smaller
+      rw [show (backLayout.wallRank (false, reflect forward.e.succ)).val =
+          (layout.wallRank (false, forward.e.succ)).val from ranks false forward.e.succ,
+        show (backLayout.wallRank (false, reflect forward.v.succ)).val =
+          (layout.wallRank (false, forward.v.succ)).val from ranks false forward.v.succ] at smaller
+      exact Nat.lt_asymm frontInside.1 smaller
+
+/-- Four alternating E-W-E-W turns with marked outer runs and descents. -/
 def AlternatingFourTurnValley (w : List Junction) : Prop :=
   ∃ left middle ascent right finish : List Ray,
-    left ≠ [] ∧ middle ≠ [] ∧ ascent ≠ [] ∧ right ≠ [] ∧ finish ≠ [] ∧
+    left ≠ [] ∧ middle ≠ [] ∧ right ≠ [] ∧ finish ≠ [] ∧
     w = alternatingFourTurnWord left middle ascent right finish
 
 theorem AlternatingFourTurnValley.complete {w : List Junction} (shape : AlternatingFourTurnValley w)
     (first : Bool) (folded : FlatFoldable (Assignment.fromJunctions first w.get)) :
     solveWordCached w = true := by
-  obtain ⟨left, middle, ascent, right, finish, openingMarked, middleMarked, ascentMarked, rightMarked,
+  obtain ⟨left, middle, ascent, right, finish, openingMarked, middleMarked, rightMarked,
     finishMarked, rfl⟩ := shape
-  exact solveWordCached_complete_of_alternating_four_turns first left middle ascent right finish
-    openingMarked middleMarked ascentMarked rightMarked finishMarked folded
+  by_cases empty : ascent = []
+  · subst ascent
+    exact solveWordCached_complete_of_alternating_four_turns_unmarked_ascent first left middle right finish
+      openingMarked middleMarked rightMarked finishMarked folded
+  · exact solveWordCached_complete_of_alternating_four_turns first left middle ascent right finish
+      openingMarked middleMarked empty rightMarked finishMarked folded
 
 end MapFolding.GluingCandidate
