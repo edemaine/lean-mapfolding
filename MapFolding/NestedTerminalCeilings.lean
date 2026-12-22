@@ -763,15 +763,20 @@ theorem TerminalBeneathCeiling.exists_layout {w : List Junction}
   exact exists_layout_of_terminal_beneath_ceiling order inj (fun {_ _} => stations) checked final high lower drawn
     prefixChecked read port fits smaller first
 
-/-- A second-highest final run can be deleted when the highest gap
-is interior and nonadjacent. An overlapping final run lies beneath
-the highest gap by connector clearance. -/
-theorem exists_checked_final_prefix_of_interior_highest {w : List Junction}
+/-- Some point of the higher gap is outside the spans of all runs
+that remain below it after the lower ceiling is pruned. -/
+def GapUncoveredAfterRemovingCeiling {w : List Junction} (x : WordPoint w → Nat) (g q : Gap w) : Prop :=
+  ∃ p : WordPoint w, x (gapLeft w g) ≤ x p ∧ x p < x (gapRight w g) ∧
+    ∀ k : Gap w, k ≠ g → k ≠ q → ¬ (x (runLeftPoint k).val ≤ x p ∧ x p < x (runRightPoint k).val)
+
+/-- A second-highest final run can be deleted below an interior
+highest gap, or when the highest gap is uncovered after pruning. -/
+theorem exists_checked_final_prefix_below_highest {w : List Junction}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat} {g : Gap w} {turn : Fin w.length}
     (order : WordDrawingOrder x h) (inj : Function.Injective h)
     (stations : ∀ {a b}, IsStation w a → x a = x b → a = b)
     (checked : check (drawWord x h) = true)
-    (interior : 0 < g.val ∧ g.val < w.length)
+    (roof : (0 < g.val ∧ g.val < w.length) ∨ GapUncoveredAfterRemovingCeiling x g turn.succ)
     (terminal : turn.succ = Fin.last w.length) (port : turn.castSucc ≠ g)
     (high : h (gapRun w turn.succ) < h (gapRun w g))
     (lower : ∀ i : Gap w, i ≠ g → i ≠ turn.succ → h (gapRun w i) < h (gapRun w turn.succ)) :
@@ -835,19 +840,39 @@ theorem exists_checked_final_prefix_of_interior_highest {w : List Junction}
     apply drawWord_run_eq_of_height inj member (gapSegment order inj g).runMem
     rw [level, atG, gLevel]
   have prefixChecked : check pre = true := by
-    by_cases overlap : GapOverlap x g q
-    · have spans := second_highest_span_inside_of_overlap order inj (fun {_ _} => stations)
-        checked interior notAdjacent high lower overlap
-      exact check_prefix_of_unmarked_terminal_beneath_only_ceiling
-        (drawn ▸ checked) emptyTip capMem (by rwa [qLevel, gLevel]) capGap
-        (by rwa [capBounds.1, capBounds.2, tipBounds.1, tipBounds.2]) onlyUpper
-    · apply check_prefix_of_unmarked_terminal_separate_from_upper_runs (drawn ▸ checked) notEmpty emptyTip
-      intro t mem above
-      have eq := onlyUpper t mem above
-      subst t
-      rw [tipBounds.1, tipBounds.2, capBounds.1, capBounds.2]
-      unfold GapOverlap at overlap
-      omega
+    rcases roof with interior | uncovered
+    · by_cases overlap : GapOverlap x g q
+      · have spans := second_highest_span_inside_of_overlap order inj (fun {_ _} => stations)
+          checked interior notAdjacent high lower overlap
+        exact check_prefix_of_unmarked_terminal_beneath_only_ceiling
+          (drawn ▸ checked) emptyTip capMem (by rwa [qLevel, gLevel]) capGap
+          (by rwa [capBounds.1, capBounds.2, tipBounds.1, tipBounds.2]) onlyUpper
+      · apply check_prefix_of_unmarked_terminal_separate_from_upper_runs (drawn ▸ checked) notEmpty emptyTip
+        intro t mem above
+        have eq := onlyUpper t mem above
+        subst t
+        rw [tipBounds.1, tipBounds.2, capBounds.1, capBounds.2]
+        unfold GapOverlap at overlap
+        omega
+    · apply check_prefix_of_unconstrained_upper_runs (drawn ▸ checked) notEmpty emptyTip
+      intro t mem above a b segment
+      obtain rfl := (onlyUpper t mem above).symm
+      rw [capGap] at segment
+      obtain ⟨rfl,rfl⟩ := Prod.mk.inj (List.mem_singleton.mp segment)
+      apply Bool.eq_false_iff.mpr
+      intro covered
+      obtain ⟨point, left, right, absent⟩ := uncovered
+      obtain ⟨u, old, low, before, after⟩ := (constrained_iff _ _ _ _).mp covered (x point)
+        (capBounds.1.trans_le left) (right.trans_eq capBounds.2.symm)
+      obtain ⟨k, level, lo, hi⟩ := drawWord_run_span_of_gaps order.gaps
+        (drawn.symm ▸ List.mem_append_left [tip] old)
+      have notG : k ≠ g := fun eq => low.ne (level.trans (eq ▸ gLevel.symm))
+      have notQ : k ≠ q := by
+        intro eq
+        have heights := heights_nodup_of_check (drawn ▸ checked)
+        rw [List.map_append, List.nodup_append] at heights
+        exact heights.2.2 _ (List.mem_map_of_mem old) _ (by simp) (level.trans (eq ▸ qLevel.symm))
+      exact absent k notG notQ ⟨lo ▸ before, hi ▸ after⟩
   have rising : h (gapRun w turn.castSucc) < h (gapRun w turn.succ) := by
     refine lower _ port (fun eq => Nat.succ_ne_self turn.val (congrArg Fin.val eq).symm)
   have west : w.get turn = .west := by
@@ -872,6 +897,22 @@ theorem exists_checked_final_prefix_of_interior_highest {w : List Junction}
     change w[turn.val] = tag
     simp [List.getElem_of_eq rawRead, List.getElem_append_right, index]
   exact ⟨pre, tip, drawn, notEmpty, emptyTip, by rwa [← readsTag, west] at rawRead, prefixChecked⟩
+
+/-- When the highest gap is interior, its connectors prevent a nonadjacent
+overlapping final run from extending past either end of that gap. -/
+theorem exists_checked_final_prefix_of_interior_highest {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {g : Gap w} {turn : Fin w.length}
+    (order : WordDrawingOrder x h) (inj : Function.Injective h)
+    (stations : ∀ {a b}, IsStation w a → x a = x b → a = b)
+    (checked : check (drawWord x h) = true)
+    (interior : 0 < g.val ∧ g.val < w.length)
+    (terminal : turn.succ = Fin.last w.length) (port : turn.castSucc ≠ g)
+    (high : h (gapRun w turn.succ) < h (gapRun w g))
+    (lower : ∀ i : Gap w, i ≠ g → i ≠ turn.succ → h (gapRun w i) < h (gapRun w turn.succ)) :
+    ∃ (pre : List Run) (tip : Run), drawWord x h = pre ++ [tip] ∧ pre ≠ [] ∧
+      tip.marks = [] ∧ w = word pre ++ [.west] ∧ check pre = true :=
+  exists_checked_final_prefix_below_highest order inj (fun {_ _} => stations) checked
+    (Or.inl interior) terminal port high lower
 
 /-- Pruning the second-highest final run leaves an order that can also
 be restricted away from the interior roof. -/
@@ -1021,6 +1062,23 @@ theorem prunableLastTurn_of_interior_highest {w : List Junction}
   exact ⟨pre, tip, nonempty, blank, drawn ▸ word_drawWord_of_order order, drawn ▸ checked,
     Or.inr (Or.inr (Or.inr prefixChecked))⟩
 
+theorem TerminalBeneathCeiling.of_nonadjacent_highest {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {g : Gap w} {turn : Fin w.length}
+    (order : WordDrawingOrder x h) (inj : Function.Injective h)
+    (stations : ∀ {a b}, IsStation w a → x a = x b → a = b)
+    (checked : check (drawWord x h) = true)
+    (roof : (0 < g.val ∧ g.val < w.length) ∨ GapUncoveredAfterRemovingCeiling x g turn.succ)
+    (terminal : turn.succ = Fin.last w.length) (port : turn.castSucc ≠ g)
+    (high : h (gapRun w turn.succ) < h (gapRun w g))
+    (lower : ∀ i : Gap w, i ≠ g → i ≠ turn.succ → h (gapRun w i) < h (gapRun w turn.succ))
+    (fits : TerminalCeilingPlacement x h g turn) :
+    TerminalBeneathCeiling x h g turn.succ := by
+  obtain ⟨pre, tip, drawn, nonempty, blank, read, prefixChecked⟩ :=
+    exists_checked_final_prefix_below_highest order inj (fun {_ _} => stations)
+      checked roof terminal port high lower
+  exact ⟨turn, pre, tip, rfl, terminal, drawn, nonempty, blank, read, port, prefixChecked,
+    fun {_ _} => stations, fits⟩
+
 /-- The two ceiling spans supply a checked prefix for the inner
 slot construction, including when the retained roof stays covered. -/
 theorem TerminalBeneathCeiling.of_interior_highest_of_placement {w : List Junction}
@@ -1033,12 +1091,8 @@ theorem TerminalBeneathCeiling.of_interior_highest_of_placement {w : List Juncti
     (high : h (gapRun w turn.succ) < h (gapRun w g))
     (lower : ∀ i : Gap w, i ≠ g → i ≠ turn.succ → h (gapRun w i) < h (gapRun w turn.succ))
     (fits : TerminalCeilingPlacement x h g turn) :
-    TerminalBeneathCeiling x h g turn.succ := by
-  obtain ⟨pre, tip, drawn, nonempty, blank, read, prefixChecked⟩ :=
-    exists_checked_final_prefix_of_interior_highest order inj (fun {_ _} => stations)
-      checked interior terminal port high lower
-  exact ⟨turn, pre, tip, rfl, terminal, drawn, nonempty, blank, read, port, prefixChecked,
-    fun {_ _} => stations, fits⟩
+    TerminalBeneathCeiling x h g turn.succ :=
+  .of_nonadjacent_highest order inj (fun {_ _} => stations) checked (Or.inl interior) terminal port high lower fits
 
 theorem TerminalBeneathCeiling.of_interior_highest_of_slots {w : List Junction}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat} {g : Gap w} {turn : Fin w.length}
