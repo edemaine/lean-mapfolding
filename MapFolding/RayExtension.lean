@@ -1364,6 +1364,193 @@ private theorem check_snoc_terminalRun {past : List Run} {last : Run} (level : N
     ⟨Bool.and_eq_true_iff.mpr ⟨center, matchingRays_snoc_unmarked matched rfl misses⟩,
       balancedSegments_snoc_unmarked valid rfl misses grid short⟩
 
+private theorem gapBalance_with_endpoints {top bottom : List Mark} {lo hi : Nat}
+    (bounds : ∀ m ∈ bottom, lo < m.1 ∧ m.1 < hi)
+    (ends : BoundaryBalances 0 0 top bottom)
+    (between : ∀ p ∈ top.zip top.tail, gapBalance p.1.1 p.2.1 bottom = 0) :
+    let xs := (lo :: top.map Prod.fst) ++ [hi]
+    ∀ p ∈ xs.zip xs.tail, gapBalance p.1 p.2 bottom = 0 := by
+  intro xs p mem
+  dsimp only [xs] at mem
+  rw [zip_tail_snoc] at mem
+  rcases top with _ | ⟨first, rest⟩
+  · have eq : p = (lo, hi) := by simpa using mem
+    subst p
+    unfold gapBalance balanceWhere
+    rw [List.filter_eq_self.mpr (fun m hm => by simp [(bounds m hm).1, (bounds m hm).2])]
+    simpa [BoundaryBalances] using ends
+  · change p ∈ (lo, first.1) :: ((first.1 :: rest.map Prod.fst).zip (rest.map Prod.fst)) ++
+      (lo :: first.1 :: rest.map Prod.fst).getLast?.toList.map (fun q => (q, hi)) at mem
+    rcases List.mem_append.mp mem with beginOrInside | final
+    · rcases List.mem_cons.mp beginOrInside with rfl | internal
+      · have lead := ends.1
+        unfold leading gapBalance balanceWhere at *
+        have same : bottom.filter (fun m => lo < m.1 && m.1 < first.1) =
+            bottom.filter (fun m => m.1 < first.1) :=
+          List.filter_congr (fun m hm => by simp [(bounds m hm).1])
+        rwa [same]
+      · have zipMap :
+            (first.1 :: rest.map Prod.fst).zip (rest.map Prod.fst) =
+              ((first :: rest).zip rest).map (Prod.map Prod.fst Prod.fst) := by
+          change ((first :: rest).map Prod.fst).zip (rest.map Prod.fst) = _
+          rw [List.zip_map]
+        rw [zipMap] at internal
+        obtain ⟨q, hq, rfl⟩ := List.mem_map.mp internal
+        exact between q hq
+    · let t := (first :: rest).getLast (by simp)
+      have getLast? : (lo :: first.1 :: rest.map Prod.fst).getLast? = some t.1 := by
+        rw [List.getLast?_cons_cons]
+        change ((first :: rest).map Prod.fst).getLast? = _
+        rw [List.getLast?_map, List.getLast?_eq_some_getLast (by simp)]
+        rfl
+      rw [getLast?] at final
+      have eq : p = (t.1, hi) := by simpa using final
+      subst p
+      have trail := ends.2
+      unfold trailing gapBalance balanceWhere at *
+      rw [List.getLast?_eq_some_getLast (by simp)] at trail
+      have same : bottom.filter (fun m => t.1 < m.1 && m.1 < hi) =
+          bottom.filter (fun m => t.1 < m.1) :=
+        List.filter_congr (fun m hm => by simp [(bounds m hm).2])
+      rwa [same]
+
+/-- A new highest run inside the previous highest span sees only that
+run. Matching its marks there also matches every lower run. -/
+theorem checksAgainst_of_matching_highest {past : List Run} {last added : Run}
+    (valid : check (past ++ [last]) = true)
+    (highest : ∀ s ∈ past, s.height < last.height) (higher : last.height < added.height)
+    (inside : last.left ≤ added.left ∧ added.right ≤ last.right)
+    (ordered : added.wellOrdered = true) (matched : ∀ m ∈ added.marks, m ∈ last.marks)
+    (gaps : ∀ a b, (a, b) ∈ added.segments → gapBalance a b last.marks = 0) :
+    ChecksAgainst added (past ++ [last]) := by
+  refine ⟨ordered, ?_, ?_⟩
+  · intro m hm s hs cover
+    rcases List.mem_append.mp hs with before | terminal
+    · exact match_of_matchingRays (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp valid).1).2
+        (by simp) (List.mem_append_left _ before) (matched m hm) (highest s before) cover
+    · obtain rfl := List.mem_singleton.mp terminal
+      exact matched m hm
+  · intro a b gap _
+    have left := (added.point_between_edges ordered (Run.segment_endpoints_mem gap).1).1
+    have right := (added.point_between_edges ordered (Run.segment_endpoints_mem gap).2).2
+    have cover (q : Run) (lo : q.left ≤ a) (hi : b ≤ q.right)
+        {x : Nat} (ax : a < x) (xb : x < b) : q.covers x = true := by
+      simp [Run.covers, lo.trans ax.le, xb.le.trans hi]
+    have oldInvisible (s : Run) (mem : s ∈ past) :
+        balanceWhere (fun m => a < m.1 && m.1 < b && visible (past ++ [last]) s added m.1) s.marks = 0 := by
+      unfold balanceWhere
+      have empty : s.marks.filter
+          (fun m => a < m.1 && m.1 < b && visible (past ++ [last]) s added m.1) = [] := by
+        apply List.filter_eq_nil_iff.mpr
+        intro m _
+        by_cases ax : a < m.1
+        · by_cases xb : m.1 < b
+          · have hidden := cover last (inside.1.trans left) (right.trans inside.2) ax xb
+            simp [ax, xb, visible, List.any_append, highest s mem, higher, hidden]
+          · simp [xb]
+        · simp [ax]
+      simp [empty, balance]
+    have visibleLast : balanceWhere
+        (fun m => a < m.1 && m.1 < b && visible (past ++ [last]) last added m.1) last.marks =
+        gapBalance a b last.marks := by
+      unfold gapBalance balanceWhere
+      congr 2
+      apply List.filter_congr
+      intro m _
+      have clear : past.any
+          (fun between => last.height < between.height && between.height < added.height && between.covers m.1) =
+          false := by
+        rw [List.any_eq_false]
+        intro s hs
+        simp [(highest s hs).not_gt]
+      by_cases ax : a < m.1 <;> by_cases xb : m.1 < b <;>
+        simp [ax, xb, visible, higher, List.any_append, clear, cover added left right]
+    unfold visibleBalance
+    rw [List.map_append, List.sum_append, List.map_congr_left (g := fun _ => (0 : Int))
+      oldInvisible, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, visibleLast, gaps a b gap]
+    simp
+
+/-- Append a highest run if its checks against the old drawing are
+satisfied and its new endpoint avoids the old stations and markers. -/
+theorem check_snoc_highest {past : List Run} {last added : Run}
+    (valid : check (past ++ [last]) = true)
+    (highest : ∀ s ∈ past, s.height < last.height) (higher : last.height < added.height)
+    (start : added.start = last.finish) (direction : added.forward = !last.forward)
+    (station : added.finish ∉ stationAbscissas (past ++ [last]))
+    (clear : ∀ s ∈ past ++ [last], ∀ m ∈ s.marks, m.1 ≠ added.finish)
+    (subset : added.marks.Sublist last.marks.reverse)
+    (checks : ChecksAgainst added (past ++ [last])) :
+    check ((past ++ [last]) ++ [added]) = true := by
+  let old := past ++ [last]
+  have below (s : Run) (mem : s ∈ old) : s.height ≤ last.height := by
+    rcases List.mem_append.mp mem with before | equal
+    · exact (highest s before).le
+    · obtain rfl := List.mem_singleton.mp equal
+      exact le_rfl
+  have top (s : Run) (mem : s ∈ old) : s.height < added.height := (below s mem).trans_lt higher
+  have conditions := (RunConditions.iff_checks_against_lower old).mp (RunConditions.of_check valid)
+  have newConditions : RunConditions (old ++ [added]) := by
+    apply (RunConditions.iff_checks_against_lower _).mpr
+    refine ⟨?_, ?_⟩
+    · rw [List.map_append, List.map_singleton, List.nodup_append]
+      refine ⟨conditions.1, by simp, ?_⟩
+      intro a ha b hb
+      obtain ⟨s, hs, rfl⟩ := List.mem_map.mp ha
+      obtain rfl := List.mem_singleton.mp hb
+      exact (top s hs).ne
+    · intro r hr
+      rcases List.mem_append.mp hr with kept | new
+      · have eq : belowHeight (old ++ [added]) r.height = belowHeight old r.height := by
+          simp [belowHeight, (top r kept).not_gt]
+        rw [eq]
+        exact conditions.2 r kept
+      · obtain rfl := List.mem_singleton.mp new
+        have kept : belowHeight (old ++ [r]) r.height = old := by
+          simp only [belowHeight, List.filter_append, lt_irrefl, decide_false, List.filter_cons,
+            Bool.false_eq_true, ↓reduceIte, List.filter_nil, List.append_nil]
+          exact List.filter_eq_self.mpr (fun s hs => decide_eq_true (top s hs))
+        exact kept.symm ▸ checks
+  have oldPath := RunConnections.of_check valid
+  have stations : stationAbscissas (old ++ [added]) = stationAbscissas old ++ [added.finish] := by
+    cases past <;> simp [old, stationAbscissas, List.append_assoc]
+  have newPath : RunConnections (old ++ [added]) := by
+    refine ⟨?_, ?_, ?_⟩
+    · rw [stations, List.nodup_append]
+      refine ⟨oldPath.stations, by simp, ?_⟩
+      intro a inOld b inNew
+      obtain rfl := List.mem_singleton.mp inNew
+      exact fun eq => station (eq ▸ inOld)
+    · intro a b mem
+      rw [zip_tail_snoc] at mem
+      rcases List.mem_append.mp mem with edge | edge
+      · have members := List.of_mem_zip edge
+        have bMem : b ∈ old := List.mem_of_mem_tail members.2
+        rw [joins_without_highest old a b added (max_le (top a members.1).le (top b bMem).le)]
+        exact oldPath.connectors a b edge
+      · have eq : (a, b) = (last, added) := by simpa [old] using edge
+        cases eq
+        simp only [joins, start, beq_self_eq_true, direction, Bool.true_and, Bool.and_eq_true]
+        constructor
+        · cases last.forward <;> rfl
+        · apply List.all_eq_true.mpr
+          intro s mem
+          rcases List.mem_append.mp mem with oldS | newS
+          · simp [min_eq_left higher.le, (below s oldS).not_gt]
+          · obtain rfl := List.mem_singleton.mp newS
+            simp [max_eq_right higher.le]
+    · intro r hr m hm
+      rw [stations, List.mem_append, List.mem_singleton]
+      rcases List.mem_append.mp hr with retained | fresh
+      · exact not_or.mpr ⟨oldPath.marks r retained m hm, clear r retained m hm⟩
+      · obtain rfl := List.mem_singleton.mp fresh
+        have atLast : m ∈ last.marks := List.mem_reverse.mp (subset.subset hm)
+        exact not_or.mpr ⟨oldPath.marks last (by simp) m atLast, clear last (by simp) m atLast⟩
+  apply newPath.check newConditions
+  have simple := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp valid).1).1
+  simp only [simpleCenterline, Bool.and_eq_true] at simple
+  have starts := simple.1.1.1.1.1.2
+  cases past <;> simpa [old] using starts
+
 /-- The final run contributes its incoming turn and its ray labels. -/
 theorem word_snoc_run (past : List Run) (last added : Run) :
     word ((past ++ [last]) ++ [added]) =
@@ -1387,6 +1574,137 @@ theorem word_snoc_unmarked (past : List Run) (last added : Run) (unmarked : adde
 
 private def terminalScale : Run → Run :=
   Run.reindex (fun q => 3 * q) (fun h => 2 * h + 1)
+
+/-- A balanced match against the final highest run can be drawn above
+it with opposite traversal direction, preserving a leftmost start. -/
+theorem exists_check_append_matched_west_of_highest_forward {past : List Run} {last : Run}
+    (valid : check (past ++ [last]) = true)
+    (highest : ∀ s ∈ past, s.height < last.height)
+    (forward : last.forward = true)
+    (extreme : ∃ head tail, past ++ [last] = head :: tail ∧ ∀ s ∈ tail, head.start < s.left)
+    {rays : List Ray} (fit : Arrangable 0 0 rays (last.marks.map Prod.snd)) :
+    ∃ head tail, check (head :: tail) = true ∧
+      word (head :: tail) = word (past ++ [last]) ++ [.west] ++
+        rays.reverse.map (fun r => if r = .north then Junction.north else .south) ∧
+      ∀ s ∈ tail, head.start < s.left := by
+  let before := past.map terminalScale
+  let previous := terminalScale last
+  let old := before ++ [previous]
+  have reindex : old = (past ++ [last]).map terminalScale := by simp [old, before, previous]
+  have scaleOrder : CoordinateOrder (past ++ [last]) (fun q => 3 * q) (fun h => 2 * h + 1) :=
+    ⟨fun {_ _} _ _ => by omega, fun {_ _} _ _ => by omega⟩
+  have checked : check old = true := reindex ▸ (scaleOrder.check_reindex.trans valid)
+  have read : word old = word (past ++ [last]) := reindex ▸ scaleOrder.word_reindex
+  have asc : previous.forward = true := by
+    have width := of_decide_eq_true forward
+    exact decide_eq_true (by change 3 * last.start < 3 * last.finish; omega)
+  have width : previous.start + 1 < previous.finish := by
+    have beforeFinish := of_decide_eq_true forward
+    change 3 * last.start + 1 < 3 * last.finish
+    omega
+  have high (s : Run) (mem : s ∈ before) : s.height < previous.height := by
+    obtain ⟨r, hr, rfl⟩ := List.mem_map.mp mem
+    change 2 * r.height + 1 < 2 * last.height + 1
+    have := highest r hr
+    omega
+  have ordered := List.all_eq_true.mp (RunConditions.of_check checked).ordered previous (by simp [old])
+  have sorted : previous.marks.Pairwise (fun a b => a.1 < b.1) := by
+    simpa only [Run.marksLeftToRight, asc, ↓reduceIte] using previous.marks_increasing ordered
+  have labels : previous.marks.map Prod.snd = last.marks.map Prod.snd := by
+    change (last.marks.map (fun m : Mark => (3 * m.1, m.2))).map Prod.snd = last.marks.map Prod.snd
+    rw [List.map_map]
+    exact List.map_congr_left (fun _ _ => rfl)
+  obtain ⟨marks, marksRead, sub, ends, between⟩ := fit.positioned previous.marks labels sorted
+  let added : Run := ⟨previous.finish, previous.start + 1, previous.height + 1, marks.reverse⟩
+  have reverseDir : added.forward = false := decide_eq_false (Nat.not_lt_of_ge width.le)
+  have left : added.left = previous.start + 1 := Nat.min_eq_right width.le
+  have right : added.right = previous.finish := Nat.max_eq_left width.le
+  have prevLeft : previous.left = previous.start := Nat.min_eq_left (of_decide_eq_true asc).le
+  have prevRight : previous.right = previous.finish := Nat.max_eq_right (of_decide_eq_true asc).le
+  have allBounds (m : Mark) (mem : m ∈ previous.marks) : added.left < m.1 ∧ m.1 < added.right := by
+    have located := previous.mark_inside ordered mem
+    rw [prevLeft, prevRight] at located
+    rw [left, right]
+    obtain ⟨r, _, rfl⟩ := List.mem_map.mp mem
+    change 3 * last.start < 3 * r.1 ∧ 3 * r.1 < 3 * last.finish at located
+    change 3 * last.start + 1 < 3 * r.1 ∧ 3 * r.1 < 3 * last.finish
+    omega
+  have ascendingPoints : added.pointsLeftToRight.Pairwise (· < ·) := by
+    rw [Run.pointsLeftToRight_eq, Run.marksLeftToRight, reverseDir]
+    change (added.left :: (marks.reverse.reverse.map Prod.fst ++ [added.right])).Pairwise (· < ·)
+    rw [List.reverse_reverse, List.pairwise_cons, List.pairwise_append]
+    refine ⟨?_, List.pairwise_map.mpr (sorted.sublist sub), by simp, ?_⟩
+    · intro x hx
+      rcases List.mem_append.mp hx with marker | endpoint
+      · obtain ⟨m, hm, rfl⟩ := List.mem_map.mp marker
+        exact (allBounds m (sub.subset hm)).1
+      · obtain rfl := List.mem_singleton.mp endpoint
+        simpa only [left, right] using width
+    · intro x hx y hy
+      obtain ⟨m, hm, rfl⟩ := List.mem_map.mp hx
+      obtain rfl := List.mem_singleton.mp hy
+      exact (allBounds m (sub.subset hm)).2
+  have addedOrdered : added.wellOrdered = true := by
+    have decreasing : added.points.Pairwise (fun a b => b < a) :=
+      List.pairwise_reverse.mp (by simpa [Run.pointsLeftToRight, reverseDir] using ascendingPoints)
+    exact List.all_eq_true.mpr (fun p hp => by simp [reverseDir, rel_of_adjacent decreasing hp])
+  have gaps (a b : Nat) (gap : (a, b) ∈ added.segments) : gapBalance a b previous.marks = 0 := by
+    change (a, b) ∈ added.pointsLeftToRight.zip added.pointsLeftToRight.tail at gap
+    rw [Run.pointsLeftToRight_eq] at gap
+    simpa only using gapBalance_with_endpoints allBounds ends between (a, b)
+      (by simpa [Run.marksLeftToRight, reverseDir, added] using gap)
+  have matched := checksAgainst_of_matching_highest checked high (Nat.lt_succ_self previous.height)
+    ⟨by simp [left, prevLeft], by rw [right, prevRight]⟩ addedOrdered
+    (fun m hm => sub.subset (List.mem_reverse.mp hm)) gaps
+  have grid (s : Run) (mem : s ∈ old) : s.start % 3 = 0 ∧ s.finish % 3 = 0 ∧
+      ∀ m ∈ s.marks, m.1 % 3 = 0 := by
+    obtain ⟨r, _, rfl⟩ := List.mem_map.mp (reindex ▸ mem)
+    refine ⟨by simp [terminalScale, Run.reindex], by simp [terminalScale, Run.reindex], ?_⟩
+    intro m hm
+    obtain ⟨k, _, rfl⟩ := List.mem_map.mp hm
+    change (3 * k.1) % 3 = 0
+    omega
+  have offGrid : added.finish % 3 ≠ 0 := by
+    change (3 * last.start + 1) % 3 ≠ 0
+    omega
+  have fresh : added.finish ∉ stationAbscissas old := by
+    intro mem
+    apply offGrid
+    rcases List.mem_append.mp mem with start | terminal
+    · obtain ⟨r, hr, atStart⟩ := Option.mem_toList.mp start |> Option.mem_map.mp
+      exact atStart ▸ (grid r (List.mem_of_mem_head? hr)).1
+    · obtain ⟨r, hr, atEnd⟩ := List.mem_map.mp terminal
+      exact atEnd ▸ (grid r hr).2.1
+  have good := check_snoc_highest checked high (Nat.lt_succ_self previous.height)
+    rfl (by simp [reverseDir, asc]) fresh
+    (fun s hs m hm eq => offGrid (eq ▸ (grid s hs).2.2 m hm)) sub.reverse matched
+  obtain ⟨first, rest, shape, startExtreme⟩ := extreme
+  have path : old ++ [added] = terminalScale first :: (rest.map terminalScale ++ [added]) := by
+    rw [reindex, shape, List.map_cons, List.cons_append]
+  refine ⟨terminalScale first, rest.map terminalScale ++ [added], path ▸ good, ?_, ?_⟩
+  · rw [← path, show old = before ++ [previous] from rfl, word_snoc_run]
+    rw [show word (before ++ [previous]) = word (past ++ [last]) from read]
+    have spelled := congrArg (List.map (fun r => if r = Ray.north then Junction.north else Junction.south))
+      (congrArg List.reverse marksRead)
+    simpa only [added, Nat.lt_succ_self, Nat.not_succ_lt_self, ↓reduceIte, List.map_reverse, List.map_map,
+      Function.comp_def, List.append_assoc, List.cons_append, List.nil_append] using
+      congrArg (fun labels => word (past ++ [last]) ++ Junction.west :: labels) spelled
+  · intro s mem
+    rcases List.mem_append.mp mem with original | new
+    · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp original
+      have apart := startExtreme r hr
+      change 3 * first.start < min (3 * r.start) (3 * r.finish)
+      change first.start < min r.start r.finish at apart
+      omega
+    · obtain rfl := List.mem_singleton.mp new
+      rw [left]
+      have lm : last ∈ first :: rest := shape ▸ (by simp : last ∈ past ++ [last])
+      have startLe : first.start ≤ last.start := by
+        rcases List.mem_cons.mp lm with rfl | later
+        · exact le_rfl
+        · exact (startExtreme last later).le.trans (Nat.min_le_left _ _)
+      change 3 * first.start < 3 * last.start + 1
+      omega
 
 private theorem check_append_terminalRun {past : List Run} {r : Run}
     (valid : check (past ++ [r]) = true) (level : Nat)
