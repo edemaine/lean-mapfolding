@@ -1316,9 +1316,24 @@ def HasDisjointTopCeilingAnchors {w : List Junction} (first : Bool)
     (∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w c)) ∧
     DisjointCeilingAnchors first x h g c
 
+/-- Disjoint ceiling anchors may be chosen in the reversed drawing and
+then transferred back along with the retained order. -/
+def ReversedDisjointTopCeilingAnchors {w : List Junction}
+    (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g : Gap w) : Prop :=
+  ∃ reversed : ReversedIndexedDrawing x h, ∃ phase : Bool,
+    HasDisjointTopCeilingAnchors phase reversed.coordinates reversed.heights (reversed.gaps g)
+
+theorem ReversedDisjointTopCeilingAnchors.exists_layout {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {g : Gap w}
+    (shape : ReversedDisjointTopCeilingAnchors x h g) (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  obtain ⟨reversed, phase, c, apart, low, below, anchors⟩ := shape
+  obtain ⟨layout, nested⟩ := exists_layout_of_disjoint_ceiling_anchors reversed.order apart low below anchors
+  exact reversed.restore_layout layout nested first
+
 /-- The highest gap has a single lower component. No locally highest
 run has an applicable endpoint attachment or a visible ray, and
-no locally highest pair admits the two-ceiling anchor repair after raising.
+neither traversal direction supplies a two-ceiling anchor repair.
 Disjoint ceilings have one common base. Overlapping terminal
 ceilings also have a common base, or a ray visible to the lower
 ceiling lies on a separator of the retained gaps.
@@ -1340,7 +1355,9 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
       (∀ a, ¬ CeilingDecomposition order injective g a) →
       ¬ HasAttachableLocalMaximum x h →
       ¬ HasDisjointTopCeilingAnchors first x h g →
+      ¬ ReversedDisjointTopCeilingAnchors x h g →
       ¬ RaisableCeilingAnchors x h →
+      ¬ ReversedRaisableCeilingAnchors x h →
       ¬ MixedFinalRuns x h →
       ¬ MixedInitialRuns x h →
       ¬ RaisableMixedTerminalRuns x h →
@@ -1386,8 +1403,12 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
   by_cases anchored : HasDisjointTopCeilingAnchors first x h g
   · obtain ⟨c, apart, lower, below, anchors⟩ := anchored
     exact exists_layout_of_disjoint_ceiling_anchors order apart lower below anchors
+  by_cases reversedAnchors : ReversedDisjointTopCeilingAnchors x h g
+  · exact reversedAnchors.exists_layout first
   by_cases raisedPair : RaisableCeilingAnchors x h
   · exact raisedPair.exists_layout order injective (fun {_ _} => stations) checked smaller
+  by_cases reversedPair : ReversedRaisableCeilingAnchors x h
+  · exact reversedPair.exists_layout smaller first
   by_cases finalChain : MixedFinalRuns x h
   · exact finalChain.exists_layout (order := order) (inj := injective) checked smaller first
   by_cases initialChain : MixedInitialRuns x h
@@ -1434,7 +1455,8 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
     have lowerOrder (ends : SeparatedTerminalCeilings g q) :=
       ends.exists_lower_order order injective checked low belowQ smaller first
     refine remaining w smaller first x h order injective (fun {_ _} => stations) checked noCut noRays
-      g within highest marks noDecomposition promote anchored raisedPair finalChain initialChain raiseChain relevant
+      g within highest marks noDecomposition promote anchored reversedAnchors raisedPair reversedPair
+      finalChain initialChain raiseChain relevant
       ⟨q, low, owns, fun long shape => adjacent ⟨long, shape⟩, fun long shape => triple ⟨long, shape⟩,
         fun long shape => descending ⟨long, shape⟩,
         fun long shape => raiseCap ⟨long, shape⟩, inner, revInner,

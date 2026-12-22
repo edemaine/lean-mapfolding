@@ -787,4 +787,57 @@ theorem RaisableCeilingAnchors.exists_layout
       simpa only [← rises] using contacts
   exact ⟨layout, fun a b lt overlap => nested a b ((same.on_gap_overlap order overlap).mp lt) overlap⟩
 
+/-- A checked drawing read in reverse traversal order, with its gaps
+carrying the same heights and overlap relation. -/
+structure ReversedIndexedDrawing {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat) where
+  word : List Junction
+  coordinates : WordPoint word → Nat
+  heights : RunIndex word → Nat
+  gaps : Gap w ≃ Gap word
+  read : word = reverseWord w
+  index : ∀ p, (gaps p).val = w.length - p.val
+  level : ∀ p, heights (gapRun word (gaps p)) = h (gapRun w p)
+  overlap : ∀ p q, GapOverlap coordinates (gaps p) (gaps q) ↔ GapOverlap x p q
+  order : WordDrawingOrder coordinates heights
+  injective : Function.Injective heights
+  checked : check (drawWord coordinates heights) = true
+
+theorem exists_reversed_indexed_drawing (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true) : Nonempty (ReversedIndexedDrawing x h) := by
+  obtain ⟨head, tail, drawn⟩ := List.exists_cons_of_ne_nil (l := drawWord x h)
+    (fun empty => by rw [empty] at checked; contradiction)
+  obtain ⟨pre, tip, bound, mirror, coordinates, heights, ord, inj, gaps, points, valid, _, read, _,
+    index, pointData, gapData⟩ := exists_indexed_reversal_geometry order injective checked drawn
+  refine ⟨⟨word (pre ++ [tip]), coordinates, heights, gaps, read, index, ?_, ?_, ord, inj, valid⟩⟩
+  · intro p
+    simpa only [Segment.height, RayFaceAccounting.gapSegment_height] using (gapData p).1
+  · intro p q
+    exact ((reversed_gap_span_parity p gaps points bound mirror pointData gapData).2.2.2.2 p q).1
+
+theorem ReversedIndexedDrawing.drawingSize_eq (reversed : ReversedIndexedDrawing x h) :
+    drawingSize reversed.word = drawingSize w := by
+  rw [reversed.read]
+  simp [drawingSize, reverseWord, List.countP_map, Function.comp_def]
+
+theorem ReversedIndexedDrawing.restore_layout (reversed : ReversedIndexedDrawing x h) {phase : Bool}
+    (layout : TunnelWallOrder phase reversed.word.get)
+    (nested : RespectsTunnelNesting layout reversed.coordinates reversed.heights) (first : Bool) :
+    ∃ restored : TunnelWallOrder first w.get, RespectsTunnelNesting restored x h :=
+  exists_layout_of_reversed_nesting reversed.read reversed.gaps reversed.index reversed.level
+    (fun a b => (reversed.overlap a b).mpr) layout nested first
+
+/-- A pair of terminal ceilings can use the anchor repair after reading
+the drawing from its other end. -/
+def ReversedRaisableCeilingAnchors (x : WordPoint w → Nat) (h : RunIndex w → Nat) : Prop :=
+  ∃ reversed : ReversedIndexedDrawing x h, RaisableCeilingAnchors reversed.coordinates reversed.heights
+
+theorem ReversedRaisableCeilingAnchors.exists_layout (shape : ReversedRaisableCeilingAnchors x h)
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  obtain ⟨reversed, anchors⟩ := shape
+  have stations {s t} := drawWord_stations_separate_of_check reversed.order reversed.checked (s := s) (t := t)
+  obtain ⟨layout, nested⟩ := anchors.exists_layout (first := first) reversed.order reversed.injective
+    (fun {_ _} => stations) reversed.checked (fun u lt => smaller u (lt.trans_eq reversed.drawingSize_eq))
+  exact reversed.restore_layout layout nested first
+
 end MapFolding.ComponentAssembly
