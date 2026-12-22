@@ -1737,7 +1737,8 @@ private theorem diagram_word_turns_cons (a b : Run) (rest : List Run) :
   by_cases lower : a.height > b.height <;> simp [lower,Junction.switchWalls]
 
 open RayDiagram in
-private theorem diagram_word_turn_count (runs : List Run) :
+/-- Reading a ray diagram places one turn between each pair of successive runs. -/
+theorem diagram_word_turn_count (runs : List Run) :
     ((word runs).filter (fun j => !j.switchWalls)).length = runs.length - 1 := by
   induction runs with
   | nil => rfl
@@ -2725,7 +2726,8 @@ private theorem reverseWord_valleyLabels (rays : List RayMatching.Ray) :
   reverseWord_ray_labels rays
 
 open RayDiagram RayMatching in
-private theorem final_rays_of_word_suffix {pre : List Run} {last : Run}
+/-- The ray suffix after the last turn reads exactly the marks of the final run. -/
+theorem final_rays_of_word_suffix {pre : List Run} {last : Run}
     {frontWord : List Junction} {turn : Junction} {rays : List Ray}
     (kind : turn.switchWalls = false)
     (read : word (pre ++ [last]) = frontWord ++ [turn] ++ valleyLabels rays) :
