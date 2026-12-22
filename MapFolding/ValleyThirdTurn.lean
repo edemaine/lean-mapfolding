@@ -89,6 +89,16 @@ theorem Arrangable.prefix_ending_at_match {left right : Int} {upper lower : List
       · simpa only [List.append_assoc,List.cons_append] using
           (Arrangable.matchRay (r := ray) lead prefixFit)
 
+/-- Retain the lower prefix through the last match, in reverse order. -/
+theorem Arrangable.reverse_matches_suffix {net : Int} {upper lower : List Ray}
+    (fits : Arrangable 0 net upper lower) :
+    ∃ suffix, suffix <:+ lower.reverse ∧ Arrangable 0 0 upper.reverse suffix := by
+  by_cases empty : upper = []
+  · exact ⟨[], ⟨lower.reverse, by simp⟩, empty.symm ▸ Arrangable.done rfl⟩
+  · obtain ⟨before, ray, after, split, bounded⟩ := fits.prefix_ending_at_match empty
+    refine ⟨(before ++ [ray]).reverse, ⟨after.reverse, ?_⟩, bounded.reverse⟩
+    simp only [split, List.reverse_append, List.append_assoc]
+
 end MapFolding.RayMatching
 
 namespace MapFolding.RayDiagram

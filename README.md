@@ -937,6 +937,11 @@ An east-east-east-west word also satisfies completeness when the opening
 run has an anchored match into the second run. In reverse, the matched
 suffix of the second run supports a new highest run while preserving the
 opposite extreme endpoint. The proof applies in either traversal direction.
+When the middle descent matches a prefix of the bottom run, either outer
+arm can instead match the second run together with the exposed tail of
+the bottom run. The unused end of that sequence can extend beyond the
+matched arm. Lean constructs the checked drawing for either match.
+[TripleDescentCombinedFloor.lean](MapFolding/TripleDescentCombinedFloor.lean)
 The remaining cases also exclude words that splice at the final runs of two checked
 factors, with the second read backwards. Only runs higher than the join
 must stop short of it. The two diagrams may thus join at different

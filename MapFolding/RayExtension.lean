@@ -1364,7 +1364,9 @@ private theorem check_snoc_terminalRun {past : List Run} {last : Run} (level : N
     ⟨Bool.and_eq_true_iff.mpr ⟨center, matchingRays_snoc_unmarked matched rfl misses⟩,
       balancedSegments_snoc_unmarked valid rfl misses grid short⟩
 
-private theorem gapBalance_with_endpoints {top bottom : List Mark} {lo hi : Nat}
+/-- Balanced boundary gaps and internal gaps also balance the segments
+obtained by adjoining horizontal endpoints. -/
+theorem gapBalance_with_endpoints {top bottom : List Mark} {lo hi : Nat}
     (bounds : ∀ m ∈ bottom, lo < m.1 ∧ m.1 < hi)
     (ends : BoundaryBalances 0 0 top bottom)
     (between : ∀ p ∈ top.zip top.tail, gapBalance p.1.1 p.2.1 bottom = 0) :
@@ -1470,24 +1472,19 @@ theorem checksAgainst_of_matching_highest {past : List Run} {last added : Run}
       oldInvisible, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, visibleLast, gaps a b gap]
     simp
 
-/-- Append a highest run if its checks against the old drawing are
-satisfied and its new endpoint avoids the old stations and markers. -/
-theorem check_snoc_highest {past : List Run} {last added : Run}
+/-- Append a run above the old drawing when the new connector clears
+all intervening runs and the new endpoint avoids old stations and marks. -/
+theorem check_snoc_above_all_of_clear_join {past : List Run} {last added : Run}
     (valid : check (past ++ [last]) = true)
-    (highest : ∀ s ∈ past, s.height < last.height) (higher : last.height < added.height)
+    (top : ∀ s ∈ past ++ [last], s.height < added.height)
+    (clearJoin : ∀ s ∈ past ++ [last], last.height < s.height → s.covers last.finish = false)
     (start : added.start = last.finish) (direction : added.forward = !last.forward)
     (station : added.finish ∉ stationAbscissas (past ++ [last]))
     (clear : ∀ s ∈ past ++ [last], ∀ m ∈ s.marks, m.1 ≠ added.finish)
-    (subset : added.marks.Sublist last.marks.reverse)
+    (retainedMarks : ∀ m ∈ added.marks, ∃ s ∈ past ++ [last], m ∈ s.marks)
     (checks : ChecksAgainst added (past ++ [last])) :
     check ((past ++ [last]) ++ [added]) = true := by
   let old := past ++ [last]
-  have below (s : Run) (mem : s ∈ old) : s.height ≤ last.height := by
-    rcases List.mem_append.mp mem with before | equal
-    · exact (highest s before).le
-    · obtain rfl := List.mem_singleton.mp equal
-      exact le_rfl
-  have top (s : Run) (mem : s ∈ old) : s.height < added.height := (below s mem).trans_lt higher
   have conditions := (RunConditions.iff_checks_against_lower old).mp (RunConditions.of_check valid)
   have newConditions : RunConditions (old ++ [added]) := by
     apply (RunConditions.iff_checks_against_lower _).mpr
@@ -1535,21 +1532,47 @@ theorem check_snoc_highest {past : List Run} {last added : Run}
         · apply List.all_eq_true.mpr
           intro s mem
           rcases List.mem_append.mp mem with oldS | newS
-          · simp [min_eq_left higher.le, (below s oldS).not_gt]
+          · have higher := top last (by simp)
+            by_cases between : last.height < s.height
+            · simp [clearJoin s oldS between]
+            · simp [min_eq_left higher.le, between]
           · obtain rfl := List.mem_singleton.mp newS
+            have higher := top last (by simp)
             simp [max_eq_right higher.le]
     · intro r hr m hm
       rw [stations, List.mem_append, List.mem_singleton]
       rcases List.mem_append.mp hr with retained | fresh
       · exact not_or.mpr ⟨oldPath.marks r retained m hm, clear r retained m hm⟩
       · obtain rfl := List.mem_singleton.mp fresh
-        have atLast : m ∈ last.marks := List.mem_reverse.mp (subset.subset hm)
-        exact not_or.mpr ⟨oldPath.marks last (by simp) m atLast, clear last (by simp) m atLast⟩
+        obtain ⟨s, hs, atHost⟩ := retainedMarks m hm
+        exact not_or.mpr ⟨oldPath.marks s hs m atHost, clear s hs m atHost⟩
   apply newPath.check newConditions
   have simple := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp valid).1).1
   simp only [simpleCenterline, Bool.and_eq_true] at simple
   have starts := simple.1.1.1.1.1.2
   cases past <;> simpa [old] using starts
+
+/-- Append a highest run if its checks against the old drawing are
+satisfied and its new endpoint avoids the old stations and markers. -/
+theorem check_snoc_highest {past : List Run} {last added : Run}
+    (valid : check (past ++ [last]) = true)
+    (highest : ∀ s ∈ past, s.height < last.height) (higher : last.height < added.height)
+    (start : added.start = last.finish) (direction : added.forward = !last.forward)
+    (station : added.finish ∉ stationAbscissas (past ++ [last]))
+    (clear : ∀ s ∈ past ++ [last], ∀ m ∈ s.marks, m.1 ≠ added.finish)
+    (subset : added.marks.Sublist last.marks.reverse)
+    (checks : ChecksAgainst added (past ++ [last])) :
+    check ((past ++ [last]) ++ [added]) = true := by
+  have below (s : Run) (mem : s ∈ past ++ [last]) : s.height ≤ last.height := by
+    rcases List.mem_append.mp mem with old | endpoint
+    · exact (highest s old).le
+    · obtain rfl := List.mem_singleton.mp endpoint
+      exact le_rfl
+  exact check_snoc_above_all_of_clear_join valid
+    (fun s mem => (below s mem).trans_lt higher)
+    (fun s mem above => ((below s mem).not_gt above).elim)
+    start direction station clear
+    (fun m hm => ⟨last, by simp, List.mem_reverse.mp (subset.subset hm)⟩) checks
 
 /-- The final run contributes its incoming turn and its ray labels. -/
 theorem word_snoc_run (past : List Run) (last added : Run) :
@@ -1574,6 +1597,111 @@ theorem word_snoc_unmarked (past : List Run) (last added : Run) (unmarked : adde
 
 private def terminalScale : Run → Run :=
   Run.reindex (fun q => 3 * q) (fun h => 2 * h + 1)
+
+/-- Place a backwards run above a sorted ray list. The run stops just
+before the suffix matched by its rays, leaving earlier marks outside. -/
+theorem exists_reversed_run_matching_suffix {lo hi height : Nat} {floor : List Mark} {rays suffix : List Ray}
+    (width : lo + 1 < hi) (startGrid : lo % 3 = 0) (endGrid : hi % 3 = 0)
+    (sorted : floor.Pairwise (fun m p => m.1 < p.1))
+    (bounds : ∀ m ∈ floor, lo < m.1 ∧ m.1 < hi ∧ m.1 % 3 = 0)
+    (part : suffix <:+ floor.map Prod.snd) (fit : Arrangable 0 0 rays suffix) :
+    ∃ (stop : Nat) (marks : List Mark),
+      let added : Run := ⟨hi, stop, height, marks⟩
+      lo < stop ∧ stop < hi ∧ stop % 3 ≠ 0 ∧ added.wellOrdered = true ∧
+      marks.Sublist floor.reverse ∧ marks.map Prod.snd = rays.reverse ∧
+      ∀ a b, (a,b) ∈ added.segments → gapBalance a b floor = 0 := by
+  obtain ⟨skipped, parts⟩ := part
+  obtain ⟨discarded, kept, splits, _, keptRead⟩ := List.map_eq_append_iff.mp (parts.symm)
+  have pieces := List.pairwise_append.mp (splits ▸ sorted)
+  obtain ⟨marks, marksRead, keptSub, ends, between⟩ := fit.positioned kept keptRead pieces.2.1
+  have sub : marks.Sublist floor := splits.symm ▸ List.sublist_append_of_sublist_right keptSub
+  let cut := (discarded.getLast?.map Prod.fst).getD lo
+  have insidePrevious (m : Mark) (mem : m ∈ floor) : lo < m.1 ∧ m.1 < hi :=
+    ⟨(bounds m mem).1, (bounds m mem).2.1⟩
+  have gridMark (m : Mark) (mem : m ∈ floor) : m.1 % 3 = 0 := (bounds m mem).2.2
+  have margins : lo ≤ cut ∧ cut + 1 < hi ∧ cut % 3 = 0 ∧
+      (∀ m ∈ discarded, m.1 ≤ cut) ∧ ∀ m ∈ kept, cut + 1 < m.1 := by
+    cases endCut : discarded.getLast? with
+    | none =>
+      have empty : discarded = [] := List.getLast?_eq_none_iff.mp endCut
+      have atStart : cut = lo := by simp [cut, endCut]
+      rw [atStart]
+      refine ⟨le_rfl, width, startGrid, by simp [empty], ?_⟩
+      intro m hm
+      have old : m ∈ floor := splits.symm ▸ List.mem_append_right _ hm
+      have lt := (insidePrevious m old).1
+      have grid := gridMark m old
+      omega
+    | some p =>
+      have atMark : cut = p.1 := by simp [cut, endCut]
+      have pd : p ∈ discarded := List.mem_of_getLast? endCut
+      have old : p ∈ floor := splits.symm ▸ List.mem_append_left _ pd
+      have limits := insidePrevious p old
+      have grid := gridMark p old
+      have widthCut : cut + 1 < hi := by omega
+      refine ⟨by omega, widthCut, by simpa only [atMark] using grid, ?_, ?_⟩
+      · intro m hm
+        have nonempty : discarded ≠ [] := fun eq => by simp [eq] at endCut
+        have lastEq : discarded.getLast nonempty = p := by
+          rwa [List.getLast?_eq_some_getLast nonempty, Option.some.injEq] at endCut
+        have decomposition : discarded = discarded.dropLast ++ [p] := by
+          rw [← lastEq, List.dropLast_append_getLast]
+        have distinct := decomposition ▸ pieces.1
+        have prior := decomposition ▸ hm
+        rcases List.mem_append.mp prior with earlier | atLast
+        · exact atMark.symm ▸ ((List.pairwise_append.mp distinct).2.2 m earlier p (by simp)).le
+        · simpa only [List.mem_singleton.mp atLast, atMark] using (le_rfl : p.1 ≤ p.1)
+      · intro m hm
+        have lt := pieces.2.2 p pd m hm
+        have inOld : m ∈ floor := splits.symm ▸ List.mem_append_right _ hm
+        have onGrid := gridMark m inOld
+        omega
+  let added : Run := ⟨hi, cut + 1, height, marks.reverse⟩
+  have reverseDir : added.forward = false := decide_eq_false (Nat.not_lt_of_ge margins.2.1.le)
+  have left : added.left = cut + 1 := Nat.min_eq_right margins.2.1.le
+  have right : added.right = hi := Nat.max_eq_left margins.2.1.le
+  have allBounds (m : Mark) (mem : m ∈ kept) : added.left < m.1 ∧ m.1 < added.right := by
+    rw [left, right]
+    exact ⟨margins.2.2.2.2 m mem, (insidePrevious m (splits.symm ▸ List.mem_append_right _ mem)).2⟩
+  have ascendingPoints : added.pointsLeftToRight.Pairwise (· < ·) := by
+    rw [Run.pointsLeftToRight_eq, Run.marksLeftToRight, reverseDir]
+    change (added.left :: (marks.reverse.reverse.map Prod.fst ++ [added.right])).Pairwise (· < ·)
+    rw [List.reverse_reverse, List.pairwise_cons, List.pairwise_append]
+    refine ⟨?_, List.pairwise_map.mpr (pieces.2.1.sublist keptSub), by simp, ?_⟩
+    · intro x hx
+      rcases List.mem_append.mp hx with marker | endpoint
+      · obtain ⟨m, hm, rfl⟩ := List.mem_map.mp marker
+        exact (allBounds m (keptSub.subset hm)).1
+      · obtain rfl := List.mem_singleton.mp endpoint
+        simpa only [left, right] using margins.2.1
+    · intro x hx y hy
+      obtain ⟨m, hm, rfl⟩ := List.mem_map.mp hx
+      obtain rfl := List.mem_singleton.mp hy
+      exact (allBounds m (keptSub.subset hm)).2
+  have addedOrdered : added.wellOrdered = true := by
+    have decreasing : added.points.Pairwise (fun a b => b < a) :=
+      List.pairwise_reverse.mp (by simpa [Run.pointsLeftToRight, reverseDir] using ascendingPoints)
+    exact List.all_eq_true.mpr (fun p hp => by simp [reverseDir, rel_of_adjacent decreasing hp])
+  have gaps (a b : Nat) (gap : (a, b) ∈ added.segments) : gapBalance a b floor = 0 := by
+    have limit := (added.point_between_edges addedOrdered (Run.segment_endpoints_mem gap).1).1
+    have omitted : discarded.filter (fun m => a < m.1 && m.1 < b) = [] := by
+      apply List.filter_eq_nil_iff.mpr
+      intro m hm
+      have bound := margins.2.2.2.1 m hm
+      rw [left] at limit
+      simp [show ¬ a < m.1 by omega]
+    have same : gapBalance a b floor = gapBalance a b kept := by
+      rw [gapBalance, gapBalance, balanceWhere, balanceWhere, splits, List.filter_append, omitted, List.nil_append]
+    rw [same]
+    change (a, b) ∈ added.pointsLeftToRight.zip added.pointsLeftToRight.tail at gap
+    rw [Run.pointsLeftToRight_eq] at gap
+    exact gapBalance_with_endpoints allBounds ends between (a, b)
+      (by simpa [Run.marksLeftToRight, reverseDir, added] using gap)
+  refine ⟨cut + 1, marks.reverse, by have := margins.1; omega, margins.2.1, ?_,
+    addedOrdered, sub.reverse, ?_, gaps⟩
+  · have := margins.2.2.1
+    omega
+  · simpa only [List.map_reverse] using congrArg List.reverse marksRead
 
 /-- A balanced match into a suffix of the highest run gives a new
 highest run, preserving a leftmost start. Its finish stops before the
@@ -1616,107 +1744,32 @@ theorem exists_check_append_matched_suffix_west_of_highest_forward {past : List 
     change (last.marks.map (fun m : Mark => (3 * m.1, m.2))).map Prod.snd = last.marks.map Prod.snd
     rw [List.map_map]
     exact List.map_congr_left (fun _ _ => rfl)
-  obtain ⟨skipped, parts⟩ := part
-  obtain ⟨discarded, kept, splits, _, keptRead⟩ := List.map_eq_append_iff.mp (labels.trans parts.symm)
-  have pieces := List.pairwise_append.mp (splits ▸ sorted)
-  obtain ⟨marks, marksRead, keptSub, ends, between⟩ := fit.positioned kept keptRead pieces.2.1
-  have sub : marks.Sublist previous.marks := splits.symm ▸ List.sublist_append_of_sublist_right keptSub
-  let cut := (discarded.getLast?.map Prod.fst).getD previous.start
-  have prevLeft : previous.left = previous.start := Nat.min_eq_left (of_decide_eq_true asc).le
-  have prevRight : previous.right = previous.finish := Nat.max_eq_right (of_decide_eq_true asc).le
-  have insidePrevious (m : Mark) (mem : m ∈ previous.marks) : previous.start < m.1 ∧ m.1 < previous.finish := by
-    simpa only [prevLeft, prevRight] using previous.mark_inside ordered mem
-  have gridMark (m : Mark) (mem : m ∈ previous.marks) : m.1 % 3 = 0 := by
-    obtain ⟨k, _, rfl⟩ := List.mem_map.mp mem
-    change (3 * k.1) % 3 = 0
-    omega
   have startGrid : previous.start % 3 = 0 := by
     change (3 * last.start) % 3 = 0
     omega
   have endGrid : previous.finish % 3 = 0 := by
     change (3 * last.finish) % 3 = 0
     omega
-  have margins : previous.start ≤ cut ∧ cut + 1 < previous.finish ∧ cut % 3 = 0 ∧
-      (∀ m ∈ discarded, m.1 ≤ cut) ∧ ∀ m ∈ kept, cut + 1 < m.1 := by
-    cases endCut : discarded.getLast? with
-    | none =>
-      have empty : discarded = [] := List.getLast?_eq_none_iff.mp endCut
-      have atStart : cut = previous.start := by simp [cut, endCut]
-      rw [atStart]
-      refine ⟨le_rfl, width, startGrid, by simp [empty], ?_⟩
-      intro m hm
-      have old : m ∈ previous.marks := splits.symm ▸ List.mem_append_right _ hm
-      have lt := (insidePrevious m old).1
-      have grid := gridMark m old
-      omega
-    | some p =>
-      have atMark : cut = p.1 := by simp [cut, endCut]
-      have pd : p ∈ discarded := List.mem_of_getLast? endCut
-      have old : p ∈ previous.marks := splits.symm ▸ List.mem_append_left _ pd
-      have limits := insidePrevious p old
-      have grid := gridMark p old
-      have widthCut : cut + 1 < previous.finish := by omega
-      refine ⟨by omega, widthCut, by simpa only [atMark] using grid, ?_, ?_⟩
-      · intro m hm
-        have nonempty : discarded ≠ [] := fun eq => by simp [eq] at endCut
-        have lastEq : discarded.getLast nonempty = p := by
-          rwa [List.getLast?_eq_some_getLast nonempty, Option.some.injEq] at endCut
-        have decomposition : discarded = discarded.dropLast ++ [p] := by
-          rw [← lastEq, List.dropLast_append_getLast]
-        have distinct := decomposition ▸ pieces.1
-        have prior := decomposition ▸ hm
-        rcases List.mem_append.mp prior with earlier | atLast
-        · exact atMark.symm ▸ ((List.pairwise_append.mp distinct).2.2 m earlier p (by simp)).le
-        · simpa only [List.mem_singleton.mp atLast, atMark] using (le_rfl : p.1 ≤ p.1)
-      · intro m hm
-        have lt := pieces.2.2 p pd m hm
-        have inOld : m ∈ previous.marks := splits.symm ▸ List.mem_append_right _ hm
-        have onGrid := gridMark m inOld
-        omega
-  let added : Run := ⟨previous.finish, cut + 1, previous.height + 1, marks.reverse⟩
-  have reverseDir : added.forward = false := decide_eq_false (Nat.not_lt_of_ge margins.2.1.le)
-  have left : added.left = cut + 1 := Nat.min_eq_right margins.2.1.le
-  have right : added.right = previous.finish := Nat.max_eq_left margins.2.1.le
-  have allBounds (m : Mark) (mem : m ∈ kept) : added.left < m.1 ∧ m.1 < added.right := by
-    rw [left, right]
-    exact ⟨margins.2.2.2.2 m mem, (insidePrevious m (splits.symm ▸ List.mem_append_right _ mem)).2⟩
-  have ascendingPoints : added.pointsLeftToRight.Pairwise (· < ·) := by
-    rw [Run.pointsLeftToRight_eq, Run.marksLeftToRight, reverseDir]
-    change (added.left :: (marks.reverse.reverse.map Prod.fst ++ [added.right])).Pairwise (· < ·)
-    rw [List.reverse_reverse, List.pairwise_cons, List.pairwise_append]
-    refine ⟨?_, List.pairwise_map.mpr (pieces.2.1.sublist keptSub), by simp, ?_⟩
-    · intro x hx
-      rcases List.mem_append.mp hx with marker | endpoint
-      · obtain ⟨m, hm, rfl⟩ := List.mem_map.mp marker
-        exact (allBounds m (keptSub.subset hm)).1
-      · obtain rfl := List.mem_singleton.mp endpoint
-        simpa only [left, right] using margins.2.1
-    · intro x hx y hy
-      obtain ⟨m, hm, rfl⟩ := List.mem_map.mp hx
-      obtain rfl := List.mem_singleton.mp hy
-      exact (allBounds m (keptSub.subset hm)).2
-  have addedOrdered : added.wellOrdered = true := by
-    have decreasing : added.points.Pairwise (fun a b => b < a) :=
-      List.pairwise_reverse.mp (by simpa [Run.pointsLeftToRight, reverseDir] using ascendingPoints)
-    exact List.all_eq_true.mpr (fun p hp => by simp [reverseDir, rel_of_adjacent decreasing hp])
-  have gaps (a b : Nat) (gap : (a, b) ∈ added.segments) : gapBalance a b previous.marks = 0 := by
-    have limit := (added.point_between_edges addedOrdered (Run.segment_endpoints_mem gap).1).1
-    have omitted : discarded.filter (fun m => a < m.1 && m.1 < b) = [] := by
-      apply List.filter_eq_nil_iff.mpr
-      intro m hm
-      have bound := margins.2.2.2.1 m hm
-      rw [left] at limit
-      simp [show ¬ a < m.1 by omega]
-    have same : gapBalance a b previous.marks = gapBalance a b kept := by
-      rw [gapBalance, gapBalance, balanceWhere, balanceWhere, splits, List.filter_append, omitted, List.nil_append]
-    rw [same]
-    change (a, b) ∈ added.pointsLeftToRight.zip added.pointsLeftToRight.tail at gap
-    rw [Run.pointsLeftToRight_eq] at gap
-    exact gapBalance_with_endpoints allBounds ends between (a, b)
-      (by simpa [Run.marksLeftToRight, reverseDir, added] using gap)
+  have prevLeft : previous.left = previous.start := Nat.min_eq_left (of_decide_eq_true asc).le
+  have prevRight : previous.right = previous.finish := Nat.max_eq_right (of_decide_eq_true asc).le
+  have bounds (m : Mark) (mem : m ∈ previous.marks) :
+      previous.start < m.1 ∧ m.1 < previous.finish ∧ m.1 % 3 = 0 := by
+    have located := previous.mark_inside ordered mem
+    rw [prevLeft, prevRight] at located
+    refine ⟨located.1, located.2, ?_⟩
+    obtain ⟨k, _, rfl⟩ := List.mem_map.mp mem
+    change (3 * k.1) % 3 = 0
+    omega
+  obtain ⟨stop, marks, lo, hi, offGrid, addedOrdered, sub, marksRead, gaps⟩ :=
+    exists_reversed_run_matching_suffix (height := previous.height + 1)
+      width startGrid endGrid sorted bounds (labels.symm ▸ part) fit
+  let added : Run := ⟨previous.finish, stop, previous.height + 1, marks⟩
+  have reverseDir : added.forward = false := decide_eq_false hi.not_gt
+  have left : added.left = stop := Nat.min_eq_right hi.le
+  have right : added.right = previous.finish := Nat.max_eq_left hi.le
   have matched := checksAgainst_of_matching_highest checked high (Nat.lt_succ_self previous.height)
-    ⟨by rw [left, prevLeft]; omega, by rw [right, prevRight]⟩ addedOrdered
-    (fun m hm => sub.subset (List.mem_reverse.mp hm)) gaps
+    ⟨by rw [left, prevLeft]; exact lo.le, by rw [right, prevRight]⟩ addedOrdered
+    (fun m hm => List.mem_reverse.mp (sub.subset hm)) gaps
   have grid (s : Run) (mem : s ∈ old) : s.start % 3 = 0 ∧ s.finish % 3 = 0 ∧
       ∀ m ∈ s.marks, m.1 % 3 = 0 := by
     obtain ⟨r, _, rfl⟩ := List.mem_map.mp (reindex ▸ mem)
@@ -1725,13 +1778,10 @@ theorem exists_check_append_matched_suffix_west_of_highest_forward {past : List 
     obtain ⟨k, _, rfl⟩ := List.mem_map.mp hm
     change (3 * k.1) % 3 = 0
     omega
-  have offGrid : added.finish % 3 ≠ 0 := by
-    change (cut + 1) % 3 ≠ 0
-    have := margins.2.2.1
-    omega
+  have finishOffGrid : added.finish % 3 ≠ 0 := offGrid
   have fresh : added.finish ∉ stationAbscissas old := by
     intro mem
-    apply offGrid
+    apply finishOffGrid
     rcases List.mem_append.mp mem with start | terminal
     · obtain ⟨r, hr, atStart⟩ := Option.mem_toList.mp start |> Option.mem_map.mp
       exact atStart ▸ (grid r (List.mem_of_mem_head? hr)).1
@@ -1739,7 +1789,7 @@ theorem exists_check_append_matched_suffix_west_of_highest_forward {past : List 
       exact atEnd ▸ (grid r hr).2.1
   have good := check_snoc_highest checked high (Nat.lt_succ_self previous.height)
     rfl (by simp [reverseDir, asc]) fresh
-    (fun s hs m hm eq => offGrid (eq ▸ (grid s hs).2.2 m hm)) sub.reverse matched
+    (fun s hs m hm eq => finishOffGrid (eq ▸ (grid s hs).2.2 m hm)) sub matched
   obtain ⟨first, rest, shape, startExtreme⟩ := extreme
   have path : old ++ [added] = terminalScale first :: (rest.map terminalScale ++ [added]) := by
     rw [reindex, shape, List.map_cons, List.cons_append]
@@ -1747,8 +1797,8 @@ theorem exists_check_append_matched_suffix_west_of_highest_forward {past : List 
   · rw [← path, show old = before ++ [previous] from rfl, word_snoc_run]
     rw [show word (before ++ [previous]) = word (past ++ [last]) from read]
     have spelled := congrArg (List.map (fun r => if r = Ray.north then Junction.north else Junction.south))
-      (congrArg List.reverse marksRead)
-    simpa only [added, Nat.lt_succ_self, Nat.not_succ_lt_self, ↓reduceIte, List.map_reverse, List.map_map,
+      marksRead
+    simpa only [added, Nat.lt_succ_self, Nat.not_succ_lt_self, ↓reduceIte, List.map_map,
       Function.comp_def, List.append_assoc, List.cons_append, List.nil_append] using
       congrArg (fun labels => word (past ++ [last]) ++ Junction.west :: labels) spelled
   · intro s mem
@@ -1765,9 +1815,8 @@ theorem exists_check_append_matched_suffix_west_of_highest_forward {past : List 
         rcases List.mem_cons.mp lm with rfl | later
         · exact le_rfl
         · exact (startExtreme last later).le.trans (Nat.min_le_left _ _)
-      have stop := margins.1
-      change 3 * last.start ≤ cut at stop
-      change 3 * first.start < cut + 1
+      change 3 * last.start < stop at lo
+      change 3 * first.start < stop
       omega
 
 /-- A balanced match against the final highest run can be drawn above

@@ -2792,17 +2792,9 @@ theorem three_east_extreme_finish_of_anchored_matches (left middle inner floor :
     simp only [reverseWord_append, reverseWord_valleyLabels,
       show reverseWord [.east] = [.west] from rfl, List.append_assoc]
   have marks := final_rays_of_word_suffix (turn := .west) rfl readLast
-  have cut : ∃ suffix, suffix <:+ middle.reverse ∧ Arrangable 0 0 left suffix := by
-    by_cases empty : left = []
-    · exact ⟨[], ⟨middle.reverse, by simp⟩, empty.symm ▸ Arrangable.done rfl⟩
-    · obtain ⟨kept, lastRay, beyond, parts, fit⟩ :=
-        opening.prefix_ending_at_match (by simpa using empty)
-      refine ⟨(kept ++ [lastRay]).reverse, ⟨beyond.reverse, ?_⟩, ?_⟩
-      · simp only [parts, List.reverse_append, List.append_assoc]
-      · simpa only [List.reverse_reverse] using fit.reverse
-  obtain ⟨suffix, part, fits⟩ := cut
+  obtain ⟨suffix, part, fits⟩ := opening.reverse_matches_suffix
   obtain ⟨head, tail, checked, tag, start⟩ := exists_check_append_matched_suffix_west_of_highest_forward
-    valid high forward extreme (marks.symm ▸ part) fits
+    valid high forward extreme (marks.symm ▸ part) (by simpa only [List.reverse_reverse] using fits)
   have reversed : word (head :: tail) = reverseWord whole := by
     rw [tag, show word (pre ++ [last]) = reverseWord descent from read]
     change reverseWord descent ++ [.west] ++ valleyLabels left.reverse = reverseWord whole

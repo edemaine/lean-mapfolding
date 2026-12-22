@@ -1,6 +1,7 @@
 import MapFolding.CorrectnessReduction
 import MapFolding.AlternatingFourTurnValley
 import MapFolding.SixRayFourTurnCertificates
+import MapFolding.TripleDescentCombinedFloor
 
 /-! Reduce the five-ray completeness cases to a finite, checked classification. -/
 
@@ -322,6 +323,7 @@ def RemainingNorthCompletenessAfterExposedSplits : Prop :=
     ¬ (DoubleDescentAscentDescent w ∨ DoubleDescentAscentDescent (reverseWord w)) →
     ¬ AlternatingFourTurnValley w →
     ¬ (MatchedTripleDescentValley w ∨ MatchedTripleDescentValley (reverseWord w)) →
+    ¬ (CombinedTripleDescentFloor w ∨ CombinedTripleDescentFloor (reverseWord w)) →
     ¬ HasClearFinishSplice w →
     FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true)
 
@@ -329,7 +331,7 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
     (∀ {n : Nat} (mv : Assignment (n + 1)), FlatFoldable mv → solveAssignment mv = true) ↔
       RemainingNorthCompletenessAfterExposedSplits := by
   constructor
-  · intro complete w _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ head last valley _ _ _ _ _ _ _ _ _
+  · intro complete w _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ head last valley _ _ _ _ _ _ _ _ _ _
     exact (solveAssignment_complete_iff_north_endpoint_with_east_before_west.mp complete) w head last valley
   · intro complete
     apply solveAssignment_complete_iff_remaining_north_cases_with_six_rays.mpr
@@ -347,11 +349,13 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
     · exact alternating.complete false folded
     by_cases triple : MatchedTripleDescentValley w ∨ MatchedTripleDescentValley (reverseWord w)
     · exact MatchedTripleDescentValley.complete_either_direction triple false folded
+    by_cases combined : CombinedTripleDescentFloor w ∨ CombinedTripleDescentFloor (reverseWord w)
+    · exact CombinedTripleDescentFloor.accepted_either_direction combined
     by_cases split : HasClearFinishSplice w
     · exact split.accepted
     · exact complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
         count adjusted reduced long separated highest smaller head last valley double pattern many rays larger leading
-        alternating triple split folded
+        alternating triple combined split folded
 
 /-- Both residual obligations suffice for correctness of the cached solver. -/
 theorem solveAssignment_correct_of_remaining_ceiling_and_exposed_split_cases
