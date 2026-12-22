@@ -858,8 +858,9 @@ junction on the page lies outside its inner tunnel. A ray can certify
 this by separating the gaps. Another turn on the same page as a ray
 can rule out nesting through its two links. When two consecutive turns
 share an outer tunnel, the neighboring rays also rule out nesting
-across the two folded pages. These rules apply when the terminal ceiling
-overlaps a retained interior gap.
+across the two folded pages. The rule uses either matching rays at the
+two turns or a consecutive matching ray beyond the second turn.
+These rules apply when the terminal ceiling overlaps a retained interior gap.
 A ceiling can span two anchors with the same strict
 containers when the slots agree with the ports on each folded page.
 Every insertion that encloses a retained tunnel has such anchors at

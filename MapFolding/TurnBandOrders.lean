@@ -245,11 +245,18 @@ private theorem opposite_turns_ray_outside (layout : TunnelWallOrder first word)
     (insideB : InsideTunnel (wallInterval layout.wallRank b) (wallInterval layout.wallRank outer))
     (insideC : InsideTunnel (wallInterval layout.wallRank c) (wallInterval layout.wallRank outer))
     (insideD : InsideTunnel (wallInterval layout.wallRank d) (wallInterval layout.wallRank outer))
-    (directions :
+    (directions : (
       (BelowTunnel (wallInterval layout.wallRank a) (wallInterval layout.wallRank b) ∧
         BelowTunnel (wallInterval layout.wallRank d) (wallInterval layout.wallRank c)) ∨
       (BelowTunnel (wallInterval layout.wallRank b) (wallInterval layout.wallRank a) ∧
-        BelowTunnel (wallInterval layout.wallRank c) (wallInterval layout.wallRank d))) :
+        BelowTunnel (wallInterval layout.wallRank c) (wallInterval layout.wallRank d))) ∨
+      ∃ (next : Fin n) (far : Fin (n + 1)),
+        next ≠ k ∧ next.val % 2 = k.val % 2 ∧ (word next).switchWalls = true ∧
+        ((next.castSucc = d ∧ next.succ = far) ∨ (next.castSucc = far ∧ next.succ = d)) ∧
+        ((BelowTunnel (wallInterval layout.wallRank d) (wallInterval layout.wallRank c) ∧
+          BelowTunnel (wallInterval layout.wallRank d) (wallInterval layout.wallRank far)) ∨
+         (BelowTunnel (wallInterval layout.wallRank c) (wallInterval layout.wallRank d) ∧
+          BelowTunnel (wallInterval layout.wallRank far) (wallInterval layout.wallRank d)))) :
     ¬ InsideTunnel (wallInterval layout.wallRank a) (wallInterval layout.wallRank c) ∧
       ¬ InsideTunnel (wallInterval layout.wallRank a) (wallInterval layout.wallRank d) := by
   let I := wallInterval layout.wallRank
@@ -293,10 +300,49 @@ private theorem opposite_turns_ray_outside (layout : TunnelWallOrder first word)
   have bWidth := layout.ordered b
   have cWidth := layout.ordered c
   have dWidth := layout.ordered d
-  rcases bc with separated | separated <;> rcases directions with dir | dir <;>
-    simp only [I, BelowTunnel, InsideTunnel, wallInterval] at firstPair secondPair separated dir ⊢ <;>
-    exact ⟨by omega, by omega⟩
+  have notC : ¬ InsideTunnel (I a) (I c) := by
+    rcases bc with separated | separated <;>
+      simp only [I, BelowTunnel, InsideTunnel, wallInterval] at firstPair separated ⊢ <;> omega
+  refine ⟨notC, ?_⟩
+  rcases directions with ordinary | ⟨next, far, ne, page, ray, ends, direction⟩
+  · rcases bc with separated | separated <;> rcases ordinary with dir | dir <;>
+      simp only [I, BelowTunnel, InsideTunnel, wallInterval] at firstPair secondPair separated dir ⊢ <;> omega
+  · intro inD
+    have membership :
+        (InsideTunnel (I k.castSucc) (I d) ∨ InsideTunnel (I k.castSucc) (I far)) ↔
+        (InsideTunnel (I k.succ) (I d) ∨ InsideTunnel (I k.succ) (I far)) := by
+      have h := layout.other_gap_inside_ray_of_same_page ne page ray
+      dsimp only at h
+      rcases ends with ⟨l,r⟩ | ⟨l,r⟩ <;> rw [l,r] at h
+      · exact h
+      · exact ⟨fun p => (h.mp (p.elim Or.inr Or.inl)).elim Or.inr Or.inl,
+          fun p => (h.mpr (p.elim Or.inr Or.inl)).elim Or.inr Or.inl⟩
+    have bInFar : InsideTunnel (I b) (I far) := by
+      have hd := (compare rEnds (fun _ inc =>
+        layout.turn_inner_not_inside_ray_gap tNe trPage tTurn rRay tEnds bothR.1 bothR.2 inc)).2
+      rcases kEnds with ⟨l,r⟩ | ⟨l,r⟩ <;> rw [l,r] at membership
+      · exact (membership.mp (Or.inl inD)).resolve_left hd
+      · exact (membership.mpr (Or.inl inD)).resolve_left hd
+    rcases bc with separated | separated <;> rcases direction with dir | dir <;>
+      simp only [I, BelowTunnel, InsideTunnel, wallInterval] at firstPair secondPair separated dir inD bInFar ⊢ <;>
+      omega
 
+private theorem opposite_ray_steps (layout : TunnelWallOrder first word)
+    {k r : Fin n} (ray : (word k).switchWalls = true) (same : word k = word r)
+    (phase : tunnelPhase first word r.castSucc = !(tunnelPhase first word k.castSucc)) :
+    (BelowTunnel (wallInterval layout.wallRank k.castSucc) (wallInterval layout.wallRank k.succ) ∧
+      BelowTunnel (wallInterval layout.wallRank r.succ) (wallInterval layout.wallRank r.castSucc)) ∨
+    (BelowTunnel (wallInterval layout.wallRank k.succ) (wallInterval layout.wallRank k.castSucc) ∧
+      BelowTunnel (wallInterval layout.wallRank r.castSucc) (wallInterval layout.wallRank r.succ)) := by
+  have left := layout.step k
+  have right := layout.step r
+  rw [← same, phase] at right
+  cases read : word k <;> simp [read, Junction.switchWalls] at ray
+  all_goals
+    cases ph : tunnelPhase first word k.castSucc <;>
+      simp only [read, ph, Bool.not_true, Bool.not_false, TunnelStep, ite_true, ite_false,
+        Bool.false_eq_true] at left right <;>
+      first | exact Or.inl ⟨left,right⟩ | exact Or.inr ⟨left,right⟩
 
 private theorem ordered_rays_across_two_turns (layout : TunnelWallOrder first word)
     {k t j r : Fin n} (indices : k.val + 1 = t.val ∧ t.val + 1 = j.val ∧ j.val + 1 = r.val)
@@ -312,19 +358,15 @@ private theorem ordered_rays_across_two_turns (layout : TunnelWallOrder first wo
   have phase : tunnelPhase first word r.castSucc = !(tunnelPhase first word k.castSucc) := by
     rw [← jToR, tunnelPhase_succ, jTurn, Bool.xor_false, ← tToJ, tunnelPhase_succ, tTurn,
       Bool.xor_false, ← kToT, tunnelPhase_succ, ray, Bool.xor_true]
-  have left := layout.step k
-  have right := layout.step r
-  rw [← same, phase] at right
-  cases read : word k <;> simp [read, Junction.switchWalls] at ray
-  all_goals
-    cases ph : tunnelPhase first word k.castSucc <;>
-      simp only [read, ph, Bool.not_true, Bool.not_false, TunnelStep, ite_true, ite_false,
-        Bool.false_eq_true] at left right <;>
-      first | exact Or.inl ⟨left,right⟩ | exact Or.inr ⟨left,right⟩
+  exact layout.opposite_ray_steps ray same phase
 
 end MapFolding.TunnelWallOrder
 
 namespace MapFolding
+
+/-- The next junction in the selected traversal. -/
+def ConsecutiveJunctions {n : Nat} (forward : Bool) (a b : Fin n) : Prop :=
+  if forward then a.val + 1 = b.val else b.val + 1 = a.val
 
 /-- The junctions are successive along one of the two traversals. -/
 def ConsecutiveFour {n : Nat} (forward : Bool) (a b c d : Fin n) : Prop :=
@@ -348,7 +390,9 @@ the nearer tunnel of the other ray. The rays have the same label
 and face each other across two turns with a common outer tunnel. -/
 theorem not_nested_across_two_turns (layout : TunnelWallOrder first word)
     {k t j r e : Fin n} {forward : Bool} (consecutive : ConsecutiveFour forward k t j r)
-    (kRay : (word k).switchWalls = true) (same : word k = word r)
+    (kRay : (word k).switchWalls = true)
+    (labels : word k = word r ∨ ∃ next, ConsecutiveJunctions forward r next ∧
+      word r = word next ∧ (word r).switchWalls = true)
     (tTurn : (word t).switchWalls = false) (jTurn : (word j).switchWalls = false)
     (eNe : e ≠ r) (page : r.val % 2 = e.val % 2)
     {p : Fin (n + 1)}
@@ -369,7 +413,8 @@ theorem not_nested_across_two_turns (layout : TunnelWallOrder first word)
   let c := traversalBefore forward r
   let d := traversalAfter forward r
   let o := traversalAfter forward t
-  have rRay : (word r).switchWalls = true := same ▸ kRay
+  have rRay : (word r).switchWalls = true :=
+    labels.elim (fun same => same ▸ kRay) (fun ⟨_,_,_,ray⟩ => ray)
   have kEnds : (k.castSucc = a ∧ k.succ = b) ∨ (k.castSucc = b ∧ k.succ = a) := by
     cases forward <;> first | exact Or.inl ⟨rfl,rfl⟩ | exact Or.inr ⟨rfl,rfl⟩
   have rEnds : (r.castSucc = c ∧ r.succ = d) ∨ (r.castSucc = d ∧ r.succ = c) := by
@@ -400,14 +445,52 @@ theorem not_nested_across_two_turns (layout : TunnelWallOrder first word)
     cases forward <;> simp only [ConsecutiveFour, Bool.false_eq_true, ite_true, ite_false] at consecutive <;>
       simp only [b,c,traversalAfter,traversalBefore,Bool.false_eq_true,ite_false,ite_true,Fin.val_castSucc,Fin.val_succ] at eq <;> omega
   have relative :
-      (BelowTunnel (wallInterval layout.wallRank a) (wallInterval layout.wallRank b) ∧
+      ((BelowTunnel (wallInterval layout.wallRank a) (wallInterval layout.wallRank b) ∧
         BelowTunnel (wallInterval layout.wallRank d) (wallInterval layout.wallRank c)) ∨
       (BelowTunnel (wallInterval layout.wallRank b) (wallInterval layout.wallRank a) ∧
-        BelowTunnel (wallInterval layout.wallRank c) (wallInterval layout.wallRank d)) := by
-    cases forward
-    · have orders := layout.ordered_rays_across_two_turns consecutive rRay same.symm jTurn tTurn
-      exact orders.imp (fun e => ⟨e.2,e.1⟩) (fun e => ⟨e.2,e.1⟩)
-    · exact layout.ordered_rays_across_two_turns consecutive kRay same tTurn jTurn
+        BelowTunnel (wallInterval layout.wallRank c) (wallInterval layout.wallRank d))) ∨
+      ∃ (next : Fin n) (far : Fin (n + 1)),
+        next ≠ k ∧ next.val % 2 = k.val % 2 ∧ (word next).switchWalls = true ∧
+        ((next.castSucc = d ∧ next.succ = far) ∨ (next.castSucc = far ∧ next.succ = d)) ∧
+        ((BelowTunnel (wallInterval layout.wallRank d) (wallInterval layout.wallRank c) ∧
+          BelowTunnel (wallInterval layout.wallRank d) (wallInterval layout.wallRank far)) ∨
+        (BelowTunnel (wallInterval layout.wallRank c) (wallInterval layout.wallRank d) ∧
+          BelowTunnel (wallInterval layout.wallRank far) (wallInterval layout.wallRank d))) := by
+    rcases labels with same | ⟨next, follows, same, _⟩
+    · refine Or.inl ?_
+      cases forward
+      · have orders := layout.ordered_rays_across_two_turns consecutive rRay same.symm jTurn tTurn
+        exact orders.imp (fun e => ⟨e.2,e.1⟩) (fun e => ⟨e.2,e.1⟩)
+      · exact layout.ordered_rays_across_two_turns consecutive kRay same tTurn jTurn
+    · let far := traversalAfter forward next
+      have nextRay : (word next).switchWalls = true := same ▸ rRay
+      have skPage : next.val % 2 = k.val % 2 := by
+        cases forward <;>
+          simp only [ConsecutiveFour, ConsecutiveJunctions, Bool.false_eq_true, ite_true, ite_false]
+            at consecutive follows <;> omega
+      have skNe : next ≠ k := by
+        intro eq
+        have same := congrArg Fin.val eq
+        cases forward <;>
+          simp only [ConsecutiveFour, ConsecutiveJunctions, Bool.false_eq_true, ite_true, ite_false]
+            at consecutive follows <;> omega
+      refine Or.inr ⟨next, far, skNe, skPage, nextRay, ?_, ?_⟩
+      · cases forward
+        · exact Or.inr ⟨rfl, Fin.ext follows⟩
+        · exact Or.inl ⟨Fin.ext follows.symm, rfl⟩
+      · cases forward
+        · have join : next.succ = r.castSucc := Fin.ext follows
+          have phase : tunnelPhase first word r.castSucc = !(tunnelPhase first word next.castSucc) := by
+            rw [← join, tunnelPhase_succ, nextRay, Bool.xor_true]
+          have orders := layout.opposite_ray_steps nextRay same.symm phase
+          rw [join] at orders
+          exact orders.elim (fun e => Or.inr ⟨e.2,e.1⟩) (fun e => Or.inl ⟨e.2,e.1⟩)
+        · have join : r.succ = next.castSucc := Fin.ext follows
+          have phase : tunnelPhase first word next.castSucc = !(tunnelPhase first word r.castSucc) := by
+            rw [← join, tunnelPhase_succ, rRay, Bool.xor_true]
+          have orders := layout.opposite_ray_steps rRay same phase
+          rw [← join] at orders
+          exact orders.elim (fun e => Or.inr e) (fun e => Or.inl e)
   obtain ⟨notC, notD⟩ := layout.opposite_turns_ray_outside kNe rNe p₁ p₂ jTurn tTurn kRay rRay
     jEnds tEnds kEnds rEnds ne aIn bIn cIn dIn relative
   let I := wallInterval layout.wallRank

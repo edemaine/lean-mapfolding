@@ -919,9 +919,9 @@ theorem exists_layout_of_attachable_local_maximum {w : List Junction}
       | ofInside rise _ ih => exact .ofInside (rising rise) ih
       | turn s r host sOld rOld samePage turn ray arms atRay l rr =>
         exact .turn s r host sOld rOld samePage turn ray arms atRay (rising l) (rising rr)
-      | oppositeTurns forward k t s r e kOld tOld sOld rOld eOld sequence ray same tTurn sTurn
+      | oppositeTurns forward k t s r e kOld tOld sOld rOld eOld sequence ray labels tTurn sTurn
           eNe page probe aIn bIn cIn dIn atQ =>
-        exact .oppositeTurns forward k t s r e kOld tOld sOld rOld eOld sequence ray same tTurn sTurn
+        exact .oppositeTurns forward k t s r e kOld tOld sOld rOld eOld sequence ray labels tTurn sTurn
           eNe page probe (rising aIn) (rising bIn) (rising cIn) (rising dIn) atQ
     exact fun r old ne side => (separated r old ne side).imp preserveNonNesting preserveNonNesting
   have connected := single_top_component_of_no_separator ord inj (fun {_ _} => stations) valid noSeparator

@@ -1111,7 +1111,9 @@ inductive GapCannotNest {w : List Junction} (x : WordPoint w → Nat) (h : RunIn
   | oppositeTurns {p q} (forward : Bool) (k t j r e : Fin w.length) :
       k ≠ removed → t ≠ removed → j ≠ removed → r ≠ removed → e ≠ removed →
       ConsecutiveFour forward k t j r →
-      (w.get k).switchWalls = true → w.get k = w.get r →
+      (w.get k).switchWalls = true →
+      (w.get k = w.get r ∨ ∃ next : Fin w.length, next ≠ removed ∧ ConsecutiveJunctions forward r next ∧
+        w.get r = w.get next ∧ (w.get r).switchWalls = true) →
       (w.get t).switchWalls = false → (w.get j).switchWalls = false →
       e ≠ r → r.val % 2 = e.val % 2 →
       ((e.castSucc = p ∧ e.succ = traversalBefore forward k) ∨
@@ -1431,7 +1433,7 @@ theorem exists_layout_of_final_gap_of_attachment_anchor_or_turn {w : List Juncti
           simpa only [cut, Fin.val_cast, Fin.val_castSucc] using page
         exact before.turn_inner_not_inside_ray_gap ne page' sTurn' rRay' ends'
           (nestAlong l r.castSucc host (left r) rfl) (nestAlong rr r.succ host (right r) rfl) atRay'
-      | oppositeTurns forward k t j r e kOld tOld jOld rOld eOld sequence ray same tTurn jTurn
+      | oppositeTurns forward k t j r e kOld tOld jOld rOld eOld sequence ray labels tTurn jTurn
           eNe page probe aIn bIn cIn dIn atQ =>
         intro p q ep eq
         obtain ⟨k, rfl⟩ := prefixCut k kOld
@@ -1441,7 +1443,14 @@ theorem exists_layout_of_final_gap_of_attachment_anchor_or_turn {w : List Juncti
         obtain ⟨e, rfl⟩ := prefixCut e eOld
         have sequence' : ConsecutiveFour forward k t j r := by
           simpa only [ConsecutiveFour, cut, Fin.val_cast, Fin.val_castSucc] using sequence
-        have matchRays := (cutLabel k).symm.trans (same.trans (cutLabel r))
+        have matchRays : v.get k = v.get r ∨ ∃ next : Fin v.length, ConsecutiveJunctions forward r next ∧
+            v.get r = v.get next ∧ (v.get r).switchWalls = true := by
+          rcases labels with same | ⟨next, nextOld, follows, same, isRay⟩
+          · exact Or.inl ((cutLabel k).symm.trans (same.trans (cutLabel r)))
+          · obtain ⟨next, rfl⟩ := prefixCut next nextOld
+            refine Or.inr ⟨next, ?_, (cutLabel r).symm.trans (same.trans (cutLabel next)),
+              cutLabel r ▸ isRay⟩
+            simpa only [ConsecutiveJunctions, cut, Fin.val_cast, Fin.val_castSucc] using follows
         have eNe' : e ≠ r := fun eq => eNe (congrArg cut eq)
         have page' : r.val % 2 = e.val % 2 := by
           simpa only [cut, Fin.val_cast, Fin.val_castSucc] using page
@@ -1880,7 +1889,7 @@ theorem exists_layout_of_initial_gap_of_attachment_anchor_or_turn {w : List Junc
             exact pathReverse rr
           · rw [right]
             exact pathReverse l
-        | oppositeTurns forward k t s r probeCut kOld tOld sOld rOld vOld sequence ray same tTurn sTurn
+        | oppositeTurns forward k t s r probeCut kOld tOld sOld rOld vOld sequence ray labels tTurn sTurn
             vNe page probe aIn bIn cIn dIn atQ =>
           have pattern : ConsecutiveFour (!forward) (rev k) (rev t) (rev s) (rev r) := by
             have := k.isLt
@@ -1890,7 +1899,7 @@ theorem exists_layout_of_initial_gap_of_attachment_anchor_or_turn {w : List Junc
             cases forward <;>
               simp only [ConsecutiveFour, rev, reverseIndex_val, Bool.not_true, Bool.not_false,
                 Bool.false_eq_true, ite_true, ite_false] at sequence ⊢ <;> omega
-          have labels (i : Fin w.length) : v.get (rev i) = (w.get i).reverseTurn := by
+          have readLabel (i : Fin w.length) : v.get (rev i) = (w.get i).reverseTurn := by
             let ri := rev i
             have index : w.length - 1 - ri.val = i.val := by
               rw [reverseIndex_val]
@@ -1901,7 +1910,19 @@ theorem exists_layout_of_initial_gap_of_attachment_anchor_or_turn {w : List Junc
             simp only [reverseWord, List.getElem_map, List.getElem_reverse]
             congr 1
             exact congrArg w.get (Fin.ext (by simpa only [List.length_reverse] using index))
-          have sameLabels := (labels k).trans ((congrArg Junction.reverseTurn same).trans (labels r).symm)
+          have sameLabels : v.get (rev k) = v.get (rev r) ∨
+              ∃ next : Fin v.length, next ≠ j ∧ ConsecutiveJunctions (!forward) (rev r) next ∧
+                v.get (rev r) = v.get next ∧ (v.get (rev r)).switchWalls = true := by
+            rcases labels with same | ⟨next, nextOld, follows, same, isRay⟩
+            · exact Or.inl ((readLabel k).trans ((congrArg Junction.reverseTurn same).trans (readLabel r).symm))
+            · refine Or.inr ⟨rev next, retained nextOld, ?_,
+                (readLabel r).trans ((congrArg Junction.reverseTurn same).trans (readLabel next).symm),
+                (reverseRay r).trans isRay⟩
+              have := r.isLt
+              have := next.isLt
+              cases forward <;>
+                simp only [ConsecutiveJunctions, rev, reverseIndex_val, Bool.not_true, Bool.not_false,
+                  Bool.false_eq_true, ite_true, ite_false] at follows ⊢ <;> omega
           refine .oppositeTurns (!forward) (rev k) (rev t) (rev s) (rev r) (rev probeCut)
             (retained kOld) (retained tOld) (retained sOld) (retained rOld) (retained vOld)
             pattern ((reverseRay k).trans ray) sameLabels ((reverseRay t).trans tTurn) ((reverseRay s).trans sTurn)
