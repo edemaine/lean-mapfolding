@@ -3584,6 +3584,101 @@ private theorem exists_ray_runs_of_four_turns {w : List Junction} {a b c d : Jun
   obtain ⟨left, rfl⟩ := starts
   exact ⟨left, down, floor, up, right, by simp [List.append_assoc]⟩
 
+open RayDiagram RayMatching in
+/-- Allow any leading west turns before an east-east-west-east
+configuration. The inner three-turn match gives a highest finish
+in one reading direction, where the remaining turns form a peak. -/
+theorem highestFinishContinuation_of_double_descent_ascent_descent (first : Bool)
+    (leading : List Junction) (noEast : .east ∉ leading)
+    (opening down floor up right : List Ray) (hasDown : down ≠ []) :
+    let w := leading ++ valleyLabels opening ++ [.east] ++ valleyLabels down ++ [.east] ++
+      valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right
+    FlatFoldable (Assignment.fromJunctions first w.get) → HighestFinishContinuation w := by
+  intro w folded
+  let front := leading ++ valleyLabels opening ++ [Junction.east] ++ valleyLabels down
+  let core := [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right
+  have read : w = front ++ core := by simp only [w, front, core, List.append_assoc]
+  have coreFactor : w = (leading ++ valleyLabels opening ++ [.east]) ++
+      ((valleyLabels down ++ core) ++ []) := by
+    simp only [read, front, List.append_assoc, List.append_nil]
+  have factor := flatFoldable_of_factor first (leading ++ valleyLabels opening ++ [.east])
+    (valleyLabels down ++ core) [] (coreFactor ▸ folded)
+  have factorRead : valleyLabels down ++ core = valleyLabels down ++ [.east] ++
+      valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right := by
+    simp only [core, List.append_assoc]
+  have accepted := (solveWordCached_iff_flatFoldable_of_alternating_three_turns
+    first down floor up right).mpr (factorRead ▸ factor)
+  rcases three_turn_rays_matches_of_solveWordCached down floor up right hasDown accepted with
+    ⟨net, fit⟩ | ⟨pre, underLast, beyondLast, floorRead, fitLast, fitAscent⟩
+  · let suffix := valleyLabels up ++ [.east] ++ valleyLabels right
+    have noWest : .west ∉ suffix := by simp [suffix, no_west_in_ray_labels]
+    obtain ⟨pre, last, checked, tag, high⟩ :=
+      highest_finish_cap_of_double_descent_match leading noEast opening down floor hasDown fit
+    refine ⟨pre, last, suffix, checked, high, (fun valley => noWest (valley.subset (by simp))), Or.inl ?_⟩
+    simp only [w, suffix, tag, List.append_assoc]
+  · obtain ⟨bottom, foot, entry, far, middle, last, checked, tag, _⟩ :=
+      exists_positioned_three_turn_rays_of_nested_match [] pre underLast beyondLast up right fitLast fitAscent
+    conv at tag => rhs; rw [← floorRead]
+    change _ = core at tag
+    obtain ⟨pre, roof, valid, backwards, high⟩ := exists_check_reverseWord_of_highest_start checked (by
+      intro r mem
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+      rcases mem with rfl | rfl | rfl
+      · exact (by decide : 0 < 3)
+      · exact (by decide : 2 < 3)
+      · exact (by decide : 1 < 3))
+    have reversePrefix : ¬ [.east,.west] <+ reverseWord front := by
+      have noWest : .west ∉ valleyLabels opening ++ [.east] ++ valleyLabels down := by
+        simp [no_west_in_ray_labels]
+      have reverseNoWest : .west ∉ reverseWord leading := by
+        intro mem
+        obtain ⟨j, hj, eq⟩ := List.mem_map.mp mem
+        have east : j = .east := by cases j <;> simp_all [Junction.reverseTurn]
+        exact noEast (east ▸ List.mem_reverse.mp hj)
+      rw [show front = leading ++ (valleyLabels opening ++ [.east] ++ valleyLabels down) from
+        by simp only [front, List.append_assoc], reverseWord_append]
+      exact no_valley_append_of_no_east_of_no_west (no_east_in_reverseWord noWest) reverseNoWest
+    exact ⟨pre, roof, reverseWord front, valid, high, reversePrefix,
+      Or.inr (by rw [read, reverseWord_append, backwards, tag])⟩
+
+/-- The final four turns are east, east, west, east, with only west
+turns before them. Ray runs can have any length. -/
+def DoubleDescentAscentDescent (w : List Junction) : Prop :=
+  ∃ leading suffix, w = leading ++ suffix ∧ .east ∉ leading ∧
+    suffix.filter (fun j => !j.switchWalls) = [.east, .east, .west, .east]
+
+theorem DoubleDescentAscentDescent.highestFinishContinuation {w : List Junction}
+    (shape : DoubleDescentAscentDescent w) (reduced : TurnContraction.NoEqualTurnPair w)
+    (first : Bool) (folded : FlatFoldable (Assignment.fromJunctions first w.get)) :
+    HighestFinishContinuation w := by
+  obtain ⟨leading, suffix, rfl, noEast, turns⟩ := shape
+  obtain ⟨opening, down, floor, up, right, rfl⟩ := exists_ray_runs_of_four_turns turns
+  have marked : down ≠ [] := by
+    rintro rfl
+    apply reduced
+    refine ⟨leading ++ valleyLabels opening,
+      valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right, true, ?_⟩
+    simp [valleyLabels, List.append_assoc]
+  have read : leading ++ (valleyLabels opening ++ [.east] ++ valleyLabels down ++ [.east] ++
+      valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right) =
+      leading ++ valleyLabels opening ++ [.east] ++ valleyLabels down ++ [.east] ++
+        valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right := by
+    simp only [List.append_assoc]
+  rw [read] at folded ⊢
+  exact highestFinishContinuation_of_double_descent_ascent_descent first
+    leading noEast opening down floor up right marked folded
+
+theorem DoubleDescentAscentDescent.complete_either_direction {w : List Junction}
+    (shape : DoubleDescentAscentDescent w ∨ DoubleDescentAscentDescent (reverseWord w))
+    (reduced : TurnContraction.NoEqualTurnPair w) (first : Bool)
+    (folded : FlatFoldable (Assignment.fromJunctions first w.get)) :
+    solveWordCached w = true := by
+  rcases shape with forward | backward
+  · exact (forward.highestFinishContinuation reduced first folded).accepted
+  · rw [← solveWordCached_reverseWord w]
+    exact (backward.highestFinishContinuation (noEqualTurnPair_reverseWord reduced) first
+      ((flatFoldable_iff_reverseWord first w).mp folded)).accepted
+
 /-- The four-turn families with a double descent followed by a double
 ascent or an ascent and descent, including the reversed traversal. -/
 def DoubleDescentFourTurns (w : List Junction) : Prop :=

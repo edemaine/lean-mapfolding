@@ -919,7 +919,9 @@ pair preserves the drawing checks and the rising paths that certify
 the anchor slots or the placement of a final run just inside the roof.
 The remaining north-opening completeness cases have at least six ray
 letters and four turns. They exclude both double-descent valley orientations
-and the turn sequences EEWE, EEWW, and WEWW. They also exclude words
+and the turn sequences EEWE, EEWW, and WEWW. The EEWE reduction also
+allows arbitrary leading west turns, in either traversal direction.
+They also exclude words
 admitting a splice of factors with extreme finishes. Each factor can
 continue towards the splice through any sequence of checked bridges and
 words without east turns. A bridge has extreme endpoints at opposite
@@ -1300,6 +1302,9 @@ The east-east-west-east pattern is also correct for all ray-run lengths.
 If its first run is highest, removing that run preserves the checked
 suffix. Otherwise the inner valley has an anchored left match.
 The same two match constructions supply soundness and completeness.
+For completeness, each match yields a highest finish facing the rest of
+the word. In the nested case the highest finish appears in reverse, where
+the original leading west turns come after the reversed descents.
 The west-east-west finish uses a long ray extension to force the nested
 match in reverse. Its positioned drawing starts beyond all lower runs.
 For east-west-east with an unmarked ascent, the opening arm can be
