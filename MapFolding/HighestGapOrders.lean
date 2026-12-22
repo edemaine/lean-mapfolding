@@ -831,13 +831,20 @@ def EndpointAttachmentHasAnchor {w : List Junction}
   (∃ j : Fin w.length, g = 0 ∧ j.castSucc = g ∧ EndpointCeilingAnchor x h j g j.succ) ∨
   (∃ j : Fin w.length, g = Fin.last w.length ∧ j.succ = g ∧ EndpointCeilingAnchor x h j g j.castSucc)
 
+/-- A turn on the attaching page can protect the terminal port from the retained links. -/
+def EndpointAttachmentHasProtectingTurn {w : List Junction}
+    (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g : Gap w) : Prop :=
+  (∃ j : Fin w.length, g = 0 ∧ j.castSucc = g ∧ EndpointTurnExposure x h j g j.succ) ∨
+  (∃ j : Fin w.length, g = Fin.last w.length ∧ j.succ = g ∧ EndpointTurnExposure x h j g j.castSucc)
+
 /-- A gap whose run is highest at every abscissa admits one of the
 highest-gap constructions after raising its run. -/
 def HasAttachableLocalMaximum {w : List Junction}
     (x : WordPoint w → Nat) (h : RunIndex w → Nat) : Prop :=
   ∃ q : Gap w, (∀ p t, RunContains x q t → RunContains x p t → h (gapRun w p) ≤ h (gapRun w q)) ∧
     (EndpointAttachmentHasRisingPaths x h q ∨ EndpointAttachmentExposed x h q ∨
-      EndpointAttachmentHasAnchor x h q ∨ ∃ j, VisibleToGap x h j q)
+      EndpointAttachmentHasAnchor x h q ∨ EndpointAttachmentHasProtectingTurn x h q ∨
+      ∃ j, VisibleToGap x h j q)
 
 /-- Lift a local maximum and use its attachment or its visible ray
 to construct an order of the original drawing. -/
@@ -894,10 +901,21 @@ theorem exists_layout_of_attachable_local_maximum {w : List Junction}
       · exact Or.inr (Or.inr (Or.inr ⟨rising low, rising high⟩))
     · exact Or.inr (Or.inl ⟨eq, rising inside, rising within⟩)
     · exact Or.inr (Or.inr ⟨eq, rising inside, rising within⟩)
+  have turnExposure {j : Fin w.length} {roof port : Gap w}
+      (exposure : EndpointTurnExposure x h j roof port) : EndpointTurnExposure x hs j roof port := by
+    obtain ⟨k, outer, inner, old, page, turn, ends, band, inside, encloses, separated⟩ := exposure
+    refine ⟨k, outer, inner, old, page, turn, ends, rising band, rising inside,
+      fun p old notOuter => rising (encloses p old notOuter), ?_⟩
+    have preserveRaySeparation {a b : Gap w} (apart : SeparatedByRay x h a b) :
+        SeparatedByRay x hs a b := by
+      obtain ⟨r, ray, sides⟩ := apart
+      refine ⟨r, ray, sides.imp ?_ ?_⟩ <;>
+        exact fun s => ⟨s.1.imp id rising, s.2.imp id rising⟩
+    exact fun r old ne side => (separated r old ne side).imp preserveRaySeparation preserveRaySeparation
   have connected := single_top_component_of_no_separator ord inj (fun {_ _} => stations) valid noSeparator
   have within := highest_owns_all_gaps (order := ord) (injective := inj) valid connected top
   have produce : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x hs := by
-    rcases attach with paths | exposure | anchors | ⟨j, seen⟩
+    rcases attach with paths | exposure | anchors | protectedPort | ⟨j, seen⟩
     · rcases paths with ⟨j, rfl, atStart, paths⟩ | ⟨j, rfl, atEnd, paths⟩
       · exact exists_layout_of_initial_gap_with_rising_paths_to_attachment ord inj valid atStart top within
           (fun p ne port ov => rising (paths p (by simpa only [atStart] using ne) port
@@ -915,6 +933,11 @@ theorem exists_layout_of_attachable_local_maximum {w : List Junction}
           (Or.inr (anchor (atStart.symm ▸ found))) smaller first
       · exact exists_layout_of_final_gap_of_attachment_or_anchor ord inj valid atEnd top marks
           (Or.inr (anchor (atEnd.symm ▸ found))) smaller first
+    · rcases protectedPort with ⟨j, rfl, atStart, found⟩ | ⟨j, rfl, atEnd, found⟩
+      · exact exists_layout_of_initial_gap_of_attachment_anchor_or_turn ord inj valid atStart top within
+          (Or.inr (turnExposure (atStart.symm ▸ found))) smaller first
+      · exact exists_layout_of_final_gap_of_attachment_anchor_or_turn ord inj valid atEnd top marks
+          (Or.inr (turnExposure (atEnd.symm ▸ found))) smaller first
     have newVisible : ∃ k, VisibleToGap x hs k q := ⟨j, (same.visibleToGap_iff order j q).mpr seen⟩
     by_cases atStart : q = 0
     · subst q
@@ -1119,11 +1142,11 @@ theorem common_base_of_disjoint_upper_gaps
     weak p (fun eq => apart t atQ (eq ▸ atP))
   have invisible (j : Fin w.length) : ¬ VisibleToGap x h j q := by
     intro sees
-    exact noRaise ⟨q, maximal, Or.inr (Or.inr (Or.inr ⟨j, sees⟩))⟩
+    exact noRaise ⟨q, maximal, Or.inr (Or.inr (Or.inr (Or.inr ⟨j, sees⟩)))⟩
   have highest (p : Gap w) (ne : p ≠ g) := (weak p ne).trans_lt qLow
   have topInvisible (j : Fin w.length) : ¬ VisibleToGap x h j g := by
     intro sees
-    refine noRaise ⟨g, fun p t _ _ => ?_, Or.inr (Or.inr (Or.inr ⟨j, sees⟩))⟩
+    refine noRaise ⟨g, fun p t _ _ => ?_, Or.inr (Or.inr (Or.inr (Or.inr ⟨j, sees⟩)))⟩
     by_cases eq : p = g
     · exact eq ▸ le_rfl
     · exact (highest p eq).le
@@ -1295,7 +1318,7 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
     exact exists_layout_of_disjoint_ceiling_anchors order apart lower below anchors
   have noVisible (j : Fin w.length) : ¬ VisibleToGap x h j g := by
     intro sees
-    refine promote ⟨g, fun p _ _ _ => ?_, Or.inr (Or.inr (Or.inr ⟨j, sees⟩))⟩
+    refine promote ⟨g, fun p _ _ _ => ?_, Or.inr (Or.inr (Or.inr (Or.inr ⟨j, sees⟩)))⟩
     by_cases eq : p = g
     · rw [eq]
     · exact (highest p eq).le

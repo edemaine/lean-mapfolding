@@ -852,7 +852,11 @@ the remaining obligations in `solveAssignment_correct_iff_no_long_alternating_ru
 ceiling obligations for soundness with the remaining completeness case.
 The stronger reduction `solveAssignment_correct_of_highest_gaps_after_paired_caps`
 raises any locally highest run with a visible ray or an endpoint
-attachment. A ceiling can span two anchors with the same strict
+attachment. A turn on the attaching page can expose the terminal tunnel when
+it encloses the retained drawing and rays separate its inner tunnel from an
+incident gap of every other junction on the page. This applies when the
+terminal ceiling overlaps a retained interior gap.
+A ceiling can span two anchors with the same strict
 containers when the slots agree with the ports on each folded page.
 Every insertion that encloses a retained tunnel has such anchors at
 its extreme enclosed walls. The redraw preserves the checks and all

@@ -247,6 +247,90 @@ theorem exists_move_block_inside_terminal (old : TunnelWallOrder first word)
   intro p own
   exact ⟨(lr terminalLeft own).mpr (old.ordered _), (rl own terminalLeft).mpr le_rfl⟩
 
+/-- The two links of a turn divide its outer tunnel into three intervals.
+A link contained in the outer tunnel that has an endpoint outside the
+inner tunnel cannot pass between the walls of that inner tunnel. -/
+theorem walls_exposed_of_turn_bands (layout : TunnelWallOrder first word)
+    {j k : Fin n} (different : j ≠ k) (page : j.val % 2 = k.val % 2)
+    (turn : (word j).switchWalls = false) {outer inner port : Fin (n + 1)}
+    (ends : (j.castSucc = outer ∧ j.succ = inner) ∨
+      (j.castSucc = inner ∧ j.succ = outer))
+    (band : InsideTunnel (wallInterval layout.wallRank inner) (wallInterval layout.wallRank outer))
+    (portInside : InsideTunnel (wallInterval layout.wallRank port) (wallInterval layout.wallRank inner))
+    (left : InsideTunnel (wallInterval layout.wallRank k.castSucc) (wallInterval layout.wallRank outer))
+    (right : InsideTunnel (wallInterval layout.wallRank k.succ) (wallInterval layout.wallRank outer))
+    (outside : (¬ InsideTunnel (wallInterval layout.wallRank k.castSucc) (wallInterval layout.wallRank inner)) ∨
+      (¬ InsideTunnel (wallInterval layout.wallRank k.succ) (wallInterval layout.wallRank inner)))
+    (a b : Bool) :
+    let e := link word k b
+    ¬ BetweenWalls (layout.wallRank e.1).val (layout.wallRank e.2).val
+      (layout.wallRank (a, port)).val := by
+  let lo (g : Fin (n + 1)) := (layout.wallRank (false, g)).val
+  let hi (g : Fin (n + 1)) := (layout.wallRank (true, g)).val
+  let x := (layout.wallRank (b, k.castSucc)).val
+  let y := (layout.wallRank (b ^^ (word k).switchWalls, k.succ)).val
+  have separated := separated_cuts different page
+  have lne : k.castSucc ≠ inner := by
+    rcases ends with ⟨_, rfl⟩ | ⟨rfl, _⟩
+    · exact separated.2.2.1.symm
+    · exact separated.1.symm
+  have rne : k.succ ≠ inner := by
+    rcases ends with ⟨_, rfl⟩ | ⟨rfl, _⟩
+    · exact separated.2.2.2.symm
+    · exact separated.2.1.symm
+  have notInside (g : Fin (n + 1)) (ne : g ≠ inner)
+      (outside : ¬ InsideTunnel (wallInterval layout.wallRank g) (wallInterval layout.wallRank inner))
+      (side : Bool) :
+      (layout.wallRank (side, g)).val < lo inner ∨ hi inner < (layout.wallRank (side, g)).val := by
+    have forms := layout.laminar ne
+    change LaminarTunnels (lo g, hi g) (lo inner, hi inner) at forms
+    change ¬ (lo inner < lo g ∧ hi g < hi inner) at outside
+    have good : lo g < hi g := layout.ordered g
+    rcases forms with below | above | inside | contains <;>
+      simp only [BelowTunnel, InsideTunnel] at *
+    · cases side <;> change _ < lo inner ∨ hi inner < _ <;> first
+        | exact Or.inl (good.trans below)
+        | exact Or.inl below
+    · cases side <;> change _ < lo inner ∨ hi inner < _ <;> first
+        | exact Or.inr above
+        | exact Or.inr (above.trans good)
+    · exact (outside inside).elim
+    · cases side <;> first | exact Or.inl contains.1 | exact Or.inr contains.2
+  have lower : BetweenWalls (lo outer) (lo inner) x ↔
+      BetweenWalls (lo outer) (lo inner) y := by
+    have flat := layout.link_between_iff different page false b
+    dsimp only at flat
+    simp only [turn, Bool.xor_false] at flat
+    rcases ends with ⟨l, r⟩ | ⟨l, r⟩ <;> rw [l, r] at flat
+    · exact flat
+    · simpa only [BetweenWalls, or_comm] using flat
+  have upper : BetweenWalls (hi inner) (hi outer) x ↔
+      BetweenWalls (hi inner) (hi outer) y := by
+    have flat := layout.link_between_iff different page true b
+    dsimp only at flat
+    simp only [turn, Bool.xor_false] at flat
+    rcases ends with ⟨l, r⟩ | ⟨l, r⟩ <;> rw [l, r] at flat
+    · simpa only [BetweenWalls, or_comm] using flat
+    · exact flat
+  have bounds (g : Fin (n + 1)) {host : Fin (n + 1)}
+      (inside : InsideTunnel (wallInterval layout.wallRank g) (wallInterval layout.wallRank host))
+      (side : Bool) :
+      lo host < (layout.wallRank (side, g)).val ∧ (layout.wallRank (side, g)).val < hi host := by
+    change lo host < lo g ∧ hi g < hi host at inside
+    have good : lo g < hi g := layout.ordered g
+    cases side
+    · exact ⟨inside.1, good.trans inside.2⟩
+    · exact ⟨inside.1.trans good, inside.2⟩
+  have xb := bounds _ left b
+  have yb := bounds _ right (b ^^ (word k).switchWalls)
+  have atPort := bounds _ portInside a
+  change ¬ BetweenWalls x y (layout.wallRank (a, port)).val
+  change lo outer < lo inner ∧ hi inner < hi outer at band
+  unfold BetweenWalls at lower upper ⊢
+  rcases outside with l | r
+  · rcases notInside _ lne l b with h | h <;> omega
+  · rcases notInside _ rne r (b ^^ (word k).switchWalls) with h | h <;> omega
+
 end MapFolding.TunnelWallOrder
 
 namespace MapFolding.ComponentAssembly
@@ -1087,19 +1171,40 @@ def EndpointCeilingAnchor {w : List Junction}
     ∀ k : Fin w.length, k ≠ turn → k.val % 2 = turn.val % 2 →
       GapLinkRegionAgreement x h port q k
 
-/-- Insert a highest final turn using its port, an exposed page, or an enclosing anchor. -/
-theorem exists_layout_of_final_gap_of_attachment_or_anchor {w : List Junction}
+/-- A ray separates two tunnels lying in its opposite incident tunnels. -/
+def SeparatedByRay {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (p q : Gap w) : Prop :=
+  ∃ j : Fin w.length, (w.get j).switchWalls = true ∧
+    (((p = j.castSucc ∨ Rising x h p j.castSucc) ∧ (q = j.succ ∨ Rising x h q j.succ)) ∨
+      ((p = j.succ ∨ Rising x h p j.succ) ∧ (q = j.castSucc ∨ Rising x h q j.castSucc)))
+
+/-- A retained turn on the attachment page can protect the port.
+Its outer tunnel covers the retained drawing. Every other junction
+on that page has an incident gap separated from the inner tunnel by a ray. -/
+def EndpointTurnExposure {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (turn : Fin w.length) (roof port : Gap w) : Prop :=
+  ∃ (j : Fin w.length) (outer inner : Gap w),
+    j ≠ turn ∧ j.val % 2 = turn.val % 2 ∧ (w.get j).switchWalls = false ∧
+    ((j.castSucc = outer ∧ j.succ = inner) ∨ (j.castSucc = inner ∧ j.succ = outer)) ∧
+    Rising x h inner outer ∧ Rising x h port inner ∧
+    (∀ p : Gap w, p ≠ roof → p ≠ outer → Rising x h p outer) ∧
+    ∀ k : Fin w.length, k ≠ turn → k ≠ j → k.val % 2 = turn.val % 2 →
+      SeparatedByRay x h inner k.castSucc ∨ SeparatedByRay x h inner k.succ
+
+/-- Insert a highest final turn using its port, an exposed page, an enclosing anchor, or a protecting turn. -/
+theorem exists_layout_of_final_gap_of_attachment_anchor_or_turn {w : List Junction}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat}
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
     (checked : check (drawWord x h) = true) {turn : Fin w.length}
     (terminal : turn.succ = Fin.last w.length)
     (highest : ∀ p : Gap w, p ≠ Fin.last w.length → h (gapRun w p) < h (gapRun w (Fin.last w.length)))
     (unmarked : (gapSegment order injective (Fin.last w.length)).run.marks = [])
-    (attach : ((∀ p : Gap w, p ≠ turn.succ → p ≠ turn.castSucc → GapOverlap x p turn.succ →
+    (attach : (((∀ p : Gap w, p ≠ turn.succ → p ≠ turn.castSucc → GapOverlap x p turn.succ →
       Rising x h p turn.castSucc) ∨
       ∀ k : Fin w.length, k ≠ turn → k.val % 2 = turn.val % 2 →
         GapExposesLink x h turn.castSucc k) ∨
-      EndpointCeilingAnchor x h turn turn.succ turn.castSucc)
+      EndpointCeilingAnchor x h turn turn.succ turn.castSucc) ∨
+      EndpointTurnExposure x h turn turn.succ turn.castSucc)
     (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
     (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
@@ -1261,6 +1366,92 @@ theorem exists_layout_of_final_gap_of_attachment_or_anchor {w : List Junction}
     change w.get (k.castSucc.cast length) = v.get k
     simp only [List.get_eq_getElem, Fin.val_cast, Fin.val_castSucc]
     rw [List.getElem_of_eq read, List.getElem_append_left k.isLt]
+  have exposedFromTurn (turnExposure : EndpointTurnExposure x h turn turn.succ turn.castSucc) :
+      before.TerminalPageExposed := by
+    obtain ⟨j, outer, inner, jNe, jPage, jTurn, jEnds, band, portIn, all, sep⟩ := turnExposure
+    have prefixCut (r : Fin w.length) (ne : r ≠ turn) : ∃ k : Fin v.length, cut k = r := by
+      refine ⟨⟨r.val, ?_⟩, Fin.ext rfl⟩
+      have small := r.isLt
+      have unequal : r.val ≠ v.length := fun eq => ne (Fin.ext (eq.trans endVal.symm))
+      omega
+    obtain ⟨j, rfl⟩ := prefixCut j jNe
+    have jSide : j.val % 2 = v.length % 2 := by simpa only [cut, Fin.val_cast, Fin.val_castSucc, endVal] using jPage
+    have retained (p : Gap w) (incident : p = (cut j).castSucc ∨ p = (cut j).succ) : p ≠ g := by
+      rcases incident with same | same
+      · exact ((left j).trans same.symm) ▸ embedNe j.castSucc
+      · exact ((right j).trans same.symm) ▸ embedNe j.succ
+    have outerOld : outer ≠ g := retained _ (jEnds.elim (fun e => Or.inl e.1.symm) (fun e => Or.inr e.2.symm))
+    have innerOld : inner ≠ g := retained _ (jEnds.elim (fun e => Or.inr e.2.symm) (fun e => Or.inl e.1.symm))
+    obtain ⟨outer, rfl⟩ := isPrefix outer outerOld
+    obtain ⟨inner, rfl⟩ := isPrefix inner innerOld
+    have ends : (j.castSucc = outer ∧ j.succ = inner) ∨
+        (j.castSucc = inner ∧ j.succ = outer) := by
+      rw [← left, ← right] at jEnds
+      exact jEnds.elim
+        (fun e => Or.inl ⟨Fin.ext (congrArg (fun i : Gap w => i.val) e.1), Fin.ext (congrArg (fun i : Gap w => i.val) e.2)⟩)
+        (fun e => Or.inr ⟨Fin.ext (congrArg (fun i : Gap w => i.val) e.1), Fin.ext (congrArg (fun i : Gap w => i.val) e.2)⟩)
+    have turnLabel : (v.get j).switchWalls = false := cutLabel j ▸ jTurn
+    have band := nestAlong band inner outer rfl rfl
+    have portIn := nestAlong portIn port inner embedLast rfl
+    have bounds {p q : Gap v} (sub : embed p = embed q ∨ Rising x h (embed p) (embed q)) :
+        (before.wallRank (false, q)).val ≤ (before.wallRank (false, p)).val ∧
+        (before.wallRank (true, p)).val ≤ (before.wallRank (true, q)).val := by
+      rcases sub with same | rise
+      · have eq : p = q := Fin.ext (congrArg (fun i : Gap w => i.val) same)
+        subst q
+        exact ⟨le_rfl, le_rfl⟩
+      · have fits := nestAlong rise p q rfl rfl
+        exact ⟨fits.1.le, fits.2.le⟩
+    have separate {p q : Gap v} (apart : SeparatedByRay x h (embed p) (embed q)) :
+        ¬ InsideTunnel (wallInterval before.wallRank q) (wallInterval before.wallRank p) := by
+      obtain ⟨r, ray, opposite⟩ := apart
+      have rNe : r ≠ turn := by
+        intro eq
+        have west := (highest_column_incident_turns order highest).1 turn terminal
+        rw [eq, west] at ray
+        contradiction
+      obtain ⟨r, rfl⟩ := prefixCut r rNe
+      rw [← left, ← right] at opposite
+      have pair : BelowTunnel (wallInterval before.wallRank r.castSucc) (wallInterval before.wallRank r.succ) ∨
+          BelowTunnel (wallInterval before.wallRank r.succ) (wallInterval before.wallRank r.castSucc) := by
+        have ordered := before.disjoint_ray_columns r (cutLabel r ▸ ray)
+        cases dir : goingRight v r.val <;>
+          simpa [leftTunnelColumn, rightTunnelColumn, dir, or_comm] using ordered
+      have disjoint {a b : Gap v} (firstPair : embed p = embed a ∨ Rising x h (embed p) (embed a))
+          (secondPair : embed q = embed b ∨ Rising x h (embed q) (embed b))
+          (order : BelowTunnel (wallInterval before.wallRank a) (wallInterval before.wallRank b) ∨
+            BelowTunnel (wallInterval before.wallRank b) (wallInterval before.wallRank a)) :
+          ¬ InsideTunnel (wallInterval before.wallRank q) (wallInterval before.wallRank p) := by
+        have fitP := bounds firstPair
+        have fitQ := bounds secondPair
+        have p := before.ordered p
+        have q := before.ordered q
+        rcases order with low | high <;>
+          simp only [BelowTunnel, InsideTunnel, wallInterval] at * <;> omega
+      exact opposite.elim (fun e => disjoint e.1 e.2 pair)
+        (fun e => disjoint e.1 e.2 (pair.elim Or.inr Or.inl))
+    intro k side a b
+    by_cases same : k = j
+    · subst k
+      change ¬ TunnelWallOrder.BetweenWalls (before.wallRank (b, j.castSucc)).val
+        (before.wallRank (b ^^ (v.get j).switchWalls, j.succ)).val (before.wallRank (a, port)).val
+      rw [turnLabel, Bool.xor_false]
+      have width := before.ordered port
+      rcases ends with ⟨l, r⟩ | ⟨l, r⟩ <;> rw [l, r] <;> cases a <;> cases b <;>
+        simp only [InsideTunnel, wallInterval, TunnelWallOrder.BetweenWalls] at band portIn ⊢ <;> omega
+    · have page : j.val % 2 = k.val % 2 := jSide.trans side.symm
+      have separated := TunnelWallOrder.separated_cuts (Ne.symm same) page
+      have old (p : Gap v) (ne : p ≠ outer) :=
+        nestAlong (all (embed p) ((embedNe p).trans_eq terminal.symm)
+          (fun eq => ne (Fin.ext (congrArg (fun i : Gap w => i.val) eq)))) p outer rfl rfl
+      have kOldL : k.castSucc ≠ outer := ends.elim
+        (fun e => e.1 ▸ separated.1.symm) (fun e => e.2 ▸ separated.2.2.1.symm)
+      have kOldR : k.succ ≠ outer := ends.elim
+        (fun e => e.1 ▸ separated.2.1.symm) (fun e => e.2 ▸ separated.2.2.2.symm)
+      have apart := sep (cut k) (oldCut k) (fun eq => same (Fin.ext (congrArg (fun i : Fin w.length => i.val) eq))) (cutSide k side)
+      rw [← left, ← right] at apart
+      exact before.walls_exposed_of_turn_bands (Ne.symm same) page turnLabel ends band portIn
+        (old _ kOldL) (old _ kOldR) (apart.imp separate separate) a b
   have attachPrefix :
       before.TerminalPageExposed ∨
       (∀ i : Gap v, needs i → i ≠ port →
@@ -1274,6 +1465,9 @@ theorem exists_layout_of_final_gap_of_attachment_or_anchor {w : List Junction}
                 (before.wallRank (a, q)).val a ↔
               TunnelWallOrder.BetweenWalls (before.wallRank e.1).val (before.wallRank e.2).val
                 (before.wallRank (a, port)).val := by
+    by_cases turnExposure : EndpointTurnExposure x h turn turn.succ turn.castSucc
+    · exact Or.inl (exposedFromTurn turnExposure)
+    replace attach := attach.resolve_right turnExposure
     rcases attach with (paths | exposure) | ⟨q, older, reaches, enclosing, links⟩
     · refine Or.inr (Or.inl fun i overlaps notPort => ?_)
       have different : embed i ≠ turn.castSucc := by
@@ -1433,6 +1627,25 @@ theorem exists_layout_of_final_gap_of_attachment_or_anchor {w : List Junction}
     exact ⟨(compare (false, b) (false, a)).mpr inside.1,
       (compare (true, a) (true, b)).mpr inside.2⟩
 
+/-- Insert a highest final turn using its port, an exposed page, or an enclosing anchor. -/
+theorem exists_layout_of_final_gap_of_attachment_or_anchor {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true) {turn : Fin w.length}
+    (terminal : turn.succ = Fin.last w.length)
+    (highest : ∀ p : Gap w, p ≠ Fin.last w.length → h (gapRun w p) < h (gapRun w (Fin.last w.length)))
+    (unmarked : (gapSegment order injective (Fin.last w.length)).run.marks = [])
+    (attach : ((∀ p : Gap w, p ≠ turn.succ → p ≠ turn.castSucc → GapOverlap x p turn.succ →
+      Rising x h p turn.castSucc) ∨
+      ∀ k : Fin w.length, k ≠ turn → k.val % 2 = turn.val % 2 →
+        GapExposesLink x h turn.castSucc k) ∨
+      EndpointCeilingAnchor x h turn turn.succ turn.castSucc)
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h :=
+  exists_layout_of_final_gap_of_attachment_anchor_or_turn order injective checked terminal highest unmarked
+    (Or.inl attach) smaller first
+
 /-- A highest final turn extends an exposed prefix or attaches beside its terminal walls. -/
 theorem exists_layout_of_final_gap_of_attachment {w : List Junction}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat}
@@ -1469,18 +1682,19 @@ theorem exists_layout_of_final_gap_with_rising_paths_to_attachment {w : List Jun
     (Or.inl paths) smaller first
 
 /-- The initial ceiling uses the same attachment constructions after reversal. -/
-theorem exists_layout_of_initial_gap_of_attachment_or_anchor {w : List Junction}
+theorem exists_layout_of_initial_gap_of_attachment_anchor_or_turn {w : List Junction}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat}
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
     (checked : check (drawWord x h) = true) {turn : Fin w.length}
     (initial : turn.castSucc = 0)
     (highest : ∀ p : Gap w, p ≠ 0 → h (gapRun w p) < h (gapRun w 0))
     (within : ∀ p : Gap w, (gapSegment order injective p).Within (gapSegment order injective 0))
-    (attachCases : ((∀ p : Gap w, p ≠ turn.castSucc → p ≠ turn.succ → GapOverlap x p turn.castSucc →
+    (attachCases : (((∀ p : Gap w, p ≠ turn.castSucc → p ≠ turn.succ → GapOverlap x p turn.castSucc →
       Rising x h p turn.succ) ∨
       ∀ k : Fin w.length, k ≠ turn → k.val % 2 = turn.val % 2 →
         GapExposesLink x h turn.succ k) ∨
-      EndpointCeilingAnchor x h turn turn.castSucc turn.succ)
+      EndpointCeilingAnchor x h turn turn.castSucc turn.succ) ∨
+      EndpointTurnExposure x h turn turn.castSucc turn.succ)
     (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
     (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
@@ -1561,7 +1775,46 @@ theorem exists_layout_of_initial_gap_of_attachment_or_anchor {w : List Junction}
         (pointData (markerPoint u)).2 markerBound p).mpr pass
     · exact Or.inr (Or.inl ⟨pathReverse r, pathReverse l⟩)
     · exact Or.inr (Or.inr ⟨pathReverse r, pathReverse l⟩)
-  have reverseAttachment :
+  have reverseTurnExposure (exposure : EndpointTurnExposure x h turn turn.castSucc turn.succ) :
+      EndpointTurnExposure xs hs j j.succ j.castSucc := by
+    obtain ⟨guard, outer, inner, old, page, turnLabel, ends, band, portIn, encloses, separates⟩ := exposure
+    have pageReverse : (reverseIndex length guard).val % 2 = j.val % 2 := by
+      simp only [j, reverseIndex_val]
+      have := guard.isLt
+      have := turn.isLt
+      omega
+    refine ⟨reverseIndex length guard, e outer, e inner,
+      fun eq => old ((reverseIndex length).injective eq), pageReverse, (reverseRay guard).trans turnLabel,
+      ?_, pathReverse band, ?_, ?_, ?_⟩
+    · rw [left, right]
+      exact ends.elim
+        (fun e' => Or.inr ⟨congrArg e e'.2, congrArg e e'.1⟩)
+        (fun e' => Or.inl ⟨congrArg e e'.2, congrArg e e'.1⟩)
+    · rw [attach]
+      exact pathReverse portIn
+    · intro p retained notOuter
+      obtain ⟨q, rfl⟩ := e.surjective p
+      rw [roof] at retained
+      exact pathReverse (encloses q (fun eq => retained (congrArg e eq)) (fun eq => notOuter (congrArg e eq)))
+    · intro k kept notGuard side
+      obtain ⟨r, rfl⟩ := (reverseIndex length).surjective k
+      have parted := separates r (fun eq => kept (congrArg (reverseIndex length) eq))
+        (fun eq => notGuard (congrArg (reverseIndex length) eq)) (samePage r side)
+      have reverseSeparation {p q : Gap w} (apart : SeparatedByRay x h p q) :
+          SeparatedByRay xs hs (e p) (e q) := by
+        obtain ⟨r, ray, otherSide⟩ := apart
+        refine ⟨reverseIndex length r, (reverseRay r).trans ray, ?_⟩
+        rw [left, right]
+        exact otherSide.elim
+          (fun s => Or.inr ⟨s.1.imp (congrArg e) pathReverse, s.2.imp (congrArg e) pathReverse⟩)
+          (fun s => Or.inl ⟨s.1.imp (congrArg e) pathReverse, s.2.imp (congrArg e) pathReverse⟩)
+      rw [left, right]
+      exact parted.elim (fun l => Or.inr (reverseSeparation l)) (fun r => Or.inl (reverseSeparation r))
+  have reverseAttachment (attachCases : (((∀ p : Gap w, p ≠ turn.castSucc → p ≠ turn.succ → GapOverlap x p turn.castSucc →
+      Rising x h p turn.succ) ∨
+      ∀ k : Fin w.length, k ≠ turn → k.val % 2 = turn.val % 2 →
+        GapExposesLink x h turn.succ k) ∨
+      EndpointCeilingAnchor x h turn turn.castSucc turn.succ)) :
       ((∀ p : Gap v, p ≠ j.succ → p ≠ j.castSucc → GapOverlap xs p j.succ →
         Rising xs hs p j.castSucc) ∨
       ∀ k : Fin v.length, k ≠ j → k.val % 2 = j.val % 2 →
@@ -1608,9 +1861,29 @@ theorem exists_layout_of_initial_gap_of_attachment_or_anchor {w : List Junction}
   have size : drawingSize v = drawingSize w := by
     rw [show v = reverseWord w from read]
     simp [drawingSize, reverseWord, List.countP_map, Function.comp_def]
-  obtain ⟨layout, nesting⟩ := exists_layout_of_final_gap_of_attachment_or_anchor
-    ord inj valid turnLast topHeight unmarked reverseAttachment (fun u lt => smaller u (lt.trans_eq size)) first
+  obtain ⟨layout, nesting⟩ := exists_layout_of_final_gap_of_attachment_anchor_or_turn
+    ord inj valid turnLast topHeight unmarked
+    (attachCases.elim (fun cases => Or.inl (reverseAttachment cases)) (fun turns => Or.inr (reverseTurnExposure turns))) (fun u lt => smaller u (lt.trans_eq size)) first
   exact exists_layout_of_reversed_nesting read e idx level (fun p q => (crosses p q).mpr) layout nesting first
+
+/-- The initial ceiling uses the same attachment constructions after reversal. -/
+theorem exists_layout_of_initial_gap_of_attachment_or_anchor {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true) {turn : Fin w.length}
+    (initial : turn.castSucc = 0)
+    (highest : ∀ p : Gap w, p ≠ 0 → h (gapRun w p) < h (gapRun w 0))
+    (within : ∀ p : Gap w, (gapSegment order injective p).Within (gapSegment order injective 0))
+    (attachCases : ((∀ p : Gap w, p ≠ turn.castSucc → p ≠ turn.succ → GapOverlap x p turn.castSucc →
+      Rising x h p turn.succ) ∨
+      ∀ k : Fin w.length, k ≠ turn → k.val % 2 = turn.val % 2 →
+        GapExposesLink x h turn.succ k) ∨
+      EndpointCeilingAnchor x h turn turn.castSucc turn.succ)
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h :=
+  exists_layout_of_initial_gap_of_attachment_anchor_or_turn order injective checked initial highest within
+    (Or.inl attachCases) smaller first
 
 /-- The initial ceiling uses the same attachment constructions after reversal. -/
 theorem exists_layout_of_initial_gap_of_attachment {w : List Junction}
