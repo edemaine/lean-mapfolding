@@ -447,4 +447,70 @@ theorem exists_layout_below_extended_initial_of_port_contacts {w : List Junction
   exact exists_layout_of_extended_initial_placement fits order injective checked terminal separate
     high lower smaller first
 
+
+/-- Reading the drawing backwards allows the same extension when the
+highest ceiling is final and the lower ceiling is initial. -/
+theorem exists_layout_below_extended_final_of_port_contacts {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {turn : Fin w.length}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true)
+    (terminal : turn.castSucc = 0) (separate : turn.succ ≠ Fin.last w.length)
+    (high : h (gapRun w turn.castSucc) < h (gapRun w (Fin.last w.length)))
+    (lower : ∀ i : Gap w, i ≠ Fin.last w.length → i ≠ turn.castSucc →
+      h (gapRun w i) < h (gapRun w turn.castSucc))
+    (overlap : GapOverlap x (Fin.last w.length) turn.castSucc)
+    (contacts : ∀ i : Gap w, i ≠ Fin.last w.length → i ≠ turn.castSucc → i ≠ turn.succ →
+      GapOverlap x i turn.castSucc → Rising x h i turn.succ)
+    (smaller : ∀ v, drawingSize v < drawingSize w → CompatibleDrawingOrders v) (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  obtain ⟨head, tail, drawn⟩ := List.exists_cons_of_ne_nil (l := drawWord x h)
+    (fun empty => by rw [empty] at checked; contradiction)
+  obtain ⟨pre, tip, bound, mirror, xs, hs, ord, inj, e, points, valid, _, read, _, index, pointData, gapData⟩ :=
+    exists_indexed_reversal_geometry order injective checked drawn
+  let v := word (pre ++ [tip])
+  have length : v.length = w.length := (congrArg List.length read).trans (reverseWord_length w)
+  have roof : e (Fin.last w.length) = (0 : Gap v) := Fin.ext (by rw [index]; simp)
+  let j := reverseIndex length turn
+  have jt : j.succ = e turn.castSucc := Fin.ext (by
+    change j.val + 1 = (e turn.castSucc).val
+    rw [index]
+    simp only [j, reverseIndex_val, Fin.val_castSucc]
+    have bound := turn.isLt
+    omega)
+  have jp : j.castSucc = e turn.succ := Fin.ext (by
+    change j.val = (e turn.succ).val
+    rw [index]
+    simp only [j, reverseIndex_val, Fin.val_succ])
+  have final : j.succ = Fin.last v.length := Fin.ext (by rw [jt, index, terminal]; simp [length])
+  have notRoof : j.castSucc ≠ 0 := by rw [jp, ← roof]; exact fun eq => separate (e.injective eq)
+  have level (p : Gap w) : hs (gapRun v (e p)) = h (gapRun w p) := by
+    simpa only [Segment.height, gapSegment_height] using (gapData p).1
+  have overlaps := (reversed_gap_span_parity (Fin.last w.length) e points bound mirror pointData gapData).2.2.2.2
+  have across (a b : Gap w) : GapOverlap xs (e a) (e b) ↔ GapOverlap x a b := (overlaps a b).1
+  have rising (a b : Gap w) (path : Rising x h a b) : Rising xs hs (e a) (e b) := by
+    exact Relation.TransGen.lift e (fun p q edge =>
+      ⟨(across p q).mpr edge.1, by
+        change hs (gapRun v (e p)) < hs (gapRun v (e q))
+        rw [level, level]
+        exact edge.2⟩) a b path
+  have below (i : Gap v) (old : i ≠ 0) (tip : i ≠ j.succ) :
+      hs (gapRun v i) < hs (gapRun v j.succ) := by
+    obtain ⟨i, rfl⟩ := e.surjective i
+    rw [jt, level, level]
+    exact lower i (fun eq => old (eq ▸ roof)) (fun eq => tip (eq ▸ jt.symm))
+  have portContacts (i : Gap v) (old : i ≠ 0) (tip : i ≠ j.succ) (port : i ≠ j.castSucc)
+      (touch : GapOverlap xs i j.succ) : Rising xs hs i j.castSucc := by
+    obtain ⟨i, rfl⟩ := e.surjective i
+    rw [jp]
+    apply rising
+    exact contacts i (fun eq => old (eq ▸ roof)) (fun eq => tip (eq ▸ jt.symm))
+      (fun eq => port (eq ▸ jp.symm)) ((across i turn.castSucc).mp (jt ▸ touch))
+  have size : drawingSize v = drawingSize w := by
+    rw [show v = reverseWord w from read]
+    simp [drawingSize, reverseWord, List.countP_map, Function.comp_def]
+  obtain ⟨layout, nesting⟩ := exists_layout_below_extended_initial_of_port_contacts ord inj valid final notRoof
+    (by rwa [jt, ← roof, level, level]) below (by rw [jt, ← roof]; exact (across _ _).mpr overlap)
+    portContacts (fun u lt => smaller u (lt.trans_eq size)) first
+  exact exists_layout_of_reversed_nesting read e index level (fun a b => (across a b).mpr) layout nesting first
+
 end MapFolding.ComponentAssembly

@@ -677,11 +677,13 @@ def RaisableCeilingAnchors {w : List Junction} (x : WordPoint w → Nat) (h : Ru
     (∀ p t, RunContains x c t → RunContains x p t → p ≠ g → h (gapRun w p) ≤ h (gapRun w c)) ∧
     ((¬ GapOverlap x g c ∧ DisjointCeilingAnchorsInDrawing x h g c) ∨
       NestedTerminalCeilingAnchorsWithClearPorts x h g c ∨
-      ∃ turn : Fin w.length, turn.succ = c ∧ c = Fin.last w.length ∧
+      (∃ turn : Fin w.length, turn.succ = c ∧ c = Fin.last w.length ∧
         (TerminalCeilingPlacement x h g turn ∨
           (g = 0 ∧ GapOverlap x g c ∧
             ∀ i : Gap w, i ≠ g → i ≠ c → i ≠ turn.castSucc → GapOverlap x i c →
-              Rising x h i turn.castSucc)))
+              Rising x h i turn.castSucc))) ∨
+      ∃ turn : Fin w.length, turn.castSucc = c ∧ c = 0 ∧ g = Fin.last w.length ∧ GapOverlap x g c ∧
+        ∀ i : Gap w, i ≠ g → i ≠ c → i ≠ turn.succ → GapOverlap x i c → Rising x h i turn.succ)
 
 private theorem rising_iff_of_same_run_height_order {hs : RunIndex w → Nat}
     (same : SameRunHeightOrder x h hs) (order : WordDrawingOrder x h) (p q : Gap w) :
@@ -733,7 +735,8 @@ theorem RaisableCeilingAnchors.exists_layout
   have valid := same.check order injective inj (fun {_ _} => stations) checked
   have rises := rising_iff_of_same_run_height_order same order
   obtain ⟨layout, nested⟩ : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x hs := by
-    rcases anchors with ⟨apart, disjoint⟩ | enclosed | ⟨turn, rfl, terminal, fits⟩
+    rcases anchors with ⟨apart, disjoint⟩ | enclosed | ⟨turn, rfl, terminal, fits⟩ |
+      ⟨turn, rfl, terminal, rfl, overlap, contacts⟩
     · obtain ⟨old, lowerOrder⟩ := ends.exists_lower_order ord inj valid raisedLow below smaller first
       have moved : DisjointCeilingAnchorsInDrawing x hs g c := by
         simpa only [DisjointCeilingAnchorsInDrawing, CeilingAnchorInDrawing,
@@ -779,6 +782,10 @@ theorem RaisableCeilingAnchors.exists_layout
         apply exists_layout_below_extended_initial_of_port_contacts ord inj valid terminal port
           raisedLow below overlap _ smaller first
         simpa only [← rises] using contacts
+    · have port : turn.succ ≠ Fin.last w.length := fun eq => (ends.separate turn).2 ⟨rfl, eq⟩
+      apply exists_layout_below_extended_final_of_port_contacts ord inj valid terminal port
+        raisedLow below overlap _ smaller first
+      simpa only [← rises] using contacts
   exact ⟨layout, fun a b lt overlap => nested a b ((same.on_gap_overlap order overlap).mp lt) overlap⟩
 
 end MapFolding.ComponentAssembly
