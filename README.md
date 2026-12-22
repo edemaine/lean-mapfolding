@@ -921,7 +921,8 @@ must be highest at each overlap among the remaining runs. Raising the
 pair preserves the drawing checks and the rising paths that certify
 the anchor slots or the placement of a final run just inside the roof.
 The remaining north-opening completeness cases have at least six ray
-letters and four turns. They exclude both double-descent valley orientations
+letters and four turns, with at least five turns when there are six rays.
+They exclude both double-descent valley orientations
 and the turn sequences EEWE, EEWW, and WEWW. The EEWE reduction also
 allows arbitrary leading west turns, in either traversal direction.
 They also exclude words that splice at the final runs of two checked
@@ -942,9 +943,11 @@ when each encloses its factor.
 [FourRayCompleteness.lean](MapFolding/FourRayCompleteness.lean) checks the
 reduced words with at most four rays using explicit diagrams and LRAT refutations.
 [FiveRayCompleteness.lean](MapFolding/FiveRayCompleteness.lean) reduces the
-five-ray cases to checked drawings and refuted contiguous factors. It combines
-the five-ray and exposed-split reductions with the remaining ceiling orders
-for soundness.
+five-ray cases to checked drawings and refuted contiguous factors.
+[SixRayFourTurnCertificates.lean](MapFolding/SixRayFourTurnCertificates.lean)
+checks the remaining six-ray words with four turns by the same method.
+The correctness reduction combines these results and the exposed split
+construction with the remaining ceiling orders for soundness.
 The reduced-word criterion excludes adjacent EE and WW. Deleting
 such a pair preserves cached acceptance and static
 foldability.
