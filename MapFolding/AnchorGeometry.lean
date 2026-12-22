@@ -1146,4 +1146,91 @@ theorem ReversedRaisableCeilingAnchors.exists_layout (shape : ReversedRaisableCe
     (fun {_ _} => stations) reversed.checked (fun u lt => smaller u (lt.trans_eq reversed.drawingSize_eq))
   exact reversed.restore_layout layout nested first
 
+/-- A retained gap is locally highest when no other retained gap that
+overlaps it is higher. -/
+def RetainedGapLocalMaximum (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g q a : Gap w) : Prop :=
+  a ≠ g ∧ a ≠ q ∧ ∀ i : Gap w, i ≠ g → i ≠ q → GapOverlap x a i → h (gapRun w i) ≤ h (gapRun w a)
+
+/-- Every retained gap either is a local maximum or reaches one along
+rising overlaps. -/
+theorem exists_rising_to_retained_local_maximum {g q i : Gap w} (roof : i ≠ g) (tip : i ≠ q) :
+    ∃ a, RetainedGapLocalMaximum x h g q a ∧ (i = a ∨ Rising x h i a) := by
+  classical
+  let candidates := Finset.univ.filter fun a : Gap w => a ≠ g ∧ a ≠ q ∧ (i = a ∨ Rising x h i a)
+  have member (a : Gap w) : a ∈ candidates ↔ a ≠ g ∧ a ≠ q ∧ (i = a ∨ Rising x h i a) := by
+    simp [candidates]
+  obtain ⟨a, chosen, maximal⟩ := Finset.exists_max_image candidates (fun a => h (gapRun w a))
+    ⟨i, (member i).mpr ⟨roof, tip, Or.inl rfl⟩⟩
+  obtain ⟨oldRoof, oldTip, path⟩ := (member a).mp chosen
+  refine ⟨a, ⟨oldRoof, oldTip, ?_⟩, path⟩
+  intro j retainedRoof retainedTip overlap
+  by_contra no
+  have rises : RisingOverlap x h a j := ⟨overlap, Nat.lt_of_not_ge no⟩
+  have next : Rising x h i j := path.elim (fun eq => eq.symm ▸ Relation.TransGen.single rises)
+    (fun walk => Relation.TransGen.tail walk rises)
+  exact no (maximal j ((member j).mpr ⟨retainedRoof, retainedTip, Or.inr next⟩))
+
+/-- One contact below the terminal ceiling can climb to a locally
+highest retained gap other than the attaching port. -/
+def TerminalContactHasOtherMaximum (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g q p : Gap w) : Prop :=
+  ∃ i : Gap w, i ≠ g ∧ i ≠ q ∧ i ≠ p ∧ GapOverlap x i q ∧ ¬ Rising x h i p ∧
+    ∃ a, a ≠ p ∧ RetainedGapLocalMaximum x h g q a ∧ (i = a ∨ Rising x h i a)
+
+private theorem terminalContactHasOtherMaximum_of_not_all_rise {g q p : Gap w}
+    (fails : ¬ ∀ i : Gap w, i ≠ g → i ≠ q → i ≠ p → GapOverlap x i q → Rising x h i p) :
+    TerminalContactHasOtherMaximum x h g q p := by
+  classical
+  push Not at fails
+  obtain ⟨i, roof, tip, port, overlap, noPath⟩ := fails
+  obtain ⟨a, maximum, path⟩ := exists_rising_to_retained_local_maximum (x := x) (h := h) roof tip
+  refine ⟨i, roof, tip, port, overlap, noPath, a, ?_, maximum, path⟩
+  intro eq
+  subst a
+  exact path.elim port noPath
+
+/-- Either terminal attaching port that can reach the roof needs a
+contact rising to another retained local maximum. This is the case
+left after testing placement immediately around the port. -/
+def TerminalPortObstruction (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g q : Gap w) : Prop :=
+  (∀ t : Fin w.length, t.succ = q → q = Fin.last w.length → t.castSucc ≠ g →
+    ((GapOverlap x g q ∨ InitialRoofReaches x g q) ∨ ReachesRetainedCeiling x h g q t.castSucc) →
+    TerminalContactHasOtherMaximum x h g q t.castSucc) ∧
+  (∀ t : Fin w.length, t.castSucc = q → q = 0 → t.succ ≠ g →
+    ((GapOverlap x g q ∨ FinalRoofReaches x g q) ∨ ReachesRetainedCeiling x h g q t.succ) →
+    TerminalContactHasOtherMaximum x h g q t.succ)
+
+/-- If a terminal port reaches the highest roof and every lower contact
+rises to that port, prune and restore the lower ceiling around it. A
+failure of this test supplies another local maximum in the retained drawing. -/
+theorem exists_layout_or_terminal_port_obstruction {g q : Gap w}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h) (checked : check (drawWord x h) = true)
+    (high : h (gapRun w q) < h (gapRun w g))
+    (lower : ∀ i : Gap w, i ≠ g → i ≠ q → h (gapRun w i) < h (gapRun w q))
+    (smaller : ∀ u, drawingSize u < drawingSize w → CompatibleDrawingOrders u) (first : Bool) :
+    (∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h) ∨ TerminalPortObstruction x h g q := by
+  classical
+  by_cases works : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h
+  · exact Or.inl works
+  refine Or.inr ⟨?_, ?_⟩
+  · intro turn atTip terminal away reaches
+    subst q
+    apply terminalContactHasOtherMaximum_of_not_all_rise
+    intro rises
+    apply works
+    rcases reaches with span | path
+    · exact exists_layout_below_highest_of_final_port_contacts order injective checked terminal away
+        high lower span rises smaller first
+    · exact TerminalCeilingPlacement.exists_layout_below_highest_of_final (Or.inr (Or.inl ⟨path, rises⟩))
+        order injective checked terminal away high lower smaller first
+  · intro turn atTip terminal away reaches
+    subst q
+    apply terminalContactHasOtherMaximum_of_not_all_rise
+    intro rises
+    apply works
+    rcases reaches with span | path
+    · exact exists_layout_below_highest_of_initial_port_contacts order injective checked terminal away
+        high lower span rises smaller first
+    · exact exists_layout_of_initial_ceiling_reaching_roof order injective checked terminal away high lower
+        path rises smaller first
+
 end MapFolding.ComponentAssembly
