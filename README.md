@@ -895,9 +895,10 @@ disjoint, the remaining gaps belong to one common lower component.
 For two nonadjacent ceilings, pruning an initial or final run gives the
 lower wall order by induction, including when the other ceiling is interior.
 Rising overlaps and link intervals in the drawing can certify the placements
-of two disjoint ceilings. With nested anchors, the higher ceiling encloses
-the lower one. On a shared page, the lower anchor must rise to the higher
-port or be separated from it by a retained ray.
+of two disjoint ceilings. A chain of retained rays separates the anchors
+when every step follows the same wall order. With nested anchors, the higher
+ceiling encloses the lower one. On a shared page, the lower anchor must rise
+to the higher port or be separated from it by retained rays.
 The remaining north-opening completeness cases have at least six ray
 letters and four turns. They exclude both double-descent valley orientations
 and the turn sequences EEWE, EEWW, and WEWW. They also exclude words

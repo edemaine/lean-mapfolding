@@ -303,6 +303,25 @@ def SeparatedByRetainedRay {w : List Junction} (x : WordPoint w → Nat) (h : Ru
     ((p = k.castSucc ∨ Rising x h p k.castSucc) ∧ (q = k.succ ∨ Rising x h q k.succ) ∨
       (q = k.castSucc ∨ Rising x h q k.castSucc) ∧ (p = k.succ ∨ Rising x h p k.succ))
 
+private theorem below_of_rising_to_separated_tunnels
+    (old : PartialWallOrder first w.get ((Finset.univ.erase g).erase c))
+    (lower : ∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w g) ∧
+      h (gapRun w p) < h (gapRun w c))
+    (nested : ∀ {a b}, a ∈ (Finset.univ.erase g).erase c → b ∈ (Finset.univ.erase g).erase c →
+      GapOverlap x a b → h (gapRun w a) < h (gapRun w b) →
+      InsideTunnel (coordinateInterval old.coord a) (coordinateInterval old.coord b))
+    {a b u v : Gap w} (um : u ∈ (Finset.univ.erase g).erase c) (vm : v ∈ (Finset.univ.erase g).erase c)
+    (below : BelowTunnel (coordinateInterval old.coord u) (coordinateInterval old.coord v))
+    (aFits : a = u ∨ Rising x h a u) (bFits : b = v ∨ Rising x h b v) :
+    BelowTunnel (coordinateInterval old.coord a) (coordinateInterval old.coord b) := by
+  have rightBound : old.coord (true, a) ≤ old.coord (true, u) :=
+    aFits.elim (fun eq => eq ▸ le_rfl)
+      (fun rise => (compare_rising_in_lower_order old lower (@nested) rise um).2.le)
+  have leftBound : old.coord (false, v) ≤ old.coord (false, b) :=
+    bFits.elim (fun eq => eq ▸ le_rfl)
+      (fun rise => (compare_rising_in_lower_order old lower (@nested) rise vm).1.le)
+  exact rightBound.trans_lt (below.trans_le leftBound)
+
 private theorem SeparatedByRetainedRay.realize
     (old : PartialWallOrder first w.get ((Finset.univ.erase g).erase c))
     (lower : ∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w g) ∧
@@ -313,18 +332,7 @@ private theorem SeparatedByRetainedRay.realize
     {p q : Gap w} (separation : SeparatedByRetainedRay x h ((Finset.univ.erase g).erase c) p q) :
     BelowTunnel (coordinateInterval old.coord p) (coordinateInterval old.coord q) ∨
       BelowTunnel (coordinateInterval old.coord q) (coordinateInterval old.coord p) := by
-  let cols := (Finset.univ.erase g).erase c
-  have transfer {a b u v : Gap w} (um : u ∈ cols) (vm : v ∈ cols)
-      (below : BelowTunnel (coordinateInterval old.coord u) (coordinateInterval old.coord v))
-      (aFits : a = u ∨ Rising x h a u) (bFits : b = v ∨ Rising x h b v) :
-      BelowTunnel (coordinateInterval old.coord a) (coordinateInterval old.coord b) := by
-    have rightBound : old.coord (true, a) ≤ old.coord (true, u) :=
-      aFits.elim (fun eq => eq ▸ le_rfl)
-        (fun rise => (compare_rising_in_lower_order old lower (@nested) rise um).2.le)
-    have leftBound : old.coord (false, v) ≤ old.coord (false, b) :=
-      bFits.elim (fun eq => eq ▸ le_rfl)
-        (fun rise => (compare_rising_in_lower_order old lower (@nested) rise vm).1.le)
-    exact rightBound.trans_lt (below.trans_le leftBound)
+  let transfer := @below_of_rising_to_separated_tunnels w first x h g c old lower (@nested)
   obtain ⟨k, kept, ray, sides⟩ := separation
   rcases sides with ⟨pLeft, qRight⟩ | ⟨qLeft, pRight⟩ <;>
     rcases ray_columns_disjoint_in_partial_order old kept ray with lr | rl
@@ -333,14 +341,62 @@ private theorem SeparatedByRetainedRay.realize
   · exact Or.inr (transfer kept.1 kept.2 lr qLeft pRight)
   · exact Or.inl (transfer kept.2 kept.1 rl pRight qLeft)
 
-/-- Two anchors inferred from the drawing either belong to disjoint
-tunnels at a retained ray, or serve turns on different pages. -/
+/-- A directed step between the two incident tunnels of a retained ray. -/
+def RetainedRayBelow {w : List Junction} (first : Bool) (cols : Finset (Gap w)) (p q : Gap w) : Prop :=
+  ∃ (k : Fin w.length) (side : Bool), RetainedCut cols k ∧ (w.get k).switchWalls = true ∧
+    rayEndBelow first w.get k side = true ∧ p = rayEnd k side ∧ q = rayEnd k (!side)
+
+private theorem RetainedRayBelow.realize {cols : Finset (Gap w)}
+    (old : PartialWallOrder first w.get cols) {p q : Gap w} (edge : RetainedRayBelow first cols p q) :
+    p ∈ cols ∧ BelowTunnel (coordinateInterval old.coord p) (coordinateInterval old.coord q) := by
+  obtain ⟨k, side, kept, isRay, direction, rfl, rfl⟩ := edge
+  have step := old.step k kept
+  have member : rayEnd k side ∈ cols := by cases side <;> first | exact kept.1 | exact kept.2
+  refine ⟨member, ?_⟩
+  cases kind : w.get k <;> cases phase : tunnelPhase first w.get k.castSucc <;> cases side <;>
+    simp_all [Junction.switchWalls, rayEndBelow, rayEnd, TunnelStep]
+
+/-- A retained ray separates the anchors directly, or the anchors lie
+in the ends of a directed ray chain for either initial phase. -/
+def SeparatedByRetainedRays {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (cols : Finset (Gap w)) (p q : Gap w) : Prop :=
+  SeparatedByRetainedRay x h cols p q ∨
+    ∃ a ∈ cols, ∃ b ∈ cols, (p = a ∨ Rising x h p a) ∧ (q = b ∨ Rising x h q b) ∧
+      ∀ first, Relation.TransGen (RetainedRayBelow first cols) a b ∨
+        Relation.TransGen (RetainedRayBelow first cols) b a
+
+private theorem SeparatedByRetainedRays.realize
+    (old : PartialWallOrder first w.get ((Finset.univ.erase g).erase c))
+    (lower : ∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w g) ∧
+      h (gapRun w p) < h (gapRun w c))
+    (nested : ∀ {a b}, a ∈ (Finset.univ.erase g).erase c → b ∈ (Finset.univ.erase g).erase c →
+      GapOverlap x a b → h (gapRun w a) < h (gapRun w b) →
+      InsideTunnel (coordinateInterval old.coord a) (coordinateInterval old.coord b))
+    {p q : Gap w} (separation : SeparatedByRetainedRays x h ((Finset.univ.erase g).erase c) p q) :
+    BelowTunnel (coordinateInterval old.coord p) (coordinateInterval old.coord q) ∨
+      BelowTunnel (coordinateInterval old.coord q) (coordinateInterval old.coord p) := by
+  rcases separation with ray | ⟨a, am, b, bm, pFits, qFits, chains⟩
+  · exact ray.realize old lower (@nested)
+  have chainBelow {u v : Gap w}
+      (chain : Relation.TransGen (RetainedRayBelow first ((Finset.univ.erase g).erase c)) u v) :
+      BelowTunnel (coordinateInterval old.coord u) (coordinateInterval old.coord v) := by
+    induction chain with
+    | single step => exact (step.realize old).2
+    | tail _ step ih =>
+      obtain ⟨mem, next⟩ := step.realize old
+      exact ih.trans ((old.ordered _ mem).trans next)
+  exact (chains first).imp
+    (fun ab => below_of_rising_to_separated_tunnels old lower (@nested) am bm (chainBelow ab) pFits qFits)
+    (fun ba => below_of_rising_to_separated_tunnels old lower (@nested) bm am (chainBelow ba) qFits pFits)
+
+/-- Two anchors inferred from the drawing use disjoint tunnels certified
+by retained rays or serve turns on different pages. -/
 def DisjointCeilingAnchorsInDrawing {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
     (g c : Gap w) : Prop :=
   let cols := (Finset.univ.erase g).erase c
   ∃ q ∈ cols, ∃ r ∈ cols,
     CeilingAnchorInDrawing x h cols g q ∧ CeilingAnchorInDrawing x h cols c r ∧
-    (SeparatedByRetainedRay x h cols q r ∨
+    (SeparatedByRetainedRays x h cols q r ∨
       ∀ j k, IncidentCut cols g j → IncidentCut cols c k → j.val % 2 ≠ k.val % 2)
 
 /-- The rising paths and link regions in a drawing give valid
@@ -433,7 +489,7 @@ def NestedTerminalCeilingAnchorsInDrawing {w : List Junction} (x : WordPoint w �
     (r = q ∨ Rising x h r q)
 
 /-- On a shared page the lower anchor either rises to the higher
-port or a retained ray separates the two. -/
+port or retained rays separate the two. -/
 def NestedTerminalCeilingAnchorsWithClearPorts {w : List Junction}
     (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g c : Gap w) : Prop :=
   let cols := (Finset.univ.erase g).erase c
@@ -441,7 +497,7 @@ def NestedTerminalCeilingAnchorsWithClearPorts {w : List Junction}
     CeilingAnchorInDrawing x h cols g q ∧ CeilingAnchorInDrawing x h cols c r ∧
     (r = q ∨ Rising x h r q) ∧
     ∀ j k, IncidentCut cols c j → IncidentCut cols g k → j.val % 2 = k.val % 2 →
-      Rising x h r (portColumn g k) ∨ SeparatedByRetainedRay x h cols r (portColumn g k)
+      Rising x h r (portColumn g k) ∨ SeparatedByRetainedRays x h cols r (portColumn g k)
 
 theorem NestedTerminalCeilingAnchorsInDrawing.with_clear_ports
     {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat} {g c : Gap w}
