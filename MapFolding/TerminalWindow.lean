@@ -249,20 +249,20 @@ private theorem gapHeights_unsnoc_of_distinct {runs : List Run} {earlier : List 
   simpa only [empty, List.length_nil, List.replicate_succ, List.replicate_zero,
     lastHeight, List.append_assoc, List.singleton_append] using data
 
-/-- Read three consecutive unmarked high gaps at the end of a drawing. -/
-theorem three_higher_final_runs {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+/-- Read three consecutive high end runs from their distinct adjacent levels. -/
+theorem three_final_runs_above {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
     (order : WordDrawingOrder x h) (long : 2 < w.length)
     {g p : Gap w} (roofAt : g.val + 2 = w.length) (troughAt : p.val + 1 = w.length)
-    (mid : h (gapRun w p) < h (gapRun w (Fin.last w.length)))
-    (high : h (gapRun w (Fin.last w.length)) < h (gapRun w g))
-    (below : ∀ i : Gap w, i.val < g.val → h (gapRun w i) < h (gapRun w p)) :
+    {floor : Nat} (floorLe : floor ≤ h (gapRun w g))
+    (firstPair : h (gapRun w g) ≠ h (gapRun w p))
+    (secondPair : h (gapRun w p) ≠ h (gapRun w (Fin.last w.length)))
+    (below : ∀ i : Gap w, i.val < g.val → h (gapRun w i) < floor) :
     ∃ (pre : List Run) (roof trough tip : Run),
       drawWord x h = pre ++ [roof,trough,tip] ∧ pre ≠ [] ∧
       roof.marks = [] ∧ trough.marks = [] ∧ tip.marks = [] ∧
       h (gapRun w g) = roof.height ∧ h (gapRun w p) = trough.height ∧
       h (gapRun w (Fin.last w.length)) = tip.height ∧
-      trough.height < tip.height ∧ tip.height < roof.height ∧
-      ∀ s ∈ pre, s.height < trough.height := by
+      ∀ s ∈ pre, s.height < floor := by
   let q := Fin.last w.length
   let before : Gap w := ⟨w.length - 3, by omega⟩
   let H := h ∘ gapRun w
@@ -295,15 +295,16 @@ theorem three_higher_final_runs {w : List Junction} {x : WordPoint w → Nat} {h
   have data : gapHeights (drawWord x h) = earlier ++ [H before,H g,H p,H q] := by
     rw [gapHeights_drawWord order, ← lastFour]
     exact (List.take_append_drop before.val columns).symm
-  have beforeLow : H before < H p := below before (by change w.length - 3 < g.val; omega)
+  have beforeLow : H before < H g :=
+    (below before (by change w.length - 3 < g.val; omega)).trans_le floorLe
   obtain ⟨uv,tip,final,tipEmpty,tipLevel,dataTip⟩ := gapHeights_unsnoc_of_distinct
     (earlier := earlier ++ [H before,H g]) (a := H p) (b := H q)
-    (by simpa only [List.append_assoc, List.cons_append, List.nil_append] using data) mid.ne
+    (by simpa only [List.append_assoc, List.cons_append, List.nil_append] using data) secondPair
   obtain ⟨u,trough,behind,troughEmpty,troughLevel,dataTrough⟩ := gapHeights_unsnoc_of_distinct
     (earlier := earlier ++ [H before]) (a := H g) (b := H p)
-    (by simpa only [List.append_assoc, List.cons_append, List.nil_append] using dataTip) (mid.trans high).ne.symm
+    (by simpa only [List.append_assoc, List.cons_append, List.nil_append] using dataTip) firstPair
   obtain ⟨pre,roof,front,roofEmpty,roofLevel,dataPre⟩ :=
-    gapHeights_unsnoc_of_distinct (a := H before) (b := H g) (by simpa only [List.append_assoc, List.cons_append, List.nil_append] using dataTrough) (beforeLow.trans (mid.trans high)).ne
+    gapHeights_unsnoc_of_distinct (a := H before) (b := H g) (by simpa only [List.append_assoc, List.cons_append, List.nil_append] using dataTrough) beforeLow.ne
   have nonempty : pre ≠ [] := by
     intro eq
     simp [eq, gapHeights] at dataPre
@@ -311,9 +312,7 @@ theorem three_higher_final_runs {w : List Junction} {x : WordPoint w → Nat} {h
     rw [final, behind, front]
     simp only [List.append_assoc, List.cons_append, List.nil_append]
   refine ⟨pre,roof,trough,tip,draw,nonempty,roofEmpty,troughEmpty,tipEmpty,
-    roofLevel.symm,troughLevel.symm,tipLevel.symm,?_,?_,?_⟩
-  · rwa [troughLevel, tipLevel]
-  · rwa [tipLevel, roofLevel]
+    roofLevel.symm,troughLevel.symm,tipLevel.symm,?_⟩
   intro s sm
   have mem : s.height ∈ gapHeights pre := List.mem_flatMap.mpr ⟨s,sm,by simp⟩
   obtain ⟨i, hi, atI⟩ := List.mem_iff_getElem.mp mem
@@ -327,8 +326,28 @@ theorem three_higher_final_runs {w : List Junction} {x : WordPoint w → Nat} {h
     rw [dataPre, List.append_assoc, List.singleton_append]
     exact (gapHeights_drawWord order).symm.trans data
   rw [fromPre, List.getElem?_append_left hi, List.getElem?_eq_getElem hi, atI] at atHeight
-  rw [Option.some.inj atHeight, troughLevel]
+  rw [Option.some.inj atHeight]
   exact below k (by change i < g.val; change (gapHeights pre).length = w.length - 3 + 1 at width; omega)
+
+/-- Read three consecutive unmarked high gaps at the end of a drawing. -/
+theorem three_higher_final_runs {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (long : 2 < w.length)
+    {g p : Gap w} (roofAt : g.val + 2 = w.length) (troughAt : p.val + 1 = w.length)
+    (mid : h (gapRun w p) < h (gapRun w (Fin.last w.length)))
+    (high : h (gapRun w (Fin.last w.length)) < h (gapRun w g))
+    (below : ∀ i : Gap w, i.val < g.val → h (gapRun w i) < h (gapRun w p)) :
+    ∃ (pre : List Run) (roof trough tip : Run),
+      drawWord x h = pre ++ [roof,trough,tip] ∧ pre ≠ [] ∧
+      roof.marks = [] ∧ trough.marks = [] ∧ tip.marks = [] ∧
+      h (gapRun w g) = roof.height ∧ h (gapRun w p) = trough.height ∧
+      h (gapRun w (Fin.last w.length)) = tip.height ∧
+      trough.height < tip.height ∧ tip.height < roof.height ∧
+      ∀ s ∈ pre, s.height < trough.height := by
+  obtain ⟨pre, roof, trough, tip, drawn, nonempty, rb, tb, eb, hr, ht, he, old⟩ :=
+    three_final_runs_above order long roofAt troughAt (mid.trans high).le
+      (mid.trans high).ne.symm mid.ne below
+  exact ⟨pre, roof, trough, tip, drawn, nonempty, rb, tb, eb, hr, ht, he,
+    by rwa [← ht, ← he], by rwa [← he, ← hr], fun s sm => ht ▸ old s sm⟩
 
 /-- The final two indexed gaps are distinct high runs, both unmarked,
 when the preceding gaps are all lower. -/
