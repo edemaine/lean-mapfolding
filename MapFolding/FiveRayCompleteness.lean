@@ -4,6 +4,7 @@ import MapFolding.SixRayFourTurnCertificates
 import MapFolding.TripleDescentStaticProjection
 import MapFolding.TripleDescentContraction
 import MapFolding.ReflectedDescent
+import MapFolding.NestedFloorDescent
 
 /-! Reduce the five-ray completeness cases to a finite, checked classification. -/
 
@@ -327,6 +328,7 @@ def RemainingNorthCompletenessAfterExposedSplits : Prop :=
     ¬ (MatchedTripleDescentValley w ∨ MatchedTripleDescentValley (reverseWord w)) →
     ¬ (CombinedTripleDescentFloor w ∨ CombinedTripleDescentFloor (reverseWord w)) →
     ¬ (ReflectedTurnSuffix w ∨ ReflectedTurnSuffix (reverseWord w)) →
+    ¬ (NestedFloorDescent w ∨ NestedFloorDescent (reverseWord w)) →
     ¬ HasClearFinishSplice w →
     FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true)
 
@@ -334,8 +336,10 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
     (∀ {n : Nat} (mv : Assignment (n + 1)), FlatFoldable mv → solveAssignment mv = true) ↔
       RemainingNorthCompletenessAfterExposedSplits := by
   constructor
-  · intro complete w _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ head last valley _ _ _ _ _ _ _ _ _ _ _
+  · intro complete w _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ head last valley
+    intros
     exact (solveAssignment_complete_iff_north_endpoint_with_east_before_west.mp complete) w head last valley
+      (by assumption)
   · intro complete
     apply solveAssignment_complete_iff_remaining_north_cases_with_six_rays.mpr
     intro w len obs chains turns cont splice alt right nested pairs unarranged rejected count adjusted
@@ -356,11 +360,13 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
     · exact CombinedTripleDescentFloor.accepted_either_direction combined
     by_cases reflected : ReflectedTurnSuffix w ∨ ReflectedTurnSuffix (reverseWord w)
     · exact ReflectedTurnSuffix.accepted_either_direction_of_smaller reflected smaller folded
+    by_cases nestedFloor : NestedFloorDescent w ∨ NestedFloorDescent (reverseWord w)
+    · exact NestedFloorDescent.accepted_either_direction nestedFloor
     by_cases split : HasClearFinishSplice w
     · exact split.accepted
     · exact complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
         count adjusted reduced long separated highest smaller head last valley double pattern many rays larger leading
-        alternating triple combined reflected split folded
+        alternating triple combined reflected nestedFloor split folded
 
 /-- Both residual obligations suffice for correctness of the cached solver. -/
 theorem solveAssignment_correct_of_remaining_ceiling_and_exposed_split_cases
