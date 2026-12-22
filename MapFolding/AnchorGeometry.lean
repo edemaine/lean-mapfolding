@@ -2,6 +2,7 @@ import MapFolding.FinalCeilingOrders
 import MapFolding.DisjointAnchors
 import MapFolding.TerminalWindow
 import MapFolding.NestedTerminalCeilings
+import MapFolding.RunHeightRedraw
 
 namespace MapFolding.ComponentAssembly
 
@@ -651,5 +652,97 @@ theorem NestedTerminalCeilingAnchorsInDrawing.exists_layout
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h :=
   (anchors.with_clear_ports ends).exists_layout order injective (fun {_ _} => stations)
     checked long ends low below smaller
+
+/-- Two singleton runs have compatible anchors. The roof is locally
+highest and the lower ceiling is locally highest among the other runs.
+One of the ceilings is terminal so that pruning gives the retained order. -/
+def RaisableCeilingAnchors {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat) : Prop :=
+  ∃ g c : Gap w, SeparatedTerminalCeilings g c ∧
+    (∀ p : Gap w, gapRun w p = gapRun w g → p = g) ∧
+    (∀ p : Gap w, gapRun w p = gapRun w c → p = c) ∧
+    (∀ p t, RunContains x g t → RunContains x p t → h (gapRun w p) ≤ h (gapRun w g)) ∧
+    (∀ p t, RunContains x c t → RunContains x p t → p ≠ g → h (gapRun w p) ≤ h (gapRun w c)) ∧
+    ((¬ GapOverlap x g c ∧ DisjointCeilingAnchorsInDrawing x h g c) ∨
+      NestedTerminalCeilingAnchorsWithClearPorts x h g c ∨
+      ∃ turn : Fin w.length, turn.succ = c ∧ c = Fin.last w.length ∧
+        (0 < g.val ∧ g.val < w.length) ∧
+        (∀ p : Gap w, p ≠ g → p ≠ c → ReachesRetainedCeiling x h g c p) ∧
+        NestedCeilingClearPorts x h g turn)
+
+private theorem rising_iff_of_same_run_height_order {hs : RunIndex w → Nat}
+    (same : SameRunHeightOrder x h hs) (order : WordDrawingOrder x h) (p q : Gap w) :
+    Rising x h p q ↔ Rising x hs p q := by
+  have step {a b : Gap w} : RisingOverlap x h a b ↔ RisingOverlap x hs a b :=
+    and_congr_right fun overlap => same.on_gap_overlap order overlap
+  exact ⟨Relation.TransGen.lift id (fun _ _ edge => step.mp edge) _ _,
+    Relation.TransGen.lift id (fun _ _ edge => step.mpr edge) _ _⟩
+
+/-- Raise the pair above the other runs, order the retained
+tunnels by pruning, and then attach the two ceilings. -/
+theorem RaisableCeilingAnchors.exists_layout
+    (shape : RaisableCeilingAnchors x h) (order : WordDrawingOrder x h)
+    (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true)
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  obtain ⟨g, c, ends, roofOnly, lowerOnly, roofMaximal, lowerMaximal, anchors⟩ := shape
+  have distinct : g ≠ c := by
+    rcases ends with (⟨rfl, away⟩ | ⟨rfl, _, away⟩) | (⟨rfl, away⟩ | ⟨rfl, away, _⟩) <;>
+      intro eq <;> have same := congrArg Fin.val eq <;>
+      simp only [Fin.val_last, Fin.val_zero] at same <;> omega
+  obtain ⟨mid, midInj, roofOrder, fixedRoof, top⟩ :=
+    exists_highest_run_height_fixing_other_runs injective g roofMaximal
+  have midBelow (p : Gap w) (ne : p ≠ g) : mid (gapRun w p) < mid (gapRun w g) :=
+    top p (fun eq => ne (roofOnly p eq))
+  have midFixed (p : Gap w) (ne : p ≠ g) : mid (gapRun w p) = h (gapRun w p) :=
+    fixedRoof _ (fun eq => ne (roofOnly p eq))
+  obtain ⟨hs, inj, lowerOrder, fixed, level⟩ :=
+    exists_run_height_just_below midInj c (midBelow c distinct.symm) (by
+      intro p t atC atP low
+      have ne : p ≠ g := fun eq => (lt_irrefl _) (eq ▸ low)
+      rw [midFixed p ne, midFixed c distinct.symm]
+      exact lowerMaximal p t atC atP ne)
+  have same : SameRunHeightOrder x h hs :=
+    fun _ _ _ atA atB => (roofOrder atA atB).trans (lowerOrder atA atB)
+  have fixedAt (p : Gap w) (ne : p ≠ c) : hs (gapRun w p) = 2 * mid (gapRun w p) :=
+    fixed _ (fun eq => ne (lowerOnly p eq))
+  have raisedLow : hs (gapRun w c) < hs (gapRun w g) := by
+    have old := midBelow c distinct.symm
+    rw [level, fixedAt g distinct]
+    omega
+  have below (p : Gap w) (pg : p ≠ g) (pc : p ≠ c) : hs (gapRun w p) < hs (gapRun w c) := by
+    have old := midBelow p pg
+    rw [level, fixedAt p pc]
+    omega
+  let ord := same.drawingOrder order
+  have valid := same.check order injective inj (fun {_ _} => stations) checked
+  have rises := rising_iff_of_same_run_height_order same order
+  obtain ⟨layout, nested⟩ : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x hs := by
+    rcases anchors with ⟨apart, disjoint⟩ | enclosed | ⟨turn, rfl, terminal, interior, reaches, bands⟩
+    · obtain ⟨old, lowerOrder⟩ := ends.exists_lower_order ord inj valid raisedLow below smaller first
+      have moved : DisjointCeilingAnchorsInDrawing x hs g c := by
+        simpa only [DisjointCeilingAnchorsInDrawing, CeilingAnchorInDrawing,
+          SeparatedByRetainedRays, SeparatedByRetainedRay, GapLinkRegionAgreement,
+          GapExposesLink, RaySideExposure, ← rises] using disjoint
+      apply exists_layout_of_disjoint_ceiling_anchors ord apart raisedLow below
+      exact moved.realize ord inj (fun {_ _} => stations) valid apart
+        (fun p pg pc => ⟨(below p pg pc).trans raisedLow, below p pg pc⟩)
+        old (fun pm sm ov lt => lowerOrder _ pm _ sm lt ov)
+    · have moved : NestedTerminalCeilingAnchorsWithClearPorts x hs g c := by
+        simpa only [NestedTerminalCeilingAnchorsWithClearPorts, CeilingAnchorInDrawing,
+          SeparatedByRetainedRays, SeparatedByRetainedRay, GapLinkRegionAgreement,
+          GapExposesLink, RaySideExposure, ← rises] using enclosed
+      exact moved.exists_layout_of_terminal_ceiling ord inj (fun {_ _} => stations) valid
+        ends raisedLow below smaller
+    · have port : turn.castSucc ≠ g := fun eq => (ends.separate turn).1 ⟨eq, rfl⟩
+      have reaches' : ∀ p : Gap w, p ≠ g → p ≠ turn.succ → ReachesRetainedCeiling x hs g turn.succ p := by
+        simpa only [ReachesRetainedCeiling, ← rises] using reaches
+      have bands' : NestedCeilingClearPorts x hs g turn := by
+        simpa only [NestedCeilingClearPorts, PortSeparatedFromLink, GapExposesLink,
+          RaySideExposure, ← rises] using bands
+      exact (TerminalBeneathCeiling.of_interior_highest ord inj (fun {_ _} => stations) valid
+        interior terminal port raisedLow below reaches' bands').exists_layout ord inj valid raisedLow below smaller first
+  exact ⟨layout, fun a b lt overlap => nested a b ((same.on_gap_overlap order overlap).mp lt) overlap⟩
 
 end MapFolding.ComponentAssembly

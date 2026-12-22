@@ -912,6 +912,11 @@ of two disjoint ceilings. A chain of retained rays separates the anchors
 when every step follows the same wall order. With nested anchors, the higher
 ceiling encloses the lower one. On a shared page, the lower anchor must rise
 to the higher port or be separated from it by retained rays.
+The same assembly can start with two lower unmarked runs. The selected
+roof must be highest wherever it meets another run, and its companion
+must be highest at each overlap among the remaining runs. Raising the
+pair preserves the drawing checks and the rising paths that certify
+the anchor slots or the placement of a final run just inside the roof.
 The remaining north-opening completeness cases have at least six ray
 letters and four turns. They exclude both double-descent valley orientations
 and the turn sequences EEWE, EEWW, and WEWW. They also exclude words

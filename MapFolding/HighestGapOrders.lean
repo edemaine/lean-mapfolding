@@ -1272,7 +1272,8 @@ def HasDisjointTopCeilingAnchors {w : List Junction} (first : Bool)
 
 /-- The highest gap has a single lower component. No locally highest
 run has an applicable endpoint attachment or a visible ray, and
-the top two ceilings have no disjoint anchor placement. If those
+no locally highest pair admits the two-ceiling anchor repair after raising.
+The top two ceilings have no disjoint anchor placement. If those
 ceilings do not overlap, their remaining gaps have one common base.
 When either of the nonadjacent ceilings is terminal, pruning supplies
 the lower wall order by induction.
@@ -1294,6 +1295,7 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
       (∀ a, ¬ CeilingDecomposition order injective g a) →
       ¬ HasAttachableLocalMaximum x h →
       ¬ HasDisjointTopCeilingAnchors first x h g →
+      ¬ RaisableCeilingAnchors x h →
       ¬ MixedFinalRuns x h →
       ¬ MixedInitialRuns x h →
       ¬ RaisableMixedTerminalRuns x h →
@@ -1333,6 +1335,8 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
   by_cases anchored : HasDisjointTopCeilingAnchors first x h g
   · obtain ⟨c, apart, lower, below, anchors⟩ := anchored
     exact exists_layout_of_disjoint_ceiling_anchors order apart lower below anchors
+  by_cases raisedPair : RaisableCeilingAnchors x h
+  · exact raisedPair.exists_layout order injective (fun {_ _} => stations) checked smaller
   by_cases finalChain : MixedFinalRuns x h
   · exact finalChain.exists_layout (order := order) (inj := injective) checked smaller first
   by_cases initialChain : MixedInitialRuns x h
@@ -1373,7 +1377,7 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
     · exact nestedTerminals.2.exists_layout_of_terminal_ceiling order injective (fun {_ _} => stations)
         checked nestedTerminals.1 low belowQ smaller
     refine remaining w smaller first x h order injective (fun {_ _} => stations) checked noCut noRays
-      g within highest marks noDecomposition promote anchored finalChain initialChain raiseChain relevant
+      g within highest marks noDecomposition promote anchored raisedPair finalChain initialChain raiseChain relevant
       ⟨q, low, owns, fun long shape => adjacent ⟨long, shape⟩, fun long shape => triple ⟨long, shape⟩,
         fun long shape => descending ⟨long, shape⟩,
         fun long shape => raiseCap ⟨long, shape⟩, inner, revInner,
