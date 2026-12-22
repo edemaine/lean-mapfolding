@@ -1295,6 +1295,7 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
       ¬ HasAttachableLocalMaximum x h →
       ¬ HasDisjointTopCeilingAnchors first x h g →
       ¬ AscendingFinalRuns x h →
+      ¬ DescendingInitialRuns x h →
       (GapCovered x h g ∨ g = 0 ∨ g = Fin.last w.length) →
       (∃ q : Gap w, h (gapRun w q) < h (gapRun w g) ∧
         (∀ p : Gap w, p ≠ g → (gapSegment order injective p).Within (gapSegment order injective q)) ∧
@@ -1333,6 +1334,8 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
     exact exists_layout_of_disjoint_ceiling_anchors order apart lower below anchors
   by_cases risingFinal : AscendingFinalRuns x h
   · exact risingFinal.exists_layout (order := order) (inj := injective) checked smaller first
+  by_cases fallingInitial : DescendingInitialRuns x h
+  · exact fallingInitial.exists_layout (order := order) (inj := injective) checked smaller first
   have noVisible (j : Fin w.length) : ¬ VisibleToGap x h j g := by
     intro sees
     refine promote ⟨g, fun p _ _ _ => ?_, Or.inr (Or.inr (Or.inr (Or.inr ⟨j, sees⟩)))⟩
@@ -1367,7 +1370,7 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
     · exact nestedTerminals.2.exists_layout_of_terminal_ceiling order injective (fun {_ _} => stations)
         checked nestedTerminals.1 low belowQ smaller
     refine remaining w smaller first x h order injective (fun {_ _} => stations) checked noCut noRays
-      g within highest marks noDecomposition promote anchored risingFinal relevant
+      g within highest marks noDecomposition promote anchored risingFinal fallingInitial relevant
       ⟨q, low, owns, fun long shape => adjacent ⟨long, shape⟩, fun long shape => triple ⟨long, shape⟩,
         fun long shape => descending ⟨long, shape⟩,
         fun long shape => raiseCap ⟨long, shape⟩, inner, revInner,

@@ -127,9 +127,9 @@ namespace MapFolding.ComponentAssembly
 
 open GluingCandidate RayDiagram RayDiagram.Segment RayFaceAccounting StackAssembly TunnelInsertion
 
-/-- Traversal reversal transports indexed gaps, preserving heights and
-possibly reflecting their coordinates. -/
-theorem exists_indexed_reversal_geometry
+/-- Traversal reversal transports the run list and indexed gaps,
+preserving heights and possibly reflecting the coordinates. -/
+theorem exists_indexed_reversal_geometry_with_runs
     {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
     (order : WordDrawingOrder x height) (injective : Function.Injective height)
     (checked : check (drawWord x height) = true)
@@ -141,6 +141,7 @@ theorem exists_indexed_reversal_geometry
       (e : Gap word ≃ Gap (RayDiagram.word (pre ++ [last])))
       (points : WordPoint word ≃ WordPoint (RayDiagram.word (pre ++ [last]))),
       check (drawWord xs hs) = true ∧ drawWord xs hs = pre ++ [last] ∧
+      pre ++ [last] = reverseRuns (head :: tail) bound mirror ∧
       RayDiagram.word (pre ++ [last]) = reverseWord word ∧
       (last.marks = [] ↔ head.marks = []) ∧
       (∀ p : Gap word, (e p).val = word.length - p.val) ∧
@@ -153,7 +154,8 @@ theorem exists_indexed_reversal_geometry
         a.left ≤ bound ∧ a.right ≤ bound ∧
         (b.left,b.right) = if mirror then (bound - a.right,bound - a.left) else (a.left,a.right) := by
   have full : check (head :: tail) = true := drawing ▸ checked
-  obtain ⟨pre,last,bound,mirror,valid,read,marks,within,data⟩ := exists_check_reverseWord_with_traversalData full
+  obtain ⟨pre,last,bound,mirror,valid,reversed,read,marks,within,data⟩ :=
+    exists_check_reverseRuns_with_traversalData full
   let short := RayDiagram.word (pre ++ [last])
   have readInput : RayDiagram.word (head :: tail) = word := by rw [← drawing,word_drawWord_of_order order]
   have readShort : short = reverseWord word := read.trans (congrArg reverseWord readInput)
@@ -254,7 +256,7 @@ theorem exists_indexed_reversal_geometry
         change p.val < word.length + 1 at this
         omega
       exact eq.symm ▸ (here.symm ▸ (endpoints q).2)
-  refine ⟨pre,last,bound,mirror,xs,hs,ord,inj,e,points,output.symm ▸ valid,output,readShort,marks,
+  refine ⟨pre,last,bound,mirror,xs,hs,ord,inj,e,points,output.symm ▸ valid,output,reversed,readShort,marks,
     idx,fun p => ⟨pointIndex p,mappedPoint p⟩,?_⟩
   intro p
   let a := gapSegment order injective p
@@ -288,6 +290,35 @@ theorem exists_indexed_reversal_geometry
       have le : bound-a.right ≤ bound-a.left := by omega
       simp only [min_eq_left le,max_eq_right le,min_eq_right le,max_eq_left le] at bEnds
       exact Prod.ext bEnds.1.symm bEnds.2.symm
+
+/-- Traversal reversal transports indexed gaps, preserving heights and
+possibly reflecting their coordinates. -/
+theorem exists_indexed_reversal_geometry
+    {word : List Junction} {x : WordPoint word → Nat} {height : RunIndex word → Nat}
+    (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true)
+    {head : Run} {tail : List Run} (drawing : drawWord x height = head :: tail) :
+    ∃ (pre : List Run) (last : Run) (bound : Nat) (mirror : Bool)
+      (xs : WordPoint (RayDiagram.word (pre ++ [last])) → Nat)
+      (hs : RunIndex (RayDiagram.word (pre ++ [last])) → Nat)
+      (ord : WordDrawingOrder xs hs) (inj : Function.Injective hs)
+      (e : Gap word ≃ Gap (RayDiagram.word (pre ++ [last])))
+      (points : WordPoint word ≃ WordPoint (RayDiagram.word (pre ++ [last]))),
+      check (drawWord xs hs) = true ∧ drawWord xs hs = pre ++ [last] ∧
+      RayDiagram.word (pre ++ [last]) = reverseWord word ∧
+      (last.marks = [] ↔ head.marks = []) ∧
+      (∀ p : Gap word, (e p).val = word.length - p.val) ∧
+      (∀ p : WordPoint word, (points p).val = word.length + 1 - p.val ∧
+        xs (points p) = if mirror then bound - x p else x p) ∧
+      ∀ p : Gap word,
+        (gapSegment ord inj (e p)).height = (gapSegment order injective p).height ∧
+        let a := gapSegment order injective p
+        let b := gapSegment ord inj (e p)
+        a.left ≤ bound ∧ a.right ≤ bound ∧
+        (b.left,b.right) = if mirror then (bound - a.right,bound - a.left) else (a.left,a.right) := by
+  obtain ⟨pre,last,bound,mirror,xs,hs,ord,inj,e,points,valid,output,_,read,marks,index,pointData,gaps⟩ :=
+    exists_indexed_reversal_geometry_with_runs order injective checked drawing
+  exact ⟨pre,last,bound,mirror,xs,hs,ord,inj,e,points,valid,output,read,marks,index,pointData,gaps⟩
 
 set_option maxHeartbeats 800000 in
 /-- Reversal preserves maximality and transports the folded sides of

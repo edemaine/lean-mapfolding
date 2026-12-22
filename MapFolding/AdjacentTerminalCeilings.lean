@@ -958,6 +958,125 @@ def InitialCapContacts {w : List Junction} (x : WordPoint w → Nat) (p : Gap w)
     if x p.succ < x p.castSucc then x p.succ < x (gapRight w a)
     else x (gapLeft w a) < x p.succ
 
+private theorem final_cap_contacts_of_reversal
+    {w v : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    {xs : WordPoint v → Nat} {hs : RunIndex v → Nat}
+    {order : WordDrawingOrder x h} {inj : Function.Injective h}
+    {ord : WordDrawingOrder xs hs} {inj' : Function.Injective hs}
+    {p : Gap w} (contacts : InitialCapContacts x p)
+    (e : Gap w ≃ Gap v) (points : WordPoint w ≃ WordPoint v) (bound : Nat) (mirror : Bool)
+    (index : ∀ i : Gap w, (e i).val = w.length - i.val)
+    (pointData : ∀ i : WordPoint w, (points i).val = w.length + 1 - i.val ∧
+      xs (points i) = if mirror then bound - x i else x i)
+    (gapData : ∀ i : Gap w,
+      (gapSegment ord inj' (e i)).height = (gapSegment order inj i).height ∧
+      let a := gapSegment order inj i
+      let b := gapSegment ord inj' (e i)
+      a.left ≤ bound ∧ a.right ≤ bound ∧
+      (b.left, b.right) = if mirror then (bound - a.right, bound - a.left) else (a.left, a.right)) :
+    FinalCapContacts xs (e p) := by
+  have firstPoint : points p.succ = (e p).castSucc := Fin.ext (by
+    rw [(pointData _).1, Fin.val_succ, Fin.val_castSucc, index]; omega)
+  have lastPoint : points p.castSucc = (e p).succ := Fin.ext (by
+    rw [(pointData _).1, Fin.val_castSucc, Fin.val_succ, index]; omega)
+  have start := (pointData p.succ).2
+  have finish := (pointData p.castSucc).2
+  rw [firstPoint] at start
+  rw [lastPoint] at finish
+  have width := order.gaps p
+  obtain ⟨_, leftBound, rightBound, _⟩ := gapData p
+  change x (gapLeft w p) ≤ bound at leftBound
+  change x (gapRight w p) ≤ bound at rightBound
+  have overlaps := (reversed_gap_span_parity p e points bound mirror pointData gapData).2.2.2.2
+  intro i j earlier later overlap
+  obtain ⟨a, rfl⟩ := e.surjective i
+  obtain ⟨b, rfl⟩ := e.surjective j
+  rw [index, index] at earlier later
+  have bBound := Nat.le_of_lt_succ b.isLt
+  have pBound := Nat.le_of_lt_succ p.isLt
+  have side := contacts a b (by omega) (by omega) ((overlaps a b).1.mp overlap)
+  obtain ⟨_, aLeft, aRight, edges⟩ := gapData a
+  change x (gapLeft w a) ≤ bound at aLeft
+  change x (gapRight w a) ≤ bound at aRight
+  change (xs (gapLeft v (e a)), xs (gapRight v (e a))) =
+    (if mirror then (bound - x (gapRight w a), bound - x (gapLeft w a))
+     else (x (gapLeft w a), x (gapRight w a))) at edges
+  change if xs (e p).castSucc < xs (e p).succ then xs (e p).castSucc < xs (gapRight v (e a))
+    else xs (gapLeft v (e a)) < xs (e p).castSucc
+  cases mirror <;> cases dir : goingRight w p.val <;>
+    simp only [gapLeft, gapRight, dir, Bool.false_eq_true, ite_false, ite_true] at width leftBound rightBound <;>
+    simp only [Bool.false_eq_true, ite_false, ite_true, Prod.mk.injEq] at start finish edges <;>
+    obtain ⟨left, right⟩ := edges <;>
+    simp only [start, finish, left, right] <;>
+    split at side <;> split <;> omega
+
+/-- An unmarked initial chain descends to a cap above the remaining
+runs. The cap can be extended to preserve all overlaps with the chain. -/
+def DescendingInitialRuns {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat) : Prop :=
+  ∃ (leading : List Run) (roof : Run) (rest : List Run) (p : Gap w),
+    drawWord x h = leading ++ roof :: rest ∧ leading ≠ [] ∧ rest ≠ [] ∧
+    (∀ r ∈ leading ++ [roof], r.marks = []) ∧
+    (leading ++ [roof]).Pairwise (fun a b => b.height < a.height) ∧
+    (∀ r ∈ rest, r.height < roof.height) ∧ p.val = leading.length ∧ InitialCapContacts x p
+
+theorem DescendingInitialRuns.exists_layout {w : List Junction} {x : WordPoint w → Nat}
+    {h : RunIndex w → Nat} {order : WordDrawingOrder x h} {inj : Function.Injective h}
+    (shape : DescendingInitialRuns x h) (checked : check (drawWord x h) = true)
+    (smaller : ∀ v : List Junction, drawingSize v < drawingSize w → CompatibleDrawingOrders v)
+    (first : Bool) : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  obtain ⟨leading, roof, rest, p, drawn, leadingNe, restNe, blank, falling, low, pAt, contacts⟩ := shape
+  obtain ⟨head, tail, cons⟩ := List.exists_cons_of_ne_nil (l := drawWord x h) (by rw [drawn]; simp)
+  obtain ⟨pre, last, bound, mirror, xs, hs, ord, inj', e, points, valid, drawing, reversed, read, _,
+    index, pointData, gapData⟩ := exists_indexed_reversal_geometry_with_runs order inj checked cons
+  let v := word (pre ++ [last])
+  let before := reverseRuns rest bound mirror
+  let cap := reverseRun bound mirror roof
+  let after := reverseRuns leading bound mirror
+  have vDrawn : drawWord xs hs = before ++ cap :: after := by
+    rw [drawing, reversed, ← cons, drawn]
+    simp [before, cap, after, reverseRuns, List.reverse_append, List.map_append, List.append_assoc]
+  have beforeNe : before ≠ [] := by simpa [before, reverseRuns] using restNe
+  have afterNe : after ≠ [] := by simpa [after, reverseRuns] using leadingNe
+  have capAfter : cap :: after = reverseRuns (leading ++ [roof]) bound mirror := by
+    simp [cap, after, reverseRuns, List.reverse_append]
+  have newBlank : ∀ r ∈ cap :: after, r.marks = [] := by
+    rw [capAfter]
+    intro r mem
+    obtain ⟨s, old, rfl⟩ := List.mem_map.mp mem
+    simpa [reverseRun] using blank s (List.mem_reverse.mp old)
+  have rise : (cap :: after).Pairwise (fun a b => a.height < b.height) := by
+    rw [capAfter]
+    exact List.pairwise_map.mpr (List.pairwise_reverse.mpr falling)
+  have newLow (r : Run) (mem : r ∈ before) : r.height < cap.height := by
+    obtain ⟨s, old, rfl⟩ := List.mem_map.mp mem
+    exact low s (List.mem_reverse.mp old)
+  have capRead : word (before ++ [cap]) = word before ++ [.west] := by
+    have snoc := word_snoc_unmarked before.dropLast (before.getLast beforeNe) cap (newBlank _ List.mem_cons_self)
+    rwa [List.dropLast_append_getLast beforeNe,
+      ite_eq_right (newLow _ (List.getLast_mem beforeNe)).not_gt] at snoc
+  have vLen : v.length = (word before).length + 1 + leading.length := by
+    have suffix := word_append_ascending_unmarked before cap after
+      (fun r mem => newBlank r (List.mem_cons_of_mem _ mem)) rise
+    change (word (pre ++ [last])).length = _
+    rw [← word_drawWord_of_order ord, vDrawn, suffix, capRead]
+    simp [after, reverseRuns]
+    omega
+  have length : v.length = w.length := (congrArg List.length read).trans (reverseWord_length w)
+  have capAt : (e p).val = (word before).length + 1 := by rw [index, pAt, ← length]; omega
+  have chain : AscendingFinalRuns xs hs :=
+    ⟨before, cap, after, e p, vDrawn, beforeNe, afterNe, newBlank, rise, newLow, capAt,
+      final_cap_contacts_of_reversal contacts e points bound mirror index pointData gapData⟩
+  have size : drawingSize v = drawingSize w := by
+    rw [show v = reverseWord w from read]
+    simp [drawingSize, reverseWord, List.countP_map, Function.comp_def]
+  obtain ⟨layout, nested⟩ := chain.exists_layout (order := ord) (inj := inj') valid
+    (fun u lt => smaller u (lt.trans_eq size)) first
+  have levels (i : Gap w) : hs (gapRun v (e i)) = h (gapRun w i) := by
+    simpa only [Segment.height, gapSegment_height] using (gapData i).1
+  have overlaps := (reversed_gap_span_parity p e points bound mirror pointData gapData).2.2.2.2
+  exact exists_layout_of_reversed_nesting read e index levels (fun a b => (overlaps a b).1.mpr)
+    layout nested first
+
 /-- The three highest gaps descend from the initial end and the cap
 reaches the required overlaps. -/
 def DescendingInitialCeilings {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
@@ -986,47 +1105,15 @@ theorem DescendingInitialCeilings.exists_layout {w : List Junction} {x : WordPoi
   have pAt : (e p).val + 2 = v.length := by rw [index, two, length]; omega
   have levels (i : Gap w) : hs (gapRun v (e i)) = h (gapRun w i) := by
     simpa only [Segment.height, gapSegment_height] using (gapData i).1
-  have firstPoint : points p.succ = (e p).castSucc := Fin.ext (by
-    rw [(pointData _).1, Fin.val_succ, Fin.val_castSucc, index]; omega)
-  have lastPoint : points p.castSucc = (e p).succ := Fin.ext (by
-    rw [(pointData _).1, Fin.val_castSucc, Fin.val_succ, index]; omega)
-  have start := (pointData p.succ).2
-  have finish := (pointData p.castSucc).2
-  rw [firstPoint] at start
-  rw [lastPoint] at finish
-  have width := order.gaps p
-  obtain ⟨_, leftBound, rightBound, _⟩ := gapData p
-  change x (gapLeft w p) ≤ bound at leftBound
-  change x (gapRight w p) ≤ bound at rightBound
   have overlaps := (reversed_gap_span_parity (0 : Gap w) e points bound mirror pointData gapData).2.2.2.2
   have reversed : AscendingTerminalCeilings xs hs (e 0) (e q) := by
-    refine ⟨e p, terminal, qAt, pAt, by rwa [levels, levels], ?_, ?_⟩
-    · intro j earlier
-      obtain ⟨i, rfl⟩ := e.surjective j
-      rw [index, index] at earlier
-      rw [levels, levels]
-      exact lower i (by omega)
-    · intro i j earlier later overlap
-      obtain ⟨a, rfl⟩ := e.surjective i
-      obtain ⟨b, rfl⟩ := e.surjective j
-      rw [index, index] at earlier later
-      have bBound := Nat.le_of_lt_succ b.isLt
-      have pBound := Nat.le_of_lt_succ p.isLt
-      have side := contacts a b (by omega) (by omega) ((overlaps a b).1.mp overlap)
-      obtain ⟨_, aLeft, aRight, edges⟩ := gapData a
-      change x (gapLeft w a) ≤ bound at aLeft
-      change x (gapRight w a) ≤ bound at aRight
-      change (xs (gapLeft v (e a)), xs (gapRight v (e a))) =
-        (if mirror then (bound - x (gapRight w a), bound - x (gapLeft w a))
-         else (x (gapLeft w a), x (gapRight w a))) at edges
-      change if xs (e p).castSucc < xs (e p).succ then xs (e p).castSucc < xs (gapRight v (e a))
-        else xs (gapLeft v (e a)) < xs (e p).castSucc
-      cases mirror <;> cases dir : goingRight w p.val <;>
-        simp only [gapLeft, gapRight, dir, Bool.false_eq_true, ite_false, ite_true] at width leftBound rightBound <;>
-        simp only [Bool.false_eq_true, ite_false, ite_true, Prod.mk.injEq] at start finish edges <;>
-        obtain ⟨left, right⟩ := edges <;>
-        simp only [start, finish, left, right] <;>
-        split at side <;> split <;> omega
+    refine ⟨e p, terminal, qAt, pAt, by rwa [levels, levels], ?_,
+      final_cap_contacts_of_reversal contacts e points bound mirror index pointData gapData⟩
+    intro j earlier
+    obtain ⟨i, rfl⟩ := e.surjective j
+    rw [index, index] at earlier
+    rw [levels, levels]
+    exact lower i (by omega)
   have size : drawingSize v = drawingSize w := by
     rw [show v = reverseWord w from read]
     simp [drawingSize, reverseWord, List.countP_map, Function.comp_def]

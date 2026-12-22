@@ -876,8 +876,8 @@ It also handles an ascending chain of unmarked final runs above all earlier
 runs. Every earlier gap that overlaps the chain must reach past the lowest
 run's start in its direction of traversal. Extending that run preserves
 those overlaps, and the terminal west turns restore the entire chain.
-For three runs, reversing the drawing gives the corresponding repair at the
-initial end and preserves the overlap nesting in the resulting wall order.
+Reversing the run list gives the corresponding repair for descending initial
+chains of any length and preserves overlap nesting in the resulting wall order.
 The cap can start below disjoint runs. Raising it just below the second-highest
 run preserves the checks and the height order at every overlap, then the same
 three-run repair applies.

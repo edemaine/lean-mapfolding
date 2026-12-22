@@ -780,10 +780,11 @@ theorem reverseRuns_traversalData (runs : List Run) (bound : Nat) (mirror : Bool
 
 /-- A reversed checked drawing with its relation to the original traversal
 indices and its final run. -/
-theorem exists_check_reverseWord_with_traversalData {head : Run} {tail : List Run}
+theorem exists_check_reverseRuns_with_traversalData {head : Run} {tail : List Run}
     (checked : check (head :: tail) = true) :
     ∃ (pre : List Run) (last : Run) (bound : Nat) (mirror : Bool),
       check (pre ++ [last]) = true ∧
+      pre ++ [last] = reverseRuns (head :: tail) bound mirror ∧
       word (pre ++ [last]) = reverseWord (word (head :: tail)) ∧
       (last.marks = [] ↔ head.marks = []) ∧
       (∀ r ∈ head :: tail, ∀ x ∈ r.points, x ≤ bound) ∧
@@ -796,10 +797,24 @@ theorem exists_check_reverseWord_with_traversalData {head : Run} {tail : List Ru
   have final : reverseRuns runs bound mirror =
       tail.reverse.map (reverseRun bound mirror) ++ [reverseRun bound mirror head] := by
     simp [reverseRuns,runs]
-  refine ⟨_,_,bound,mirror,final ▸ valid,final ▸ read,?_,within,?_⟩
+  refine ⟨_,_,bound,mirror,final ▸ valid,final.symm,final ▸ read,?_,within,?_⟩
   · simp [reverseRun]
   · rw [← final]
     exact reverseRuns_traversalData runs bound mirror
+
+theorem exists_check_reverseWord_with_traversalData {head : Run} {tail : List Run}
+    (checked : check (head :: tail) = true) :
+    ∃ (pre : List Run) (last : Run) (bound : Nat) (mirror : Bool),
+      check (pre ++ [last]) = true ∧
+      word (pre ++ [last]) = reverseWord (word (head :: tail)) ∧
+      (last.marks = [] ↔ head.marks = []) ∧
+      (∀ r ∈ head :: tail, ∀ x ∈ r.points, x ≤ bound) ∧
+      (Segment.all (pre ++ [last])).map (fun s => (s.height,s.traversalEndpoints)) =
+        (((Segment.all (head :: tail)).map (fun s => (s.height,s.traversalEndpoints))).map
+          (fun (h,p,q) => (h,if mirror then bound-q else q,if mirror then bound-p else p))).reverse := by
+  obtain ⟨pre,last,bound,mirror,valid,_,wordEq,marks,within,data⟩ :=
+    exists_check_reverseRuns_with_traversalData checked
+  exact ⟨pre,last,bound,mirror,valid,wordEq,marks,within,data⟩
 
 /-- Reversing an extreme start yields a checked diagram with an
 extreme finish, even if the original first run points left. -/
