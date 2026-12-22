@@ -486,12 +486,11 @@ theorem DisjointCeilingAnchors.of_even_terminal_word {w : List Junction} {first 
     DisjointCeilingAnchors first x h g c := by
   exact ⟨old, q, r, nested, lo, hi, Or.inr (Or.inr (different_pages_at_even_terminal_ceilings even ends))⟩
 
-/-- The higher terminal ceiling spans the lower one. On a shared
+/-- The higher ceiling spans the lower one. On a shared
 page the lower span stays in one region of the higher turn. -/
-theorem exists_layout_of_nested_terminal_ceiling_spans_of_clear_ports {w : List Junction} {first : Bool}
+theorem exists_layout_of_nested_ceiling_spans_of_clear_ports {w : List Junction} {first : Bool}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat} (order : WordDrawingOrder x h) {g c : Gap w}
-    (long : 1 < w.length)
-    (ends : (g = 0 ∧ c = Fin.last w.length) ∨ (c = 0 ∧ g = Fin.last w.length))
+    (separate : ∀ j : Fin w.length, ¬ (j.castSucc = g ∧ j.succ = c) ∧ ¬ (j.castSucc = c ∧ j.succ = g))
     (low : h (gapRun w c) < h (gapRun w g))
     (below : ∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w c))
     (old : PartialWallOrder first w.get ((Finset.univ.erase g).erase c))
@@ -522,16 +521,6 @@ theorem exists_layout_of_nested_terminal_ceiling_spans_of_clear_ports {w : List 
     exact below p ne.2 ne.1
   have gTurns := enclosing_turns_of_lower_gaps order gAbsent (fun {p} pm => (lower p pm).trans low)
   have cTurns := enclosing_turns_of_lower_gaps order cAbsent (fun {p} => lower p)
-  have separate (j : Fin w.length) : ¬ (j.castSucc = g ∧ j.succ = c) ∧ ¬ (j.castSucc = c ∧ j.succ = g) := by
-    have impossible (a b : Gap w) (ends : (a = 0 ∧ b = Fin.last w.length) ∨ (b = 0 ∧ a = Fin.last w.length)) :
-        ¬ (j.castSucc = a ∧ j.succ = b) := by
-      rintro ⟨atA, atB⟩
-      have left := congrArg Fin.val atA
-      have right := congrArg Fin.val atB
-      have _ := long
-      rcases ends with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-        simp only [Fin.val_castSucc, Fin.val_succ, Fin.val_last, Fin.val_zero] at left right <;> omega
-    exact ⟨impossible g c ends, impossible c g ends.symm⟩
   have keepG : (highestGapContacts x g).erase c ⊆ cols := by
     intro p pm
     obtain ⟨notC, contact⟩ := Finset.mem_erase.mp pm
@@ -545,6 +534,25 @@ theorem exists_layout_of_nested_terminal_ceiling_spans_of_clear_ports {w : List 
       outside inside keepG keepC (iff_of_true wrapLeft wrapRight)
       (fun j k jNew kNew same => Or.inr ⟨wrapLeft.1, wrapRight.2, clear j k jNew kNew same⟩)
   exact complete_two_ceiling_order low below nested out cmp wrapsG wrapsC (fun _ => roofInside wrapLeft)
+
+theorem separate_terminal_ceilings {w : List Junction} {g c : Gap w}
+    (long : 1 < w.length)
+    (ends : (g = 0 ∧ c = Fin.last w.length) ∨ (c = 0 ∧ g = Fin.last w.length))
+    (j : Fin w.length) : ¬ (j.castSucc = g ∧ j.succ = c) ∧ ¬ (j.castSucc = c ∧ j.succ = g) := by
+  have impossible (a b : Gap w) (ends : (a = 0 ∧ b = Fin.last w.length) ∨ (b = 0 ∧ a = Fin.last w.length)) :
+      ¬ (j.castSucc = a ∧ j.succ = b) := by
+    rintro ⟨atA, atB⟩
+    have left := congrArg Fin.val atA
+    have right := congrArg Fin.val atB
+    rcases ends with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+      simp only [Fin.val_castSucc, Fin.val_succ, Fin.val_last, Fin.val_zero] at left right <;> omega
+  exact ⟨impossible g c ends, impossible c g ends.symm⟩
+
+abbrev exists_layout_of_nested_terminal_ceiling_spans_of_clear_ports {w : List Junction} {first : Bool}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} (order : WordDrawingOrder x h) {g c : Gap w}
+    (long : 1 < w.length)
+    (ends : (g = 0 ∧ c = Fin.last w.length) ∨ (c = 0 ∧ g = Fin.last w.length)) :=
+  @exists_layout_of_nested_ceiling_spans_of_clear_ports w first x h order g c (separate_terminal_ceilings long ends)
 
 /-- Opposite pages allow a terminal ceiling to span the lower one
 while preserving the inherited lower wall comparisons. -/
@@ -566,7 +574,7 @@ theorem exists_layout_of_nested_terminal_ceiling_spans {w : List Junction} {firs
     (wrapRight : old.coord (false, gLeft) ≤ old.coord (false, cRight) ∧
       old.coord (true, cRight) ≤ old.coord (true, gRight)) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h :=
-  exists_layout_of_nested_terminal_ceiling_spans_of_clear_ports order long ends low below old nested
+  exists_layout_of_nested_ceiling_spans_of_clear_ports order (separate_terminal_ceilings long ends) low below old nested
     outside inside wrapLeft wrapRight (fun j k jNew kNew same =>
       (different_pages_at_even_terminal_ceilings even ends k j kNew jNew same.symm).elim)
 

@@ -1299,6 +1299,10 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
         (1 < w.length → ¬ AdjacentHighestCeilings g q) ∧
         (2 < w.length → ¬ TerminalTripleCeiling h g q) ∧
         ¬ TerminalBeneathCeiling x h g q ∧ ¬ ReversedTerminalBeneathCeiling x h g q ∧
+        (q = Fin.last w.length → 0 < g.val → g.val + 1 < w.length →
+          ¬ NestedTerminalCeilingAnchorsWithClearPorts x h g q) ∧
+        (g = Fin.last w.length → q.val + 1 < w.length →
+          ¬ NestedTerminalCeilingAnchorsWithClearPorts x h g q) ∧
         (1 < w.length →
           ((g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length)) →
           ¬ NestedTerminalCeilingAnchorsWithClearPorts x h g q) ∧
@@ -1352,6 +1356,16 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
     · exact inner.exists_layout order injective checked low belowQ smaller first
     by_cases revInner : ReversedTerminalBeneathCeiling x h g q
     · exact revInner.exists_layout low belowQ smaller first
+    by_cases finalLower : q = Fin.last w.length ∧ 0 < g.val ∧ g.val + 1 < w.length ∧
+        NestedTerminalCeilingAnchorsWithClearPorts x h g q
+    · obtain ⟨atEnd, interior, away, shape⟩ := finalLower
+      exact shape.exists_layout_of_final_lower_ceiling order injective (fun {_ _} => stations)
+        checked atEnd interior away low belowQ smaller
+    by_cases finalHighest : g = Fin.last w.length ∧ q.val + 1 < w.length ∧
+        NestedTerminalCeilingAnchorsWithClearPorts x h g q
+    · obtain ⟨atEnd, away, shape⟩ := finalHighest
+      exact shape.exists_layout_of_final_highest_ceiling order injective (fun {_ _} => stations)
+        checked atEnd away low belowQ smaller
     by_cases nestedTerminals : 1 < w.length ∧
         ((g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length)) ∧
         NestedTerminalCeilingAnchorsWithClearPorts x h g q
@@ -1361,6 +1375,8 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
     refine remaining w smaller first x h order injective (fun {_ _} => stations) checked noCut noRays
       g within highest marks noDecomposition promote anchored relevant
       ⟨q, low, owns, fun long shape => adjacent ⟨long, shape⟩, fun long shape => triple ⟨long, shape⟩, inner, revInner,
+        fun atEnd interior away shape => finalLower ⟨atEnd, interior, away, shape⟩,
+        fun atEnd away shape => finalHighest ⟨atEnd, away, shape⟩,
         fun long ends shape => nestedTerminals ⟨long, ends, shape⟩, ?_⟩ noChildren
     by_cases overlap : GapOverlap x g q
     · exact Or.inl overlap

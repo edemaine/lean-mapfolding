@@ -87,6 +87,82 @@ private theorem exists_order_of_checked_terminal_prefix {w : List Junction}
     base.coord (interval.wall (true,p)) < base.coord (interval.wall (true,q))
   simpa only [coords, sameRank, wallInterval, InsideTunnel] using inside
 
+/-- A checked terminal pruning gives the order below both removed
+ceilings by also restricting away the retained ceiling's walls. -/
+theorem exists_lower_order_of_checked_terminal_prefix {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {g q : Gap w}
+    (order : WordDrawingOrder x h) (inj : Function.Injective h)
+    (checked : check (drawWord x h) = true) (final : q = Fin.last w.length)
+    {pre : List Run} {tip : Run} (drawn : drawWord x h = pre ++ [tip])
+    (valid : check pre = true) (read : w = word pre ++ [.west])
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (first : Bool) :
+    let cols := (Finset.univ.erase g).erase q
+    ∃ old : PartialWallOrder first w.get cols,
+      ∀ a ∈ cols, ∀ b ∈ cols, h (gapRun w a) < h (gapRun w b) → GapOverlap x a b →
+        InsideTunnel (coordinateInterval old.coord a) (coordinateInterval old.coord b) := by
+  classical
+  subst q
+  obtain ⟨base, nested⟩ := exists_order_of_checked_terminal_prefix order inj checked drawn valid read smaller first
+  let cols := (Finset.univ.erase g).erase (Fin.last w.length)
+  have keep : cols ⊆ Finset.univ.erase (Fin.last w.length) := by
+    intro p mem
+    exact Finset.mem_erase.mpr ⟨(Finset.mem_erase.mp mem).1, Finset.mem_univ _⟩
+  let old : PartialWallOrder first w.get cols :=
+    ⟨base.coord, fun _ am _ bm => base.distinct (keep am) (keep bm),
+      fun i im => base.ordered i (keep im), fun am bm => base.laminar (keep am) (keep bm),
+      fun j kept => base.step j ⟨keep kept.1, keep kept.2⟩,
+      fun j k jk kk => base.links j k ⟨keep jk.1, keep jk.2⟩ ⟨keep kk.1, keep kk.2⟩⟩
+  exact ⟨old, fun a am b bm => nested a (keep am) b (keep bm)⟩
+
+/-- If the last run is the unique highest gap, it can be pruned before
+restricting to the walls below both ceilings. -/
+theorem exists_lower_order_of_final_highest_ceiling {w : List Junction}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat} {g c : Gap w}
+    (order : WordDrawingOrder x h) (inj : Function.Injective h)
+    (checked : check (drawWord x h) = true) (final : g = Fin.last w.length)
+    (positive : 0 < w.length)
+    (highest : ∀ p : Gap w, p ≠ g → h (gapRun w p) < h (gapRun w g))
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (first : Bool) :
+    let cols := (Finset.univ.erase g).erase c
+    ∃ old : PartialWallOrder first w.get cols,
+      ∀ a ∈ cols, ∀ b ∈ cols, h (gapRun w a) < h (gapRun w b) → GapOverlap x a b →
+        InsideTunnel (coordinateInterval old.coord a) (coordinateInterval old.coord b) := by
+  let roof := gapSegment order inj g
+  have alone (i : Gap w) (same : gapRun w i = gapRun w g) : i = g := by
+    by_contra ne
+    exact (highest i ne).ne (congrArg h same)
+  have blank := gapSegment_unmarked_of_unique_gap order inj checked alone
+  obtain ⟨pre, tip, drawn, same⟩ := final_run_of_unmarked_gap order inj checked (final ▸ blank)
+  rw [← final] at same
+  have unmarked : tip.marks = [] := same ▸ blank
+  have nonempty : pre ≠ [] := by
+    intro empty
+    have read := word_drawWord_of_order order
+    rw [drawn, empty, List.nil_append] at read
+    have len := congrArg List.length read
+    simp [word, unmarked] at len
+    omega
+  have heights (s : Run) (sm : s ∈ pre) : s.height < tip.height := by
+    have mem : s ∈ drawWord x h := drawn.symm ▸ List.mem_append_left _ sm
+    obtain ⟨p, level, _, _⟩ := drawWord_run_span_of_gaps order.gaps mem
+    have valid : check (pre ++ [tip]) = true := drawn ▸ checked
+    have distinct := (RunConditions.of_check valid).heights
+    have ne : s.height ≠ tip.height := by
+      rw [List.map_append, List.nodup_append] at distinct
+      exact distinct.2.2 _ (List.mem_map_of_mem sm) _ (by simp)
+    have top : tip.height = h (gapRun w g) := same ▸ gapSegment_height order inj g
+    exact level.trans_lt ((highest p (fun eq => ne (level.trans (eq ▸ top.symm)))).trans_eq top.symm)
+  have valid := check_prefix_of_unmarked_terminal_separate_from_upper_runs (drawn ▸ checked) nonempty unmarked
+    (fun s sm higher => ((heights s sm).not_gt higher).elim)
+  have read : w = word pre ++ [.west] := by
+    have snoc := word_snoc_unmarked pre.dropLast (pre.getLast nonempty) tip unmarked
+    rw [List.dropLast_append_getLast nonempty, ite_eq_right (heights _ (List.getLast_mem nonempty)).not_gt] at snoc
+    exact (word_drawWord_of_order order).symm.trans ((congrArg word drawn).trans snoc)
+  rw [Finset.erase_right_comm]
+  exact exists_lower_order_of_checked_terminal_prefix order inj checked final drawn valid read smaller first
+
 /-- The port lies in one side of a retained ray and both ends of the
 other link lie in the opposite side. -/
 def PortSeparatedFromLink {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)

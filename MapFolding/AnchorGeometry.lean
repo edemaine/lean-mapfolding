@@ -1,6 +1,7 @@
 import MapFolding.FinalCeilingOrders
 import MapFolding.DisjointAnchors
 import MapFolding.TerminalWindow
+import MapFolding.NestedTerminalCeilings
 
 namespace MapFolding.ComponentAssembly
 
@@ -451,17 +452,19 @@ theorem NestedTerminalCeilingAnchorsInDrawing.with_clear_ports
   exact ⟨q, qm, r, rm, outer, inner, wraps, fun j k jNew kNew same =>
     (different_pages_at_even_terminal_ceilings even ends k j kNew jNew same.symm).elim⟩
 
-/-- Induction orders the middle columns. The lower ceiling's links
-stay in one region of the higher turn on any shared page. -/
-theorem NestedTerminalCeilingAnchorsWithClearPorts.exists_layout
+/-- The lower ceiling's links stay in one region of the higher turn
+on any shared page, including when either ceiling is interior. -/
+theorem NestedTerminalCeilingAnchorsWithClearPorts.exists_layout_of_lower_order
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
     (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
     (checked : check (drawWord x h) = true)
-    (long : 1 < w.length)
-    (ends : (g = 0 ∧ c = Fin.last w.length) ∨ (c = 0 ∧ g = Fin.last w.length))
+    (separate : ∀ j : Fin w.length, ¬ (j.castSucc = g ∧ j.succ = c) ∧ ¬ (j.castSucc = c ∧ j.succ = g))
     (low : h (gapRun w c) < h (gapRun w g))
     (below : ∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w c))
-    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (old : PartialWallOrder first w.get ((Finset.univ.erase g).erase c))
+    (nested : ∀ p ∈ (Finset.univ.erase g).erase c, ∀ q ∈ (Finset.univ.erase g).erase c,
+      h (gapRun w p) < h (gapRun w q) → GapOverlap x p q →
+      InsideTunnel (coordinateInterval old.coord p) (coordinateInterval old.coord q))
     (anchors : NestedTerminalCeilingAnchorsWithClearPorts x h g c) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
   classical
@@ -469,15 +472,6 @@ theorem NestedTerminalCeilingAnchorsWithClearPorts.exists_layout
   have lower (p : Gap w) (oldG : p ≠ g) (oldC : p ≠ c) :
       h (gapRun w p) < h (gapRun w g) ∧ h (gapRun w p) < h (gapRun w c) :=
     ⟨(below p oldG oldC).trans low, below p oldG oldC⟩
-  have middle : ∃ old : PartialWallOrder first w.get cols,
-      ∀ p ∈ cols, ∀ q ∈ cols, h (gapRun w p) < h (gapRun w q) → GapOverlap x p q →
-        InsideTunnel (coordinateInterval old.coord p) (coordinateInterval old.coord q) := by
-    rcases ends with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-    · exact exists_lower_order_between_terminal_ceilings order injective checked long lower smaller
-    · rw [show cols = (Finset.univ.erase 0).erase (Fin.last w.length) from Finset.erase_right_comm]
-      exact exists_lower_order_between_terminal_ceilings order injective checked long
-        (fun p oldC oldG => (lower p oldG oldC).symm) smaller
-  obtain ⟨old, nested⟩ := middle
   obtain ⟨q, qm, r, rm, outer, inner, wraps, clear⟩ := anchors
   have nested' {p q : Gap w} (pm : p ∈ cols) (qm : q ∈ cols)
       (ov : GapOverlap x p q) (lt : h (gapRun w p) < h (gapRun w q)) :
@@ -504,12 +498,100 @@ theorem NestedTerminalCeilingAnchorsWithClearPorts.exists_layout
     · exact ⟨le_rfl, le_rfl⟩
     · have box := compare_rising_in_lower_order old lower (@nested') path qm
       exact ⟨box.1.le, box.2.le⟩
-  apply exists_layout_of_nested_terminal_ceiling_spans_of_clear_ports order long ends low below old nested
+  apply exists_layout_of_nested_ceiling_spans_of_clear_ports order separate low below old nested
     outerAnchor.as_span innerAnchor.as_span inside inside
   intro j k jNew kNew same
   rcases clear j k jNew kNew same with rise | ray
   · exact Or.inr (Or.inr (compare_rising_in_lower_order old lower (@nested') rise (port_mem kNew)))
   · exact (ray.realize old lower (@nested')).imp_right Or.inl
+
+/-- Both end runs can be pruned together to give the lower order. -/
+theorem NestedTerminalCeilingAnchorsWithClearPorts.exists_layout
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true)
+    (long : 1 < w.length)
+    (ends : (g = 0 ∧ c = Fin.last w.length) ∨ (c = 0 ∧ g = Fin.last w.length))
+    (low : h (gapRun w c) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w c))
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (anchors : NestedTerminalCeilingAnchorsWithClearPorts x h g c) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  classical
+  let cols := (Finset.univ.erase g).erase c
+  have lower (p : Gap w) (oldG : p ≠ g) (oldC : p ≠ c) :
+      h (gapRun w p) < h (gapRun w g) ∧ h (gapRun w p) < h (gapRun w c) :=
+    ⟨(below p oldG oldC).trans low, below p oldG oldC⟩
+  have middle : ∃ old : PartialWallOrder first w.get cols,
+      ∀ p ∈ cols, ∀ q ∈ cols, h (gapRun w p) < h (gapRun w q) → GapOverlap x p q →
+        InsideTunnel (coordinateInterval old.coord p) (coordinateInterval old.coord q) := by
+    rcases ends with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · exact exists_lower_order_between_terminal_ceilings order injective checked long lower smaller
+    · rw [show cols = (Finset.univ.erase 0).erase (Fin.last w.length) from Finset.erase_right_comm]
+      exact exists_lower_order_between_terminal_ceilings order injective checked long
+        (fun p oldC oldG => (lower p oldG oldC).symm) smaller
+  obtain ⟨old, nested⟩ := middle
+  exact anchors.exists_layout_of_lower_order order injective (fun {_ _} => stations) checked
+    (separate_terminal_ceilings long ends) low below old nested
+
+private theorem separate_from_final_ceiling (final : c = Fin.last w.length) (away : g.val + 1 < w.length)
+    (j : Fin w.length) : ¬ (j.castSucc = g ∧ j.succ = c) ∧ ¬ (j.castSucc = c ∧ j.succ = g) := by
+  constructor <;> rintro ⟨left, right⟩ <;>
+    have l := congrArg Fin.val left <;> have r := congrArg Fin.val right <;>
+    simp only [final, Fin.val_last, Fin.val_castSucc, Fin.val_succ] at l r <;>
+    have bound := j.isLt <;> omega
+
+/-- An interior roof and a nonadjacent final ceiling can both use anchors
+below them. Prune the final run first to obtain the inherited order. -/
+theorem NestedTerminalCeilingAnchorsWithClearPorts.exists_layout_of_final_lower_ceiling
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true)
+    (final : c = Fin.last w.length) (interior : 0 < g.val) (away : g.val + 1 < w.length)
+    (low : h (gapRun w c) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w c))
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (anchors : NestedTerminalCeilingAnchorsWithClearPorts x h g c) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  let turn : Fin w.length := ⟨w.length - 1, by omega⟩
+  have terminal : turn.succ = c := by
+    apply Fin.ext
+    simp only [final, Fin.val_last, Fin.val_succ, turn]
+    omega
+  have port : turn.castSucc ≠ g := by
+    intro eq
+    have vals := congrArg Fin.val eq
+    simp only [Fin.val_castSucc, turn] at vals
+    omega
+  obtain ⟨pre, tip, drawn, _, _, read, valid⟩ :=
+    exists_checked_final_prefix_of_interior_highest order injective (fun {_ _} => stations) checked
+      ⟨interior, by omega⟩ (terminal.trans final) port (terminal.symm ▸ low)
+      (fun p pg pt => terminal.symm ▸ below p pg (terminal ▸ pt))
+  obtain ⟨old, nested⟩ := exists_lower_order_of_checked_terminal_prefix (g := g) order injective checked final
+    drawn valid read smaller first
+  exact anchors.exists_layout_of_lower_order order injective (fun {_ _} => stations) checked
+    (separate_from_final_ceiling final away) low below old nested
+
+/-- When the higher ceiling is final, its deletion leaves the lower
+order regardless of where the other nonadjacent ceiling occurs. -/
+theorem NestedTerminalCeilingAnchorsWithClearPorts.exists_layout_of_final_highest_ceiling
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true)
+    (final : g = Fin.last w.length) (away : c.val + 1 < w.length)
+    (low : h (gapRun w c) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w c))
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (anchors : NestedTerminalCeilingAnchorsWithClearPorts x h g c) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  have top (p : Gap w) (pg : p ≠ g) : h (gapRun w p) < h (gapRun w g) := by
+    by_cases pc : p = c
+    · exact pc ▸ low
+    · exact (below p pg pc).trans low
+  obtain ⟨old, nested⟩ := exists_lower_order_of_final_highest_ceiling (c := c) order injective checked
+    final (by omega) top smaller first
+  exact anchors.exists_layout_of_lower_order order injective (fun {_ _} => stations) checked
+    (fun j => (separate_from_final_ceiling final away j).symm) low below old nested
 
 /-- Induction orders the middle columns of two terminal ceilings.
 On opposite pages the higher ceiling can enclose the lower one. -/
