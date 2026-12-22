@@ -205,15 +205,28 @@ structure NestedCeilingSlots {w : List Junction} (x : WordPoint w → Nat) (h : 
     ∃ j : Fin w.length, j ≠ turn ∧ GapIncident g j ∧ j.val % 2 = k.val % 2 ∧
       (PortSeparatedFromLink x h (portColumn g j) k ∨ GapExposesLink x h (portColumn g j) k)
 
-/-- Either the slots just inside the roof work or the run can wrap its
-own attaching port. In the second case the port already contains all
-the required lower contacts and lies strictly inside the roof. -/
+/-- A retained tunnel inside the roof can supply the slots for the
+terminal ceiling. On a shared roof turn, the anchor and attaching
+port must stay in the same link regions. -/
+structure TerminalCeilingAnchorInside {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (g : Gap w) (turn : Fin w.length) (anchor : Gap w) : Prop where
+  belowRoof : anchor ≠ g ∧ anchor ≠ turn.succ ∧ ReachesRetainedCeiling x h g turn.succ anchor
+  port : Rising x h turn.castSucc anchor
+  covers : ∀ i : Gap w, i ≠ g → i ≠ turn.succ → GapOverlap x i turn.succ →
+    i = anchor ∨ Rising x h i anchor
+  links : ∀ k : Fin w.length, k ≠ turn → k.val % 2 = turn.val % 2 →
+    (GapIncident g k ∧ (Rising x h anchor (portColumn g k) ∨ Rising x h (portColumn g k) turn.castSucc)) ∨
+    (k.castSucc ≠ g ∧ k.succ ≠ g ∧ GapLinkRegionAgreement x h turn.castSucc anchor k)
+
+/-- The terminal ceiling may use the slots just inside the roof or
+enclose a retained tunnel strictly inside the roof. -/
 def TerminalCeilingPlacement {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
     (g : Gap w) (turn : Fin w.length) : Prop :=
   NestedCeilingSlots x h g turn ∨
   (ReachesRetainedCeiling x h g turn.succ turn.castSucc ∧
-    ∀ i : Gap w, i ≠ g → i ≠ turn.succ → i ≠ turn.castSucc → GapOverlap x i turn.succ →
-      Rising x h i turn.castSucc)
+    (∀ i : Gap w, i ≠ g → i ≠ turn.succ → i ≠ turn.castSucc → GapOverlap x i turn.succ →
+      Rising x h i turn.castSucc)) ∨
+  ∃ anchor, TerminalCeilingAnchorInside x h g turn anchor
 
 theorem NestedCeilingSlots.of_reaches {w : List Junction} {x : WordPoint w → Nat}
     {h : RunIndex w → Nat} {g : Gap w} {turn : Fin w.length}
@@ -513,7 +526,7 @@ private theorem exists_layout_of_terminal_beneath_ceiling {w : List Junction}
           ite_false, ite_true] at exposed ⊢ <;> omega
   obtain ⟨lo, hi, slots, floor, ceiling⟩ :
       ∃ lo hi, InsertionSlots base q required lo hi ∧ base.coord (false,g) < lo ∧ hi ≤ base.coord (true,g) := by
-    rcases placement with slotsFit | ⟨portReaches, contacts⟩
+    rcases placement with slotsFit | ⟨portReaches, contacts⟩ | ⟨anchor, fit⟩
     · exact ⟨_, _, insideSlots slotsFit, Nat.lt_succ_self _, le_rfl⟩
     · have inside := reachesInside _ portMem portNotRoof portReaches
       refine ⟨base.coord (false,turn.castSucc), base.coord (true,turn.castSucc) + 1, ?_,
@@ -532,6 +545,93 @@ private theorem exists_layout_of_terminal_beneath_ceiling {w : List Junction}
         · exact Or.inl atPort
         exact Or.inr (rise (contacts i (Finset.ne_of_mem_erase im) ((keep _).mp (requiredMem im)) atPort
           (mem_highestGapContacts.mp (Finset.mem_of_mem_erase im)).2) portMem portLow)
+    · obtain ⟨notRoof, notTip, reaches⟩ := fit.belowRoof
+      have anchorMem : anchor ∈ cols := (keep _).mpr notTip
+      have anchorLow := (lower anchor notRoof notTip).le
+      have inside := reachesInside _ anchorMem notRoof reaches
+      refine ⟨base.coord (false,anchor), base.coord (true,anchor) + 1, ?_,
+        inside.1, Nat.succ_le_of_lt inside.2⟩
+      apply InsertionSlots.around_anchor base anchorMem
+        (fun j inc => by
+          rw [onlyIncident j inc, atPort]
+          exact Or.inr (rise fit.port anchorMem anchorLow))
+      · intro j k inc kept page a b
+        rw [onlyIncident j inc] at page ⊢
+        rw [atPort]
+        have kOld : k ≠ turn := fun eq => (keep _).mp kept.2 (congrArg (fun i : Fin w.length => i.succ) eq)
+        rcases fit.links k kOld page.symm with ⟨incident, aligned⟩ | ⟨awayL, awayR, agree⟩
+        · let roofPort := portColumn g k
+          have top (p : Gap w) (ne : p ≠ g) : h (gapRun w p) < h (gapRun w g) := by
+            by_cases same : p = q
+            · exact same ▸ high
+            · exact (lower p ne same).trans high
+          obtain ⟨west, east⟩ := highest_column_incident_turns order top
+          let e := link w.get k b
+          have roofLink : (e.1 = (b,g) ∧ e.2 = (b,roofPort)) ∨
+              (e.1 = (b,roofPort) ∧ e.2 = (b,g)) := by
+            rcases incident with atL | atR
+            · have kind := east k atL.symm
+              exact Or.inl (by simp only [e, link, kind, Junction.switchWalls, Bool.xor_false,
+                roofPort, portColumn, atL, ite_true, and_self])
+            · have ne : k.castSucc ≠ k.succ := (Fin.castSucc_lt_succ (i := k)).ne
+              have kind := west k atR.symm
+              exact Or.inr (by simp only [e, link, kind, Junction.switchWalls, Bool.xor_false,
+                roofPort, portColumn, atR, ne, ite_false, and_self])
+          have roofPortMem : roofPort ∈ cols := by
+            unfold roofPort portColumn
+            split
+            · exact kept.2
+            · exact kept.1
+          have roofPortOld : roofPort ≠ g := by
+            unfold roofPort portColumn
+            split
+            · next same => exact fun eq => (Fin.castSucc_lt_succ (i := k)).ne (same.trans eq.symm)
+            · assumption
+          have roofPortLow := (lower _ roofPortOld ((keep _).mp roofPortMem)).le
+          have portInRoof : InsideTunnel (coordinateInterval base.coord roofPort)
+              (coordinateInterval base.coord g) := by
+            have step := base.step k kept
+            rcases incident with atL | atR
+            · have kind := east k atL.symm
+              rw [kind] at step
+              simpa only [TunnelStep, atL, roofPort, portColumn, ite_true] using step
+            · have ne : k.castSucc ≠ k.succ := (Fin.castSucc_lt_succ (i := k)).ne
+              have kind := west k atR.symm
+              rw [kind] at step
+              simpa only [TunnelStep, atR, ne, roofPort, portColumn, ite_false] using step
+          have portInside := rise fit.port anchorMem anchorLow
+          have portWidth := base.ordered _ portMem
+          have roofPortWidth := base.ordered _ roofPortMem
+          have anchorWidth := base.ordered _ anchorMem
+          have bounds : InsideTunnel (coordinateInterval base.coord anchor) (coordinateInterval base.coord roofPort) ∨
+              InsideTunnel (coordinateInterval base.coord roofPort) (coordinateInterval base.coord turn.castSucc) :=
+            aligned.imp (fun path => rise path roofPortMem roofPortLow) (fun path => rise path portMem portLow)
+          change BetweenOuterSlot (base.coord e.1) (base.coord e.2) (base.coord (a,anchor)) a ↔
+            BetweenWalls (base.coord e.1) (base.coord e.2) (base.coord (a,turn.castSucc))
+          rcases bounds with anchorInside | roofPortInside <;> rcases roofLink with ⟨l,r⟩ | ⟨l,r⟩ <;>
+            rw [l,r] <;> cases a <;> cases b <;>
+            simp only [InsideTunnel, coordinateInterval, BetweenOuterSlot, BetweenWalls,
+              Bool.false_eq_true, ite_false, ite_true] at * <;> omega
+        · let below := cols.erase g
+          have retain {i : Gap w} (mem : i ∈ below) : i ∈ cols := Finset.mem_of_mem_erase mem
+          let old : PartialWallOrder first w.get below :=
+            ⟨base.coord, fun _ pm _ rm => base.distinct (retain pm) (retain rm),
+              fun i im => base.ordered i (retain im),
+              fun pm rm => base.laminar (retain pm) (retain rm),
+              fun j kept => base.step j ⟨retain kept.1, retain kept.2⟩,
+              fun j k jm km => base.links j k ⟨retain jm.1, retain jm.2⟩ ⟨retain km.1, retain km.2⟩⟩
+          have nest {i j : Gap w} (path : Rising x h i j) (mem : j ∈ below) :
+              InsideTunnel (coordinateInterval old.coord i) (coordinateInterval old.coord j) :=
+            rise path (retain mem) (lower j (Finset.ne_of_mem_erase mem) ((keep _).mp (retain mem))).le
+          exact GapLinkRegionAgreement.compare_around_anchor old (@nest)
+            (Finset.mem_erase.mpr ⟨notRoof,anchorMem⟩) (Finset.mem_erase.mpr ⟨portNotRoof,portMem⟩)
+            fit.port ⟨Finset.mem_erase.mpr ⟨awayL,kept.1⟩, Finset.mem_erase.mpr ⟨awayR,kept.2⟩⟩
+            (fun im => geometricPortExposed (retain im) (Finset.ne_of_mem_erase im) kept awayL awayR)
+            agree a b
+      · intro i im
+        exact (fit.covers i (Finset.ne_of_mem_erase im) ((keep _).mp (requiredMem im))
+          (mem_highestGapContacts.mp (Finset.mem_of_mem_erase im)).2).imp id
+          (fun path => rise path anchorMem anchorLow)
   have absent : q ∉ cols := by simp [cols]
   let out := insertTunnel base absent turns slots
   have compares := insertTunnel_preserves base absent turns slots requiredMem

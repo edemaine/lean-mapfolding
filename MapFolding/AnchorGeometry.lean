@@ -34,17 +34,6 @@ private theorem compare_rising_in_lower_order
     have encloses := nested mm qm edge.1 edge.2
     exact ⟨encloses.1.trans inside.1, inside.2.trans encloses.2⟩
 
-private theorem ray_columns_disjoint_in_partial_order {cols : Finset (Gap w)}
-    (old : PartialWallOrder first w.get cols) {k : Fin w.length}
-    (kept : RetainedCut cols k) (ray : (w.get k).switchWalls = true) :
-    BelowTunnel (coordinateInterval old.coord k.castSucc) (coordinateInterval old.coord k.succ) ∨
-      BelowTunnel (coordinateInterval old.coord k.succ) (coordinateInterval old.coord k.castSucc) := by
-  have step := old.step k kept
-  cases kind : w.get k <;> cases phase : tunnelPhase first w.get k.castSucc <;>
-    simp only [kind, Junction.switchWalls, Bool.false_eq_true] at ray <;>
-    simp only [kind, phase, TunnelStep, Bool.false_eq_true, ite_false, ite_true] at step <;>
-    first | exact Or.inl step | exact Or.inr step
-
 /-- Fill in ordered coordinates for the two removed ceilings solely
 to apply the geometric exposure lemma to retained walls. -/
 private theorem exposed_by_gap_geometry
@@ -198,92 +187,6 @@ private theorem exposed_by_gap_geometry
       (fun side => old.ordered _ (chooseMem k kept side)) rayK rayR
       (old.step k kept) (old.step r both) (opposite first)
       (asNest (chooseMem r both host) along) (asNest (chooseMem r both (!host)) apart) a b
-
-private theorem link_region_in_lower_order
-    (order : WordDrawingOrder x h) (injective : Function.Injective h)
-    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
-    (checked : check (drawWord x h) = true)
-    (topCompatible : h (gapRun w g) < h (gapRun w c) → ¬ GapOverlap x g c)
-    (lower : ∀ p : Gap w, p ≠ g → p ≠ c → h (gapRun w p) < h (gapRun w g) ∧
-      h (gapRun w p) < h (gapRun w c))
-    (old : PartialWallOrder first w.get ((Finset.univ.erase g).erase c))
-    (nested : ∀ {p q}, p ∈ (Finset.univ.erase g).erase c → q ∈ (Finset.univ.erase g).erase c →
-      GapOverlap x p q → h (gapRun w p) < h (gapRun w q) →
-      InsideTunnel (coordinateInterval old.coord p) (coordinateInterval old.coord q))
-    {q p : Gap w} (qm : q ∈ (Finset.univ.erase g).erase c) (pm : p ∈ (Finset.univ.erase g).erase c)
-    (rises : Rising x h p q)
-    {k : Fin w.length} (kept : RetainedCut ((Finset.univ.erase g).erase c) k)
-    (agreement : GapLinkRegionAgreement x h p q k) (a b : Bool) :
-    let e := link w.get k b
-    BetweenOuterSlot (old.coord e.1) (old.coord e.2) (old.coord (a, q)) a ↔
-      BetweenWalls (old.coord e.1) (old.coord e.2) (old.coord (a, p)) := by
-  let cols := (Finset.univ.erase g).erase c
-  let e := link w.get k b
-  let inside (i j : Gap w) := InsideTunnel (coordinateInterval old.coord i) (coordinateInterval old.coord j)
-  have ns {i j : Gap w} (walk : Rising x h i j) (jm : j ∈ cols) :=
-    compare_rising_in_lower_order old lower (@nested) walk jm
-  have pq : inside p q := ns rises qm
-  have pWide := old.ordered p pm
-  have qWide := old.ordered q qm
-  have leftWide := old.ordered _ kept.1
-  have rightWide := old.ordered _ kept.2
-  have band (swapped : Bool) (l r : Gap w)
-      (ll : k.castSucc = if swapped then r else l) (rr : k.succ = if swapped then l else r)
-      (lo : inside l p) (hi : inside q r) (wide : old.coord (false, l) < old.coord (true, l)) :
-      BetweenOuterSlot (old.coord e.1) (old.coord e.2) (old.coord (a, q)) a ↔
-        BetweenWalls (old.coord e.1) (old.coord e.2) (old.coord (a, p)) := by
-    cases ray : (w.get k).switchWalls
-    · cases swapped <;> cases a <;> cases b <;>
-        simp only [e, link, ray, Bool.xor_false, BetweenOuterSlot, BetweenWalls,
-          Bool.false_eq_true, ite_false, ite_true] at ll rr ⊢ <;> rw [ll, rr] <;>
-        simp only [inside, InsideTunnel, coordinateInterval] at lo hi pq <;> omega
-    · have apart := ray_columns_disjoint_in_partial_order old kept ray
-      rw [ll, rr] at apart
-      cases swapped <;> rcases apart with sep | sep <;>
-        simp only [inside, BelowTunnel, InsideTunnel, coordinateInterval, Bool.false_eq_true,
-          ite_false, ite_true] at lo hi pq sep <;> omega
-  have atEnd (isLeft : Bool) (i : Gap w)
-      (ll : k.castSucc = if isLeft then q else i) (rr : k.succ = if isLeft then i else q)
-      (pi : inside p i) (iq : inside i q) (wide : old.coord (false, i) < old.coord (true, i)) :
-      BetweenOuterSlot (old.coord e.1) (old.coord e.2) (old.coord (a, q)) a ↔
-        BetweenWalls (old.coord e.1) (old.coord e.2) (old.coord (a, p)) := by
-    cases ray : (w.get k).switchWalls
-    · cases isLeft <;> cases a <;> cases b <;>
-        simp only [e, link, ray, Bool.xor_false, BetweenOuterSlot, BetweenWalls,
-          Bool.false_eq_true, ite_false, ite_true] at ll rr ⊢ <;> rw [ll, rr] <;>
-        simp only [inside, InsideTunnel, coordinateInterval] at pi iq <;> omega
-    · have apart := ray_columns_disjoint_in_partial_order old kept ray
-      rw [ll, rr] at apart
-      cases isLeft <;> rcases apart with sep | sep <;>
-        simp only [inside, BelowTunnel, InsideTunnel, coordinateInterval, Bool.false_eq_true,
-          ite_false, ite_true] at iq sep <;> omega
-  rcases agreement with ⟨⟨neL, neR⟩, relation⟩ | ⟨atL, own, around⟩ | ⟨atR, own, around⟩
-  · rcases relation with ⟨pFree, qFree⟩ | ⟨ray, host⟩ | ⟨lo, hi⟩ | ⟨lo, hi⟩
-    · have pOutside := exposed_by_gap_geometry order injective (fun {_ _} => stations) checked
-        topCompatible lower old (@nested) pm kept pFree a b
-      have qOutside := exposed_by_gap_geometry order injective (fun {_ _} => stations) checked
-        topCompatible lower old (@nested) qm kept qFree a b
-      have left : old.coord e.1 ≠ old.coord (a, q) := fun eq =>
-        neL.symm (congrArg Prod.snd (old.distinct kept.1 qm eq))
-      have right : old.coord e.2 ≠ old.coord (a, q) := fun eq =>
-        neR.symm (congrArg Prod.snd (old.distinct kept.2 qm eq))
-      exact (betweenOuterSlot_iff_of_ne a left right).trans (iff_of_false qOutside pOutside)
-    · have apart := ray_columns_disjoint_in_partial_order old kept ray
-      rcases host with left | right
-      · have within := ns left kept.1
-        rcases apart with sep | sep <;> cases a <;> cases b <;>
-          simp only [link, ray, Bool.true_xor, Bool.false_xor, Bool.not_true, BetweenOuterSlot,
-            BetweenWalls, Bool.false_eq_true, ite_false, ite_true] <;>
-          simp only [inside, BelowTunnel, InsideTunnel, coordinateInterval] at sep within pq <;> omega
-      · have within := ns right kept.2
-        rcases apart with sep | sep <;> cases a <;> cases b <;>
-          simp only [link, ray, Bool.true_xor, Bool.false_xor, Bool.not_true, BetweenOuterSlot,
-            BetweenWalls, Bool.false_eq_true, ite_false, ite_true] <;>
-          simp only [inside, BelowTunnel, InsideTunnel, coordinateInterval] at sep within pq <;> omega
-    · exact band false _ _ rfl rfl (ns lo pm) (ns hi kept.2) leftWide
-    · exact band true _ _ rfl rfl (ns lo pm) (ns hi kept.1) rightWide
-  · exact atEnd true _ atL.symm rfl (ns around kept.2) (ns own qm) rightWide
-  · exact atEnd false _ rfl atR.symm (ns around kept.1) (ns own qm) leftWide
 
 /-- The drawing puts the required gaps and attaching ports inside an
 anchor, and gives the port and anchor the same link intervals. -/
@@ -443,8 +346,9 @@ theorem CeilingAnchorInDrawing.realize (order : WordDrawingOrder x h)
     have r : old.coord e.2 ≠ old.coord (a, anchor) := fun eq =>
       portNe.2.symm ((congrArg Prod.snd (old.distinct kept.2 am eq)).trans same.symm)
     simpa only [same, e] using betweenOuterSlot_iff_of_ne a l r
-  · exact link_region_in_lower_order order injective (fun {_ _} => stations) checked topCompatible lower
-      old (@nested) am (port_mem inc) path kept (links k kept side) a b
+  · exact GapLinkRegionAgreement.compare_around_anchor old (@nest) am (port_mem inc) path kept
+      (fun im free => exposed_by_gap_geometry order injective (fun {_ _} => stations) checked
+        topCompatible lower old (@nested) im kept free) (links k kept side) a b
 
 /-- Any compatible order on the lower gaps realizes the two anchor
 placements certified by the drawing. -/
@@ -844,14 +748,19 @@ theorem RaisableCeilingAnchors.exists_layout
         ends raisedLow below smaller
     · have port : turn.castSucc ≠ g := fun eq => (ends.separate turn).1 ⟨eq, rfl⟩
       have moved : TerminalCeilingPlacement x hs g turn := by
-        rcases fits with fits | aroundPort
+        rcases fits with fits | aroundPort | ⟨anchor, fit⟩
         · refine Or.inl ⟨?_, ?_, ?_⟩
           · simpa only [ReachesRetainedCeiling, ← rises] using fits.reaches
           · simpa only [NestedCeilingClearPorts, PortSeparatedFromLink, GapExposesLink,
               RaySideExposure, ← rises] using fits.bands
           · simpa only [ReachesRetainedCeiling, PortSeparatedFromLink, GapExposesLink, RaySideExposure,
               ← rises] using fits.roofLinks
-        · exact Or.inr (by simpa only [ReachesRetainedCeiling, ← rises] using aroundPort)
+        · exact Or.inr (Or.inl (by simpa only [ReachesRetainedCeiling, ← rises] using aroundPort))
+        · refine Or.inr (Or.inr ⟨anchor, ?_⟩)
+          exact ⟨by simpa only [ReachesRetainedCeiling, ← rises] using fit.belowRoof,
+            (rises _ _).mp fit.port,
+            by simpa only [← rises] using fit.covers,
+            by simpa only [GapLinkRegionAgreement, GapExposesLink, RaySideExposure, ← rises] using fit.links⟩
       exact (TerminalBeneathCeiling.of_interior_highest_of_placement ord inj (fun {_ _} => stations) valid
         interior terminal port raisedLow below moved).exists_layout ord inj valid raisedLow below smaller first
   exact ⟨layout, fun a b lt overlap => nested a b ((same.on_gap_overlap order overlap).mp lt) overlap⟩

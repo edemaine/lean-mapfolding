@@ -1186,6 +1186,99 @@ def GapLinkRegionAgreement {w : List Junction}
   (anchor = k.castSucc ∧ Rising x h k.succ anchor ∧ Rising x h port k.succ) ∨
   (anchor = k.succ ∧ Rising x h k.castSucc anchor ∧ Rising x h port k.castSucc)
 
+/-- The two tunnels incident to a retained ray are disjoint. -/
+theorem ray_columns_disjoint_in_partial_order {w : List Junction} {first : Bool} {cols : Finset (Gap w)}
+    (old : PartialWallOrder first w.get cols) {k : Fin w.length}
+    (kept : RetainedCut cols k) (ray : (w.get k).switchWalls = true) :
+    BelowTunnel (coordinateInterval old.coord k.castSucc) (coordinateInterval old.coord k.succ) ∨
+      BelowTunnel (coordinateInterval old.coord k.succ) (coordinateInterval old.coord k.castSucc) := by
+  have step := old.step k kept
+  cases kind : w.get k <;> cases phase : tunnelPhase first w.get k.castSucc <;>
+    simp only [kind, Junction.switchWalls, Bool.false_eq_true] at ray <;>
+    simp only [kind, phase, TunnelStep, Bool.false_eq_true, ite_false, ite_true] at step <;>
+    first | exact Or.inl step | exact Or.inr step
+
+open TunnelWallOrder in
+/-- Placing a wall just outside the anchor has the same link interval
+membership as the corresponding port wall when their regions agree. -/
+theorem GapLinkRegionAgreement.compare_around_anchor
+    {w : List Junction} {first : Bool} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    {cols : Finset (Gap w)} (old : PartialWallOrder first w.get cols)
+    (nest : ∀ {i j : Gap w}, Rising x h i j → j ∈ cols →
+      InsideTunnel (coordinateInterval old.coord i) (coordinateInterval old.coord j))
+    {q p : Gap w} (qm : q ∈ cols) (pm : p ∈ cols)
+    (rises : Rising x h p q)
+    {k : Fin w.length} (kept : RetainedCut cols k)
+    (exposed : ∀ {i : Gap w}, i ∈ cols → GapExposesLink x h i k → ∀ a b : Bool,
+      let e := link w.get k b
+      ¬ BetweenWalls (old.coord e.1) (old.coord e.2) (old.coord (a, i)))
+    (agreement : GapLinkRegionAgreement x h p q k) (a b : Bool) :
+    let e := link w.get k b
+    BetweenOuterSlot (old.coord e.1) (old.coord e.2) (old.coord (a, q)) a ↔
+      BetweenWalls (old.coord e.1) (old.coord e.2) (old.coord (a, p)) := by
+  let e := link w.get k b
+  let inside (i j : Gap w) := InsideTunnel (coordinateInterval old.coord i) (coordinateInterval old.coord j)
+  have pq : inside p q := nest rises qm
+  have pWide := old.ordered p pm
+  have qWide := old.ordered q qm
+  have leftWide := old.ordered _ kept.1
+  have rightWide := old.ordered _ kept.2
+  have band (swapped : Bool) (l r : Gap w)
+      (ll : k.castSucc = if swapped then r else l) (rr : k.succ = if swapped then l else r)
+      (lo : inside l p) (hi : inside q r) (wide : old.coord (false, l) < old.coord (true, l)) :
+      BetweenOuterSlot (old.coord e.1) (old.coord e.2) (old.coord (a, q)) a ↔
+        BetweenWalls (old.coord e.1) (old.coord e.2) (old.coord (a, p)) := by
+    cases ray : (w.get k).switchWalls
+    · cases swapped <;> cases a <;> cases b <;>
+        simp only [e, link, ray, Bool.xor_false, BetweenOuterSlot, BetweenWalls,
+          Bool.false_eq_true, ite_false, ite_true] at ll rr ⊢ <;> rw [ll, rr] <;>
+        simp only [inside, InsideTunnel, coordinateInterval] at lo hi pq <;> omega
+    · have apart := ray_columns_disjoint_in_partial_order old kept ray
+      rw [ll, rr] at apart
+      cases swapped <;> rcases apart with sep | sep <;>
+        simp only [inside, BelowTunnel, InsideTunnel, coordinateInterval, Bool.false_eq_true,
+          ite_false, ite_true] at lo hi pq sep <;> omega
+  have atEnd (isLeft : Bool) (i : Gap w)
+      (ll : k.castSucc = if isLeft then q else i) (rr : k.succ = if isLeft then i else q)
+      (pi : inside p i) (iq : inside i q) (wide : old.coord (false, i) < old.coord (true, i)) :
+      BetweenOuterSlot (old.coord e.1) (old.coord e.2) (old.coord (a, q)) a ↔
+        BetweenWalls (old.coord e.1) (old.coord e.2) (old.coord (a, p)) := by
+    cases ray : (w.get k).switchWalls
+    · cases isLeft <;> cases a <;> cases b <;>
+        simp only [e, link, ray, Bool.xor_false, BetweenOuterSlot, BetweenWalls,
+          Bool.false_eq_true, ite_false, ite_true] at ll rr ⊢ <;> rw [ll, rr] <;>
+        simp only [inside, InsideTunnel, coordinateInterval] at pi iq <;> omega
+    · have apart := ray_columns_disjoint_in_partial_order old kept ray
+      rw [ll, rr] at apart
+      cases isLeft <;> rcases apart with sep | sep <;>
+        simp only [inside, BelowTunnel, InsideTunnel, coordinateInterval, Bool.false_eq_true,
+          ite_false, ite_true] at iq sep <;> omega
+  rcases agreement with ⟨⟨neL, neR⟩, relation⟩ | ⟨atL, own, around⟩ | ⟨atR, own, around⟩
+  · rcases relation with ⟨pFree, qFree⟩ | ⟨ray, host⟩ | ⟨lo, hi⟩ | ⟨lo, hi⟩
+    · have pOutside := exposed pm pFree a b
+      have qOutside := exposed qm qFree a b
+      have left : old.coord e.1 ≠ old.coord (a, q) := fun eq =>
+        neL.symm (congrArg Prod.snd (old.distinct kept.1 qm eq))
+      have right : old.coord e.2 ≠ old.coord (a, q) := fun eq =>
+        neR.symm (congrArg Prod.snd (old.distinct kept.2 qm eq))
+      exact (betweenOuterSlot_iff_of_ne a left right).trans (iff_of_false qOutside pOutside)
+    · have apart := ray_columns_disjoint_in_partial_order old kept ray
+      rcases host with left | right
+      · have within := nest left kept.1
+        rcases apart with sep | sep <;> cases a <;> cases b <;>
+          simp only [link, ray, Bool.true_xor, Bool.false_xor, Bool.not_true, BetweenOuterSlot,
+            BetweenWalls, Bool.false_eq_true, ite_false, ite_true] <;>
+          simp only [inside, BelowTunnel, InsideTunnel, coordinateInterval] at sep within pq <;> omega
+      · have within := nest right kept.2
+        rcases apart with sep | sep <;> cases a <;> cases b <;>
+          simp only [link, ray, Bool.true_xor, Bool.false_xor, Bool.not_true, BetweenOuterSlot,
+            BetweenWalls, Bool.false_eq_true, ite_false, ite_true] <;>
+          simp only [inside, BelowTunnel, InsideTunnel, coordinateInterval] at sep within pq <;> omega
+    · exact band false _ _ rfl rfl (nest lo pm) (nest hi kept.2) leftWide
+    · exact band true _ _ rfl rfl (nest lo pm) (nest hi kept.1) rightWide
+  · exact atEnd true _ atL.symm rfl (nest around kept.2) (nest own qm) rightWide
+  · exact atEnd false _ rfl atR.symm (nest around kept.1) (nest own qm) leftWide
+
 /-- An earlier tunnel can supply both slots for an endpoint ceiling.
 It contains the attaching port and all the ceiling's required lower
 tunnels, and its walls agree with the port on the turn's page. -/

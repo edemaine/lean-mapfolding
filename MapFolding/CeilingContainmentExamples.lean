@@ -937,7 +937,7 @@ theorem shape : TerminalBeneathCeiling x h 1 5 := by
   apply TerminalBeneathCeiling.of_interior_highest_of_placement (turn := 4)
     ord inj (drawWord_stations_separate_of_check ord checked) checked
     ⟨by decide, by decide⟩ rfl (by decide) (by decide) (by decide)
-  refine Or.inr ⟨Or.inl (by unfold GapOverlap; decide), ?_⟩
+  refine Or.inr (Or.inl ⟨Or.inl (by unfold GapOverlap; decide), ?_⟩)
   intro i ig iq ip ov
   have rises : ∀ i : Gap w, i ≠ 1 → i ≠ 5 → i ≠ 4 → GapOverlap x i 5 →
       RisingOverlap x h i 4 := by
