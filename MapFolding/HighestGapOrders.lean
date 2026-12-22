@@ -1,5 +1,5 @@
 import MapFolding.AdjacentTerminalCeilings
-import MapFolding.FinalCeilingOrders
+import MapFolding.NestedTerminalCeilings
 import MapFolding.CoveredCeilingSideCaps
 import MapFolding.PairedCeilingContraction
 import MapFolding.RunHeightRedraw
@@ -1305,6 +1305,7 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
         (∀ p : Gap w, p ≠ g → (gapSegment order injective p).Within (gapSegment order injective q)) ∧
         (1 < w.length → ¬ AdjacentHighestCeilings g q) ∧
         (2 < w.length → ¬ TerminalTripleCeiling h g q) ∧
+        ¬ TerminalBeneathCeiling x h g q ∧
         (1 < w.length →
           ((g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length)) →
           ¬ NestedTerminalCeilingAnchorsInDrawing x h g q) ∧
@@ -1354,6 +1355,8 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
     · exact adjacent.2.exists_layout order injective checked adjacent.1 low belowQ smaller first
     by_cases triple : 2 < w.length ∧ TerminalTripleCeiling h g q
     · exact triple.2.exists_layout order injective checked triple.1 low smaller first
+    by_cases inner : TerminalBeneathCeiling x h g q
+    · exact inner.exists_layout order injective checked low belowQ smaller first
     by_cases nestedTerminals : 1 < w.length ∧
         ((g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length)) ∧
         NestedTerminalCeilingAnchorsInDrawing x h g q
@@ -1362,7 +1365,7 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
         long ends low belowQ smaller
     refine remaining w smaller first x h order injective (fun {_ _} => stations) checked noCut noRays
       g within highest marks noDecomposition promote anchored relevant
-      ⟨q, low, owns, fun long shape => adjacent ⟨long, shape⟩, fun long shape => triple ⟨long, shape⟩,
+      ⟨q, low, owns, fun long shape => adjacent ⟨long, shape⟩, fun long shape => triple ⟨long, shape⟩, inner,
         fun long ends shape => nestedTerminals ⟨long, ends, shape⟩, ?_⟩ noChildren
     by_cases overlap : GapOverlap x g q
     · exact Or.inl overlap

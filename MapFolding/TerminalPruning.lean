@@ -11,7 +11,7 @@ open RayMatching
 private theorem check_prefix_of_unchanged_balances {pre post : List Run}
     (checked : check (pre ++ post) = true) (nonempty : pre ≠ [])
     (balances : ∀ top ∈ pre, ∀ {a b : Nat}, (a,b) ∈ top.segments →
-      visibleBalance (pre ++ post) top a b = visibleBalance pre top a b) : check pre = true := by
+      constrained pre top a b = true → visibleBalance (pre ++ post) top a b = visibleBalance pre top a b) : check pre = true := by
   have old := RunConditions.of_check checked
   have conditions : RunConditions pre := by
     constructor
@@ -32,7 +32,7 @@ private theorem check_prefix_of_unchanged_balances {pre post : List Run}
           intro x lo hi
           obtain ⟨r, hr, data⟩ := (constrained_iff _ _ _ _).mp covered x lo hi
           exact ⟨r, List.mem_append_left _ hr, data⟩
-        rw [← balances top ht seg]
+        rw [← balances top ht seg covered]
         simp [covered, balance_of_balancedSegments old.balanced (List.mem_append_left _ ht) seg still]
       · simp [Bool.eq_false_iff.mpr covered]
   apply (RunConnections.of_check checked).prefix.check conditions
@@ -75,7 +75,7 @@ theorem check_prefix_of_unmarked_suffix {pre post : List Run} (checked : check (
     apply List.filter_congr
     intro m hm
     rw [sees low hl top m hm]
-  exact check_prefix_of_unchanged_balances checked nonempty (fun top _ _ _ _ => balances top _ _)
+  exact check_prefix_of_unchanged_balances checked nonempty (fun top _ _ _ _ _ => balances top _ _)
 
 private theorem balanceWhere_sum_weights (p : Mark → Bool) (ms : List Mark) :
     balanceWhere p ms = (ms.map (fun m => if p m then m.2.turn else 0)).sum := by
@@ -87,6 +87,29 @@ private theorem visible_snoc {pre : List Run} (r low top : Run) (x : Nat) :
     visible (pre ++ [r]) low top x =
       (visible pre low top x && !(low.height < r.height && r.height < top.height && r.covers x)) := by
   simp [visible, List.any_append, Bool.not_or, Bool.and_assoc]
+
+/-- A terminal unmarked run may be deleted when every retained run
+above it is unconstrained after deletion. All other balances are unchanged. -/
+theorem check_prefix_of_unconstrained_upper_runs {pre : List Run} {r : Run}
+    (checked : check (pre ++ [r]) = true) (nonempty : pre ≠ []) (unmarked : r.marks = [])
+    (free : ∀ top ∈ pre, r.height < top.height →
+      ∀ a b, (a,b) ∈ top.segments → constrained pre top a b = false) :
+    check pre = true := by
+  apply check_prefix_of_unchanged_balances checked nonempty
+  intro top mem a b seg covered
+  have bound : top.height ≤ r.height := by
+    by_contra! upper
+    rw [free top mem upper a b seg] at covered
+    contradiction
+  simp only [visibleBalance, List.map_append, List.sum_append, List.map_cons, List.map_nil, List.sum_cons,
+    List.sum_nil, unmarked, balanceWhere, List.filter_nil, balance, List.map_nil, List.sum_nil, Int.add_zero]
+  congr 1
+  apply List.map_congr_left
+  intro low _
+  congr 2
+  apply List.filter_congr
+  rintro ⟨x, ray⟩ _
+  simp [visible_snoc, bound.not_gt]
 
 private theorem upper_of_hidden_ray {pre : List Run} {r low top : Run} {x : Nat}
     (seen : visible pre low top x = true) (hidden : visible (pre ++ [r]) low top x = false) :
@@ -137,7 +160,7 @@ theorem check_prefix_of_unmarked_terminal_one_ceiling {pre : List Run} {r cap : 
   have distinct : (pre.map Run.height).Nodup :=
     (List.nodup_append.mp (by simpa only [List.map_append] using heights_nodup_of_check checked)).1
   refine check_prefix_of_unchanged_balances checked (List.ne_nil_of_mem capMem) ?_
-  intro top ht a b seg
+  intro top ht a b seg _
   let reads (runs : List Run) (u : Run) (l h : Nat) (s : Run) (m : Mark) :=
     l < m.1 && m.1 < h && visible runs s u m.1
   let routed (s : Run) (m : Mark) :=

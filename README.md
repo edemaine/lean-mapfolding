@@ -872,6 +872,10 @@ The same construction handles three consecutive terminal gaps when they
 are the highest three, starting with the highest and ending with the
 second highest. The two removed runs fit inside the original roof,
 and two terminal turns restore their nesting and the retained wall order.
+A second-highest terminal run can also be removed if the retained runs
+above it are unconstrained after removal. When the highest retained gap
+encloses the prefix, slots just inside its walls can restore the deleted run
+using the retained turns and separation at rays.
 A ceiling can span two anchors with the same strict
 containers when the slots agree with the ports on each folded page.
 Every insertion that encloses a retained tunnel has such anchors at
