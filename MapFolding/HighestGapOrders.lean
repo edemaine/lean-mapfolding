@@ -913,9 +913,16 @@ theorem exists_layout_of_attachable_local_maximum {w : List Junction}
         exact fun s => ⟨s.1.imp id rising, s.2.imp id rising⟩
     have preserveNonNesting {a b : Gap w} (cert : GapCannotNest x h j a b) :
         GapCannotNest x hs j a b := by
-      rcases cert with apart | ⟨s, r, host, sOld, rOld, samePage, turn, ray, arms, atRay, l, rr⟩
-      · exact Or.inl (preserveRaySeparation apart)
-      · exact Or.inr ⟨s, r, host, sOld, rOld, samePage, turn, ray, arms, atRay, rising l, rising rr⟩
+      induction cert with
+      | separated apart => exact .separated (preserveRaySeparation apart)
+      | reversedContainment rise => exact .reversedContainment (rising rise)
+      | ofInside rise _ ih => exact .ofInside (rising rise) ih
+      | turn s r host sOld rOld samePage turn ray arms atRay l rr =>
+        exact .turn s r host sOld rOld samePage turn ray arms atRay (rising l) (rising rr)
+      | oppositeTurns forward k t s r e kOld tOld sOld rOld eOld sequence ray same tTurn sTurn
+          eNe page probe aIn bIn cIn dIn atQ =>
+        exact .oppositeTurns forward k t s r e kOld tOld sOld rOld eOld sequence ray same tTurn sTurn
+          eNe page probe (rising aIn) (rising bIn) (rising cIn) (rising dIn) atQ
     exact fun r old ne side => (separated r old ne side).imp preserveNonNesting preserveNonNesting
   have connected := single_top_component_of_no_separator ord inj (fun {_ _} => stations) valid noSeparator
   have within := highest_owns_all_gaps (order := ord) (injective := inj) valid connected top

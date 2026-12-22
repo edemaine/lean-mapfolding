@@ -856,8 +856,10 @@ attachment. A turn on the attaching page can expose the terminal tunnel when
 it encloses the retained drawing and an incident gap of every other
 junction on the page lies outside its inner tunnel. A ray can certify
 this by separating the gaps. Another turn on the same page as a ray
-can rule out nesting through its two links. This applies when the
-terminal ceiling overlaps a retained interior gap.
+can rule out nesting through its two links. When two consecutive turns
+share an outer tunnel, the neighboring rays also rule out nesting
+across the two folded pages. These rules apply when the terminal ceiling
+overlaps a retained interior gap.
 A ceiling can span two anchors with the same strict
 containers when the slots agree with the ports on each folded page.
 Every insertion that encloses a retained tunnel has such anchors at
