@@ -326,7 +326,7 @@ def RemainingNorthCompletenessAfterExposedSplits : Prop :=
     ¬ AlternatingFourTurnValley w →
     ¬ (MatchedTripleDescentValley w ∨ MatchedTripleDescentValley (reverseWord w)) →
     ¬ (CombinedTripleDescentFloor w ∨ CombinedTripleDescentFloor (reverseWord w)) →
-    ¬ (ReflectedDescentSuffix w ∨ ReflectedDescentSuffix (reverseWord w)) →
+    ¬ (ReflectedTurnSuffix w ∨ ReflectedTurnSuffix (reverseWord w)) →
     ¬ HasClearFinishSplice w →
     FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true)
 
@@ -354,8 +354,8 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
     · exact MatchedTripleDescentValley.complete_either_direction triple false folded
     by_cases combined : CombinedTripleDescentFloor w ∨ CombinedTripleDescentFloor (reverseWord w)
     · exact CombinedTripleDescentFloor.accepted_either_direction combined
-    by_cases reflected : ReflectedDescentSuffix w ∨ ReflectedDescentSuffix (reverseWord w)
-    · exact ReflectedDescentSuffix.accepted_either_direction_of_smaller reflected smaller folded
+    by_cases reflected : ReflectedTurnSuffix w ∨ ReflectedTurnSuffix (reverseWord w)
+    · exact ReflectedTurnSuffix.accepted_either_direction_of_smaller reflected smaller folded
     by_cases split : HasClearFinishSplice w
     · exact split.accepted
     · exact complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
