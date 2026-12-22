@@ -666,6 +666,136 @@ theorem NestedCeilingsWithExposedOuterPorts.exists_layout_of_terminal_ceiling
     · exact (different same).elim
     · exact Or.inr (Or.inr (Or.inr (compare_rising_in_lower_order old lower (@lowNested) aroundPort (port_mem jNew))))
 
+/-- A checked drawing read in reverse traversal order, with its gaps
+carrying the same heights and overlap relation. -/
+structure ReversedIndexedDrawing {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat) where
+  word : List Junction
+  coordinates : WordPoint word → Nat
+  heights : RunIndex word → Nat
+  gaps : Gap w ≃ Gap word
+  read : word = reverseWord w
+  index : ∀ p, (gaps p).val = w.length - p.val
+  level : ∀ p, heights (gapRun word (gaps p)) = h (gapRun w p)
+  overlap : ∀ p q, GapOverlap coordinates (gaps p) (gaps q) ↔ GapOverlap x p q
+  order : WordDrawingOrder coordinates heights
+  injective : Function.Injective heights
+  checked : check (drawWord coordinates heights) = true
+
+theorem exists_reversed_indexed_drawing (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true) : Nonempty (ReversedIndexedDrawing x h) := by
+  obtain ⟨head, tail, drawn⟩ := List.exists_cons_of_ne_nil (l := drawWord x h)
+    (fun empty => by rw [empty] at checked; contradiction)
+  obtain ⟨pre, tip, bound, mirror, coordinates, heights, ord, inj, gaps, points, valid, _, read, _,
+    index, pointData, gapData⟩ := exists_indexed_reversal_geometry order injective checked drawn
+  refine ⟨⟨word (pre ++ [tip]), coordinates, heights, gaps, read, index, ?_, ?_, ord, inj, valid⟩⟩
+  · intro p
+    simpa only [Segment.height, RayFaceAccounting.gapSegment_height] using (gapData p).1
+  · intro p q
+    exact ((reversed_gap_span_parity p gaps points bound mirror pointData gapData).2.2.2.2 p q).1
+
+theorem ReversedIndexedDrawing.drawingSize_eq (reversed : ReversedIndexedDrawing x h) :
+    drawingSize reversed.word = drawingSize w := by
+  rw [reversed.read]
+  simp [drawingSize, reverseWord, List.countP_map, Function.comp_def]
+
+theorem ReversedIndexedDrawing.restore_layout (reversed : ReversedIndexedDrawing x h) {phase : Bool}
+    (layout : TunnelWallOrder phase reversed.word.get)
+    (nested : RespectsTunnelNesting layout reversed.coordinates reversed.heights) (first : Bool) :
+    ∃ restored : TunnelWallOrder first w.get, RespectsTunnelNesting restored x h :=
+  exists_layout_of_reversed_nesting reversed.read reversed.gaps reversed.index reversed.level
+    (fun a b => (reversed.overlap a b).mpr) layout nested first
+
+theorem ReversedIndexedDrawing.rising (reversed : ReversedIndexedDrawing x h)
+    {p q : Gap w} (path : Rising x h p q) :
+    Rising reversed.coordinates reversed.heights (reversed.gaps p) (reversed.gaps q) :=
+  Relation.TransGen.lift reversed.gaps (fun a b step =>
+    ⟨(reversed.overlap a b).mpr step.1, by rw [reversed.level a, reversed.level b]; exact step.2⟩) p q path
+
+theorem ReversedIndexedDrawing.reaches_retained_ceiling (reversed : ReversedIndexedDrawing x h)
+    {g q p : Gap w} (reach : ReachesRetainedCeiling x h g q p) :
+    ReachesRetainedCeiling reversed.coordinates reversed.heights
+      (reversed.gaps g) (reversed.gaps q) (reversed.gaps p) := by
+  rcases reach with contact | ⟨a, roof, deleted, contact, path⟩
+  · exact Or.inl ((reversed.overlap _ _).mpr contact)
+  · exact Or.inr ⟨reversed.gaps a, (fun eq => roof (reversed.gaps.injective eq)), (fun eq => deleted (reversed.gaps.injective eq)),
+      (reversed.overlap _ _).mpr contact, reversed.rising path⟩
+
+/-- A final ceiling with an attachment beneath the highest roof can be
+restored after shortening the drawing. An initial roof may extend away
+from its downward turn before removing the lower ceiling. -/
+theorem TerminalCeilingPlacement.exists_layout_below_highest_of_final
+    {g : Gap w} {turn : Fin w.length}
+    (placement : TerminalCeilingPlacement x h g turn) (order : WordDrawingOrder x h)
+    (injective : Function.Injective h) (checked : check (drawWord x h) = true)
+    (terminal : turn.succ = Fin.last w.length) (separate : turn.castSucc ≠ g)
+    (high : h (gapRun w turn.succ) < h (gapRun w g))
+    (lower : ∀ i : Gap w, i ≠ g → i ≠ turn.succ → h (gapRun w i) < h (gapRun w turn.succ))
+    (smaller : ∀ u, drawingSize u < drawingSize w → CompatibleDrawingOrders u) (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  by_cases start : g = 0
+  · subst g
+    exact placement.exists_layout_below_highest_initial order injective checked terminal separate high lower smaller first
+  · have interior : 0 < g.val ∧ g.val < w.length := by
+      refine ⟨Nat.pos_of_ne_zero (fun eq => start (Fin.ext eq)), ?_⟩
+      refine lt_of_le_of_ne (Nat.le_of_lt_succ g.isLt) (fun eq => ?_)
+      have same := terminal.trans (Fin.ext eq).symm
+      exact (lt_irrefl _) (same ▸ high)
+    have stations {s t} := drawWord_stations_separate_of_check order checked (s := s) (t := t)
+    have shape := TerminalBeneathCeiling.of_interior_highest_of_placement order injective
+      (fun {_ _} => stations) checked interior terminal separate high lower placement
+    exact shape.exists_layout order injective checked high lower smaller first
+
+/-- The port of an initial ceiling may reach the roof through retained
+rising overlaps. All other lower contacts fit inside the port. -/
+theorem exists_layout_of_initial_ceiling_reaching_roof
+    {g : Gap w} {turn : Fin w.length}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h) (checked : check (drawWord x h) = true)
+    (initial : turn.castSucc = 0) (separate : turn.succ ≠ g)
+    (high : h (gapRun w turn.castSucc) < h (gapRun w g))
+    (lower : ∀ i : Gap w, i ≠ g → i ≠ turn.castSucc → h (gapRun w i) < h (gapRun w turn.castSucc))
+    (reach : ReachesRetainedCeiling x h g turn.castSucc turn.succ)
+    (contacts : ∀ i : Gap w, i ≠ g → i ≠ turn.castSucc → i ≠ turn.succ →
+      GapOverlap x i turn.castSucc → Rising x h i turn.succ)
+    (smaller : ∀ u, drawingSize u < drawingSize w → CompatibleDrawingOrders u) (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  obtain ⟨back⟩ := exists_reversed_indexed_drawing order injective checked
+  have length : back.word.length = w.length := (congrArg List.length back.read).trans (reverseWord_length w)
+  let j := reverseIndex length turn
+  have tip : j.succ = back.gaps turn.castSucc := Fin.ext (by
+    change j.val + 1 = (back.gaps turn.castSucc).val
+    rw [back.index]
+    simp only [j, reverseIndex_val, Fin.val_castSucc]
+    have bound := turn.isLt
+    omega)
+  have port : j.castSucc = back.gaps turn.succ := Fin.ext (by
+    change j.val = (back.gaps turn.succ).val
+    rw [back.index]
+    simp [j, reverseIndex_val])
+  have terminal : j.succ = Fin.last back.word.length :=
+    Fin.ext (by rw [tip, back.index, initial]; simp [length])
+  have away : j.castSucc ≠ back.gaps g := by
+    rw [port]
+    exact fun eq => separate (back.gaps.injective eq)
+  have placement : TerminalCeilingPlacement back.coordinates back.heights (back.gaps g) j := by
+    refine Or.inr (Or.inl ⟨?_, ?_⟩)
+    · rw [tip, port]
+      exact back.reaches_retained_ceiling reach
+    · intro i old deleted attaching touch
+      obtain ⟨p, rfl⟩ := back.gaps.surjective i
+      rw [tip] at deleted touch
+      rw [port] at attaching ⊢
+      exact back.rising (contacts p (old ∘ congrArg back.gaps) (deleted ∘ congrArg back.gaps)
+        (attaching ∘ congrArg back.gaps) ((back.overlap _ _).mp touch))
+  have below (i : Gap back.word) (roof : i ≠ back.gaps g) (retained : i ≠ j.succ) :
+      back.heights (gapRun back.word i) < back.heights (gapRun back.word j.succ) := by
+    obtain ⟨p, rfl⟩ := back.gaps.surjective i
+    rw [tip, back.level, back.level]
+    exact lower p (roof ∘ congrArg back.gaps) (by rw [tip] at retained; exact retained ∘ congrArg back.gaps)
+  obtain ⟨layout, nested⟩ := placement.exists_layout_below_highest_of_final back.order back.injective back.checked
+    terminal away (by rwa [tip, back.level, back.level]) below
+    (fun u lt => smaller u (lt.trans_eq back.drawingSize_eq)) first
+  exact back.restore_layout layout nested first
+
 /-- Two singleton runs have compatible anchors. The roof is locally
 highest and the lower ceiling is locally highest among the other runs.
 One of the ceilings is terminal so that pruning gives the retained order. -/
@@ -682,7 +812,8 @@ def RaisableCeilingAnchors {w : List Junction} (x : WordPoint w → Nat) (h : Ru
           ((GapOverlap x g c ∨ InitialRoofReaches x g c) ∧
             ∀ i : Gap w, i ≠ g → i ≠ c → i ≠ turn.castSucc → GapOverlap x i c →
               Rising x h i turn.castSucc))) ∨
-      ∃ turn : Fin w.length, turn.castSucc = c ∧ c = 0 ∧ (GapOverlap x g c ∨ FinalRoofReaches x g c) ∧
+      ∃ turn : Fin w.length, turn.castSucc = c ∧ c = 0 ∧
+        ((GapOverlap x g c ∨ FinalRoofReaches x g c) ∨ ReachesRetainedCeiling x h g c turn.succ) ∧
         ∀ i : Gap w, i ≠ g → i ≠ c → i ≠ turn.succ → GapOverlap x i c → Rising x h i turn.succ)
 
 private theorem rising_iff_of_same_run_height_order {hs : RunIndex w → Nat}
@@ -768,63 +899,19 @@ theorem RaisableCeilingAnchors.exists_layout
               (rises _ _).mp fit.port,
               by simpa only [← rises] using fit.covers,
               by simpa only [GapLinkRegionAgreement, GapExposesLink, RaySideExposure, ← rises] using fit.links⟩
-        by_cases atStart : g = 0
-        · subst g
-          exact moved.exists_layout_below_highest_initial ord inj valid terminal port raisedLow below smaller first
-        · have interior : 0 < g.val ∧ g.val < w.length := by
-            refine ⟨Nat.pos_of_ne_zero (fun eq => atStart (Fin.ext eq)), ?_⟩
-            apply lt_of_le_of_ne (Nat.le_of_lt_succ g.isLt)
-            intro atEnd
-            exact distinct ((Fin.ext atEnd).trans terminal.symm)
-          exact (TerminalBeneathCeiling.of_interior_highest_of_placement ord inj (fun {_ _} => stations) valid
-            interior terminal port raisedLow below moved).exists_layout ord inj valid raisedLow below smaller first
+        exact moved.exists_layout_below_highest_of_final ord inj valid terminal port raisedLow below smaller first
       · apply exists_layout_below_highest_of_final_port_contacts ord inj valid terminal port
           raisedLow below reach _ smaller first
         simpa only [← rises] using contacts
     · have port : turn.succ ≠ g := fun eq => (ends.separate turn).2 ⟨rfl, eq⟩
-      apply exists_layout_below_highest_of_initial_port_contacts ord inj valid terminal port
-        raisedLow below reach _ smaller first
-      simpa only [← rises] using contacts
+      have moved : ∀ i : Gap w, i ≠ g → i ≠ turn.castSucc → i ≠ turn.succ → GapOverlap x i turn.castSucc →
+          Rising x hs i turn.succ := by simpa only [← rises] using contacts
+      rcases reach with span | viaPort
+      · exact exists_layout_below_highest_of_initial_port_contacts ord inj valid terminal port
+          raisedLow below span moved smaller first
+      · exact exists_layout_of_initial_ceiling_reaching_roof ord inj valid terminal port
+          raisedLow below (by simpa only [ReachesRetainedCeiling, ← rises] using viaPort) moved smaller first
   exact ⟨layout, fun a b lt overlap => nested a b ((same.on_gap_overlap order overlap).mp lt) overlap⟩
-
-/-- A checked drawing read in reverse traversal order, with its gaps
-carrying the same heights and overlap relation. -/
-structure ReversedIndexedDrawing {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat) where
-  word : List Junction
-  coordinates : WordPoint word → Nat
-  heights : RunIndex word → Nat
-  gaps : Gap w ≃ Gap word
-  read : word = reverseWord w
-  index : ∀ p, (gaps p).val = w.length - p.val
-  level : ∀ p, heights (gapRun word (gaps p)) = h (gapRun w p)
-  overlap : ∀ p q, GapOverlap coordinates (gaps p) (gaps q) ↔ GapOverlap x p q
-  order : WordDrawingOrder coordinates heights
-  injective : Function.Injective heights
-  checked : check (drawWord coordinates heights) = true
-
-theorem exists_reversed_indexed_drawing (order : WordDrawingOrder x h) (injective : Function.Injective h)
-    (checked : check (drawWord x h) = true) : Nonempty (ReversedIndexedDrawing x h) := by
-  obtain ⟨head, tail, drawn⟩ := List.exists_cons_of_ne_nil (l := drawWord x h)
-    (fun empty => by rw [empty] at checked; contradiction)
-  obtain ⟨pre, tip, bound, mirror, coordinates, heights, ord, inj, gaps, points, valid, _, read, _,
-    index, pointData, gapData⟩ := exists_indexed_reversal_geometry order injective checked drawn
-  refine ⟨⟨word (pre ++ [tip]), coordinates, heights, gaps, read, index, ?_, ?_, ord, inj, valid⟩⟩
-  · intro p
-    simpa only [Segment.height, RayFaceAccounting.gapSegment_height] using (gapData p).1
-  · intro p q
-    exact ((reversed_gap_span_parity p gaps points bound mirror pointData gapData).2.2.2.2 p q).1
-
-theorem ReversedIndexedDrawing.drawingSize_eq (reversed : ReversedIndexedDrawing x h) :
-    drawingSize reversed.word = drawingSize w := by
-  rw [reversed.read]
-  simp [drawingSize, reverseWord, List.countP_map, Function.comp_def]
-
-theorem ReversedIndexedDrawing.restore_layout (reversed : ReversedIndexedDrawing x h) {phase : Bool}
-    (layout : TunnelWallOrder phase reversed.word.get)
-    (nested : RespectsTunnelNesting layout reversed.coordinates reversed.heights) (first : Bool) :
-    ∃ restored : TunnelWallOrder first w.get, RespectsTunnelNesting restored x h :=
-  exists_layout_of_reversed_nesting reversed.read reversed.gaps reversed.index reversed.level
-    (fun a b => (reversed.overlap a b).mpr) layout nested first
 
 /-- A pair of terminal ceilings can use the anchor repair after reading
 the drawing from its other end. -/
