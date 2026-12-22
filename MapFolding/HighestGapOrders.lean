@@ -1339,7 +1339,8 @@ ceilings also have a common base, or a ray visible to the lower
 ceiling lies on a separator of the retained gaps.
 When either of the nonadjacent ceilings is terminal, pruning supplies
 the lower wall order by induction. A terminal port that reaches the roof
-has a contact climbing to another retained local maximum. -/
+has a contact climbing to another retained local maximum. The same
+condition holds for a retained anchor that meets the roof and link tests. -/
 def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
     ∀ (w : List Junction),
       (∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) →
@@ -1370,7 +1371,7 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
         (2 < w.length → ¬ DescendingInitialCeilings x h g q) ∧
         (2 < w.length → ¬ RaisableTerminalCap x h g q) ∧
         ¬ TerminalBeneathCeiling x h g q ∧ ¬ ReversedTerminalBeneathCeiling x h g q ∧
-        TerminalPortObstruction x h g q ∧
+        TerminalPortObstruction x h g q ∧ TerminalAnchorObstruction x h g q ∧
         (SeparatedTerminalCeilings g q →
           ¬ NestedTerminalCeilingAnchorsWithClearPorts x h g q) ∧
         (SeparatedTerminalCeilings g q →
@@ -1449,6 +1450,9 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
     rcases exists_layout_or_terminal_port_obstruction order injective checked low belowQ smaller first with
       layout | portObstruction
     · exact layout
+    rcases exists_layout_or_terminal_anchor_obstruction order injective checked low belowQ smaller first with
+      layout | anchorObstruction
+    · exact layout
     by_cases nestedTerminals : SeparatedTerminalCeilings g q ∧
         NestedTerminalCeilingAnchorsWithClearPorts x h g q
     · exact nestedTerminals.2.exists_layout_of_terminal_ceiling order injective (fun {_ _} => stations)
@@ -1464,7 +1468,7 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
       finalChain initialChain raiseChain relevant
       ⟨q, low, owns, fun long shape => adjacent ⟨long, shape⟩, fun long shape => triple ⟨long, shape⟩,
         fun long shape => descending ⟨long, shape⟩,
-        fun long shape => raiseCap ⟨long, shape⟩, inner, revInner, portObstruction,
+        fun long shape => raiseCap ⟨long, shape⟩, inner, revInner, portObstruction, anchorObstruction,
         fun ends shape => nestedTerminals ⟨ends, shape⟩,
         fun ends shape => exposedTerminals ⟨ends, shape⟩, lowerOrder, ?_⟩ noChildren
     by_cases overlap : GapOverlap x g q

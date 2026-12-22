@@ -1053,7 +1053,7 @@ private theorem TerminalCeilingPlacementAt.of_same_run_height_order {hs : RunInd
   · exact Or.inr (Or.inl (by simpa only [ReachesRetainedCeiling, ← rises] using aroundPort))
   · exact Or.inr (Or.inr ⟨a, ⟨by simpa only [ReachesRetainedCeiling, ← rises] using anchor.belowRoof,
       (rises _ _).mp anchor.port, by simpa only [← rises] using anchor.covers,
-      by simpa only [GapLinkRegionAgreement, GapExposesLink, RaySideExposure, ← rises] using anchor.links⟩⟩)
+      by simpa only [TerminalCeilingAnchorLinks, GapLinkRegionAgreement, GapExposesLink, RaySideExposure, ← rises] using anchor.links⟩⟩)
 
 /-- Raise the pair above the other runs, order the retained
 tunnels by pruning, and then attach the two ceilings. -/
@@ -1232,5 +1232,120 @@ theorem exists_layout_or_terminal_port_obstruction {g q : Gap w}
         high lower span rises smaller first
     · exact exists_layout_of_initial_ceiling_reaching_roof order injective checked terminal away high lower
         path rises smaller first
+
+/-- The attaching port or an overlap contact can climb to this retained
+local maximum. -/
+def TerminalContactMaximum (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g q p a : Gap w) : Prop :=
+  RetainedGapLocalMaximum x h g q a ∧
+    ∃ i : Gap w, i ≠ g ∧ i ≠ q ∧ (i = p ∨ GapOverlap x i q) ∧ (i = a ∨ Rising x h i a)
+
+/-- Connector clearance puts a lower gap through a roof turn below
+the port of that turn. -/
+theorem rising_to_roof_port_of_through_turn (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true) {g a : Gap w} {k : Fin w.length}
+    (top : ∀ i : Gap w, i ≠ g → h (gapRun w i) < h (gapRun w g)) (anchorRoof : a ≠ g)
+    (incident : GapIncident g k) (through : InGap x (markerPoint k) a) :
+    Rising x h a (portColumn g k) := by
+  have stations {s t} := drawWord_stations_separate_of_check order checked (s := s) (t := t)
+  have clear := (simpleCenterline_drawWord_iff_of_order order injective (fun {_ _} => stations)).mp
+    (geometryValid_of_check checked).1
+  obtain ⟨west, east⟩ := highest_column_incident_turns order top
+  rcases incident with atLeft | atRight
+  · have outside := height_outside_turn_of_through order injective (fun {_ _} => stations)
+      clear (by rw [east k atLeft.symm]; rfl) through
+    have below : h (gapRun w a) < h (gapRun w k.succ) :=
+      outside.elim (fun hi => ((top a anchorRoof).not_gt (atLeft.symm ▸ hi.1)).elim) And.right
+    rw [atLeft, show portColumn k.castSucc k = k.succ by simp [portColumn]]
+    exact .single ⟨gap_overlap_at_end through (order.gaps k.succ) (Or.inl rfl), below⟩
+  · have outside := height_outside_turn_of_through order injective (fun {_ _} => stations)
+      clear (by rw [west k atRight.symm]; rfl) through
+    have below : h (gapRun w a) < h (gapRun w k.castSucc) :=
+      outside.elim (fun hi => ((top a anchorRoof).not_gt (atRight.symm ▸ hi.2)).elim) And.left
+    rw [atRight, show portColumn k.succ k = k.castSucc by
+      simp [portColumn, (Fin.castSucc_lt_succ (i := k)).ne]]
+    exact .single ⟨gap_overlap_at_end through (order.gaps k.castSucc) (Or.inr rfl), below⟩
+
+/-- Station positions can certify the links for an intermediate anchor.
+At a roof turn the anchor passes under the connector or the roof port
+lies inside the attaching port. Elsewhere both gaps pass the station. -/
+theorem TerminalCeilingAnchorLinks.of_turn_stations
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true) {g p a : Gap w} {turn : Fin w.length}
+    (top : ∀ i : Gap w, i ≠ g → h (gapRun w i) < h (gapRun w g)) (anchorRoof : a ≠ g)
+    (stations : ∀ k : Fin w.length, k ≠ turn → k.val % 2 = turn.val % 2 →
+      (GapIncident g k → InGap x (markerPoint k) a ∨ Rising x h (portColumn g k) p) ∧
+      (¬ GapIncident g k → InGap x (markerPoint k) p ∧ InGap x (markerPoint k) a)) :
+    TerminalCeilingAnchorLinks x h g p a turn := by
+  classical
+  intro k old page
+  specialize stations k old page
+  by_cases incident : GapIncident g k
+  · exact Or.inl ⟨incident, (stations.1 incident).imp
+      (rising_to_roof_port_of_through_turn order injective checked top anchorRoof incident) id⟩
+  · obtain ⟨throughPort, throughAnchor⟩ := stations.2 incident
+    have away : ¬ GapIncident a k := by
+      intro atAnchor
+      rcases marker_at_end_of_incident_gap (x := x) atAnchor with left | right
+      · exact throughAnchor.1.ne left.symm
+      · exact throughAnchor.2.ne right
+    exact Or.inr ⟨fun eq => incident (Or.inl eq.symm), fun eq => incident (Or.inr eq.symm),
+      Or.inl ⟨⟨fun eq => away (Or.inl eq), fun eq => away (Or.inr eq)⟩,
+        Or.inl ⟨Or.inl throughPort, Or.inl throughAnchor⟩⟩⟩
+
+/-- A unique maximum reached by the port and ceiling contacts supplies
+all the containment paths for an intermediate anchor. -/
+theorem TerminalCeilingAnchor.of_unique_contact_maximum {g q p a : Gap w} {turn : Fin w.length}
+    (portRoof : p ≠ g) (portTip : p ≠ q) (portAnchor : p ≠ a)
+    (anchorRoof : a ≠ g) (anchorTip : a ≠ q)
+    (reaches : ReachesRetainedCeiling x h g q a)
+    (links : TerminalCeilingAnchorLinks x h g p a turn)
+    (unique : ∀ b : Gap w, TerminalContactMaximum x h g q p b → b = a) :
+    TerminalCeilingAnchor x h g q p turn a := by
+  have paths (i : Gap w) (roof : i ≠ g) (tip : i ≠ q) (contact : i = p ∨ GapOverlap x i q) :
+      i = a ∨ Rising x h i a := by
+    obtain ⟨b, maximal, path⟩ := exists_rising_to_retained_local_maximum (x := x) (h := h) roof tip
+    exact unique b ⟨maximal, i, roof, tip, contact, path⟩ ▸ path
+  exact ⟨⟨anchorRoof, anchorTip, reaches⟩, (paths p portRoof portTip (Or.inl rfl)).resolve_left portAnchor,
+    fun i roof tip overlap => paths i roof tip (Or.inr overlap), links⟩
+
+/-- If the lower terminal ceiling cannot be restored around a retained
+anchor satisfying the roof and link conditions, a contact reaches some
+other retained local maximum. -/
+def TerminalAnchorObstruction (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g q : Gap w) : Prop :=
+  (∀ t : Fin w.length, t.succ = q → q = Fin.last w.length → t.castSucc ≠ g →
+    ∀ a : Gap w, a ≠ g → a ≠ q → t.castSucc ≠ a → ReachesRetainedCeiling x h g q a →
+      TerminalCeilingAnchorLinks x h g t.castSucc a t →
+      ∃ b, b ≠ a ∧ TerminalContactMaximum x h g q t.castSucc b) ∧
+  (∀ t : Fin w.length, t.castSucc = q → q = 0 → t.succ ≠ g →
+    ∀ a : Gap w, a ≠ g → a ≠ q → t.succ ≠ a → ReachesRetainedCeiling x h g q a →
+      TerminalCeilingAnchorLinks x h g t.succ a t →
+      ∃ b, b ≠ a ∧ TerminalContactMaximum x h g q t.succ b)
+
+theorem exists_layout_or_terminal_anchor_obstruction {g q : Gap w}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h) (checked : check (drawWord x h) = true)
+    (high : h (gapRun w q) < h (gapRun w g))
+    (lower : ∀ i : Gap w, i ≠ g → i ≠ q → h (gapRun w i) < h (gapRun w q))
+    (smaller : ∀ u, drawingSize u < drawingSize w → CompatibleDrawingOrders u) (first : Bool) :
+    (∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h) ∨ TerminalAnchorObstruction x h g q := by
+  classical
+  by_cases works : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h
+  · exact Or.inl works
+  refine Or.inr ⟨?_, ?_⟩
+  · intro t atTip terminal away a aRoof aTip aPort reaches links
+    subst q
+    by_contra other
+    have fit := TerminalCeilingAnchor.of_unique_contact_maximum away (by
+      exact (Fin.castSucc_lt_succ (i := t)).ne) aPort aRoof aTip reaches links
+      (fun b maximum => by_contra fun ne => other ⟨b, ne, maximum⟩)
+    exact works (TerminalCeilingPlacement.exists_layout_below_highest_of_final (Or.inr (Or.inr ⟨a, fit⟩))
+      order injective checked terminal away high lower smaller first)
+  · intro t atTip initial away a aRoof aTip aPort reaches links
+    subst q
+    by_contra other
+    have fit := TerminalCeilingAnchor.of_unique_contact_maximum away (by
+      exact (Fin.castSucc_lt_succ (i := t)).ne.symm) aPort aRoof aTip reaches links
+      (fun b maximum => by_contra fun ne => other ⟨b, ne, maximum⟩)
+    exact works (InitialTerminalCeilingPlacement.exists_layout (Or.inr (Or.inr ⟨a, fit⟩))
+      order injective checked initial away high lower smaller first)
 
 end MapFolding.ComponentAssembly

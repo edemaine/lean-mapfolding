@@ -213,6 +213,14 @@ abbrev NestedCeilingSlots {w : List Junction} (x : WordPoint w → Nat) (h : Run
     (g : Gap w) (turn : Fin w.length) : Prop :=
   TerminalCeilingSlots x h g turn.succ turn.castSucc turn
 
+/-- The attaching port and the anchor agree at every retained link
+on the attaching page. -/
+def TerminalCeilingAnchorLinks {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
+    (g p a : Gap w) (turn : Fin w.length) : Prop :=
+  ∀ k : Fin w.length, k ≠ turn → k.val % 2 = turn.val % 2 →
+    (GapIncident g k ∧ (Rising x h a (portColumn g k) ∨ Rising x h (portColumn g k) p)) ∨
+    (k.castSucc ≠ g ∧ k.succ ≠ g ∧ GapLinkRegionAgreement x h p a k)
+
 /-- A retained tunnel inside the roof can supply the slots for the
 terminal ceiling. On a shared roof turn, the anchor and attaching
 port must stay in the same link regions. -/
@@ -222,9 +230,7 @@ structure TerminalCeilingAnchor {w : List Junction} (x : WordPoint w → Nat) (h
   port : Rising x h attachingPort anchor
   covers : ∀ i : Gap w, i ≠ g → i ≠ removed → GapOverlap x i removed →
     i = anchor ∨ Rising x h i anchor
-  links : ∀ k : Fin w.length, k ≠ turn → k.val % 2 = turn.val % 2 →
-    (GapIncident g k ∧ (Rising x h anchor (portColumn g k) ∨ Rising x h (portColumn g k) attachingPort)) ∨
-    (k.castSucc ≠ g ∧ k.succ ≠ g ∧ GapLinkRegionAgreement x h attachingPort anchor k)
+  links : TerminalCeilingAnchorLinks x h g attachingPort anchor turn
 
 abbrev TerminalCeilingAnchorInside {w : List Junction} (x : WordPoint w → Nat) (h : RunIndex w → Nat)
     (g : Gap w) (turn : Fin w.length) (anchor : Gap w) : Prop :=
