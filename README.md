@@ -942,6 +942,11 @@ arm can instead match the second run together with the exposed tail of
 the bottom run. The unused end of that sequence can extend beyond the
 matched arm. Lean constructs the checked drawing for either match.
 [TripleDescentCombinedFloor.lean](MapFolding/TripleDescentCombinedFloor.lean)
+If both static arm projections span the valley and neither passes its
+entering host across the matched section, one projection reaches its far
+end. The matched section contributes zero to the adjusted prefix balance,
+so its deletion preserves the labels and balances at the retained crossings.
+[TripleDescentStaticProjection.lean](MapFolding/TripleDescentStaticProjection.lean)
 The remaining cases also exclude words that splice at the final runs of two checked
 factors, with the second read backwards. Only runs higher than the join
 must stop short of it. The two diagrams may thus join at different

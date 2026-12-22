@@ -1396,7 +1396,8 @@ theorem adjusted_match_of_reaches_far_end
 
 private theorem read_ray_weight (r : Ray) : signedRay r.junction = r.turn := by cases r <;> rfl
 
-private theorem signedSuffix_eq_balance_drop {rays : List Ray} (run : JunctionInterval n rays.length)
+/-- On a ray run, the signed weight of a suffix is its ray balance. -/
+theorem signedSuffix_eq_balance_drop {rays : List Ray} (run : JunctionInterval n rays.length)
     (reads : ∀ i, word (run.junction i) = (rays.get i).junction) (p : Fin (rays.length+1)) :
     signedSuffix run word p = balance (rays.drop p.val) := by
   conv_rhs => rw [ray_balance_sum, ← List.ofFn_get (rays.drop p.val), List.map_ofFn, List.sum_ofFn]

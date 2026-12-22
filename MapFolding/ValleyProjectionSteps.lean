@@ -790,6 +790,77 @@ private theorem marker_count_reverse (middle : JunctionInterval n middleLength)
       exact ⟨j.rev, ray, Fin.rev_rev j⟩
   rw [← image, Finset.card_image_of_injective _ Fin.rev_injective]
 
+/-- Once both anchored projections span an even-turn valley, one of them
+reaches its far host. The choice is determined by their nesting order. -/
+theorem one_anchored_projection_reaches_of_even_turns {n a m b : Nat}
+    {first : Bool} {word : Fin n → Junction} (layout : TunnelWallOrder first word)
+    {left : JunctionInterval n a} {middle : JunctionInterval n m} {right : JunctionInterval n b}
+    (opening : left.RayProjection middle layout)
+    (closing : right.reversed.RayProjection middle.reversed layout.reverse)
+    (leftRays : ∀ i, (word (left.junction i)).switchWalls = true)
+    (rightRays : ∀ i, (word (right.junction i)).switchWalls = true)
+    {east west : Fin n} (eastKind : word east = .east) (westKind : word west = .west)
+    (leftEnd : left.start + a = east.val) (middleStart : middle.start = east.val+1)
+    (middleEnd : middle.start + m = west.val) (rightStart : right.start = west.val+1)
+    (openingStart : opening.host 0 = Fin.last a) (closingStart : closing.host 0 = Fin.last b)
+    (even : Even (Finset.univ.filter fun i : Fin m => !(word (middle.junction i)).switchWalls).card) :
+    opening.host (Fin.last m) = 0 ∨ closing.host (Fin.last m) = 0 := by
+  classical
+  by_cases openingFar : opening.host (Fin.last m) = 0
+  · exact Or.inl openingFar
+  by_cases closingFar : closing.host (Fin.last m) = 0
+  · exact Or.inr closingFar
+  let backward := closing.unreverse
+  have gaps (p : Fin (a+1)) (q : Fin (b+1)) : left.gap p ≠ right.gap q := by
+    intro eq
+    have vals := congrArg Fin.val eq
+    change left.start+p.val = right.start+q.val at vals
+    have bound := p.isLt
+    omega
+  have cuts (p : Fin a) (q : Fin b) : left.junction p ≠ right.junction q := by
+    intro eq
+    exact gaps p.castSucc q.castSucc (by simp only [gap_castSucc, eq])
+  have order := LaminarTunnels.containers_comparable (layout.laminar (gaps (opening.host 0) (backward.host 0)))
+    (layout.ordered (middle.gap 0)).le (opening.contains 0) (backward.contains 0)
+  rcases order with under | above
+  · have nested := opening.nesting_of_start backward leftRays rightRays cuts gaps under (Fin.last m)
+    have atWest : backward.host (Fin.last m) = 0 := by
+      change (closing.host (Fin.last m).rev).rev = 0
+      rw [Fin.rev_last, closingStart, Fin.rev_last]
+    have westGap : right.gap 0 = west.succ := Fin.ext (by simpa [gap] using rightStart)
+    exact (opening.cannot_finish_inside_west_outer_of_even_turns leftRays even leftEnd middleStart middleEnd
+      eastKind westKind openingStart openingFar (by simpa only [ContainsGap, atWest, westGap] using nested)).elim
+  · have eastGap : left.gap (Fin.last a) = east.castSucc := Fin.ext leftEnd
+    have atEast : backward.host 0 = (closing.host (Fin.last m)).rev := by
+      change (closing.host (0 : Fin (m+1)).rev).rev = _
+      rw [Fin.rev_zero]
+    have nested : InsideTunnel
+        (wallInterval layout.reverse.wallRank (right.reversed.gap (closing.host (Fin.last m))))
+        (wallInterval layout.reverse.wallRank east.rev.succ) := by
+      simpa only [wallInterval, TunnelWallOrder.reverse, reversed_gap, Fin.rev_rev, Fin.rev_succ,
+        openingStart, eastGap, atEast] using above
+    let backWord := fun j : Fin n => (word j.rev).reverseTurn
+    have reverseEast : backWord west.rev = .east := by simp [backWord, westKind, Junction.reverseTurn]
+    have reverseWest : backWord east.rev = .west := by simp [backWord, eastKind, Junction.reverseTurn]
+    have endRight : right.reversed.start+b = west.rev.val := by
+      have fit := right.fits
+      simp only [reversed, Fin.val_rev]
+      omega
+    have startMiddle : middle.reversed.start = west.rev.val + 1 := by
+      have bound := west.isLt
+      simp only [reversed, Fin.val_rev]
+      omega
+    have endMiddle : middle.reversed.start+m = east.rev.val := by
+      have fit := middle.fits
+      simp only [reversed, Fin.val_rev]
+      omega
+    have reverseRays (i : Fin b) : (backWord (right.reversed.junction i)).switchWalls = true := by
+      simpa only [backWord, reversed_junction, Fin.rev_rev, Junction.switchWalls_reverseTurn] using rightRays i.rev
+    have reversedCount := marker_count_reverse middle word (fun j => !j.switchWalls)
+      (by simp only [Junction.switchWalls_reverseTurn, implies_true])
+    exact (closing.cannot_finish_inside_west_outer_of_even_turns reverseRays (reversedCount ▸ even) endRight
+      startMiddle endMiddle reverseEast reverseWest closingStart closingFar nested).elim
+
 /-- The two projections in a static valley cannot both stop short of
 their far ends. The path between the valley turns may itself turn if
 its prefix and total turn counts satisfy the parity conditions. -/
@@ -808,7 +879,6 @@ theorem valley_reaches_far_end_of_even_prefixes {rightLength : Nat}
   classical
   let reversedWord := fun j : Fin n => (word j.rev).reverseTurn
   have reverseEast : reversedWord west.rev = .east := by simp [reversedWord, westKind, Junction.reverseTurn]
-  have reverseWest : reversedWord east.rev = .west := by simp [reversedWord, eastKind, Junction.reverseTurn]
   have rightEndRev : right.reversed.start+rightLength = west.rev.val := by
     have fit := right.fits
     simp only [reversed, Fin.val_rev]
@@ -817,14 +887,8 @@ theorem valley_reaches_far_end_of_even_prefixes {rightLength : Nat}
     have bound := west.isLt
     simp only [reversed, Fin.val_rev]
     omega
-  have middleEndRev : middle.reversed.start+middleLength = east.rev.val := by
-    have bound := west.isLt
-    simp only [reversed, Fin.val_rev]
-    omega
   have rightRaysRev (j : Fin rightLength) : (reversedWord (right.reversed.junction j)).switchWalls = true := by
     simpa only [reversedWord, reversed_junction, Fin.rev_rev, Junction.switchWalls_reverseTurn] using rightRays j.rev
-  have reversedCount := marker_count_reverse middle word (fun j => !j.switchWalls)
-    (by simp only [Junction.switchWalls_reverseTurn, implies_true])
   obtain ⟨k, hk, a, aStart, aEnd⟩ := left.exists_prefix_projection_from_east_of_even_prefixes middle layout
     leftRays eastKind leftEnd middleStart evenBefore
   by_cases aFar : a.host (Fin.last k) = 0
@@ -839,39 +903,10 @@ theorem valley_reaches_far_end_of_even_prefixes {rightLength : Nat}
   have reverseFull := reverseEnd.resolve_left reverseFar
   subst k
   change right.reversed.RayProjection middle.reversed layout.reverse at reverse
-  let b := reverse.unreverse
-  have gapNe (p : Fin (length+1)) (q : Fin (rightLength+1)) : left.gap p ≠ right.gap q := by
-    intro same
-    have counts := congrArg Fin.val same
-    change left.start+p.val = right.start+q.val at counts
-    have limit := p.isLt
-    omega
-  have cutNe (p : Fin length) (q : Fin rightLength) : left.junction p ≠ right.junction q := by
-    intro same
-    exact gapNe p.castSucc q.castSucc (by simp only [gap_castSucc, same])
-  have well : (wallInterval layout.wallRank (middle.gap 0)).1 < (wallInterval layout.wallRank (middle.gap 0)).2 :=
-    layout.ordered _
-  have order := LaminarTunnels.containers_comparable (layout.laminar (gapNe (a.host 0) (b.host 0)))
-    well.le (a.contains 0) (b.contains 0)
-  rcases order with leftInner | rightInner
-  · have eastIn := a.nesting_of_start b leftRays rightRays cutNe gapNe leftInner (Fin.last middleLength)
-    have atWest : b.host (Fin.last middleLength) = 0 := by
-      change (reverse.host (Fin.last middleLength).rev).rev = 0
-      rw [Fin.rev_last, reverseStart, Fin.rev_last]
-    have westGap : right.gap 0 = west.succ := Fin.ext (by simpa only [gap, Fin.val_zero, Fin.val_succ, Nat.add_zero] using rightStart)
-    exact False.elim (a.cannot_finish_inside_west_outer_of_even_turns leftRays evenMiddle leftEnd middleStart middleEnd
-      eastKind westKind aStart aFar (by simpa only [ContainsGap, atWest, westGap] using eastIn))
-  · have eastGap : left.gap (Fin.last length) = east.castSucc := Fin.ext leftEnd
-    have startHost : b.host 0 = (reverse.host (Fin.last middleLength)).rev := by
-      change (reverse.host (0 : Fin (middleLength+1)).rev).rev = _
-      rw [Fin.rev_zero]
-    have nestedRev : InsideTunnel
-        (wallInterval layout.reverse.wallRank (right.reversed.gap (reverse.host (Fin.last middleLength))))
-        (wallInterval layout.reverse.wallRank east.rev.succ) := by
-      simpa only [wallInterval, TunnelWallOrder.reverse, reversed_gap, Fin.rev_rev, Fin.rev_succ,
-        aStart, eastGap, startHost] using rightInner
-    exact False.elim (reverse.cannot_finish_inside_west_outer_of_even_turns rightRaysRev (reversedCount ▸ evenMiddle) rightEndRev
-      middleStartRev middleEndRev reverseEast reverseWest reverseStart reverseFar nestedRev)
+  rcases one_anchored_projection_reaches_of_even_turns layout a reverse leftRays rightRays
+    eastKind westKind leftEnd middleStart middleEnd rightStart aStart reverseStart evenMiddle with far | far
+  · exact (aFar far).elim
+  · exact (reverseFar far).elim
 
 /-- With the parity conditions for both projections, a static valley
 has at least as many middle rays as one of its outer runs. -/
