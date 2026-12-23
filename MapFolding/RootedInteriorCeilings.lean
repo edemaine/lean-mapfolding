@@ -84,14 +84,15 @@ def prefixRayPartition (cut : TwoCeilingCut x g q) (order : WordDrawingOrder x h
       exact Or.inr (Or.inl ⟨(mainIff _).mpr ⟨index, left⟩,
         (mainIff _).mpr ⟨index.trans_le (Nat.le_succ _), right⟩⟩)
 
-/-- Two exterior junctions before the lower ceiling pay for one cap.
-An exterior successor at the upper ceiling pays for the second cap. -/
-theorem exists_layout_of_rising_cut_with_prefix_room (cut : TwoCeilingCut x g q)
+/-- A rising cut needs two exterior junctions for a single cap at a
+terminal upper ceiling, and three for two caps at an interior one. -/
+theorem exists_layout_of_rising_cut_with_exterior_room (cut : TwoCeilingCut x g q)
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
     (low : h (gapRun w q) < h (gapRun w g))
     (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
     {e : TwoRayExcursion (drawWord (fun p => 2 * x p) h) (2 * cut.left + 1)} {short : List Junction}
-    (fits : HasExteriorWallOrder e x h g q short) (before : q < g) (room : 2 ≤ q.val)
+    (fits : HasExteriorWallOrder e x h g q short) (before : q < g)
+    (room : 2 ≤ q.val ∨ (0 < q.val ∧ g.val + 2 ≤ w.length))
     (cover : goingRight w q.val = e.entering.forward → cut.HasEnclosedExteriorWallOrder h e)
     (first : Bool) : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
   have details := fits
@@ -163,8 +164,8 @@ theorem exists_layout_of_rooted_prefix_at_ceilings (cut : TwoCeilingCut x g q)
   have crossPaths (p : Gap w) (pm : p ∈ split.near) (neq : p ≠ q) (s : Gap w) (sm : s ∈ split.far)
       (overlap : GapOverlap x p s) : Rising x h split.nearPort p :=
     cross s p (Finset.mem_Iic.mp sm) (nearLocation p pm neq) overlap.symm
-  exact cut.exists_layout_of_rising_cut_with_prefix_room order injective low below fits
-    (Nat.lt_of_succ_lt space) (by omega)
+  exact cut.exists_layout_of_rising_cut_with_exterior_room order injective low below fits
+    (Nat.lt_of_succ_lt space) (Or.inl (by omega))
     (cut.enclosed_exterior_of_rooted_partition split low below nearPaths farPaths crossPaths fits) first
 
 end MapFolding.ComponentAssembly.TwoCeilingCut

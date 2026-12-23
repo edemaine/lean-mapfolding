@@ -2150,8 +2150,8 @@ has a contact climbing to another retained local maximum. The same
 condition holds for a retained anchor that meets the roof and link tests.
 With room for two interior caps, the retained peak blocking a
 two-ceiling cut must belong to the exterior. At least one exterior
-junction is a ray. A ray on the lower ceiling's exterior flank can
-also be assembled when it separates the two exterior turn orders.
+junction is a ray. A single ray that separates two exterior turn
+orders is also handled.
 Every locally highest run still has a lowest sublevel with incompatible
 forced enclosures after raising it. -/
 def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
@@ -2208,7 +2208,9 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
                 ¬ (TwoCeilingCut.HasRootedExteriorBeforeCeilings x h g q ∨
                   TwoCeilingCut.HasRootedExteriorAfterCeilings x h g q) ∧
                 ¬ (TwoCeilingCut.HasSeparatedTurnExteriorBeforeCeilings x g q ∨
-                  TwoCeilingCut.HasSeparatedTurnExteriorAfterCeilings x g q) ∧
+                  TwoCeilingCut.HasSeparatedTurnExteriorAfterCeilings x g q ∨
+                  TwoCeilingCut.HasSeparatedTurnExteriorAfterUpperCeiling x g q ∨
+                  TwoCeilingCut.HasSeparatedTurnExteriorBeforeUpperCeiling x g q) ∧
                 (¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val) →
                   ¬ (min g.val q.val = 1 ∧ max g.val q.val + 1 = w.length) ∧
                   ¬ TwoCeilingCut.ExteriorTurnsOnly g q ∧
@@ -2440,14 +2442,22 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
             · exact solved (cut.exists_layout_of_rooted_suffix_at_ceilings order injective checked
                 low belowQ noVisible prior rootedAfter first)
           have noSeparatedTurns : ¬ (TwoCeilingCut.HasSeparatedTurnExteriorBeforeCeilings x g q ∨
-              TwoCeilingCut.HasSeparatedTurnExteriorAfterCeilings x g q) := by
-            rintro (pre | post)
+              TwoCeilingCut.HasSeparatedTurnExteriorAfterCeilings x g q ∨
+              TwoCeilingCut.HasSeparatedTurnExteriorAfterUpperCeiling x g q ∨
+              TwoCeilingCut.HasSeparatedTurnExteriorBeforeUpperCeiling x g q) := by
+            rintro (pre | post | upperPost | upperPre)
             · have space := pre.1
               have apart : ¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val) := by omega
               exact solved (cut.exists_layout_of_separated_turn_prefix_at_ceilings order injective checked low belowQ
                 (clipped.exists_exterior apart) pre first)
             · exact solved (cut.exists_layout_of_separated_turn_suffix_at_ceilings order injective checked
                 low belowQ noVisible prior post first)
+            · have space := upperPost.1
+              have apart : ¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val) := by omega
+              exact solved (cut.exists_layout_of_separated_turn_suffix_after_upper_ceiling order injective checked
+                low belowQ (clipped.exists_exterior apart) interior.1 upperPost first)
+            · exact solved (cut.exists_layout_of_falling_cut_with_separated_turn_exterior order injective checked
+                low belowQ noVisible prior (Or.inr ⟨interior.2, upperPre⟩) first)
           refine Or.inl ⟨overlap, fun _ ends => (noTerminal ends).elim, fun _ _ =>
             Or.inr ⟨cut, clipped, unjoined, noMarkedSingleRun, noAscendingPair,
               noRootedExterior, noSeparatedTurns, ?_⟩⟩
