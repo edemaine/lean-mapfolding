@@ -32,37 +32,44 @@ private theorem last_abscissa_of_last_run {pre : List Run} {r : Run} {z : Nat}
     rw [step, List.getLast?_append_of_ne_nil _ nonempty]
     exact ih
 
-private theorem last_of_largest_mark {marks : List Nat} {z : Nat}
-    (ordered : marks.Pairwise (· < ·)) (mem : z ∈ marks) (largest : ∀ m ∈ marks, m ≤ z) :
+private theorem last_of_extreme_mark {marks : List Nat} {z : Nat} {rel : Nat → Nat → Prop}
+    (ordered : marks.Pairwise rel) (mem : z ∈ marks) (extreme : ∀ m ∈ marks, ¬ rel z m) :
     marks.getLast? = some z := by
   obtain ⟨before, after, rfl⟩ := List.append_of_mem mem
   cases after with
   | nil => simp
   | cons m rest =>
-    have greater := (List.pairwise_cons.mp (List.pairwise_append.mp ordered).2.1).1 m (by simp)
-    exact (greater.not_ge (largest m (by simp))).elim
+    have later := (List.pairwise_cons.mp (List.pairwise_append.mp ordered).2.1).1 m (by simp)
+    exact (extreme m (by simp) later).elim
 
-/-- If the private gaps before the ray are to its left and the later
-private gaps start strictly to its right, the only lower run crossing
-the doubled clip is the run of the ray. -/
+/-- If the private gaps before the ray stay in the window and the
+later private gaps stay outside it, only the ray's run crosses the
+cut below the ceiling. -/
 theorem HasLowPrefixClip.of_separated_ray
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
     (checked : check (drawWord x h) = true)
     {j : Fin w.length} (beforeQ : j.val + 1 < q.val) (beforeG : j.val + 1 < g.val)
-    (ray : (w.get j).switchWalls = true) (forward : goingRight w j.val = true)
+    (ray : (w.get j).switchWalls = true)
     (low : h (gapRun w q) < h (gapRun w g))
     (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
-    {lo : Nat} (loLine : lo < 2 * x (markerPoint j) + 1) (loFresh : lo = 0 ∨ lo % 2 = 1)
-    (loSide : ∀ p : Gap w, p ≠ g → p ≠ q → 2 * x (gapRight w p) ≤ lo ∨ lo ≤ 2 * x (gapLeft w p))
-    (far : ∀ p : Gap w, p ≤ j.castSucc → lo ≤ 2 * x (gapLeft w p) ∧ x (gapRight w p) ≤ x (markerPoint j))
+    {guard : Nat} (guardLine : if goingRight w j.val then guard < 2 * x (markerPoint j) + 1
+      else 2 * x (markerPoint j) - 1 < guard) (guardFresh : guard = 0 ∨ guard % 2 = 1)
+    (guardSide : ∀ p : Gap w, p ≠ g → p ≠ q → 2 * x (gapRight w p) ≤ guard ∨ guard ≤ 2 * x (gapLeft w p))
+    (far : ∀ p : Gap w, p ≤ j.castSucc → if goingRight w j.val then
+      guard ≤ 2 * x (gapLeft w p) ∧ x (gapRight w p) ≤ x (markerPoint j)
+      else x (markerPoint j) ≤ x (gapLeft w p) ∧ 2 * x (gapRight w p) ≤ guard)
     (near : ∀ p : Gap w, j.succ < p → p ≠ g → p ≠ q →
-      2 * x (gapRight w p) ≤ lo ∨ x (markerPoint j) < x (gapLeft w p))
+      if goingRight w j.val then 2 * x (gapRight w p) ≤ guard ∨ x (markerPoint j) < x (gapLeft w p)
+      else x (gapRight w p) < x (markerPoint j) ∨ guard ≤ 2 * x (gapLeft w p))
     (alone : ∀ k : Fin w.length, x (markerPoint k) = x (markerPoint j) → k = j) :
     HasLowPrefixClip x h q j := by
   classical
   let t := 2 * x (markerPoint j)
-  let line := t + 1
+  let line := if goingRight w j.val then t + 1 else t - 1
   let y (p : WordPoint w) := 2 * x p
+  let bound := 2 * Finset.univ.sup x + 1
+  let lo := if goingRight w j.val then guard else 0
+  let hi := if goingRight w j.val then bound else guard
   let runs := drawWord y h
   let levels := runs.map Run.height
   let seg := gapSegment (doubled_drawing_order order) injective j.succ
@@ -80,32 +87,47 @@ theorem HasLowPrefixClip.of_separated_ray
   have rHeight : r.height = h (gapRun w j.succ) := gapSegment_height ord injective j.succ
   have rLow : r.height < h (gapRun w q) := rHeight.trans_lt
     (below _ (fun eq => beforeG.ne (congrArg Fin.val eq)) (fun eq => beforeQ.ne (congrArg Fin.val eq)))
-  have ends : seg.left = t ∧ line < seg.right := by
-    have next : goingRight w j.succ.val = true :=
-      (congrArg (fun n : RunIndex w => n.val % 2 == 0) (ray_same_run j ray).symm).trans forward
-    have wide := order.gaps j.succ
-    change y (gapLeft w j.succ) = t ∧ line < y (gapRight w j.succ)
-    simp only [gapLeft, gapRight, next, ↓reduceIte] at wide ⊢
-    have shared : j.succ.castSucc = markerPoint j := Fin.ext rfl
-    rw [shared] at wide ⊢
-    exact ⟨rfl, by unfold line t y; omega⟩
-  have direction : r.forward = true := by
+  have sameDir : goingRight w j.succ.val = goingRight w j.val :=
+    congrArg (fun n : RunIndex w => n.val % 2 == 0) (ray_same_run j ray).symm
+  have shared : j.succ.castSucc = markerPoint j := Fin.ext rfl
+  have edges : seg.left = (if goingRight w j.val then t else y j.succ.succ) ∧
+      seg.right = (if goingRight w j.val then y j.succ.succ else t) := by
+    change y (gapLeft w j.succ) = _ ∧ y (gapRight w j.succ) = _
+    simp only [gapLeft, gapRight, sameDir, shared]
+    cases goingRight w j.val <;> exact ⟨rfl, rfl⟩
+  have span := seg.nonempty valid
+  have inside : seg.left < line ∧ line < seg.right := by
+    rw [edges.1, edges.2] at span ⊢
+    cases dir : goingRight w j.val <;> simp only [line, dir, Bool.false_eq_true, ↓reduceIte, t, y] at span ⊢ <;> omega
+  have lineOdd : line % 2 = 1 := by
+    have left := inside.1
+    rw [edges.1] at left
+    cases dir : goingRight w j.val <;> simp only [line, dir, Bool.false_eq_true, ↓reduceIte, t, y] at left ⊢ <;> omega
+  have lineSide : line < t ↔ goingRight w j.val = false := by
+    cases dir : goingRight w j.val
+    · exact iff_of_true (by simpa only [edges.2, dir, Bool.false_eq_true, ↓reduceIte] using inside.2) rfl
+    · exact iff_of_false (by simp [line, dir]) Bool.noConfusion
+  have direction : r.forward = goingRight w j.val := by
     have walk := gapSegment_traversalEndpoints ord injective valid j.succ
-    have pos := seg.nonempty valid
-    have shared : j.succ.castSucc = markerPoint j := Fin.ext rfl
-    have showWalk : seg.traversalEndpoints = (t, y j.succ.succ) := by simpa only [shared] using walk
-    cases rr : r.forward
-    · change (if r.forward then (seg.left, seg.right) else (seg.right, seg.left)) = _ at showWalk
-      simp only [rr, Bool.false_eq_true, ↓reduceIte, Prod.mk.injEq] at showWalk
-      exact False.elim (pos.ne (ends.1.trans showWalk.1.symm))
-    · rfl
-  have startEnd : r.start < line ∧ line < r.finish := by
-    have go : r.start < r.finish := of_decide_eq_true direction
-    have spanL := (r.point_between_edges (ordered rMem) (r.segment_endpoints_mem seg.segmentMem).1).1
-    have spanR := (r.point_between_edges (ordered rMem) (r.segment_endpoints_mem seg.segmentMem).2).2
-    rw [Run.left, min_eq_left go.le, ends.1] at spanL
-    rw [Run.right, max_eq_right go.le] at spanR
-    exact ⟨spanL.trans_lt (Nat.lt_succ_self _), ends.2.trans_le spanR⟩
+    change (if r.forward then (seg.left, seg.right) else (seg.right, seg.left)) = (y j.succ.castSucc, y j.succ.succ) at walk
+    rw [shared, edges.1, edges.2] at walk
+    change (if r.forward then _ else _) = (t, y j.succ.succ) at walk
+    rw [edges.1, edges.2] at span
+    cases dir : goingRight w j.val <;> cases moves : r.forward <;>
+      simp only [dir, moves, Bool.false_eq_true, ↓reduceIte, Prod.mk.injEq] at walk span ⊢ <;> omega
+  have cross : r.left < line ∧ line < r.right :=
+    ⟨((r.point_between_edges (ordered rMem) (r.segment_endpoints_mem seg.segmentMem).1).1).trans_lt inside.1,
+      inside.2.trans_le ((r.point_between_edges (ordered rMem) (r.segment_endpoints_mem seg.segmentMem).2).2)⟩
+  have startSide : r.start < line ↔ goingRight w j.val = true := by
+    have desc := cross
+    unfold Run.left Run.right at desc
+    change decide (r.start < r.finish) = _ at direction
+    cases dir : goingRight w j.val
+    · have opposite := of_decide_eq_false (direction.trans dir)
+      have beyond : line < r.start := by simpa only [max_eq_left (Nat.le_of_not_gt opposite)] using desc.2
+      exact iff_of_false beyond.not_gt Bool.noConfusion
+    · have ahead := of_decide_eq_true (direction.trans dir)
+      exact iff_of_true (by simpa only [min_eq_left ahead.le] using desc.1) rfl
   obtain ⟨pre, post, read⟩ := List.append_of_mem rMem
   have preMem (s : Run) (mem : s ∈ pre) : s ∈ runs := read.symm ▸ List.mem_append_left _ mem
   have postMem (s : Run) (mem : s ∈ post) : s ∈ runs := read.symm ▸ List.mem_append_right _ (List.mem_cons_of_mem _ mem)
@@ -150,93 +172,168 @@ theorem HasLowPrefixClip.of_separated_ray
       (level : s.height = h (gapRun w p)) : p ≠ g ∧ p ≠ q :=
     ⟨fun eq => (level.trans (congrArg (h ∘ gapRun w) eq)).not_lt (lowS.trans low),
       fun eq => lowS.ne (level.trans (congrArg (h ∘ gapRun w) eq))⟩
-  have atLo {s : Run} (mem : s ∈ runs) (lowS : s.height < h (gapRun w q)) :
-      s.right ≤ lo ∨ lo ≤ s.left := by
-    by_contra! crossesLo
-    obtain ⟨p, level, ll, rr⟩ := gapAt mem crossesLo.2.le crossesLo.1
+  have atGuard {s : Run} (mem : s ∈ runs) (lowS : s.height < h (gapRun w q)) :
+      s.right ≤ guard ∨ guard ≤ s.left := by
+    by_contra! through
+    obtain ⟨p, level, ll, rr⟩ := gapAt mem through.2.le through.1
     obtain ⟨pg, pq⟩ := lowDistinct lowS level
-    have leftEdge : 2 * x (gapLeft w p) ≤ lo := ll
-    have before : lo < 2 * x (gapRight w p) := rr
-    rcases loFresh with zero | odd
+    have leftEdge : 2 * x (gapLeft w p) ≤ guard := ll
+    have before : guard < 2 * x (gapRight w p) := rr
+    rcases guardFresh with zero | odd
     · omega
-    · rcases loSide p pg pq with left | right <;> omega
-  have rLeft : lo ≤ r.left :=
-    (atLo rMem rLow).resolve_left (fun past => (startEnd.2.trans_le
-      (Nat.le_max_right r.start r.finish)).not_ge (past.trans loLine.le))
-  have rStart : lo ≤ r.start := rLeft.trans (min_le_left _ _)
-  have separator : IsSeparator (belowHeight runs (h (gapRun w q))) lo := by
+    · rcases guardSide p pg pq with left | right <;> omega
+  have bounded {s : Run} (mem : s ∈ runs) : s.right ≤ bound := by
+    obtain ⟨p, _, _, right⟩ := drawWord_run_span_of_gaps ord.gaps mem
+    have maxPoint : x (runRightPoint p).val ≤ Finset.univ.sup x := Finset.le_sup (Finset.mem_univ _)
+    change s.right = 2 * x (runRightPoint p).val at right
+    unfold bound
+    omega
+  have rBounds : lo ≤ r.left ∧ r.right ≤ hi := by
+    have cannot := atGuard rMem rLow
+    cases dir : goingRight w j.val
+    · have past : line < guard := by simpa only [line, dir, Bool.false_eq_true, ↓reduceIte, t] using guardLine
+      refine ⟨by simp [lo, dir], ?_⟩
+      simpa only [hi, dir, Bool.false_eq_true, ↓reduceIte] using
+        cannot.resolve_right (fun side => cross.1.not_ge (past.le.trans side))
+    · have past : guard < line := by simpa only [line, dir, ↓reduceIte, t] using guardLine
+      refine ⟨?_, by simpa [hi, dir] using bounded rMem⟩
+      simpa only [lo, dir, ↓reduceIte] using cannot.resolve_left (fun side => cross.2.not_ge (side.trans past.le))
+  have separatorOf {z : Nat} (apart : ∀ s ∈ runs, s.height < h (gapRun w q) → s.right ≤ z ∨ z ≤ s.left) :
+      IsSeparator (belowHeight runs (h (gapRun w q))) z := by
     intro s mem a b part through
     obtain ⟨whole, lower⟩ := mem_belowHeight.mp mem
     obtain ⟨aa, bb⟩ := s.segment_endpoints_mem part
     have sLeft := (s.point_between_edges (ordered whole) aa).1
     have sRight := (s.point_between_edges (ordered whole) bb).2
-    rcases atLo whole lower with l | r <;> omega
-  have before (s : Run) (mem : s ∈ pre) : s.height < h (gapRun w q) ∧ lo ≤ s.left ∧ s.right < line := by
+    rcases apart s whole lower with l | r <;> omega
+  have lower : IsSeparator (belowHeight runs (h (gapRun w q))) lo := by
+    cases dir : goingRight w j.val
+    · simp only [lo, dir, Bool.false_eq_true, ↓reduceIte]
+      exact separatorOf (fun _ _ _ => Or.inr (Nat.zero_le _))
+    · simpa only [lo, dir, ↓reduceIte] using separatorOf (fun _ => atGuard)
+  have upper : IsSeparator (belowHeight runs (h (gapRun w q))) hi := by
+    cases dir : goingRight w j.val
+    · simpa only [hi, dir, Bool.false_eq_true, ↓reduceIte] using separatorOf (fun _ => atGuard)
+    · simp only [hi, dir, ↓reduceIte]
+      exact separatorOf (fun _ mem _ => Or.inl (bounded mem))
+  have before (s : Run) (mem : s ∈ pre) : s.height < h (gapRun w q) ∧ if r.start < line then
+      lo ≤ s.left ∧ s.right < line else line < s.left ∧ s.right ≤ hi := by
     have whole := preMem s mem
-    obtain ⟨p, level, atFirst, _⟩ := gapAt whole (le_refl s.left) (width whole)
+    obtain ⟨p, level, atFirst, afterFirst⟩ := gapAt whole (le_refl s.left) (width whole)
     have atP := onPre mem level
     have pVal : p.val ≤ j.val := atP
-    refine ⟨level.trans_lt (below p ?_ ?_), ?_, ?_⟩
-    · intro eq
-      have hEq : p.val = g.val := congrArg Fin.val eq
-      omega
-    · intro eq
-      have hEq : p.val = q.val := congrArg Fin.val eq
-      omega
-    · exact (far p atP).1.trans atFirst
-    by_contra! crossRight
-    have tx : t < s.right := (Nat.lt_succ_self _).trans_le crossRight
-    obtain ⟨p', hP, _, endP⟩ := gapAt whole (Nat.le_max_right t s.left) (max_lt tx (width whole))
-    have le := Nat.mul_le_mul_left 2 (far p' (onPre mem hP)).2
-    change y (gapRight w p') ≤ t at le
-    exact (endP.trans_le le).not_ge (le_max_left ..)
-  have after (s : Run) (mem : s ∈ post) (lowS : s.height < h (gapRun w q)) : s.right ≤ lo ∨ line < s.left := by
+    have pg : p ≠ g := fun eq => by have idx := congrArg Fin.val eq; omega
+    have pq : p ≠ q := fun eq => by have idx := congrArg Fin.val eq; omega
+    have small := level.trans_lt (below p pg pq)
+    have side := far p atP
+    refine ⟨small, ?_⟩
+    cases dir : goingRight w j.val
+    · have start : ¬ r.start < line := fun ahead => Bool.noConfusion (dir.symm.trans (startSide.mp ahead))
+      simp only [start, dir, hi, Bool.false_eq_true, ↓reduceIte] at side ⊢
+      have positive : line < t := lineSide.mpr dir
+      have past : line < s.left := by
+        change 2 * x (gapLeft w p) ≤ s.left at atFirst
+        change line < 2 * x (markerPoint j) at positive
+        omega
+      refine ⟨past, (atGuard whole small).resolve_right (fun late => afterFirst.not_ge ?_)⟩
+      exact side.2.trans late
+    · have start := startSide.mpr dir
+      simp only [start, dir, lo, ↓reduceIte] at side ⊢
+      refine ⟨side.1.trans atFirst, ?_⟩
+      by_contra! crossRight
+      have tx : t < s.right := by simp [line, dir] at crossRight; omega
+      obtain ⟨p', hP, _, endP⟩ := gapAt whole (Nat.le_max_right t s.left) (max_lt tx (width whole))
+      have piece := far p' (onPre mem hP)
+      simp only [dir, ↓reduceIte] at piece
+      have le := Nat.mul_le_mul_left 2 piece.2
+      change y (gapRight w p') ≤ t at le
+      exact (endP.trans_le le).not_ge (le_max_left ..)
+  have after (s : Run) (mem : s ∈ post) (lowS : s.height < h (gapRun w q)) :
+      if r.start < line then s.right ≤ lo ∨ line < s.left else s.right < line ∨ hi ≤ s.left := by
     have whole := postMem s mem
-    rcases atLo whole lowS with left | right
-    · exact Or.inl left
-    · obtain ⟨p, level, ll, rr⟩ := gapAt whole (le_refl s.left) (width whole)
-      obtain ⟨pg, pq⟩ := lowDistinct lowS level
-      have first := (near p (onPost mem level) pg pq).resolve_left
-        (fun le => rr.not_ge (le.trans right))
-      change 2 * x (gapLeft w p) ≤ s.left at ll
-      exact Or.inr (by unfold line t; omega)
-  let bound := runs.toFinset.sup Run.right
-  have bounded (s : Run) (mem : s ∈ runs) : s.right ≤ bound := Finset.le_sup (List.mem_toFinset.mpr mem)
+    cases dir : goingRight w j.val
+    · have start : ¬ r.start < line := fun ahead => Bool.noConfusion (dir.symm.trans (startSide.mp ahead))
+      simp only [start, dir, hi, Bool.false_eq_true, ↓reduceIte]
+      rcases atGuard whole lowS with left | right
+      · have unitLeft : s.left ≤ s.right - 1 := by have := width whole; omega
+        have unitRight : s.right - 1 < s.right := by have := width whole; omega
+        obtain ⟨p, level, ll, rr⟩ := gapAt whole unitLeft unitRight
+        obtain ⟨pg, pq⟩ := lowDistinct lowS level
+        have side := near p (onPost mem level) pg pq
+        simp only [dir, Bool.false_eq_true, ↓reduceIte] at side
+        have last := side.resolve_right (fun le => unitRight.not_ge (left.trans (le.trans ll)))
+        change s.right - 1 < 2 * x (gapRight w p) at rr
+        exact Or.inl (by simp [line, dir, t]; omega)
+      · exact Or.inr right
+    · have start := startSide.mpr dir
+      simp only [start, dir, lo, ↓reduceIte]
+      rcases atGuard whole lowS with left | right
+      · exact Or.inl left
+      · obtain ⟨p, level, ll, rr⟩ := gapAt whole (le_refl s.left) (width whole)
+        obtain ⟨pg, pq⟩ := lowDistinct lowS level
+        have side := near p (onPost mem level) pg pq
+        simp only [dir, ↓reduceIte] at side
+        have first := side.resolve_left (fun le => rr.not_ge (le.trans right))
+        change 2 * x (gapLeft w p) ≤ s.left at ll
+        exact Or.inr (by simp [line, dir, t]; omega)
   have clear (m : RayMatching.Mark) (mem : m ∈ r.marks) : m.1 ≠ line := by
     obtain ⟨k, _, _, _, atK⟩ := drawWord_mark_origin_of_order ord rMem mem
     have eq : m.1 = 2 * x (markerPoint k) := congrArg Prod.fst atK
-    unfold line t
     omega
   obtain ⟨color, rayRead⟩ := Option.isSome_iff_exists.mp ((switchWalls_eq_isRay j).symm.trans ray)
   obtain ⟨run, mem, rh, marked⟩ := drawWord_mark_of_order ord rayRead
   have same : run = r := drawWord_run_eq_of_height injective mem rMem (rh.trans
     ((congrArg h (ray_same_run j ray)).trans rHeight.symm))
   have inR : (t, color) ∈ r.marks := same ▸ marked
-  let trimmed := r.clipped lo line
+  let trimmed := r.clipBefore lo line hi
   let marks := trimmed.marks.map Prod.fst
   have inTrimmed : (t, color) ∈ trimmed.marks := by
-    change _ ∈ (r.clipped lo line).marks
-    rw [Run.clipped_marks, List.mem_filter]
-    have positive : lo < t := rLeft.trans_lt (r.mark_inside (ordered rMem) inR).1
-    exact ⟨inR, by simp [positive, line]⟩
-  have runOrder : r.points.Pairwise (· < ·) := by
-    simpa only [Run.pointsLeftToRight, direction, ↓reduceIte] using r.pointsLeftToRight_increasing (ordered rMem)
-  have markOrder : (r.marks.map Prod.fst).Pairwise (· < ·) :=
-    (List.pairwise_append.mp (List.pairwise_cons.mp runOrder).2).1
-  have sorted : marks.Pairwise (· < ·) := by
-    change (((r.clipped lo line).marks).map Prod.fst).Pairwise (· < ·)
-    rw [Run.clipped_marks]
-    exact markOrder.sublist (List.filter_sublist.map _)
-  have last : marks.getLast? = some t := last_of_largest_mark sorted
-    (List.mem_map.mpr ⟨_, inTrimmed, rfl⟩) (by
+    have inside := r.mark_inside (ordered rMem) inR
+    have mLo := rBounds.1.trans_lt inside.1
+    have mHi := inside.2.trans_le rBounds.2
+    cases dir : goingRight w j.val
+    · have reverse : line < t := lineSide.mpr dir
+      simp only [trimmed, Run.clipBefore, startSide, dir, Bool.false_eq_true, ↓reduceIte, Run.clipped_marks, List.mem_filter]
+      exact ⟨inR, by simp [reverse, mHi]⟩
+    · have forward : t < line := by simp [line, dir]
+      simp only [trimmed, Run.clipBefore, startSide, dir, ↓reduceIte, Run.clipped_marks, List.mem_filter]
+      exact ⟨inR, by simp [mLo, forward]⟩
+  have last : marks.getLast? = some t := by
+    have sorted := r.pointsLeftToRight_increasing (ordered rMem)
+    rw [Run.pointsLeftToRight_eq, List.pairwise_cons] at sorted
+    have ascent := (List.pairwise_append.mp sorted.2).1
+    cases dir : goingRight w j.val
+    · have descent : (r.marks.map Prod.fst).Pairwise (· > ·) := by
+        simpa only [Run.marksLeftToRight, direction, dir, Bool.false_eq_true, ↓reduceIte, List.map_reverse,
+          List.pairwise_reverse] using ascent
+      have clipped : marks = ((r.clipped line hi).marks).map Prod.fst := by
+        simp only [marks, trimmed, Run.clipBefore, startSide, dir, Bool.false_eq_true, ↓reduceIte]
+      rw [clipped]
+      apply last_of_extreme_mark (by rw [Run.clipped_marks]; exact descent.sublist (List.filter_sublist.map _))
+        (clipped ▸ List.mem_map.mpr ⟨_, inTrimmed, rfl⟩)
       intro m mem
       obtain ⟨mark, mm, rfl⟩ := List.mem_map.mp mem
-      change mark ∈ (r.clipped lo line).marks at mm
       rw [Run.clipped_marks] at mm
-      have bounds : lo < mark.1 ∧ mark.1 ≤ t := by simpa [line] using (List.mem_filter.mp mm).2
-      exact bounds.2)
-  have allMarks := junction_abscissas_clip_prefix (pre := pre) (post := post) (ordered rMem)
-    startEnd ⟨rLeft, bounded r rMem⟩ clear
+      have inRange := (List.mem_filter.mp mm).2
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at inRange
+      have cutAt : line = t - 1 := by simp [line, dir]
+      omega
+    · have ascending : (r.marks.map Prod.fst).Pairwise (· < ·) := by
+        simpa only [Run.marksLeftToRight, direction, dir, ↓reduceIte] using ascent
+      have clipped : marks = ((r.clipped lo line).marks).map Prod.fst := by
+        simp only [marks, trimmed, Run.clipBefore, startSide, dir, ↓reduceIte]
+      rw [clipped]
+      apply last_of_extreme_mark (by rw [Run.clipped_marks]; exact ascending.sublist (List.filter_sublist.map _))
+        (clipped ▸ List.mem_map.mpr ⟨_, inTrimmed, rfl⟩)
+      intro m mem
+      obtain ⟨mark, mm, rfl⟩ := List.mem_map.mp mem
+      rw [Run.clipped_marks] at mm
+      have inRange := (List.mem_filter.mp mm).2
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at inRange
+      have cutAt : line = t + 1 := by simp [line, dir]
+      omega
+  have allMarks := junction_abscissas_clip_at_crossing (pre := pre) (post := post) (ordered rMem)
+    cross rBounds clear
   let n := (word (pre ++ [trimmed])).length
   have size : (junctionAbscissas (pre ++ [trimmed])).length = n := junctionAbscissas_length _
   have lastAbscissa := last_abscissa_of_last_run (pre := pre) (r := trimmed) last
@@ -260,12 +357,12 @@ theorem HasLowPrefixClip.of_separated_ray
   have kJ := congrArg Fin.val (alone k (Nat.eq_of_mul_eq_mul_left (by decide) equal))
   change n - 1 = j.val at kJ
   have len : n = j.val + 1 := by rw [size] at index; omega
-  exact ⟨pre, post, r, lo, bound, read, rStart, startEnd.1, startEnd.2, before, rLow, after,
-    (fun s mem => bounded s (read.symm ▸ mem)), read ▸ separator, len⟩
+  exact ⟨pre, post, r, lo, line, hi, read, lineOdd, lineSide, rBounds.1, cross.1, cross.2, rBounds.2,
+    before, rLow, after, read ▸ lower, read ▸ upper, len⟩
 
-/-- A rightward separating ray gives the clipped exterior order, even
-when there are more rays earlier in the prefix. The other boundary of
-the window excludes the interior when the lower ceiling points left. -/
+/-- A separating ray gives the clipped exterior order, even when
+there are more rays earlier in the prefix. The other window boundary
+excludes interior runs that lie on the same side of the ray. -/
 theorem HasClippedExteriorPrefix.of_separating_ray
     (cut : TwoCeilingCut x q g) (order : WordDrawingOrder x h) (injective : Function.Injective h)
     (checked : check (drawWord x h) = true)
@@ -273,31 +370,41 @@ theorem HasClippedExteriorPrefix.of_separating_ray
     (low : h (gapRun w q) < h (gapRun w g))
     (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
     {j : Fin w.length} (before : j.val + 1 < q.val)
-    (ray : (w.get j).switchWalls = true) (forward : goingRight w j.val = true)
+    (ray : (w.get j).switchWalls = true)
     (turns : ∀ k : Fin w.length, j < k → k.val < q.val → (w.get k).switchWalls = false)
     (distinct : ∀ k : Fin w.length, k.val < q.val → k ≠ j → x (markerPoint k) ≠ x (markerPoint j))
     (noThrough : ∀ p : Gap w, p.val < q.val → ¬ InGap x (markerPoint j) p) :
     HasClippedExteriorPrefix x h g q := by
-  let lo := if goingRight w q.val then 0 else 2 * cut.left + 1
+  let bound := 2 * Finset.univ.sup x + 1
+  let guard := if goingRight w j.val then (if goingRight w q.val then 0 else 2 * cut.left + 1)
+    else (if goingRight w q.val then 2 * cut.left + 1 else bound)
+  have within (p : WordPoint w) : x p ≤ Finset.univ.sup x := Finset.le_sup (Finset.mem_univ p)
   have prefixSide (s : WordPoint w) (bound : s.val ≤ w.length) :
       s.val ≤ q.val ↔ if goingRight w q.val then x s ≤ cut.left else cut.left < x s := by
     have side := cut.word_point_le_iff order qBefore s
     cases dir : goingRight w q.val <;>
       simp only [dir, Bool.false_eq_true, ↓reduceIte, terminal] at side ⊢ <;> omega
   have atJ := (prefixSide (markerPoint j) j.isLt).mp before.le
-  have loLine : lo < 2 * x (markerPoint j) + 1 := by
-    cases dir : goingRight w q.val <;> simp [lo, dir] at atJ ⊢ <;> omega
-  have loFresh : lo = 0 ∨ lo % 2 = 1 := by
-    cases dir : goingRight w q.val <;> simp [lo, dir]
-  have loSide {p : Gap w} (pg : p ≠ g) (pq : p ≠ q) :
-      2 * x (gapRight w p) ≤ lo ∨ lo ≤ 2 * x (gapLeft w p) := by
-    cases dir : goingRight w q.val
-    · by_contra! both
-      have inside : DiagramCut.Straddles (fun p => 2 * x p) (2 * cut.left + 1) p := by
-        change 2 * x (gapLeft w p) < 2 * cut.left + 1 ∧ 2 * cut.left + 1 < 2 * x (gapRight w p)
-        simpa only [lo, dir, Bool.false_eq_true, ↓reduceIte] using And.intro both.2 both.1
-      exact ((cut.doubled_straddles_iff p).mp inside).elim pq pg
-    · exact Or.inr (by simp [lo, dir])
+  have guardLine : if goingRight w j.val then guard < 2 * x (markerPoint j) + 1
+      else 2 * x (markerPoint j) - 1 < guard := by
+    have point := within (markerPoint j)
+    cases dr : goingRight w j.val <;> cases dq : goingRight w q.val <;>
+      simp [guard, bound, dr, dq] at atJ ⊢ <;> omega
+  have guardFresh : guard = 0 ∨ guard % 2 = 1 := by
+    cases dr : goingRight w j.val <;> cases dq : goingRight w q.val <;> simp [guard, bound, dr, dq]
+  have ceilingSide {p : Gap w} (pg : p ≠ g) (pq : p ≠ q) :
+      2 * x (gapRight w p) ≤ 2 * cut.left + 1 ∨ 2 * cut.left + 1 ≤ 2 * x (gapLeft w p) := by
+    by_contra! both
+    have inside : DiagramCut.Straddles (fun p => 2 * x p) (2 * cut.left + 1) p := ⟨both.2, both.1⟩
+    exact ((cut.doubled_straddles_iff p).mp inside).elim pq pg
+  have guardSide {p : Gap w} (pg : p ≠ g) (pq : p ≠ q) :
+      2 * x (gapRight w p) ≤ guard ∨ guard ≤ 2 * x (gapLeft w p) := by
+    cases dr : goingRight w j.val <;> cases dq : goingRight w q.val
+    · have endpoint := within (gapRight w p)
+      exact Or.inl (by simp [guard, bound, dr, dq]; omega)
+    · simpa [guard, dr, dq] using ceilingSide pg pq
+    · simpa [guard, dr, dq] using ceilingSide pg pq
+    · exact Or.inr (by simp [guard, dr, dq])
   have alone (k : Fin w.length) (eq : x (markerPoint k) = x (markerPoint j)) : k = j := by
     by_contra ne
     have known := (prefixSide (markerPoint k) k.isLt).mpr (by rwa [eq])
@@ -312,38 +419,44 @@ theorem HasClippedExteriorPrefix.of_separating_ray
     cases d : goingRight w p.val <;> simp [gapLeft, d]
   have rightEnd (p : Gap w) : gapRight w p = p.castSucc ∨ gapRight w p = p.succ := by
     cases d : goingRight w p.val <;> simp [gapRight, d]
-  have far (p : Gap w) (hp : p ≤ j.castSucc) : lo ≤ 2 * x (gapLeft w p) ∧ x (gapRight w p) ≤ x (markerPoint j) := by
-    have side := (onRaySide_iff_of_interval order hp false
+  have far (p : Gap w) (hp : p ≤ j.castSucc) : if goingRight w j.val then
+      guard ≤ 2 * x (gapLeft w p) ∧ x (gapRight w p) ≤ x (markerPoint j)
+      else x (markerPoint j) ≤ x (gapLeft w p) ∧ 2 * x (gapRight w p) ≤ guard := by
+    have side := (onRaySide_iff_of_interval order hp (!goingRight w j.val)
       (fun a _ hi => noThrough a (Nat.lt_of_le_of_lt hi (Nat.lt_of_succ_lt before)))
       (fun k _ hi => fun eq => (Nat.not_succ_le_self _) ((alone k eq) ▸ hi))).mpr
-        (by simpa only [forward, Bool.not_true] using (sides_at_exterior_ray (x := x) ray).1)
-    refine ⟨?_, side⟩
+        (sides_at_exterior_ray (x := x) ray).1
     have pp : p.val ≤ j.val := hp
-    have leftBound : (gapLeft w p).val ≤ q.val :=
-      (leftEnd p).elim (fun eq => eq.symm ▸ (show p.val ≤ q.val by omega))
+    have endBound {s : WordPoint w} (ends : s = p.castSucc ∨ s = p.succ) : s.val ≤ q.val :=
+      ends.elim (fun eq => eq.symm ▸ (show p.val ≤ q.val by omega))
         (fun eq => eq.symm ▸ (show p.val + 1 ≤ q.val by omega))
-    have beforeEnd : (gapLeft w p).val ≤ w.length :=
-      (leftBound.trans (show q.val ≤ g.val from qBefore.le)).trans terminal.le
-    have prefixBound := (prefixSide _ beforeEnd).mp leftBound
-    cases d : goingRight w q.val <;> simp [lo, d] at prefixBound ⊢ <;> omega
+    have beforeEnd {s : WordPoint w} (atMost : s.val ≤ q.val) : s.val ≤ w.length :=
+      (atMost.trans (show q.val ≤ g.val from qBefore.le)).trans terminal.le
+    have leftBound := endBound (leftEnd p)
+    have rightBound := endBound (rightEnd p)
+    have leftSide := (prefixSide _ (beforeEnd leftBound)).mp leftBound
+    have rightSide := (prefixSide _ (beforeEnd rightBound)).mp rightBound
+    have xBound := within (gapRight w p)
+    cases dr : goingRight w j.val <;> cases dq : goingRight w q.val <;>
+      simp [guard, bound, OnRaySide, dr, dq] at side leftSide rightSide ⊢ <;> omega
   have near (p : Gap w) (after : j.succ < p) (pg : p ≠ g) (pq : p ≠ q) :
-      2 * x (gapRight w p) ≤ lo ∨ x (markerPoint j) < x (gapLeft w p) := by
+      if goingRight w j.val then 2 * x (gapRight w p) ≤ guard ∨ x (markerPoint j) < x (gapLeft w p)
+      else x (gapRight w p) < x (markerPoint j) ∨ guard ≤ 2 * x (gapLeft w p) := by
     by_cases outside : p.val < q.val
-    · apply Or.inr
-      have side := (onRaySide_iff_of_interval order after.le true
+    · have side := (onRaySide_iff_of_interval order after.le (goingRight w j.val)
         (fun a _ hi => noThrough a (Nat.lt_of_le_of_lt hi outside))
-        (fun k lo _ => fun eq => (Nat.not_succ_le_self _) ((alone k eq) ▸ lo))).mp
-          (by simpa only [forward] using (sides_at_exterior_ray (x := x) ray).2)
-      refine lt_of_le_of_ne side (fun eq => ?_)
-      have atRay := pointOnly eq.symm
-      rcases leftEnd p with cast | succ
-      · rw [cast] at atRay
-        have idx : p.val = j.val + 1 := congrArg Fin.val atRay
-        exact after.ne' (Fin.ext idx)
-      · rw [succ] at atRay
-        have idx : p.val + 1 = j.val + 1 := congrArg Fin.val atRay
+        (fun k lo _ => fun eq => (Nat.not_succ_le_self _) ((alone k eq) ▸ lo))).mp (sides_at_exterior_ray (x := x) ray).2
+      have avoids {s : WordPoint w} (ends : s = p.castSucc ∨ s = p.succ) : x s ≠ x (markerPoint j) := by
+        intro eq
+        have atRay := pointOnly eq
+        have idx : s.val = j.val + 1 := congrArg Fin.val atRay
         have bound : j.val + 1 < p.val := after
-        omega
+        rcases ends with rfl | rfl <;> simp only [Fin.val_castSucc, Fin.val_succ] at idx <;> omega
+      cases dr : goingRight w j.val
+      · simp only [dr, OnRaySide, Bool.false_eq_true, ↓reduceIte] at side ⊢
+        exact Or.inl (lt_of_le_of_ne side (avoids (rightEnd p)))
+      · simp only [dr, OnRaySide, ↓reduceIte] at side ⊢
+        exact Or.inr (lt_of_le_of_ne side (avoids (leftEnd p)).symm)
     · have later : q.val < p.val := lt_of_le_of_ne (Nat.le_of_not_gt outside) (Fin.val_injective.ne pq).symm
       have inMiddle : q.val < (gapLeft w p).val := (leftEnd p).elim
         (fun eq => eq.symm ▸ later) (fun eq => eq.symm ▸ later.trans (Nat.lt_succ_self _))
@@ -355,17 +468,29 @@ theorem HasClippedExteriorPrefix.of_separating_ray
         (fun eq => eq.symm ▸ beforeEnd.le) (fun eq => eq.symm ▸ beforeEnd)
       have beforeEndR : (gapRight w p).val ≤ w.length := (rightEnd p).elim
         (fun eq => eq.symm ▸ beforeEnd.le) (fun eq => eq.symm ▸ beforeEnd)
-      have insideL := fun side => inMiddle.not_ge ((prefixSide _ beforeEndPoint).mpr side)
-      have insideR := fun side => inMiddleR.not_ge ((prefixSide _ beforeEndR).mpr side)
-      cases d : goingRight w q.val
-      · simp only [d, Bool.false_eq_true, ↓reduceIte] at insideR
-        have rightBound : x (gapRight w p) ≤ cut.left := Nat.le_of_not_gt insideR
-        exact Or.inl (by simp only [lo, d, Bool.false_eq_true, ↓reduceIte]; omega)
-      · simp only [d, ↓reduceIte] at atJ insideL
-        exact Or.inr (atJ.trans_lt (Nat.lt_of_not_ge insideL))
-  exact ⟨terminal, j, before, ray, forward, turns, distinct, noThrough,
+      have insideL := fun side => inMiddle.not_ge ((prefixSide (gapLeft w p) beforeEndPoint).mpr side)
+      have insideR := fun side => inMiddleR.not_ge ((prefixSide (gapRight w p) beforeEndR).mpr side)
+      cases dq : goingRight w q.val
+      · have rightBound : x (gapRight w p) ≤ cut.left := Nat.le_of_not_gt (by
+          simpa only [dq, Bool.false_eq_true, ↓reduceIte] using insideR)
+        have rayPos : cut.left < x (markerPoint j) := by
+          simpa only [dq, Bool.false_eq_true, ↓reduceIte] using atJ
+        cases dr : goingRight w j.val
+        · simp only [Bool.false_eq_true, ↓reduceIte]
+          exact Or.inl (rightBound.trans_lt rayPos)
+        · simp only [guard, dr, dq, Bool.false_eq_true, ↓reduceIte]
+          exact Or.inl (by omega)
+      · have leftBound : cut.left < x (gapLeft w p) := Nat.lt_of_not_ge (by
+          simpa only [dq, ↓reduceIte] using insideL)
+        have rayPos : x (markerPoint j) ≤ cut.left := by simpa only [dq, ↓reduceIte] using atJ
+        cases dr : goingRight w j.val
+        · simp only [guard, dr, dq, Bool.false_eq_true, ↓reduceIte]
+          exact Or.inr (by omega)
+        · simp only [↓reduceIte]
+          exact Or.inr (rayPos.trans_lt leftBound)
+  exact ⟨terminal, j, before, ray, turns, distinct, noThrough,
     HasLowPrefixClip.of_separated_ray order injective checked before (Nat.lt_trans before qBefore)
-      ray forward low below loLine loFresh (fun _ => loSide) far near alone⟩
+      ray low below guardLine guardFresh (fun _ => guardSide) far near alone⟩
 
 /-- Assemble the terminal cut from the geometry of a separating prefix
 ray, without assuming an order or a checked drawing for the farther
@@ -379,7 +504,7 @@ theorem exists_layout_of_final_ceiling_with_separating_prefix_ray
     (clipped : cut.HasClippedOrders h) (separated : ¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val))
     (terminal : g.val = w.length)
     {j : Fin w.length} (before : j.val + 1 < q.val)
-    (ray : (w.get j).switchWalls = true) (forward : goingRight w j.val = true)
+    (ray : (w.get j).switchWalls = true)
     (turns : ∀ k : Fin w.length, j < k → k.val < q.val → (w.get k).switchWalls = false)
     (distinct : ∀ k : Fin w.length, k.val < q.val → k ≠ j → x (markerPoint k) ≠ x (markerPoint j))
     (noThrough : ∀ p : Gap w, p.val < q.val → ¬ InGap x (markerPoint j) p)
@@ -389,6 +514,6 @@ theorem exists_layout_of_final_ceiling_with_separating_prefix_ray
   exact cut.exists_layout_of_final_ceiling_with_clipped_exterior order injective checked low below
     smaller clipped separated
     (HasClippedExteriorPrefix.of_separating_ray cut.swap order injective checked terminal
-      (lt_of_le_of_ne qBound cut.different.symm) low below before ray forward turns distinct noThrough) first
+      (lt_of_le_of_ne qBound cut.different.symm) low below before ray turns distinct noThrough) first
 
 end MapFolding.ComponentAssembly.TwoCeilingCut

@@ -5,44 +5,19 @@ import MapFolding.TwoCeilingReversal
 
 namespace MapFolding.ComponentAssembly.TwoCeilingCut
 
-open GluingCandidate RayDiagram RayFaceAccounting RayParity TunnelInsertion
+open GluingCandidate RayDiagram RayFaceAccounting TunnelInsertion
 
 variable {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
 variable {g q : Gap w}
 
-/-- The exterior of the initial ceiling has a ray followed by a block
-ending in the same heading. Between the lower ceiling and that ray
-there are only turns. The ray is a horizontal separator of the exterior. -/
+/-- The exterior of the initial ceiling has a separating ray, with
+only turns between the lower ceiling and the ray. -/
 def HasSeparatingExteriorSuffix (x : WordPoint w → Nat) (g q : Gap w) : Prop :=
   g.val = 0 ∧ ∃ j : Fin w.length,
     q.val < j.val ∧ (w.get j).switchWalls = true ∧
-    goingRight w j.val = goingRight w w.length ∧
     (∀ k : Fin w.length, q.val ≤ k.val → k < j → (w.get k).switchWalls = false) ∧
     (∀ k : Fin w.length, q.val ≤ k.val → k ≠ j → x (markerPoint k) ≠ x (markerPoint j)) ∧
     (∀ p : Gap w, q < p → ¬ InGap x (markerPoint j) p)
-
-private theorem reversed_heading {v : List Junction} {xs : WordPoint v → Nat} {hs : RunIndex v → Nat}
-    (order : WordDrawingOrder x h) (ord : WordDrawingOrder xs hs)
-    (gaps : Gap w ≃ Gap v) (points : WordPoint w ≃ WordPoint v) (bound : Nat) (mirror : Bool)
-    (index : ∀ p, (gaps p).val = w.length - p.val)
-    (pointData : ∀ p, (points p).val = w.length + 1 - p.val ∧
-      xs (points p) = if mirror then bound - x p else x p)
-    (within : ∀ p, x p ≤ bound) (p : Gap w) :
-    goingRight v (gaps p).val = if mirror then goingRight w p.val else !goingRight w p.val := by
-  have hp := p.isLt
-  have left : (gaps p).castSucc = points p.succ := Fin.ext (by
-    simp only [Fin.val_castSucc, Fin.val_succ, index, (pointData _).1]
-    omega)
-  have right : (gaps p).succ = points p.castSucc := Fin.ext (by
-    simp only [Fin.val_castSucc, Fin.val_succ, index, (pointData _).1]
-    omega)
-  have ab := within p.castSucc
-  have bb := within p.succ
-  have old := order.gaps p
-  have new := ord.gaps (gaps p)
-  cases before : goingRight w p.val <;> cases after : goingRight v (gaps p).val <;> cases mirror <;>
-    simp only [gapLeft, gapRight, before, after, Bool.false_eq_true, Bool.not_true, Bool.not_false,
-      ↓reduceIte, left, right, (pointData _).2] at old new ⊢ <;> omega
 
 /-- Reversing an initial upper ceiling converts its separated suffix
 into a clipped prefix. The resulting wall order transfers back. -/
@@ -55,7 +30,7 @@ theorem exists_layout_of_initial_ceiling_with_separating_suffix_ray (cut : TwoCe
     (separated : ¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val))
     (shape : HasSeparatingExteriorSuffix x g q) (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
-  obtain ⟨terminal, j, after, ray, heading, turns, distinct, noThrough⟩ := shape
+  obtain ⟨terminal, j, after, ray, turns, distinct, noThrough⟩ := shape
   obtain ⟨head, tail, drawn⟩ := List.exists_cons_of_ne_nil (l := drawWord x h)
     (fun empty => by rw [empty] at checked; contradiction)
   obtain ⟨pre, last, bound, mirror, xs, hs, ord, inj', gaps, points, valid, reversedDraw,
@@ -120,16 +95,6 @@ theorem exists_layout_of_initial_ceiling_with_separating_suffix_ray (cut : TwoCe
     rw [atIndex, index]
     have jb := j.isLt
     omega
-  have revForward : goingRight v (rev j).val = true := by
-    have oldNext : (rev j).castSucc = gaps j.succ := Fin.ext (by
-      simp only [Fin.val_castSucc, atIndex, index, Fin.val_succ])
-    have rayDir : goingRight w j.succ.val = goingRight w j.val :=
-      (congrArg (fun r : RunIndex w => r.val % 2 == 0) (ray_same_run j ray)).symm
-    have start : gaps (Fin.last w.length) = 0 := Fin.ext (by simp [index])
-    have revLast := reversed_heading order ord gaps points bound mirror index pointData within (Fin.last w.length)
-    change goingRight v (rev j).castSucc.val = true
-    rw [oldNext, reversed_heading order ord gaps points bound mirror index pointData within, rayDir, heading]
-    exact revLast.symm.trans (by rw [start]; rfl)
   have revTurns (k : Fin v.length) (later : rev j < k) (outside : k.val < (gaps q).val) :
       (v.get k).switchWalls = false := by
     obtain ⟨k, rfl⟩ := rev.surjective k
@@ -164,7 +129,7 @@ theorem exists_layout_of_initial_ceiling_with_separating_suffix_ray (cut : TwoCe
         (pointData (markerPoint j)).2 (within (markerPoint j)) p).mp inside)
   have reverseShape := HasClippedExteriorPrefix.of_separating_ray revCut.swap ord inj' valid revTerminal
     (show (gaps q).val < (gaps g).val by rw [index, revTerminal, len]; omega)
-    revLow revBelow revBefore ((label j).trans ray) revForward revTurns revDistinct revNoThrough
+    revLow revBelow revBefore ((label j).trans ray) revTurns revDistinct revNoThrough
   let newBound := Finset.univ.sup xs
   have newWithin (p : WordPoint v) : xs p ≤ newBound := Finset.le_sup (Finset.mem_univ p)
   obtain ⟨e, _, _, _, empty | ⟨_, _, _, exterior⟩⟩ :=

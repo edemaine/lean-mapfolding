@@ -16,23 +16,25 @@ Below the lower ceiling, the earlier runs lie in the window and the
 later runs lie outside it. -/
 def HasLowPrefixClip (x : WordPoint w → Nat) (h : RunIndex w → Nat) (q : Gap w)
     (j : Fin w.length) : Prop :=
-  let line := 2 * x (markerPoint j) + 1
   let ceiling := h (gapRun w q)
-  ∃ (pre post : List Run) (r : Run) (lo bound : Nat),
+  ∃ (pre post : List Run) (r : Run) (lo line hi : Nat),
     drawWord (fun p => 2 * x p) h = pre ++ r :: post ∧
-    lo ≤ r.start ∧ r.start < line ∧ line < r.finish ∧
-    (∀ s ∈ pre, s.height < ceiling ∧ lo ≤ s.left ∧ s.right < line) ∧ r.height < ceiling ∧
-    (∀ s ∈ post, s.height < ceiling → s.right ≤ lo ∨ line < s.left) ∧
-    (∀ s ∈ pre ++ r :: post, s.right ≤ bound) ∧
+    line % 2 = 1 ∧ (line < 2 * x (markerPoint j) ↔ goingRight w j.val = false) ∧
+    lo ≤ r.left ∧ r.left < line ∧ line < r.right ∧ r.right ≤ hi ∧
+    (∀ s ∈ pre, s.height < ceiling ∧ if r.start < line then
+      lo ≤ s.left ∧ s.right < line else line < s.left ∧ s.right ≤ hi) ∧ r.height < ceiling ∧
+    (∀ s ∈ post, s.height < ceiling → if r.start < line then
+      s.right ≤ lo ∨ line < s.left else s.right < line ∨ hi ≤ s.left) ∧
     IsSeparator (belowHeight (pre ++ r :: post) ceiling) lo ∧
-    (word (pre ++ [r.clipped lo line])).length = j.val + 1
+    IsSeparator (belowHeight (pre ++ r :: post) ceiling) hi ∧
+    (word (pre ++ [r.clipBefore lo line hi])).length = j.val + 1
 
 /-- The final upper ceiling has a separating exterior ray. Towards the
 lower ceiling there are only turns, and the farther block is the prefix
 of a clipped drawing. -/
 def HasClippedExteriorPrefix (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g q : Gap w) : Prop :=
   g.val = w.length ∧ ∃ j : Fin w.length,
-    j.val + 1 < q.val ∧ (w.get j).switchWalls = true ∧ goingRight w j.val = true ∧
+    j.val + 1 < q.val ∧ (w.get j).switchWalls = true ∧
     (∀ k : Fin w.length, j < k → k.val < q.val → (w.get k).switchWalls = false) ∧
     (∀ k : Fin w.length, k.val < q.val → k ≠ j → x (markerPoint k) ≠ x (markerPoint j)) ∧
     (∀ p : Gap w, p.val < q.val → ¬ InGap x (markerPoint j) p) ∧
@@ -40,7 +42,7 @@ def HasClippedExteriorPrefix (x : WordPoint w → Nat) (h : RunIndex w → Nat) 
 
 private theorem lowPrefixClip_order (order : WordDrawingOrder x h) (checked : check (drawWord x h) = true)
     {j : Fin w.length} (ray : (w.get j).switchWalls = true) (clip : HasLowPrefixClip x h q j)
-    (left : ∀ p : Gap w, p ≤ j.castSucc → x (gapRight w p) ≤ x (markerPoint j))
+    (side : ∀ p : Gap w, p ≤ j.castSucc → OnRaySide x (x (markerPoint j)) (!goingRight w j.val) p)
     (smaller : ∀ u : List Junction, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u)
     (first : Bool) :
     ∃ out : PartialWallOrder first w.get (Finset.Iic j.castSucc),
@@ -48,9 +50,9 @@ private theorem lowPrefixClip_order (order : WordDrawingOrder x h) (checked : ch
         GapOverlap x p s → h (gapRun w p) < h (gapRun w s) →
         InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord s)) ∧
       ∀ a, out.Exposed (j.val % 2) (a, j.castSucc) := by
-  obtain ⟨pre, post, r, lo, bound, drawn, rStart, begin, finish, before, rLow, after, within, separator, reads⟩ := clip
+  obtain ⟨pre, post, r, lo, line, hi, drawn, odd, direction, rLeft, begin, finish, rRight,
+    before, rLow, after, lower, upper, reads⟩ := clip
   let y (p : WordPoint w) := 2 * x p
-  let line := 2 * x (markerPoint j) + 1
   let runs := pre ++ r :: post
   have ord : WordDrawingOrder y h := doubled_drawing_order order
   change drawWord y h = runs at drawn
@@ -59,22 +61,33 @@ private theorem lowPrefixClip_order (order : WordDrawingOrder x h) (checked : ch
     rw [← drawn, drawWord_stations]
     rintro hm
     obtain ⟨p, _, eq⟩ := List.mem_map.mp hm
-    change 2 * x p = 2 * x (markerPoint j) + 1 at eq
+    change 2 * x p = line at eq
     omega
   have clear : ClearCut runs line := by
     intro s mem m marked eq
     obtain ⟨k, color, _, _, mark⟩ := drawWord_mark_origin_of_order ord (drawn.symm ▸ mem) marked
     have coord := (congrArg Prod.fst mark).symm.trans eq
-    change 2 * x (markerPoint k) = 2 * x (markerPoint j) + 1 at coord
+    change 2 * x (markerPoint k) = line at coord
     omega
-  obtain ⟨_, clipped⟩ := checked_low_prefix_window valid ⟨begin, finish⟩ before rLow rStart after within separator fresh clear
+  have result := (checked_low_prefix_at_isolated_cut valid ⟨begin, finish⟩
+    ⟨rLeft.trans (min_le_left _ _), (Nat.le_max_left _ _).trans rRight⟩
+    ⟨rLeft.trans_lt begin, finish.trans_le rRight⟩ before rLow after lower upper fresh clear).2
+  have clipped : check (pre ++ [r.clipBefore lo line hi]) = true := by
+    by_cases start : r.start < line <;> simpa only [Run.clipBefore, start, ↓reduceIte] using result
   have rMem : r ∈ runs := List.mem_append_right _ List.mem_cons_self
   have ordered := List.all_eq_true.mp (ordered_of_check valid) r rMem
-  have rLeft : lo ≤ r.left := by
-    simpa only [Run.left, min_eq_left (begin.trans finish).le] using rStart
-  obtain ⟨out, contains, exposed⟩ := exists_exposed_order_of_clipped_ray_prefix ord drawn ordered
-    ⟨begin, finish⟩ ⟨rLeft, within r rMem⟩ (clear r rMem) clipped reads ray (Nat.lt_succ_self _)
-    (fun p hp => Nat.mul_le_mul_left 2 (left p hp))
+  have beforeRay (p : Gap w) (hp : p ≤ j.castSucc) :
+      if line < y (markerPoint j) then y (markerPoint j) ≤ y (gapLeft w p) else y (gapRight w p) ≤ y (markerPoint j) := by
+    have around := side p hp
+    cases heading : goingRight w j.val
+    · have reverse := direction.mpr heading
+      simp only [y, reverse, ↓reduceIte, OnRaySide, heading, Bool.not_false] at around ⊢
+      exact Nat.mul_le_mul_left 2 around
+    · have forward : ¬ line < 2 * x (markerPoint j) := fun rev => Bool.noConfusion (heading.symm.trans (direction.mp rev))
+      simp only [y, forward, ↓reduceIte, OnRaySide, heading, Bool.not_true, Bool.false_eq_true] at around ⊢
+      exact Nat.mul_le_mul_left 2 around
+  obtain ⟨out, contains, exposed⟩ := exists_exposed_order_of_prefix_clipped_at_crossing ord drawn ordered
+    ⟨begin, finish⟩ ⟨rLeft, rRight⟩ (clear r rMem) clipped reads ray beforeRay
     (fun _ hl => smaller _ (drawingInductionSize_lt_of_drawingSize_lt hl)) first
   exact ⟨out, fun hp hs overlap lt => contains hp hs
     ⟨Nat.mul_lt_mul_of_pos_left overlap.1 (by decide), Nat.mul_lt_mul_of_pos_left overlap.2 (by decide)⟩ lt, exposed⟩
@@ -96,7 +109,7 @@ theorem enclosed_exterior_order_of_clipped_prefix (cut : TwoCeilingCut x q g)
         GapOverlap x p s → InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord s)) ∧
       ∀ p ∈ exterior, p ≠ g → p ≠ q →
         InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord q) := by
-  obtain ⟨terminal, j, before, ray, forward, near, distinct, noThrough, clip⟩ := shape
+  obtain ⟨terminal, j, before, ray, near, distinct, noThrough, clip⟩ := shape
   have endMin : min g.val q.val = q.val := min_eq_right (by omega)
   have endMax : max g.val q.val = w.length := (max_eq_left (by omega)).trans terminal
   have extJ : j.val < min g.val q.val ∨ max g.val q.val ≤ j.val := Or.inl (endMin.symm ▸ (Nat.lt_of_succ_lt before))
@@ -122,17 +135,17 @@ theorem enclosed_exterior_order_of_clipped_prefix (cut : TwoCeilingCut x q g)
     change p ∈ split.far ↔ p.val ≤ j.val
     simpa only [atRay, jBefore, ite_false] using split.farIndices p
   have farIsPrefix : split.far = Finset.Iic j.castSucc := by ext p; rw [memFar, Finset.mem_Iic]
-  have left (p : Gap w) (before : p ≤ j.castSucc) :
-      x (gapRight w p) ≤ x (markerPoint j) := by
+  have side (p : Gap w) (before : p ≤ j.castSucc) :
+      OnRaySide x (x (markerPoint j)) (!goingRight w j.val) p := by
     have side := split.farSide p ((memFar p).mpr before)
-    simpa only [atRay, jBefore, ite_false, forward, Bool.not_true, OnRaySide, Bool.false_eq_true, ↓reduceIte] using side
+    simpa only [atRay, jBefore, ite_false] using side
   have farPort : split.farPort = j.castSucc := by
     have p := (memFar _).mp split.farMem
     rcases split.ports with ⟨_, far⟩ | ⟨far, _⟩
     · rw [← far, atRay] at p
       exact ((Nat.lt_succ_self _).not_ge p).elim
     · exact far.symm.trans (congrArg Fin.castSucc atRay)
-  obtain ⟨outside, nests, free⟩ := lowPrefixClip_order order checked ray clip left smaller first
+  obtain ⟨outside, nests, free⟩ := lowPrefixClip_order order checked ray clip side smaller first
   let far : PartialWallOrder first w.get split.far := farIsPrefix.symm ▸ outside
   have coord : far.coord = outside.coord := by
     generalize split.far = cols at farIsPrefix far
