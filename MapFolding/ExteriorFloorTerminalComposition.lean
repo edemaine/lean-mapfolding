@@ -1,6 +1,6 @@
 import MapFolding.ExteriorFloorReturn
 import MapFolding.FloorPromotionGeometry
-import MapFolding.NearTerminalReturn
+import MapFolding.TerminalDescentReentry
 import MapFolding.ShortcutComposition
 
 /-! A later near terminal shortcut can remove the bridge blocking an exterior floor return. -/
@@ -9,16 +9,55 @@ namespace MapFolding.GluingCandidate
 
 open JunctionInterval RayMatching TunnelWallOrder StackAssembly
 
-/-- A crossing of the floor shortcut that survives contraction of the
-terminal return must be witnessed by a bridge outside that return. -/
+/-- A bridge at the floor shortcut must touch the exterior tunnel at
+the original departure. A cut strictly inside a near return has both
+tunnels inside the ascent, so it cannot be such a bridge. -/
+theorem NearTerminalInterior.floor_crossings_within_are_ends
+    {w : List Junction} {d : UnmarkedAscentExteriorData w} {cut reentry anchor k : Fin w.length}
+    {r : Ray} (interior : NearTerminalInterior d reentry anchor)
+    (floorStep : ExteriorFloorReturnStep d.layout cut d.suffix.entry
+      (d.terminal.junction d.departure.edge) r)
+    (atK : ExteriorFloorCrossingAt d.layout cut d.suffix.entry k)
+    (after : reentry ≤ k) (before : k ≤ anchor) :
+    k = reentry ∨ k = anchor := by
+  rcases after.lt_or_eq with after | rfl
+  · rcases before.lt_or_eq with before | rfl
+    · exfalso
+      obtain ⟨kept,page,a,b,crosses⟩ := atK
+      have bridge := floorStep.bridge_of_crossing k kept page a b crosses
+      let border := d.terminal.junction d.departure.edge
+      have borderRay : (w.get border).switchWalls = true := by
+        rw [show border = d.terminal.junction d.departure.edge from rfl,d.terminalReads]
+        cases d.ending.get d.departure.edge <;> rfl
+      have beforeDeparture := d.departure.before_inside_ascent d.pos.vKind d.pos.dBeg
+      have disjoint := disjoint_of_leaving_host d.layout beforeDeparture d.departure.outside
+        (ray_tunnels_disjoint d.layout borderRay)
+      change BelowTunnel (wallInterval d.layout.wallRank border.succ)
+          (wallInterval d.layout.wallRank d.pos.v.castSucc) ∨
+        BelowTunnel (wallInterval d.layout.wallRank d.pos.v.castSucc)
+          (wallInterval d.layout.wallRank border.succ) at disjoint
+      have excludes {p : Fin (w.length+1)}
+          (held : InsideTunnel (wallInterval d.layout.wallRank p)
+            (wallInterval d.layout.wallRank d.pos.v.castSucc))
+          (outside : InsideTunnel (wallInterval d.layout.wallRank p)
+            (wallInterval d.layout.wallRank border.succ)) : False := by
+        have width := d.layout.ordered p
+        rcases disjoint with lo | hi <;>
+          simp only [InsideTunnel,BelowTunnel,wallInterval,Fin.lt_def] at * <;> omega
+      have castInside := interior k.castSucc after before.le
+      have afterVal : reentry.val < k.val := after
+      have succInside := interior k.succ (afterVal.trans_le (Nat.le_succ _)) (by exact before)
+      exact bridge.elim (fun h => excludes succInside h.2) (fun h => excludes castInside h.1)
+    · exact Or.inr rfl
+  · exact Or.inl rfl
+
+/-- After contracting a near return at the last floor crossing, any
+surviving floor crossing lies strictly before the entry to that return. -/
 def RetainedExteriorFloorCrossing {w : List Junction} (d : UnmarkedAscentExteriorData w)
-    (cut reentry anchor : Fin w.length) : Prop :=
-  ∃ k : Fin w.length, (k < cut ∨ d.suffix.entry < k) ∧ (k < reentry ∨ anchor < k) ∧
-    k.val%2 = d.suffix.entry.val%2 ∧
+    (cut reentry : Fin w.length) : Prop :=
+  ∃ k : Fin w.length, k < reentry ∧ ExteriorFloorCrossingAt d.layout cut d.suffix.entry k ∧
     d.layout.JoinsTunnelInteriors k (d.terminal.junction d.departure.edge) ∧
-    ∃ a b, let e := link w.get k a
-      Alternates (d.layout.wallRank e.1).val (d.layout.wallRank e.2).val
-        (d.layout.wallRank (b,cut.castSucc)).val (d.layout.wallRank (!b,d.suffix.entry.succ)).val
+    (k < cut ∨ (d.terminal.junction d.departure.edge < k ∧ TerminalDescentReentryAtBridge d k))
 
 /-- An exterior floor shortcut removes only rays, so the turn word is unchanged. -/
 theorem ExteriorFloorReturnStep.filter_turns {w : List Junction} {first : Bool}
@@ -64,8 +103,9 @@ def exteriorFloorTerminalWord (w : List Junction) (cut entry reentry anchor : Fi
 at least one of their two seams. -/
 def ExteriorFloorTerminalOutcome {w : List Junction} (d : UnmarkedAscentExteriorData w)
     (cut reentry anchor : Fin w.length) (r : Ray) : Prop :=
-  RetainedNearTerminalCrossing d reentry anchor ∨ RetainedExteriorFloorCrossing d cut reentry anchor ∨
+  RetainedNearTerminalCrossing d reentry anchor ∨ RetainedExteriorFloorCrossing d cut reentry ∨
     ∃ label, TerminalShortcutExpansion reentry anchor label ∧
+      (∀ k, ExteriorFloorCrossingAt d.layout cut d.suffix.entry k → k = reentry ∨ k = anchor) ∧
       let reduced := exteriorFloorTerminalWord w cut d.suffix.entry reentry anchor r label
       let floorShortened := w.take cut.val ++ r.junction :: w.drop (d.suffix.entry.val+1)
       reduced.length < w.length ∧ solveWordCached reduced = true ∧
@@ -82,6 +122,7 @@ theorem NearTerminalReturn.compose_exterior_floor_return
     {r : Ray} (found : NearTerminalReturn d reentry anchor) (ordered : reentry < anchor)
     (reentryPage : reentry.val%2 = d.pos.v.val%2) (anchorPage : anchor.val%2 = d.pos.v.val%2)
     (later : d.terminal.junction d.departure.edge < reentry)
+    (lastCrossing : ∀ k, ExteriorFloorCrossingAt d.layout cut d.suffix.entry k → k ≤ anchor)
     (floorStep : ExteriorFloorReturnStep d.layout cut d.suffix.entry
       (d.terminal.junction d.departure.edge) r)
     (floorExpansion : FloorShortcutExpansion w (w.take cut.val ++ r.junction :: w.drop (d.suffix.entry.val+1)))
@@ -102,11 +143,30 @@ theorem NearTerminalReturn.compose_exterior_floor_return
     have terminal := d.terminalStart
     omega
   have before := entryBefore.trans later
-  obtain ⟨leftOutside,rightOutside,label,expands,outcome⟩ := found
+  obtain ⟨leftOutside,rightOutside,interior,label,expands,outcome⟩ := found
   rcases outcome with ⟨⟨lateOrder,col,location,compare⟩,_⟩ | crossing
   · classical
-    by_cases blocked : RetainedExteriorFloorCrossing d cut reentry anchor
+    by_cases blocked : RetainedExteriorFloorCrossing d cut reentry
     · exact Or.inr (Or.inl blocked)
+    have surviving (k : Fin w.length) (earlier : k < reentry)
+        (atK : ExteriorFloorCrossingAt d.layout cut d.suffix.entry k) :
+        RetainedExteriorFloorCrossing d cut reentry := by
+      obtain ⟨retained,samePage,a,b,crosses⟩ := atK
+      have bridge := floorStep.bridge_of_crossing k retained samePage a b crosses
+      refine ⟨k,earlier,⟨retained,samePage,a,b,crosses⟩,bridge,?_⟩
+      rcases retained with early | late
+      · exact Or.inl early
+      · have afterDeparture := cut_entering_departure_tunnel_is_after_departure d.pos d.suffix d.terminal
+          d.finalKind d.outerEnd d.terminalStart d.terminalReads d.departure late
+          (bridge.elim (fun h => Or.inr h.2) (fun h => Or.inl h.1))
+        have aligned := terminal_departure_aligns_floor_entry d.layout d.pos d.suffix d.terminal d.finalKind
+          d.outerEnd d.terminalStart d.terminalReads d.departure
+        exact Or.inr ⟨afterDeparture,d.reentry_by_terminal_bridge afterDeparture
+          (aligned.page.trans samePage.symm) bridge⟩
+    have onlyEnds (k : Fin w.length) (atK : ExteriorFloorCrossingAt d.layout cut d.suffix.entry k) :
+        k = reentry ∨ k = anchor :=
+      interior.floor_crossings_within_are_ends floorStep atK
+        (le_of_not_gt (fun earlier => blocked (surviving k earlier atK))) (lastCrossing k atK)
     have rRay : r.junction.switchWalls = true := by cases r <;> rfl
     have departureInside := d.departure.before_inside_ascent d.pos.vKind d.pos.dBeg
     have cutInside : InsideTunnel (wallInterval d.layout.wallRank cut.castSucc)
@@ -127,8 +187,10 @@ theorem NearTerminalReturn.compose_exterior_floor_return
             Alternates (d.layout.wallRank e.1).val (d.layout.wallRank e.2).val
               (d.layout.wallRank (b,cut.castSucc)).val (d.layout.wallRank (!b,d.suffix.entry.succ)).val := by
           simpa only [rRay,Bool.xor_true] using crosses
-        exact blocked ⟨k,retained,survives,samePage,
-          floorStep.bridge_of_crossing k retained samePage a b oldCross,a,b,oldCross⟩)
+        have atK : ExteriorFloorCrossingAt d.layout cut d.suffix.entry k :=
+          ⟨retained,samePage,a,b,oldCross⟩
+        have earlier := survives.resolve_right (not_lt_of_ge (lastCrossing k atK))
+        exact blocked (surviving k earlier atK))
       (fun _ a b => exterior_chord_clear_of_interior_chord d.layout leftOutside rightOutside
         cutInside entryInside a (a ^^ label.junction.switchWalls) b (b ^^ r.junction.switchWalls))
       lateOrder col location compare
@@ -146,7 +208,7 @@ theorem NearTerminalReturn.compose_exterior_floor_return
     have accepted := smaller reduced short
       ((flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode false reduced.get)).mpr normalized)
     let floorShortened := w.take cut.val ++ r.junction :: w.drop (d.suffix.entry.val+1)
-    refine Or.inr (Or.inr ⟨label,expands,short,accepted,?_⟩)
+    refine Or.inr (Or.inr ⟨label,expands,onlyEnds,short,accepted,?_⟩)
     have turns : floorShortened.filter (fun j => !j.switchWalls) =
         [Junction.east,Junction.west,Junction.east,Junction.east] :=
       floorStep.filter_turns.trans d.four_turn_word

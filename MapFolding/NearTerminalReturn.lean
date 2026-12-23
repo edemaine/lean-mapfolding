@@ -18,6 +18,12 @@ theorem UnmarkedAscentExteriorData.four_turn_word {w : List Junction} (d : Unmar
   simp only [d.read,List.filter_append,noTurns,List.nil_append,List.append_nil]
   decide
 
+/-- The open block of a near terminal return stays inside the ascent. -/
+def NearTerminalInterior {w : List Junction} (d : UnmarkedAscentExteriorData w)
+    (reentry anchor : Fin w.length) : Prop :=
+  ∀ col : Fin (w.length+1), reentry.val < col.val → col.val ≤ anchor.val →
+    InsideTunnel (wallInterval d.layout.wallRank col) (wallInterval d.layout.wallRank d.pos.v.castSucc)
+
 /-- A near terminal return supplies a shorter word and a balanced
 expansion. The retained walls either fit its shortcut or obstruct it. -/
 def NearTerminalReturn {w : List Junction} (d : UnmarkedAscentExteriorData w)
@@ -26,7 +32,35 @@ def NearTerminalReturn {w : List Junction} (d : UnmarkedAscentExteriorData w)
     (wallInterval d.layout.wallRank d.pos.v.castSucc) ∧
   ¬ InsideTunnel (wallInterval d.layout.wallRank anchor.succ)
     (wallInterval d.layout.wallRank d.pos.v.castSucc) ∧
+  NearTerminalInterior d reentry anchor ∧
   ∃ label : Ray, TerminalShortcutExpansion reentry anchor label ∧ NearTerminalShortcutOutcome d reentry anchor label
+
+/-- Two near returns either share both boundary rays or are disjoint.
+An exterior boundary tunnel of one return cannot belong to the interior
+of the other. -/
+theorem NearTerminalReturn.same_bounds_or_disjoint
+    {w : List Junction} {d : UnmarkedAscentExteriorData w}
+    {p q u v : Fin w.length} (first : NearTerminalReturn d p q) (second : NearTerminalReturn d u v)
+    (pq : p ≤ q) (uv : u ≤ v) :
+    (p = u ∧ q = v) ∨ q < u ∨ v < p := by
+  obtain ⟨beforeP,afterQ,betweenPQ,_⟩ := first
+  obtain ⟨beforeU,afterV,betweenUV,_⟩ := second
+  rcases lt_trichotomy p u with early | rfl | late
+  · refine Or.inr (Or.inl (lt_of_not_ge fun inside => beforeU ?_))
+    exact betweenPQ u.castSucc early inside
+  · refine Or.inl ⟨rfl,?_⟩
+    rcases lt_trichotomy q v with before | same | after
+    · exact (afterQ (betweenUV q.succ (by
+        change p.val ≤ q.val at pq
+        change p.val < q.val+1
+        omega) (by exact before))).elim
+    · exact same
+    · exact (afterV (betweenPQ v.succ (by
+        change p.val ≤ v.val at uv
+        change p.val < v.val+1
+        omega) (by exact after))).elim
+  · refine Or.inr (Or.inr (lt_of_not_ge fun inside => beforeP ?_))
+    exact betweenUV p.castSucc late inside
 
 /-- The shorter-word induction accepts an unobstructed terminal shortcut.
 Its balanced expansion is at one specified cut of the shorter word. -/
@@ -39,7 +73,7 @@ theorem NearTerminalReturn.shorter_accepted_or_crossing
       ((let reduced := w.take reentry.val ++ label.junction :: w.drop (anchor.val+1)
         reduced.length < w.length ∧ solveWordCached reduced = true ∧ ClearsEarlierAscentReturns d reentry anchor) ∨
         RetainedNearTerminalCrossing d reentry anchor) := by
-  obtain ⟨_,_,label,expands,⟨⟨layout,_⟩,clear⟩ | crosses⟩ := found
+  obtain ⟨_,_,_,label,expands,⟨⟨layout,_⟩,clear⟩ | crosses⟩ := found
   · let reduced := w.take reentry.val ++ label.junction :: w.drop (anchor.val+1)
     have short : reduced.length < w.length := by
       have enterBound := reentry.isLt
@@ -138,7 +172,10 @@ theorem UnmarkedAscentExteriorData.shortcut_of_near_descent_reentry
     (route : (reverseRayRun (d.before ++ [d.last]) d.pos.d).RayProjection middle d.layout.reverse)
     (start : route.host 0 = Fin.last (d.before ++ [d.last]).reverse.length)
     (finish : route.host (Fin.last (anchor.val-reentry.val-1)) =
-      Fin.last (d.before ++ [d.last]).reverse.length) :
+      Fin.last (d.before ++ [d.last]).reverse.length)
+    (insideAscent : ∀ i : Fin ((d.before ++ [d.last]).reverse.length+1),
+      InsideTunnel (wallInterval d.layout.wallRank ((reverseRayRun (d.before ++ [d.last]) d.pos.d).gap i).rev)
+        (wallInterval d.layout.wallRank d.pos.v.castSucc)) :
     NearTerminalReturn d reentry anchor := by
   let right := d.before ++ [d.last]
   let outer := reverseRayRun right d.pos.d
@@ -254,7 +291,21 @@ theorem UnmarkedAscentExteriorData.shortcut_of_near_descent_reentry
   have forward : TunnelStep label.junction (tunnelPhase d.first w.get reentry.castSucc)
       (wallInterval d.layout.wallRank reentry.castSucc) (wallInterval d.layout.wallRank anchor.succ) := by
     cases label <;> cases side : tunnelPhase d.first w.get reentry.castSucc <;> rw [side] at step <;> exact step
-  exact ⟨outsideReentry,outsideAnchor,label,d.terminal_shortcut_expansion later before enterKind leaveKind balanced.symm,
+  have interior : NearTerminalInterior d reentry anchor := by
+    intro col lower upper
+    let i : Fin (block.length+1) := ⟨anchor.val-col.val,by rw [len]; omega⟩
+    have atCol : (part.gap i).rev = col := Fin.ext (by
+      simp only [Fin.val_rev,JunctionInterval.gap,part,i]
+      rw [starts,Fin.val_rev]
+      have := anchor.isLt
+      omega)
+    have inside := trace.contains i
+    change InsideTunnel (wallInterval d.layout.wallRank (part.gap i).rev)
+      (wallInterval d.layout.wallRank (outer.gap (trace.host i)).rev) at inside
+    rw [atCol] at inside
+    have host := insideAscent (trace.host i)
+    exact ⟨host.1.trans inside.1,inside.2.trans host.2⟩
+  exact ⟨outsideReentry,outsideAnchor,interior,label,d.terminal_shortcut_expansion later before enterKind leaveKind balanced.symm,
     d.near_terminal_shortcut_or_crossing before reentryPage anchorPage enterMark leaveMark
       (enterPhase.trans anchorPhase.symm) reentryInNear anchorInNear outsideReentry outsideAnchor forward⟩
 

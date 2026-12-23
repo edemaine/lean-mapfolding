@@ -24,6 +24,15 @@ structure ExteriorFloorReturnStep {w : List Junction} {first : Bool}
         (layout.wallRank (b,cut.castSucc)).val (layout.wallRank (!b,entry.succ)).val) →
     layout.JoinsTunnelInteriors k border
 
+/-- The two replacement links of a floor shortcut cross a surviving
+same-page link at the indicated cut. -/
+def ExteriorFloorCrossingAt {w : List Junction} {first : Bool}
+    (layout : TunnelWallOrder first w.get) (cut entry k : Fin w.length) : Prop :=
+  (k < cut ∨ entry < k) ∧ k.val%2 = entry.val%2 ∧
+    ∃ a b, let e := link w.get k a
+      Alternates (layout.wallRank e.1).val (layout.wallRank e.2).val
+        (layout.wallRank (b,cut.castSucc)).val (layout.wallRank (!b,entry.succ)).val
+
 /-- An exterior floor returning through an opposite ray can be shortened
 using the balance of the intervening floor rays, unless a retained link
 crosses the new ray. -/
@@ -55,11 +64,9 @@ theorem exterior_floor_return_shortens_or_has_crossing_ray
               (∀ p, (col p).val = if p.val ≤ cut.val then p.val else p.val + (entry.val-cut.val)) ∧
               ∀ a b, shorter.wallRank a < shorter.wallRank b ↔
                 layout.wallRank (a.1,col a.2) < layout.wallRank (b.1,col b.2)) ∨
-        ∃ k : Fin w.length, (k < cut ∨ entry < k) ∧ k.val%2 = entry.val%2 ∧
+        ∃ k : Fin w.length, ExteriorFloorCrossingAt layout cut entry k ∧
           layout.JoinsTunnelInteriors k (terminal.junction edge) ∧
-          ∃ a b, let e := link w.get k a
-            Alternates (layout.wallRank e.1).val (layout.wallRank e.2).val
-              (layout.wallRank (b,cut.castSucc)).val (layout.wallRank (!b,entry.succ)).val) := by
+          ∀ z : Fin w.length, ExteriorFloorCrossingAt layout cut entry z → z ≤ k) := by
   let ex := (reverseRayRun intervals.priorRays intervals.prior).junction j
   let cut := ex.rev
   let border := terminal.junction edge
@@ -200,12 +207,17 @@ theorem exterior_floor_return_shortens_or_has_crossing_ray
     · exact entryRay
   refine ⟨r,weight,⟨cutOrder,page.trans aligned.page,phaseForward,stepForward,blockRays,bridgeOfCrossing⟩,?_⟩
   classical
-  by_cases blocked : ∃ k : Fin w.length, (k < cut ∨ entry < k) ∧ k.val%2 = entry.val%2 ∧
-      ∃ a b, let e := link w.get k a
-        Alternates (layout.wallRank e.1).val (layout.wallRank e.2).val
-          (layout.wallRank (b,cut.castSucc)).val (layout.wallRank (!b,entry.succ)).val
-  · obtain ⟨k,retained,samePage,a,b,cross⟩ := blocked
-    exact Or.inr ⟨k,retained,samePage,bridgeOfCrossing k retained samePage a b cross,a,b,cross⟩
+  by_cases blocked : ∃ k : Fin w.length, ExteriorFloorCrossingAt layout cut entry k
+  · let choices := Finset.univ.filter (ExteriorFloorCrossingAt layout cut entry)
+    have nonempty : choices.Nonempty := by
+      obtain ⟨k,atK⟩ := blocked
+      exact ⟨k,Finset.mem_filter.mpr ⟨Finset.mem_univ _,atK⟩⟩
+    let k := choices.max' nonempty
+    have atK : ExteriorFloorCrossingAt layout cut entry k :=
+      (Finset.mem_filter.mp (Finset.max'_mem choices nonempty)).2
+    obtain ⟨retained,samePage,a,b,crosses⟩ := atK
+    exact Or.inr ⟨k,⟨retained,samePage,a,b,crosses⟩,bridgeOfCrossing k retained samePage a b crosses,
+      fun z atZ => Finset.le_max' choices z (Finset.mem_filter.mpr ⟨Finset.mem_univ _,atZ⟩)⟩
   · have clear := exists_order_of_indexed_shortcut layout cutOrder (page.trans aligned.page) r.junction
       phaseForward stepForward (fun k retained side a b cross =>
         blocked ⟨k,retained,side.trans (page.trans aligned.page),a,b,

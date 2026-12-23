@@ -291,7 +291,7 @@ theorem UnmarkedAscentExteriorData.descent_reentry_before {w : List Junction}
       Fin.ext (by rw [hostRead,Fin.cast_last,finish])
     exact Or.inl ⟨side,by simpa only [ContainsGap,beginsAt] using held,outsideEntry,
       d.shortcut_of_near_descent_reentry before ordered anchorPage side outsideAscent outsideEntry
-        matchedPart matchedStart matchedRoute startMatch endMatch⟩
+        matchedPart matchedStart matchedRoute startMatch endMatch outerInside⟩
 
 
 

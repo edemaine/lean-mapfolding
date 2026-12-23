@@ -41,12 +41,9 @@ def UnmarkedAscentExteriorFloorCases (w : List Junction) : Prop :=
                   ∀ reentry : Fin v.length, border < reentry → reentry < k →
                     reentry.val%2 = d.pos.v.val%2 → NearTerminalReturn d reentry k →
                     ExteriorFloorTerminalOutcome d cut reentry k r)) ∧
-              k.val%2 = d.suffix.entry.val%2 ∧
+              ExteriorFloorCrossingAt d.layout cut d.suffix.entry k ∧
               d.layout.JoinsTunnelInteriors k border ∧
-              ∃ a b, let e := link v.get k a
-                Alternates (d.layout.wallRank e.1).val (d.layout.wallRank e.2).val
-                  (d.layout.wallRank (b,cut.castSucc)).val
-                  (d.layout.wallRank (!b,d.suffix.entry.succ)).val
+              ∀ z : Fin v.length, ExteriorFloorCrossingAt d.layout cut d.suffix.entry z → z ≤ k
 
 private theorem exterior_floor_cases_of
     {w : List Junction} (d : UnmarkedAscentExteriorData w)
@@ -80,8 +77,9 @@ private theorem exterior_floor_cases_of
         ((flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode _ _)).mp
           ((flatFoldable_iff_tunnelWallOrder _ _).mpr ⟨last.layout⟩))
     · refine ⟨w,List.Sublist.refl _,fun lt => (Nat.lt_irrefl _ lt).elim,d,noMatches,Or.inr ?_⟩
-      obtain ⟨k,location,kPage,bridge,links⟩ := crossing
-      refine ⟨j,route,start,short,finish,page,inside,opposite,r,weight,placement,expansion,k,?_,kPage,bridge,links⟩
+      obtain ⟨k,location,atK,bridge,lastCrossing⟩ := crossing
+      have kPage := atK.2.1
+      refine ⟨j,route,start,short,finish,page,inside,opposite,r,weight,placement,expansion,k,?_,atK,bridge,lastCrossing⟩
       have aligned := terminal_departure_aligns_floor_entry d.layout d.pos d.suffix d.terminal d.finalKind
         d.outerEnd d.terminalStart d.terminalReads d.departure
       rcases location with early | late
@@ -93,7 +91,7 @@ private theorem exterior_floor_cases_of
           d.terminal_bridge_repeats late page bridge,d.reentry_by_terminal_bridge late page bridge,?_⟩
         intro reentry later ordered reentryPage near
         exact near.compose_exterior_floor_return ordered reentryPage (page.symm.trans d.departure.page)
-          later placement expansion inside smaller
+          later lastCrossing placement expansion inside smaller
 termination_by d.suffix.entry.val
 decreasing_by exact earlier
 

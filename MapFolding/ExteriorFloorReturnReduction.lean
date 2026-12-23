@@ -54,10 +54,9 @@ theorem reduce_exterior_floor_return
             ExteriorTerminalStops next.layout next.intervals ∧
             ((∃ net, Arrangable 0 net next.left.reverse next.floor) → ∃ net, Arrangable 0 net left.reverse floor))) ∨
         ∃ k : Fin w.length, (k < cut ∨ terminal.junction departure.edge < k) ∧
-          k.val%2 = suffix.entry.val%2 ∧ layout.JoinsTunnelInteriors k (terminal.junction departure.edge) ∧
-          ∃ a b, let e := link w.get k a
-            Alternates (layout.wallRank e.1).val (layout.wallRank e.2).val
-              (layout.wallRank (b,cut.castSucc)).val (layout.wallRank (!b,suffix.entry.succ)).val) := by
+          ExteriorFloorCrossingAt layout cut suffix.entry k ∧
+          layout.JoinsTunnelInteriors k (terminal.junction departure.edge) ∧
+          ∀ z : Fin w.length, ExteriorFloorCrossingAt layout cut suffix.entry z → z ≤ k) := by
   let ex := (reverseRayRun intervals.priorRays intervals.prior).junction j
   let cut := ex.rev
   let edge := terminal.junction departure.edge
@@ -182,7 +181,7 @@ theorem reduce_exterior_floor_return
       simpa only [removed,valleyLabels,Ray.junction,List.map_append,List.map_cons,List.map_nil,List.append_assoc,
         List.singleton_append,List.cons_append,List.nil_append] using split
   refine ⟨r,weight,placement,expansion,?_⟩
-  rcases shortcut with ⟨shorter,order,col,location,compares⟩ | ⟨k,retained,kPage,bridge,cross⟩
+  rcases shortcut with ⟨shorter,order,col,location,compares⟩ | ⟨k,atK,bridge,lastCrossing⟩
   · have folded := (flatFoldable_iff_tunnelWallOrder _ _).mpr ⟨order⟩
     have foldedShape : w.take cut.val ++ r.junction :: w.drop (suffix.entry.val+1) =
         valleyLabels left ++ [Junction.east] ++ valleyLabels (lead ++ r :: suffix.rays) ++
@@ -250,11 +249,11 @@ theorem reduce_exterior_floor_return
         obtain ⟨net,fit⟩ := opening
         exact ⟨net,floorShape.symm ▸ arrangable_expand_floor_return labelsOpposite blockWeight fit⟩
   · have external : k < cut ∨ edge < k := by
-      rcases retained with beforeReturn | afterEntry
+      rcases atK.1 with beforeReturn | afterEntry
       · exact Or.inl beforeReturn
       · exact Or.inr (cut_entering_departure_tunnel_is_after_departure pos suffix terminal finalKind outerEnd
           terminalStart terminalReads departure afterEntry
           (bridge.elim (fun h => Or.inr h.2) (fun h => Or.inl h.1)))
-    exact Or.inr ⟨k,external,kPage,bridge,cross⟩
+    exact Or.inr ⟨k,external,atK,bridge,lastCrossing⟩
 
 end MapFolding.GluingCandidate
