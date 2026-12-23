@@ -1538,6 +1538,9 @@ visited opening rays. With the required nesting and phase, the return
 contracts to a turn when the intervening bridge rays clear the seam.
 [OpeningReturnBalance.lean](MapFolding/OpeningReturnBalance.lean)
 [OpeningReturnShortcut.lean](MapFolding/OpeningReturnShortcut.lean)
+Restoring rays around the opening turn preserves a matched departure or
+a terminal descent already matched within its floor window.
+[TerminalReturnExpansion.lean](MapFolding/TerminalReturnExpansion.lean)
 
 For the two-middle-ray case, there is also a separate certificate proof.
 A contiguous factor caps each outer run at three rays. Lean checks

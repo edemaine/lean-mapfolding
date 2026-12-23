@@ -137,6 +137,53 @@ theorem MatchedTerminalDeparture.expand_floor_return
   · simpa only [List.append_assoc,List.cons_append] using
       insert_balanced_floor left lead (exit :: tail) ascent right ending (entry :: middle) zero matched
 
+/-- Restore rays on the two sides of the opening turn of a matched
+terminal departure. The additional floor rays occur after all selected
+exterior rays when read outwards, so they contribute to the last gap. -/
+theorem MatchedTerminalDeparture.expand_opening_turn
+    (left floor ascent right ending upper lower : List Ray)
+    (shorter : MatchedTerminalDeparture
+      (valleyLabels left ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++
+        valleyLabels ascent ++ [Junction.east] ++ valleyLabels right ++
+        [Junction.east] ++ valleyLabels ending)) :
+    MatchedTerminalDeparture
+      (valleyLabels (left ++ upper) ++ [Junction.east] ++ valleyLabels (lower ++ floor) ++
+        [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right ++
+        [Junction.east] ++ valleyLabels ending) := by
+  obtain ⟨pre,window,beyond,followed,extension,marked,continues,rfl,floorRead,inner,copy,rising,net,ext⟩ :=
+    shorter.floor_matches
+  have unused : Arrangable (-net) (net+balance lower) [] lower.reverse :=
+    .done (by rw [balance_reverse]; omega)
+  have extended : Arrangable 0 (net+balance lower) extension (lower ++ pre).reverse := by
+    simpa only [List.reverse_append,List.append_nil] using ext.append unused
+  refine ⟨left ++ upper,lower ++ pre,window,beyond,ascent,right,followed,extension,marked,continues,
+    ?_,inner,copy,rising,_,extended⟩
+  simp only [floorRead,List.append_assoc]
+
+/-- Restoring the rays around the opening turn also preserves a
+terminal descent whose matches stay inside its floor window. -/
+theorem DescentWithinFloorWindow.expand_opening_turn
+    (left floor ascent right ending upper lower : List Ray)
+    (shorter : DescentWithinFloorWindow
+      (valleyLabels left ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++
+        valleyLabels ascent ++ [Junction.east] ++ valleyLabels right ++
+        [Junction.east] ++ valleyLabels ending)) :
+    DescentWithinFloorWindow
+      (valleyLabels (left ++ upper) ++ [Junction.east] ++ valleyLabels (lower ++ floor) ++
+        [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right ++
+        [Junction.east] ++ valleyLabels ending) := by
+  obtain ⟨_,pre,covered,rest,beyond,ascent',copied,remaining,ending',read,marked,fit,rises,cut,copyFit,remains⟩ :=
+    shorter
+  simp only [List.append_assoc,List.singleton_append] at read
+  obtain ⟨_,afterOpening⟩ := ray_run_before_turn_inj rfl read
+  obtain ⟨floorRead,afterFloor⟩ := ray_run_before_turn_inj rfl afterOpening
+  refine ⟨left ++ upper,lower ++ pre,covered,rest,beyond,ascent',copied,remaining,ending',
+    ?_,marked,fit,rises,cut,copyFit,remains⟩
+  simpa only [floorRead,List.append_eq,List.append_assoc,List.singleton_append,List.cons_append,List.nil_append] using
+    congrArg (fun tail : List Junction =>
+      valleyLabels (left ++ upper) ++ [Junction.east] ++ valleyLabels (lower ++ floor) ++
+        Junction.west :: tail) afterFloor
+
 open TunnelWallOrder in
 /-- A floor shortcut gives a smaller flat-foldable word to which the
 matched-departure induction hypothesis can be applied. -/
