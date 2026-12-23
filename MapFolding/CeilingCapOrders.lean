@@ -435,6 +435,18 @@ theorem drawingInductionSize_two_caps (core : List Junction) :
   simp [drawingInductionSize, drawingSize, Junction.switchWalls, List.countP_append,
     List.cons_append, List.getLast?_cons]
 
+theorem drawingInductionSize_two_caps_of_west_pair (core : List Junction) :
+    drawingInductionSize (.east :: core ++ [.west]) < drawingInductionSize (.west :: .west :: core) := by
+  have same : drawingSize (.east :: core ++ [.west]) = drawingSize (.west :: .west :: core) := by
+    simp [drawingSize, Junction.switchWalls, List.countP_append, List.cons_append]
+  have finish : (Junction.east :: core ++ [Junction.west]).getLast? = some .west := by
+    simp only [List.getLast?_append, List.getLast?_singleton, Option.some_or]
+  unfold drawingInductionSize
+  rw [same, finish]
+  simp only [List.head?_append, List.head?_cons, Option.some_or, Option.some.injEq, show Junction.east ≠ .west from by decide,
+    show Junction.west ≠ .east from by decide, ite_false, ite_true]
+  omega
+
 private theorem capped_drawingSize_le {u w : List Junction} (shorter : u.length < w.length)
     (subword : u.Sublist w) :
     drawingSize (u ++ [.west]) ≤ drawingSize w ∧

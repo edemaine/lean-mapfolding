@@ -84,15 +84,24 @@ private theorem split_at_two_runs {runs : List Run} {a b : Run}
     · obtain ⟨middle, tail, rfl⟩ := List.append_of_mem after
       exact ⟨pre, middle, tail, Or.inl rfl⟩
 
+/-- Two unmarked exterior runs on the lower side of the excursion rise
+toward its lower port when read from the exterior. -/
+def AscendingExteriorPair {runs : List Run} {line : Nat} (e : TwoRayExcursion runs line) : Prop :=
+  ∃ r s, r.marks = [] ∧ s.marks = [] ∧ r.height < s.height ∧
+    ((e.pre = [r, s] ∧ e.post = [] ∧ s.height < e.entering.height ∧ e.entering.height < e.leaving.height) ∨
+      (e.post = [s, r] ∧ e.pre = [] ∧ s.height < e.leaving.height ∧ e.leaving.height < e.entering.height))
+
 /-- Exterior runs and markers can pay for the caps in drawing size.
 A single unmarked run at the lower port can be replaced by the initial
-cap, and one unmarked run at each port can be replaced by two caps. -/
+cap. Two turns can be replaced by two caps when they climb toward
+the excursion or occur one at each end. -/
 def InteriorCapsFit {runs : List Run} {line : Nat} (e : TwoRayExcursion runs line) (caps : ReturnCaps) : Prop :=
   caps.cost < (e.pre ++ e.post).length + 4 * ((e.pre ++ e.post).map (fun r => r.marks.length)).sum ∨
   (caps = .initial ∧
     ((∃ r, e.pre = [r] ∧ r.marks = [] ∧ e.post = [] ∧ e.entering.height < e.leaving.height) ∨
       ∃ r, e.post = [r] ∧ r.marks = [] ∧ e.pre = [] ∧ e.leaving.height < e.entering.height)) ∨
-  caps = .both ∧ ∃ r s, e.pre = [r] ∧ e.post = [s] ∧ r.marks = [] ∧ s.marks = []
+  caps = .both ∧ ((∃ r s, e.pre = [r] ∧ e.post = [s] ∧ r.marks = [] ∧ s.marks = []) ∨
+    AscendingExteriorPair e)
 
 /-- A smaller rising interior inherits a compatible order, with the
 exposure supplied by the selected caps. -/
@@ -292,7 +301,8 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
             List.singleton_append]
       have orders : CompatibleDrawingOrders (caps.word (word (slice
           (pre ++ a :: (middle ++ b :: post)) innerLo innerHi))) := by
-        rcases outside with smallerSize | ⟨rfl, single | wrongWay⟩ | ⟨rfl, r, s, firstRun, lastRun, blankR, blankS⟩
+        rcases outside with smallerSize | ⟨rfl, single | wrongWay⟩ |
+          ⟨rfl, ⟨r, s, firstRun, lastRun, blankR, blankS⟩ | ⟨r, s, blankR, blankS, climbing, ascends | falls⟩⟩
         · apply smaller
           rw [← read]
           exact drawingSize_return_inside_lt
@@ -324,6 +334,21 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
           apply prior
           rw [whole]
           exact drawingInductionSize_two_caps core
+        · obtain ⟨prePair, postEmpty, next, _⟩ := ascends
+          change pre = [r, s] at prePair
+          change post = [] at postEmpty
+          change s.height < a.height at next
+          have whole : w = .west :: .west :: core := by
+            rw [← read, prePair, postEmpty]
+            change word (r :: s :: a :: (middle ++ [b])) = _
+            rw [word, word]
+            simp only [core, blankR, blankS, List.map_nil, List.nil_append, climbing.not_gt, next.not_gt,
+              ite_false, List.singleton_append]
+          rw [sliceRead]
+          apply prior
+          rw [whole]
+          exact drawingInductionSize_two_caps_of_west_pair core
+        · exact (rise.not_gt falls.2.2.2).elim
       have ports := orders_of_two_high_excursion (split ▸ valid)
         (split ▸ bounded) aCross bCross apart (split ▸ fresh) rise
         (by rw [← split, orderedPair.2]; exact balance) caps orders first

@@ -122,7 +122,7 @@ theorem exists_layout_of_falling_covering_excursion (cut : TwoCeilingCut x g q)
     refine ⟨next, fall, ?_, ?_, forward⟩
     · simpa [next, TwoRayExcursion.ofReversedTraversal] using nonemptyMiddle
     · rcases sizeOutside with budget | ⟨rfl, wrongWay | ⟨r, single, blank, nothing, _⟩⟩ |
-        ⟨rfl, r, s, before, after, blankR, blankS⟩
+        ⟨rfl, ⟨r, s, before, after, blankR, blankS⟩ | ⟨r, s, blankR, blankS, climbs, wrongWay | ascending⟩⟩
       · left
         have eq := old.reversed_exterior_size bounded ordered fresh
         change (next.pre ++ next.post).length + 4 * ((next.pre ++ next.post).map (fun r => r.marks.length)).sum =
@@ -133,10 +133,16 @@ theorem exists_layout_of_falling_covering_excursion (cut : TwoCeilingCut x g q)
       · exact Or.inr (Or.inl ⟨rfl, Or.inl ⟨reverseRun (2 * bound) mirror r,
           by simp [next, TwoRayExcursion.ofReversedTraversal, single],
           by simp [reverseRun, blank], by simp [next, TwoRayExcursion.ofReversedTraversal, nothing], fall⟩⟩)
-      · exact Or.inr (Or.inr ⟨rfl, reverseRun (2 * bound) mirror s, reverseRun (2 * bound) mirror r,
+      · exact Or.inr (Or.inr ⟨rfl, Or.inl ⟨reverseRun (2 * bound) mirror s, reverseRun (2 * bound) mirror r,
           by simp [next, TwoRayExcursion.ofReversedTraversal, after],
           by simp [next, TwoRayExcursion.ofReversedTraversal, before],
-          by simp [reverseRun, blankS], by simp [reverseRun, blankR]⟩)
+          by simp [reverseRun, blankS], by simp [reverseRun, blankR]⟩⟩)
+      · exact (wrongWay.2.2.2.not_gt fall).elim
+      · obtain ⟨postPair, preEmpty, near, _⟩ := ascending
+        exact Or.inr (Or.inr ⟨rfl, Or.inr ⟨reverseRun (2 * bound) mirror r, reverseRun (2 * bound) mirror s,
+          by simp [reverseRun, blankR], by simp [reverseRun, blankS], climbs, Or.inl
+            ⟨by simp [next, TwoRayExcursion.ofReversedTraversal, postPair],
+              by simp [next, TwoRayExcursion.ofReversedTraversal, preEmpty], near, fall⟩⟩⟩)
   obtain ⟨e, rise, middle, enough, heading⟩ := transported
   have same : candidate = e := TwoRayExcursion.eq_of_crossings candidate e
   have enough' := same.symm ▸ enough
@@ -306,6 +312,103 @@ theorem exists_layout_of_marked_single_run_exteriors (cut : TwoCeilingCut x g q)
     refine rises words.rightPort which (back postOne p (lt_of_le_of_ne after ?_))
     exact fun eq => which.elim (fun gEq => pg ((Fin.ext eq.symm).trans gEq)) (fun qEq => pq ((Fin.ext eq.symm).trans qEq))
 
+/-- A nonempty excursion whose only exterior consists of two unmarked
+runs climbing toward the lower ceiling. -/
+def HasAscendingExteriorPair (cut : TwoCeilingCut x g q) (h : RunIndex w → Nat) : Prop :=
+  ∃ e : TwoRayExcursion (drawWord (fun p => 2 * x p) h) (2 * cut.left + 1), ∃ short : List Junction,
+    HasExteriorWallOrder e x h g q short ∧ AscendingExteriorPair e
+
+/-- The exterior turns force both exterior tunnels inside the adjacent
+ceiling. The two-cap replacement gives the interior order. -/
+theorem exists_layout_of_ascending_exterior_pair (cut : TwoCeilingCut x g q)
+    (order : WordDrawingOrder x h) (inj : Function.Injective h) (checked : check (drawWord x h) = true)
+    (low : h (gapRun w q) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
+    (invisible : ∀ j : Fin w.length, ¬ VisibleToGap x h j g)
+    (prior : ∀ u : List Junction, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u)
+    (shape : cut.HasAscendingExteriorPair h) (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  obtain ⟨e, short, exterior, pair⟩ := shape
+  apply cut.exists_layout_of_compatible_cut_pieces order inj checked low below invisible prior exterior
+    ⟨.both, Or.inr (Or.inr ⟨rfl, Or.inr pair⟩), fun absent => (absent rfl).elim⟩ _ first
+  obtain ⟨words, beforeRead, afterRead, _, _, _, ports, _, _, _, _, outCols, _⟩ := exterior
+  have reads : word (e.pre ++ e.entering :: (e.middle ++ e.leaving :: e.post)) = w :=
+    e.drawing ▸ word_drawWord_of_order (doubled_drawing_order order)
+  have len := congrArg List.length words.originalRead
+  simp only [List.length_append] at len
+  have leftPort : words.leftPort.val = words.before.length := rfl
+  have rightPort : words.rightPort.val = words.before.length + words.excursion.length := rfl
+  have westStep (j : Fin w.length) (letter : w.get j = .west) : RisingOverlap x h j.castSucc j.succ :=
+    ⟨RayStationStack.incident_gaps_overlap_of_turn order (by rw [letter]; rfl), order.west j letter⟩
+  have eastStep (j : Fin w.length) (letter : w.get j = .east) : RisingOverlap x h j.succ j.castSucc :=
+    ⟨(RayStationStack.incident_gaps_overlap_of_turn order (by rw [letter]; rfl)).symm, order.east j letter⟩
+  intro p onSide pg pq
+  have out := words.mem_exteriorColumns.mp (outCols.symm ▸ DiagramCut.mem_pieceColumns.mpr onSide)
+  change p.val ≤ words.leftPort.val ∨ words.rightPort.val ≤ p.val at out
+  have missLeft : p.val ≠ words.leftPort.val := fun eq => ports.elim
+    (fun pair => pg ((Fin.ext eq).trans pair.1)) (fun pair => pq ((Fin.ext eq).trans pair.1))
+  have missRight : p.val ≠ words.rightPort.val := fun eq => ports.elim
+    (fun pair => pq ((Fin.ext eq).trans pair.2)) (fun pair => pg ((Fin.ext eq).trans pair.2))
+  have extend {a : Gap w} (atPort : a = g ∨ a = q) (walk : Rising x h p a) : Rising x h p g := by
+    rcases atPort with rfl | rfl
+    · exact walk
+    · exact walk.tail ⟨cut.overlap.symm, low⟩
+  obtain ⟨r, s, blankR, blankS, climbs, ascends | falls⟩ := pair
+  · obtain ⟨prePair, postEmpty, rise, _⟩ := ascends
+    have leftAt : words.leftPort.val = 2 := by simp [leftPort, beforeRead, prePair, blankR, blankS]
+    have rightAt : words.rightPort.val = w.length := by simp [afterRead, postEmpty] at len; omega
+    have before : p.val < 2 := by have := p.isLt; omega
+    let core := word (e.entering :: (e.middle ++ [e.leaving]))
+    have whole : w = .west :: .west :: core := by
+      rw [← reads, prePair, postEmpty]
+      change word (r :: s :: e.entering :: (e.middle ++ [e.leaving])) = _
+      rw [word, word]
+      simp only [core, blankR, blankS, List.map_nil, List.nil_append, climbs.not_gt, rise.not_gt,
+        ite_false, List.singleton_append]
+    let i : Fin w.length := ⟨0, by simp [whole]⟩
+    let j : Fin w.length := ⟨1, by simp [whole]⟩
+    have firstWest : w.get i = .west := by simp [List.get_eq_getElem, i, whole]
+    have secondWest : w.get j = .west := by simp [List.get_eq_getElem, j, whole]
+    have qPort : j.succ = words.leftPort := Fin.ext leftAt.symm
+    have lastStep : RisingOverlap x h j.castSucc words.leftPort := qPort ▸ westStep j secondWest
+    apply extend (ports.imp And.left And.left)
+    by_cases atZero : p.val = 0
+    · have start : p = i.castSucc := Fin.ext atZero
+      exact start.symm ▸ Relation.TransGen.tail (Relation.TransGen.single (westStep i firstWest)) lastStep
+    · have start : p = j.castSucc := Fin.ext (by change p.val = 1; omega)
+      exact start.symm ▸ Relation.TransGen.single lastStep
+  · obtain ⟨postPair, preEmpty, fall, _⟩ := falls
+    have leftAt : words.leftPort.val = 0 := by simp [leftPort, beforeRead, preEmpty]
+    have lastTwo : words.after.length = 2 := by simp [afterRead, postPair, blankR, blankS]
+    have rightAt : words.rightPort.val + 2 = w.length := by omega
+    have after : words.rightPort.val < p.val := by omega
+    let core := word (e.entering :: (e.middle ++ [e.leaving]))
+    have whole : w = core ++ [.east, .east] := by
+      rw [← reads, preEmpty, postPair]
+      change word (e.entering :: (e.middle ++ e.leaving :: [s, r])) = _
+      rw [show e.entering :: (e.middle ++ e.leaving :: [s, r]) =
+        (((e.entering :: e.middle) ++ [e.leaving]) ++ [s]) ++ [r] by simp [List.append_assoc]]
+      rw [word_snoc_unmarked ((e.entering :: e.middle) ++ [e.leaving]) s r blankR,
+        word_snoc_unmarked (e.entering :: e.middle) e.leaving s blankS]
+      simp [core, climbs, fall, List.append_assoc]
+    have coreLen : core.length = words.rightPort.val := by
+      have size := congrArg List.length whole
+      simp only [List.length_append, List.length_cons, List.length_nil] at size
+      omega
+    let i : Fin w.length := ⟨words.rightPort.val, by omega⟩
+    let j : Fin w.length := ⟨words.rightPort.val + 1, by omega⟩
+    have firstEast : w.get i = .east := by
+      simp [List.get_eq_getElem, i, whole, List.getElem_append_right coreLen.le, coreLen]
+    have secondEast : w.get j = .east := by
+      simp [List.get_eq_getElem, j, whole, List.getElem_append_right (by omega : core.length ≤ words.rightPort.val + 1), coreLen]
+    have lastStep : RisingOverlap x h i.succ words.rightPort := eastStep i firstEast
+    apply extend ((ports.imp And.right And.right).symm)
+    by_cases atEnd : p.val = w.length
+    · have start : p = j.succ := Fin.ext (by change p.val = words.rightPort.val + 1 + 1; omega)
+      exact start.symm ▸ Relation.TransGen.tail (Relation.TransGen.single (eastStep j secondEast)) lastStep
+    · have start : p = i.succ := Fin.ext (by have := p.isLt; change p.val = words.rightPort.val + 1; omega)
+      exact start.symm ▸ Relation.TransGen.single lastStep
+
 /-- One cap suffices when the interior gaps reach the upper ceiling.
 It can replace a lone exterior turn at the lower port. Two caps give
 exposure without interior paths. -/
@@ -399,7 +502,7 @@ theorem exists_layout_of_ceilings_with_exterior_room (cut : TwoCeilingCut x g q)
     · exact Or.inl (budget 2 enough)
     obtain ⟨r, pre, blankR⟩ := singleRun (prefixRead.symm.trans (left.trans before))
     obtain ⟨s, post, blankS⟩ := singleRun (suffixRead.symm.trans (by omega))
-    exact Or.inr (Or.inr ⟨rfl, r, s, pre, post, blankR, blankS⟩)
+    exact Or.inr (Or.inr ⟨rfl, Or.inl ⟨r, s, pre, post, blankR, blankS⟩⟩)
   have outsidePaths (p : Gap w)
       (onSide : DiagramCut.HasGap (fun t => 2 * x t) (2 * cut.left + 1) (!e.entering.forward) p)
       (pg : p ≠ g) (pq : p ≠ q) : Rising x h p g := by
