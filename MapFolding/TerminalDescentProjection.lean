@@ -202,6 +202,55 @@ theorem terminal_descent_projection_cases
   · exact Or.inl ⟨_, RayProjection.arrangable_of_reaches_far_end outer inner layout outerReads innerReads
       outerEnd innerStart eastKind ⟨count, within, proj, starts, endAt⟩⟩
 
+/-- When a terminal descent leaves its last host, some terminal ray is the
+first to cross into the previous host. Its label and the balance of the
+preceding terminal prefix give the initial ray match. -/
+theorem terminal_first_crossing_of_not_confined
+    {n : Nat} {first : Bool} {word : Fin n → Junction}
+    {before ending : List Ray} {last : Ray}
+    (outer : JunctionInterval n (before ++ [last]).length) (inner : JunctionInterval n ending.length)
+    (layout : TunnelWallOrder first word)
+    (outerReads : ∀ j, word (outer.junction j) = ((before ++ [last]).get j).junction)
+    (innerReads : ∀ j, word (inner.junction j) = (ending.get j).junction)
+    {east : Fin n} (eastKind : word east = .east)
+    (outerEnd : outer.start + (before ++ [last]).length = east.val) (innerStart : inner.start = east.val+1)
+    (leaves : ¬ ∀ p, outer.ContainsGap layout (Fin.last (before ++ [last]).length) (inner.gap p)) :
+    ∃ k, ∃ within : k ≤ ending.length,
+      ∃ route : outer.RayProjection (inner.takePrefix k within) layout,
+        route.host 0 = Fin.last (before ++ [last]).length ∧
+        ∃ hit : route.FirstCrossing (⟨before.length,by simp⟩ : Fin (before ++ [last]).length),
+          ending.get (hit.cut.castLE within) = last ∧ balance (ending.take hit.cut.val) = 0 := by
+  classical
+  let lastCut : Fin (before ++ [last]).length := ⟨before.length,by simp⟩
+  have aRays (j : Fin (before ++ [last]).length) : (word (outer.junction j)).switchWalls = true := by
+    rw [outerReads]
+    cases (before ++ [last]).get j <;> rfl
+  have bRays (j : Fin ending.length) : (word (inner.junction j)).switchWalls = true := by
+    rw [innerReads]
+    cases ending.get j <;> rfl
+  obtain ⟨k,within,route,start,stops⟩ :=
+    exists_maximal_projection_from_east outer inner layout (by simp) aRays bRays
+      eastKind outerEnd innerStart
+  have reached : ∃ p, (route.host p).val ≤ lastCut.val := by
+    rcases stops with full | ⟨edge,atEdge,endHost,offPage,outside⟩
+    · subst k
+      obtain ⟨p,notHeld⟩ := not_forall.mp leaves
+      refine ⟨p,?_⟩
+      by_contra! high
+      have host : route.host p = Fin.last (before ++ [last]).length := by
+        apply Fin.ext
+        have bound := (route.host p).isLt
+        simp only [lastCut,Fin.val_last,List.length_append,List.length_singleton] at high bound ⊢
+        omega
+      exact notHeld (host ▸ route.contains p)
+    · exact ⟨Fin.last k, by simp [endHost]⟩
+  let hit := route.firstCrossingOfReaching start lastCut reached
+  have read := hit.read_ray_prefix layout route outerReads innerReads outerEnd innerStart eastKind start
+  have label : (before ++ [last]).get lastCut = last := by simp [lastCut,List.getElem_append_right]
+  have endAt : lastCut.succ.val = (before ++ [last]).length := by simp [lastCut]
+  refine ⟨k,within,route,start,hit,?_⟩
+  simpa only [label,endAt,List.drop_length,balance] using read
+
 /-- If the terminal run cannot match the preceding ray after a balanced
 prefix, all its tunnels stay in the final host of the first descent. -/
 theorem terminal_descent_stays_in_last_host_of_no_initial_match
@@ -215,24 +264,19 @@ theorem terminal_descent_stays_in_last_host_of_no_initial_match
     {east : Fin n} (eastKind : word east = .east)
     (outerEnd : outer.start + (before ++ [last]).length = east.val) (innerStart : inner.start = east.val + 1) :
     ∀ p, outer.ContainsGap layout (Fin.last (before ++ [last]).length) (inner.gap p) := by
-  have noMatch (k : Nat) (short : k < (before ++ [last]).length) {net : Int}
-      (fit : Arrangable 0 net ((before ++ [last]).drop k).reverse ending) : False := by
-    have bound : k ≤ before.length := by simp at short; omega
-    rw [List.drop_append, Nat.sub_eq_zero_of_le bound, List.drop_zero, List.reverse_append] at fit
-    apply unmatched
-    cases fit with
-    | @matchRay _ _ _ _ _ rest lead _ =>
-      exact ⟨balance rest, .matchRay lead (.done (by simp))⟩
-  rcases terminal_descent_projection_cases outer inner layout (by simp) outerReads innerReads
-    eastKind outerEnd innerStart with ⟨net, full⟩ | ⟨route, _, k, finish, _, _, stays, net, fit⟩
-  · exact (noMatch 0 (by simp) (by simpa only [List.drop_zero] using full)).elim
-  · have bound : (before ++ [last]).length ≤ k := by
-      by_contra! short
-      exact noMatch k short fit
-    intro p
-    have host : route.host p = Fin.last (before ++ [last]).length :=
-      (Fin.le_last (route.host p)).antisymm (bound.trans (stays p))
-    simpa only [host] using route.contains p
+  by_contra leaves
+  obtain ⟨k,within,route,_,hit,label,neutral⟩ :=
+    terminal_first_crossing_of_not_confined outer inner layout outerReads innerReads eastKind outerEnd innerStart leaves
+  have bound : hit.cut.val < ending.length := hit.cut.isLt.trans_le within
+  have read : ending[hit.cut.val] = last := label
+  have rest : ending.drop hit.cut.val = last :: ending.drop (hit.cut.val+1) :=
+    (List.drop_eq_getElem_cons bound).trans (congrArg (· :: _) read)
+  have split : ending = ending.take hit.cut.val ++ last :: ending.drop (hit.cut.val+1) := by
+    rw [← rest,List.take_append_drop]
+  let tail := ending.drop (hit.cut.val+1)
+  have fit : Arrangable 0 (balance tail) [last] (ending.take hit.cut.val ++ last :: tail) :=
+    .matchRay neutral (.done (by simp))
+  exact unmatched ⟨balance tail,(congrArg (Arrangable 0 (balance tail) [last]) split).mpr fit⟩
 
 /-- An initial terminal match must use a ray that occurs in the terminal run. -/
 theorem no_initial_ray_match_of_absent {last : Ray} {ending : List Ray} (absent : last ∉ ending) :

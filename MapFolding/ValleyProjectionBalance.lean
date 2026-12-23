@@ -43,14 +43,15 @@ private theorem side_of_descending_step {j : Fin middleLength} {i : Fin length}
     have eq : i = k := Fin.ext value
     exact eq.symm ▸ side
 
-/-- A projection reaching both ends crosses every outer ray, even when
-it revisits tunnels before that first crossing. -/
-noncomputable def firstCrossing (startAt : proj.host 0 = Fin.last length)
-    (endAt : proj.host (Fin.last middleLength) = 0) (i : Fin length) :
+/-- Reaching the far side of a ray determines the first crossing of
+that ray, even if the projection stops before the end of the host run. -/
+noncomputable def firstCrossingOfReaching (startAt : proj.host 0 = Fin.last length)
+    (i : Fin length) (reaches : ∃ p, (proj.host p).val ≤ i.val) :
     proj.FirstCrossing i := by
   classical
   have some : ∃ t : Nat, ∃ p : Fin (middleLength+1), p.val=t ∧ (proj.host p).val ≤ i.val := by
-    exact ⟨middleLength, Fin.last middleLength, rfl, by rw [endAt]; exact Nat.zero_le _⟩
+    obtain ⟨p, low⟩ := reaches
+    exact ⟨p.val, p, rfl, low⟩
   let t := Nat.find some
   let p := (Nat.find_spec some).choose
   have ⟨atTime, hit⟩ := (Nat.find_spec some).choose_spec
@@ -83,6 +84,13 @@ noncomputable def firstCrossing (startAt : proj.host 0 = Fin.last length)
   have source : proj.host j.castSucc = i.succ := Fin.ext (by change _ = i.val+1; omega)
   have target : proj.host j.succ = i.castSucc := Fin.ext (by change _ = i.val; omega)
   exact ⟨j, before, source, target, proj.side_of_descending_step source target⟩
+
+/-- A projection reaching both ends crosses every outer ray, even when
+it revisits tunnels before that first crossing. -/
+noncomputable def firstCrossing (startAt : proj.host 0 = Fin.last length)
+    (endAt : proj.host (Fin.last middleLength) = 0) (i : Fin length) :
+    proj.FirstCrossing i :=
+  proj.firstCrossingOfReaching startAt i ⟨Fin.last middleLength, by simp [endAt]⟩
 
 theorem FirstCrossing.order {i j : Fin length} (a : proj.FirstCrossing i) (b : proj.FirstCrossing j)
     (before : j < i) : a.cut < b.cut := by
@@ -1776,6 +1784,40 @@ private theorem prefixWeight_eq_balance_take_of_ray_run {rays : List Ray}
       have valid : j.val < rays.length := j.isLt.trans_le (List.length_take_le' k rays)
       simp only [Function.comp_apply,cutWeight,dite_eq_left valid,letters,reads,read_ray_weight,
         List.get_eq_getElem,List.getElem_take]
+
+/-- A first crossing through a ray prefix preserves its compass label
+and the preceding signed balance. -/
+theorem FirstCrossing.read_ray_prefix {leftLetters middleLetters : List Ray}
+    {outer : JunctionInterval n leftLetters.length} {middle : JunctionInterval n middleLetters.length}
+    (layout : TunnelWallOrder first word) {k : Nat} {within : k ≤ middleLetters.length}
+    (route : outer.RayProjection (middle.takePrefix k within) layout)
+    {i : Fin leftLetters.length} (hit : route.FirstCrossing i)
+    (outerReads : ∀ j, word (outer.junction j) = (leftLetters.get j).junction)
+    (middleReads : ∀ j, word (middle.junction j) = (middleLetters.get j).junction)
+    {east : Fin n} (outerEnd : outer.start+leftLetters.length = east.val)
+    (starts : middle.start = east.val+1) (eastKind : word east = .east)
+    (start : route.host 0 = Fin.last leftLetters.length) :
+    middleLetters.get (hit.cut.castLE within) = leftLetters.get i ∧
+      balance (middleLetters.take hit.cut.val) = balance (leftLetters.drop i.succ.val) := by
+  have outerRays (j : Fin leftLetters.length) : (word (outer.junction j)).switchWalls = true :=
+    (outerReads j).symm ▸ ray_junction_switch _
+  have rays (j : Fin k) : (word ((middle.takePrefix k within).junction j)).switchWalls = true :=
+    (middleReads (j.castLE within)).symm ▸ ray_junction_switch _
+  have pairs := turnsInPairs_of_rays rays
+  have label := hit.label_of_turn_pairs route outerRays pairs outerEnd starts eastKind
+  change word (outer.junction i) = word (middle.junction (hit.cut.castLE within)) at label
+  rw [outerReads,middleReads] at label
+  have levels := hit.prefix_balance_of_turn_pairs route outerRays pairs outerEnd starts eastKind start
+  have sum : prefixWeight ((middle.takePrefix k within).letters word) hit.cut.val =
+      prefixWeight (middle.letters word) hit.cut.val := by
+    apply Finset.sum_congr rfl
+    intro j hj
+    have bound := (Finset.mem_range.mp hj).trans hit.cut.isLt
+    simp only [cutWeight,dite_eq_left bound,dite_eq_left (bound.trans_le within)]
+    rfl
+  rw [sum,prefixWeight_eq_balance_take_of_ray_run middle middleReads (hit.cut.isLt.le.trans within),
+    signedSuffix_eq_balance_drop outer outerReads] at levels
+  exact ⟨ray_junction_injective label.symm,levels⟩
 
 /-- A forward projection preserves the balance through its far end when
 the next junction connects to exterior walls on the opposite page from the
