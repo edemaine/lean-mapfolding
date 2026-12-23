@@ -1444,6 +1444,11 @@ the last descent before it reaches any ray of the preceding descent.
 The construction preserves the visible balance in every gap of the
 preceding descent and applies in either reading direction.
 [NestedFloorDescent.lean](MapFolding/NestedFloorDescent.lean)
+In the static model, with an unmarked ascent and an odd first descent,
+the nested floor projection leaves the last host on the page of the
+second east turn. The block between the final entrance and that exit
+is balanced, and its last tunnel lies inside the terminal descent.
+[TerminalDescentProjection.lean](MapFolding/TerminalDescentProjection.lean)
 [ValleyThreeProjection.lean](MapFolding/ValleyThreeProjection.lean)
 [ValleyThirdTurnStack.lean](MapFolding/ValleyThirdTurnStack.lean)
 [ValleyThirdTurnStatic.lean](MapFolding/ValleyThirdTurnStatic.lean)
