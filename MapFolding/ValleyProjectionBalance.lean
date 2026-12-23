@@ -1925,6 +1925,29 @@ private theorem flattened_backward_start_free
     · exact hi.not_gt cross
     · exact lo.not_gt cross
 
+/-- A whole backward projection with its entry wall exposed matches
+the outer rays against the adjusted weights of a path that can contain turns. -/
+theorem adjusted_match_of_exposed_start
+    (outerRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
+    (startSide : middle.start%2 = (outer.start+length+1)%2)
+    (startPhase : tunnelPhase first word (middle.gap 0) =
+      tunnelPhase first word (outer.gap (Fin.last length)))
+    (start : proj.host 0 = Fin.last length) (finish : proj.host (Fin.last middleLength) = 0)
+    (exposed : proj.StartWallExposedAt (Fin.last length)) :
+    AdjustedRayMatch outer middle first word := by
+  let hit (i : Fin length) := proj.firstCrossing start finish i.rev
+  let selected : Fin length ↪o Fin middleLength :=
+    OrderEmbedding.ofStrictMono (fun i => (hit i).cut) (fun _ _ h =>
+      FirstCrossing.order proj _ _ (Fin.rev_lt_rev.mpr h))
+  refine ⟨selected,fun i => ?_⟩
+  let c := hit i
+  have ray := FirstCrossing.is_ray proj c outerRays
+  exact ⟨ray,
+    (proj.adjusted_crossing_weights startSide startPhase outerRays
+      i.rev c.cut ray c.side true c.source c.target).1,
+    FirstCrossing.adjusted_prefix_balance_from proj c outerRays startSide startPhase
+      (proj.flattened_backward_start_free startSide start exposed) start⟩
+
 /-- Reading a backward projection with an exposed entry matches the
 reversed outer rays at the first passages through their boundaries. -/
 theorem backward_projection_match {outerLetters middleLetters : List Ray}

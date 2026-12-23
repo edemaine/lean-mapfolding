@@ -28,6 +28,30 @@ private theorem annotate_at (start : Int) (rays : List Ray) (i : Nat) (bound : i
     | succ i =>
       simpa [annotate, balance, Int.add_assoc] using ih (start + r.turn) i (by simpa using bound)
 
+/-- An increasing match with a fixed offset between prefix balances gives
+an arrangement with that leading balance. -/
+theorem arrangable_of_offset_prefix_balances {top bottom : List Ray} (offset : Int)
+    (matchIndex : Fin top.length ↪o Fin bottom.length)
+    (labels : ∀ i, top.get i = bottom.get (matchIndex i))
+    (levels : ∀ i, offset + balance (top.take i.val) = balance (bottom.take (matchIndex i).val)) :
+    Arrangable offset (balance bottom - offset - balance top) top bottom := by
+  have sub : (annotate offset top).Sublist (annotate 0 bottom) := by
+    rw [List.sublist_iff_exists_fin_orderEmbedding_get_eq]
+    let e₁ := Fin.castOrderIso (annotate_length' offset top)
+    let e₂ := Fin.castOrderIso (annotate_length' 0 bottom)
+    refine ⟨e₁.toOrderEmbedding.trans (matchIndex.trans e₂.symm.toOrderEmbedding), ?_⟩
+    intro i
+    have first : (annotate offset top).get i = (offset + balance (top.take (e₁ i).val), top.get (e₁ i)) :=
+      annotate_at offset top i.val (e₁ i).isLt
+    have second :
+        (annotate 0 bottom).get (e₂.symm (matchIndex (e₁ i))) =
+          (0 + balance (bottom.take (matchIndex (e₁ i)).val), bottom.get (matchIndex (e₁ i))) :=
+      annotate_at 0 bottom _ (matchIndex (e₁ i)).isLt
+    exact first.trans ((Prod.ext (by simpa only [Int.zero_add] using levels (e₁ i)) (labels (e₁ i))).trans second.symm)
+  apply (check_iff _ _ _ _).mp
+  rw [check, Bool.and_eq_true, List.isSublist_iff_sublist, decide_eq_true_eq]
+  exact ⟨sub, by omega⟩
+
 /-- An increasing match of rays at equal prefix balances gives an
 anchored arrangement, with the unused balance at the end. -/
 theorem arrangable_of_equal_prefix_balances {top bottom : List Ray}
@@ -35,22 +59,8 @@ theorem arrangable_of_equal_prefix_balances {top bottom : List Ray}
     (labels : ∀ i, top.get i = bottom.get (matchIndex i))
     (levels : ∀ i, balance (top.take i.val) = balance (bottom.take (matchIndex i).val)) :
     Arrangable 0 (balance bottom - balance top) top bottom := by
-  have sub : (annotate 0 top).Sublist (annotate 0 bottom) := by
-    rw [List.sublist_iff_exists_fin_orderEmbedding_get_eq]
-    let e₁ := Fin.castOrderIso (annotate_length' 0 top)
-    let e₂ := Fin.castOrderIso (annotate_length' 0 bottom)
-    refine ⟨e₁.toOrderEmbedding.trans (matchIndex.trans e₂.symm.toOrderEmbedding), ?_⟩
-    intro i
-    have first : (annotate 0 top).get i = (0 + balance (top.take (e₁ i).val), top.get (e₁ i)) :=
-      annotate_at 0 top i.val (e₁ i).isLt
-    have second :
-        (annotate 0 bottom).get (e₂.symm (matchIndex (e₁ i))) =
-          (0 + balance (bottom.take (matchIndex (e₁ i)).val), bottom.get (matchIndex (e₁ i))) :=
-      annotate_at 0 bottom _ (matchIndex (e₁ i)).isLt
-    exact first.trans ((Prod.ext (congrArg (0 + ·) (levels (e₁ i))) (labels (e₁ i))).trans second.symm)
-  apply (check_iff _ _ _ _).mp
-  rw [check, Bool.and_eq_true, List.isSublist_iff_sublist, decide_eq_true_eq]
-  exact ⟨sub, by omega⟩
+  simpa only [Int.zero_add,Int.sub_zero] using
+    arrangable_of_offset_prefix_balances 0 matchIndex labels (by simpa only [Int.zero_add] using levels)
 
 /-- Compress a balanced prefix at a specified cut. The resulting match
 records the original position of each retained ray used by the outer match. -/

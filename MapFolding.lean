@@ -248,3 +248,4 @@ import MapFolding.TerminalReturnShortcut
 import MapFolding.TerminalReturnExpansion
 import MapFolding.ExhaustedExteriorFloor
 import MapFolding.OpeningTailProjection
+import MapFolding.OpeningTailMatch

@@ -1527,6 +1527,11 @@ The projection continues across the opening turn in the same tunnel.
 An exit through an opening ray on the departure page has the same label
 as the departure ray.
 [OpeningTailProjection.lean](MapFolding/OpeningTailProjection.lean)
+If the projection reaches the terminal end while following the opening
+rays, the terminal tail splits into a floor match and an opening match.
+The opening turn shifts the balance between the matches without
+consuming a terminal ray.
+[OpeningTailMatch.lean](MapFolding/OpeningTailMatch.lean)
 
 For the two-middle-ray case, there is also a separate certificate proof.
 A contiguous factor caps each outer run at three rays. Lean checks
