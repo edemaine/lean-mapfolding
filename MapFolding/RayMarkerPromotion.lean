@@ -465,60 +465,76 @@ theorem check_promote_visible_marks_in_gap_of_balance_above {past future : List 
   exact (check_promote_visible_marks_in_gap_iff_balance_above checked pre added post read newOrdered gap
     addedInGap visibleSource split).mpr balanceAbove
 
-/-- If no higher endpoint lies in the gap, a balanced block is seen
-as a whole by any covered segment that sees one of its markers. -/
-theorem promotion_balance_above_of_clear_gap {runs : List Run} {r : Run} {added : List Mark}
+/-- A coordinate in the closed interval spanned by the chosen markers. -/
+def MarkerSupportSpans (added : List Mark) (x : Nat) : Prop :=
+  ∃ m ∈ added, ∃ n ∈ added, m.1 ≤ x ∧ x ≤ n.1
+
+theorem MarkerSupportSpans.inside_gap {added : List Mark} {x lo hi : Nat}
+    (spans : MarkerSupportSpans added x) (inGap : ∀ m ∈ added, lo < m.1 ∧ m.1 < hi) :
+    lo < x ∧ x < hi := by
+  obtain ⟨m,hm,n,hn,left,right⟩ := spans
+  exact ⟨(inGap m hm).1.trans_le left,right.trans_lt (inGap n hn).2⟩
+
+/-- Higher endpoints only matter if they lie between chosen markers. -/
+theorem promotion_balance_above_of_clear_support {runs : List Run} {r : Run} {added : List Mark}
     (checked : check runs = true) (rMem : r ∈ runs)
     {lo hi : Nat} (gap : (lo,hi) ∈ r.segments)
     (addedInGap : ∀ m ∈ added, lo < m.1 ∧ m.1 < hi)
     (balanced : balance (added.map Prod.snd) = 0)
     (upperEnds : ∀ s ∈ runs, r.height < s.height →
-      ¬ (lo < s.start ∧ s.start < hi) ∧ ¬ (lo < s.finish ∧ s.finish < hi)) :
+      ¬ MarkerSupportSpans added s.start ∧ ¬ MarkerSupportSpans added s.finish) :
     PromotionBalanceAbove runs r added := by
   have oldOrdered := List.all_eq_true.mp (ordered_of_check checked) r rMem
   intro s sm _ a b segment _
   by_cases above : r.height < s.height
-  · have outside (x : Nat) (point : x ∈ s.points) : ¬ (lo < x ∧ x < hi) := by
-      intro ⟨loX,xHi⟩
+  · have outside (x : Nat) (point : x ∈ s.points) : ¬ MarkerSupportSpans added x := by
+      intro spans
+      have ⟨loX,xHi⟩ := spans.inside_gap addedInGap
       have ends := upperEnds s sm above
       rcases List.mem_append.mp point with initial | final
       · rcases List.mem_cons.mp initial with rfl | mark
-        · exact ends.1 ⟨loX,xHi⟩
+        · exact ends.1 spans
         · obtain ⟨m,hm,rfl⟩ := List.mem_map.mp mark
           have onR := match_of_check checked sm rMem hm above
             (r.covers_at_segment oldOrdered gap loX.le xHi.le)
           exact r.no_point_inside_segment oldOrdered gap
             (by simp [Run.points,List.mem_map_of_mem onR]) ⟨loX,xHi⟩
       · have atEnd := List.mem_singleton.mp final
-        exact ends.2 (atEnd ▸ ⟨loX,xHi⟩)
+        exact ends.2 (atEnd ▸ spans)
     have ends := Run.segment_endpoints_mem segment
-    have aOutside := outside a ends.1
-    have bOutside := outside b ends.2
-    have sameCover {x y : Nat} (xIn : lo < x ∧ x < hi) (yIn : lo < y ∧ y < hi)
-        (t : Run) (tm : t ∈ runs) (higher : r.height < t.height) : t.covers x = t.covers y := by
+    have relation {m n : Mark} (hm : m ∈ added) (hn : n ∈ added)
+        {x : Nat} (clear : ¬ MarkerSupportSpans added x) :
+        (x < m.1 ↔ x < n.1) ∧ (m.1 < x ↔ n.1 < x) := by
+      have noMN (hx : m.1 ≤ x) (hy : x ≤ n.1) : False := clear ⟨m,hm,n,hn,hx,hy⟩
+      have noNM (hx : n.1 ≤ x) (hy : x ≤ m.1) : False := clear ⟨n,hn,m,hm,hx,hy⟩
+      exact ⟨⟨fun hx => Nat.lt_of_not_ge (fun hy => noNM hy hx.le),
+        fun hy => Nat.lt_of_not_ge (fun hx => noMN hx hy.le)⟩,
+        ⟨fun hx => Nat.lt_of_not_ge (fun hy => noMN hx.le hy),
+          fun hy => Nat.lt_of_not_ge (fun hx => noNM hy.le hx)⟩⟩
+    have sameCover {m n : Mark} (hm : m ∈ added) (hn : n ∈ added)
+        (t : Run) (tm : t ∈ runs) (higher : r.height < t.height) : t.covers m.1 = t.covers n.1 := by
       obtain ⟨leftEnd,rightEnd⟩ := upperEnds t tm higher
+      have start := relation hm hn leftEnd
+      have finish := relation hm hn rightEnd
       apply Bool.eq_iff_iff.mpr
       simp only [Run.covers,Run.left,Run.right,Bool.and_eq_true,Nat.min_def,Nat.max_def]
-      split_ifs <;> simp only [decide_eq_true_eq] <;> omega
-    have sameVisible {x y : Nat} (xIn : lo < x ∧ x < hi) (yIn : lo < y ∧ y < hi) :
-        visible runs r s x = visible runs r s y := by
-      have anySame : (runs.any fun t => r.height < t.height && t.height < s.height && t.covers x) =
-          (runs.any fun t => r.height < t.height && t.height < s.height && t.covers y) := by
+      split_ifs <;> simp only [decide_eq_true_eq,← not_lt,start,finish]
+    have sameVisible {m n : Mark} (hm : m ∈ added) (hn : n ∈ added) :
+        visible runs r s m.1 = visible runs r s n.1 := by
+      have anySame : (runs.any fun t => r.height < t.height && t.height < s.height && t.covers m.1) =
+          (runs.any fun t => r.height < t.height && t.height < s.height && t.covers n.1) := by
         apply Bool.eq_iff_iff.mpr
         simp only [List.any_eq_true,Bool.and_eq_true,decide_eq_true_eq]
         constructor
         · rintro ⟨t,tm,⟨higher,lower⟩,covers⟩
-          exact ⟨t,tm,⟨higher,lower⟩,(sameCover xIn yIn t tm higher).symm.trans covers⟩
+          exact ⟨t,tm,⟨higher,lower⟩,(sameCover hm hn t tm higher).symm.trans covers⟩
         · rintro ⟨t,tm,⟨higher,lower⟩,covers⟩
-          exact ⟨t,tm,⟨higher,lower⟩,(sameCover xIn yIn t tm higher).trans covers⟩
-      simp only [visible,sameCover xIn yIn s sm above,anySame]
+          exact ⟨t,tm,⟨higher,lower⟩,(sameCover hm hn t tm higher).trans covers⟩
+      simp only [visible,sameCover hm hn s sm above,anySame]
     let selected := fun m : Mark => a < m.1 && m.1 < b && visible runs r s m.1
     have sameTest (m n : Mark) (hm : m ∈ added) (hn : n ∈ added) : selected m = selected n := by
-      have mIn := addedInGap m hm
-      have nIn := addedInGap n hn
-      have leA : (a < m.1) ↔ a < n.1 := by omega
-      have leB : (m.1 < b) ↔ n.1 < b := by omega
-      simp only [selected,leA,leB,sameVisible mIn nIn]
+      simp only [selected,(relation hm hn (outside a ends.1)).1,
+        (relation hm hn (outside b ends.2)).2,sameVisible hm hn]
     change balanceWhere selected added = 0
     by_cases someSelected : ∃ m ∈ added, selected m = true
     · obtain ⟨m,hm,yes⟩ := someSelected
@@ -528,6 +544,21 @@ theorem promotion_balance_above_of_clear_gap {runs : List Run} {r : Run} {added 
         fun yes => someSelected ⟨m,hm,yes⟩
       simp only [balanceWhere,noneSelected,List.map_nil,balance]
   · simp [balanceWhere,visible,above,balance]
+
+/-- If no higher endpoint lies in the gap, a balanced block is seen
+as a whole by any covered segment that sees one of its markers. -/
+theorem promotion_balance_above_of_clear_gap {runs : List Run} {r : Run} {added : List Mark}
+    (checked : check runs = true) (rMem : r ∈ runs)
+    {lo hi : Nat} (gap : (lo,hi) ∈ r.segments)
+    (addedInGap : ∀ m ∈ added, lo < m.1 ∧ m.1 < hi)
+    (balanced : balance (added.map Prod.snd) = 0)
+    (upperEnds : ∀ s ∈ runs, r.height < s.height →
+      ¬ (lo < s.start ∧ s.start < hi) ∧ ¬ (lo < s.finish ∧ s.finish < hi)) :
+    PromotionBalanceAbove runs r added :=
+  promotion_balance_above_of_clear_support checked rMem gap addedInGap balanced
+    (fun s mem above =>
+      ⟨fun h => (upperEnds s mem above).1 (h.inside_gap addedInGap),
+        fun h => (upperEnds s mem above).2 (h.inside_gap addedInGap)⟩)
 
 /-- Promote chosen visible rays in a single gap. At higher runs,
 the inserted rays are seen together or unseen together when no

@@ -15,10 +15,13 @@ def BlockedFourTurnFloorPromotion (w reduced : List Junction) : Prop :=
     BlockedFloorPromotionAt w reduced opening floor [ascent,descent,terminal] pre post rays ∧
     terminal.height < floor.height ∧
     let g := floor.gapBetweenMarks pre post
-    ¬ Arrangable 0 0 rays ((visibleInTraversalOrder [opening,floor,ascent,descent,terminal]
-      floor g.1 g.2).map Prod.snd) ∨
+    let base := [opening,floor,ascent,descent,terminal]
+    (¬ Arrangable 0 0 rays ((visibleInTraversalOrder base floor g.1 g.2).map Prod.snd) ∨
       (g.1 < opening.start ∧ opening.start < g.2) ∨
-      (floor.height < descent.height ∧ g.1 < ascent.finish ∧ ascent.finish < g.2)
+      (floor.height < descent.height ∧ g.1 < ascent.finish ∧ ascent.finish < g.2)) ∧
+    ∀ added, added.map Prod.snd = rays → VisibleRayPlacement base floor g.1 g.2 added →
+      MarkerSupportSpans added opening.start ∨
+        (floor.height < descent.height ∧ MarkerSupportSpans added ascent.finish)
 
 theorem BlockedFloorPromotion.with_four_turn_geometry {w reduced : List Junction}
     (blocked : BlockedFloorPromotion w reduced)
@@ -95,29 +98,47 @@ theorem BlockedFloorPromotion.with_four_turn_geometry {w reduced : List Junction
     have below := lt_of_le_of_ne (Nat.le_of_not_gt wrong) distinct
     have passes := List.all_eq_true.mp cd.2 b bMem
     simp [min_eq_right dc.le,max_eq_left dc.le,below,bc,hasFloor _ lo hi] at passes
+  have source (added : List Mark) (placed : VisibleRayPlacement base b g.1 g.2 added)
+      (m : Mark) (member : m ∈ added) : g.1 < m.1 ∧ m.1 < g.2 := by
+    obtain ⟨_,_,_,lo,hi,_⟩ := mem_visibleInTraversalOrder.mp (placed.2.1.subset member)
+    exact ⟨lo,hi⟩
+  have spans (added : List Mark) (labels : added.map Prod.snd = rays)
+      (placed : VisibleRayPlacement base b g.1 g.2 added) :
+      MarkerSupportSpans added a.start ∨ (b.height < d.height ∧ MarkerSupportSpans added c.finish) := by
+    classical
+    by_contra! avoided
+    have topClear : ¬ MarkerSupportSpans added c.finish := by
+      intro spans
+      obtain ⟨lo,hi⟩ := spans.inside_gap (source added placed)
+      exact avoided.2 (highIfTop lo hi) spans
+    have ends (s : Run) (mem : s ∈ base) (above : b.height < s.height) :
+        ¬ MarkerSupportSpans added s.start ∧ ¬ MarkerSupportSpans added s.finish := by
+      simp only [base,List.mem_cons,List.not_mem_nil,or_false] at mem
+      rcases mem with rfl | rfl | rfl | rfl | rfl
+      · refine ⟨avoided.1,fun spans => ?_⟩
+        have mid := (spans.inside_gap (source added placed)).2
+        rw [ab.1.1] at mid
+        omega
+      · exact ((Nat.lt_irrefl _) above).elim
+      · refine ⟨fun spans => ?_,topClear⟩
+        have mid := (spans.inside_gap (source added placed)).1
+        rw [← bcJoin.1.1] at mid
+        omega
+      · exact ⟨by simpa only [← cd.1.1] using topClear,
+          fun spans => noBottom above (spans.inside_gap (source added placed))⟩
+      · exact ((Nat.lt_irrefl _) (terminalBelow.trans above)).elim
+    obtain ⟨s,mem,above,x,y,segment,affected,wrong⟩ := obstruction added labels placed
+    have addedZero : balance (added.map Prod.snd) = 0 := labels ▸ balanced
+    exact wrong (promotion_balance_above_of_clear_support checked bMem seg (source added placed) addedZero ends
+      s mem (fun eq => above.ne' (congrArg Run.height eq)) x y segment affected)
   refine ⟨a,b,c,d,e,pre,post,rays,⟨spells,checked,marks,nonempty,balanced,read,covered,obstruction⟩,
-    terminalBelow,?_⟩
+    terminalBelow,?_,spans⟩
   classical
-  change ¬ Arrangable 0 0 rays ((visibleInTraversalOrder base b g.1 g.2).map Prod.snd) ∨
-    (g.1 < a.start ∧ a.start < g.2) ∨ (b.height < d.height ∧ g.1 < c.finish ∧ c.finish < g.2)
-  by_contra! avoided
-  have topClear : ¬ (g.1 < c.finish ∧ c.finish < g.2) :=
-    fun ⟨lo,hi⟩ => (not_lt_of_ge (avoided.2.2 (highIfTop lo hi) lo)) hi
-  have ends (s : Run) (mem : s ∈ base) (above : b.height < s.height) :
-      ¬ (g.1 < s.start ∧ s.start < g.2) ∧ ¬ (g.1 < s.finish ∧ s.finish < g.2) := by
-    simp only [base,List.mem_cons,List.not_mem_nil,or_false] at mem
-    rcases mem with rfl | rfl | rfl | rfl | rfl
-    · exact ⟨fun ⟨lo,hi⟩ => (not_lt_of_ge (avoided.2.1 lo)) hi,by rw [ab.1.1]; omega⟩
-    · exact ((Nat.lt_irrefl _) above).elim
-    · exact ⟨by rw [← bcJoin.1.1]; omega,topClear⟩
-    · exact ⟨by simpa only [← cd.1.1] using topClear,noBottom above⟩
-    · exact ((Nat.lt_irrefl _) (terminalBelow.trans above)).elim
-  obtain ⟨added,labels,placed⟩ := exists_visible_ray_placement checked b g.1 g.2 nonempty avoided.1
-  obtain ⟨s,mem,above,x,y,segment,affected,wrong⟩ := obstruction added labels placed
-  have fit : Arrangable 0 0 (added.map Prod.snd) ((visibleInTraversalOrder base b g.1 g.2).map Prod.snd) :=
-    by rw [labels]; exact avoided.1
-  have stays := VisibleRayPlacement.balance_above_of_clear_gap (past := [a]) (future := [c,d,e])
-    checked pre added post marks placed covered fit ends
-  exact wrong (stays s mem (fun eq => above.ne' (congrArg Run.height eq)) x y segment affected)
+  by_cases fit : Arrangable 0 0 rays ((visibleInTraversalOrder base b g.1 g.2).map Prod.snd)
+  · obtain ⟨added,labels,placed⟩ := exists_visible_ray_placement checked b g.1 g.2 nonempty fit
+    exact Or.inr ((spans added labels placed).imp
+      (fun h => h.inside_gap (source added placed))
+      (fun h => ⟨h.1,h.2.inside_gap (source added placed)⟩))
+  · exact Or.inl fit
 
 end MapFolding.GluingCandidate

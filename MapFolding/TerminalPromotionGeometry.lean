@@ -64,7 +64,9 @@ def FourTurnPromotionGeometry (past : List Run) (r : Run) (pre post : List Mark)
     let station := if a.height < r.height then b.finish else a.start
     g.2 ≤ a.finish ∧
     (¬ Arrangable 0 0 gap ((visibleInTraversalOrder (past ++ [r]) r g.1 g.2).map Prod.snd) ∨
-      (g.1 < c.finish ∧ c.finish < g.2) ∨ (g.1 < station ∧ station < g.2))
+      (g.1 < c.finish ∧ c.finish < g.2) ∨ (g.1 < station ∧ station < g.2)) ∧
+    ∀ added, added.map Prod.snd = gap → VisibleRayPlacement (past ++ [r]) r g.1 g.2 added →
+      MarkerSupportSpans added c.finish ∨ MarkerSupportSpans added station
 
 /-- In a checked four-turn valley at a blocked terminal cut, the floor
 is lower than the terminal run. If a placement exists, a change in the
@@ -76,7 +78,7 @@ theorem BlockedTerminalPromotionAt.four_turn_geometry
     (turns : w.filter (fun j => !j.switchWalls) = [Junction.east,Junction.west,Junction.east,Junction.east]) :
     FourTurnPromotionGeometry past r pre post gap := by
   have spellTurns := blocked.turns.trans turns
-  obtain ⟨spells,checked,marks,nonempty,_,_,covered,obstruction⟩ := blocked
+  obtain ⟨spells,checked,marks,nonempty,balanced,_,covered,obstruction⟩ := blocked
   obtain ⟨a,b,c,d,rfl,ba,bc,dc,rd⟩ := read_four_turn_run_heights checked spellTurns
   let base := [a,b,c,d,r]
   let g := r.gapBetweenMarks pre post
@@ -145,44 +147,47 @@ theorem BlockedTerminalPromotionAt.four_turn_geometry
       omega
     · rw [Run.right,max_eq_left bOrder,← nearAB.1] at covers
       omega
-  refine ⟨a,b,c,d,rfl,floorBelow,hiBound,?_⟩
   let station := if a.height < r.height then b.finish else a.start
-  change ¬ Arrangable 0 0 gap ((visibleInTraversalOrder base r g.1 g.2).map Prod.snd) ∨
-    (g.1 < c.finish ∧ c.finish < g.2) ∨ (g.1 < station ∧ station < g.2)
-  classical
-  by_contra! avoided
-  have otherClear : ¬ (g.1 < station ∧ station < g.2) := fun h => (not_lt_of_ge (avoided.2.2 h.1)) h.2
-  have ascentClear : ¬ (g.1 < c.finish ∧ c.finish < g.2) := fun h => (not_lt_of_ge (avoided.2.1 h.1)) h.2
-  have noWest : ¬ (g.1 < c.start ∧ c.start < g.2) := by
-    by_cases below : a.height < r.height
-    · simpa only [station,below,ite_true,nearBC.1] using otherClear
-    · obtain ⟨low,mem,sub,lo,_⟩ := coverAt g.1 le_rfl width
-      have eq := (lowerRun mem sub).resolve_left (fun h => below (h ▸ sub))
-      rw [eq,Run.left,min_eq_right bOrder,nearBC.1] at lo
-      omega
-  have ends (s : Run) (mem : s ∈ base) (above : r.height < s.height) :
-      ¬ (g.1 < s.start ∧ s.start < g.2) ∧ ¬ (g.1 < s.finish ∧ s.finish < g.2) := by
-    simp only [base,List.mem_cons,List.not_mem_nil,or_false] at mem
-    rcases mem with rfl | rfl | rfl | rfl | rfl
-    · refine ⟨?_,by omega⟩
-      simpa only [station,ite_eq_right (not_lt_of_ge above.le)] using otherClear
-    · exact (not_lt_of_ge floorBelow.le above).elim
-    · exact ⟨noWest,ascentClear⟩
-    · exact ⟨by simpa only [← nearCD.1] using ascentClear,by rw [nearDR.1]; omega⟩
-    · exact ((Nat.lt_irrefl _) above).elim
-  obtain ⟨added,labels,placed⟩ := exists_visible_ray_placement checked r g.1 g.2 nonempty avoided.1
-  obtain ⟨s,mem,above,x,y,segment,affected,wrong⟩ := obstruction added labels placed
-  have source m (member : m ∈ added) : g.1 < m.1 ∧ m.1 < g.2 := by
+  have source (added : List Mark) (placed : VisibleRayPlacement base r g.1 g.2 added)
+      (m : Mark) (member : m ∈ added) : g.1 < m.1 ∧ m.1 < g.2 := by
     obtain ⟨_,_,_,lo,hi,_⟩ := mem_visibleInTraversalOrder.mp (placed.2.1.subset member)
     exact ⟨lo,hi⟩
-  have lowerZero := (balance_visibleInTraversalOrder base r g.1 g.2).trans
-    (balance_of_check checked rMem seg covered)
-  have total := avoided.1.total_balance
-  rw [lowerZero,Int.zero_add,Int.add_zero] at total
-  have addedZero : balance (added.map Prod.snd) = 0 := (congrArg balance labels).trans total.symm
-  exact wrong (promotion_balance_above_of_clear_gap checked rMem seg source addedZero ends
-    s mem (fun eq => above.ne' (congrArg Run.height eq)) x y segment affected)
-
+  have spans (added : List Mark) (labels : added.map Prod.snd = gap)
+      (placed : VisibleRayPlacement base r g.1 g.2 added) :
+      MarkerSupportSpans added c.finish ∨ MarkerSupportSpans added station := by
+    classical
+    by_contra! avoided
+    have noWest : ¬ MarkerSupportSpans added c.start := by
+      by_cases below : a.height < r.height
+      · simpa only [station,below,ite_true,nearBC.1] using avoided.2
+      · obtain ⟨low,mem,sub,lo,_⟩ := coverAt g.1 le_rfl width
+        have eq := (lowerRun mem sub).resolve_left (fun h => below (h ▸ sub))
+        rw [eq,Run.left,min_eq_right bOrder,nearBC.1] at lo
+        exact fun spans => (not_lt_of_ge lo) (spans.inside_gap (source added placed)).1
+    have ends (s : Run) (mem : s ∈ base) (above : r.height < s.height) :
+        ¬ MarkerSupportSpans added s.start ∧ ¬ MarkerSupportSpans added s.finish := by
+      simp only [base,List.mem_cons,List.not_mem_nil,or_false] at mem
+      rcases mem with rfl | rfl | rfl | rfl | rfl
+      · refine ⟨?_,fun spans => (not_lt_of_ge hiBound) (spans.inside_gap (source added placed)).2⟩
+        simpa only [station,ite_eq_right (not_lt_of_ge above.le)] using avoided.2
+      · exact (not_lt_of_ge floorBelow.le above).elim
+      · exact ⟨noWest,avoided.1⟩
+      · exact ⟨by simpa only [← nearCD.1] using avoided.1,fun spans => by
+          have mid := (spans.inside_gap (source added placed)).1
+          rw [nearDR.1] at mid
+          omega⟩
+      · exact ((Nat.lt_irrefl _) above).elim
+    obtain ⟨s,mem,above,x,y,segment,affected,wrong⟩ := obstruction added labels placed
+    have addedZero : balance (added.map Prod.snd) = 0 := labels ▸ balanced
+    exact wrong (promotion_balance_above_of_clear_support checked rMem seg (source added placed) addedZero ends
+      s mem (fun eq => above.ne' (congrArg Run.height eq)) x y segment affected)
+  refine ⟨a,b,c,d,rfl,floorBelow,hiBound,?_,spans⟩
+  classical
+  by_cases fit : Arrangable 0 0 gap ((visibleInTraversalOrder base r g.1 g.2).map Prod.snd)
+  · obtain ⟨added,labels,placed⟩ := exists_visible_ray_placement checked r g.1 g.2 nonempty fit
+    exact Or.inr ((spans added labels placed).imp
+      (fun h => h.inside_gap (source added placed)) (fun h => h.inside_gap (source added placed)))
+  · exact Or.inl fit
 
 /-- A blocked promotion with the geometry of its four-turn drawing. -/
 def BlockedFourTurnTerminalPromotion (w reduced : List Junction) : Prop :=
