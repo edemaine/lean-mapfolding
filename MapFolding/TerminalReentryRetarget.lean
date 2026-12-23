@@ -8,14 +8,13 @@ namespace MapFolding.GluingCandidate
 
 open JunctionInterval RayMatching TunnelWallOrder StackAssembly
 
-/-- The earlier terminal block can be deleted, preserving the later
-descent and departure at the anchor, or a retained link blocks the
-new east turn by connecting the inside to the outside of the old turn. -/
-def FarTerminalRetargetOutcome {w : List Junction} (d : UnmarkedAscentExteriorData w)
+/-- A shorter word obtained by deleting the earlier terminal block,
+with the later departure and the surviving wall comparisons preserved. -/
+def FarTerminalShortening {w : List Junction} (d : UnmarkedAscentExteriorData w)
     (reentry anchor : Fin w.length) : Prop :=
-  (let reduced := w.take d.finalEast.val ++ Junction.east :: w.drop (reentry.val+1)
-   let ending := d.ending.drop (reentry.val+1-d.terminal.start)
-   reduced.Sublist w ∧ reduced.length < w.length ∧
+  let reduced := w.take d.finalEast.val ++ Junction.east :: w.drop (reentry.val+1)
+  let ending := d.ending.drop (reentry.val+1-d.terminal.start)
+  reduced.Sublist w ∧ reduced.length < w.length ∧
      ∃ layout : TunnelWallOrder d.first reduced.get,
        ∃ col : Fin (reduced.length+1) → Fin (w.length+1),
        (∀ p, (col p).val = if p.val ≤ d.finalEast.val then p.val else p.val+(reentry.val-d.finalEast.val)) ∧
@@ -27,7 +26,13 @@ def FarTerminalRetargetOutcome {w : List Junction} (d : UnmarkedAscentExteriorDa
          outer.start = d.pos.d.start ∧ terminal.start = d.terminal.start ∧
          ascent.val = d.pos.v.val ∧
          ∃ departure : TerminalDeparture outer terminal layout ascent,
-           departure.edge.val = anchor.val-reentry.val-1) ∨
+           departure.edge.val = anchor.val-reentry.val-1
+
+/-- The earlier terminal block can be deleted or a retained link blocks
+the new turn by connecting its old inner tunnel to the exterior. -/
+def FarTerminalRetargetOutcome {w : List Junction} (d : UnmarkedAscentExteriorData w)
+    (reentry anchor : Fin w.length) : Prop :=
+  FarTerminalShortening d reentry anchor ∨
   (∃ k : Fin w.length, (k < d.finalEast ∨ reentry < k) ∧ k.val%2 = d.finalEast.val%2 ∧
     (let t := wallInterval d.layout.wallRank
      (InsideTunnel (t k.castSucc) (t d.finalEast.succ) ∧

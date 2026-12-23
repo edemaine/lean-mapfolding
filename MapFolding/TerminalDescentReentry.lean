@@ -1,5 +1,5 @@
 import MapFolding.NearTerminalReturn
-import MapFolding.TerminalReentryRetarget
+import MapFolding.RetargetedTerminalFloor
 
 /-! Follow a later visit to the descent back to its re-entry ray. -/
 
@@ -10,7 +10,8 @@ open JunctionInterval RayMatching TunnelWallOrder StackAssembly
 /-- A return from the exterior to the first descent tunnel can be traced
 back to an earlier entry. A near entry yields a ray shortcut between
 the two cuts. A far entry supplies a match of the complete descent
-and either retargets the final east turn or exhibits a retained crossing. -/
+and either exhibits a retained crossing or retargets the final east turn
+and follows the exterior floor to the later departure. -/
 def TerminalDescentReturn {w : List Junction} (d : UnmarkedAscentExteriorData w)
     (anchor : Fin w.length) : Prop :=
   ∃ reentry : Fin w.length,
@@ -25,7 +26,8 @@ def TerminalDescentReturn {w : List Junction} (d : UnmarkedAscentExteriorData w)
       ¬ InsideTunnel (wallInterval d.layout.wallRank reentry.castSucc)
         (wallInterval d.layout.wallRank d.finalEast.castSucc) ∧
       Arrangable 0 0 (d.before ++ [d.last]) (d.backwardTerminalSlice anchor reentry) ∧
-      FarTerminalRetargetOutcome d reentry anchor))
+      FarTerminalRetargetOutcome d reentry anchor ∧
+      (FarTerminalShortening d reentry anchor → FarTerminalFloorContinuation d reentry anchor)))
 
 /-- The bridge itself enters the first descent tunnel or closes a
 return through that tunnel. -/
@@ -216,9 +218,16 @@ theorem UnmarkedAscentExteriorData.descent_reentry_before {w : List Junction}
       rwa [endsAt]
     have matched := d.match_of_far_descent_reentry before ordered anchorPage outsideAscent side leaves
       matchedPart matchedStart matchedRoute startMatch endMatch
+    have afterEast : d.finalEast < r := by
+      have departureAt : border.val = d.terminal.start+d.departure.edge.val := rfl
+      have terminalStart := d.terminalStart
+      change border.val < r.val at before
+      change d.finalEast.val < r.val
+      omega
     exact Or.inr ⟨long,side,enters,leaves,matched,
       d.retarget_far_terminal_reentry before ordered side anchorPage leaves outsideAscent enters
-        matchedPart matchedStart matchedRoute startMatch endMatch matched⟩
+        matchedPart matchedStart matchedRoute startMatch endMatch matched,
+      fun shortened => shortened.exterior_floor afterEast ordered⟩
   · rw [outerEnd] at page
     have side : r.val%2 = d.pos.v.val%2 := by
       have eastFits := d.pos.v.isLt
