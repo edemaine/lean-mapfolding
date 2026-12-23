@@ -41,9 +41,8 @@ theorem flatFoldable_of_opening_return_word
           InsideTunnel (wallInterval layout.wallRank j.succ) (wallInterval layout.wallRank exit.succ)) ∨
         (InsideTunnel (wallInterval layout.wallRank j.castSucc) (wallInterval layout.wallRank exit.succ) ∧
           InsideTunnel (wallInterval layout.wallRank j.succ) (wallInterval layout.wallRank exit.castSucc))) →
-      ∀ a b, let e := link word j a
-        ¬ Alternates (layout.wallRank e.1).val (layout.wallRank e.2).val
-          (layout.wallRank (b,entry.castSucc)).val (layout.wallRank (b,exit.succ)).val) :
+      InsideTunnel (wallInterval layout.wallRank j.castSucc) (wallInterval layout.wallRank entry.castSucc) ∨
+        InsideTunnel (wallInterval layout.wallRank j.succ) (wallInterval layout.wallRank entry.castSucc)) :
     FlatFoldable (Assignment.fromJunctions first
       ((List.ofFn word).take entry.val ++ Junction.west :: (List.ofFn word).drop (exit.val+1)).get) := by
   let d := exit.val-entry.val
@@ -94,7 +93,7 @@ theorem flatFoldable_of_opening_return_word
   obtain ⟨shorter,_⟩ := contraction (by
     intro j ne same
     dsimp only
-    intro bridge a b
+    intro bridge
     let kept := eraseBlockCut seam j d
     let original := kept.cast size
     have retained : original < entry ∨ exit < original := by
@@ -115,10 +114,9 @@ theorem flatFoldable_of_opening_return_word
     have pre : kept.castSucc.cast (congrArg (·+1) size) = original.castSucc := Fin.ext rfl
     have post : kept.succ.cast (congrArg (·+1) size) = original.succ := Fin.ext rfl
     dsimp only [kept,original] at pre post
-    have actualBridge := clearBridge original retained retainedPage
-      (by simpa only [interval,oldExit,castPre,castPost,pre,post] using bridge) a b
-    simpa only [link,placed,wallRank_val_castLength,oldEntry,oldExit,castPre,castPost,pre,post,original,kept]
-      using actualBridge)
+    have clear := clearBridge original retained retainedPage
+      (by simpa only [interval,oldExit,castPre,castPost,pre,post] using bridge)
+    simpa only [interval,oldEntry,castPre,pre,post] using clear)
   have result := flatFoldable_of_layout_ofFn shorter
   rw [ofFn_shortcut_word] at result
   have reads : List.ofFn (fun j : Fin (m+d) => word (j.cast size)) = List.ofFn word := by

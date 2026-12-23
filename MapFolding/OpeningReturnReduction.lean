@@ -131,7 +131,6 @@ theorem reduce_balanced_opening_return
       (Fin.last intervals.tailRays.reverse.length) ((reverseRayRun left pos.a).junction j).succ)
     (equal : balance intervals.priorRays = balance (left.reverse.take j.val))
     (clearBridge : let back := layout.reverse
-      let word := fun k : Fin w.length => (w.get k.rev).reverseTurn
       let entry := suffix.entry.rev
       let exit := (reverseRayRun left pos.a).junction j
       ∀ k : Fin w.length, (k < entry ∨ exit < k) → k.val%2 = entry.val%2 →
@@ -139,9 +138,8 @@ theorem reduce_balanced_opening_return
           InsideTunnel (wallInterval back.wallRank k.succ) (wallInterval back.wallRank exit.succ)) ∨
         (InsideTunnel (wallInterval back.wallRank k.castSucc) (wallInterval back.wallRank exit.succ) ∧
           InsideTunnel (wallInterval back.wallRank k.succ) (wallInterval back.wallRank exit.castSucc))) →
-      ∀ a b, let e := link word k a
-        ¬ Alternates (back.wallRank e.1).val (back.wallRank e.2).val
-          (back.wallRank (b,entry.castSucc)).val (back.wallRank (b,exit.succ)).val) :
+      InsideTunnel (wallInterval back.wallRank k.castSucc) (wallInterval back.wallRank entry.castSucc) ∨
+        InsideTunnel (wallInterval back.wallRank k.succ) (wallInterval back.wallRank entry.castSucc)) :
     let cut := ((reverseRayRun left pos.a).junction j).rev
     let reduced := w.take cut.val ++ Junction.east :: w.drop (suffix.entry.val+1)
     reduced.length < w.length ∧ FlatFoldable (Assignment.fromJunctions first reduced.get) ∧
@@ -194,7 +192,6 @@ theorem reduce_balanced_opening_return
       (wallInterval layout.reverse.wallRank exit.castSucc) := by
     change InsideTunnel (wallInterval layout.wallRank entry.succ.rev)
       (wallInterval layout.wallRank exit.castSucc.rev)
-
     simpa only [entry,exit,Fin.rev_succ,Fin.rev_castSucc,Fin.rev_rev] using nestedOfBalance equal
   change w.get exit.rev = w.get (terminal.junction edge) at label
   have folded := flatFoldable_of_opening_return_word layout.reverse entryBeforeExit entryPage exitPage

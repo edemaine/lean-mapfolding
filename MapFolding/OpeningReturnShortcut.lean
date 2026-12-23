@@ -1,4 +1,4 @@
-import MapFolding.TerminalReturnShortcut
+import MapFolding.OpeningBridgeClear
 
 namespace MapFolding.TunnelWallOrder
 
@@ -113,9 +113,8 @@ theorem exists_wall_order_of_opening_return_shortcut
           InsideTunnel (wallInterval layout.wallRank kept.succ) (wallInterval layout.wallRank exit.succ)) ∨
         (InsideTunnel (wallInterval layout.wallRank kept.castSucc) (wallInterval layout.wallRank exit.succ) ∧
           InsideTunnel (wallInterval layout.wallRank kept.succ) (wallInterval layout.wallRank exit.castSucc))) →
-      ∀ a b, let e := link word kept a
-        ¬ Alternates (layout.wallRank e.1).val (layout.wallRank e.2).val
-          (layout.wallRank (b,entry.castSucc)).val (layout.wallRank (b,exit.succ)).val) :
+      InsideTunnel (wallInterval layout.wallRank kept.castSucc) (wallInterval layout.wallRank entry.castSucc) ∨
+        InsideTunnel (wallInterval layout.wallRank kept.succ) (wallInterval layout.wallRank entry.castSucc)) :
     ∃ shortened : TunnelWallOrder first (fun j => if j = seam then Junction.west else eraseBlockWord seam word j),
       ∀ a b, shortened.wallRank a < shortened.wallRank b ↔
         layout.eraseBlockCoord seam a < layout.eraseBlockCoord seam b := by
@@ -189,6 +188,8 @@ theorem exists_wall_order_of_opening_return_shortcut
     · exact Or.inl ⟨left,high⟩
     · exact Or.inr ⟨low,right⟩
     · exact (separated right high).elim
-  exact clearBridge j ne same bridge a b crosses
+  have clear := (opening_bridge_clear_iff_inside_entry layout notEntry keptPage exitRay step bridge).mpr
+    (clearBridge j ne same bridge)
+  exact clear a b crosses
 
 end MapFolding.TunnelWallOrder

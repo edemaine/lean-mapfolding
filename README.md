@@ -1540,8 +1540,12 @@ tunnels to nest. The order of their walls determines the balance difference
 between the earlier floor and the visited opening rays. When both blocks
 have equal balance and the retained bridge rays clear the shortcut,
 contracting to the opening turn produces a shorter flat-foldable word.
-An obstructing ray must connect tunnels strictly inside the two tunnels
-of the exit ray.
+A retained ray can obstruct the shortcut only if it joins the two
+exit tunnels. It clears the shortcut exactly when its endpoint on the
+retained side lies inside the smaller entry tunnel. The ascent rules
+out bridge rays from the floor entry through the terminal departure.
+[OpeningBridgeClear.lean](MapFolding/OpeningBridgeClear.lean)
+[OpeningReturnAscent.lean](MapFolding/OpeningReturnAscent.lean)
 A matched terminal departure or a match within the floor window in the
 shorter word lifts back to the original word.
 [OpeningReturnBalance.lean](MapFolding/OpeningReturnBalance.lean)
