@@ -1,3 +1,4 @@
+import MapFolding.TerminalDepartureDiagram
 import MapFolding.UnmarkedAscentDeparture
 
 /-! Recover the balanced floor match for the part of a terminal descent before it leaves the ascent. -/
@@ -67,6 +68,100 @@ theorem terminal_departure_has_floor_window
   exact ⟨covered ++ rest,beyond,split,by simpa only [List.append_nil] using fit.append extra,
     departure.matchPrefix, by simpa only [balance_append] using balanced⟩
 
+/-- The terminal prefix matches inside the descent's floor window and
+the part after the departure matches the exterior floor. -/
+def MatchedTerminalDeparture (w : List Junction) : Prop :=
+  ∃ (left pre window beyond ascent right followed extension : List Ray),
+    followed ≠ [] ∧ extension ≠ [] ∧
+    w = valleyLabels left ++ [Junction.east] ++ valleyLabels (pre ++ (window.reverse ++ beyond)) ++
+      [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right ++
+      [Junction.east] ++ valleyLabels (followed ++ extension) ∧
+    Arrangable 0 0 followed window ∧ Arrangable 0 0 right.reverse followed ∧
+    Arrangable 0 0 ascent.reverse (right ++ beyond) ∧ ∃ net, Arrangable 0 net extension pre.reverse
+
+theorem MatchedTerminalDeparture.accepted {w : List Junction}
+    (shape : MatchedTerminalDeparture w) : solveWordCached w = true := by
+  obtain ⟨left,pre,window,beyond,ascent,right,followed,extension,marked,continues,rfl,inner,copy,fit,net,ext⟩ :=
+    shape
+  obtain ⟨runs,checked,reads⟩ := RayDiagram.exists_check_departing_terminal_window left pre window beyond
+    ascent right followed extension marked continues inner copy fit ext
+  exact (AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨runs,reads,checked⟩
+
+theorem MatchedTerminalDeparture.accepted_either_direction {w : List Junction}
+    (shape : MatchedTerminalDeparture w ∨ MatchedTerminalDeparture (reverseWord w)) :
+    solveWordCached w = true := by
+  rcases shape with forward | backward
+  · exact forward.accepted
+  · rw [← solveWordCached_reverseWord w]
+    exact backward.accepted
+
+/-- The inner floor match and a matched continuation give a checked drawing
+through the departure with arbitrary exterior floor balance. -/
+theorem MatchedTerminalDeparture.of_matched_extension
+    {w : List Junction} {first : Bool} {left floor before ending : List Ray} {last : Ray}
+    (layout : TunnelWallOrder first w.get)
+    (pos : ThreeTurnRayPositions w left floor [] (before ++ [last]))
+    (suffix : UnmarkedFloorSuffix pos.b pos.d layout pos.e pos.u pos.v)
+    (terminal : JunctionInterval w.length ending.length)
+    {finalEast : Fin w.length} (finalKind : w.get finalEast = .east)
+    (outerEnd : pos.d.start+(before ++ [last]).length = finalEast.val)
+    (terminalStart : terminal.start = finalEast.val+1)
+    (terminalReads : ∀ j, w.get (terminal.junction j) = (ending.get j).junction)
+    (departure : TerminalDeparture pos.d terminal layout pos.v)
+    {net : Int}
+    (fitExtension : Arrangable 0 net (ending.drop departure.edge.val) suffix.prefixRays.reverse)
+    (read : w = valleyLabels left ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west,Junction.east] ++
+      valleyLabels (before ++ [last]) ++ [Junction.east] ++ valleyLabels ending) :
+    MatchedTerminalDeparture w := by
+  obtain ⟨window,beyond,split,inner,copy,fitAscent⟩ :=
+    terminal_departure_has_floor_window layout pos suffix terminal finalKind outerEnd terminalStart
+      terminalReads departure
+  let extension := ending.drop departure.edge.val
+  have continues : extension ≠ [] := by
+    intro empty
+    have len := congrArg List.length empty
+    change (ending.drop departure.edge.val).length = 0 at len
+    have bound := departure.edge.isLt
+    rw [List.length_drop] at len
+    omega
+  have marked : ending.take departure.edge.val ≠ [] := by
+    intro empty
+    have zero := congrArg List.length empty
+    rw [List.length_take_of_le departure.edge.isLt.le,List.length_nil] at zero
+    have atStart : (Fin.last departure.edge.val : Fin (departure.edge.val+1)) = 0 := Fin.ext zero
+    have finish := departure.finish
+    rw [atStart,departure.start] at finish
+    have lengths := congrArg Fin.val finish
+    simp only [Fin.val_last,Fin.val_zero,List.length_append,List.length_singleton] at lengths
+    omega
+  have endRead : ending.take departure.edge.val ++ extension = ending :=
+    List.take_append_drop _ _
+  have floorRead : suffix.prefixRays ++ (window.reverse ++ beyond) = floor :=
+    (congrArg (suffix.prefixRays ++ ·) split).symm.trans suffix.split
+  refine ⟨left,suffix.prefixRays,window,beyond,[],before ++ [last],_,extension,marked,continues,
+    ?_,inner,copy,.done (by simpa using fitAscent),net,fitExtension⟩
+  simpa only [floorRead,endRead,valleyLabels,List.map_nil,List.nil_append,List.cons_append,List.append_assoc]
+    using read
+
+theorem solveWordCached_of_departure_with_matched_extension
+    {w : List Junction} {first : Bool} {left floor before ending : List Ray} {last : Ray}
+    (layout : TunnelWallOrder first w.get)
+    (pos : ThreeTurnRayPositions w left floor [] (before ++ [last]))
+    (suffix : UnmarkedFloorSuffix pos.b pos.d layout pos.e pos.u pos.v)
+    (terminal : JunctionInterval w.length ending.length)
+    {finalEast : Fin w.length} (finalKind : w.get finalEast = .east)
+    (outerEnd : pos.d.start+(before ++ [last]).length = finalEast.val)
+    (terminalStart : terminal.start = finalEast.val+1)
+    (terminalReads : ∀ j, w.get (terminal.junction j) = (ending.get j).junction)
+    (departure : TerminalDeparture pos.d terminal layout pos.v)
+    {net : Int}
+    (fitExtension : Arrangable 0 net (ending.drop departure.edge.val) suffix.prefixRays.reverse)
+    (read : w = valleyLabels left ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west,Junction.east] ++
+      valleyLabels (before ++ [last]) ++ [Junction.east] ++ valleyLabels ending) :
+    solveWordCached w = true :=
+  (MatchedTerminalDeparture.of_matched_extension layout pos suffix terminal finalKind
+    outerEnd terminalStart terminalReads departure fitExtension read).accepted
+
 /-- If the exterior floor is balanced, its match can extend the window
 of a departing terminal run. The extra terminal rays and unused floor
 rays contribute opposite balances at the last cut. -/
@@ -87,51 +182,8 @@ theorem solveWordCached_of_departure_into_balanced_exterior_floor
     (read : w = valleyLabels left ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west,Junction.east] ++
       valleyLabels (before ++ [last]) ++ [Junction.east] ++ valleyLabels ending) :
     solveWordCached w = true := by
-  obtain ⟨window,beyond,split,inner,copy,fitAscent⟩ :=
-    terminal_departure_has_floor_window layout pos suffix terminal finalKind outerEnd terminalStart
-      terminalReads departure
-  let extension := ending.drop departure.edge.val
-  have marked : extension ≠ [] := by
-    intro empty
-    have len := congrArg List.length empty
-    change (ending.drop departure.edge.val).length = 0 at len
-    have bound := departure.edge.isLt
-    rw [List.length_drop] at len
-    omega
-  obtain ⟨extra,label,rest,exteriorSplit,extensionFit⟩ := fitExtension.prefix_ending_at_match marked
-  have coveredBalance := extensionFit.total_balance
-  change balance (extra ++ [label]) = 0 + balance extension + 0 at coveredBalance
-  have restBalance : balance rest = -balance extension := by
-    have total : balance suffix.prefixRays.reverse = 0 := (balance_reverse _).trans balancedExterior
-    rw [exteriorSplit,balance_append] at total
-    omega
-  have floorEq : ([] : List Ray) ++ ((window ++ (extra ++ [label])) ++ rest).reverse ++ beyond = floor := by
-    have exterior := congrArg List.reverse exteriorSplit
-    rw [List.reverse_reverse] at exterior
-    calc
-      _ = suffix.prefixRays ++ (window.reverse ++ beyond) := by
-        rw [exterior]
-        simp only [List.nil_append,List.reverse_append,List.append_assoc]
-      _ = floor := (congrArg (suffix.prefixRays ++ ·) split).symm.trans suffix.split
-  have endEq : ending = ending.take departure.edge.val ++ extension :=
-    (List.take_append_drop _ _).symm
-  have combined : Arrangable 0 0 ending (window ++ (extra ++ [label])) := by
-    rw [endEq]
-    exact inner.append extensionFit
-  have copyToEnd : Arrangable 0 (balance extension) (before ++ [last]).reverse ending := by
-    have extraFit : Arrangable (-0) (balance extension) [] extension := .done (by simp)
-    have all := copy.append extraFit
-    simp only [List.append_nil] at all
-    exact endEq.symm ▸ all
-  have hasEnding : ending ≠ [] := fun empty => marked (by simp [extension,empty])
-  refine DescentWithinFloorWindow.accepted ⟨left,[],window ++ (extra ++ [label]),rest,beyond,[],
-    (before ++ [last]).reverse,[],ending,?_,hasEnding,combined,?_,balance extension,copyToEnd,
-    .done (by simpa using restBalance)⟩
-  · have wordRead := congrArg (fun f : List Ray =>
-        valleyLabels left ++ [Junction.east] ++ valleyLabels f ++ [Junction.west,Junction.east] ++
-          valleyLabels (before ++ [last]) ++ [Junction.east] ++ valleyLabels ending) floorEq.symm
-    simpa only [List.append_nil,List.reverse_reverse,valleyLabels,List.map_nil,List.nil_append,
-      List.cons_append,List.append_assoc] using read.trans wordRead
-  · exact .done (by simpa only [List.append_nil,List.reverse_reverse,List.reverse_nil,Int.add_zero] using fitAscent)
+  have _ := balancedExterior
+  exact solveWordCached_of_departure_with_matched_extension layout pos suffix terminal
+    finalKind outerEnd terminalStart terminalReads departure fitExtension read
 
 end MapFolding.GluingCandidate
