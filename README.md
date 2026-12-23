@@ -1514,10 +1514,14 @@ static fold if the intervening ray links between the departure tunnels
 clear the shortcut.
 [TerminalReturnBlock.lean](MapFolding/TerminalReturnBlock.lean)
 [TerminalReturnShortcut.lean](MapFolding/TerminalReturnShortcut.lean)
-A matched terminal departure of the shorter word lifts through this
-contraction. One boundary ray is retained and the other rays form a
-balanced insertion in the floor, preserving the existing matches.
+The indexed floor return gives a shorter fold or a ray crossing the
+shortcut. A matched departure or a match within the floor window in the
+shorter word lifts to the original. One boundary ray is retained and
+the other rays form a balanced floor insertion. The north-opening
+induction supplies acceptance of the shorter word.
+[ExteriorFloorReturnReduction.lean](MapFolding/ExteriorFloorReturnReduction.lean)
 [TerminalReturnExpansion.lean](MapFolding/TerminalReturnExpansion.lean)
+[NorthExteriorFloorReduction.lean](MapFolding/NorthExteriorFloorReduction.lean)
 
 When the exterior floor runs out first, the visited terminal tunnels
 certify a matched terminal departure for a proper prefix of the terminal

@@ -117,4 +117,42 @@ theorem flatFoldable_iff_reverseWord (first : Bool) (w : List Junction) :
       (reverseWord_reverseWord w)
   exact ⟨forward w, fun folded => same ▸ forward (reverseWord w) folded⟩
 
+/-- Read the reversed indexed junctions as the reversed compass word. -/
+theorem ofFn_reversed_letters (w : List Junction) :
+    List.ofFn (fun j : Fin w.length => (w.get j.rev).reverseTurn) = reverseWord w := by
+  apply List.ext_getElem
+  · simp
+  · intro i li ri
+    simp only [List.getElem_ofFn,reverseWord,List.getElem_map,List.getElem_reverse,
+      List.get_eq_getElem,Fin.val_rev]
+    congr 2
+    omega
+
+/-- Reversing a shortcut reverses its letter and exchanges its two cut indices. -/
+theorem reverseWord_take_shortcut (w : List Junction) (lo hi : Fin w.length) (shortcut : Junction) :
+    reverseWord ((reverseWord w).take hi.rev.val ++ shortcut :: (reverseWord w).drop (lo.rev.val+1)) =
+      w.take lo.val ++ shortcut.reverseTurn :: w.drop (hi.val+1) := by
+  have takeRead : reverseWord ((reverseWord w).take hi.rev.val) = w.drop (hi.val+1) := by
+    have idx : (reverseWord w).length-hi.rev.val = hi.val+1 := by
+      have := hi.isLt
+      simp only [reverseWord_length,Fin.val_rev]
+      omega
+    change (((reverseWord w).take hi.rev.val).reverse.map Junction.reverseTurn) = _
+    rw [List.reverse_take,List.map_drop,idx]
+    change (reverseWord (reverseWord w)).drop (hi.val+1) = _
+    rw [reverseWord_reverseWord]
+  have dropRead : reverseWord ((reverseWord w).drop (lo.rev.val+1)) = w.take lo.val := by
+    have idx : (reverseWord w).length-(lo.rev.val+1) = lo.val := by
+      have := lo.isLt
+      simp only [reverseWord_length,Fin.val_rev]
+      omega
+    change (((reverseWord w).drop (lo.rev.val+1)).reverse.map Junction.reverseTurn) = _
+    rw [List.reverse_drop,List.map_take,idx]
+    change (reverseWord (reverseWord w)).take lo.val = _
+    rw [reverseWord_reverseWord]
+  rw [show shortcut :: (reverseWord w).drop (lo.rev.val+1) =
+      [shortcut] ++ (reverseWord w).drop (lo.rev.val+1) from rfl,
+    reverseWord_append,reverseWord_append,dropRead,takeRead]
+  simp [List.append_assoc, reverseWord]
+
 end MapFolding

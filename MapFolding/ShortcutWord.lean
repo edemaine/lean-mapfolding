@@ -66,22 +66,23 @@ private theorem wallRank_val_castLength
   subst m
   rfl
 
-/-- Replace an indexed block with a turn whose phase and nesting agree
+/-- Replace an indexed block with a junction whose phase and tunnel step agree
 with the retained columns, when its new links clear the retained cuts. -/
-theorem flatFoldable_of_indexed_turn_shortcut
+theorem flatFoldable_of_indexed_shortcut
     {n : Nat} {first : Bool} {word : Fin n → Junction}
     (layout : TunnelWallOrder first word) {entry exit : Fin n}
     (ordered : entry < exit) (page : entry.val%2 = exit.val%2)
-    (turn : Junction) (isTurn : turn.switchWalls = false)
-    (phase : tunnelPhase first word entry.castSucc = tunnelPhase first word exit.succ)
-    (step : TunnelStep turn (tunnelPhase first word entry.castSucc)
+    (shortcut : Junction)
+    (phase : (tunnelPhase first word entry.castSucc ^^ shortcut.switchWalls) =
+      tunnelPhase first word exit.succ)
+    (step : TunnelStep shortcut (tunnelPhase first word entry.castSucc)
       (wallInterval layout.wallRank entry.castSucc) (wallInterval layout.wallRank exit.succ))
     (clear : ∀ k : Fin n, (k < entry ∨ exit < k) → k.val%2 = entry.val%2 →
       ∀ a b, let e := link word k a
         ¬ Alternates (layout.wallRank e.1).val (layout.wallRank e.2).val
-          (layout.wallRank (b,entry.castSucc)).val (layout.wallRank (b,exit.succ)).val) :
+          (layout.wallRank (b,entry.castSucc)).val (layout.wallRank (b ^^ shortcut.switchWalls,exit.succ)).val) :
     FlatFoldable (Assignment.fromJunctions first
-      ((List.ofFn word).take entry.val ++ turn :: (List.ofFn word).drop (exit.val+1)).get) := by
+      ((List.ofFn word).take entry.val ++ shortcut :: (List.ofFn word).drop (exit.val+1)).get) := by
   let d := exit.val-entry.val
   let m := n-d
   have size : m+d = n := by
@@ -121,8 +122,8 @@ theorem flatFoldable_of_indexed_turn_shortcut
     rw [endIndex]
     simp [eraseBlockColumn,eraseBlockCut,Nat.add_right_comm])
   have even : Even d := Nat.even_iff.mpr (by dsimp [d]; omega)
-  obtain ⟨shorter,_⟩ := exists_wall_order_of_shortcut placed seam even turn
-    (by simpa only [firstCol,lastCol,oldEntry,oldExit,phasePre,phasePost,isTurn,Bool.xor_false] using phase)
+  obtain ⟨shorter,_⟩ := exists_wall_order_of_shortcut placed seam even shortcut
+    (by simpa only [firstCol,lastCol,oldEntry,oldExit,phasePre,phasePost] using phase)
     (by simpa only [firstCol,lastCol,interval,oldEntry,oldExit,castPre,castPost,phasePre] using step) (by
     intro j ne same a b
     let kept := eraseBlockCut seam j d
@@ -140,7 +141,7 @@ theorem flatFoldable_of_indexed_turn_shortcut
     have pre : kept.castSucc.cast (congrArg (·+1) size) = original.castSucc := Fin.ext rfl
     have post : kept.succ.cast (congrArg (·+1) size) = original.succ := Fin.ext rfl
     dsimp only [kept,original] at pre post
-    simpa only [firstCol,lastCol,isTurn,Bool.xor_false,link,placed,wallRank_val_castLength,
+    simpa only [firstCol,lastCol,link,placed,wallRank_val_castLength,
       oldEntry,oldExit,castPre,castPost,pre,post,original,kept]
       using clear original retained retainedPage a b)
   have result := flatFoldable_of_layout_ofFn shorter

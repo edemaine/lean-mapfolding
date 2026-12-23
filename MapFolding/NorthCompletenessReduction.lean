@@ -6,7 +6,8 @@ import MapFolding.ProjectedTerminalCompleteness
 
 namespace MapFolding.GluingCandidate
 
-private def RemainingNorthAfterProjectedTerminalWith (conclusion : List Junction → Prop) : Prop :=
+/-- The north-opening hypotheses after excluding the projected terminal families. -/
+def RemainingNorthAfterProjectedTerminalWith (conclusion : List Junction → Prop) : Prop :=
   RemainingNorthCompletenessWith (fun w =>
     ¬ (DoubleDescentValleyTail w ∨ DoubleDescentValleyTail (reverseWord w)) →
     ¬ DoubleDescentFourTurns w →

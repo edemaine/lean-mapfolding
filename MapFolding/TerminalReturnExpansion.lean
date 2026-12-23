@@ -137,6 +137,86 @@ theorem MatchedTerminalDeparture.expand_floor_return
   · simpa only [List.append_assoc,List.cons_append] using
       insert_balanced_floor left lead (exit :: tail) ascent right ending (entry :: middle) zero matched
 
+/-- Inserting balanced rays anywhere on the floor preserves a terminal
+match confined to its floor window. -/
+theorem DescentWithinFloorWindow.insert_balanced_floor
+    (left lead tail ascent right ending added : List Ray)
+    (balanced : balance added = 0)
+    (matched : DescentWithinFloorWindow
+      (valleyLabels left ++ [Junction.east] ++ valleyLabels (lead ++ tail) ++
+        [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right ++
+        [Junction.east] ++ valleyLabels ending)) :
+    DescentWithinFloorWindow
+      (valleyLabels left ++ [Junction.east] ++ valleyLabels (lead ++ added ++ tail) ++
+        [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right ++
+        [Junction.east] ++ valleyLabels ending) := by
+  obtain ⟨_,pre,covered,rest,beyond,ascent',copied,remaining,ending',read,marked,
+    fits,rising,cut,copyFits,restFits⟩ := matched
+  simp only [List.append_assoc,List.singleton_append] at read
+  obtain ⟨_,afterOpening⟩ := ray_run_before_turn_inj rfl read
+  obtain ⟨split,afterFloor⟩ := ray_run_before_turn_inj rfl afterOpening
+  rw [List.reverse_append,List.append_assoc] at split
+  have balancedReverse : balance added.reverse = 0 := by rwa [balance_reverse]
+  have inserted :
+      ∃ pre' covered' rest' beyond',
+        lead ++ added ++ tail = pre' ++ (rest'.reverse ++ (covered'.reverse ++ beyond')) ∧
+        Arrangable 0 0 ending' covered' ∧
+        Arrangable 0 0 ascent'.reverse ((copied ++ remaining).reverse ++ beyond') ∧
+        Arrangable (-cut) 0 remaining rest' := by
+    rcases List.append_eq_append_iff.mp split with ⟨part,rfl,tailEq⟩ | ⟨part,rfl,restEq⟩
+    · exact ⟨lead ++ added ++ part,covered,rest,beyond,by simp [tailEq,List.append_assoc],fits,rising,restFits⟩
+    · rcases List.append_eq_append_iff.mp restEq.symm with ⟨inside,restRead,tailRead⟩ | ⟨inside,rfl,more⟩
+      · have fitRest : Arrangable (-cut) 0 remaining (inside.reverse ++ part.reverse) := by
+          rw [← List.reverse_append,← restRead,List.reverse_reverse]
+          exact restFits
+        refine ⟨pre,covered,(part ++ added ++ inside).reverse,beyond,?_,fits,rising,?_⟩
+        · simp only [tailRead,List.append_assoc,List.reverse_reverse]
+        · simpa only [List.reverse_append,List.append_assoc] using
+            fitRest.insert_balanced_bottom (gap := added.reverse) balancedReverse
+      · rcases List.append_eq_append_iff.mp more.symm with ⟨inner,coverRead,tailRead⟩ | ⟨inner,rfl,beyondRead⟩
+        · have fitCovered : Arrangable 0 0 ending' (inner.reverse ++ inside.reverse) := by
+            rw [← List.reverse_append,← coverRead,List.reverse_reverse]
+            exact fits
+          refine ⟨pre,(inside ++ added ++ inner).reverse,rest,beyond,?_,?_,rising,restFits⟩
+          · simp only [tailRead,List.append_assoc,List.reverse_reverse]
+          · simpa only [List.reverse_append,List.append_assoc] using
+              fitCovered.insert_balanced_bottom (gap := added.reverse) balancedReverse
+        · have fitAscent : Arrangable 0 0 ascent'.reverse (((copied ++ remaining).reverse ++ inner) ++ tail) := by
+            simpa only [List.append_assoc,beyondRead] using rising
+          refine ⟨pre,covered,rest,inner ++ added ++ tail,by simp only [List.append_assoc],fits,?_,restFits⟩
+          simpa only [List.append_assoc] using fitAscent.insert_balanced_bottom balanced
+  obtain ⟨pre',covered',rest',beyond',readFloor,coveredFit,ascentFit,restFit⟩ := inserted
+  refine ⟨left,pre',covered',rest',beyond',ascent',copied,remaining,ending',?_,marked,
+    coveredFit,ascentFit,cut,copyFits,restFit⟩
+  simpa only [readFloor,List.reverse_append,List.append_eq,List.append_assoc,List.singleton_append,List.cons_append,List.nil_append] using
+    congrArg (fun t : List Junction => valleyLabels left ++ [Junction.east] ++
+      valleyLabels (lead ++ added ++ tail) ++ Junction.west :: t) afterFloor
+
+/-- The balanced part of a floor return can also be restored in a
+terminal match that stays within its floor window. -/
+theorem DescentWithinFloorWindow.expand_floor_return
+    (left lead tail ascent right ending middle : List Ray)
+    {entry exit label : Ray}
+    (opposite : entry ≠ exit) (weight : balance middle = label.turn)
+    (matched : DescentWithinFloorWindow
+      (valleyLabels left ++ [Junction.east] ++ valleyLabels (lead ++ label :: tail) ++
+        [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right ++
+        [Junction.east] ++ valleyLabels ending)) :
+    DescentWithinFloorWindow
+      (valleyLabels left ++ [Junction.east] ++ valleyLabels (lead ++ entry :: middle ++ exit :: tail) ++
+        [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right ++
+        [Junction.east] ++ valleyLabels ending) := by
+  rcases return_block_is_balanced_insertion opposite weight with ⟨rfl,zero⟩ | ⟨rfl,zero⟩
+  · have shorter : DescentWithinFloorWindow
+        (valleyLabels left ++ [Junction.east] ++ valleyLabels ((lead ++ [entry]) ++ tail) ++
+          [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right ++
+          [Junction.east] ++ valleyLabels ending) := by
+      simpa only [List.append_assoc,List.singleton_append] using matched
+    simpa only [List.append_assoc,List.singleton_append,List.cons_append,List.nil_append] using
+      insert_balanced_floor left (lead ++ [entry]) tail ascent right ending (middle ++ [exit]) zero shorter
+  · simpa only [List.append_assoc,List.cons_append] using
+      insert_balanced_floor left lead (exit :: tail) ascent right ending (entry :: middle) zero matched
+
 /-- Restore rays on the two sides of the opening turn of a matched
 terminal departure. The additional floor rays occur after all selected
 exterior rays when read outwards, so they contribute to the last gap. -/

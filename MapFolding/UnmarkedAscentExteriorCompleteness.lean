@@ -13,19 +13,33 @@ def UnmarkedAscentFourTurnValley (w : List Junction) : Prop :=
     w = valleyLabels left ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west,Junction.east] ++
       valleyLabels (before ++ [last]) ++ [Junction.east] ++ valleyLabels ending
 
+/-- The positions and wall order at a terminal departure from an
+unmarked ascent. -/
+structure UnmarkedAscentExteriorData (w : List Junction) where
+  left : List Ray
+  floor : List Ray
+  before : List Ray
+  ending : List Ray
+  last : Ray
+  first : Bool
+  layout : TunnelWallOrder first w.get
+  pos : ThreeTurnRayPositions w left floor [] (before ++ [last])
+  suffix : UnmarkedFloorSuffix pos.b pos.d layout pos.e pos.u pos.v
+  terminal : JunctionInterval w.length ending.length
+  finalEast : Fin w.length
+  finalKind : w.get finalEast = Junction.east
+  outerEnd : pos.d.start+(before ++ [last]).length = finalEast.val
+  terminalStart : terminal.start = finalEast.val+1
+  terminalReads : ∀ j, w.get (terminal.junction j) = (ending.get j).junction
+  departure : TerminalDeparture pos.d terminal layout pos.v
+  intervals : TerminalExteriorIntervals (word := w.get) suffix.entry terminal departure.edge suffix.prefixRays
+  read : w = valleyLabels left ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west,Junction.east] ++
+    valleyLabels (before ++ [last]) ++ [Junction.east] ++ valleyLabels ending
+
 /-- A static fold in which an exterior floor projection stops before
 reaching the terminal endpoint. -/
 def UnmarkedAscentExteriorStop (w : List Junction) : Prop :=
-  ∃ (left floor before ending : List Ray) (last : Ray) (first : Bool)
-    (layout : TunnelWallOrder first w.get)
-    (pos : ThreeTurnRayPositions w left floor [] (before ++ [last]))
-    (suffix : UnmarkedFloorSuffix pos.b pos.d layout pos.e pos.u pos.v)
-    (terminal : JunctionInterval w.length ending.length)
-    (departure : TerminalDeparture pos.d terminal layout pos.v)
-    (intervals : TerminalExteriorIntervals (word := w.get) suffix.entry terminal departure.edge suffix.prefixRays),
-    w = valleyLabels left ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west,Junction.east] ++
-      valleyLabels (before ++ [last]) ++ [Junction.east] ++ valleyLabels ending ∧
-    ExteriorTerminalStops layout intervals
+  ∃ d : UnmarkedAscentExteriorData w, ExteriorTerminalStops d.layout d.intervals
 
 private theorem ExteriorTerminalStops.tail_nonempty
     {n : Nat} {first : Bool} {word : Fin n → Junction} {ending : List Ray}
@@ -97,7 +111,8 @@ theorem solveWordCached_or_exterior_stop_of_unmarked_ascent
     have count := congrArg List.length intervals.continues
     have extra := List.length_pos_of_ne_nil stops.tail_nonempty
     simp only [List.length_drop,List.length_cons] at count
-    exact Or.inr ⟨by omega, ⟨left,floor,before,ending,last,first,layout,pos,suffix,terminal,departure,intervals,read,stops⟩⟩
+    exact Or.inr ⟨by omega, ⟨⟨left,floor,before,ending,last,first,layout,pos,suffix,terminal,finalEast,
+      finalKind,outerEnd,terminalStart,terminalReads,departure,intervals,read⟩,stops⟩⟩
 
 /-- Completeness for an unmarked ascent when the terminal run has at most
 one more ray than the preceding descent. -/

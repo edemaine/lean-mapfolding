@@ -28,10 +28,12 @@ theorem flatFoldable_of_nested_return_word
         InsideTunnel (wallInterval layout.wallRank j.succ) (wallInterval layout.wallRank entry.castSucc)) :
     FlatFoldable (Assignment.fromJunctions first
       ((List.ofFn word).take entry.val ++ Junction.west :: (List.ofFn word).drop (exit.val+1)).get) := by
-  apply flatFoldable_of_indexed_turn_shortcut layout ordered page Junction.west rfl endPhase step
+  refine flatFoldable_of_indexed_shortcut layout ordered page Junction.west
+    (by simpa only [Junction.switchWalls,Bool.xor_false] using endPhase) step ?_
   intro k kept onPage a b
   dsimp only
   intro crosses
+  simp only [Junction.switchWalls,Bool.xor_false] at crosses
   have notEntry : k ≠ entry := by
     rcases kept with h | h
     · exact h.ne
