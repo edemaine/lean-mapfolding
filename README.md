@@ -908,6 +908,11 @@ shared lower order using disjoint anchors or links on different pages.
 The remaining soundness cases have a highest gap with a single lower
 component and lack these attachment and two-ceiling certificates. When their top two gaps are
 disjoint, the remaining gaps belong to one common lower component.
+An overlapping interior second ceiling has a visible ray, a common lower
+base, or a cut crossed by exactly the two ceilings. The crossing runs
+go in opposite directions, so the intervening traversal is an excursion.
+Replacing that excursion by a turn gives a smaller checked exterior
+drawing whenever it removes a whole run.
 For two nonadjacent ceilings, pruning an initial or final run gives the
 lower wall order by induction, including when the other ceiling is interior.
 Rising overlaps and link intervals in the drawing can certify the placements

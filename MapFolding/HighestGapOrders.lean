@@ -6,6 +6,7 @@ import MapFolding.RunHeightRedraw
 import MapFolding.DisjointAnchors
 import MapFolding.AnchorGeometry
 import MapFolding.CeilingBaseGeometry
+import MapFolding.TwoCeilingShortcuts
 
 /-! At the unique highest gap, a turn-only child can expose a wall for
 an attaching turn by sweeping the child together with the highest gap. -/
@@ -2127,7 +2128,9 @@ when the base root spans the component or contains both ceilings'
 horizontal intervals. Disjoint
 ceilings have one common base. Overlapping terminal
 ceilings also have a common base, or a ray visible to the lower
-ceiling lies on a separator of the retained gaps.
+ceiling lies on a separator of the retained gaps. An overlapping
+interior second ceiling has a visible ray, a cut crossed only by
+the two ceilings, or a common base with the highest gap.
 When either of the nonadjacent ceilings is terminal, pruning supplies
 the lower wall order by induction. A terminal port that reaches the roof
 has a contact climbing to another retained local maximum. The same
@@ -2178,7 +2181,10 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
         ((GapOverlap x g q ∧
           (1 < w.length → ((g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length)) →
             ∃ j : Fin w.length, VisibleToGap x h j q ∧
-              ∀ p : Gap w, p ≠ g → p ≠ q → ¬ InGap x (markerPoint j) p)) ∨
+              ∀ p : Gap w, p ≠ g → p ≠ q → ¬ InGap x (markerPoint j) p) ∧
+          (0 < q.val → q.val < w.length →
+            (GapCovered x h q ∧ ∃ j : Fin w.length, VisibleToGap x h j q) ∨
+              ∃ cut : TwoCeilingCut x g q, cut.HasExteriorShortcutOrder h)) ∨
           ∃ base : Gap w,
             (gapSegment order injective base).height < (gapSegment order injective q).height ∧
             (∀ p : Gap w, p ≠ g → p ≠ q → (gapSegment order injective p).Within (gapSegment order injective base)) ∧
@@ -2352,13 +2358,34 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
         fun ends shape => nestedTerminals ⟨ends, shape⟩,
         fun ends shape => exposedTerminals ⟨ends, shape⟩, lowerOrder, ?_⟩ noChildren
     by_cases overlap : GapOverlap x g q
-    · by_cases terminal : 1 < w.length ∧
-          ((g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length))
-      · rcases common_base_or_visible_ray_of_terminal_ceilings order injective (fun {_ _} => stations)
-            noRays terminal.1 terminal.2 low belowQ noVisible with ⟨base, baseLow, connected⟩ | seen
-        · exact Or.inr ⟨base, baseLow, connected, noBaseCap base baseLow connected, fun apart => (apart overlap).elim⟩
-        · exact Or.inl ⟨overlap, fun _ _ => seen⟩
-      · exact Or.inl ⟨overlap, fun long ends => (terminal ⟨long, ends⟩).elim⟩
+    · by_cases interior : 0 < q.val ∧ q.val < w.length
+      · have noTerminal :
+            ¬ ((g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length)) := by
+          rintro (⟨_, rfl⟩ | ⟨rfl, _⟩)
+          · exact (lt_irrefl _) interior.2
+          · exact (lt_irrefl _) interior.1
+        rcases covered_or_two_ceiling_cut order low belowQ (noCut q interior.1 interior.2) with cover | cut
+        · by_cases seen : ∃ j : Fin w.length, VisibleToGap x h j q
+          · exact Or.inl ⟨overlap, fun _ ends => (noTerminal ends).elim, fun _ _ => Or.inl ⟨cover, seen⟩⟩
+          · obtain ⟨base, baseLow, lower⟩ :=
+              lower_component_of_invisible_covered_gap order injective (fun {_ _} => stations)
+                checked cover (fun j visible => seen ⟨j, visible⟩)
+            have connected (p : Gap w) (pg : p ≠ g) (pq : p ≠ q) :
+                (gapSegment order injective p).Within (gapSegment order injective base) :=
+              lower p (by simpa only [Segment.height, gapSegment_height] using belowQ p pg pq) (owns p pg)
+            exact Or.inr ⟨base, baseLow, connected, noBaseCap base baseLow connected,
+              fun apart => (apart overlap).elim⟩
+        · obtain ⟨cut⟩ := cut
+          exact Or.inl ⟨overlap, fun _ ends => (noTerminal ends).elim, fun _ _ =>
+            Or.inr ⟨cut, cut.hasExteriorShortcutOrder order injective checked low belowQ noVisible smaller⟩⟩
+      · have noInterior (lo : 0 < q.val) (hi : q.val < w.length) : False := interior ⟨lo, hi⟩
+        by_cases terminal : 1 < w.length ∧
+            ((g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length))
+        · rcases common_base_or_visible_ray_of_terminal_ceilings order injective (fun {_ _} => stations)
+              noRays terminal.1 terminal.2 low belowQ noVisible with ⟨base, baseLow, connected⟩ | seen
+          · exact Or.inr ⟨base, baseLow, connected, noBaseCap base baseLow connected, fun apart => (apart overlap).elim⟩
+          · exact Or.inl ⟨overlap, fun _ _ => seen, fun lo hi => (noInterior lo hi).elim⟩
+        · exact Or.inl ⟨overlap, fun long ends => (terminal ⟨long, ends⟩).elim, fun lo hi => (noInterior lo hi).elim⟩
     · obtain ⟨base, baseLow, connected⟩ := common_base_of_disjoint_upper_gaps order injective
         (fun {_ _} => stations) checked noCut noRays promote low owns overlap
       refine Or.inr ⟨base, baseLow, connected, noBaseCap base baseLow connected, fun _ ends => ?_⟩

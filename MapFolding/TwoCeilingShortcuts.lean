@@ -1,0 +1,231 @@
+import MapFolding.TwoCeilingCuts
+import MapFolding.TwoCeilingSlices
+import MapFolding.CeilingCutRestriction
+
+/-! The indexed cut yields a checked exterior shortcut by doubling
+coordinates and cutting strictly between all word points. -/
+
+namespace MapFolding.ComponentAssembly.TwoCeilingCut
+
+open GluingCandidate RayDiagram RayFaceAccounting DiagramSeparator
+
+variable {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+variable {g q : Gap w}
+
+private theorem visible_doubled {j : Fin w.length} :
+    VisibleToGap (fun p => 2 * x p) h j g ↔ VisibleToGap x h j g := by
+  unfold VisibleToGap InGap
+  simp only [Nat.mul_lt_mul_left (by decide : 0 < 2), Nat.mul_le_mul_left_iff (by decide : 0 < 2)]
+
+private theorem doubled_run_data (cut : TwoCeilingCut x g q)
+    (order : WordDrawingOrder x h) (inj : Function.Injective h) :
+    let y (p : WordPoint w) := 2 * x p
+    let roof := (gapSegment (doubled_drawing_order order) inj g)
+    let cap := (gapSegment (doubled_drawing_order order) inj q)
+    let line := 2 * cut.left + 1
+    (roof.run.left < line ∧ line < roof.run.right) ∧
+    (cap.run.left < line ∧ line < cap.run.right) ∧
+    (∀ s ∈ drawWord y h, s ≠ roof.run → s ≠ cap.run →
+      s.right < line ∨ line < s.left) ∧ line ∉ stationAbscissas (drawWord y h) := by
+  let y (p : WordPoint w) := 2 * x p
+  let doubled : WordDrawingOrder y h := doubled_drawing_order order
+  let roof := gapSegment doubled inj g
+  let cap := gapSegment doubled inj q
+  let line := 2 * cut.left + 1
+  have cross (p : Gap w) (within : x (gapLeft w p) ≤ cut.left ∧ cut.left < x (gapRight w p)) :
+      (gapSegment doubled inj p).run.left < line ∧ line < (gapSegment doubled inj p).run.right := by
+    let seg := gapSegment doubled inj p
+    have rOrder := (drawWord_localGeometry_of_order doubled).2.1 seg.run seg.runMem
+    obtain ⟨l, r⟩ := Run.segment_endpoints_mem seg.segmentMem
+    have left := (seg.run.point_between_edges rOrder l).1
+    have right := (seg.run.point_between_edges rOrder r).2
+    change seg.run.left ≤ 2 * x (gapLeft w p) at left
+    change 2 * x (gapRight w p) ≤ seg.run.right at right
+    change seg.run.left < 2 * cut.left + 1 ∧ 2 * cut.left + 1 < seg.run.right
+    omega
+  refine ⟨cross g cut.insideFirst, cross q cut.insideSecond, ?_, ?_⟩
+  · intro s sm ng nq
+    by_contra! meets
+    obtain ⟨p, level, left, right⟩ := drawWord_run_span_of_gaps doubled.gaps sm
+    have roofLevel := gapSegment_height doubled inj g
+    have capLevel := gapSegment_height doubled inj q
+    have sr : s.left = 2 * x (runLeftPoint p).val := left
+    have sl : s.right = 2 * x (runRightPoint p).val := right
+    have inside : s.left ≤ 2 * cut.left ∧ 2 * cut.left < s.right := by
+      omega
+    obtain ⟨a, b, piece, al, br⟩ := s.segment_covering_unit inside.1 inside.2
+    obtain ⟨k, kLevel, ka, kb⟩ := gap_of_segment doubled inj sm piece
+    have kg : k ≠ g := fun eq => ng (drawWord_run_eq_of_height inj sm roof.runMem
+      (kLevel.trans (eq ▸ roofLevel.symm)))
+    have kq : k ≠ q := fun eq => nq (drawWord_run_eq_of_height inj sm cap.runMem
+      (kLevel.trans (eq ▸ capLevel.symm)))
+    have out := cut.excludes k kg kq
+    change a = 2 * x (gapLeft w k) at ka
+    change b = 2 * x (gapRight w k) at kb
+    omega
+  · rw [drawWord_stations]
+    intro mem
+    obtain ⟨p, _, atLine⟩ := List.mem_map.mp mem
+    change 2 * x p = 2 * cut.left + 1 at atLine
+    omega
+
+private theorem split_at_two_runs {runs : List Run} {a b : Run}
+    (am : a ∈ runs) (bm : b ∈ runs) (ne : a ≠ b) :
+    ∃ pre middle post, runs = pre ++ a :: (middle ++ b :: post) ∨
+      runs = pre ++ b :: (middle ++ a :: post) := by
+  obtain ⟨pre, post, rfl⟩ := List.append_of_mem am
+  rcases List.mem_append.mp bm with early | late
+  · obtain ⟨before, middle, rfl⟩ := List.append_of_mem early
+    exact ⟨before, middle, post, Or.inr (by simp [List.append_assoc])⟩
+  · obtain eq | after := List.mem_cons.mp late
+    · exact (ne eq.symm).elim
+    · obtain ⟨middle, tail, rfl⟩ := List.append_of_mem after
+      exact ⟨pre, middle, tail, Or.inl rfl⟩
+
+/-- A cut intersecting only the top two gaps gives a checked exterior
+shortcut. It decreases the induction size if any complete run is removed. -/
+theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
+    (order : WordDrawingOrder x h) (inj : Function.Injective h) (checked : check (drawWord x h) = true)
+    (low : h (gapRun w q) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
+    (invisible : ∀ j : Fin w.length, ¬ VisibleToGap x h j g)
+    {bound : Nat} (within : ∀ p, x p ≤ bound) :
+    let runs := drawWord (fun p => 2 * x p) h
+    let line := 2 * cut.left + 1
+    ∃ e : TwoRayExcursion runs line,
+      (e.entering.height = h (gapRun w g) ∧ e.leaving.height = h (gapRun w q) ∨
+        e.entering.height = h (gapRun w q) ∧ e.leaving.height = h (gapRun w g)) ∧
+      (e.middle = [] ∨
+        let lo := if e.entering.forward then 0 else line
+        let hi := if e.entering.forward then line else 2 * bound
+        let out := slice runs lo hi
+        check out = true ∧ out = e.pre ++ e.entering.clipped lo hi :: e.leaving.clipped lo hi :: e.post ∧
+          drawingSize (word out) < drawingSize w) := by
+  classical
+  let y (p : WordPoint w) := 2 * x p
+  let doubled : WordDrawingOrder y h := doubled_drawing_order order
+  let runs := drawWord y h
+  let line := 2 * cut.left + 1
+  let roof := gapSegment doubled inj g
+  let cap := gapSegment doubled inj q
+  obtain ⟨roofCross, capCross, aside, fresh⟩ := cut.doubled_run_data order inj
+  have valid : check runs = true := doubled_drawing_checked checked
+  have roofLevel : roof.run.height = h (gapRun w g) := gapSegment_height doubled inj g
+  have capLevel : cap.run.height = h (gapRun w q) := gapSegment_height doubled inj q
+  have levels : cap.run.height < roof.run.height := by rwa [capLevel, roofLevel]
+  have alone (p : Gap w) (same : gapRun w p = gapRun w g) : p = g := by
+    by_contra ne
+    have eq := congrArg h same
+    by_cases pq : p = q
+    · exact low.ne (pq ▸ eq)
+    · exact ((below p ne pq).trans low).ne eq
+  have roofLeft : roof.run.left = y (gapLeft w g) := by
+    obtain ⟨r, mem, height, left, _⟩ := drawWord_run_of_gap_of_order doubled.gaps inj g
+    have same := drawWord_run_eq_of_height inj roof.runMem mem (roofLevel.trans height.symm)
+    exact (congrArg Run.left same).trans (left.trans (congrArg y (run_points_of_unique_gap alone).1))
+  have roofRight : roof.run.right = y (gapRight w g) := by
+    obtain ⟨r, mem, height, _, right⟩ := drawWord_run_of_gap_of_order doubled.gaps inj g
+    have same := drawWord_run_eq_of_height inj roof.runMem mem (roofLevel.trans height.symm)
+    exact (congrArg Run.right same).trans (right.trans (congrArg y (run_points_of_unique_gap alone).2))
+  have balance (u v : Nat) (left : roof.run.left ≤ u) (right : v ≤ roof.run.right) :
+      visibleBalance runs roof.run u v = 0 := by
+    have eq := indexedVisibleBalance_window_eq doubled inj g (roofLeft ▸ left) (roofRight ▸ right)
+    rw [← eq]
+    have empty : (Finset.univ.filter
+        (fun j : Fin w.length => VisibleToGap y h j g ∧ u < y (markerPoint j) ∧ y (markerPoint j) < v)) = ∅ :=
+      Finset.eq_empty_iff_forall_notMem.mpr fun j mem =>
+        invisible j (visible_doubled.mp (Finset.mem_filter.mp mem).2.1)
+    rw [empty, Finset.sum_empty]
+  have bounded (s : Run) (mem : s ∈ runs) : s.right ≤ 2 * bound := by
+    obtain ⟨k, _, _, right⟩ := drawWord_run_span_of_gaps doubled.gaps mem
+    exact right.trans_le (Nat.mul_le_mul_left _ (within _))
+  have factor {pre middle post : List Run} {a b : Run}
+      (split : runs = pre ++ a :: (middle ++ b :: post))
+      (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+      (pair : (a = roof.run ∧ b = cap.run) ∨ (a = cap.run ∧ b = roof.run)) :
+      ∃ e : TwoRayExcursion runs line,
+        (e.entering.height = h (gapRun w g) ∧ e.leaving.height = h (gapRun w q) ∨
+          e.entering.height = h (gapRun w q) ∧ e.leaving.height = h (gapRun w g)) ∧
+        (e.middle = [] ∨
+          let lo := if e.entering.forward then 0 else line
+          let hi := if e.entering.forward then line else 2 * bound
+          let out := slice runs lo hi
+          check out = true ∧ out = e.pre ++ e.entering.clipped lo hi :: e.leaving.clipped lo hi :: e.post ∧
+            drawingSize (word out) < drawingSize w) := by
+    have apart (s : Run) (sm : s ∈ pre ++ middle ++ post) : s.right < line ∨ line < s.left := by
+      have member : s ∈ runs := by
+        rw [split]
+        simp only [List.mem_append, List.mem_cons] at sm ⊢
+        aesop
+      have nd : (pre ++ a :: (middle ++ b :: post)).Nodup :=
+        split ▸ (heights_nodup_of_check valid).of_map
+      simp only [List.nodup_append, List.nodup_cons] at nd
+      have na : s ≠ a := by
+        intro eq
+        subst s
+        simp only [List.mem_append] at sm
+        rcases sm with (start | mid) | tail
+        · exact nd.2.2 _ start _ List.mem_cons_self rfl
+        · exact nd.2.1.1 (List.mem_append_left _ mid)
+        · exact nd.2.1.1 (List.mem_append_right _ (List.mem_cons_of_mem _ tail))
+      have nb : s ≠ b := by
+        intro eq
+        subst s
+        simp only [List.mem_append] at sm
+        rcases sm with (start | mid) | tail
+        · exact nd.2.2 _ start _ (List.mem_cons_of_mem _ (List.mem_append_right _ List.mem_cons_self)) rfl
+        · exact nd.2.1.2.2.2 _ mid _ List.mem_cons_self rfl
+        · exact nd.2.1.2.2.1.1 tail
+      rcases pair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · exact aside s member na nb
+      · exact aside s member nb na
+    refine ⟨⟨pre, middle, post, a, b, split, aCross, bCross, apart, fresh⟩, ?_, ?_⟩
+    · rcases pair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · exact Or.inl ⟨roofLevel, capLevel⟩
+      · exact Or.inr ⟨capLevel, roofLevel⟩
+    · by_cases empty : middle = []
+      · exact Or.inl empty
+      apply Or.inr
+      have top : (if a.height < b.height then b else a) = roof.run := by
+        rcases pair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+        · simp [levels.not_gt]
+        · simp [levels]
+      have short := check_slice_outside_two_high_runs (split ▸ valid)
+        (split ▸ bounded) aCross bCross apart (split ▸ fresh) (by rw [top, ← split]; exact balance) empty
+      rw [← split] at short
+      exact ⟨short.1, short.2.1, (word_drawWord_of_order doubled) ▸ short.2.2⟩
+  obtain ⟨pre, middle, post, split | split⟩ :=
+    split_at_two_runs roof.runMem cap.runMem (fun eq => levels.ne (congrArg Run.height eq.symm))
+  · exact factor split roofCross capCross (Or.inl ⟨rfl, rfl⟩)
+  · exact factor split capCross roofCross (Or.inr ⟨rfl, rfl⟩)
+
+/-- The exterior has a compatible order by induction whenever the
+crossing runs have a complete run between them. -/
+def HasExteriorShortcutOrder (cut : TwoCeilingCut x g q) (h : RunIndex w → Nat) : Prop :=
+  let runs := drawWord (fun p => 2 * x p) h
+  let line := 2 * cut.left + 1
+  ∃ (bound : Nat) (e : TwoRayExcursion runs line), (∀ p, x p ≤ bound) ∧
+    (e.entering.height = h (gapRun w g) ∧ e.leaving.height = h (gapRun w q) ∨
+      e.entering.height = h (gapRun w q) ∧ e.leaving.height = h (gapRun w g)) ∧
+    (e.middle = [] ∨
+      let lo := if e.entering.forward then 0 else line
+      let hi := if e.entering.forward then line else 2 * bound
+      let out := slice runs lo hi
+      check out = true ∧ out = e.pre ++ e.entering.clipped lo hi :: e.leaving.clipped lo hi :: e.post ∧
+        CompatibleDrawingOrders (word out))
+
+theorem hasExteriorShortcutOrder (cut : TwoCeilingCut x g q)
+    (order : WordDrawingOrder x h) (inj : Function.Injective h) (checked : check (drawWord x h) = true)
+    (low : h (gapRun w q) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
+    (invisible : ∀ j : Fin w.length, ¬ VisibleToGap x h j g)
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) :
+    cut.HasExteriorShortcutOrder h := by
+  let bound := Finset.univ.sup x
+  have within (p : WordPoint w) : x p ≤ bound := Finset.le_sup (Finset.mem_univ p)
+  obtain ⟨e, levels, empty | ⟨valid, shape, less⟩⟩ :=
+    cut.exists_doubled_shortcut order inj checked low below invisible within
+  · exact ⟨bound, e, within, levels, Or.inl empty⟩
+  · exact ⟨bound, e, within, levels, Or.inr ⟨valid, shape, smaller _ less⟩⟩
+
+end MapFolding.ComponentAssembly.TwoCeilingCut
