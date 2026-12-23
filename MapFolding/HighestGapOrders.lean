@@ -8,6 +8,7 @@ import MapFolding.AnchorGeometry
 import MapFolding.CeilingBaseGeometry
 import MapFolding.TerminalFiveExterior
 import MapFolding.ExteriorSuffixClipGeometry
+import MapFolding.SeparatedExteriorOrders
 
 /-! At the unique highest gap, a turn-only child can expose a wall for
 an attaching turn by sweeping the child together with the highest gap. -/
@@ -2206,7 +2207,8 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
                     max g.val q.val + 5 < w.length + min g.val q.val ∧ ¬ TwoCeilingCut.ExteriorTurnsOnly g q ∧
                       ¬ TwoCeilingCut.ExteriorSingleSeparatingRay x g q ∧
                       ¬ TwoCeilingCut.HasClippedExteriorPrefix x h g q ∧
-                      ¬ TwoCeilingCut.HasSeparatingExteriorSuffix x g q ∧
+                      ¬ TwoCeilingCut.HasSeparatingExteriorSuffix x h g q ∧
+                      ¬ TwoCeilingCut.HasRootedExteriorPrefix x h g q ∧
                       ∃ p : Gap w, RetainedGapLocalMaximum x h g q p ∧
                         (p.val < min g.val q.val ∨ max g.val q.val < p.val) ∧ ¬ GapOverlap x p q) ∧
                   ∃ p : Gap w, RetainedGapLocalMaximum x h g q p ∧ ¬ GapOverlap x p g ∧ ¬ GapOverlap x p q ∧
@@ -2442,10 +2444,13 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
             have excludesClipped (shape : TwoCeilingCut.HasClippedExteriorPrefix x h g q) : False :=
               solved (cut.exists_layout_of_final_ceiling_with_clipped_exterior order injective checked low belowQ
                 prior clipped separated shape first)
-            have excludesSuffix (shape : TwoCeilingCut.HasSeparatingExteriorSuffix x g q) : False :=
+            have excludesSuffix (shape : TwoCeilingCut.HasSeparatingExteriorSuffix x h g q) : False :=
               solved (cut.exists_layout_of_initial_ceiling_with_separating_suffix_ray order injective checked
                 low belowQ noVisible prior separated shape first)
-            refine ⟨lt_of_not_ge ?_, excludesTurns, excludesRay, excludesClipped, excludesSuffix, ?_⟩
+            have excludesRooted (shape : TwoCeilingCut.HasRootedExteriorPrefix x h g q) : False :=
+              solved (cut.exists_layout_of_final_ceiling_with_rooted_exterior order injective low belowQ
+                clipped separated shape first)
+            refine ⟨lt_of_not_ge ?_, excludesTurns, excludesRay, excludesClipped, excludesSuffix, excludesRooted, ?_⟩
             · intro short
               by_cases oneCap : w.length + min g.val q.val ≤ max g.val q.val + 2
               · exact excludes (cut.exterior_paths_of_short_terminal_cut order belowQ terminal oneCap)

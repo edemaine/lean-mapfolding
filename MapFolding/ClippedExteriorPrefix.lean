@@ -120,17 +120,19 @@ theorem enclosed_exterior_order_of_clipped_prefix (cut : TwoCeilingCut x q g)
     · have eq : q.val = j.val + 1 := congrArg Fin.val same
       omega
   have jBefore : ¬ q.val ≤ j.val := by omega
-  obtain ⟨split, atRay⟩ := cut.exists_exterior_ray_split_at order checked separated (Or.inl ⟨rfl, rfl⟩)
+  obtain ⟨split, atRay⟩ := cut.exists_exterior_ray_split_at order separated (Or.inl ⟨rfl, rfl⟩)
     (Or.inr terminal) extJ ray noIncident
-    (fun k outside late => by
-      rw [endMin, endMax] at outside
-      exact near k (by simpa only [jBefore, ite_false] using late) (outside.resolve_right k.isLt.not_ge))
     (fun k outside ne => by
       rw [endMin, endMax] at outside
       exact distinct k (outside.resolve_right k.isLt.not_ge) ne)
     (fun p outside => by
       rw [endMin, endMax] at outside
       exact noThrough p (outside.resolve_right (Nat.not_lt_of_ge (Nat.le_of_lt_succ p.isLt))))
+  have nearTurns (k : Fin w.length) (kept : RetainedCut split.near k) : (w.get k).switchWalls = false := by
+    obtain ⟨outside, _, late⟩ := split.nearRetained k kept
+    rw [endMin, endMax] at outside
+    rw [atRay] at late
+    exact near k (by simpa only [jBefore, ite_false] using late) (outside.resolve_right k.isLt.not_ge)
   have memFar (p : Gap w) : p ∈ split.far ↔ p ≤ j.castSucc := by
     change p ∈ split.far ↔ p.val ≤ j.val
     simpa only [atRay, jBefore, ite_false] using split.farIndices p
@@ -151,7 +153,7 @@ theorem enclosed_exterior_order_of_clipped_prefix (cut : TwoCeilingCut x q g)
     generalize split.far = cols at farIsPrefix far
     cases farIsPrefix
     rfl
-  apply exists_enclosed_order_of_exterior_ray_split split order injective checked low below far
+  apply exists_enclosed_order_of_exterior_ray_split split order injective checked low below nearTurns far
   · intro p s hp hs ov ht
     rw [coord]
     exact nests ((memFar p).mp hp) ((memFar s).mp hs) ov ht
@@ -163,28 +165,18 @@ theorem enclosed_exterior_order_of_clipped_prefix (cut : TwoCeilingCut x q g)
     rw [coord, farPort]
     exact free a k prefixKept pageEq b
 
-/-- A final upper ceiling with a clipped exterior prefix can be
-assembled with a single cap on the rising interior. -/
-theorem exists_layout_of_final_ceiling_with_prefix_shortcut (cut : TwoCeilingCut x g q)
+/-- A final upper ceiling can be assembled with a single cap on the
+rising interior when the lower ceiling encloses the exterior. -/
+theorem exists_layout_of_final_ceiling_with_enclosed_exterior (cut : TwoCeilingCut x g q)
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
-    (checked : check (drawWord x h) = true)
     (low : h (gapRun w q) < h (gapRun w g))
     (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
-    (smaller : ∀ u : List Junction, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u)
     (exterior : ∃ (e : TwoRayExcursion (drawWord (fun p => 2 * x p) h) (2 * cut.left + 1))
       (short : List Junction), HasExteriorWallOrder e x h g q short)
-    (separated : ¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val))
-    (shape : HasClippedExteriorPrefix x h g q) (first : Bool) :
+    (terminal : g.val = w.length) (enoughPrefix : 2 ≤ q.val) (space : q.val + 1 < g.val)
+    (assemble : ∀ {e short}, HasExteriorWallOrder e x h g q short →
+      goingRight w q.val = e.entering.forward → cut.HasEnclosedExteriorWallOrder h e) (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
-  have terminal := shape.1
-  have enoughPrefix : 2 ≤ q.val := by
-    obtain ⟨j, before, _⟩ := shape.2
-    omega
-  have qb := q.isLt
-  have different : q.val ≠ g.val := Fin.val_injective.ne cut.different.symm
-  have space : q.val + 1 < g.val := by
-    have nonAdjacent := fun same => separated (Or.inr same)
-    omega
   obtain ⟨e, _, exterior⟩ := exterior
   have completeExterior := exterior
   obtain ⟨words, beforeRead, _, _, long, _, ports, _, leftHeight, rightHeight, heading, _⟩ := exterior
@@ -211,15 +203,38 @@ theorem exists_layout_of_final_ceiling_with_prefix_shortcut (cut : TwoCeilingCut
   have oneCap : InteriorCapsFit e .initial := Or.inl (by
     simp only [ReturnCaps.cost, List.length_append, List.map_append, List.sum_append]
     omega)
-  have cover : cut.HasEnclosedExteriorWallOrder h e := by
-    have dir : goingRight w q.val = e.entering.forward := by rwa [atPorts.1] at heading
-    unfold HasEnclosedExteriorWallOrder
-    dsimp only
-    rw [← dir]
-    exact fun first => cut.swap.enclosed_exterior_order_of_clipped_prefix order injective checked
-      space low below smaller shape first
+  have dir : goingRight w q.val = e.entering.forward := by rwa [atPorts.1] at heading
   exact cut.exists_layout_of_rising_exterior_order order injective low below completeExterior rise oneCap
-    (Or.inr terminal) cover first
+    (Or.inr terminal) (assemble completeExterior dir) first
+
+theorem exists_layout_of_final_ceiling_with_prefix_shortcut (cut : TwoCeilingCut x g q)
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true)
+    (low : h (gapRun w q) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
+    (smaller : ∀ u : List Junction, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u)
+    (exterior : ∃ (e : TwoRayExcursion (drawWord (fun p => 2 * x p) h) (2 * cut.left + 1))
+      (short : List Junction), HasExteriorWallOrder e x h g q short)
+    (separated : ¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val))
+    (shape : HasClippedExteriorPrefix x h g q) (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  have terminal := shape.1
+  have enoughPrefix : 2 ≤ q.val := by
+    obtain ⟨j, before, _⟩ := shape.2
+    omega
+  have qb := q.isLt
+  have different : q.val ≠ g.val := Fin.val_injective.ne cut.different.symm
+  have space : q.val + 1 < g.val := by
+    have nonAdjacent := fun same => separated (Or.inr same)
+    omega
+  apply cut.exists_layout_of_final_ceiling_with_enclosed_exterior order injective low below exterior
+    terminal enoughPrefix space _ first
+  intro e short _ dir
+  unfold HasEnclosedExteriorWallOrder
+  dsimp only
+  rw [← dir]
+  exact fun phase => cut.swap.enclosed_exterior_order_of_clipped_prefix order injective checked
+    space low below smaller shape phase
 
 /-- A nonadjacent two-ceiling cut with clipped orders has an exterior shortcut. -/
 theorem HasClippedOrders.exists_exterior {cut : TwoCeilingCut x g q} (clipped : cut.HasClippedOrders h)

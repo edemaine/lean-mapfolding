@@ -72,7 +72,8 @@ private theorem exposed_transport {first : Bool} {left right : Finset (Gap w)}
   cases eq
   exact clear
 
-private theorem nested_of_rising_in_piece (cut : TwoCeilingCut x g q) {side : Bool}
+/-- Rising overlaps remain in the cut piece and force nested tunnels. -/
+theorem nested_of_rising_in_piece (cut : TwoCeilingCut x g q) {side : Bool}
     {root : Gap w} (highest : h (gapRun w root) ≤ h (gapRun w g)) {interval : Gap w → Nat × Nat}
     (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
     (nested : ∀ p r : Gap w,
