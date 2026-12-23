@@ -10,7 +10,10 @@ open StackAssembly TunnelWallOrder
 variable {n : Nat} {first : Bool} {word : Fin n → Junction}
 variable {primary secondary : Finset (Column n)}
 
-theorem exists_order_of_one_ray (base : PartialWallOrder first word primary)
+/-- At the base port, a retained link may enclose both walls. The
+inserted order occupies one slot, so both base walls must have the
+same covering relation to each link on the ray's page. -/
+theorem exists_order_of_one_ray_of_same_cover (base : PartialWallOrder first word primary)
     (inserted : PartialWallOrder first word secondary)
     (apart : Disjoint primary secondary) {j : Fin n} {p q : Column n}
     (hp : p ∈ primary) (hq : q ∈ secondary)
@@ -18,7 +21,10 @@ theorem exists_order_of_one_ray (base : PartialWallOrder first word primary)
     (ray : (word j).switchWalls = true)
     (cuts : ∀ k, RetainedCut (primary ∪ secondary) k →
       k = j ∨ RetainedCut primary k ∨ RetainedCut secondary k)
-    (baseFree : ∀ a, base.Exposed (j.val % 2) (a, p))
+    (baseTogether : ∀ k, RetainedCut primary k → k.val % 2 = j.val % 2 → ∀ b,
+      let e := link word k b
+      BetweenWalls (base.coord e.1) (base.coord e.2) (base.coord (false, p)) ↔
+        BetweenWalls (base.coord e.1) (base.coord e.2) (base.coord (true, p)))
     (insertedFree : ∀ a, inserted.Exposed (j.val % 2) (a, q)) :
     ∃ out : PartialWallOrder first word (primary ∪ secondary),
       (∀ w, out.coord w < 2 * (n + 1)) ∧
@@ -62,8 +68,16 @@ theorem exists_order_of_one_ray (base : PartialWallOrder first word primary)
           rcases ports with ⟨left, _⟩ | ⟨_, right⟩
           · exact left ▸ ⟨ll, lr⟩
           · exact right ▸ ⟨rl, rr⟩
-        exact placement.joining_base hp hq (above := above) rfl inBase different
-          (fun wall => baseFree wall k inBase page.symm b)
+        have together := baseTogether k inBase page.symm b
+        let e := link word k b
+        have agrees (u v : Bool) : BetweenWalls (base.coord e.1) (base.coord e.2) (base.coord (u, p)) ↔
+            BetweenWalls (base.coord e.1) (base.coord e.2) (base.coord (v, p)) := by
+          cases u <;> cases v
+          · exact Iff.rfl
+          · exact together
+          · exact together.symm
+          · exact Iff.rfl
+        exact placement.joining_base_of_same_cover hp hq (above := above) rfl inBase different (agrees c above)
       · exact placement.joining_inserted hp hq inInserted (insertedFree d k inInserted page.symm b)
     rcases ports with ⟨left, right⟩ | ⟨left, right⟩
     · simpa only [link, left, right] using (noCover (c := a) (d := a ^^ (word j).switchWalls))
@@ -113,5 +127,32 @@ theorem exists_order_of_one_ray (base : PartialWallOrder first word primary)
   · exact fun inside => free k inBase samePage b
       ((placement.base_between_iff inBase.1 inBase.2 hw).mp inside)
   · exact placement.base_outside_inserted inInserted.1 inInserted.2 hw
+
+theorem exists_order_of_one_ray (base : PartialWallOrder first word primary)
+    (inserted : PartialWallOrder first word secondary)
+    (apart : Disjoint primary secondary) {j : Fin n} {p q : Column n}
+    (hp : p ∈ primary) (hq : q ∈ secondary)
+    (ports : (j.castSucc = p ∧ j.succ = q) ∨ (j.castSucc = q ∧ j.succ = p))
+    (ray : (word j).switchWalls = true)
+    (cuts : ∀ k, RetainedCut (primary ∪ secondary) k →
+      k = j ∨ RetainedCut primary k ∨ RetainedCut secondary k)
+    (baseFree : ∀ a, base.Exposed (j.val % 2) (a, p))
+    (insertedFree : ∀ a, inserted.Exposed (j.val % 2) (a, q)) :
+    ∃ out : PartialWallOrder first word (primary ∪ secondary),
+      (∀ w, out.coord w < 2 * (n + 1)) ∧
+      (∀ {a b}, a ∈ primary → b ∈ primary →
+        InsideTunnel (coordinateInterval base.coord a) (coordinateInterval base.coord b) →
+        InsideTunnel (coordinateInterval out.coord a) (coordinateInterval out.coord b)) ∧
+      (∀ {a b}, a ∈ secondary → b ∈ secondary →
+        InsideTunnel (coordinateInterval inserted.coord a) (coordinateInterval inserted.coord b) →
+        InsideTunnel (coordinateInterval out.coord a) (coordinateInterval out.coord b)) ∧
+      (∀ {a b}, a ∈ secondary → b ∈ primary →
+        InsideTunnel (coordinateInterval base.coord p) (coordinateInterval base.coord b) →
+        InsideTunnel (coordinateInterval out.coord a) (coordinateInterval out.coord b)) ∧
+      ∀ {page wall}, wall.2 ∈ primary → page ≠ j.val % 2 →
+        base.Exposed page wall → out.Exposed page wall :=
+  exists_order_of_one_ray_of_same_cover base inserted apart hp hq ports ray cuts
+    (fun k kept page b => ⟨fun inside => (baseFree false k kept page b inside).elim,
+      fun inside => (baseFree true k kept page b inside).elim⟩) insertedFree
 
 end MapFolding.TunnelInsertion

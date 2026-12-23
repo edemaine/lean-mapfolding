@@ -250,12 +250,12 @@ theorem inside_of_encloses_port {p q r : Column n} (hp : p ∈ primary)
   have inner := base.ordered p hp
   cases above <;> simp only [portSlot, Bool.toNat_false, Bool.toNat_true] <;> omega
 
-theorem joining_base {p : Column n} {v : Wall n} (hp : p ∈ primary) (hv : v.2 ∈ secondary)
+theorem joining_base_of_same_cover {p : Column n} {v : Wall n} (hp : p ∈ primary) (hv : v.2 ∈ secondary)
     {above a b : Bool} (slot : s = portSlot base.coord p above)
     {k : Fin n} (kept : RetainedCut primary k)
     (different : p ≠ k.castSucc ∧ p ≠ k.succ)
-    (portFree : ∀ wall, ¬ BetweenWalls (base.coord (link word k b).1)
-      (base.coord (link word k b).2) (base.coord (wall, p))) :
+    (sameCover : BetweenWalls (base.coord (link word k b).1) (base.coord (link word k b).2) (base.coord (a, p)) ↔
+      BetweenWalls (base.coord (link word k b).1) (base.coord (link word k b).2) (base.coord (above, p))) :
     ¬ linkCrosses placement.coord ((a, p), v) (link word k b) := by
   let e := link word k b
   have atL : e.1.2 ∈ primary := kept.1
@@ -275,13 +275,24 @@ theorem joining_base {p : Column n} {v : Wall n} (hp : p ∈ primary) (hv : v.2 
     cases above <;> simp only [portSlot, Bool.toNat_false, Bool.toNat_true] <;> omega
   have ⟨vl, lv⟩ := findSlot e.1 atL different.1
   have ⟨vr, rv⟩ := findSlot e.2 atR different.2
-  have outsideA : ¬ BetweenWalls (placement.coord e.1) (placement.coord e.2) (placement.coord (a, p)) := by
-    simpa only [BetweenWalls, portOrder e.1 atL, portOrder e.2 atR, reverseOrder e.1 atL,
-      reverseOrder e.2 atR] using portFree a
-  have outsideV : ¬ BetweenWalls (placement.coord e.1) (placement.coord e.2) (placement.coord v) := by
-    simpa only [BetweenWalls, vl, lv, vr, rv] using portFree above
-  exact fun crosses => not_alternates_of_outside outsideA outsideV
-    ((linkCrosses_comm ..).mp crosses)
+  have together : BetweenWalls (placement.coord e.1) (placement.coord e.2) (placement.coord (a, p)) ↔
+      BetweenWalls (placement.coord e.1) (placement.coord e.2) (placement.coord v) := by
+    simp only [BetweenWalls, portOrder e.1 atL, portOrder e.2 atR, reverseOrder e.1 atL,
+      reverseOrder e.2 atR, vl, lv, vr, rv]
+    exact sameCover
+  change ¬ Alternates (placement.coord (a, p)) (placement.coord v) (placement.coord e.1) (placement.coord e.2)
+  unfold Alternates BetweenWalls at *
+  omega
+
+theorem joining_base {p : Column n} {v : Wall n} (hp : p ∈ primary) (hv : v.2 ∈ secondary)
+    {above a b : Bool} (slot : s = portSlot base.coord p above)
+    {k : Fin n} (kept : RetainedCut primary k)
+    (different : p ≠ k.castSucc ∧ p ≠ k.succ)
+    (portFree : ∀ wall, ¬ BetweenWalls (base.coord (link word k b).1)
+      (base.coord (link word k b).2) (base.coord (wall, p))) :
+    ¬ linkCrosses placement.coord ((a, p), v) (link word k b) :=
+  placement.joining_base_of_same_cover hp hv slot kept different
+    ⟨fun inside => (portFree a inside).elim, fun inside => (portFree above inside).elim⟩
 
 theorem joining_inserted {u v : Wall n} (hu : u.2 ∈ primary) (hv : v.2 ∈ secondary)
     {k : Fin n} (kept : RetainedCut secondary k) {b : Bool}

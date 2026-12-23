@@ -1,4 +1,5 @@
 import MapFolding.ClippedExteriorPrefix
+import MapFolding.ExteriorTurnCover
 
 /-! Reassemble a terminal exterior whose two blocks have enclosing tunnels. -/
 
@@ -32,8 +33,8 @@ private theorem coordinate_between_enclosing_walls {first : Bool} {columns : Fin
     change old.coord (true, p) < old.coord (true, q) at right
     cases a <;> omega
 
-/-- Two exterior blocks joined by one ray. The upper ceiling can have
-an exterior link on the page opposite the ray. -/
+/-- Two exterior blocks joined by one ray, with the ceilings in the
+block next to the interior. -/
 structure ExteriorRayPartition (x : WordPoint w → Nat) (exterior : Finset (Gap w))
     (inner outer : Gap w) where
   near : Finset (Gap w)
@@ -51,8 +52,6 @@ structure ExteriorRayPartition (x : WordPoint w → Nat) (exterior : Finset (Gap
   rayKind : (w.get ray).switchWalls = true
   ports : (ray.castSucc = nearPort ∧ ray.succ = farPort) ∨
     (ray.castSucc = farPort ∧ ray.succ = nearPort)
-  retainedOnPage : ∀ k, RetainedCut (insert outer near) k →
-    k.val % 2 = ray.val % 2 → RetainedCut near k
   classify : ∀ k, RetainedCut exterior k → k = ray ∨ RetainedCut (insert outer near) k ∨ RetainedCut far k
   separated : ∀ {p q : Gap w}, p ∈ near → p ≠ inner → q ∈ far → ¬ GapOverlap x p q
 
@@ -129,40 +128,62 @@ theorem exists_enclosed_order_of_rooted_exterior_partition {exterior : Finset (G
     rcases split.ports with ⟨left, right⟩ | ⟨left, right⟩
     · exact ⟨left.symm ▸ inPrimary nearPortMem, right.symm ▸ inFar split.farMem⟩
     · exact ⟨left.symm ▸ inFar split.farMem, right.symm ▸ inPrimary nearPortMem⟩
-  have baseFree (a : Bool) : base.Exposed (j.val % 2) (a, split.nearPort) := by
-    intro k kept page b
-    change ¬ BetweenWalls (old.coord (b, k.castSucc)) (old.coord (b ^^ (w.get k).switchWalls, k.succ))
-      (old.coord (a, split.nearPort))
-    intro covered
-    have nearKept := split.retainedOnPage k kept page
+  have baseTogether (k : Fin w.length) (kept : RetainedCut primary k) (page : k.val % 2 = j.val % 2) (b : Bool) :
+      let e := link w.get k b
+      BetweenWalls (base.coord e.1) (base.coord e.2) (base.coord (false, split.nearPort)) ↔
+        BetweenWalls (base.coord e.1) (base.coord e.2) (base.coord (true, split.nearPort)) := by
+    dsimp only
     have notRay : k ≠ j := by
       rintro rfl
-      have farNear := split.ports.elim (fun ports => ports.2 ▸ nearKept.2)
-        (fun ports => ports.1 ▸ nearKept.1)
-      exact Finset.disjoint_left.mp split.apart farNear split.farMem
-    have within (a : Bool) {p : Gap w} (pm : p ∈ split.near) :=
-      coordinate_between_enclosing_walls old (inPrimary (Finset.mem_insert_of_mem pm)) a
-        ((eq_or_ne p inner).imp_right (nearRoot p pm))
-    have left := within b nearKept.1
-    have right := within (b ^^ (w.get k).switchWalls) nearKept.2
-    have noncrossing := old.links k j ⟨inPrimary kept.1, inPrimary kept.2⟩ rayKept notRay page b
-    rcases split.ports with ⟨near, far⟩ | ⟨far, near⟩
-    · have no := noncrossing a
-      have outside := farOutside (a ^^ true)
-      simp only [linkCrosses, link, j, near, far, split.rayKind] at no
-      unfold BetweenWalls at covered
-      unfold Alternates at no
+      have farNear := split.ports.elim (fun ports => ports.2 ▸ kept.2) (fun ports => ports.1 ▸ kept.1)
+      exact Finset.disjoint_left.mp disjoint farNear split.farMem
+    have keptOld : RetainedCut exterior k := ⟨inPrimary kept.1, inPrimary kept.2⟩
+    have nearInOuter : InsideTunnel (interval split.nearPort) (interval outer) :=
+      ⟨innerInside.1.trans nearPortInside.1, nearPortInside.2.trans innerInside.2⟩
+    have onOuter (child : Gap w) (mem : child ∈ split.near)
+        (ports : (k.castSucc = outer ∧ k.succ = child) ∨ (k.castSucc = child ∧ k.succ = outer)) :
+        let e := link w.get k b
+        BetweenWalls (base.coord e.1) (base.coord e.2) (base.coord (false, split.nearPort)) ↔
+          BetweenWalls (base.coord e.1) (base.coord e.2) (base.coord (true, split.nearPort)) := by
+      have nested : InsideTunnel (interval child) (interval outer) := by
+        by_cases eq : child = inner
+        · exact eq.symm ▸ innerInside
+        · have sub := nearRoot child mem eq
+          exact ⟨innerInside.1.trans sub.1, sub.2.trans innerInside.2⟩
+      exact old.same_cover_of_enclosing_turn rayKept keptOld notRay page split.rayKind
+        split.ports ports nearInOuter nested b
+    have distinct : k.castSucc ≠ k.succ := k.castSucc_lt_succ.ne
+    by_cases leftOuter : k.castSucc = outer
+    · exact onOuter k.succ ((Finset.mem_insert.mp kept.2).resolve_left (fun eq => distinct (leftOuter.trans eq.symm)))
+        (Or.inl ⟨leftOuter, rfl⟩)
+    by_cases rightOuter : k.succ = outer
+    · exact onOuter k.castSucc ((Finset.mem_insert.mp kept.1).resolve_left leftOuter) (Or.inr ⟨rfl, rightOuter⟩)
+    have clear (a : Bool) : ¬ BetweenWalls (old.coord (b, k.castSucc))
+        (old.coord (b ^^ (w.get k).switchWalls, k.succ)) (old.coord (a, split.nearPort)) := by
+      intro covered
+      have within (a : Bool) {p : Gap w} (pm : p ∈ split.near) :=
+        coordinate_between_enclosing_walls old (inPrimary (Finset.mem_insert_of_mem pm)) a
+          ((eq_or_ne p inner).imp_right (nearRoot p pm))
+      have left := within b ((Finset.mem_insert.mp kept.1).resolve_left leftOuter)
+      have right := within (b ^^ (w.get k).switchWalls) ((Finset.mem_insert.mp kept.2).resolve_left rightOuter)
+      have noncrossing := old.links k j keptOld rayKept notRay page b
       change old.coord (false, inner) ≤ _ ∧ _ ≤ old.coord (true, inner) at left right
-      change old.coord _ < old.coord (false, inner) ∨ old.coord (true, inner) < old.coord _ at outside
-      omega
-    · have no := noncrossing (!a)
-      have outside := farOutside (!a)
-      simp only [linkCrosses, link, j, near, far, split.rayKind, Bool.xor_true, Bool.not_not] at no
-      unfold BetweenWalls at covered
-      unfold Alternates at no
-      change old.coord (false, inner) ≤ _ ∧ _ ≤ old.coord (true, inner) at left right
-      change old.coord _ < old.coord (false, inner) ∨ old.coord (true, inner) < old.coord _ at outside
-      omega
+      rcases split.ports with ⟨near, far⟩ | ⟨far, near⟩
+      · have no := noncrossing a
+        have outside := farOutside (a ^^ true)
+        simp only [linkCrosses, link, j, near, far, split.rayKind] at no
+        unfold BetweenWalls at covered
+        unfold Alternates at no
+        change old.coord _ < old.coord (false, inner) ∨ old.coord (true, inner) < old.coord _ at outside
+        omega
+      · have no := noncrossing (!a)
+        have outside := farOutside (!a)
+        simp only [linkCrosses, link, j, near, far, split.rayKind, Bool.xor_true, Bool.not_not] at no
+        unfold BetweenWalls at covered
+        unfold Alternates at no
+        change old.coord _ < old.coord (false, inner) ∨ old.coord (true, inner) < old.coord _ at outside
+        omega
+    exact ⟨fun between => (clear false between).elim, fun between => (clear true between).elim⟩
   have farFree (a : Bool) : extra.Exposed (j.val % 2) (a, split.farPort) := by
     intro k kept _ b
     change ¬ BetweenWalls (old.coord (b, k.castSucc)) (old.coord (b ^^ (w.get k).switchWalls, k.succ))
@@ -174,9 +195,9 @@ theorem exists_enclosed_order_of_rooted_exterior_partition {exterior : Finset (G
     have right := within (b ^^ (w.get k).switchWalls) kept.2
     unfold BetweenWalls at covered
     cases a <;> omega
-  obtain ⟨joined, joinedBound, keepBase, keepFar, attachFar, _⟩ := exists_order_of_one_ray
+  obtain ⟨joined, joinedBound, keepBase, keepFar, attachFar, _⟩ := exists_order_of_one_ray_of_same_cover
     base extra disjoint nearPortMem split.farMem split.ports split.rayKind
-    (fun k hm => split.classify k (split.partition ▸ hm)) baseFree farFree
+    (fun k hm => split.classify k (split.partition ▸ hm)) baseTogether farFree
   have enclosed {p : Gap w} (pm : p ∈ primary ∪ split.far) (po : p ≠ outer) (pi : p ≠ inner) :
       InsideTunnel (coordinateInterval joined.coord p) (coordinateInterval joined.coord inner) := by
     rcases Finset.mem_union.mp pm with here | there
@@ -228,7 +249,6 @@ private def ExteriorRaySplit.toExteriorRayPartition {exterior : Finset (Gap w)} 
   partition := split.partition
   rayKind := split.rayKind
   ports := split.ports
-  retainedOnPage k kept _ := split.retainedNear k kept
   classify k kept := (split.classify k kept).imp_right (Or.imp_left (fun nk =>
     ⟨Finset.mem_insert_of_mem nk.1, Finset.mem_insert_of_mem nk.2⟩))
   separated := split.separated

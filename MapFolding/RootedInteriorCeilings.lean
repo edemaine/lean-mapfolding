@@ -15,14 +15,14 @@ the other private columns. The initial block rises to the ray port,
 and the later exterior gaps rise to the lower ceiling. -/
 def HasRootedExteriorBeforeCeilings (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g q : Gap w) : Prop :=
   q.val + 1 < g.val ∧ g.val < w.length ∧ ∃ j : Fin w.length,
-    j.val + 1 < q.val ∧ (w.get j).switchWalls = true ∧ j.val % 2 ≠ g.val % 2 ∧
+    j.val + 1 < q.val ∧ (w.get j).switchWalls = true ∧
     (∀ p s : Gap w, p ≤ j.castSucc → (j.succ ≤ s ∧ s < q) ∨ g < s → ¬ GapOverlap x p s) ∧
     (∀ p : Gap w, (j.succ ≤ p ∧ p < q) ∨ g < p → Rising x h p q) ∧
     (∀ p : Gap w, p < j.castSucc → Rising x h p j.castSucc)
 
 private def prefixRayPartition (cut : TwoCeilingCut x g q) (order : WordDrawingOrder x h)
     (space : q.val + 1 < g.val) (j : Fin w.length) (before : j.val + 1 < q.val)
-    (ray : (w.get j).switchWalls = true) (page : j.val % 2 ≠ g.val % 2)
+    (ray : (w.get j).switchWalls = true)
     (separates : ∀ p s : Gap w, p ≤ j.castSucc → (j.succ ≤ s ∧ s < q) ∨ g < s → ¬ GapOverlap x p s) :
     ExteriorRayPartition x (DiagramCut.pieceColumns (x := fun p => 2 * x p)
       (cut := 2 * cut.left + 1) (!goingRight w q.val)) q g := by
@@ -62,7 +62,6 @@ private def prefixRayPartition (cut : TwoCeilingCut x g q) (order : WordDrawingO
     partition := union
     rayKind := ray
     ports := Or.inr ⟨rfl, rfl⟩
-    retainedOnPage := ?_
     classify := ?_
     separated := ?_
   }
@@ -73,13 +72,6 @@ private def prefixRayPartition (cut : TwoCeilingCut x g q) (order : WordDrawingO
     have n := (nearIff p).mp np
     have f := (farIff p).mp fp
     omega
-  · intro k kept same
-    have left := (mainIff k.castSucc).mp kept.1
-    have right := (mainIff k.succ).mp kept.2
-    simp only [Fin.val_castSucc, Fin.val_succ] at left right
-    have notG : k.val ≠ g.val := fun eq => page (same.symm.trans (congrArg (· % 2) eq))
-    exact ⟨(nearIff _).mpr (by simp only [Fin.val_castSucc]; omega),
-      (nearIff _).mpr (by simp only [Fin.val_succ]; omega)⟩
   · intro k kept
     rcases eq_or_ne k j with rfl | different
     · exact Or.inl rfl
@@ -110,7 +102,7 @@ theorem exists_layout_of_rooted_prefix_at_interior_ceilings (cut : TwoCeilingCut
       (short : List Junction), HasExteriorWallOrder e x h g q short)
     (shape : HasRootedExteriorBeforeCeilings x h g q) (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
-  obtain ⟨space, finish, j, before, ray, page, separated, near, far⟩ := shape
+  obtain ⟨space, finish, j, before, ray, separated, near, far⟩ := shape
   obtain ⟨e, short, fits⟩ := exterior
   have details := fits
   obtain ⟨words, prefixRead, suffixRead, _, _, _, ports, _, leftHeight, rightHeight, head, _⟩ := details
@@ -144,7 +136,7 @@ theorem exists_layout_of_rooted_prefix_at_interior_ceilings (cut : TwoCeilingCut
     have post := count e.post
     simp only [ReturnCaps.cost, List.length_append, List.map_append, List.sum_append]
     omega
-  let split := cut.prefixRayPartition order space j before ray page separated
+  let split := cut.prefixRayPartition order space j before ray separated
   have nearPaths (p : Gap w) (mem : p ∈ split.near) (neq : p ≠ q) : Rising x h p q := by
     have idx : (j.val + 1 ≤ p.val ∧ p.val ≤ q.val) ∨ g.val < p.val := by
       simpa only [split, prefixRayPartition, Finset.mem_filter, Finset.mem_univ, true_and, Fin.le_def, Fin.lt_def,

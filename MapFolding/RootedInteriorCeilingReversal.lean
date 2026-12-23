@@ -11,11 +11,11 @@ variable {w v : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat
 variable {xs : WordPoint v → Nat} {hs : RunIndex v → Nat}
 variable {g q : Gap w}
 
-/-- Read the rooted exterior from its final block. The ray lies on
-the page opposite the exterior junction incident to the upper gap. -/
+/-- The final block of a rooted exterior joins the other private
+gaps at a separating ray. -/
 def HasRootedExteriorAfterCeilings (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g q : Gap w) : Prop :=
   g.val + 1 < q.val ∧ 0 < g.val ∧ ∃ j : Fin w.length,
-    q.val < j.val ∧ (w.get j).switchWalls = true ∧ j.val % 2 = g.val % 2 ∧
+    q.val < j.val ∧ (w.get j).switchWalls = true ∧
     (∀ p s : Gap w, j.succ ≤ p → (q < s ∧ s ≤ j.castSucc) ∨ s < g → ¬ GapOverlap x p s) ∧
     (∀ p : Gap w, (q < p ∧ p ≤ j.castSucc) ∨ p < g → Rising x h p q) ∧
     (∀ p : Gap w, j.succ < p → Rising x h p j.succ)
@@ -26,7 +26,7 @@ private theorem HasRootedExteriorAfterCeilings.reversed
     (levels : ∀ p, hs (gapRun v (gaps p)) = h (gapRun w p))
     (overlap : ∀ p s, GapOverlap xs (gaps p) (gaps s) ↔ GapOverlap x p s) :
     HasRootedExteriorBeforeCeilings xs hs (gaps g) (gaps q) := by
-  obtain ⟨space, starts, j, after, ray, page, separated, near, far⟩ := shape
+  obtain ⟨space, starts, j, after, ray, separated, near, far⟩ := shape
   have len : v.length = w.length := (congrArg List.length read).trans (reverseWord_length w)
   let k := reverseIndex len j
   have atK : k.val = w.length - (j.val + 1) := reverseIndex_val len j
@@ -64,9 +64,7 @@ private theorem HasRootedExteriorAfterCeilings.reversed
     Relation.TransGen.lift gaps (fun a b step =>
       ⟨(overlap a b).mpr step.1, by rw [levels, levels]; exact step.2⟩) p s path
   refine ⟨by rw [index, index]; omega, by rw [index, len]; omega,
-    k, by rw [atK, index]; omega, rayLabel, ?_, ?_, ?_, ?_⟩
-  · rw [atK, index]
-    omega
+    k, by rw [atK, index]; omega, rayLabel, ?_, ?_, ?_⟩
   · intro p s early late intersects
     obtain ⟨p, rfl⟩ := gaps.surjective p
     obtain ⟨s, rfl⟩ := gaps.surjective s
