@@ -432,7 +432,7 @@ theorem HasBalancedSuffixAtUncoveredFinish.accepted_either_direction {w : List J
     exact backward.accepted
 
 /-- The north-opening cases left after the finite certificates, the
-alternating four-turn valley construction, and the finish splices. -/
+alternating valley constructions, and the finish splices. -/
 def RemainingNorthCompletenessAfterExposedSplits : Prop :=
   RemainingNorthCompletenessWith (fun w =>
     ¬ (DoubleDescentValleyTail w ∨ DoubleDescentValleyTail (reverseWord w)) →
@@ -448,6 +448,8 @@ def RemainingNorthCompletenessAfterExposedSplits : Prop :=
     ¬ (NestedFloorDescent w ∨ NestedFloorDescent (reverseWord w)) →
     ¬ (HasBalancedInsertionAtUnconstrainedGap w ∨ HasBalancedInsertionAtUnconstrainedGap (reverseWord w)) →
     ¬ HasClearFinishSplice w →
+    WestLeadingValleyOpeningMatches w →
+    WestLeadingValleyOpeningMatches (reverseWord w) →
     FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true)
 
 theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits :
@@ -488,9 +490,16 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
     · exact HasBalancedInsertionAtUnconstrainedGap.accepted_either_direction balancedInsertion
     by_cases split : HasClearFinishSplice w
     · exact split.accepted
-    · exact complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
-        count adjusted reduced long separated highest smaller head last valley double pattern many larger leading
-        alternating triple combined reflected balancedReflect nestedFloor balancedInsertion split folded
+    by_contra rejectedWord
+    have rejectedBack : solveWordCached (reverseWord w) ≠ true := by
+      rw [solveWordCached_reverseWord]
+      exact rejectedWord
+    have opening := WestLeadingValleyOpeningMatches.of_flatFoldable_of_rejected false folded rejectedWord
+    have openingBack := WestLeadingValleyOpeningMatches.of_flatFoldable_of_rejected false
+      ((flatFoldable_iff_reverseWord false w).mp folded) rejectedBack
+    exact rejectedWord (complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
+      count adjusted reduced long separated highest smaller head last valley double pattern many larger leading
+      alternating triple combined reflected balancedReflect nestedFloor balancedInsertion split opening openingBack folded)
 
 /-- Both residual obligations suffice for correctness of the cached solver. -/
 theorem solveAssignment_correct_of_remaining_ceiling_and_exposed_split_cases
