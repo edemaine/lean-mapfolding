@@ -254,3 +254,4 @@ import MapFolding.OpeningReturnBalance
 import MapFolding.OpeningReturnShortcut
 import MapFolding.OpeningReturnReduction
 import MapFolding.OpeningReturnAscent
+import MapFolding.OpeningReturnOpposite

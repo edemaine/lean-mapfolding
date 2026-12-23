@@ -1551,6 +1551,9 @@ shorter word lifts back to the original word.
 [OpeningReturnBalance.lean](MapFolding/OpeningReturnBalance.lean)
 [OpeningReturnShortcut.lean](MapFolding/OpeningReturnShortcut.lean)
 [OpeningReturnReduction.lean](MapFolding/OpeningReturnReduction.lean)
+Unequal balance reverses the nesting order. With the corresponding
+bridge clearance it contracts to a west turn in the original traversal.
+[OpeningReturnOpposite.lean](MapFolding/OpeningReturnOpposite.lean)
 
 For the two-middle-ray case, there is also a separate certificate proof.
 A contiguous factor caps each outer run at three rays. Lean checks

@@ -1,5 +1,5 @@
 import MapFolding.OpeningTailMatch
-import MapFolding.TerminalReturnBlock
+import MapFolding.OpeningReturnShortcut
 
 /-! Read the balance of a return occurring after the opening turn. -/
 
@@ -44,10 +44,13 @@ theorem opening_return_geometry
         (wallInterval layout.wallRank cut.rev.succ) ∨
       InsideTunnel (wallInterval layout.wallRank cut.rev.succ)
         (wallInterval layout.wallRank suffix.entry.castSucc)) ∧
-    (balance intervals.priorRays = balance openingPrefix →
+    (balance intervals.priorRays = balance openingPrefix ↔
       InsideTunnel (wallInterval layout.wallRank suffix.entry.castSucc)
         (wallInterval layout.wallRank cut.rev.succ)) ∧
-    tunnelPhase first w.get suffix.entry.succ = tunnelPhase first w.get cut.rev.castSucc := by
+    tunnelPhase first w.get suffix.entry.succ = tunnelPhase first w.get cut.rev.castSucc ∧
+    (balance intervals.priorRays ≠ balance openingPrefix →
+      InsideTunnel (wallInterval layout.wallRank cut.rev.castSucc)
+        (wallInterval layout.wallRank suffix.entry.succ)) := by
   let outer := reverseRayRun intervals.tailRays intervals.tail
   let opening := reverseRayRun left pos.a
   let depart := (terminal.junction edge).rev
@@ -151,19 +154,56 @@ theorem opening_return_geometry
     simpa only [reversedWord,Junction.switchWalls_reverseTurn] using ray
   have endPhase : tunnelPhase first w.get suffix.entry.succ = tunnelPhase first w.get cut.rev.castSucc := by
     rw [tunnelPhase_succ,entryRay,Bool.xor_true,← acrossPhase,tunnelPhase_succ,exitRay,Bool.xor_true,Bool.not_not]
-  refine ⟨?_,nested,?_,endPhase⟩
+  have balancedIff :
+      balance intervals.priorRays = balance (left.reverse.take j.val) ↔
+        InsideTunnel (wallInterval layout.wallRank suffix.entry.castSucc)
+          (wallInterval layout.wallRank cut.rev.succ) := by
+    constructor
+    · intro equal
+      rcases nested with west | east
+      · exact west
+      · have climbs : (layout.wallRank (false,suffix.entry.castSucc)).val <
+            (layout.wallRank (false,cut.rev.succ)).val := east.1
+        rw [equal,decide_eq_true climbs,Bool.xor_true] at adjusted
+        cases h : tunnelPhase first w.get suffix.entry.castSucc <;> simp [h] at adjusted
+    · intro west
+      have falls : ¬ (layout.wallRank (false,suffix.entry.castSucc)).val <
+          (layout.wallRank (false,cut.rev.succ)).val := not_lt_of_gt west.1
+      rw [decide_eq_false falls,Bool.xor_false] at adjusted
+      omega
+  refine ⟨?_,nested,balancedIff,endPhase,?_⟩
   · change balance intervals.priorRays - balance (left.reverse.take j.val) =
       (if tunnelPhase first w.get suffix.entry.castSucc ^^
         decide ((layout.wallRank (false,suffix.entry.castSucc)).val < (layout.wallRank (false,cut.rev.succ)).val)
         then 1 else -1) - (if tunnelPhase first w.get suffix.entry.castSucc then 1 else -1)
     omega
-  · intro equal
-    rcases nested with west | east
-    · exact west
-    · have climbs : (layout.wallRank (false,suffix.entry.castSucc)).val <
-          (layout.wallRank (false,cut.rev.succ)).val := east.1
-      rw [equal,decide_eq_true climbs,Bool.xor_true] at adjusted
-      cases h : tunnelPhase first w.get suffix.entry.castSucc <;> simp [h] at adjusted
+  · intro unequal
+    have east := nested.resolve_left (fun west => unequal (balancedIff.mpr west))
+    have outerEnter : InsideTunnel (wallInterval layout.reverse.wallRank suffix.entry.rev.succ)
+        (wallInterval layout.reverse.wallRank depart.castSucc) := by
+      change InsideTunnel (wallInterval layout.wallRank suffix.entry.rev.succ.rev)
+        (wallInterval layout.wallRank depart.castSucc.rev)
+      simpa only [depart,Fin.rev_succ,Fin.rev_castSucc,Fin.rev_rev] using aligned.outer
+    have outerExit : InsideTunnel (wallInterval layout.reverse.wallRank cut.castSucc)
+        (wallInterval layout.reverse.wallRank depart.castSucc) := by
+      simpa only [ContainsGap,port] using atLast
+    have insideReverse : InsideTunnel (wallInterval layout.reverse.wallRank cut.castSucc)
+        (wallInterval layout.reverse.wallRank suffix.entry.rev.succ) := by
+      change InsideTunnel (wallInterval layout.wallRank cut.castSucc.rev)
+        (wallInterval layout.wallRank suffix.entry.rev.succ.rev)
+      simpa only [Fin.rev_castSucc,Fin.rev_succ,Fin.rev_rev] using east
+    have order : suffix.entry.rev < cut := by
+      change suffix.entry.rev.val < cut.val
+      omega
+    have reversedEntry : (reversedWord suffix.entry.rev).switchWalls = true := by
+      simpa only [reversedWord,Fin.rev_rev,Junction.switchWalls_reverseTurn] using entryRay
+    have reversedExit : (reversedWord cut).switchWalls = true := by
+      simpa only [reversedWord,Junction.switchWalls_reverseTurn] using exitRay
+    have nests := (nesting_across_return_rays layout.reverse order (reversePage.symm.trans exitPage)
+      ray reversedEntry reversedExit entryInside outerEnter outerExit across).2.mp insideReverse
+    change InsideTunnel (wallInterval layout.wallRank cut.succ.rev)
+      (wallInterval layout.wallRank suffix.entry.rev.castSucc.rev) at nests
+    simpa only [Fin.rev_succ,Fin.rev_castSucc,Fin.rev_rev] using nests
 
 /-- A return through the opening ray relates the balance of the earlier
 floor to the balance of the portion of the opening run it has visited.

@@ -7,13 +7,44 @@ namespace MapFolding.TunnelWallOrder
 
 open StackAssembly
 
-private theorem wallRank_val_castLength
-    {m n : Nat} {first : Bool} {word : Fin n → Junction} (eq : m = n)
-    (layout : TunnelWallOrder first word) (a : Bool) (p : Fin (m+1)) :
-    ((castLength eq layout).wallRank (a,p)).val =
-      (layout.wallRank (a,p.cast (congrArg (·+1) eq))).val := by
-  subst m
-  rfl
+/-- Replace a return with a west turn when the entry tunnels are nested
+inside the exit tunnels and the retained bridges clear the join. -/
+theorem flatFoldable_of_nested_return_word
+    {n : Nat} {first : Bool} {word : Fin n → Junction}
+    (layout : TunnelWallOrder first word) {entry exit : Fin n}
+    (ordered : entry < exit) (page : entry.val%2 = exit.val%2)
+    (entryRay : (word entry).switchWalls = true) (exitRay : (word exit).switchWalls = true)
+    (nested : InsideTunnel (wallInterval layout.wallRank entry.succ)
+      (wallInterval layout.wallRank exit.castSucc))
+    (step : InsideTunnel (wallInterval layout.wallRank entry.castSucc)
+      (wallInterval layout.wallRank exit.succ))
+    (endPhase : tunnelPhase first word entry.castSucc = tunnelPhase first word exit.succ)
+    (clearBridge : ∀ j : Fin n, (j < entry ∨ exit < j) → j.val%2 = entry.val%2 →
+      ((InsideTunnel (wallInterval layout.wallRank j.castSucc) (wallInterval layout.wallRank exit.castSucc) ∧
+          InsideTunnel (wallInterval layout.wallRank j.succ) (wallInterval layout.wallRank exit.succ)) ∨
+        (InsideTunnel (wallInterval layout.wallRank j.castSucc) (wallInterval layout.wallRank exit.succ) ∧
+          InsideTunnel (wallInterval layout.wallRank j.succ) (wallInterval layout.wallRank exit.castSucc))) →
+      InsideTunnel (wallInterval layout.wallRank j.castSucc) (wallInterval layout.wallRank entry.castSucc) ∨
+        InsideTunnel (wallInterval layout.wallRank j.succ) (wallInterval layout.wallRank entry.castSucc)) :
+    FlatFoldable (Assignment.fromJunctions first
+      ((List.ofFn word).take entry.val ++ Junction.west :: (List.ofFn word).drop (exit.val+1)).get) := by
+  apply flatFoldable_of_indexed_turn_shortcut layout ordered page Junction.west rfl endPhase step
+  intro k kept onPage a b
+  dsimp only
+  intro crosses
+  have notEntry : k ≠ entry := by
+    rcases kept with h | h
+    · exact h.ne
+    · exact (ordered.trans h).ne'
+  have notExit : k ≠ exit := by
+    rcases kept with h | h
+    · exact (h.trans ordered).ne
+    · exact h.ne'
+  have bridge := crossing_opening_shortcut_requires_nested_bridge layout notEntry notExit onPage
+    (onPage.trans page) entryRay exitRay nested step crosses
+  have clear := (opening_bridge_clear_iff_inside_entry layout notEntry onPage exitRay step bridge).mpr
+    (clearBridge k kept onPage bridge)
+  exact clear a b crosses
 
 /-- A nested, unobstructed opening return can be shortened in the indexing
 of the input word. Only retained cuts on the return page that join the
@@ -45,90 +76,9 @@ theorem flatFoldable_of_opening_return_word
         InsideTunnel (wallInterval layout.wallRank j.succ) (wallInterval layout.wallRank entry.castSucc)) :
     FlatFoldable (Assignment.fromJunctions first
       ((List.ofFn word).take entry.val ++ Junction.west :: (List.ofFn word).drop (exit.val+1)).get) := by
-  let d := exit.val-entry.val
-  let m := n-d
-  have size : m+d = n := by
-    have := exit.isLt
-    dsimp only [m,d]
-    omega
-  let placed := castLength size layout
-  let oldEntry := entry.cast size.symm
-  let oldExit := exit.cast size.symm
-  let oldBorder := border.cast size.symm
-  let seam : Fin m := ⟨entry.val,by
-    have := exit.isLt
-    have : entry.val < exit.val := ordered
-    dsimp only [m,d]
-    omega⟩
-  have endIndex : oldExit = eraseBlockCut seam seam d := Fin.ext (by
-    change exit.val = (if seam.val < seam.val then seam.val else seam.val+d)
-    simp only [lt_irrefl,ite_false]
-    change exit.val = entry.val+d
-    have : entry.val < exit.val := ordered
-    dsimp only [d]
-    omega)
-  have interval (p : Fin (m+d+1)) :
-      wallInterval placed.wallRank p = wallInterval layout.wallRank (p.cast (congrArg (·+1) size)) := by
-    unfold wallInterval
-    rw [wallRank_val_castLength,wallRank_val_castLength]
-  have castPre (i : Fin n) : (i.cast size.symm).castSucc.cast (congrArg (·+1) size) = i.castSucc :=
-    Fin.ext rfl
-  have castPost (i : Fin n) : (i.cast size.symm).succ.cast (congrArg (·+1) size) = i.succ :=
-    Fin.ext rfl
-  have phasePre (i : Fin n) : tunnelPhase first (fun j => word (j.cast size)) (i.cast size.symm).castSucc =
-      tunnelPhase first word i.castSucc := by rw [phase_castLength,castPre]
-  have phasePost (i : Fin n) : tunnelPhase first (fun j => word (j.cast size)) (i.cast size.symm).succ =
-      tunnelPhase first word i.succ := by rw [phase_castLength,castPost]
-  have contraction := exists_wall_order_of_opening_return_shortcut placed seam
-    (border := oldBorder) (entry := oldEntry) (exit := oldExit) rfl endIndex ordered entryPage exitPage
-    (by simpa only [oldBorder,Fin.cast_cast,Fin.cast_eq_self] using borderRay)
-    (by simpa only [oldEntry,Fin.cast_cast,Fin.cast_eq_self] using entryRay)
-    (by simpa only [oldExit,Fin.cast_cast,Fin.cast_eq_self] using exitRay)
-    (by simpa only [interval,oldEntry,oldBorder,castPre,castPost] using before)
-    (by simpa only [interval,oldEntry,oldBorder,castPre,castPost] using starts)
-    (by simpa only [interval,oldExit,oldBorder,castPre,castPost] using ends)
-    (by simpa only [interval,oldExit,oldBorder,castPre,castPost] using after)
-    (by simpa only [interval,oldEntry,oldExit,castPre,castPost] using nested)
-    (by simpa only [oldEntry,oldExit,phasePre,phasePost] using endPhase)
-  obtain ⟨shorter,_⟩ := contraction (by
-    intro j ne same
-    dsimp only
-    intro bridge
-    let kept := eraseBlockCut seam j d
-    let original := kept.cast size
-    have retained : original < entry ∨ exit < original := by
-      have other := Fin.val_injective.ne ne
-      change (if j.val < seam.val then j.val else j.val+d) < entry.val ∨
-        exit.val < (if j.val < seam.val then j.val else j.val+d)
-      have index : seam.val = entry.val := rfl
-      have last : exit.val = seam.val+d := by
-        simpa only [oldExit,Fin.val_cast,eraseBlockCut,lt_irrefl,ite_false] using congrArg Fin.val endIndex
-      split_ifs <;> omega
-    have retainedPage : original.val%2 = entry.val%2 :=
-      (eraseBlockCut_side seam j (by
-        have : d%2 = 0 := by
-          have : entry.val < exit.val := ordered
-          dsimp only [d]
-          omega
-        exact Nat.even_iff.mpr this)).trans same
-    have pre : kept.castSucc.cast (congrArg (·+1) size) = original.castSucc := Fin.ext rfl
-    have post : kept.succ.cast (congrArg (·+1) size) = original.succ := Fin.ext rfl
-    dsimp only [kept,original] at pre post
-    have clear := clearBridge original retained retainedPage
-      (by simpa only [interval,oldExit,castPre,castPost,pre,post] using bridge)
-    simpa only [interval,oldEntry,castPre,pre,post] using clear)
-  have result := flatFoldable_of_layout_ofFn shorter
-  rw [ofFn_shortcut_word] at result
-  have reads : List.ofFn (fun j : Fin (m+d) => word (j.cast size)) = List.ofFn word := by
-    apply List.ext_getElem
-    · simp [size]
-    · intro i li ri
-      simp only [List.getElem_ofFn]
-      apply congrArg word
-      rfl
-  rwa [reads,show seam.val+d+1 = exit.val+1 by
-    have : entry.val < exit.val := ordered
-    change entry.val+(exit.val-entry.val)+1 = _
-    omega] at result
+  have page := entryPage.symm.trans exitPage
+  have step := inside_across_return_rays layout ordered page
+    borderRay entryRay exitRay before starts ends after nested
+  exact flatFoldable_of_nested_return_word layout ordered page entryRay exitRay nested step endPhase clearBridge
 
 end MapFolding.TunnelWallOrder

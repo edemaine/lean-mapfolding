@@ -155,7 +155,7 @@ theorem reduce_balanced_opening_return
     finish ▸ openingProjection.contains (Fin.last j.val)
   obtain ⟨across,label⟩ := opening_ray_matches_departure_of_return pos suffix intervals terminalLater
     entryRay departureRay aligned j exitPage atLast leaves
-  obtain ⟨_,_,nestedOfBalance,endPhase⟩ := opening_return_geometry pos suffix intervals terminalLater
+  obtain ⟨_,_,nestedOfBalance,endPhase,_⟩ := opening_return_geometry pos suffix intervals terminalLater
     entryRay departureRay aligned floorProjection start short j openingProjection joinHost finish exitPage leaves
   obtain ⟨port,_,entryPage,outerEntry,_⟩ := reversed_tail_boundary intervals.tail intervals.prior layout
     intervals.tailAt intervals.priorAt entryRay departureRay aligned.page aligned.inner aligned.innerPhase
@@ -192,7 +192,7 @@ theorem reduce_balanced_opening_return
       (wallInterval layout.reverse.wallRank exit.castSucc) := by
     change InsideTunnel (wallInterval layout.wallRank entry.succ.rev)
       (wallInterval layout.wallRank exit.castSucc.rev)
-    simpa only [entry,exit,Fin.rev_succ,Fin.rev_castSucc,Fin.rev_rev] using nestedOfBalance equal
+    simpa only [entry,exit,Fin.rev_succ,Fin.rev_castSucc,Fin.rev_rev] using nestedOfBalance.mp equal
   change w.get exit.rev = w.get (terminal.junction edge) at label
   have folded := flatFoldable_of_opening_return_word layout.reverse entryBeforeExit entryPage exitPage
     (by simpa only [word,border,Fin.rev_rev,Junction.switchWalls_reverseTurn] using departureRay)
