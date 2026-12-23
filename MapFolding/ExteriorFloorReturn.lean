@@ -1,12 +1,27 @@
 import MapFolding.ExteriorTerminalProjection
 import MapFolding.TerminalReturnIndexed
-import MapFolding.ShortcutOrderTransport
+import MapFolding.WordReversal
 
 /-! Contract a return occurring entirely within the exterior floor. -/
 
 namespace MapFolding.GluingCandidate
 
 open JunctionInterval TunnelWallOrder RayMatching StackAssembly RayProjection
+
+/-- A signed shortcut for an exterior floor return before checking crossings. -/
+structure ExteriorFloorReturnStep {w : List Junction} {first : Bool}
+    (layout : TunnelWallOrder first w.get) (cut entry border : Fin w.length) (r : Ray) : Prop where
+  ordered : cut < entry
+  page : cut.val%2 = entry.val%2
+  phase : (tunnelPhase first w.get cut.castSucc ^^ r.junction.switchWalls) =
+    tunnelPhase first w.get entry.succ
+  step : TunnelStep r.junction (tunnelPhase first w.get cut.castSucc)
+    (wallInterval layout.wallRank cut.castSucc) (wallInterval layout.wallRank entry.succ)
+  bridge_of_crossing : ∀ k : Fin w.length, (k < cut ∨ entry < k) → k.val%2 = entry.val%2 →
+    ∀ a b, (let e := link w.get k a
+      Alternates (layout.wallRank e.1).val (layout.wallRank e.2).val
+        (layout.wallRank (b,cut.castSucc)).val (layout.wallRank (!b,entry.succ)).val) →
+    layout.JoinsTunnelInteriors k border
 
 /-- An exterior floor returning through an opposite ray can be shortened
 using the balance of the intervening floor rays, unless a retained link
@@ -31,9 +46,10 @@ theorem exterior_floor_return_shortens_or_has_crossing_ray
       (wallInterval layout.wallRank (terminal.junction edge).castSucc)) :
     let cut := ((reverseRayRun intervals.priorRays intervals.prior).junction j).rev
     ∃ r : Ray, balance (intervals.priorRays.reverse.take j.val) = r.turn ∧
+      ExteriorFloorReturnStep layout cut entry (terminal.junction edge) r ∧
       ((let reduced := w.take cut.val ++ r.junction :: w.drop (entry.val+1)
         reduced.length < w.length ∧
-          ∃ newFirst : Bool, ∃ shorter : TunnelWallOrder newFirst reduced.get,
+          ∃ shorter : TunnelWallOrder first reduced.get,
             ∃ col : Fin (reduced.length+1) → Fin (w.length+1),
               (∀ p, (col p).val = if p.val ≤ cut.val then p.val else p.val + (entry.val-cut.val)) ∧
               ∀ a b, shorter.wallRank a < shorter.wallRank b ↔
@@ -94,64 +110,93 @@ theorem exterior_floor_return_shortens_or_has_crossing_ray
     change InsideTunnel (wallInterval layout.wallRank ex.succ.rev)
       (wallInterval layout.wallRank border.rev.succ.rev)
     simpa only [Fin.rev_succ,Fin.rev_rev] using inner
-  obtain ⟨r,weight,outcome⟩ := indexed_terminal_return_shortcut_or_crossing outer middle layout.reverse
+  obtain ⟨r,weight,backPhase,backStep⟩ := indexed_terminal_return_step outer middle layout.reverse
     outerReads middleReads outerEnd entryAt exitAt entryPage exitPage departureBack entryBack exitBack
     phase innerRoute innerStart innerFinish before after
-  refine ⟨r,weight,?_⟩
-  rcases outcome with folded | ⟨kept,retained,samePage,bridge,a,b,crosses⟩
-  · have priorOrder : entry.rev < ex := by
-      change prior.start = entry.rev.val+1 at entryAt
-      change prior.start+block.length = ex.val at exitAt
-      change entry.rev.val < ex.val
+  have priorOrder : entry.rev < ex := by
+    change prior.start = entry.rev.val+1 at entryAt
+    change prior.start+block.length = ex.val at exitAt
+    change entry.rev.val < ex.val
+    omega
+  have cutOrder : cut < entry := by
+    simpa only [cut,Fin.rev_rev] using Fin.rev_lt_rev.mpr priorOrder
+  have isRay : r.junction.switchWalls = true := by cases r <;> rfl
+  have switched : (!tunnelPhase first w.get entry.succ) = tunnelPhase first w.get cut.castSucc := by
+    simpa only [phase_reverse,Fin.rev_castSucc,Fin.rev_succ,Fin.rev_rev,isRay,Bool.xor_true,cut] using backPhase
+  have phaseForward : (tunnelPhase first w.get cut.castSucc ^^ r.junction.switchWalls) =
+      tunnelPhase first w.get entry.succ := by
+    rw [isRay,Bool.xor_true,← switched,Bool.not_not]
+  have stepOnOld : TunnelStep r.junction (tunnelPhase first w.get entry.succ)
+      (wallInterval layout.wallRank entry.succ) (wallInterval layout.wallRank cut.castSucc) := by
+    simpa only [phase_reverse,reverse,wallInterval,Fin.rev_castSucc,Fin.rev_succ,Fin.rev_rev,cut] using backStep
+  have stepForward : TunnelStep r.junction (tunnelPhase first w.get cut.castSucc)
+      (wallInterval layout.wallRank cut.castSucc) (wallInterval layout.wallRank entry.succ) := by
+    rw [← switched]
+    cases r <;> cases side : tunnelPhase first w.get entry.succ <;> rw [side] at stepOnOld <;> exact stepOnOld
+  have gapBefore : middle.gap 0 = entry.rev.succ := Fin.ext entryAt
+  have gapAfter : middle.gap (Fin.last block.length) = ex.castSucc := Fin.ext exitAt
+  have outerGap : outer.gap (Fin.last intervals.tailRays.reverse.length) = border.rev.castSucc := Fin.ext outerEnd
+  have bridgeOfCrossing (k : Fin w.length) (retained : k < cut ∨ entry < k)
+      (samePage : k.val%2 = entry.val%2) (a b : Bool)
+      (cross : let e := link w.get k a
+        Alternates (layout.wallRank e.1).val (layout.wallRank e.2).val
+          (layout.wallRank (b,cut.castSucc)).val (layout.wallRank (!b,entry.succ)).val) :
+      layout.JoinsTunnelInteriors k border := by
+    have neCut : k ≠ cut := retained.elim (·.ne) (fun h => (cutOrder.trans h).ne')
+    have neEntry : k ≠ entry := retained.elim (fun h => (h.trans cutOrder).ne) (·.ne')
+    have backPage : k.rev.val%2 = entry.rev.val%2 := by
+      have := k.isLt
+      have := entry.isLt
+      simp only [Fin.val_rev]
       omega
-    have cutOrder : cut.val < entry.val := by
-      change ex.rev < entry
-      simpa only [Fin.rev_rev] using Fin.rev_lt_rev.mpr priorOrder
-    have entryFits := entry.isLt
-    refine Or.inl ⟨?_,?_⟩
-    · change (w.take cut.val ++ r.junction :: w.drop (entry.val+1)).length < w.length
-      simp only [List.length_append,List.length_cons,List.length_take,List.length_drop]
-      omega
-    · dsimp only at folded
-      rw [show List.ofFn word = reverseWord w from ofFn_reversed_letters w] at folded
-      obtain ⟨backOrder,backCol,backLocation,backRank⟩ := folded
-      have transport := reverse_shortcut_order layout (show cut < entry from cutOrder) r.junction
-        (by simp only [cut,Fin.rev_rev]) backOrder backCol
-        (by simpa only [cut,Fin.rev_rev] using backLocation) backRank
-      cases r <;> exact transport
-  · let k := kept.rev
-    have keptCut : k < cut ∨ entry < k := by
-      rcases retained with beforeCut | afterCut
-      · exact Or.inr (by simpa only [Fin.rev_rev] using Fin.rev_lt_rev.mpr beforeCut)
-      · exact Or.inl (Fin.rev_lt_rev.mpr afterCut)
-    have originalPage : k.val%2 = entry.val%2 := by
-      have keptFits := kept.isLt
-      have entryFits := entry.isLt
-      simp only [k,Fin.val_rev] at samePage ⊢
-      omega
-    have originalBridge : layout.JoinsTunnelInteriors k border := by
-      change (InsideTunnel (wallInterval layout.wallRank kept.castSucc.rev)
+    have crossed : let e := link word k.rev (a ^^ (w.get k).switchWalls)
+        Alternates (layout.reverse.wallRank e.1).val (layout.reverse.wallRank e.2).val
+          (layout.reverse.wallRank (!b,entry.rev.castSucc)).val
+          (layout.reverse.wallRank (b,ex.succ)).val := by
+      dsimp only at cross ⊢
+      simp only [reverse,link,word,Fin.rev_rev,Junction.switchWalls_reverseTurn,Bool.xor_assoc,
+        Bool.xor_self,Bool.xor_false,Fin.rev_succ,Fin.rev_castSucc,show ex.succ.rev = cut.castSucc from
+          Fin.rev_succ _]
+      unfold Alternates at cross ⊢
+      rw [Nat.min_comm _ (layout.wallRank (a,k.castSucc)).val,
+        Nat.max_comm _ (layout.wallRank (a,k.castSucc)).val,
+        Nat.min_comm _ (layout.wallRank (b,cut.castSucc)).val,
+        Nat.max_comm _ (layout.wallRank (b,cut.castSucc)).val]
+      exact cross
+    have bridge := (crossing_return_shortcut_requires_bridge layout.reverse
+      (Fin.rev_injective.ne neEntry) (by simpa only [cut,Fin.rev_rev] using Fin.rev_injective.ne neCut)
+      backPage (backPage.trans (entryPage.symm.trans exitPage)) departureBack entryBack exitBack before
+      (by simpa only [ContainsGap,innerStart,outerGap,gapBefore] using innerRoute.contains 0)
+      (by simpa only [ContainsGap,innerFinish,outerGap,gapAfter] using innerRoute.contains (Fin.last block.length))
+      after crossed).2
+    change (InsideTunnel (wallInterval layout.wallRank k.rev.castSucc.rev)
           (wallInterval layout.wallRank border.rev.castSucc.rev) ∧
-        InsideTunnel (wallInterval layout.wallRank kept.succ.rev)
+        InsideTunnel (wallInterval layout.wallRank k.rev.succ.rev)
           (wallInterval layout.wallRank border.rev.succ.rev)) ∨
-        (InsideTunnel (wallInterval layout.wallRank kept.castSucc.rev)
+        (InsideTunnel (wallInterval layout.wallRank k.rev.castSucc.rev)
             (wallInterval layout.wallRank border.rev.succ.rev) ∧
-          InsideTunnel (wallInterval layout.wallRank kept.succ.rev)
+          InsideTunnel (wallInterval layout.wallRank k.rev.succ.rev)
             (wallInterval layout.wallRank border.rev.castSucc.rev)) at bridge
-      simp only [Fin.rev_castSucc,Fin.rev_succ,Fin.rev_rev] at bridge
-      exact bridge.imp And.symm And.symm
-    refine Or.inr ⟨k,keptCut,originalPage,originalBridge,a ^^ (w.get k).switchWalls,!b,?_⟩
-    change Alternates (layout.wallRank (a,kept.castSucc.rev)).val
-      (layout.wallRank (a ^^ (word kept).switchWalls,kept.succ.rev)).val
-      (layout.wallRank (b,entry.rev.castSucc.rev)).val (layout.wallRank (!b,ex.succ.rev)).val at crosses
-    simp only [word,Junction.switchWalls_reverseTurn,Fin.rev_castSucc,Fin.rev_succ,Fin.rev_rev] at crosses
-    dsimp only
-    simp only [link,Bool.xor_assoc,Bool.xor_self,Bool.xor_false,Bool.not_not]
-    unfold Alternates at crosses ⊢
-    rw [Nat.min_comm (layout.wallRank (a ^^ (w.get k).switchWalls,k.castSucc)).val,
-      Nat.max_comm (layout.wallRank (a ^^ (w.get k).switchWalls,k.castSucc)).val,
-      Nat.min_comm (layout.wallRank (!b,cut.castSucc)).val,
-      Nat.max_comm (layout.wallRank (!b,cut.castSucc)).val]
-    exact crosses
+    simp only [Fin.rev_castSucc,Fin.rev_succ,Fin.rev_rev] at bridge
+    exact bridge.imp And.symm And.symm
+  refine ⟨r,weight,⟨cutOrder,page.trans aligned.page,phaseForward,stepForward,bridgeOfCrossing⟩,?_⟩
+  classical
+  by_cases blocked : ∃ k : Fin w.length, (k < cut ∨ entry < k) ∧ k.val%2 = entry.val%2 ∧
+      ∃ a b, let e := link w.get k a
+        Alternates (layout.wallRank e.1).val (layout.wallRank e.2).val
+          (layout.wallRank (b,cut.castSucc)).val (layout.wallRank (!b,entry.succ)).val
+  · obtain ⟨k,retained,samePage,a,b,cross⟩ := blocked
+    exact Or.inr ⟨k,retained,samePage,bridgeOfCrossing k retained samePage a b cross,a,b,cross⟩
+  · have clear := exists_order_of_indexed_shortcut layout cutOrder (page.trans aligned.page) r.junction
+      phaseForward stepForward (fun k retained side a b cross =>
+        blocked ⟨k,retained,side.trans (page.trans aligned.page),a,b,
+          by simpa only [isRay,Bool.xor_true] using cross⟩)
+    rw [List.ofFn_get] at clear
+    refine Or.inl ⟨?_,clear⟩
+    have entryFits := entry.isLt
+    have order : cut.val < entry.val := cutOrder
+    change (w.take cut.val ++ r.junction :: w.drop (entry.val+1)).length < w.length
+    simp only [List.length_append,List.length_cons,List.length_take,List.length_drop]
+    omega
 
 end MapFolding.GluingCandidate

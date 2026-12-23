@@ -40,6 +40,30 @@ private theorem wall_pair_constant_inside_tunnel
   cases c <;> cases d <;> rcases low with lo | lo <;> rcases high with hi | hi <;>
     simp only [BetweenWalls,InsideTunnel,wallInterval] at * <;> omega
 
+/-- A chord with both endpoints outside a tunnel cannot cross one with
+both endpoints strictly inside it. -/
+theorem exterior_chord_clear_of_interior_chord
+    {n : Nat} {first : Bool} {word : Fin n → Junction} (layout : TunnelWallOrder first word)
+    {left right roof p q : Fin (n+1)}
+    (leftOutside : ¬ InsideTunnel (wallInterval layout.wallRank left) (wallInterval layout.wallRank roof))
+    (rightOutside : ¬ InsideTunnel (wallInterval layout.wallRank right) (wallInterval layout.wallRank roof))
+    (pIn : InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank roof))
+    (qIn : InsideTunnel (wallInterval layout.wallRank q) (wallInterval layout.wallRank roof))
+    (a b c d : Bool) :
+    ¬ Alternates (layout.wallRank (a,left)).val (layout.wallRank (b,right)).val
+      (layout.wallRank (c,p)).val (layout.wallRank (d,q)).val := by
+  have different {outside inside : Fin (n+1)}
+      (out : ¬ InsideTunnel (wallInterval layout.wallRank outside) (wallInterval layout.wallRank roof))
+      (held : InsideTunnel (wallInterval layout.wallRank inside) (wallInterval layout.wallRank roof))
+      (x y : Bool) :
+      (layout.wallRank (x,outside)).val ≠ (layout.wallRank (y,inside)).val := by
+    intro eq
+    have same : outside = inside := congrArg Prod.snd (layout.distinct (Fin.ext eq))
+    exact out (same.symm ▸ held)
+  exact (not_alternates_iff_between_walls (different leftOutside pIn a c) (different leftOutside qIn a d)
+    (different rightOutside pIn b c) (different rightOutside qIn b d)).mpr
+      (wall_pair_constant_inside_tunnel layout leftOutside rightOutside pIn qIn a b c d)
+
 private theorem link_constant_inside_tunnel
     {n : Nat} {first : Bool} {word : Fin n → Junction} (layout : TunnelWallOrder first word)
     {kept : Fin n} {roof p q : Fin (n+1)}

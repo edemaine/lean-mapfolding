@@ -1,5 +1,6 @@
 import MapFolding.ExteriorFloorReturnReduction
 import MapFolding.ExteriorOpeningCases
+import MapFolding.ExteriorFloorTerminalComposition
 
 /-! Record the matched prefix or shortcut at a stopping exterior floor. -/
 
@@ -31,10 +32,14 @@ def UnmarkedAscentExteriorFloorCases (w : List Junction) : Prop :=
           InsideTunnel (wallInterval d.layout.wallRank cut.castSucc) (wallInterval d.layout.wallRank border.castSucc) ∧
           v.get cut ≠ v.get border ∧
           ∃ r : Ray, balance (d.intervals.priorRays.reverse.take j.val) = r.turn ∧
+            ExteriorFloorReturnStep d.layout cut d.suffix.entry border r ∧
             ∃ k : Fin v.length,
               ((k < cut ∧ (k.val < d.pos.e.val ∨ HasEqualRayPairBetween v.get k cut)) ∨
                 (border.val+3 < k.val ∧ HasEqualRayPairBetween v.get border k ∧
-                  TerminalDescentReentryAtBridge d k)) ∧
+                  TerminalDescentReentryAtBridge d k ∧
+                  ∀ reentry : Fin v.length, border < reentry → reentry < k →
+                    reentry.val%2 = d.pos.v.val%2 → NearTerminalReturn d reentry k →
+                    ExteriorFloorTerminalOutcome d cut reentry k r)) ∧
               k.val%2 = d.suffix.entry.val%2 ∧
               d.layout.JoinsTunnelInteriors k border ∧
               ∃ a b, let e := link v.get k a
@@ -57,7 +62,7 @@ private theorem exterior_floor_cases_of
       matched_prefix_of_exhausted_exterior_floor d.layout d.pos
       d.suffix d.terminal d.finalKind d.outerEnd d.terminalStart d.terminalReads d.departure d.intervals
       route start short⟩
-  · obtain ⟨r,weight,outcome⟩ := reduce_exterior_floor_return d.read d.markedOpening d.pos d.suffix d.terminal
+  · obtain ⟨r,weight,placement,outcome⟩ := reduce_exterior_floor_return d.read d.markedOpening d.pos d.suffix d.terminal
       d.finalKind d.outerEnd d.terminalStart d.terminalReads d.departure d.intervals j route start finish page
       inside opposite
     rcases outcome with ⟨shorter,keeps,_,lift,next⟩ | crossing
@@ -75,7 +80,7 @@ private theorem exterior_floor_cases_of
           ((flatFoldable_iff_tunnelWallOrder _ _).mpr ⟨last.layout⟩))
     · refine ⟨w,List.Sublist.refl _,fun lt => (Nat.lt_irrefl _ lt).elim,d,noMatches,Or.inr ?_⟩
       obtain ⟨k,location,kPage,bridge,links⟩ := crossing
-      refine ⟨j,route,start,short,finish,page,inside,opposite,r,weight,k,?_,kPage,bridge,links⟩
+      refine ⟨j,route,start,short,finish,page,inside,opposite,r,weight,placement,k,?_,kPage,bridge,links⟩
       have aligned := terminal_departure_aligns_floor_entry d.layout d.pos d.suffix d.terminal d.finalKind
         d.outerEnd d.terminalStart d.terminalReads d.departure
       rcases location with early | late
@@ -83,8 +88,11 @@ private theorem exterior_floor_cases_of
           (kPage.trans (aligned.page.symm.trans page.symm)) bridge
           (d.floor_return_joins_departure j route finish inside)⟩
       · have page := aligned.page.trans kPage.symm
-        exact Or.inr ⟨d.terminal_bridge_at_least_four_later late page bridge,
-          d.terminal_bridge_repeats late page bridge,d.reentry_by_terminal_bridge late page bridge⟩
+        refine Or.inr ⟨d.terminal_bridge_at_least_four_later late page bridge,
+          d.terminal_bridge_repeats late page bridge,d.reentry_by_terminal_bridge late page bridge,?_⟩
+        intro reentry later ordered reentryPage near
+        exact near.compose_exterior_floor_return ordered reentryPage (page.symm.trans d.departure.page)
+          later placement inside smaller
 termination_by d.suffix.entry.val
 decreasing_by exact earlier
 

@@ -12,6 +12,10 @@ open JunctionInterval RayMatching TunnelWallOrder StackAssembly
 expansion. The retained walls either fit its shortcut or obstruct it. -/
 def NearTerminalReturn {w : List Junction} (d : UnmarkedAscentExteriorData w)
     (reentry anchor : Fin w.length) : Prop :=
+  ¬ InsideTunnel (wallInterval d.layout.wallRank reentry.castSucc)
+    (wallInterval d.layout.wallRank d.pos.v.castSucc) ∧
+  ¬ InsideTunnel (wallInterval d.layout.wallRank anchor.succ)
+    (wallInterval d.layout.wallRank d.pos.v.castSucc) ∧
   ∃ label : Ray, TerminalShortcutExpansion reentry anchor label ∧ NearTerminalShortcutOutcome d reentry anchor label
 
 /-- The shorter-word induction accepts an unobstructed terminal shortcut.
@@ -25,7 +29,7 @@ theorem NearTerminalReturn.shorter_accepted_or_crossing
       ((let reduced := w.take reentry.val ++ label.junction :: w.drop (anchor.val+1)
         reduced.length < w.length ∧ solveWordCached reduced = true ∧ ClearsEarlierAscentReturns d reentry anchor) ∨
         RetainedNearTerminalCrossing d reentry anchor) := by
-  obtain ⟨label,expands,⟨⟨layout,_⟩,clear⟩ | crosses⟩ := found
+  obtain ⟨_,_,label,expands,⟨⟨layout,_⟩,clear⟩ | crosses⟩ := found
   · let reduced := w.take reentry.val ++ label.junction :: w.drop (anchor.val+1)
     have short : reduced.length < w.length := by
       have enterBound := reentry.isLt
@@ -247,7 +251,7 @@ theorem UnmarkedAscentExteriorData.shortcut_of_near_descent_reentry
   have forward : TunnelStep label.junction (tunnelPhase d.first w.get reentry.castSucc)
       (wallInterval d.layout.wallRank reentry.castSucc) (wallInterval d.layout.wallRank anchor.succ) := by
     cases label <;> cases side : tunnelPhase d.first w.get reentry.castSucc <;> rw [side] at step <;> exact step
-  exact ⟨label,d.terminal_shortcut_expansion later before enterKind leaveKind balanced.symm,
+  exact ⟨outsideReentry,outsideAnchor,label,d.terminal_shortcut_expansion later before enterKind leaveKind balanced.symm,
     d.near_terminal_shortcut_or_crossing before reentryPage anchorPage enterMark leaveMark
       (enterPhase.trans anchorPhase.symm) reentryInNear anchorInNear outsideReentry outsideAnchor forward⟩
 

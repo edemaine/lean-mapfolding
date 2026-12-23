@@ -240,6 +240,8 @@ import MapFolding.RayWireBundle
 import MapFolding.RayTurnBalance
 import MapFolding.FiveRayCompleteness
 import MapFolding.NorthCompletenessReduction
+import MapFolding.ShortcutComposition
+import MapFolding.ExteriorFloorTerminalComposition
 import MapFolding.NorthExteriorFloorReduction
 import MapFolding.UnmarkedAscentDeparture
 import MapFolding.CopiedTerminalDeparture

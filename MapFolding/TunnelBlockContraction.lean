@@ -157,6 +157,13 @@ private theorem phase_eq_prefix_ray_count (first : Bool) (w : List Junction)
       simp only [ite_true, toggled]
       cases first <;> cases decide (((w.take j.val).countP Junction.switchWalls) % 2 = 1) <;> decide
 
+/-- The phase of a column depends only on the letters before it. -/
+theorem phase_eq_of_take_eq {first : Bool} {w v : List Junction}
+    {a : Fin (w.length+1)} {b : Fin (v.length+1)}
+    (same : w.take a.val = v.take b.val) :
+    tunnelPhase first w.get a = tunnelPhase first v.get b := by
+  rw [phase_eq_prefix_ray_count,phase_eq_prefix_ray_count,same]
+
 private theorem concat_bounds (leading removed trailing : List Junction) :
     (leading ++ trailing).length + removed.length = (leading ++ removed ++ trailing).length := by
   simp only [List.length_append, Nat.add_assoc]

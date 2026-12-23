@@ -42,6 +42,7 @@ theorem reduce_exterior_floor_return
       w.get (terminal.junction departure.edge)) :
     let cut := ((reverseRayRun intervals.priorRays intervals.prior).junction j).rev
     ∃ r : Ray, balance (intervals.priorRays.reverse.take j.val) = r.turn ∧
+      ExteriorFloorReturnStep layout cut suffix.entry (terminal.junction departure.edge) r ∧
       ((let reduced := w.take cut.val ++ r.junction :: w.drop (suffix.entry.val+1)
         reduced.length < w.length ∧ reduced.Sublist w ∧ FlatFoldable (Assignment.fromJunctions first reduced.get) ∧
         ((MatchedTerminalDeparture reduced ∨ DescentWithinFloorWindow reduced) →
@@ -65,10 +66,10 @@ theorem reduce_exterior_floor_return
     cases ending.get departure.edge <;> rfl
   have aligned := terminal_departure_aligns_floor_entry layout pos suffix terminal finalKind outerEnd
     terminalStart terminalReads departure
-  obtain ⟨r,weight,shortcut⟩ := exterior_floor_return_shortens_or_has_crossing_ray intervals aligned
+  obtain ⟨r,weight,placement,shortcut⟩ := exterior_floor_return_shortens_or_has_crossing_ray intervals aligned
     entryRay depRay j route start finish page inner
-  refine ⟨r,weight,?_⟩
-  rcases shortcut with ⟨shorter,shorterFirst,order,col,location,compares⟩ | ⟨k,retained,kPage,bridge,cross⟩
+  refine ⟨r,weight,placement,?_⟩
+  rcases shortcut with ⟨shorter,order,col,location,compares⟩ | ⟨k,retained,kPage,bridge,cross⟩
   · have folded := (flatFoldable_iff_tunnelWallOrder _ _).mpr ⟨order⟩
     let openingRay := intervals.priorRays.reverse.get j
     let lead := (intervals.priorRays.reverse.drop (j.val+1)).reverse
@@ -181,8 +182,7 @@ theorem reduce_exterior_floor_return
       rw [takeRead,dropRead,split]
       simpa only [List.append_assoc,List.singleton_append] using
         (retained.append (List.Sublist.refl tail)).append_left front
-    refine Or.inl ⟨shorter,keeps,(flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode _ _)).mpr
-      ((flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode _ _)).mp folded),?_,?_⟩
+    refine Or.inl ⟨shorter,keeps,folded,?_,?_⟩
     · intro matched
       let reduced := w.take cut.val ++ r.junction :: w.drop (suffix.entry.val+1)
       change MatchedTerminalDeparture reduced ∨ DescentWithinFloorWindow reduced at matched
