@@ -1,7 +1,8 @@
 import MapFolding.CorrectnessReduction
 import MapFolding.AlternatingFourTurnValley
-import MapFolding.SixRayManyTurnCertificates
-import MapFolding.SixRayManyTurnFactors
+import MapFolding.FiveRayClassification
+import MapFolding.SixRayFourTurnClassification
+import MapFolding.SixRayManyTurnClassification
 import MapFolding.TripleDescentStaticProjection
 import MapFolding.TripleDescentContraction
 import MapFolding.ReflectedDescent
@@ -12,14 +13,7 @@ import MapFolding.RayPairInsertion
 
 namespace MapFolding.GluingCandidate
 
-open List
-
-private def turnBlock (i : Fin 4) : List Junction := ![[], [.east], [.west], [.west, .east]] i
-
-private def rayLabel (north : Bool) : Junction := if north then .north else .south
-
-private def afterRays (blocks : List (Fin 4 × Bool)) : List Junction :=
-  blocks.flatMap fun (turns, north) => turnBlock turns ++ [rayLabel north]
+open List EnumeratedRayWords
 
 private theorem rayLabel_surjective {j : Junction} (ray : j.switchWalls = true) :
     ∃ b, rayLabel b = j := by
@@ -106,18 +100,6 @@ private theorem exists_afterRays (w : List Junction)
     · simp [afterRays, turns, rb, show pieces.flatMap _ = tail from spells, read]
     · simp [read, List.filter_append, zero, tag, number]
 
-private def fiveWord (a b c d : Fin 4) (r s t u : Bool) : List Junction :=
-  .north :: afterRays [(a,r), (b,s), (c,t), (d,u)]
-
-set_option maxRecDepth 65536 in
-set_option maxHeartbeats 0 in
-private theorem five_rays_classified : ∀ (a b c d : Fin 4) (r s t u : Bool),
-    let w := fiveWord a b c d r s t u
-    [.east, .west] <+ w → 3 < (w.filter (fun j => !j.switchWalls)).length → ¬ DoubleDescentFourTurns w →
-    fiveRayCertified w (fiveRayChoice a b c d r s t u) = true := by
-  simp only [DoubleDescentFourTurns]
-  decide +kernel
-
 /-- A reduced north-opening word with five rays satisfies completeness
 in the remaining four-or-more-turn cases. -/
 theorem solveWordCached_complete_of_reduced_five_rays {w : List Junction}
@@ -185,11 +167,6 @@ theorem solveAssignment_correct_of_remaining_ceiling_and_six_ray_cases
       (ComponentAssembly.compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps orders) mv,
     solveAssignment_complete_iff_remaining_north_cases_with_six_rays.mpr complete mv⟩
 
-private def remainingFourTurns (turns : List Junction) : Prop :=
-  turns ∈ [[.east, .east, .east, .west], [.east, .west, .east, .east],
-    [.east, .west, .east, .west], [.east, .west, .west, .west],
-    [.west, .east, .west, .east], [.west, .west, .east, .west]]
-
 private theorem afterRays_filter_turns (pieces : List (Fin 4 × Bool)) :
     (afterRays pieces).filter (fun j => !j.switchWalls) = (pieces.map Prod.fst).flatMap turnBlock := by
   induction pieces with
@@ -201,23 +178,6 @@ private theorem afterRays_filter_turns (pieces : List (Fin 4 × Bool)) :
     simp only [afterRays, List.flatMap_cons, List.filter_append, List.filter_cons, rayon, Bool.not_true,
       Bool.false_eq_true, ite_false, List.filter_nil, List.append_nil, List.map_cons, kept]
     exact congrArg (turnBlock kind ++ ·) ih
-
-private def sixFourTurnWord (shape : Fin 90) (a b c d e : Bool) : List Junction :=
-  .north :: afterRays ((sixFourTurnBlocks shape).zip [a, b, c, d, e])
-
-set_option maxRecDepth 65536 in
-set_option maxHeartbeats 0 in
-private theorem six_four_turn_blocks_cover : ∀ (a b c d e : Fin 4),
-    remainingFourTurns ([a, b, c, d, e].flatMap turnBlock) →
-    ∃ shape : Fin 90, sixFourTurnBlocks shape = [a, b, c, d, e] := by
-  unfold remainingFourTurns
-  decide +kernel
-
-set_option maxRecDepth 65536 in
-set_option maxHeartbeats 0 in
-private theorem six_four_turn_classified : ∀ (shape : Fin 90) (a b c d e : Bool),
-    sixFourTurnCertified (sixFourTurnWord shape a b c d e) (sixFourTurnChoice shape a b c d e) = true := by
-  decide +kernel
 
 private theorem doubleDescentValleyTail_of_west_east_east_west {w : List Junction}
     (turns : w.filter (fun j => !j.switchWalls) = [.west, .east, .east, .west]) :
@@ -324,12 +284,6 @@ theorem solveWordCached_complete_of_reduced_six_rays_four_turns {w : List Juncti
   rw [reads] at checked
   exact complete_of_sixFourTurnCertified checked folded
 
-private def sixManyTurnCertified (w : List Junction) (choice : Nat) : Bool :=
-  let code := choice / 2
-  if choice % 2 = 0 then sixFourTurnCertified w code
-  else rayWordCertified sixManyTurnDiagram
-    (fun i => (sixManyTurnFactor i).map fun c => ⟨c.val, c.property⟩) w code
-
 private theorem complete_of_sixManyTurnCertified {w : List Junction} {choice : Nat}
     (certified : sixManyTurnCertified w choice = true)
     (folded : FlatFoldable (Assignment.fromJunctions false w.get)) : solveWordCached w = true := by
@@ -337,22 +291,6 @@ private theorem complete_of_sixManyTurnCertified {w : List Junction} {choice : N
   split at certified
   · exact complete_of_sixFourTurnCertified certified folded
   · exact complete_of_rayWordCertified sixManyTurnDiagram_checked certified folded
-
-private theorem fin_four_cases (a : Fin 4) : a = 0 ∨ a = 1 ∨ a = 2 ∨ a = 3 := by
-  have cases : ∀ i : Fin 4, i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by decide
-  exact cases a
-
-set_option maxRecDepth 65536 in
-set_option maxHeartbeats 0 in
-private theorem six_many_turn_classified (a b : Fin 4) :
-    ∀ (c d e : Fin 4) (p q r s t : Bool),
-      4 < ([a, b, c, d, e].flatMap turnBlock).length →
-      [.east, .west] <+ ([a, b, c, d, e].flatMap turnBlock) →
-      sixManyTurnCertified (.north :: afterRays [(a, p), (b, q), (c, r), (d, s), (e, t)])
-        (sixManyTurnChoice a b c d e p q r s t) = true := by
-  rcases fin_four_cases a with rfl | rfl | rfl | rfl <;>
-    rcases fin_four_cases b with rfl | rfl | rfl | rfl
-  all_goals decide +kernel
 
 /-- Completeness for reduced north-opening, ray-ended words with six rays
 and at least five turns. -/

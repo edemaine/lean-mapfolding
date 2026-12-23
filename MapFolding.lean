@@ -252,6 +252,10 @@ import MapFolding.RayTurnPairContraction
 import MapFolding.RayTurnContraction
 import MapFolding.RayWireBundle
 import MapFolding.RayTurnBalance
+import MapFolding.EnumeratedRayWords
+import MapFolding.FiveRayClassification
+import MapFolding.SixRayFourTurnClassification
+import MapFolding.SixRayManyTurnClassification
 import MapFolding.FiveRayCompleteness
 import MapFolding.NorthCompletenessReduction
 import MapFolding.ShortcutComposition

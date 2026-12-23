@@ -6,6 +6,7 @@ import MapFolding.RayTurnPairInsertion
 import MapFolding.RayReflection
 import MapFolding.SevenJunctions
 import MapFolding.FourRayCompleteness
+import MapFolding.EnumeratedRayWords
 import MapFolding.CeilingCutPorts
 import MapFolding.TurnContraction
 import MapFolding.AlternatingRayReduction
@@ -3858,14 +3859,6 @@ theorem DoubleDescentAscentDescent.complete_either_direction {w : List Junction}
   · rw [← solveWordCached_reverseWord w]
     exact (backward.highestFinishContinuation (noEqualTurnPair_reverseWord reduced) first
       ((flatFoldable_iff_reverseWord first w).mp folded)).accepted
-
-/-- The four-turn families with a double descent followed by a double
-ascent or an ascent and descent, including the reversed traversal. -/
-def DoubleDescentFourTurns (w : List Junction) : Prop :=
-  let turns := w.filter (fun j => !j.switchWalls)
-  turns = [.east, .east, .west, .west] ∨
-    turns = [.east, .east, .west, .east] ∨
-    turns = [.west, .east, .west, .west]
 
 /-- Both previously constructed four-turn configurations apply to any
 word with their turn sequence and no adjacent equal turns. -/
