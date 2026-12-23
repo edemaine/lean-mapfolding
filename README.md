@@ -1502,12 +1502,18 @@ more ray than the preceding descent.
 [TerminalDepartureWindow.lean](MapFolding/TerminalDepartureWindow.lean)
 [UnmarkedAscentExteriorCompleteness.lean](MapFolding/UnmarkedAscentExteriorCompleteness.lean)
 [NorthCompletenessReduction.lean](MapFolding/NorthCompletenessReduction.lean)
-[NorthCompletenessReduction.lean](MapFolding/NorthCompletenessReduction.lean)
 [TerminalDescentProjection.lean](MapFolding/TerminalDescentProjection.lean)
 [TerminalRayRunProjection.lean](MapFolding/TerminalRayRunProjection.lean)
 [ValleyThreeProjection.lean](MapFolding/ValleyThreeProjection.lean)
 [ValleyThirdTurnStack.lean](MapFolding/ValleyThirdTurnStack.lean)
 [ValleyThirdTurnStatic.lean](MapFolding/ValleyThirdTurnStatic.lean)
+
+A returning exterior projection has the signed balance and endpoint order
+of a single ray. Replacing the excursion with that ray gives a shorter
+static fold if the intervening ray links between the departure tunnels
+clear the shortcut.
+[TerminalReturnBlock.lean](MapFolding/TerminalReturnBlock.lean)
+[TerminalReturnShortcut.lean](MapFolding/TerminalReturnShortcut.lean)
 
 For the two-middle-ray case, there is also a separate certificate proof.
 A contiguous factor caps each outer run at three rays. Lean checks

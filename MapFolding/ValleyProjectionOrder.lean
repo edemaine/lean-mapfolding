@@ -517,6 +517,38 @@ private theorem flattened_end_links_clear
 
 /-- If a projected path can close at its last host on the side
 without an incident outer ray, it has an odd number of turns. -/
+private theorem odd_turn_count_of_either_nested_closure_at_last_host
+    (outerRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
+    (odd : middleLength%2=1) (page : middle.start%2 ≠ (outer.start+length)%2)
+    (startAt : proj.host 0 = Fin.last length) (endAt : proj.host (Fin.last middleLength) = Fin.last length)
+    (nested :
+      InsideTunnel (wallInterval layout.wallRank (middle.gap (Fin.last middleLength)))
+        (wallInterval layout.wallRank (middle.gap 0)) ∨
+      InsideTunnel (wallInterval layout.wallRank (middle.gap 0))
+        (wallInterval layout.wallRank (middle.gap (Fin.last middleLength))))
+    (localClear : ∀ j : Fin middleLength, j.val%2=1 →
+      proj.host j.castSucc = Fin.last length → proj.host j.succ = Fin.last length →
+      ∀ a b,
+        ¬ Alternates (layout.wallRank (a,middle.gap 0)).val
+          (layout.wallRank (a,middle.gap (Fin.last middleLength))).val
+          (layout.wallRank (b,middle.gap j.castSucc)).val
+          (layout.wallRank (b ^^ (word (middle.junction j)).switchWalls,middle.gap j.succ)).val) :
+    Odd (Finset.univ.filter fun j : Fin middleLength => !(word (middle.junction j)).switchWalls).card := by
+  let packed := proj.repackedOrder false outerRays
+  have parity := packed.odd_turn_count_of_odd_closed_word odd ?_ ?_
+  · simpa only [repackedWord_switch] using parity
+  · intro j side a b
+    change ¬ Alternates (proj.flattenedCoord (a,0)) (proj.flattenedCoord (a,Fin.last middleLength))
+      (proj.flattenedCoord (b,j.castSucc))
+      (proj.flattenedCoord (b ^^ (proj.repackedWord false j).switchWalls,j.succ))
+    simpa only [repackedWord_switch] using proj.flattened_end_links_clear page startAt endAt localClear j side a b
+  · change InsideTunnel (coordinateInterval proj.flattenedCoord (Fin.last middleLength))
+        (coordinateInterval proj.flattenedCoord 0) ∨
+      InsideTunnel (coordinateInterval proj.flattenedCoord 0)
+        (coordinateInterval proj.flattenedCoord (Fin.last middleLength))
+    simpa only [InsideTunnel, coordinateInterval, wallInterval, flattenedCoord, JunctionInterval.wall,
+      startAt, endAt, Nat.add_lt_add_iff_left] using nested
+
 theorem odd_turn_count_of_nested_end_closure_at_last_host
     (outerRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
     (odd : middleLength%2=1) (page : middle.start%2 ≠ (outer.start+length)%2)
@@ -530,19 +562,8 @@ theorem odd_turn_count_of_nested_end_closure_at_last_host
           (layout.wallRank (a,middle.gap (Fin.last middleLength))).val
           (layout.wallRank (b,middle.gap j.castSucc)).val
           (layout.wallRank (b ^^ (word (middle.junction j)).switchWalls,middle.gap j.succ)).val) :
-    Odd (Finset.univ.filter fun j : Fin middleLength => !(word (middle.junction j)).switchWalls).card := by
-  let packed := proj.repackedOrder false outerRays
-  have parity := packed.odd_turn_count_of_odd_closed_word odd ?_ (Or.inl ?_)
-  · simpa only [repackedWord_switch] using parity
-  · intro j side a b
-    change ¬ Alternates (proj.flattenedCoord (a,0)) (proj.flattenedCoord (a,Fin.last middleLength))
-      (proj.flattenedCoord (b,j.castSucc))
-      (proj.flattenedCoord (b ^^ (proj.repackedWord false j).switchWalls,j.succ))
-    simpa only [repackedWord_switch] using proj.flattened_end_links_clear page startAt endAt localClear j side a b
-  · change InsideTunnel (coordinateInterval proj.flattenedCoord (Fin.last middleLength))
-      (coordinateInterval proj.flattenedCoord 0)
-    simpa only [InsideTunnel, coordinateInterval, wallInterval, flattenedCoord, JunctionInterval.wall,
-      startAt, endAt, Nat.add_lt_add_iff_left] using nested
+    Odd (Finset.univ.filter fun j : Fin middleLength => !(word (middle.junction j)).switchWalls).card :=
+  proj.odd_turn_count_of_either_nested_closure_at_last_host outerRays odd page startAt endAt (Or.inl nested) localClear
 
 /-- A projection cannot start and finish at the outermost host if its
 odd ray run has nested ends that can be joined inside that host on
@@ -566,5 +587,44 @@ theorem no_nested_end_closure_at_last_host
     (fun j side atLeft atRight a b => by
       simpa only [middleRays, Bool.xor_true] using localClear j side atLeft atRight a b)
   simp [middleRays] at parity
+
+/-- An odd ray path with a clear closing link at the last host has
+disjoint end tunnels. -/
+theorem disjoint_end_tunnels_of_odd_closure_at_last_host
+    (outerRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
+    (middleRays : ∀ j : Fin middleLength, (word (middle.junction j)).switchWalls = true)
+    (odd : middleLength%2=1) (page : middle.start%2 ≠ (outer.start+length)%2)
+    (startAt : proj.host 0 = Fin.last length) (endAt : proj.host (Fin.last middleLength) = Fin.last length)
+    (localClear : ∀ j : Fin middleLength, j.val%2=1 →
+      proj.host j.castSucc = Fin.last length → proj.host j.succ = Fin.last length →
+      ∀ a b,
+        ¬ Alternates (layout.wallRank (a,middle.gap 0)).val
+          (layout.wallRank (a,middle.gap (Fin.last middleLength))).val
+          (layout.wallRank (b,middle.gap j.castSucc)).val
+          (layout.wallRank (!b,middle.gap j.succ)).val) :
+    BelowTunnel (wallInterval layout.wallRank (middle.gap 0))
+        (wallInterval layout.wallRank (middle.gap (Fin.last middleLength))) ∨
+      BelowTunnel (wallInterval layout.wallRank (middle.gap (Fin.last middleLength)))
+        (wallInterval layout.wallRank (middle.gap 0)) := by
+  have distinct : middle.gap 0 ≠ middle.gap (Fin.last middleLength) := by
+    intro eq
+    have vals := congrArg Fin.val eq
+    change middle.start+0 = middle.start+middleLength at vals
+    omega
+  have noNested :
+      ¬ (InsideTunnel (wallInterval layout.wallRank (middle.gap (Fin.last middleLength)))
+          (wallInterval layout.wallRank (middle.gap 0)) ∨
+        InsideTunnel (wallInterval layout.wallRank (middle.gap 0))
+          (wallInterval layout.wallRank (middle.gap (Fin.last middleLength)))) := by
+    intro nested
+    have turns := proj.odd_turn_count_of_either_nested_closure_at_last_host outerRays odd page startAt endAt nested
+      (fun j side left right a b => by
+        simpa only [middleRays,Bool.xor_true] using localClear j side left right a b)
+    simp [middleRays] at turns
+  rcases layout.laminar distinct with left | right | inside | around
+  · exact Or.inl left
+  · exact Or.inr right
+  · exact (noNested (Or.inr inside)).elim
+  · exact (noNested (Or.inl around)).elim
 
 end MapFolding.JunctionInterval.RayProjection

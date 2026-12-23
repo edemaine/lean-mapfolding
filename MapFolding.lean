@@ -244,3 +244,4 @@ import MapFolding.UnmarkedAscentDeparture
 import MapFolding.CopiedTerminalDeparture
 import MapFolding.ProjectedTerminalContinuation
 import MapFolding.TerminalDepartureWindow
+import MapFolding.TerminalReturnShortcut

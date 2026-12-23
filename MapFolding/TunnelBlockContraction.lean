@@ -416,4 +416,86 @@ theorem flatFoldable_of_block_seam {first : Bool} (leading removed trailing : Li
   rw [eraseBlockWord_blockWord leading removed trailing nonempty] at shortcut
   exact ⟨shortcut.toRank, shortcut.toRank_valid⟩
 
+/-- Keep the two outer columns of an odd ray block and replace the block
+by a ray. Once the shortcut step and its crossings have been checked,
+all other cuts keep their original phases and wall order. -/
+theorem exists_wall_order_of_ray_shortcut
+    {first : Bool} {word : Fin (n+d) → Junction} (layout : TunnelWallOrder first word)
+    (seam : Fin n) (even : Even d)
+    (phase : tunnelPhase first word (eraseBlockColumn seam d seam.castSucc) =
+      tunnelPhase first word (eraseBlockCut seam seam d).castSucc)
+    (oldRay : (word (eraseBlockCut seam seam d)).switchWalls = true)
+    (shortcut : Junction) (shortcutRay : shortcut.switchWalls = true)
+    (step : TunnelStep shortcut (tunnelPhase first word (eraseBlockColumn seam d seam.castSucc))
+      (wallInterval layout.wallRank (eraseBlockColumn seam d seam.castSucc))
+      (wallInterval layout.wallRank (eraseBlockColumn seam d seam.succ)))
+    (clear : ∀ j : Fin n, j ≠ seam → j.val%2 = seam.val%2 → ∀ a b,
+      let kept := link word (eraseBlockCut seam j d) a
+      ¬ Alternates (layout.wallRank kept.1).val (layout.wallRank kept.2).val
+        (layout.wallRank (b,eraseBlockColumn seam d seam.castSucc)).val
+        (layout.wallRank (!b,eraseBlockColumn seam d seam.succ)).val) :
+    ∃ result : TunnelWallOrder first (fun j => if j = seam then shortcut else eraseBlockWord seam word j),
+      ∀ a b, result.wallRank a < result.wallRank b ↔
+        layout.eraseBlockCoord seam a < layout.eraseBlockCoord seam b := by
+  let shortened (j : Fin n) := if j = seam then shortcut else eraseBlockWord seam word j
+  let coord := layout.eraseBlockCoord seam
+  have switch (j : Fin n) : (shortened j).switchWalls = (eraseBlockWord seam word j).switchWalls := by
+    by_cases eq : j = seam
+    · subst j
+      simp only [shortened,if_true,shortcutRay,eraseBlockWord,Function.comp_apply,oldRay]
+    · simp only [shortened, if_neg eq]
+  have phases (p : Fin (n+1)) : tunnelPhase first shortened p = tunnelPhase first (eraseBlockWord seam word) p := by
+    induction p using Fin.induction with
+    | zero => rfl
+    | succ j ih => rw [tunnelPhase_succ,tunnelPhase_succ,ih,switch]
+  have interval (p : Fin (n+1)) :
+      coordinateInterval coord p = wallInterval layout.wallRank (eraseBlockColumn seam d p) := rfl
+  have ordered (p : Fin (n+1)) : (coordinateInterval coord p).1 < (coordinateInterval coord p).2 := layout.ordered _
+  have laminar {i j : Fin (n+1)} (different : i ≠ j) :
+      LaminarTunnels (coordinateInterval coord i) (coordinateInterval coord j) :=
+    layout.laminar ((eraseBlockColumn_injective seam d).ne different)
+  have injective := coordinate_injective_of_laminar coord ordered laminar
+  have left_ne {j : Fin n} (ne : j ≠ seam) :
+      eraseBlockColumn seam d j.castSucc = (eraseBlockCut seam j d).castSucc :=
+    eraseBlockColumn_castSucc seam j d ne
+  have transportedLeft (j : Fin n) (ne : j ≠ seam) (a : Bool) :
+      coord (link shortened j a).1 = (layout.wallRank (link word (eraseBlockCut seam j d) a).1).val := by
+    change (layout.wallRank (a,eraseBlockColumn seam d j.castSucc)).val = _
+    rw [left_ne ne]
+    rfl
+  have transportedRight (j : Fin n) (a : Bool) :
+      coord (link shortened j a).2 = (layout.wallRank (link word (eraseBlockCut seam j d) a).2).val := by
+    change (layout.wallRank (a ^^ (shortened j).switchWalls,eraseBlockColumn seam d j.succ)).val = _
+    rw [switch,eraseBlockColumn_succ]
+    rfl
+  have seamClear (j : Fin n) (ne : j ≠ seam) (page : j.val%2 = seam.val%2) (a b : Bool) :
+      ¬ linkCrosses coord (link shortened j a) (link shortened seam b) := by
+    unfold linkCrosses
+    rw [transportedLeft j ne a,transportedRight j a]
+    change ¬ Alternates _ _ (layout.wallRank (b,eraseBlockColumn seam d seam.castSucc)).val
+      (layout.wallRank (b ^^ (shortened seam).switchWalls,eraseBlockColumn seam d seam.succ)).val
+    simp only [shortened,if_true,shortcutRay,Bool.xor_true]
+    exact clear j ne page a b
+  change ∃ result : TunnelWallOrder first shortened, _
+  apply exists_wall_order_of_coordinates coord injective ordered laminar
+  · intro j
+    rw [phases,eraseBlock_phase seam phase,interval,interval]
+    by_cases eq : j = seam
+    · subst j
+      simpa only [shortened,if_true,← phase] using step
+    · rw [left_ne eq,eraseBlockColumn_succ]
+      simpa only [shortened,if_neg eq,eraseBlockWord,Function.comp_apply] using layout.step (eraseBlockCut seam j d)
+  · intro j k ne same a b
+    by_cases jAt : j = seam
+    · subst j
+      rw [eraseBlockLinkSymm]
+      exact seamClear k ne.symm same.symm b a
+    by_cases kAt : k = seam
+    · subst k
+      exact seamClear j jAt same a b
+    unfold linkCrosses
+    rw [transportedLeft j jAt a,transportedRight j a,transportedLeft k kAt b,transportedRight k b]
+    exact layout.links _ _ ((eraseBlockCut_injective seam d).ne ne)
+      ((eraseBlockCut_side seam j even).trans (same.trans (eraseBlockCut_side seam k even).symm)) a b
+
 end MapFolding.TunnelWallOrder
