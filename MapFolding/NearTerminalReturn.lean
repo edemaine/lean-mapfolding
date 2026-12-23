@@ -66,7 +66,7 @@ theorem NearTerminalReturn.blocked_promotion_or_crossing
       simp only [d.read,List.filter_append,noTurns,List.nil_append,List.append_nil]
       decide
     exact Or.inl ⟨label,short,
-      (expands.blocked_promotion_of_shorter_accepted rejected accepted).with_four_turn_geometry turns,clear⟩
+      (TerminalWordExpansion.blocked_promotion_of_shorter_accepted expands rejected accepted).with_four_turn_geometry turns,clear⟩
   · exact Or.inr crossing
 
 private theorem UnmarkedAscentExteriorData.terminal_shortcut_expansion
@@ -104,14 +104,16 @@ private theorem UnmarkedAscentExteriorData.terminal_shortcut_expansion
   dsimp only at balanced
   change (enterRay = label ∧ balance (leaveRay :: block) = 0) ∨
     (leaveRay = label ∧ balance (block ++ [enterRay]) = 0) at balanced
+  have prefixLen : (w.take reentry.val).length = reentry.val :=
+    List.length_take_of_le reentry.isLt.le
   rcases balanced with ⟨rfl,zero⟩ | ⟨rfl,zero⟩
   · refine ⟨w.take reentry.val ++ [enterRay.junction],w.drop (anchor.val+1),
-      block.reverse ++ [leaveRay],by simp,?_,?_,by simp only [List.append_assoc,List.singleton_append],terminal⟩
+      block.reverse ++ [leaveRay],by simp [prefixLen],by simp,?_,?_,by simp only [List.append_assoc,List.singleton_append],terminal⟩
     · simpa only [List.reverse_cons,balance_reverse] using (balance_reverse (leaveRay :: block)).trans zero
     · simpa only [valleyLabels,List.map_append,List.map_cons,List.map_nil,Ray.junction,List.append_assoc,
         List.singleton_append,List.cons_append,List.nil_append] using split
   · refine ⟨w.take reentry.val,leaveRay.junction :: w.drop (anchor.val+1),
-      enterRay :: block.reverse,List.cons_ne_nil _ _,?_,?_,rfl,?_⟩
+      enterRay :: block.reverse,prefixLen.ge,List.cons_ne_nil _ _,?_,?_,rfl,?_⟩
     · simpa only [List.reverse_append,List.reverse_singleton,List.singleton_append] using
         (balance_reverse (block ++ [enterRay])).trans zero
     · simpa only [valleyLabels,List.map_append,List.map_cons,List.map_nil,Ray.junction,List.append_assoc,

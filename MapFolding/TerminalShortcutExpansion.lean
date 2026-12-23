@@ -66,22 +66,47 @@ theorem HasInsertionOfVisibleRays.accepted_either_direction {w : List Junction}
   · rw [← solveWordCached_reverseWord w]
     exact reverse.accepted
 
-/-- The original word restores a nonempty balanced block immediately
-beside the retained ray of the shortcut. -/
-def TerminalShortcutExpansion {w : List Junction} (reentry anchor : Fin w.length) (label : Ray) : Prop :=
-  ∃ (left right : List Junction) (gap : List Ray), gap ≠ [] ∧ balance gap = 0 ∧
-    w = left ++ valleyLabels gap ++ right ∧
-    (w.take reentry.val ++ label.junction :: w.drop (anchor.val+1)) = left ++ right ∧
-    ∀ j ∈ right, j.switchWalls = true
+/-- The original word restores a nonempty balanced ray block in the
+terminal run. The insertion is after the specified unchanged prefix. -/
+def TerminalWordExpansion (w reduced : List Junction) (unchanged : Nat) : Prop :=
+  ∃ (left right : List Junction) (gap : List Ray), unchanged ≤ left.length ∧
+    gap ≠ [] ∧ balance gap = 0 ∧ w = left ++ valleyLabels gap ++ right ∧
+    reduced = left ++ right ∧ ∀ j ∈ right, j.switchWalls = true
+
+/-- The expansion of an indexed terminal shortcut leaves all letters up to
+its entry untouched. -/
+abbrev TerminalShortcutExpansion {w : List Junction} (reentry anchor : Fin w.length) (label : Ray) : Prop :=
+  TerminalWordExpansion w (w.take reentry.val ++ label.junction :: w.drop (anchor.val+1)) reentry.val
+
+/-- An edit wholly before the insertion preserves the same expansion. -/
+theorem TerminalWordExpansion.shorten_prefix {w reduced : List Junction} {unchanged cut entry : Nat}
+    (expands : TerminalWordExpansion w reduced unchanged) (ordered : cut < entry)
+    (before : entry < unchanged) (label : Junction) :
+    TerminalWordExpansion
+      (w.take cut ++ label :: w.drop (entry+1))
+      (reduced.take cut ++ label :: reduced.drop (entry+1))
+      (unchanged-(entry-cut)) := by
+  obtain ⟨left,right,gap,prefixLen,nonempty,balanced,read,shortRead,terminal⟩ := expands
+  let shorter := left.take cut ++ label :: left.drop (entry+1)
+  have reads (tail : List Junction) :
+      (left ++ tail).take cut ++ label :: (left ++ tail).drop (entry+1) = shorter ++ tail := by
+    rw [List.take_append_of_le_length (by omega),List.drop_append_of_le_length (by omega)]
+    simp only [shorter,List.cons_append,List.append_assoc]
+  have len : unchanged-(entry-cut) ≤ shorter.length := by
+    simp only [shorter,List.length_append,List.length_cons,List.length_take,List.length_drop]
+    omega
+  refine ⟨shorter,right,gap,len,nonempty,balanced,?_,?_,terminal⟩
+  · rw [read,List.append_assoc left (valleyLabels gap) right,reads,List.append_assoc shorter (valleyLabels gap) right]
+  · rw [shortRead,reads]
 
 /-- In a rejected word, a balanced terminal expansion identifies the
 cut where every checked drawing of the shortened word is constrained. -/
-theorem TerminalShortcutExpansion.constrained_cut_of_rejected
-    {w : List Junction} {reentry anchor : Fin w.length} {label : Ray}
-    (expands : TerminalShortcutExpansion reentry anchor label) (rejected : solveWordCached w ≠ true) :
+theorem TerminalWordExpansion.constrained_cut_of_rejected
+    {w reduced : List Junction} {unchanged : Nat}
+    (expands : TerminalWordExpansion w reduced unchanged) (rejected : solveWordCached w ≠ true) :
     ∃ (left right : List Junction) (gap : List Ray), gap ≠ [] ∧ balance gap = 0 ∧
       w = left ++ valleyLabels gap ++ right ∧
-      w.take reentry.val ++ label.junction :: w.drop (anchor.val+1) = left ++ right ∧
+      reduced = left ++ right ∧
       (∀ j ∈ right, j.switchWalls = true) ∧
       ∀ (past future : List Run) (r : Run) (pre post : List Mark),
         left = word (past ++ [{r with marks := []}]) ++ markWord pre →
@@ -89,7 +114,7 @@ theorem TerminalShortcutExpansion.constrained_cut_of_rejected
         check (past ++ r :: future) = true → r.marks = pre ++ post →
         let g := r.gapBetweenMarks pre post
         constrained (past ++ r :: future) r g.1 g.2 = true := by
-  obtain ⟨left,right,gap,nonempty,balanced,read,shortRead,terminal⟩ := expands
+  obtain ⟨left,right,gap,_,nonempty,balanced,read,shortRead,terminal⟩ := expands
   refine ⟨left,right,gap,nonempty,balanced,read,shortRead,terminal,?_⟩
   intro past future r pre post readLeft readRight checked marks
   dsimp only
@@ -101,12 +126,12 @@ theorem TerminalShortcutExpansion.constrained_cut_of_rejected
 /-- On a rejected word, every drawing at the cut of a clear terminal
 shortcut either lacks the required match among its visible rays or has a
 higher run beginning or ending in that gap. -/
-theorem TerminalShortcutExpansion.blocked_visible_cut_of_rejected
-    {w : List Junction} {reentry anchor : Fin w.length} {label : Ray}
-    (expands : TerminalShortcutExpansion reentry anchor label) (rejected : solveWordCached w ≠ true) :
+theorem TerminalWordExpansion.blocked_visible_cut_of_rejected
+    {w reduced : List Junction} {unchanged : Nat}
+    (expands : TerminalWordExpansion w reduced unchanged) (rejected : solveWordCached w ≠ true) :
     ∃ (left right : List Junction) (gap : List Ray), gap ≠ [] ∧ balance gap = 0 ∧
       w = left ++ valleyLabels gap ++ right ∧
-      w.take reentry.val ++ label.junction :: w.drop (anchor.val+1) = left ++ right ∧
+      reduced = left ++ right ∧
       ∀ (past future : List Run) (r : Run) (pre post : List Mark),
         left = word (past ++ [{r with marks := []}]) ++ markWord pre →
         right = markWord post ++ nextTurn r future ++ word future →
@@ -140,12 +165,12 @@ theorem TerminalShortcutExpansion.blocked_visible_cut_of_rejected
 
 /-- Promoting any arranged choice of visible markers would disturb the
 balance of a covered segment above the gap in a rejected expansion. -/
-theorem TerminalShortcutExpansion.unbalanced_placement_of_rejected
-    {w : List Junction} {reentry anchor : Fin w.length} {label : Ray}
-    (expands : TerminalShortcutExpansion reentry anchor label) (rejected : solveWordCached w ≠ true) :
+theorem TerminalWordExpansion.unbalanced_placement_of_rejected
+    {w reduced : List Junction} {unchanged : Nat}
+    (expands : TerminalWordExpansion w reduced unchanged) (rejected : solveWordCached w ≠ true) :
     ∃ (left right : List Junction) (gap : List Ray), gap ≠ [] ∧ balance gap = 0 ∧
       w = left ++ valleyLabels gap ++ right ∧
-      w.take reentry.val ++ label.junction :: w.drop (anchor.val+1) = left ++ right ∧
+      reduced = left ++ right ∧
       (∀ j ∈ right, j.switchWalls = true) ∧
       ∀ (past future : List Run) (r : Run) (pre post : List Mark),
         left = word (past ++ [{r with marks := []}]) ++ markWord pre →
@@ -203,11 +228,11 @@ def BlockedTerminalPromotion (w reduced : List Junction) : Prop :=
 
 /-- Acceptance by the shorter-word induction supplies a drawing at the
 specific cut needed for the expansion. -/
-theorem TerminalShortcutExpansion.blocked_promotion_of_shorter_accepted
-    {w : List Junction} {reentry anchor : Fin w.length} {label : Ray}
-    (expands : TerminalShortcutExpansion reentry anchor label) (rejected : solveWordCached w ≠ true)
-    (accepted : solveWordCached (w.take reentry.val ++ label.junction :: w.drop (anchor.val+1)) = true) :
-    BlockedTerminalPromotion w (w.take reentry.val ++ label.junction :: w.drop (anchor.val+1)) := by
+theorem TerminalWordExpansion.blocked_promotion_of_shorter_accepted
+    {w reduced : List Junction} {unchanged : Nat}
+    (expands : TerminalWordExpansion w reduced unchanged) (rejected : solveWordCached w ≠ true)
+    (accepted : solveWordCached reduced = true) :
+    BlockedTerminalPromotion w reduced := by
   obtain ⟨left,right,gap,nonempty,balanced,read,short,terminal,obstruction⟩ :=
     expands.unbalanced_placement_of_rejected rejected
   obtain ⟨runs,spells,checked⟩ := (AcceptedGap.solveWordCached_iff_diagram _).mp accepted

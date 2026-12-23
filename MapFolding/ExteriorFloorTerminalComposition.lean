@@ -19,6 +19,40 @@ def RetainedExteriorFloorCrossing {w : List Junction} (d : UnmarkedAscentExterio
       Alternates (d.layout.wallRank e.1).val (d.layout.wallRank e.2).val
         (d.layout.wallRank (b,cut.castSucc)).val (d.layout.wallRank (!b,d.suffix.entry.succ)).val
 
+/-- An exterior floor shortcut removes only rays, so the turn word is unchanged. -/
+theorem ExteriorFloorReturnStep.filter_turns {w : List Junction} {first : Bool}
+    {layout : TunnelWallOrder first w.get} {cut entry border : Fin w.length} {r : Ray}
+    (floorStep : ExteriorFloorReturnStep layout cut entry border r) :
+    (w.take cut.val ++ r.junction :: w.drop (entry.val+1)).filter (fun j => !j.switchWalls) =
+      w.filter (fun j => !j.switchWalls) := by
+  let block := (w.drop cut.val).take (entry.val+1-cut.val)
+  have noTurns : block.filter (fun j => !j.switchWalls) = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro junction member
+    obtain ⟨i,within,reads⟩ := List.mem_iff_getElem.mp member
+    have lo : cut.val ≤ entry.val := floorStep.ordered.le
+    have atEntry := entry.isLt
+    have bound : i < entry.val+1-cut.val := by
+      exact within.trans_le (by dsimp only [block]; rw [List.length_take]; exact Nat.min_le_left _ _)
+    let k : Fin w.length := ⟨cut.val+i,by omega⟩
+    have readAt : w.get k = junction := by
+      simpa only [block,List.getElem_take,List.getElem_drop,List.get_eq_getElem,k] using reads
+    have ray := floorStep.rays k (by change cut.val ≤ cut.val+i; omega)
+      (by change cut.val+i ≤ entry.val; omega)
+    rw [readAt] at ray
+    simpa only [ray,Bool.not_true] using Bool.false_ne_true
+  have split : w = w.take cut.val ++ (block ++ w.drop (entry.val+1)) := by
+    have length : cut.val+(entry.val+1-cut.val) = entry.val+1 := by
+      have : cut.val < entry.val := floorStep.ordered
+      omega
+    have suffix := List.take_append_drop (entry.val+1-cut.val) (w.drop cut.val)
+    rw [List.drop_drop,length] at suffix
+    rw [show block ++ w.drop (entry.val+1) = _ from suffix, List.take_append_drop]
+  have ray : r.junction.switchWalls = true := by cases r <;> rfl
+  conv_rhs => rw [split]
+  simp only [List.filter_append,noTurns,List.nil_append,List.filter_cons,ray,Bool.not_true,Bool.false_eq_true,
+    ite_false]
+
 /-- The word after contracting both the floor return and the near terminal return. -/
 def exteriorFloorTerminalWord (w : List Junction) (cut entry reentry anchor : Fin w.length)
     (floorLabel terminalLabel : Ray) : List Junction :=
@@ -32,7 +66,9 @@ def ExteriorFloorTerminalOutcome {w : List Junction} (d : UnmarkedAscentExterior
   RetainedNearTerminalCrossing d reentry anchor ∨ RetainedExteriorFloorCrossing d cut reentry anchor ∨
     ∃ label, TerminalShortcutExpansion reentry anchor label ∧
       let reduced := exteriorFloorTerminalWord w cut d.suffix.entry reentry anchor r label
-      reduced.length < w.length ∧ solveWordCached reduced = true
+      let floorShortened := w.take cut.val ++ r.junction :: w.drop (d.suffix.entry.val+1)
+      reduced.length < w.length ∧ solveWordCached reduced = true ∧
+        (solveWordCached floorShortened = true ∨ BlockedFourTurnTerminalPromotion floorShortened reduced)
 
 /-- If the near terminal return is clear, its replacement ray cannot
 obstruct the floor shortcut: the former has both ends outside the ascent
@@ -105,7 +141,24 @@ theorem NearTerminalReturn.compose_exterior_floor_return
     have normalized := (flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode d.first reduced.get)).mp fold
     have accepted := smaller reduced short
       ((flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode false reduced.get)).mpr normalized)
-    exact Or.inr (Or.inr ⟨label,expands,short,accepted⟩)
+    let floorShortened := w.take cut.val ++ r.junction :: w.drop (d.suffix.entry.val+1)
+    refine Or.inr (Or.inr ⟨label,expands,short,accepted,?_⟩)
+    by_cases restored : solveWordCached floorShortened = true
+    · exact Or.inl restored
+    · have shifted : TerminalWordExpansion floorShortened reduced
+          (reentry.val-(d.suffix.entry.val-cut.val)) :=
+        TerminalWordExpansion.shorten_prefix expands floorStep.ordered before r.junction
+      have noTurns (rays : List Ray) : (valleyLabels rays).filter (fun j => !j.switchWalls) = [] := by
+        apply List.filter_eq_nil_iff.mpr
+        intro j mem
+        obtain ⟨ray,_,rfl⟩ := List.mem_map.mp mem
+        cases ray <;> decide
+      have turns : floorShortened.filter (fun j => !j.switchWalls) =
+          [Junction.east,Junction.west,Junction.east,Junction.east] := by
+        rw [show floorShortened.filter (fun j => !j.switchWalls) = _ from floorStep.filter_turns]
+        simp only [d.read,List.filter_append,noTurns,List.nil_append,List.append_nil]
+        decide
+      exact Or.inr ((shifted.blocked_promotion_of_shorter_accepted restored accepted).with_four_turn_geometry turns)
   · exact Or.inl crossing
 
 end MapFolding.GluingCandidate

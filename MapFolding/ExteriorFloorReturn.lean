@@ -17,6 +17,7 @@ structure ExteriorFloorReturnStep {w : List Junction} {first : Bool}
     tunnelPhase first w.get entry.succ
   step : TunnelStep r.junction (tunnelPhase first w.get cut.castSucc)
     (wallInterval layout.wallRank cut.castSucc) (wallInterval layout.wallRank entry.succ)
+  rays : ∀ k : Fin w.length, cut ≤ k → k ≤ entry → (w.get k).switchWalls = true
   bridge_of_crossing : ∀ k : Fin w.length, (k < cut ∨ entry < k) → k.val%2 = entry.val%2 →
     ∀ a b, (let e := link w.get k a
       Alternates (layout.wallRank e.1).val (layout.wallRank e.2).val
@@ -179,7 +180,25 @@ theorem exterior_floor_return_shortens_or_has_crossing_ray
             (wallInterval layout.wallRank border.rev.castSucc.rev)) at bridge
     simp only [Fin.rev_castSucc,Fin.rev_succ,Fin.rev_rev] at bridge
     exact bridge.imp And.symm And.symm
-  refine ⟨r,weight,⟨cutOrder,page.trans aligned.page,phaseForward,stepForward,bridgeOfCrossing⟩,?_⟩
+  have blockRays (k : Fin w.length) (lo : cut ≤ k) (hi : k ≤ entry) : (w.get k).switchWalls = true := by
+    rcases hi.lt_or_eq with earlier | rfl
+    · have cutAt : cut = intervals.prior.junction (j.cast List.length_reverse).rev := by
+        change ex.rev = _
+        rw [show ex = _ from reverseRayRun_junction _ _ _,Fin.rev_rev]
+      have starts : intervals.prior.start ≤ k.val := by
+        rw [cutAt] at lo
+        exact (Nat.le_add_right _ _).trans lo
+      let atPrior : Fin intervals.priorRays.length := ⟨k.val-intervals.prior.start,by
+        have fits := intervals.priorAt
+        change k.val < entry.val at earlier
+        omega⟩
+      have atK : intervals.prior.junction atPrior = k := Fin.ext (by
+        change intervals.prior.start+(k.val-intervals.prior.start) = k.val
+        omega)
+      rw [← atK,intervals.priorReads]
+      cases intervals.priorRays.get atPrior <;> rfl
+    · exact entryRay
+  refine ⟨r,weight,⟨cutOrder,page.trans aligned.page,phaseForward,stepForward,blockRays,bridgeOfCrossing⟩,?_⟩
   classical
   by_cases blocked : ∃ k : Fin w.length, (k < cut ∨ entry < k) ∧ k.val%2 = entry.val%2 ∧
       ∃ a b, let e := link w.get k a
