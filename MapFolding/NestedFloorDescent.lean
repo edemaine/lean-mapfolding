@@ -1242,6 +1242,20 @@ theorem DescentIntoBalancedFloorBlock.accepted {w : List Junction}
     left pre under block beyond ascent right ending fitLast fitAscent neutral fitEnd marked
   exact (AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨runs, read, valid⟩
 
+/-- The matches extracted from a floor projection give an accepted
+E-W-E-E word when the ascent is unmarked and the final descent is one ray. -/
+theorem solveWordCached_of_unmarked_ascent_floor_matches
+    (left pre floor right : List Ray) (label : Ray)
+    (fit : ∃ under block beyond, floor = under ++ block ++ beyond ∧
+      Arrangable 0 0 right under ∧ balance block = 0 ∧
+      Arrangable 0 (-label.turn) [label] block.reverse ∧ balance (right ++ beyond) = 0) :
+    solveWordCached (valleyLabels left ++ [.east] ++ valleyLabels (pre ++ floor) ++
+      [.west,.east] ++ valleyLabels right ++ [.east] ++ valleyLabels [label]) = true := by
+  obtain ⟨under,block,beyond,rfl,lastFit,balanced,terminalFit,ascentBalance⟩ := fit
+  exact DescentIntoBalancedFloorBlock.accepted
+    ⟨left,pre,under,block,beyond,[],right,[label],by simp [valleyLabels,List.append_assoc],
+      lastFit,.done (by simpa using ascentBalance),balanced,by simp,-label.turn,terminalFit⟩
+
 theorem DescentIntoBalancedFloorBlock.accepted_either_direction {w : List Junction}
     (shape : DescentIntoBalancedFloorBlock w ∨ DescentIntoBalancedFloorBlock (reverseWord w)) :
     solveWordCached w = true := by
