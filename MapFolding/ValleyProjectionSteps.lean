@@ -476,32 +476,35 @@ theorem exists_forward_prefix_projection_inside_east
     subst p
     exact begins
 
-/-- Start in the last host of a ray run. If steps on the final boundary's
-unpaired side stay inside, the first exit leaves the first host. -/
-theorem exists_maximal_backward_ray_projection
+/-- Follow a backward projection until it finishes the moving run or
+leaves a host at one of the two exposed ends. -/
+theorem exists_maximal_backward_ray_projection_with_near_stop
     (outer : JunctionInterval n length) (middle : JunctionInterval n middleLength)
     (layout : TunnelWallOrder first word) (marked : 0 < length)
     (outerRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
     (separated : outer.start+length ≤ middle.start)
-    (begins : outer.ContainsGap layout (Fin.last length) (middle.gap 0))
-    (staysAtTurn : ∀ (k : Nat) (strict : k < middleLength)
-      (route : outer.RayProjection (middle.takePrefix k strict.le) layout),
-      route.host 0 = Fin.last length → route.host (Fin.last k) = Fin.last length →
-      (outer.start+length)%2 = (middle.junction ⟨k,strict⟩).val%2 →
-      outer.ContainsGap layout (Fin.last length) (middle.junction ⟨k,strict⟩).succ) :
+    (begins : outer.ContainsGap layout (Fin.last length) (middle.gap 0)) :
     ∃ k, ∃ within : k ≤ middleLength, ∃ route : outer.RayProjection (middle.takePrefix k within) layout,
       route.host 0 = Fin.last length ∧
       (k = middleLength ∨
-        ∃ edge : Fin middleLength, edge.val = k ∧ route.host (Fin.last k) = 0 ∧
-          (middle.junction edge).val % 2 ≠ (outer.junction ⟨0,marked⟩).val % 2 ∧
-          ¬ outer.ContainsGap layout 0 (middle.junction edge).succ) := by
+        ∃ edge : Fin middleLength, edge.val = k ∧
+          ((route.host (Fin.last k) = 0 ∧
+            (middle.junction edge).val % 2 ≠ (outer.junction ⟨0,marked⟩).val % 2 ∧
+            ¬ outer.ContainsGap layout 0 (middle.junction edge).succ) ∨
+          (route.host (Fin.last k) = Fin.last length ∧
+            (outer.start+length)%2 = (middle.junction edge).val%2 ∧
+            ¬ outer.ContainsGap layout (Fin.last length) (middle.junction edge).succ))) := by
   have walk (count : Nat) (bound : count ≤ middleLength) :
       ∃ k, ∃ within : k ≤ count, ∃ route : outer.RayProjection (middle.takePrefix k (within.trans bound)) layout,
         route.host 0 = Fin.last length ∧
         (k = count ∨
-          ∃ edge : Fin middleLength, edge.val = k ∧ route.host (Fin.last k) = 0 ∧
-            (middle.junction edge).val % 2 ≠ (outer.junction ⟨0,marked⟩).val % 2 ∧
-            ¬ outer.ContainsGap layout 0 (middle.junction edge).succ) := by
+          ∃ edge : Fin middleLength, edge.val = k ∧
+            ((route.host (Fin.last k) = 0 ∧
+              (middle.junction edge).val % 2 ≠ (outer.junction ⟨0,marked⟩).val % 2 ∧
+              ¬ outer.ContainsGap layout 0 (middle.junction edge).succ) ∨
+            (route.host (Fin.last k) = Fin.last length ∧
+              (outer.start+length)%2 = (middle.junction edge).val%2 ∧
+              ¬ outer.ContainsGap layout (Fin.last length) (middle.junction edge).succ))) := by
     induction count with
     | zero =>
       refine ⟨0,le_rfl,⟨fun _ => Fin.last length,?_,fun _ => Or.inl rfl⟩,rfl,Or.inl rfl⟩
@@ -537,12 +540,18 @@ theorem exists_maximal_backward_ray_projection
           · by_cases stays : outer.ContainsGap layout 0 cut.succ
             · obtain ⟨extended,begin,_⟩ := append_host strict route 0 (Or.inl far.symm) stays
               exact ⟨k+1,le_rfl,extended,begin.trans start,Or.inl rfl⟩
-            · exact ⟨k,Nat.le_succ _,route,start,Or.inr ⟨next,rfl,far,same,stays⟩⟩
-        · have successor : ∃ q, (q = host ∨ outer.AdjacentOnSide (cut.val%2) host q) ∧
+            · exact ⟨k,Nat.le_succ _,route,start,Or.inr ⟨next,rfl,Or.inl ⟨far,same,stays⟩⟩⟩
+        · by_cases blocked : host = Fin.last length ∧ (outer.start+length)%2 = cut.val%2 ∧
+              ¬ outer.ContainsGap layout (Fin.last length) cut.succ
+          · exact ⟨k,Nat.le_succ _,route,start,Or.inr ⟨next,rfl,Or.inr blocked⟩⟩
+          have successor : ∃ q, (q = host ∨ outer.AdjacentOnSide (cut.val%2) host q) ∧
               outer.ContainsGap layout q cut.succ := by
             by_cases atEnd : host = Fin.last length
             · by_cases page : (outer.start+length)%2 = cut.val%2
-              · exact ⟨host,Or.inl rfl,atEnd.symm ▸ staysAtTurn k strict route start atEnd page⟩
+              · have stays : outer.ContainsGap layout (Fin.last length) cut.succ := by
+                  by_contra leaves
+                  exact blocked ⟨atEnd,page,leaves⟩
+                exact ⟨host,Or.inl rfl,atEnd.symm ▸ stays⟩
               · let r : Fin length := ⟨length-1,by omega⟩
                 have page' : (outer.junction r).val%2 = cut.val%2 := by
                   change (outer.start+(length-1))%2 = _
@@ -561,6 +570,32 @@ theorem exists_maximal_backward_ray_projection
           exact ⟨k+1,le_rfl,extended,begin.trans start,Or.inl rfl⟩
       · exact ⟨j,inside.trans (Nat.le_succ _),route,start,Or.inr exits⟩
   exact walk middleLength le_rfl
+
+/-- Start in the last host of a ray run. If steps on the final boundary's
+unpaired side stay inside, the first exit leaves the first host. -/
+theorem exists_maximal_backward_ray_projection
+    (outer : JunctionInterval n length) (middle : JunctionInterval n middleLength)
+    (layout : TunnelWallOrder first word) (marked : 0 < length)
+    (outerRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
+    (separated : outer.start+length ≤ middle.start)
+    (begins : outer.ContainsGap layout (Fin.last length) (middle.gap 0))
+    (staysAtTurn : ∀ (k : Nat) (strict : k < middleLength)
+      (route : outer.RayProjection (middle.takePrefix k strict.le) layout),
+      route.host 0 = Fin.last length → route.host (Fin.last k) = Fin.last length →
+      (outer.start+length)%2 = (middle.junction ⟨k,strict⟩).val%2 →
+      outer.ContainsGap layout (Fin.last length) (middle.junction ⟨k,strict⟩).succ) :
+    ∃ k, ∃ within : k ≤ middleLength, ∃ route : outer.RayProjection (middle.takePrefix k within) layout,
+      route.host 0 = Fin.last length ∧
+      (k = middleLength ∨
+        ∃ edge : Fin middleLength, edge.val = k ∧ route.host (Fin.last k) = 0 ∧
+          (middle.junction edge).val % 2 ≠ (outer.junction ⟨0,marked⟩).val % 2 ∧
+          ¬ outer.ContainsGap layout 0 (middle.junction edge).succ) := by
+  obtain ⟨k,within,route,start,full | ⟨edge,atEdge,far | ⟨near,page,exits⟩⟩⟩ :=
+    exists_maximal_backward_ray_projection_with_near_stop outer middle layout marked outerRays separated begins
+  · exact ⟨k,within,route,start,Or.inl full⟩
+  · exact ⟨k,within,route,start,Or.inr ⟨edge,atEdge,far⟩⟩
+  · subst k
+    exact (exits (staysAtTurn edge.val edge.isLt route start near page)).elim
 
 /-- A ray path starting at an east turn can be projected all the way
 through a marked host run, up to a possible exit on the free side of

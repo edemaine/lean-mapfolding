@@ -1528,7 +1528,7 @@ private theorem solveWordCached_complete_of_unmatched_opening_and_terminal_rever
       List.cons_append,← split,suffix.split]
   · simpa only [original] using fitAscent
 
-private theorem solveWordCached_of_arranged_unmarked_ascent_terminal
+theorem solveWordCached_of_arranged_unmarked_ascent_terminal
     (first : Bool) (left floor before : List Ray) (last : Ray) (ending : List Ray)
     (marked : left ≠ []) {v : Int} (fit : Arrangable 0 v left.reverse floor) :
     solveWordCached (valleyLabels left ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west,Junction.east] ++

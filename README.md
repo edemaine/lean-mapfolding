@@ -1493,8 +1493,14 @@ through the remaining terminal tunnels and reaches the terminal end.
 A terminal prefix can match the preceding descent with balanced gaps between
 its rays. The terminal drawing joins that matched window to the exterior
 floor at the departure, for any balance of the unused exterior floor.
-The north-opening reduction removes this case when both matches exist.
+The exterior projection either reaches the terminal end, uses all earlier
+floor rays before that end, or returns through an opposite ray on the
+departure page. A departure requires a ray entry, and one on the last
+terminal ray always supplies the exterior match. Consequently this
+four-turn family is complete when the terminal run has at most one
+more ray than the preceding descent.
 [TerminalDepartureWindow.lean](MapFolding/TerminalDepartureWindow.lean)
+[UnmarkedAscentExteriorCompleteness.lean](MapFolding/UnmarkedAscentExteriorCompleteness.lean)
 [NorthCompletenessReduction.lean](MapFolding/NorthCompletenessReduction.lean)
 [NorthCompletenessReduction.lean](MapFolding/NorthCompletenessReduction.lean)
 [TerminalDescentProjection.lean](MapFolding/TerminalDescentProjection.lean)

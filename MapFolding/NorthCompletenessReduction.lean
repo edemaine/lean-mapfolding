@@ -1,4 +1,4 @@
-import MapFolding.TerminalDepartureWindow
+import MapFolding.UnmarkedAscentExteriorCompleteness
 import MapFolding.FiveRayCompleteness
 import MapFolding.ProjectedTerminalCompleteness
 
@@ -102,5 +102,45 @@ theorem solveAssignment_correct_of_remaining_ceiling_and_matched_terminal_depart
   ⟨ComponentAssembly.solveAssignment_sound_of_compatible_drawing_orders
       (ComponentAssembly.compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps orders) mv,
     solveAssignment_complete_iff_remaining_north_cases_after_matched_terminal_departures.mpr complete mv⟩
+
+/-- For a remaining unmarked-ascent valley, the exterior floor finishes
+before reaching the terminal end or returns across the departure. -/
+def RemainingNorthCompletenessAfterExteriorTerminalProjections : Prop :=
+  RemainingNorthAfterProjectedTerminalWith (fun w =>
+    ¬ (MatchedTerminalDeparture w ∨ MatchedTerminalDeparture (reverseWord w)) →
+    ((UnmarkedAscentFourTurnValley w ∨ UnmarkedAscentFourTurnValley (reverseWord w)) →
+      UnmarkedAscentExteriorStop w ∨ UnmarkedAscentExteriorStop (reverseWord w)) →
+    FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true)
+
+theorem solveAssignment_complete_iff_remaining_north_cases_after_exterior_terminal_projections :
+    (∀ {n : Nat} (mv : Assignment (n + 1)), FlatFoldable mv → solveAssignment mv = true) ↔
+      RemainingNorthCompletenessAfterExteriorTerminalProjections := by
+  constructor
+  · intro complete w
+    repeat intro
+    exact (solveAssignment_complete_iff_north_endpoint_with_east_before_west.mp complete) w
+      (by assumption) (by assumption) (by assumption) (by assumption)
+  · intro complete
+    apply solveAssignment_complete_iff_remaining_north_cases_after_matched_terminal_departures.mpr
+    intro w len obs chains turns cont splice alt right nested pairs unarranged rejected count adjusted
+      reduced long separated highest smaller head last valley double pattern many larger leading
+      alternating westEastWestEast triple combined reflected balancedReflect nestedFloor insideFloor terminal
+      confined projected balancedInsertion split opening openingBack departure folded
+    by_contra rejectedWord
+    have stops := fun shape =>
+      UnmarkedAscentFourTurnValley.exterior_stop_either_direction_of_rejected shape folded rejectedWord
+    exact rejectedWord (complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
+      count adjusted reduced long separated highest smaller head last valley double pattern many larger leading
+      alternating westEastWestEast triple combined reflected balancedReflect nestedFloor insideFloor terminal
+      confined projected balancedInsertion split opening openingBack departure stops folded)
+
+theorem solveAssignment_correct_of_remaining_ceiling_and_exterior_terminal_cases
+    (orders : ComponentAssembly.RemainingHighestGapOrdersAfterPairedCaps)
+    (complete : RemainingNorthCompletenessAfterExteriorTerminalProjections)
+    {n : Nat} (mv : Assignment (n + 1)) :
+    solveAssignment mv = true ↔ FlatFoldable mv :=
+  ⟨ComponentAssembly.solveAssignment_sound_of_compatible_drawing_orders
+      (ComponentAssembly.compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps orders) mv,
+    solveAssignment_complete_iff_remaining_north_cases_after_exterior_terminal_projections.mpr complete mv⟩
 
 end MapFolding.GluingCandidate
