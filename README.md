@@ -1453,10 +1453,11 @@ the nested floor projection leaves the last host on the page of the
 second east turn. The block between the final entrance and that exit
 is balanced, and its last tunnel lies inside the terminal descent.
 For an opposite terminal ray, the floor rays after its crossing have zero
-balance, which anchors its match in the reversed block. If the forward
-projection stays in the final host after reaching it, the first descent
-matches the prefix ending at that entry. The reduction uses aligned start
-phases and pages, an exposed starting wall, and a balanced floor suffix.
+balance, which anchors its match in the reversed block. The exit exposes
+the last wall of the projection. Its balance through that wall gives the
+match before the final entrance, even when the projection returns to an
+earlier host. The reduction uses aligned start phases and pages, an exposed
+starting wall, and a balanced floor suffix.
 [TerminalDescentProjection.lean](MapFolding/TerminalDescentProjection.lean)
 [ValleyThreeProjection.lean](MapFolding/ValleyThreeProjection.lean)
 [ValleyThirdTurnStack.lean](MapFolding/ValleyThirdTurnStack.lean)
