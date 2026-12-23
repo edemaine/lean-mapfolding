@@ -2135,6 +2135,8 @@ When either of the nonadjacent ceilings is terminal, pruning supplies
 the lower wall order by induction. A terminal port that reaches the roof
 has a contact climbing to another retained local maximum. The same
 condition holds for a retained anchor that meets the roof and link tests.
+With room for two interior caps, the retained peak blocking a
+two-ceiling cut must belong to the exterior.
 Every locally highest run still has a lowest sublevel with incompatible
 forced enclosures after raising it. -/
 def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
@@ -2187,7 +2189,9 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
               ∃ cut : TwoCeilingCut x g q, cut.HasClippedOrders h ∧
                 ¬ (cut.HasRisingCoveringShortcut h ∨ cut.HasFallingCoveringExcursion h) ∧
                 (max g.val q.val + 2 ≤ w.length + min g.val q.val → ¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val) →
-                  ∃ p, RetainedGapLocalMaximum x h g q p ∧ ¬ GapOverlap x p g ∧ ¬ GapOverlap x p q))) ∨
+                  ∃ p : Gap w, RetainedGapLocalMaximum x h g q p ∧ ¬ GapOverlap x p g ∧ ¬ GapOverlap x p q ∧
+                    (max g.val q.val + 3 ≤ w.length + min g.val q.val →
+                      p.val < min g.val q.val ∨ max g.val q.val < p.val)))) ∨
           ∃ base : Gap w,
             (gapSegment order injective base).height < (gapSegment order injective q).height ∧
             (∀ p : Gap w, p ≠ g → p ≠ q → (gapSegment order injective p).Within (gapSegment order injective base)) ∧
@@ -2389,7 +2393,9 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
             Or.inr ⟨cut, clipped, unjoined, ?_⟩⟩
           intro exteriorRoom separated
           by_contra absent
-          have paths (p : Gap w) (pg : p ≠ g) (pq : p ≠ q) : Rising x h p g := by
+          let exterior (p : Gap w) := p.val < min g.val q.val ∨ max g.val q.val < p.val
+          have paths (p : Gap w) (pg : p ≠ g) (pq : p ≠ q)
+              (outside : max g.val q.val + 3 ≤ w.length + min g.val q.val → exterior p) : Rising x h p g := by
             obtain ⟨r, peak, reaches⟩ := exists_rising_to_retained_local_maximum (x := x) (h := h) pg pq
             have rise : Rising x h r g := by
               by_cases meetsRoof : GapOverlap x r g
@@ -2397,10 +2403,34 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
               by_cases meetsCap : GapOverlap x r q
               · exact Relation.TransGen.tail (Relation.TransGen.single ⟨meetsCap, belowQ r peak.1 peak.2.1⟩)
                   ⟨overlap.symm, low⟩
-              · exact (absent ⟨r, peak, meetsRoof, meetsCap⟩).elim
+              · refine (absent ⟨r, peak, meetsRoof, meetsCap, fun budget => ?_⟩).elim
+                have rBelow := belowQ r peak.1 peak.2.1
+                exact reaches.elim (fun eq => eq ▸ outside budget)
+                  (fun path => cut.exterior_of_rising_below order path (outside budget) (rBelow.trans low) rBelow)
             exact reaches.elim (fun eq => eq.symm ▸ rise) (fun walk => walk.trans rise)
-          exact solved (cut.exists_layout_of_ceilings_with_rising_paths_and_exterior_room order injective checked low belowQ
-            noVisible smaller clipped exteriorRoom separated paths first)
+          apply solved (cut.exists_layout_of_ceilings_with_exterior_room order injective checked low belowQ
+            noVisible smaller clipped exteriorRoom separated ?_ ?_ first)
+          · intro p outside
+            apply paths p _ _ (fun _ => outside)
+            · intro eq
+              subst p
+              exact outside.elim (Nat.not_lt_of_ge (min_le_left ..)) (Nat.not_lt_of_ge (le_max_left ..))
+            · intro eq
+              subst p
+              exact outside.elim (Nat.not_lt_of_ge (min_le_right ..)) (Nat.not_lt_of_ge (le_max_right ..))
+          · by_cases budget : max g.val q.val + 3 ≤ w.length + min g.val q.val
+            · exact Or.inl budget
+            refine Or.inr (fun p left right => paths p ?_ ?_ (fun enough => (budget enough).elim))
+            · intro eq
+              subst p
+              rcases le_total g.val q.val with le | le
+              · exact (min_eq_left le ▸ left).false
+              · exact (max_eq_left le ▸ right).false
+            · intro eq
+              subst p
+              rcases le_total g.val q.val with le | le
+              · exact (max_eq_right le ▸ right).false
+              · exact (min_eq_right le ▸ left).false
       · have noInterior (lo : 0 < q.val) (hi : q.val < w.length) : False := interior ⟨lo, hi⟩
         by_cases terminal : 1 < w.length ∧
             ((g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length))
