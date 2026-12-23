@@ -1532,6 +1532,9 @@ rays, the terminal tail splits into a floor match and an opening match.
 The opening turn shifts the balance between the matches without
 consuming a terminal ray.
 [OpeningTailMatch.lean](MapFolding/OpeningTailMatch.lean)
+If the opening projection visits a lower host than the floor projection,
+its lowest visit splits a terminal prefix into the same two matches.
+[OpeningTailPrefixMatch.lean](MapFolding/OpeningTailPrefixMatch.lean)
 For a return through the opening, the parity of the turn forces the exposed
 tunnels to nest. The order of their walls determines the balance difference
 between the earlier floor and the visited opening rays. When both blocks

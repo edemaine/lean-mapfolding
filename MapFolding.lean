@@ -249,6 +249,7 @@ import MapFolding.TerminalReturnExpansion
 import MapFolding.ExhaustedExteriorFloor
 import MapFolding.OpeningTailProjection
 import MapFolding.OpeningTailMatch
+import MapFolding.OpeningTailPrefixMatch
 import MapFolding.OpeningReturnBalance
 import MapFolding.OpeningReturnShortcut
 import MapFolding.OpeningReturnReduction
