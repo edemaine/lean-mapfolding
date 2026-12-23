@@ -1,7 +1,7 @@
 import MapFolding.TwoCeilingComponents
 import MapFolding.TwoCeilingInsideOrders
 import MapFolding.TwoCeilingParity
-import MapFolding.TwoCeilingExteriorData
+import MapFolding.TwoCeilingInteriorOrders
 import MapFolding.TwoCeilingCutAssembly
 
 /-! The indexed cut yields a checked exterior shortcut by doubling
@@ -105,18 +105,23 @@ def HasExteriorWallOrder {runs : List Run} {line : Nat} (e : TwoRayExcursion run
     words.excursion = word (e.entering :: (e.middle ++ [e.leaving])) ∧
     ((words.leftPort = g ∧ words.rightPort = q) ∨ (words.leftPort = q ∧ words.rightPort = g)) ∧
     g.val % 2 ≠ q.val % 2 ∧
+    goingRight w words.leftPort.val = e.entering.forward ∧
     words.exteriorColumns = DiagramCut.pieceColumns (x := fun p => 2 * x p)
       (cut := line) (!e.entering.forward) ∧
     words.interiorInterval.columns = DiagramCut.pieceColumns (x := fun p => 2 * x p)
       (cut := line) e.entering.forward ∧
     (∀ first : Bool, ∃ out : PartialWallOrder first w.get words.exteriorColumns,
-      words.ClearsPortLinks out ∧ ∀ p q : Gap w, words.IsExteriorColumn p → words.IsExteriorColumn q →
+      words.ClearsPortLinks out ∧ (∀ p : Wall w.length, out.coord p < 2 * (w.length + 1)) ∧ ∀ p q : Gap w, words.IsExteriorColumn p → words.IsExteriorColumn q →
         h (gapRun w p) < h (gapRun w q) → GapOverlap x p q →
         InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord q)) ∧
     (e.entering.forward = true → e.entering.height < e.leaving.height →
       (let exterior := e.pre ++ e.post
        2 < exterior.length + 4 * (exterior.map (fun r => r.marks.length)).sum) →
       ∀ first : Bool, ∃ out : PartialWallOrder first w.get words.interiorInterval.columns,
+        (∀ p : Wall w.length, p.2 ∈ words.interiorInterval.columns → out.coord p < 2 * (w.length + 1)) ∧
+        (∀ p q : Gap w, p ∈ words.interiorInterval.columns → q ∈ words.interiorInterval.columns →
+          h (gapRun w p) < h (gapRun w q) → GapOverlap x p q →
+          InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord q)) ∧
         ∀ tag : Bool,
           out.Exposed ((words.before.length + 1) % 2) (tag, words.leftPort) ∧
             out.Exposed ((words.before.length + 1) % 2) (tag, words.rightPort))
@@ -352,29 +357,40 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
         rw [words.mem_interiorColumns, DiagramCut.mem_pieceColumns, side, ite_eq_left rfl]
         rfl
       have exterior : HasExteriorWallOrder e x h g q (word out) := by
-        refine ⟨words, prefixRead, excursionRead, excursionWord, ports, opposite, columns, interiorColumns, ?_, ?_⟩
+        refine ⟨words, prefixRead, excursionRead, excursionWord, ports, opposite, leftDirection, columns, interiorColumns, ?_, ?_⟩
         · intro first
-          obtain ⟨walls, clear, nested⟩ := words.exists_exterior_order_of_clipped_data
+          obtain ⟨walls, clear, bound, nested⟩ := words.exists_exterior_order_of_clipped_data
             (by rw [excursionRead]; omega) lo hi data doubled split shortValid (smaller _ shortSize) first
-          refine ⟨walls, clear, fun p q hp hq lt ov => nested p q hp hq lt ?_⟩
+          refine ⟨walls, clear, bound, fun p q hp hq lt ov => nested p q hp hq lt ?_⟩
           exact ⟨Nat.mul_lt_mul_of_pos_left ov.1 (by decide), Nat.mul_lt_mul_of_pos_left ov.2 (by decide)⟩
         · intro right rise enough first
-          let phase := tunnelPhase first w.get (words.interiorInterval.gap 0)
-          obtain ⟨_, insideLayout, initial, terminal, _⟩ := interior right rise enough phase
-          have exposed : ∃ layout : TunnelWallOrder phase (word (slice runs line (2 * bound))).get,
-              layout.InitialPageExposed ∧ layout.TerminalPageExposed := ⟨insideLayout, initial, terminal⟩
           have core : word (slice runs line (2 * bound)) = words.excursion := by
             rw [split, word_inside_of_unmarked_crossings (split ▸ valid) (split ▸ bounded)
               aCross bCross apart right aBlank bBlank]
             exact excursionWord.symm
-          obtain ⟨indexed, indexedInitial, indexedTerminal⟩ :
-              ∃ layout : TunnelWallOrder phase (words.interiorInterval.letters w.get),
-                layout.InitialPageExposed ∧ layout.TerminalPageExposed := by
-            rw [words.interiorInterval_letters]
-            exact core ▸ exposed
-          obtain ⟨localOrder, _, free⟩ :=
-            words.exists_interior_order_with_exposed_ports indexed indexedInitial indexedTerminal
-          exact ⟨localOrder, free⟩
+          have insideData (p : Gap (word (slice runs line (2 * bound)))) :
+              (columnData (slice runs line (2 * bound)))[p.val]? =
+                ((columnData runs)[words.before.length + p.val]?).map (clipColumnDatum line (2 * bound)) := by
+            have atP := interiorColumnData_of_unmarked_crossings
+              (split ▸ valid) (split ▸ bounded) aCross bCross apart right aBlank bBlank
+            let index := p.cast (congrArg (fun rs => (word (slice rs line (2 * bound))).length + 1) split)
+            have indexVal : index.val = p.val := rfl
+            have readData := atP index
+            rw [indexVal] at readData
+            change (columnData (slice (pre ++ a :: (middle ++ b :: post)) line (2 * bound)))[p.val]? =
+              ((columnData (pre ++ a :: (middle ++ b :: post)))[(pre.map
+                (fun r => r.marks.length + 1)).sum + p.val]?).map (clipColumnDatum line (2 * bound)) at readData
+            rw [← split, ← prefixRead] at readData
+            exact readData
+          have insideOrdered : (slice runs line (2 * bound)).all Run.wellOrdered = true := by
+            apply List.all_eq_true.mpr
+            intro r rm
+            obtain ⟨s, sm, positive, rfl⟩ := mem_slice.mp rm
+            exact Run.clipped_ordered (List.all_eq_true.mp (ordered_of_check valid) s sm) positive
+          obtain ⟨walls, bounds, nested, exposed⟩ := words.exists_interior_order_of_clipped_data core
+            line (2 * bound) insideData doubled rfl insideOrdered (interior right rise enough) first
+          refine ⟨walls, bounds, fun p q hp hq lt ov => nested p q hp hq lt ?_, exposed⟩
+          exact ⟨Nat.mul_lt_mul_of_pos_left ov.1 (by decide), Nat.mul_lt_mul_of_pos_left ov.2 (by decide)⟩
       have sliceRead : slice runs lo hi = out := split.symm ▸ eqOut
       change check (slice runs lo hi) = true ∧ slice runs lo hi = out ∧
         drawingSize (word (slice runs lo hi)) < drawingSize w ∧ HasExteriorWallOrder e x h g q (word (slice runs lo hi))

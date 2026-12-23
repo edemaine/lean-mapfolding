@@ -925,8 +925,11 @@ The retained exterior links avoid crossing the two links that join the
 corresponding walls at the cut. The cut assembly applies when the exterior
 private columns lie inside the lower common tunnel and the interior
 exposes both common tunnels on the opposite page.
-The rising rightward interior order transfers its exposed walls to the
-exact original interval of columns.
+The interior order preserves exposure and overlap nesting when transferred
+to the original columns. The two orders assemble for a rightward rising
+excursion with a smaller capped interior when every exterior private gap
+reaches the lower ceiling by rising overlaps. This case is excluded from
+the remaining soundness obligation.
 For two nonadjacent ceilings, pruning an initial or final run gives the
 lower wall order by induction, including when the other ceiling is interior.
 Rising overlaps and link intervals in the drawing can certify the placements

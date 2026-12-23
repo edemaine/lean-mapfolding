@@ -167,12 +167,21 @@ theorem exists_exterior_order_of_clipped_data
     (drawing : WordDrawingOrder x h) (drawn : drawWord x h = full)
     (valid : check short = true) (compatible : CompatibleDrawingOrders (word short)) (first : Bool) :
     ∃ out : PartialWallOrder first w.get shape.exteriorColumns,
-      shape.ClearsPortLinks out ∧ ∀ p q : Gap w, shape.IsExteriorColumn p → shape.IsExteriorColumn q →
+      shape.ClearsPortLinks out ∧
+      (∀ p : Wall w.length, out.coord p < 2 * (w.length + 1)) ∧ ∀ p q : Gap w, shape.IsExteriorColumn p → shape.IsExteriorColumn q →
         h (gapRun w p) < h (gapRun w q) → GapOverlap x p q →
         InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord q) := by
   obtain ⟨y, k, order, injective, stations, shortDrawn⟩ := exists_indexed_drawing_of_check valid
   obtain ⟨layout, nesting⟩ := compatible y k order injective (fun {_ _} => stations) (shortDrawn.symm ▸ valid) first
-  refine ⟨shape.exteriorOrder long layout, shape.exteriorOrder_clearsPortLinks long layout, ?_⟩
+  refine ⟨shape.exteriorOrder long layout, shape.exteriorOrder_clearsPortLinks long layout, ?_, ?_⟩
+  · intro p
+    rw [exteriorOrder_coord]
+    have fits := (layout.wallRank (p.1, shape.exteriorColumn p.2)).isLt
+    have old := congrArg List.length shape.originalRead
+    have new := congrArg List.length shape.shortRead
+    have odd := shape.oddLength
+    simp only [List.length_append, List.length_cons] at old new
+    omega
   let clamp (u : Nat) := min hi (max lo u)
   have datum (p : Gap w) (kept : shape.IsExteriorColumn p) :
       k (gapRun (word short) (shape.exteriorColumn p)) = h (gapRun w p) ∧
@@ -260,5 +269,61 @@ theorem height_at_shortcut_ports
   have oldFirst := Option.some.inj (firstDatum.symm.trans firstAt)
   have oldLast := Option.some.inj (lastDatum.symm.trans lastAt)
   exact ⟨congrArg Prod.fst oldFirst, congrArg Prod.fst oldLast, direction _ _ oldFirst, direction _ _ oldLast⟩
+
+/-- In an unmarked rightward excursion, the clipped interior columns
+are the clipped copies of one contiguous block of the original data. -/
+theorem interiorColumnData_of_unmarked_crossings
+    {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ s ∈ pre ++ middle ++ post, s.right < line ∨ line < s.left)
+    (goRight : a.forward = true) (aBlank : a.marks = []) (bBlank : b.marks = []) :
+    let full := pre ++ a :: (middle ++ b :: post)
+    let inside := slice full line bound
+    ∀ p : Gap (word inside),
+      (columnData inside)[p.val]? =
+        ((columnData full)[(pre.map (fun r => r.marks.length + 1)).sum + p.val]?).map
+          (clipColumnDatum line bound) := by
+  let full := pre ++ a :: (middle ++ b :: post)
+  let inside := slice full line bound
+  let core := a :: (middle ++ [b])
+  have tailSide := (runs_on_sides_of_two_crossings checked aCross bCross apart).2.2
+  have included (s : Run) (sm : s ∈ middle) : s ∈ full := by simp [full, sm]
+  have ordered (s : Run) (sm : s ∈ middle) : s.wellOrdered = true :=
+    List.all_eq_true.mp (ordered_of_check checked) s (included s sm)
+  have limits (s : Run) (sm : s ∈ middle) : line ≤ s.left ∧ s.right ≤ bound :=
+    ⟨(by simpa only [goRight, ite_true] using tailSide s sm : line < s.left).le, bounded s (included s sm)⟩
+  have keeps (s : Run) (sm : s ∈ full) (cross : s.left < line ∧ line < s.right) :
+      max line s.left < min bound s.right := by
+    have limit := bounded s sm
+    omega
+  have clipA := clip_blank_column aBlank (keeps a (by simp [full]) aCross)
+  have clipB := clip_blank_column bBlank (keeps b (by simp [full]) bCross)
+  have interior : columnData inside = (columnData core).map (clipColumnDatum line bound) := by
+    change columnData (slice full line bound) = _
+    rw [show slice full line bound = a.clipped line bound :: (middle ++ [b.clipped line bound]) from
+      slice_inside_right_excursion checked bounded aCross bCross apart goRight]
+    simp only [columnData_eq, core, List.flatMap_cons, List.flatMap_append, List.flatMap_nil, List.append_nil,
+      List.map_append, clipA, clipB, map_unchanged_columns ordered limits]
+  have fullData : columnData full = pre.flatMap runData ++ columnData core ++ post.flatMap runData := by
+    simp only [columnData_eq, full, core, List.flatMap_append, List.flatMap_cons,
+      List.flatMap_nil, List.append_nil, List.append_assoc]
+  change ∀ p : Gap (word inside), (columnData inside)[p.val]? =
+    ((columnData full)[(pre.map (fun r => r.marks.length + 1)).sum + p.val]?).map
+      (clipColumnDatum line bound)
+  intro p
+  have nonempty : inside ≠ [] := by
+    rw [show inside = a.clipped line bound :: (middle ++ [b.clipped line bound]) from
+      slice_inside_right_excursion checked bounded aCross bCross apart goRight]
+    simp
+  have size : (columnData core).length = (word inside).length + 1 := by
+    rw [← List.length_map (f := clipColumnDatum line bound), ← interior]
+    unfold columnData
+    rw [List.length_map, Segment.all_length nonempty]
+  rw [interior, List.getElem?_map, fullData, List.append_assoc]
+  have start := length_data pre
+  rw [← start, List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left,
+    List.getElem?_append_left (by rw [size]; exact p.isLt)]
 
 end MapFolding.RayDiagram
