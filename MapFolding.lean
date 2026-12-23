@@ -242,6 +242,7 @@ import MapFolding.TwoCeilingInteriorExposure
 import MapFolding.TwoCeilingRisingAssembly
 import MapFolding.TwoCeilingReversal
 import MapFolding.TwoCeilingFallingAssembly
+import MapFolding.TerminalShortExterior
 import MapFolding.CoveredCeilingSlices
 import MapFolding.CoveredCeilingSideCaps
 import MapFolding.PairedCeilingOrders

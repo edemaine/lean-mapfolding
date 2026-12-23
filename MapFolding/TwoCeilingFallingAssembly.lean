@@ -236,7 +236,9 @@ theorem exterior_of_rising_below (cut : TwoCeilingCut x g q) (order : WordDrawin
   | single edge => exact advance exterior rg rq edge
   | tail _ edge ih => exact advance (ih (edge.2.trans rg) (edge.2.trans rq)) rg rq edge
 
-private theorem overlap_of_adjacent_distinct_heights (order : WordDrawingOrder x h)
+/-- Adjacent gaps at different heights meet at a turn and overlap
+on the side of their shared endpoint. -/
+theorem overlap_of_adjacent_distinct_heights (order : WordDrawingOrder x h)
     {a b : Gap w} (adjacent : a.val + 1 = b.val)
     (different : h (gapRun w a) ≠ h (gapRun w b)) : GapOverlap x a b := by
   let j : Fin w.length := ⟨a.val, by have := b.isLt; omega⟩
@@ -279,6 +281,22 @@ theorem exterior_paths_of_one_turn_at_each_end (cut : TwoCeilingCut x g q)
       exact (touches q g ends.1 ends.2 both (both.trans low) exterior).symm
   exact nearPort.elim id (fun path => .tail path ⟨cut.overlap.symm, low⟩)
 
+/-- An exterior gap sharing an endpoint with the lower ceiling lies
+within its horizontal span, with its other endpoint strictly inside. -/
+theorem span_of_adjacent_at_cut (cut : TwoCeilingCut x g q)
+    {v : Gap w} (vg : v ≠ g) (vq : v ≠ q) (overlaps : GapOverlap x v q)
+    {meet far : WordPoint w}
+    (ends : (meet = v.castSucc ∧ far = v.succ) ∨ (meet = v.succ ∧ far = v.castSucc))
+    (meets : meet = q.castSucc ∨ meet = q.succ) :
+    (x (gapLeft w q) ≤ x (gapLeft w v) ∧ x (gapRight w v) ≤ x (gapRight w q)) ∧ InGap x far q := by
+  have noCut := cut.excludes v vg vq
+  have inCut := cut.insideSecond
+  rcases ends with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+    rcases meets with same | same <;> have value := congrArg x same <;>
+    cases dv : goingRight w v.val <;> cases dq : goingRight w q.val <;>
+    simp only [gapLeft, gapRight, dv, dq, Bool.false_eq_true, ite_true, ite_false,
+      GapOverlap, InGap] at noCut inCut overlaps ⊢ <;> omega
+
 /-- When a terminal ceiling leaves at most two exterior junctions,
 every exterior gap overlaps the other ceiling. -/
 theorem exterior_paths_of_short_terminal_cut (cut : TwoCeilingCut x g q)
@@ -287,20 +305,6 @@ theorem exterior_paths_of_short_terminal_cut (cut : TwoCeilingCut x g q)
     (terminal : g.val = 0 ∨ g.val = w.length)
     (short : w.length + min g.val q.val ≤ max g.val q.val + 2)
     (p : Gap w) (exterior : p.val < min g.val q.val ∨ max g.val q.val < p.val) : Rising x h p q := by
-  have far {r : Gap w} (rg : r ≠ g) (rq : r ≠ q) (overlap : GapOverlap x r q)
-      {shared endPt : WordPoint w}
-      (ends : (shared = r.castSucc ∧ endPt = r.succ) ∨ (shared = r.succ ∧ endPt = r.castSucc))
-      (atCeiling : shared = q.castSucc ∨ shared = q.succ) : InGap x endPt q := by
-    have clipped := cut.excludes r rg rq
-    have crossing := cut.insideSecond
-    have width := order.gaps r
-    rcases ends with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-      rcases atCeiling with joined | joined <;>
-      have point := congrArg x joined <;>
-      cases dirR : goingRight w r.val <;> cases dirQ : goingRight w q.val <;>
-      simp only [InGap, GapOverlap, gapLeft, gapRight, dirR, dirQ, ite_false, ite_true,
-        Bool.false_eq_true] at clipped crossing width overlap ⊢ <;>
-      omega
   have pg : p ≠ g := fun eq => (eq ▸ exterior).elim
     (Nat.not_lt_of_ge (min_le_left ..)) (Nat.not_lt_of_ge (le_max_left ..))
   have pq : p ≠ q := fun eq => (eq ▸ exterior).elim
@@ -321,7 +325,8 @@ theorem exterior_paths_of_short_terminal_cut (cut : TwoCeilingCut x g q)
     have relation : GapOverlap x r q := (overlap_of_adjacent_distinct_heights order rVal (below r rg rq).ne.symm).symm
     have joined : r.castSucc = q.succ := Fin.ext rVal
     have atP : r.succ = p.castSucc := Fin.ext (by change q.val + 1 + 1 = p.val; omega)
-    exact (gap_overlap_at_end (far rg rq relation (Or.inl ⟨rfl, rfl⟩) (Or.inr joined))
+    have inside := (cut.span_of_adjacent_at_cut rg rq relation (Or.inl ⟨rfl, rfl⟩) (Or.inr joined)).2
+    exact (gap_overlap_at_end inside
       (order.gaps p) (Or.inl atP)).symm
   · have qg : q.val ≤ g.val := by have := q.isLt; omega
     rw [min_eq_right qg, max_eq_left qg] at short exterior
@@ -335,7 +340,8 @@ theorem exterior_paths_of_short_terminal_cut (cut : TwoCeilingCut x g q)
     have relation : GapOverlap x r q := overlap_of_adjacent_distinct_heights order rVal (below r rg rq).ne
     have joined : r.succ = q.castSucc := Fin.ext rVal
     have atP : r.castSucc = p.succ := rfl
-    exact (gap_overlap_at_end (far rg rq relation (Or.inr ⟨rfl, rfl⟩) (Or.inl joined))
+    have inside := (cut.span_of_adjacent_at_cut rg rq relation (Or.inr ⟨rfl, rfl⟩) (Or.inl joined)).2
+    exact (gap_overlap_at_end inside
       (order.gaps p) (Or.inr atP)).symm
 
 private theorem exists_layout_of_compatible_cut_pieces (cut : TwoCeilingCut x g q)

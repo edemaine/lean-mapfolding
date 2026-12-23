@@ -6,7 +6,7 @@ import MapFolding.RunHeightRedraw
 import MapFolding.DisjointAnchors
 import MapFolding.AnchorGeometry
 import MapFolding.CeilingBaseGeometry
-import MapFolding.TwoCeilingFallingAssembly
+import MapFolding.TerminalShortExterior
 
 /-! At the unique highest gap, a turn-only child can expose a wall for
 an attaching turn by sweeping the child together with the highest gap. -/
@@ -2202,7 +2202,7 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
                 (¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val) →
                   ¬ (min g.val q.val = 1 ∧ max g.val q.val + 1 = w.length) ∧
                   ((g.val = 0 ∨ g.val = w.length) →
-                    max g.val q.val + 2 < w.length + min g.val q.val ∧
+                    max g.val q.val + 3 < w.length + min g.val q.val ∧
                       ∃ p : Gap w, RetainedGapLocalMaximum x h g q p ∧
                         (p.val < min g.val q.val ∨ max g.val q.val < p.val) ∧ ¬ GapOverlap x p q) ∧
                   ∃ p : Gap w, RetainedGapLocalMaximum x h g q p ∧ ¬ GapOverlap x p g ∧ ¬ GapOverlap x p q ∧
@@ -2427,8 +2427,15 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
                 Rising x h p q) : False :=
               solved (cut.exists_layout_of_terminal_enclosed_exterior order injective checked low belowQ
                 noVisible prior clipped interior separated terminal paths first)
-            refine ⟨lt_of_not_ge (fun short => excludes
-              (cut.exterior_paths_of_short_terminal_cut order belowQ terminal short)), ?_⟩
+            refine ⟨lt_of_not_ge ?_, ?_⟩
+            · intro short
+              by_cases oneCap : w.length + min g.val q.val ≤ max g.val q.val + 2
+              · exact excludes (cut.exterior_paths_of_short_terminal_cut order belowQ terminal oneCap)
+              have exactlyThree : w.length + min g.val q.val = max g.val q.val + 3 := by omega
+              exact solved (cut.exists_layout_of_ceilings_with_exterior_room order injective checked low belowQ
+                noVisible prior clipped (Or.inr interior) separated
+                (cut.exterior_paths_of_three_terminal_junctions order (fun {_ _} => stations) low belowQ
+                  noCut terminal exactlyThree) (Or.inl (Or.inl exactlyThree.ge)) first)
             by_contra noPeak
             apply excludes
             intro p exterior
