@@ -1,5 +1,6 @@
 import MapFolding.ExteriorTerminalProjection
 import MapFolding.TerminalReturnIndexed
+import MapFolding.ShortcutOrderTransport
 
 /-! Contract a return occurring entirely within the exterior floor. -/
 
@@ -31,7 +32,12 @@ theorem exterior_floor_return_shortens_or_has_crossing_ray
     let cut := ((reverseRayRun intervals.priorRays intervals.prior).junction j).rev
     ∃ r : Ray, balance (intervals.priorRays.reverse.take j.val) = r.turn ∧
       ((let reduced := w.take cut.val ++ r.junction :: w.drop (entry.val+1)
-        reduced.length < w.length ∧ FlatFoldable (Assignment.fromJunctions first reduced.get)) ∨
+        reduced.length < w.length ∧
+          ∃ newFirst : Bool, ∃ shorter : TunnelWallOrder newFirst reduced.get,
+            ∃ col : Fin (reduced.length+1) → Fin (w.length+1),
+              (∀ p, (col p).val = if p.val ≤ cut.val then p.val else p.val + (entry.val-cut.val)) ∧
+              ∀ a b, shorter.wallRank a < shorter.wallRank b ↔
+                layout.wallRank (a.1,col a.2) < layout.wallRank (b.1,col b.2)) ∨
         ∃ k : Fin w.length, (k < cut ∨ entry < k) ∧ k.val%2 = entry.val%2 ∧
           layout.JoinsTunnelInteriors k (terminal.junction edge) ∧
           ∃ a b, let e := link w.get k a
@@ -106,14 +112,13 @@ theorem exterior_floor_return_shortens_or_has_crossing_ray
     · change (w.take cut.val ++ r.junction :: w.drop (entry.val+1)).length < w.length
       simp only [List.length_append,List.length_cons,List.length_take,List.length_drop]
       omega
-    · rw [show List.ofFn word = reverseWord w from ofFn_reversed_letters w] at folded
-      have back := (flatFoldable_iff_reverseWord (tunnelPhase first w.get (Fin.last w.length)) _).mp folded
-      have shape := reverseWord_take_shortcut w cut entry r.junction
-      have letter : r.junction.reverseTurn = r.junction := by cases r <;> rfl
-      simp only [cut,Fin.rev_rev,letter] at shape
-      rw [shape] at back
-      exact (flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode _ _)).mpr
-        ((flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode _ _)).mp back)
+    · dsimp only at folded
+      rw [show List.ofFn word = reverseWord w from ofFn_reversed_letters w] at folded
+      obtain ⟨backOrder,backCol,backLocation,backRank⟩ := folded
+      have transport := reverse_shortcut_order layout (show cut < entry from cutOrder) r.junction
+        (by simp only [cut,Fin.rev_rev]) backOrder backCol
+        (by simpa only [cut,Fin.rev_rev] using backLocation) backRank
+      cases r <;> exact transport
   · let k := kept.rev
     have keptCut : k < cut ∨ entry < k := by
       rcases retained with beforeCut | afterCut

@@ -28,13 +28,16 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exterior_floor_
       reduced long separated highest smaller head last valley double pattern many larger leading
       alternating westEastWestEast triple combined reflected balancedReflect nestedFloor insideFloor terminal
       confined projected balancedInsertion split opening openingBack departure stops folded
+    by_cases accepted : solveWordCached w = true
+    · exact accepted
     have casesOfValley (shape : UnmarkedAscentFourTurnValley w ∨ UnmarkedAscentFourTurnValley (reverseWord w)) :
         UnmarkedAscentExteriorFloorCases w ∨ UnmarkedAscentExteriorFloorCases (reverseWord w) := by
       rcases stops shape with forward | backward
-      · exact Or.inl (forward.floorCases smaller
+      · exact Or.inl (forward.floorCases smaller accepted
           (fun h => h.elim (fun h => departure (Or.inl h)) (fun h => insideFloor (Or.inl h))))
       · exact Or.inr (backward.floorCases
           (fun v len folded => smaller v (by simpa only [reverseWord_length] using len) folded)
+          (by rwa [solveWordCached_reverseWord])
           (fun h => h.elim (fun h => departure (Or.inr h)) (fun h => insideFloor (Or.inr h))))
     exact complete w len obs chains turns cont splice alt right nested pairs unarranged rejected count adjusted
       reduced long separated highest smaller head last valley double pattern many larger leading

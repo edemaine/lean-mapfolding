@@ -112,6 +112,20 @@ theorem return_block_is_balanced_insertion {entry exit label : Ray} {middle : Li
   cases entry <;> cases exit <;> cases label <;>
     simp_all [balance_append,balance,Ray.turn]
 
+/-- Restoring a floor return preserves a match against that floor. -/
+theorem arrangable_expand_floor_return
+    {top lead tail middle : List Ray} {net : Int} {entry exit label : Ray}
+    (opposite : entry ≠ exit) (weight : balance middle = label.turn)
+    (fit : Arrangable 0 net top (lead ++ label :: tail)) :
+    Arrangable 0 net top (lead ++ entry :: middle ++ exit :: tail) := by
+  rcases return_block_is_balanced_insertion opposite weight with ⟨rfl,zero⟩ | ⟨rfl,zero⟩
+  · have shorter : Arrangable 0 net top ((lead ++ [entry]) ++ tail) := by
+      simpa only [List.append_assoc,List.singleton_append] using fit
+    simpa only [List.append_assoc,List.singleton_append,List.cons_append,List.nil_append] using
+      shorter.insert_balanced_bottom (gap := middle ++ [exit]) zero
+  · simpa only [List.append_assoc,List.cons_append] using
+      fit.insert_balanced_bottom (gap := entry :: middle) zero
+
 /-- Restoring a return excursion in the floor preserves a matched terminal
 departure whenever the shorter floor has one. -/
 theorem MatchedTerminalDeparture.expand_floor_return

@@ -21,6 +21,7 @@ structure UnmarkedAscentExteriorData (w : List Junction) where
   before : List Ray
   ending : List Ray
   last : Ray
+  markedOpening : left ≠ []
   first : Bool
   layout : TunnelWallOrder first w.get
   pos : ThreeTurnRayPositions w left floor [] (before ++ [last])
@@ -111,7 +112,7 @@ theorem solveWordCached_or_exterior_stop_of_unmarked_ascent
     have count := congrArg List.length intervals.continues
     have extra := List.length_pos_of_ne_nil stops.tail_nonempty
     simp only [List.length_drop,List.length_cons] at count
-    exact Or.inr ⟨by omega, ⟨⟨left,floor,before,ending,last,first,layout,pos,suffix,terminal,finalEast,
+    exact Or.inr ⟨by omega, ⟨⟨left,floor,before,ending,last,markedOpening,first,layout,pos,suffix,terminal,finalEast,
       finalKind,outerEnd,terminalStart,terminalReads,departure,intervals,read⟩,stops⟩⟩
 
 /-- Completeness for an unmarked ascent when the terminal run has at most

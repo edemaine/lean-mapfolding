@@ -58,7 +58,7 @@ theorem flatFoldable_of_layout_ofFn {n : Nat} {first : Bool} {word : Fin n → J
   let order := castLength length layout
   exact ⟨order.toRank,order.toRank_valid⟩
 
-private theorem wallRank_val_castLength
+theorem wallRank_val_castLength
     {m n : Nat} {first : Bool} {word : Fin n → Junction} (eq : m = n)
     (layout : TunnelWallOrder first word) (a : Bool) (p : Fin (m+1)) :
     ((castLength eq layout).wallRank (a,p)).val =
@@ -68,7 +68,7 @@ private theorem wallRank_val_castLength
 
 /-- Replace an indexed block with a junction whose phase and tunnel step agree
 with the retained columns, when its new links clear the retained cuts. -/
-theorem flatFoldable_of_indexed_shortcut
+theorem exists_order_of_indexed_shortcut
     {n : Nat} {first : Bool} {word : Fin n → Junction}
     (layout : TunnelWallOrder first word) {entry exit : Fin n}
     (ordered : entry < exit) (page : entry.val%2 = exit.val%2)
@@ -81,8 +81,12 @@ theorem flatFoldable_of_indexed_shortcut
       ∀ a b, let e := link word k a
         ¬ Alternates (layout.wallRank e.1).val (layout.wallRank e.2).val
           (layout.wallRank (b,entry.castSucc)).val (layout.wallRank (b ^^ shortcut.switchWalls,exit.succ)).val) :
-    FlatFoldable (Assignment.fromJunctions first
-      ((List.ofFn word).take entry.val ++ shortcut :: (List.ofFn word).drop (exit.val+1)).get) := by
+    let reduced := (List.ofFn word).take entry.val ++ shortcut :: (List.ofFn word).drop (exit.val+1)
+    ∃ shorter : TunnelWallOrder first reduced.get,
+      ∃ col : Fin (reduced.length+1) → Fin (n+1),
+        (∀ p, (col p).val = if p.val ≤ entry.val then p.val else p.val + (exit.val-entry.val)) ∧
+        ∀ a b, shorter.wallRank a < shorter.wallRank b ↔
+          layout.wallRank (a.1,col a.2) < layout.wallRank (b.1,col b.2) := by
   let d := exit.val-entry.val
   let m := n-d
   have size : m+d = n := by
@@ -122,7 +126,7 @@ theorem flatFoldable_of_indexed_shortcut
     rw [endIndex]
     simp [eraseBlockColumn,eraseBlockCut,Nat.add_right_comm])
   have even : Even d := Nat.even_iff.mpr (by dsimp [d]; omega)
-  obtain ⟨shorter,_⟩ := exists_wall_order_of_shortcut placed seam even shortcut
+  obtain ⟨shorter,order⟩ := exists_wall_order_of_shortcut placed seam even shortcut
     (by simpa only [firstCol,lastCol,oldEntry,oldExit,phasePre,phasePost] using phase)
     (by simpa only [firstCol,lastCol,interval,oldEntry,oldExit,castPre,castPost,phasePre] using step) (by
     intro j ne same a b
@@ -144,8 +148,8 @@ theorem flatFoldable_of_indexed_shortcut
     simpa only [firstCol,lastCol,link,placed,wallRank_val_castLength,
       oldEntry,oldExit,castPre,castPost,pre,post,original,kept]
       using clear original retained retainedPage a b)
-  have result := flatFoldable_of_layout_ofFn shorter
-  rw [ofFn_shortcut_word] at result
+  let letters (j : Fin m) := if j = seam then shortcut else eraseBlockWord seam (fun k => word (k.cast size)) j
+  let reduced := (List.ofFn word).take entry.val ++ shortcut :: (List.ofFn word).drop (exit.val+1)
   have reads : List.ofFn (fun j : Fin (m+d) => word (j.cast size)) = List.ofFn word := by
     apply List.ext_getElem
     · simp [size]
@@ -153,9 +157,58 @@ theorem flatFoldable_of_indexed_shortcut
       simp only [List.getElem_ofFn]
       apply congrArg word
       rfl
-  rwa [reads,show seam.val+d+1 = exit.val+1 by
+  have exitVal : seam.val+d+1 = exit.val+1 := by
     have : entry.val < exit.val := ordered
     change entry.val+(exit.val-entry.val)+1 = _
-    omega] at result
+    omega
+  have spells : List.ofFn letters = reduced := by
+    rw [show List.ofFn letters = _ from ofFn_shortcut_word seam (fun k => word (k.cast size)) shortcut,
+      reads,exitVal]
+  have length : reduced.length = m := spells ▸ List.length_ofFn
+  have readsShort : reduced.get = fun j => letters (j.cast length) := by
+    subst reduced
+    funext j
+    have h : (List.ofFn letters)[j.val]'(by rw [List.length_ofFn]; exact (j.cast length).isLt) = letters (j.cast length) := by
+      rw [List.getElem_ofFn]
+      congr
+    rw [← h]
+    rw [List.get_eq_getElem]
+    exact List.getElem_of_eq spells.symm j.isLt
+  let outcome : TunnelWallOrder first reduced.get := readsShort ▸ castLength length shorter
+  let oldCol (p : Fin (reduced.length+1)) :=
+    (eraseBlockColumn seam d (p.cast (congrArg (·+1) length))).cast (congrArg (·+1) size)
+  have outcomeRank (p : Wall reduced.length) :
+      (outcome.wallRank p).val = (shorter.wallRank (p.1,p.2.cast (congrArg (·+1) length))).val := by
+    dsimp only [outcome]
+    generalize reduced.get = shortWord at readsShort ⊢
+    cases readsShort
+    exact wallRank_val_castLength length shorter p.1 p.2
+  refine ⟨outcome,oldCol,?_,?_⟩
+  · intro p
+    rfl
+  · intro a b
+    change (outcome.wallRank a).val < (outcome.wallRank b).val ↔ _
+    rw [outcomeRank,outcomeRank]
+    exact (order _ _).trans (by simp only [eraseBlockCoord,placed,wallRank_val_castLength,oldCol,Fin.lt_def])
+
+/-- A shortcut preserving the retained wall order gives a flat fold of its
+shortened compass word. -/
+theorem flatFoldable_of_indexed_shortcut
+    {n : Nat} {first : Bool} {word : Fin n → Junction}
+    (layout : TunnelWallOrder first word) {entry exit : Fin n}
+    (ordered : entry < exit) (page : entry.val%2 = exit.val%2)
+    (shortcut : Junction)
+    (phase : (tunnelPhase first word entry.castSucc ^^ shortcut.switchWalls) =
+      tunnelPhase first word exit.succ)
+    (step : TunnelStep shortcut (tunnelPhase first word entry.castSucc)
+      (wallInterval layout.wallRank entry.castSucc) (wallInterval layout.wallRank exit.succ))
+    (clear : ∀ k : Fin n, (k < entry ∨ exit < k) → k.val%2 = entry.val%2 →
+      ∀ a b, let e := link word k a
+        ¬ Alternates (layout.wallRank e.1).val (layout.wallRank e.2).val
+          (layout.wallRank (b,entry.castSucc)).val (layout.wallRank (b ^^ shortcut.switchWalls,exit.succ)).val) :
+    FlatFoldable (Assignment.fromJunctions first
+      ((List.ofFn word).take entry.val ++ shortcut :: (List.ofFn word).drop (exit.val+1)).get) := by
+  obtain ⟨shorter,_,_,_⟩ := exists_order_of_indexed_shortcut layout ordered page shortcut phase step clear
+  exact ⟨shorter.toRank,shorter.toRank_valid⟩
 
 end MapFolding.TunnelWallOrder

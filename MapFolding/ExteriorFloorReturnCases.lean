@@ -9,7 +9,7 @@ open JunctionInterval RayMatching TunnelWallOrder StackAssembly
 
 /-- A stopped exterior projection supplies either a matched proper prefix
 of the terminal descent or a floor return. A floor return gives a crossing
-ray or a shorter accepted word without either terminal match. -/
+ray or a shorter accepted word with an earlier exterior entry and neither terminal match. -/
 def UnmarkedAscentExteriorFloorCases (w : List Junction) : Prop :=
   ∃ d : UnmarkedAscentExteriorData w,
     let outer := reverseRayRun d.intervals.tailRays d.intervals.tail
@@ -32,7 +32,9 @@ def UnmarkedAscentExteriorFloorCases (w : List Junction) : Prop :=
         ∃ r : Ray, balance (d.intervals.priorRays.reverse.take j.val) = r.turn ∧
           ((let reduced := w.take cut.val ++ r.junction :: w.drop (d.suffix.entry.val+1)
             reduced.length < w.length ∧ solveWordCached reduced = true ∧
-              ¬ (MatchedTerminalDeparture reduced ∨ DescentWithinFloorWindow reduced)) ∨
+            ¬ (MatchedTerminalDeparture reduced ∨ DescentWithinFloorWindow reduced) ∧
+            ∃ next : UnmarkedAscentExteriorData reduced, next.suffix.entry.val < cut.val ∧
+              ExteriorTerminalStops next.layout next.intervals) ∨
             ∃ k : Fin w.length, (k < cut ∨ border < k) ∧ k.val%2 = d.suffix.entry.val%2 ∧
               d.layout.JoinsTunnelInteriors k border ∧
               ∃ a b, let e := link w.get k a
@@ -46,6 +48,7 @@ theorem UnmarkedAscentExteriorStop.floorCases {w : List Junction}
     (stop : UnmarkedAscentExteriorStop w)
     (smaller : ∀ v, v.length < w.length →
       FlatFoldable (Assignment.fromJunctions false v.get) → solveWordCached v = true)
+    (rejected : solveWordCached w ≠ true)
     (noMatch : ¬ (MatchedTerminalDeparture w ∨ DescentWithinFloorWindow w)) :
     UnmarkedAscentExteriorFloorCases w := by
   obtain ⟨d,stop⟩ := stop
@@ -54,12 +57,12 @@ theorem UnmarkedAscentExteriorStop.floorCases {w : List Junction}
   · exact Or.inl ⟨⟨route,start,short⟩,matched_prefix_of_exhausted_exterior_floor d.layout d.pos
       d.suffix d.terminal d.finalKind d.outerEnd d.terminalStart d.terminalReads d.departure d.intervals
       route start short⟩
-  · obtain ⟨r,weight,outcome⟩ := reduce_exterior_floor_return d.read d.pos d.suffix d.terminal
+  · obtain ⟨r,weight,outcome⟩ := reduce_exterior_floor_return d.read d.markedOpening d.pos d.suffix d.terminal
       d.finalKind d.outerEnd d.terminalStart d.terminalReads d.departure d.intervals j route start finish page
       inside opposite
     refine Or.inr ⟨j,route,start,short,finish,page,inside,opposite,r,weight,?_⟩
-    rcases outcome with ⟨shorter,folded,lift⟩ | crossing
-    · refine Or.inl ⟨shorter,smaller _ shorter ?_,fun h => noMatch (lift h)⟩
+    rcases outcome with ⟨shorter,folded,lift,next⟩ | crossing
+    · refine Or.inl ⟨shorter,smaller _ shorter ?_,fun h => noMatch (lift h),next.resolve_left rejected⟩
       exact (flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode _ _)).mpr
         ((flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode _ _)).mp folded)
     · exact Or.inr crossing

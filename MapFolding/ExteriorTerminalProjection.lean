@@ -281,10 +281,9 @@ theorem TerminalDeparture.exterior_nonempty
   have well := layout.ordered suffix.entry.succ
   rcases disjoint with below | above <;> simp only [InsideTunnel,BelowTunnel,wallInterval] at * <;> omega
 
-/-- A departing terminal run is accepted when the exterior floor
-projection reaches its end. An unaccepted word has one of the two exterior
-projection stops. -/
-theorem solveWordCached_or_departure_stops_on_exterior_floor
+/-- A complete exterior floor projection gives a terminal match.
+Otherwise the projection stops in one of two ways. -/
+theorem matched_departure_or_stops_on_exterior_floor
     {w : List Junction} {first : Bool} {left floor before ending : List Ray} {last : Ray}
     (layout : TunnelWallOrder first w.get)
     (pos : ThreeTurnRayPositions w left floor [] (before ++ [last]))
@@ -297,7 +296,7 @@ theorem solveWordCached_or_departure_stops_on_exterior_floor
     (departure : TerminalDeparture pos.d terminal layout pos.v)
     (read : w = valleyLabels left ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west,Junction.east] ++
       valleyLabels (before ++ [last]) ++ [Junction.east] ++ valleyLabels ending) :
-    solveWordCached w = true ∨
+    MatchedTerminalDeparture w ∨
       ∃ intervals : TerminalExteriorIntervals (word := w.get) suffix.entry terminal departure.edge suffix.prefixRays,
         ExteriorTerminalStops layout intervals := by
   have exterior := TerminalDeparture.exterior_nonempty layout pos suffix terminal finalKind
@@ -321,10 +320,36 @@ theorem solveWordCached_or_departure_stops_on_exterior_floor
     have descentBeg := pos.dBeg
     omega
   rcases intervals.reaches_or_stops aligned entryRay departureRay before with reaches | stops
-  · exact Or.inl (solveWordCached_of_departure_and_projected_extension layout pos suffix terminal
-      finalKind outerEnd terminalStart terminalReads departure entryRay intervals.continues intervals.prefixRead
-      intervals.prior intervals.tail intervals.priorAt intervals.tailAt intervals.priorReads intervals.tailReads reaches read)
+  · have fit := arrangable_of_projected_terminal_continuation layout pos suffix terminal
+      finalKind outerEnd terminalStart terminalReads departure entryRay intervals.prefixRead intervals.prior
+      intervals.tail intervals.priorAt intervals.tailAt intervals.priorReads intervals.tailReads reaches
+    exact Or.inl (MatchedTerminalDeparture.of_matched_extension layout pos suffix terminal finalKind
+      outerEnd terminalStart terminalReads departure (intervals.continues.symm ▸ fit) read)
   · exact Or.inr ⟨intervals,stops⟩
+
+/-- A departing terminal run is accepted when the exterior floor
+projection reaches its end. An unaccepted word has one of the two exterior
+projection stops. -/
+theorem solveWordCached_or_departure_stops_on_exterior_floor
+    {w : List Junction} {first : Bool} {left floor before ending : List Ray} {last : Ray}
+    (layout : TunnelWallOrder first w.get)
+    (pos : ThreeTurnRayPositions w left floor [] (before ++ [last]))
+    (suffix : UnmarkedFloorSuffix pos.b pos.d layout pos.e pos.u pos.v)
+    (terminal : JunctionInterval w.length ending.length)
+    {finalEast : Fin w.length} (finalKind : w.get finalEast = .east)
+    (outerEnd : pos.d.start+(before ++ [last]).length = finalEast.val)
+    (terminalStart : terminal.start = finalEast.val+1)
+    (terminalReads : ∀ j, w.get (terminal.junction j) = (ending.get j).junction)
+    (departure : TerminalDeparture pos.d terminal layout pos.v)
+    (read : w = valleyLabels left ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west,Junction.east] ++
+      valleyLabels (before ++ [last]) ++ [Junction.east] ++ valleyLabels ending) :
+    solveWordCached w = true ∨
+      ∃ intervals : TerminalExteriorIntervals (word := w.get) suffix.entry terminal departure.edge suffix.prefixRays,
+        ExteriorTerminalStops layout intervals := by
+  rcases matched_departure_or_stops_on_exterior_floor layout pos suffix terminal finalKind
+      outerEnd terminalStart terminalReads departure read with matched | stops
+  · exact Or.inl matched.accepted
+  · exact Or.inr stops
 
 /-- A departure on the last terminal ray closes the word even when the
 terminal prefix contains extra balanced gaps. -/

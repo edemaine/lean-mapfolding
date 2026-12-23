@@ -8,7 +8,7 @@ namespace MapFolding.TunnelWallOrder
 open JunctionInterval RayMatching StackAssembly
 
 /-- A ray-only return has a shortcut label determined by its balance.
-The shortcut gives a flat fold or a retained bridge whose link crosses it. -/
+The shortcut retains the order of its surviving walls or has a crossing link. -/
 theorem indexed_terminal_return_shortcut_or_crossing
     {n : Nat} {first : Bool} {word : Fin n → Junction} {outerRays block : List Ray}
     (outer : JunctionInterval n outerRays.length) (middle : JunctionInterval n block.length)
@@ -31,8 +31,12 @@ theorem indexed_terminal_return_shortcut_or_crossing
     (after : InsideTunnel (wallInterval layout.wallRank exit.succ)
       (wallInterval layout.wallRank border.succ)) :
     ∃ r : Ray, balance block = r.turn ∧
-      (FlatFoldable (Assignment.fromJunctions first
-        ((List.ofFn word).take entry.val ++ r.junction :: (List.ofFn word).drop (exit.val+1)).get) ∨
+      ((let reduced := (List.ofFn word).take entry.val ++ r.junction :: (List.ofFn word).drop (exit.val+1)
+        ∃ shorter : TunnelWallOrder first reduced.get,
+          ∃ col : Fin (reduced.length+1) → Fin (n+1),
+            (∀ p, (col p).val = if p.val ≤ entry.val then p.val else p.val + (exit.val-entry.val)) ∧
+            ∀ a b, shorter.wallRank a < shorter.wallRank b ↔
+              layout.wallRank (a.1,col a.2) < layout.wallRank (b.1,col b.2)) ∨
         ∃ k : Fin n, (k < entry ∨ exit < k) ∧ k.val%2 = entry.val%2 ∧
           layout.JoinsTunnelInteriors k border ∧
           ∃ a b, let e := link word k a
@@ -73,7 +77,7 @@ theorem indexed_terminal_return_shortcut_or_crossing
     have phase : (tunnelPhase first word entry.castSucc ^^ r.junction.switchWalls) =
         tunnelPhase first word exit.succ := by
       rw [phaseAtExit,tunnelPhase_succ,isRay,exitRay]
-    exact Or.inl (flatFoldable_of_indexed_shortcut layout ordered (entryPage.symm.trans exitPage)
+    exact Or.inl (exists_order_of_indexed_shortcut layout ordered (entryPage.symm.trans exitPage)
       r.junction phase step
       (fun k retained page a b crosses => obstructed ⟨k,retained,page,a,b,by simpa only
         [isRay,Bool.xor_true] using crosses⟩))
