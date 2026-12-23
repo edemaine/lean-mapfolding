@@ -97,6 +97,72 @@ private theorem clear_nested_tunnel_joins_iff
         ((exchange _ _ _ _).mp (by simpa only [link,left,right,r,sw] using crossing))
 
 
+/-- A cut joining the interior of a large tunnel to a separate tunnel
+clears both joins to a smaller tunnel exactly when its interior endpoint
+lies inside the smaller tunnel. -/
+theorem clear_bridge_iff_inside_small_tunnel
+    {n : Nat} {first : Bool} {word : Fin n → Junction} {kept : Fin n}
+    {small large other : Fin (n+1)} (layout : TunnelWallOrder first word)
+    (leftDistinct : kept.castSucc ≠ small) (rightDistinct : kept.succ ≠ small)
+    (separated : BelowTunnel (wallInterval layout.wallRank other) (wallInterval layout.wallRank large) ∨
+      BelowTunnel (wallInterval layout.wallRank large) (wallInterval layout.wallRank other))
+    (nested : InsideTunnel (wallInterval layout.wallRank small) (wallInterval layout.wallRank large))
+    (bridge :
+      (InsideTunnel (wallInterval layout.wallRank kept.castSucc) (wallInterval layout.wallRank other) ∧
+        InsideTunnel (wallInterval layout.wallRank kept.succ) (wallInterval layout.wallRank large)) ∨
+      (InsideTunnel (wallInterval layout.wallRank kept.castSucc) (wallInterval layout.wallRank large) ∧
+        InsideTunnel (wallInterval layout.wallRank kept.succ) (wallInterval layout.wallRank other))) :
+    (∀ a b, let e := link word kept a
+      ¬ Alternates (layout.wallRank e.1).val (layout.wallRank e.2).val
+        (layout.wallRank (b,small)).val (layout.wallRank (b,large)).val) ↔
+    InsideTunnel (wallInterval layout.wallRank kept.castSucc) (wallInterval layout.wallRank small) ∨
+      InsideTunnel (wallInterval layout.wallRank kept.succ) (wallInterval layout.wallRank small) := by
+  have apart {column : Fin (n+1)}
+      (other : InsideTunnel (wallInterval layout.wallRank column) (wallInterval layout.wallRank other)) :
+      BelowTunnel (wallInterval layout.wallRank column) (wallInterval layout.wallRank large) ∨
+        BelowTunnel (wallInterval layout.wallRank large) (wallInterval layout.wallRank column) := by
+    rcases separated with lo | hi
+    · exact Or.inl (other.2.trans lo)
+    · exact Or.inr (hi.trans other.1)
+  have outsideSmall {column : Fin (n+1)}
+      (other : BelowTunnel (wallInterval layout.wallRank column) (wallInterval layout.wallRank large) ∨
+        BelowTunnel (wallInterval layout.wallRank large) (wallInterval layout.wallRank column)) :
+      ¬ InsideTunnel (wallInterval layout.wallRank column) (wallInterval layout.wallRank small) := by
+    intro caught
+    have order := layout.ordered column
+    rcases other with lo | hi <;>
+      simp only [InsideTunnel,BelowTunnel,wallInterval] at * <;> omega
+  rcases bridge with ⟨left,right⟩ | ⟨left,right⟩
+  · rw [or_iff_right (outsideSmall (apart left))]
+    exact clear_nested_tunnel_joins_iff layout nested (apart left) right rightDistinct (Or.inl ⟨rfl,rfl⟩)
+  · rw [or_iff_left (outsideSmall (apart right))]
+    exact clear_nested_tunnel_joins_iff layout nested (apart right) left leftDistinct (Or.inr ⟨rfl,rfl⟩)
+
+/-- A bridge that reaches outside the smaller tunnel crosses at least
+one wall join of the shortcut. -/
+theorem exists_crossing_of_bridge_outside_small_tunnel
+    {n : Nat} {first : Bool} {word : Fin n → Junction} {kept : Fin n}
+    {small large other : Fin (n+1)} (layout : TunnelWallOrder first word)
+    (leftDistinct : kept.castSucc ≠ small) (rightDistinct : kept.succ ≠ small)
+    (separated : BelowTunnel (wallInterval layout.wallRank other) (wallInterval layout.wallRank large) ∨
+      BelowTunnel (wallInterval layout.wallRank large) (wallInterval layout.wallRank other))
+    (nested : InsideTunnel (wallInterval layout.wallRank small) (wallInterval layout.wallRank large))
+    (bridge :
+      (InsideTunnel (wallInterval layout.wallRank kept.castSucc) (wallInterval layout.wallRank other) ∧
+        InsideTunnel (wallInterval layout.wallRank kept.succ) (wallInterval layout.wallRank large)) ∨
+      (InsideTunnel (wallInterval layout.wallRank kept.castSucc) (wallInterval layout.wallRank large) ∧
+        InsideTunnel (wallInterval layout.wallRank kept.succ) (wallInterval layout.wallRank other)))
+    (outsideLeft : ¬ InsideTunnel (wallInterval layout.wallRank kept.castSucc) (wallInterval layout.wallRank small))
+    (outsideRight : ¬ InsideTunnel (wallInterval layout.wallRank kept.succ) (wallInterval layout.wallRank small)) :
+    ∃ a b, let e := link word kept a
+      Alternates (layout.wallRank e.1).val (layout.wallRank e.2).val
+        (layout.wallRank (b,small)).val (layout.wallRank (b,large)).val := by
+  classical
+  by_contra noCrossing
+  have clear := (clear_bridge_iff_inside_small_tunnel layout leftDistinct rightDistinct separated nested bridge).mp
+    (fun a b h => noCrossing ⟨a,b,h⟩)
+  exact clear.elim outsideLeft outsideRight
+
 /-- A ray joining the two tunnels of the exit clears a nested opening
 shortcut exactly when its endpoint on the retained side lies inside the
 corresponding smaller entry tunnel. -/
@@ -117,31 +183,12 @@ theorem opening_bridge_clear_iff_inside_entry
         (layout.wallRank (b,entry.castSucc)).val (layout.wallRank (b,exit.succ)).val) ↔
     InsideTunnel (wallInterval layout.wallRank kept.castSucc) (wallInterval layout.wallRank entry.castSucc) ∨
       InsideTunnel (wallInterval layout.wallRank kept.succ) (wallInterval layout.wallRank entry.castSucc) := by
-  have separated := ray_tunnels_disjoint layout exitRay
-  have apart {column : Fin (n+1)}
-      (other : InsideTunnel (wallInterval layout.wallRank column) (wallInterval layout.wallRank exit.castSucc)) :
-      BelowTunnel (wallInterval layout.wallRank column) (wallInterval layout.wallRank exit.succ) ∨
-        BelowTunnel (wallInterval layout.wallRank exit.succ) (wallInterval layout.wallRank column) := by
-    rcases separated with lo | hi
-    · exact Or.inl (other.2.trans lo)
-    · exact Or.inr (hi.trans other.1)
-  have outsideEntry {column : Fin (n+1)}
-      (other : BelowTunnel (wallInterval layout.wallRank column) (wallInterval layout.wallRank exit.succ) ∨
-        BelowTunnel (wallInterval layout.wallRank exit.succ) (wallInterval layout.wallRank column)) :
-      ¬ InsideTunnel (wallInterval layout.wallRank column) (wallInterval layout.wallRank entry.castSucc) := by
-    intro caught
-    have order := layout.ordered column
-    rcases other with lo | hi <;>
-      simp only [InsideTunnel,BelowTunnel,wallInterval] at * <;> omega
-  rcases bridge with ⟨left,right⟩ | ⟨left,right⟩
-  · have ne : kept.succ ≠ entry.castSucc := by
-      intro same
-      have idx : kept.val+1 = entry.val := congrArg Fin.val same
-      omega
-    rw [or_iff_right (outsideEntry (apart left))]
-    exact clear_nested_tunnel_joins_iff layout nested (apart left) right ne (Or.inl ⟨rfl,rfl⟩)
-  · have ne : kept.castSucc ≠ entry.castSucc := fun same => keptEntry (Fin.castSucc_injective _ same)
-    rw [or_iff_left (outsideEntry (apart right))]
-    exact clear_nested_tunnel_joins_iff layout nested (apart right) left ne (Or.inr ⟨rfl,rfl⟩)
+  have leftDistinct : kept.castSucc ≠ entry.castSucc := fun same => keptEntry (Fin.castSucc_injective _ same)
+  have rightDistinct : kept.succ ≠ entry.castSucc := by
+    intro same
+    have idx : kept.val+1 = entry.val := congrArg Fin.val same
+    omega
+  exact clear_bridge_iff_inside_small_tunnel layout leftDistinct rightDistinct
+    (ray_tunnels_disjoint layout exitRay) nested bridge
 
 end MapFolding.TunnelWallOrder

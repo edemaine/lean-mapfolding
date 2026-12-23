@@ -150,6 +150,15 @@ private theorem run_order (run : AlternatingRun word start length) (nonempty : 0
       rw [directions k kLower kUpper] at ordered
       exact before_trans layout (ih ilt (by simpa only [Fin.val_castSucc] using Nat.le_of_lt kUpper)) ordered
 
+/-- A nonempty alternating ray run orders its tunnels all upwards or all
+downwards. -/
+theorem AlternatingRun.tunnels_monotone (run : AlternatingRun word start length) (nonempty : 0 < length) :
+    ∃ asc : Bool, ∀ (i j : Fin (m + 1)), start ≤ i.val → i.val < j.val → j.val ≤ start + length →
+      if asc then BelowTunnel (wallInterval layout.wallRank i) (wallInterval layout.wallRank j)
+      else BelowTunnel (wallInterval layout.wallRank j) (wallInterval layout.wallRank i) := by
+  obtain ⟨asc,order⟩ := run_order layout run nonempty
+  exact ⟨asc,fun i j lower lt upper => order i j lower lt upper⟩
+
 /-- An alternating run with more ray cuts than exterior walls has an
 empty tunnel immediately before one of its cuts. A wall in another run
 tunnel cannot obstruct the site because the run tunnels are disjoint. -/

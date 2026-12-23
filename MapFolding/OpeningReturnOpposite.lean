@@ -47,7 +47,7 @@ theorem reduce_unbalanced_opening_return
   let exit := (reverseRayRun left pos.a).junction j
   let cut := exit.rev
   let reduced := w.take cut.val ++ Junction.west :: w.drop (suffix.entry.val+1)
-  obtain ⟨_,nested,balanced,phase,outerNested⟩ := opening_return_geometry pos suffix intervals terminalLater
+  obtain ⟨_,nested,balanced,phase,_,outerNested⟩ := opening_return_geometry pos suffix intervals terminalLater
     entryRay departureRay aligned floorProjection start short j openingProjection joinHost finish exitPage leaves
   have innerNested := nested.resolve_left (fun west => unequal (balanced.mpr west))
   have step : InsideTunnel (wallInterval layout.wallRank cut.castSucc)

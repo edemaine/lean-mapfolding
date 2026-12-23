@@ -92,6 +92,36 @@ theorem terminal_departure_tunnel_excludes_ascent_columns
   rcases ascends with rfl | inside <;> rcases roofApart with lo | hi <;>
     simp only [t,out,roof,edge,InsideTunnel,BelowTunnel,wallInterval] at * <;> omega
 
+/-- A retained cut after the floor entry can touch the interior of the
+departure's outer tunnel only after the departure itself. -/
+theorem cut_entering_departure_tunnel_is_after_departure
+    {w : List Junction} {first : Bool} {left floor before ending : List Ray} {last : Ray}
+    {layout : TunnelWallOrder first w.get}
+    (pos : ThreeTurnRayPositions w left floor [] (before ++ [last]))
+    (suffix : UnmarkedFloorSuffix pos.b pos.d layout pos.e pos.u pos.v)
+    (terminal : JunctionInterval w.length ending.length)
+    {finalEast : Fin w.length} (finalKind : w.get finalEast = Junction.east)
+    (outerEnd : pos.d.start+(before ++ [last]).length = finalEast.val)
+    (terminalStart : terminal.start = finalEast.val+1)
+    (terminalReads : ∀ j, w.get (terminal.junction j) = (ending.get j).junction)
+    (departure : TerminalDeparture pos.d terminal layout pos.v)
+    {cut : Fin w.length} (afterEntry : suffix.entry < cut)
+    (inside : InsideTunnel (wallInterval layout.wallRank cut.castSucc)
+        (wallInterval layout.wallRank (terminal.junction departure.edge).succ) ∨
+      InsideTunnel (wallInterval layout.wallRank cut.succ)
+        (wallInterval layout.wallRank (terminal.junction departure.edge).succ)) :
+    terminal.junction departure.edge < cut := by
+  let edge := terminal.junction departure.edge
+  have outside := terminal_departure_tunnel_excludes_ascent_columns pos suffix terminal finalKind outerEnd
+    terminalStart terminalReads departure
+  by_contra! atOrBefore
+  rcases inside with before | after
+  · exact outside cut.castSucc afterEntry atOrBefore before
+  · rcases lt_or_eq_of_le atOrBefore with lt | eq
+    · exact outside cut.succ (Nat.le_succ_of_le afterEntry) lt after
+    · rw [eq] at after
+      exact lt_irrefl _ after.1
+
 /-- A balanced opening return only needs the bridge check on the opening
 prefix and the rays beyond the terminal departure. -/
 theorem reduce_balanced_opening_return_of_outer_rays
@@ -162,13 +192,6 @@ theorem reduce_balanced_opening_return_of_outer_rays
     simp only [ContainsGap,atPort] at holds
     change InsideTunnel (t exit.castSucc.rev) (t edge.rev.castSucc.rev) at holds
     simpa only [cut,Fin.rev_castSucc,Fin.rev_rev] using holds
-  have excluded (p : Fin (w.length+1)) (lo : suffix.entry.val+1 ≤ p.val) (hi : p.val ≤ edge.val+1) :
-      ¬ InsideTunnel (t p) (t edge.succ) := by
-    by_cases same : p.val = edge.val+1
-    · rw [show p = edge.succ from Fin.ext same]
-      exact fun h => lt_irrefl _ h.1
-    · exact terminal_departure_tunnel_excludes_ascent_columns pos suffix terminal finalKind outerEnd
-        terminalStart terminalReads departure p lo (by omega)
   apply reduce_balanced_opening_return read pos suffix intervals later entryRay departureRay aligned
     floorProjection start short j openingProjection joinHost finish exitPage leaves equal
   dsimp only
@@ -196,14 +219,11 @@ theorem reduce_balanced_opening_return_of_outer_rays
   have external : original < cut ∨ edge < original := by
     rcases kept with before | after
     · exact Or.inl before
-    · refine Or.inr (lt_of_not_ge fun inside => ?_)
-      have distinctColumn (p : Fin (w.length+1)) (lo : suffix.entry.val+1 ≤ p.val)
-          (hi : p.val ≤ edge.val+1) (h : InsideTunnel (t p) (t cut.succ)) : False :=
-        excluded p lo hi ⟨exitInside.1.trans h.1,h.2.trans exitInside.2⟩
-      rcases originalBridge with ⟨_,right⟩ | ⟨left,_⟩
-      · exact distinctColumn original.succ (by exact Nat.succ_le_succ after.le)
-          (by exact Nat.succ_le_succ inside) right
-      · exact distinctColumn original.castSucc after (Nat.le_succ_of_le inside) left
+    · have inside {p : Fin (w.length+1)} (h : InsideTunnel (t p) (t cut.succ)) :
+          InsideTunnel (t p) (t edge.succ) := ⟨exitInside.1.trans h.1,h.2.trans exitInside.2⟩
+      exact Or.inr (cut_entering_departure_tunnel_is_after_departure pos suffix terminal finalKind
+        outerEnd terminalStart terminalReads departure after
+        (originalBridge.elim (fun h => Or.inr (inside h.2)) (fun h => Or.inl (inside h.1))))
   have clear := clearOuter original external samePage originalBridge
   change InsideTunnel (t k.castSucc.rev) (t suffix.entry.rev.castSucc.rev) ∨
     InsideTunnel (t k.succ.rev) (t suffix.entry.rev.castSucc.rev)

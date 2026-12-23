@@ -1554,6 +1554,12 @@ shorter word lifts back to the original word.
 Unequal balance reverses the nesting order. With the corresponding
 bridge clearance it contracts to a west turn in the original traversal.
 [OpeningReturnOpposite.lean](MapFolding/OpeningReturnOpposite.lean)
+The reduction gives a shorter fold or a ray that crosses the proposed
+join. Such a ray lies before the opening exit or after the terminal
+departure and runs inside both departure tunnels. Alternating rays on
+both retained ends rule out this crossing.
+[OpeningReturnDichotomy.lean](MapFolding/OpeningReturnDichotomy.lean)
+[OpeningReturnAlternating.lean](MapFolding/OpeningReturnAlternating.lean)
 
 For the two-middle-ray case, there is also a separate certificate proof.
 A contiguous factor caps each outer run at three rays. Lean checks

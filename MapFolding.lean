@@ -255,3 +255,4 @@ import MapFolding.OpeningReturnShortcut
 import MapFolding.OpeningReturnReduction
 import MapFolding.OpeningReturnAscent
 import MapFolding.OpeningReturnOpposite
+import MapFolding.OpeningReturnAlternating
