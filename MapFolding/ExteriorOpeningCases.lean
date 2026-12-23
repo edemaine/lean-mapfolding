@@ -1,4 +1,4 @@
-import MapFolding.ExteriorCrossingRuns
+import MapFolding.TerminalDescentReentry
 import MapFolding.OpeningTailMatch
 import MapFolding.UniformRayMatch
 import MapFolding.UnmarkedAscentExteriorCompleteness
@@ -46,7 +46,8 @@ def ExteriorOpeningCases {w : List Junction} (d : UnmarkedAscentExteriorData w)
             ¬ Arrangable 0 0 (d.left.drop cut.val).reverse d.suffix.prefixRays)) ∨
       ∃ k : Fin w.length,
         ((k.val+1 < cut.val ∧ HasEqualRayPairBetween w.get k cut) ∨
-          (border.val+3 < k.val ∧ HasEqualRayPairBetween w.get border k)) ∧
+          (border.val+3 < k.val ∧ HasEqualRayPairBetween w.get border k ∧
+            TerminalDescentReentryBefore d k.succ)) ∧
         k.val%2 = d.suffix.entry.val%2 ∧ (w.get k).switchWalls = true ∧
         d.layout.JoinsTunnelInteriors k large ∧ d.layout.JoinsTunnelInteriors k border ∧
         ¬ InsideTunnel (wallInterval d.layout.wallRank k.castSucc) (wallInterval d.layout.wallRank small) ∧
@@ -211,6 +212,6 @@ theorem UnmarkedAscentExteriorData.openingCases
     · have later : border < k := Nat.lt_of_succ_lt late
       have page := aligned.page.trans kPage.symm
       exact Or.inr ⟨d.terminal_bridge_at_least_four_later later page bridge,
-        d.terminal_bridge_repeats later page bridge⟩
+        d.terminal_bridge_repeats later page bridge,d.reentry_by_terminal_bridge later page bridge⟩
 
 end MapFolding.GluingCandidate

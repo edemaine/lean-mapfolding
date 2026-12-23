@@ -478,11 +478,11 @@ theorem exists_forward_prefix_projection_inside_east
 
 /-- Follow a projection from a specified host until it finishes the moving run or
 leaves a host at one of the two exposed ends. -/
-theorem exists_maximal_ray_projection_with_end_stops
+theorem exists_maximal_ray_projection_of_distinct_cuts
     (outer : JunctionInterval n length) (middle : JunctionInterval n middleLength)
     (layout : TunnelWallOrder first word) (marked : 0 < length)
     (outerRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
-    (separated : outer.start+length ≤ middle.start)
+    (distinct : ∀ i j, outer.junction i ≠ middle.junction j)
     (initial : Fin (length+1))
     (begins : outer.ContainsGap layout initial (middle.gap 0)) :
     ∃ k, ∃ within : k ≤ middleLength, ∃ route : outer.RayProjection (middle.takePrefix k within) layout,
@@ -521,12 +521,7 @@ theorem exists_maximal_ray_projection_with_end_stops
         let cut := middle.junction next
         let host := route.host (Fin.last k)
         have staysHere : outer.ContainsGap layout host cut.castSucc := route.contains (Fin.last k)
-        have different (i : Fin length) : outer.junction i ≠ cut := by
-          intro eq
-          have vals := congrArg Fin.val eq
-          change outer.start+i.val = middle.start+k at vals
-          have := i.isLt
-          omega
+        have different (i : Fin length) : outer.junction i ≠ cut := distinct i next
         by_cases far : host = 0
         · let firstRay : Fin length := ⟨0,marked⟩
           by_cases same : cut.val % 2 = (outer.junction firstRay).val % 2
@@ -571,6 +566,31 @@ theorem exists_maximal_ray_projection_with_end_stops
           exact ⟨k+1,le_rfl,extended,begin.trans start,Or.inl rfl⟩
       · exact ⟨j,inside.trans (Nat.le_succ _),route,start,Or.inr exits⟩
   exact walk middleLength le_rfl
+
+/-- Follow a projection into a disjoint earlier ray run. -/
+theorem exists_maximal_ray_projection_with_end_stops
+    (outer : JunctionInterval n length) (middle : JunctionInterval n middleLength)
+    (layout : TunnelWallOrder first word) (marked : 0 < length)
+    (outerRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
+    (separated : outer.start+length ≤ middle.start)
+    (initial : Fin (length+1))
+    (begins : outer.ContainsGap layout initial (middle.gap 0)) :
+    ∃ k, ∃ within : k ≤ middleLength, ∃ route : outer.RayProjection (middle.takePrefix k within) layout,
+      route.host 0 = initial ∧
+      (k = middleLength ∨
+        ∃ edge : Fin middleLength, edge.val = k ∧
+          ((route.host (Fin.last k) = 0 ∧
+            (middle.junction edge).val % 2 ≠ (outer.junction ⟨0,marked⟩).val % 2 ∧
+            ¬ outer.ContainsGap layout 0 (middle.junction edge).succ) ∨
+          (route.host (Fin.last k) = Fin.last length ∧
+            (outer.start+length)%2 = (middle.junction edge).val%2 ∧
+            ¬ outer.ContainsGap layout (Fin.last length) (middle.junction edge).succ))) := by
+  apply exists_maximal_ray_projection_of_distinct_cuts outer middle layout marked outerRays _ initial begins
+  intro i j eq
+  have vals := congrArg Fin.val eq
+  change outer.start+i.val = middle.start+j.val at vals
+  have := i.isLt
+  omega
 
 /-- Follow a backward projection until it finishes the moving run or
 leaves a host at one of the two exposed ends. -/

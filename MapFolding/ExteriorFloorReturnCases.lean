@@ -33,7 +33,8 @@ def UnmarkedAscentExteriorFloorCases (w : List Junction) : Prop :=
           ∃ r : Ray, balance (d.intervals.priorRays.reverse.take j.val) = r.turn ∧
             ∃ k : Fin v.length,
               ((k < cut ∧ (k.val < d.pos.e.val ∨ HasEqualRayPairBetween v.get k cut)) ∨
-                (border.val+3 < k.val ∧ HasEqualRayPairBetween v.get border k)) ∧
+                (border.val+3 < k.val ∧ HasEqualRayPairBetween v.get border k ∧
+                  TerminalDescentReentryBefore d k.succ)) ∧
               k.val%2 = d.suffix.entry.val%2 ∧
               d.layout.JoinsTunnelInteriors k border ∧
               ∃ a b, let e := link v.get k a
@@ -83,7 +84,7 @@ private theorem exterior_floor_cases_of
           (d.floor_return_joins_departure j route finish inside)⟩
       · have page := aligned.page.trans kPage.symm
         exact Or.inr ⟨d.terminal_bridge_at_least_four_later late page bridge,
-          d.terminal_bridge_repeats late page bridge⟩
+          d.terminal_bridge_repeats late page bridge,d.reentry_by_terminal_bridge late page bridge⟩
 termination_by d.suffix.entry.val
 decreasing_by exact earlier
 

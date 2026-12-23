@@ -7,7 +7,7 @@ namespace MapFolding.GluingCandidate
 
 open JunctionInterval RayMatching TunnelWallOrder AlternatingRayContraction
 
-private theorem ray_at_between {n : Nat} {word : Fin n → Junction} {rs : List Ray}
+theorem ray_at_between {n : Nat} {word : Fin n → Junction} {rs : List Ray}
     (run : JunctionInterval n rs.length)
     (reads : ∀ j, word (run.junction j) = (rs.get j).junction)
     (i : Fin n) (lo : run.start ≤ i.val) (hi : i.val < run.start+rs.length) :
@@ -17,7 +17,7 @@ private theorem ray_at_between {n : Nat} {word : Fin n → Junction} {rs : List 
   rw [← atI,reads]
   cases rs.get j <;> rfl
 
-private theorem UnmarkedAscentExteriorData.terminal_finishes_word {w : List Junction}
+theorem UnmarkedAscentExteriorData.terminal_finishes_word {w : List Junction}
     (d : UnmarkedAscentExteriorData w) : d.terminal.start+d.ending.length = w.length := by
   have size := congrArg List.length d.read
   simp only [List.length_append,valleyLabels,List.length_map,List.length_cons,List.length_nil] at size
