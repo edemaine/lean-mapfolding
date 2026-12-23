@@ -57,14 +57,17 @@ open ComponentAssembly GluingCandidate RayMatching
 /-- Clipping an excursion on the right and staggering its lower
 initial endpoint preserves the word and yields both exposed ports
 from a compatible order on its capped word. -/
-theorem exposed_orders_of_right_excursion_of_conditions {pre middle post : List Run} {a b : Run} {line bound : Nat}
-    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+theorem exposed_orders_of_right_excursion_of_connections {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    (oldPath : RunConnections (pre ++ a :: (middle ++ b :: post)))
+    (ordered : (pre ++ a :: (middle ++ b :: post)).all Run.wellOrdered = true)
     (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
     (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
-    (apart : ∀ r ∈ pre ++ middle ++ post, r.right < line ∨ line < r.left)
+    (clip : slice (pre ++ a :: (middle ++ b :: post)) line bound =
+      a.clipped line bound :: (middle ++ [b.clipped line bound]))
+    (midRight : ∀ r ∈ middle, line < r.left)
     (sliceValid : RunConditions (slice (pre ++ a :: (middle ++ b :: post)) line bound))
     (fresh : line ∉ stationAbscissas (pre ++ a :: (middle ++ b :: post)))
-    (goRight : a.forward = true) (rise : a.height < b.height)
+    (goRight : a.forward = true) (returnLeft : b.forward = false) (rise : a.height < b.height)
     (orders : CompatibleDrawingOrders
       (.east :: word (slice (pre ++ a :: (middle ++ b :: post)) line bound) ++ [.west]))
     (first : Bool) :
@@ -75,19 +78,11 @@ theorem exposed_orders_of_right_excursion_of_conditions {pre middle post : List 
   let head := a.clipped line bound
   let last := b.clipped line bound
   let clipped := head :: (middle ++ [last])
-  have clip := slice_inside_right_excursion checked bounded aCross bCross apart goRight
   change slice full line bound = clipped at clip
   have aMem : a ∈ full := List.mem_append_right _ List.mem_cons_self
   have bMem : b ∈ full := by simp [full]
   have midMem (r : Run) (mem : r ∈ middle) : r ∈ full := by simp [full, mem]
-  have ordered := ordered_of_check checked
   have conditions : RunConditions clipped := clip ▸ sliceValid
-  have oldPath := RunConnections.of_check checked
-  obtain ⟨opp, _, inside⟩ := runs_on_sides_of_two_crossings checked aCross bCross apart
-  have returnLeft : b.forward = false := by
-    cases dir : b.forward
-    · rfl
-    · exact (opp (goRight.trans dir.symm)).elim
   have aDir : a.start < a.finish := of_decide_eq_true goRight
   have bDir : b.finish ≤ b.start := Nat.le_of_not_gt (of_decide_eq_false returnLeft)
   have stagedHead : head = ⟨line, a.finish, a.height, a.marks.filter
@@ -107,8 +102,6 @@ theorem exposed_orders_of_right_excursion_of_conditions {pre middle post : List 
     rw [stagedLast]
     have past : line < b.start := by simpa [Run.right, max_eq_left bDir] using bCross.2
     exact decide_eq_false past.not_gt
-  have midRight (r : Run) (mem : r ∈ middle) : line < r.left := by
-    simpa only [goRight, ↓reduceIte] using inside r mem
   have pos : 0 < line := aCross.1.pos
   have keep (r : Run) (mem : r ∈ middle) : r.clipped line bound = r :=
     Run.clipped_eq_self_of_bounds (List.all_eq_true.mp ordered r (midMem r mem))
@@ -169,11 +162,12 @@ theorem exposed_orders_of_right_excursion_of_conditions {pre middle post : List 
       · exact (midRight t mid).le.trans (min_le_left _ _)
       · obtain rfl := List.mem_singleton.mp atEnd
         exact (max_eq_left bDir : t.right = t.start) ▸ bCross.2.le
-    have joined := joins_of_check checked original
+    have connected := oldPath.connectors s t original
+    have joined := connected
     simp only [joins, Bool.and_eq_true, beq_iff_eq] at joined
     have same := joined.1.1
     rw [← clip]
-    exact joins_slice_of_positive checked original (same ▸ tStart)
+    exact joins_slice_of_join connected (same ▸ tStart)
       ((le_max_right _ _).trans (bounded s (List.of_mem_zip original).1))
       (positive s sMem) (positive t (List.mem_cons_of_mem _ tMem))
   dsimp only
@@ -181,6 +175,32 @@ theorem exposed_orders_of_right_excursion_of_conditions {pre middle post : List 
   refine ⟨List.cons_ne_nil _ _, ?_⟩
   exact exposed_orders_of_left_return conditions hDir lDir (congrArg Run.start stagedHead)
     (congrArg Run.finish stagedLast) pos midRight (by simpa only [head, last, Run.clipped_height] using rise) ends clear edges orders first
+
+theorem exposed_orders_of_right_excursion_of_conditions {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ r ∈ pre ++ middle ++ post, r.right < line ∨ line < r.left)
+    (sliceValid : RunConditions (slice (pre ++ a :: (middle ++ b :: post)) line bound))
+    (fresh : line ∉ stationAbscissas (pre ++ a :: (middle ++ b :: post)))
+    (goRight : a.forward = true) (rise : a.height < b.height)
+    (orders : CompatibleDrawingOrders
+      (.east :: word (slice (pre ++ a :: (middle ++ b :: post)) line bound) ++ [.west]))
+    (first : Bool) :
+    let inside := slice (pre ++ a :: (middle ++ b :: post)) line bound
+    ∃ (nonempty : inside ≠ []) (out : TunnelWallOrder first (word inside).get),
+      out.InitialPageExposed ∧ out.TerminalPageExposed ∧ RespectsTraversalNesting out nonempty := by
+  obtain ⟨opposite, _, inside⟩ := runs_on_sides_of_two_crossings checked aCross bCross apart
+  have goLeft : b.forward = false := by
+    cases dir : b.forward
+    · rfl
+    · exact (opposite (goRight.trans dir.symm)).elim
+  have midRight (r : Run) (mem : r ∈ middle) : line < r.left := by
+    simpa only [goRight, ite_true] using inside r mem
+  exact exposed_orders_of_right_excursion_of_connections (RunConnections.of_check checked)
+    (ordered_of_check checked) bounded aCross bCross
+    (slice_inside_right_excursion checked bounded aCross bCross apart goRight)
+    midRight sliceValid fresh goRight goLeft rise orders first
 
 theorem exposed_orders_of_right_excursion {pre middle post : List Run} {a b : Run} {line bound : Nat}
     (checked : check (pre ++ a :: (middle ++ b :: post)) = true)

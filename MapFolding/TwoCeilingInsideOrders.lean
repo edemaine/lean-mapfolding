@@ -23,6 +23,32 @@ private theorem drawingSize_word_of_nonempty {runs : List Run} (nonempty : runs 
   rw [word_ray_count]
   omega
 
+/-- The two added caps cost less than the removed runs and rays if the
+exterior contributes more than two to the drawing size before clipping. -/
+theorem drawingSize_capped_inside_lt {pre middle post inside : List Run} {a b : Run} {lo hi : Nat}
+    (shape : inside = a.clipped lo hi :: (middle ++ [b.clipped lo hi]))
+    (exterior : 2 < (pre ++ post).length + 4 * ((pre ++ post).map (fun r => r.marks.length)).sum) :
+    drawingSize (.east :: word inside ++ [.west]) < drawingSize (word (pre ++ a :: (middle ++ b :: post))) := by
+  let full := pre ++ a :: (middle ++ b :: post)
+  have fullSize := drawingSize_word_of_nonempty (runs := full) (by simp [full])
+  have insideSize := drawingSize_word_of_nonempty (runs := inside) (by rw [shape]; simp)
+  have clips (r : Run) : (r.clipped lo hi).marks.length ≤ r.marks.length := by
+    rw [Run.clipped_marks]
+    exact List.length_filter_le ..
+  have aCount := clips a
+  have bCount := clips b
+  conv at insideSize => rhs; rw [shape]
+  dsimp only [full] at fullSize
+  simp only [List.length_append, List.length_cons, List.length_nil, List.map_append,
+    List.map_cons, List.map_nil, List.sum_append, List.sum_cons, List.sum_nil, Nat.add_zero]
+    at fullSize insideSize exterior
+  change drawingSize (.east :: word inside ++ [.west]) < drawingSize (word full)
+  have capped : drawingSize (.east :: word inside ++ [.west]) = drawingSize (word inside) + 2 := by
+    simp [drawingSize, List.countP_append, Junction.switchWalls, Nat.add_right_comm, Nat.add_assoc]
+  rw [capped]
+  dsimp only [full]
+  omega
+
 /-- The inside of a rightward rising excursion has both boundary pages
 exposed if the two added caps cost less than the removed exterior runs. -/
 theorem exposed_orders_of_shorter_two_high_right_excursion
@@ -57,23 +83,6 @@ theorem exposed_orders_of_shorter_two_high_right_excursion
   apply smaller
   have shape : inside = a.clipped line bound :: (middle ++ [b.clipped line bound]) :=
     slice_inside_right_excursion checked bounded aCross bCross apart goRight
-  have fullSize := drawingSize_word_of_nonempty (runs := full) (by simp [full])
-  have insideSize := drawingSize_word_of_nonempty (runs := inside) (by rw [shape]; simp)
-  have clips (r : Run) : (r.clipped line bound).marks.length ≤ r.marks.length := by
-    rw [Run.clipped_marks]
-    exact List.length_filter_le ..
-  have aCount := clips a
-  have bCount := clips b
-  conv at insideSize => rhs; rw [shape]
-  dsimp only [full] at fullSize
-  simp only [List.length_append, List.length_cons, List.length_nil, List.map_append,
-    List.map_cons, List.map_nil, List.sum_append, List.sum_cons, List.sum_nil, Nat.add_zero]
-    at fullSize insideSize exterior
-  change drawingSize (.east :: word inside ++ [.west]) < drawingSize (word full)
-  have capped : drawingSize (.east :: word inside ++ [.west]) = drawingSize (word inside) + 2 := by
-    simp [drawingSize, List.countP_append, Junction.switchWalls, Nat.add_right_comm, Nat.add_assoc]
-  rw [capped]
-  dsimp only [full]
-  omega
+  exact drawingSize_capped_inside_lt shape exterior
 
 end MapFolding.RayDiagram

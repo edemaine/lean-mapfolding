@@ -748,6 +748,49 @@ theorem word_of_separator_shortcut {pre middle post : List Run} {a b : Run} {lin
     simp only [before, after, word, lettersOfMarks, aKeep, aLevel, bLevel, List.append_assoc,
       List.cons_append, List.nil_append]
 
+/-- Clipping to the side of a two-crossing excursion keeps its full
+intermediate runs and clips the two crossing runs at the cut. -/
+theorem slice_inside_excursion {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ r ∈ pre ++ middle ++ post, r.right < line ∨ line < r.left) :
+    let lo := if a.forward then line else 0
+    let hi := if a.forward then bound else line
+    slice (pre ++ a :: (middle ++ b :: post)) lo hi =
+      a.clipped lo hi :: (middle ++ [b.clipped lo hi]) := by
+  let full := pre ++ a :: (middle ++ b :: post)
+  let lo := if a.forward then line else 0
+  let hi := if a.forward then bound else line
+  have aMem : a ∈ full := List.mem_append_right _ List.mem_cons_self
+  have bMem : b ∈ full := by simp [full]
+  have midMem (r : Run) (mem : r ∈ middle) : r ∈ full := by simp [full, mem]
+  obtain ⟨_, outside, inside⟩ := runs_on_sides_of_two_crossings checked aCross bCross apart
+  have keep (r : Run) (member : r ∈ full) (crossing : r.left < line ∧ line < r.right) :
+      max lo r.left < min hi r.right := by
+    have bound := bounded r member
+    cases dir : a.forward <;> simp [dir, lo, hi] <;> omega
+  have excluded (r : Run) (mem : r ∈ pre ++ post) : r.right ≤ lo ∨ hi ≤ r.left := by
+    have side := outside r mem
+    cases dir : a.forward <;> simp [dir, lo, hi] at side ⊢ <;> omega
+  have preGone : slice pre lo hi = [] :=
+    slice_eq_nil_of_outside (fun r mem => excluded r (List.mem_append_left _ mem))
+  have postGone : slice post lo hi = [] :=
+    slice_eq_nil_of_outside (fun r mem => excluded r (List.mem_append_right _ mem))
+  have ordered : middle.all Run.wellOrdered = true := List.all_eq_true.mpr (fun r mem =>
+    List.all_eq_true.mp (ordered_of_check checked) r (midMem r mem))
+  have midKept : slice middle lo hi = middle := slice_eq_of_contained ordered (fun r mem => by
+    have side := inside r mem
+    have bound := bounded r (midMem r mem)
+    cases dir : a.forward <;> simp [dir, lo, hi] at side ⊢ <;> omega)
+  change slice (pre ++ a :: (middle ++ b :: post)) lo hi = _
+  rw [slice_append_runs, preGone, List.nil_append]
+  have take (r : Run) (rest : List Run) (positive : max lo r.left < min hi r.right) :
+      slice (r :: rest) lo hi = r.clipped lo hi :: slice rest lo hi := by
+    simp only [slice, List.filter_cons, decide_eq_true positive, ↓reduceIte, List.map_cons]
+  rw [take a _ (keep a aMem aCross), slice_append_runs, midKept,
+    take b _ (keep b bMem bCross), postGone]
+
 /-- The right side of a two-crossing separator consists of the two
 clipped crossing runs and the complete runs traversed between them. -/
 theorem slice_inside_right_excursion {pre middle post : List Run} {a b : Run} {line bound : Nat}
@@ -758,31 +801,7 @@ theorem slice_inside_right_excursion {pre middle post : List Run} {a b : Run} {l
     (goRight : a.forward = true) :
     slice (pre ++ a :: (middle ++ b :: post)) line bound =
       a.clipped line bound :: (middle ++ [b.clipped line bound]) := by
-  let full := pre ++ a :: (middle ++ b :: post)
-  have aMem : a ∈ full := List.mem_append_right _ List.mem_cons_self
-  have bMem : b ∈ full := by simp [full]
-  have midMem (r : Run) (mem : r ∈ middle) : r ∈ full := by simp [full, mem]
-  obtain ⟨_, outside, inside⟩ := runs_on_sides_of_two_crossings checked aCross bCross apart
-  have aKeep : max line a.left < min bound a.right := by
-    rw [max_eq_left aCross.1.le, min_eq_right (bounded a aMem)]
-    exact aCross.2
-  have bKeep : max line b.left < min bound b.right := by
-    rw [max_eq_left bCross.1.le, min_eq_right (bounded b bMem)]
-    exact bCross.2
-  have preGone : slice pre line bound = [] := slice_eq_nil_of_outside (fun r mem =>
-    Or.inl (by simpa only [goRight, ↓reduceIte] using (show r.right < line by simpa only [goRight, ↓reduceIte] using outside r (List.mem_append_left _ mem)).le))
-  have postGone : slice post line bound = [] := slice_eq_nil_of_outside (fun r mem =>
-    Or.inl (by simpa only [goRight, ↓reduceIte] using (show r.right < line by simpa only [goRight, ↓reduceIte] using outside r (List.mem_append_right _ mem)).le))
-  have ordered : middle.all Run.wellOrdered = true := List.all_eq_true.mpr (fun r mem =>
-    List.all_eq_true.mp (ordered_of_check checked) r (midMem r mem))
-  have midKept : slice middle line bound = middle := slice_eq_of_contained ordered (fun r mem =>
-    ⟨(by simpa only [goRight, ↓reduceIte] using inside r mem : line < r.left).le,
-      bounded r (midMem r mem)⟩)
-  rw [slice_append_runs, preGone, List.nil_append]
-  have take (r : Run) (rest : List Run) (keep : max line r.left < min bound r.right) :
-      slice (r :: rest) line bound = r.clipped line bound :: slice rest line bound := by
-    simp only [slice, List.filter_cons, decide_eq_true keep, ↓reduceIte, List.map_cons]
-  rw [take a _ aKeep, slice_append_runs, midKept, take b _ bKeep, postGone]
+  simpa only [goRight, ite_true] using slice_inside_excursion checked bounded aCross bCross apart
 
 /-- The inside slice reads exactly the letters between the two
 boundary rays of the excursion and retains their intervening segments. -/

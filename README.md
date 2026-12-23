@@ -915,7 +915,7 @@ Replacing that excursion by a turn gives a smaller checked exterior
 drawing whenever it removes a whole run.
 Each clipped drawing preserves the overlap components of its retained
 segments. The two ceilings still enclose their respective components.
-For a rightward rising excursion, adding two caps also gives an interior
+For a rising excursion in either direction, adding two caps gives an interior
 order with both ports exposed when the capped word has smaller induction size.
 Inserting two matching test markers at the cut preserves validity and
 shows that the shortcut removes an even number of junctions. The exterior
@@ -926,8 +926,8 @@ corresponding walls at the cut. The cut assembly applies when the exterior
 private columns lie inside the lower common tunnel and the interior
 exposes both common tunnels on the opposite page.
 The interior order preserves exposure and overlap nesting when transferred
-to the original columns. The two orders assemble for a rightward rising
-excursion with a smaller capped interior when every exterior private gap
+to the original columns. The two orders assemble for a rising excursion
+with a smaller capped interior when every exterior private gap
 reaches the lower ceiling by rising overlaps. This case is excluded from
 the remaining soundness obligation.
 For two nonadjacent ceilings, pruning an initial or final run gives the

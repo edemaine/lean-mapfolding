@@ -1,5 +1,5 @@
 import MapFolding.TwoCeilingComponents
-import MapFolding.TwoCeilingInsideOrders
+import MapFolding.TwoCeilingReflectedInside
 import MapFolding.TwoCeilingParity
 import MapFolding.TwoCeilingInteriorOrders
 import MapFolding.TwoCeilingCutAssembly
@@ -84,14 +84,16 @@ private theorem split_at_two_runs {runs : List Run} {a b : Run}
     · obtain ⟨middle, tail, rfl⟩ := List.append_of_mem after
       exact ⟨pre, middle, tail, Or.inl rfl⟩
 
-/-- The interior of a rising rightward excursion exposes its two ports
+/-- The interior of a rising excursion exposes its two ports
 when adding the caps reduces the induction size. -/
 def HasInsidePortOrders {runs : List Run} {line : Nat} (e : TwoRayExcursion runs line) (bound : Nat) : Prop :=
-  e.entering.forward = true → e.entering.height < e.leaving.height →
+  e.entering.height < e.leaving.height →
   (let exterior := e.pre ++ e.post
    2 < exterior.length + 4 * (exterior.map (fun r => r.marks.length)).sum) →
   ∀ first : Bool,
-    let inside := slice runs line bound
+    let lo := if e.entering.forward then line else 0
+    let hi := if e.entering.forward then bound else line
+    let inside := slice runs lo hi
     ∃ (nonempty : inside ≠ []) (order : TunnelWallOrder first (word inside).get),
       order.InitialPageExposed ∧ order.TerminalPageExposed ∧ RespectsTraversalNesting order nonempty
 
@@ -114,7 +116,7 @@ def HasExteriorWallOrder {runs : List Run} {line : Nat} (e : TwoRayExcursion run
       words.ClearsPortLinks out ∧ (∀ p : Wall w.length, out.coord p < 2 * (w.length + 1)) ∧ ∀ p q : Gap w, words.IsExteriorColumn p → words.IsExteriorColumn q →
         h (gapRun w p) < h (gapRun w q) → GapOverlap x p q →
         InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord q)) ∧
-    (e.entering.forward = true → e.entering.height < e.leaving.height →
+    (e.entering.height < e.leaving.height →
       (let exterior := e.pre ++ e.post
        2 < exterior.length + 4 * (exterior.map (fun r => r.marks.length)).sum) →
       ∀ first : Bool, ∃ out : PartialWallOrder first w.get words.interiorInterval.columns,
@@ -248,8 +250,7 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
       · exact aside s member nb na
     let e : TwoRayExcursion runs line := ⟨pre, middle, post, a, b, split, aCross, bCross, apart, fresh⟩
     have interior : HasInsidePortOrders e (2 * bound) := by
-      intro right rise outside first
-      change a.forward = true at right
+      intro rise outside first
       change a.height < b.height at rise
       change 2 < (pre ++ post).length + 4 * ((pre ++ post).map (fun r => r.marks.length)).sum at outside
       have top : b = roof.run := by
@@ -262,8 +263,8 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
         smaller u (by
           have read : word runs = w := word_drawWord_of_order doubled
           rwa [← split, read] at less)
-      have ports := exposed_orders_of_shorter_two_high_right_excursion (split ▸ valid)
-        (split ▸ bounded) aCross bCross apart (split ▸ fresh) right rise
+      have ports := exposed_orders_of_shorter_two_high_excursion (split ▸ valid)
+        (split ▸ bounded) aCross bCross apart (split ▸ fresh) rise
         (by rw [← split, top]; exact balance) outside orders first
       rwa [← split] at ports
     refine ⟨e, ?_, interior, ?_, ?_⟩
@@ -363,32 +364,34 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
             (by rw [excursionRead]; omega) lo hi data doubled split shortValid (smaller _ shortSize) first
           refine ⟨walls, clear, bound, fun p q hp hq lt ov => nested p q hp hq lt ?_⟩
           exact ⟨Nat.mul_lt_mul_of_pos_left ov.1 (by decide), Nat.mul_lt_mul_of_pos_left ov.2 (by decide)⟩
-        · intro right rise enough first
-          have core : word (slice runs line (2 * bound)) = words.excursion := by
-            rw [split, word_inside_of_unmarked_crossings (split ▸ valid) (split ▸ bounded)
-              aCross bCross apart right aBlank bBlank]
+        · intro rise enough first
+          let innerLo := if a.forward then line else 0
+          let innerHi := if a.forward then 2 * bound else line
+          have core : word (slice runs innerLo innerHi) = words.excursion := by
+            rw [split, word_inside_of_unmarked_excursion (split ▸ valid) (split ▸ bounded)
+              aCross bCross apart aBlank bBlank]
             exact excursionWord.symm
-          have insideData (p : Gap (word (slice runs line (2 * bound)))) :
-              (columnData (slice runs line (2 * bound)))[p.val]? =
-                ((columnData runs)[words.before.length + p.val]?).map (clipColumnDatum line (2 * bound)) := by
-            have atP := interiorColumnData_of_unmarked_crossings
-              (split ▸ valid) (split ▸ bounded) aCross bCross apart right aBlank bBlank
-            let index := p.cast (congrArg (fun rs => (word (slice rs line (2 * bound))).length + 1) split)
+          have insideData (p : Gap (word (slice runs innerLo innerHi))) :
+              (columnData (slice runs innerLo innerHi))[p.val]? =
+                ((columnData runs)[words.before.length + p.val]?).map (clipColumnDatum innerLo innerHi) := by
+            have atP := interiorColumnData_of_unmarked_excursion
+              (split ▸ valid) (split ▸ bounded) aCross bCross apart aBlank bBlank
+            let index := p.cast (congrArg (fun rs => (word (slice rs innerLo innerHi)).length + 1) split)
             have indexVal : index.val = p.val := rfl
             have readData := atP index
             rw [indexVal] at readData
-            change (columnData (slice (pre ++ a :: (middle ++ b :: post)) line (2 * bound)))[p.val]? =
+            change (columnData (slice (pre ++ a :: (middle ++ b :: post)) innerLo innerHi))[p.val]? =
               ((columnData (pre ++ a :: (middle ++ b :: post)))[(pre.map
-                (fun r => r.marks.length + 1)).sum + p.val]?).map (clipColumnDatum line (2 * bound)) at readData
+                (fun r => r.marks.length + 1)).sum + p.val]?).map (clipColumnDatum innerLo innerHi) at readData
             rw [← split, ← prefixRead] at readData
             exact readData
-          have insideOrdered : (slice runs line (2 * bound)).all Run.wellOrdered = true := by
+          have insideOrdered : (slice runs innerLo innerHi).all Run.wellOrdered = true := by
             apply List.all_eq_true.mpr
             intro r rm
             obtain ⟨s, sm, positive, rfl⟩ := mem_slice.mp rm
             exact Run.clipped_ordered (List.all_eq_true.mp (ordered_of_check valid) s sm) positive
           obtain ⟨walls, bounds, nested, exposed⟩ := words.exists_interior_order_of_clipped_data core
-            line (2 * bound) insideData doubled rfl insideOrdered (interior right rise enough) first
+            innerLo innerHi insideData doubled rfl insideOrdered (interior rise enough) first
           refine ⟨walls, bounds, fun p q hp hq lt ov => nested p q hp hq lt ?_, exposed⟩
           exact ⟨Nat.mul_lt_mul_of_pos_left ov.1 (by decide), Nat.mul_lt_mul_of_pos_left ov.2 (by decide)⟩
       have sliceRead : slice runs lo hi = out := split.symm ▸ eqOut

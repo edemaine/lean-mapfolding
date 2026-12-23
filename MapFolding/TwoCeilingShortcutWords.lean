@@ -32,6 +32,30 @@ private theorem last_unmarked_word {a b : Run} (before : List Run)
 
 /-- Clipping the inside of an excursion through two unmarked runs
 keeps all of its junction letters. -/
+theorem word_inside_of_unmarked_excursion
+    {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ s ∈ pre ++ middle ++ post, s.right < line ∨ line < s.left)
+    (aBlank : a.marks = []) (bBlank : b.marks = []) :
+    let lo := if a.forward then line else 0
+    let hi := if a.forward then bound else line
+    word (slice (pre ++ a :: (middle ++ b :: post)) lo hi) = word (a :: (middle ++ [b])) := by
+  let lo := if a.forward then line else 0
+  let hi := if a.forward then bound else line
+  change word (slice (pre ++ a :: (middle ++ b :: post)) lo hi) = _
+  rw [slice_inside_excursion checked bounded aCross bCross apart]
+  have aBlank' : (a.clipped lo hi).marks = [] := by simp [aBlank]
+  have bBlank' : (b.clipped lo hi).marks = [] := by simp [bBlank]
+  have tail := last_unmarked_word middle bBlank' bBlank (Run.clipped_height b lo hi)
+  change markWord (a.clipped lo hi).marks ++
+      nextTurn (a.clipped lo hi) (middle ++ [b.clipped lo hi]) ++
+        word (middle ++ [b.clipped lo hi]) =
+    markWord a.marks ++ nextTurn a (middle ++ [b]) ++ word (middle ++ [b])
+  rw [aBlank', aBlank, tail]
+  cases middle <;> simp [nextTurn]
+
 theorem word_inside_of_unmarked_crossings
     {pre middle post : List Run} {a b : Run} {line bound : Nat}
     (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
@@ -40,16 +64,7 @@ theorem word_inside_of_unmarked_crossings
     (apart : ∀ s ∈ pre ++ middle ++ post, s.right < line ∨ line < s.left)
     (goRight : a.forward = true) (aBlank : a.marks = []) (bBlank : b.marks = []) :
     word (slice (pre ++ a :: (middle ++ b :: post)) line bound) = word (a :: (middle ++ [b])) := by
-  rw [slice_inside_right_excursion checked bounded aCross bCross apart goRight]
-  have aBlank' : (a.clipped line bound).marks = [] := by simp [aBlank]
-  have bBlank' : (b.clipped line bound).marks = [] := by simp [bBlank]
-  have tail := last_unmarked_word middle bBlank' bBlank (Run.clipped_height b line bound)
-  change markWord (a.clipped line bound).marks ++
-      nextTurn (a.clipped line bound) (middle ++ [b.clipped line bound]) ++
-        word (middle ++ [b.clipped line bound]) =
-    markWord a.marks ++ nextTurn a (middle ++ [b]) ++ word (middle ++ [b])
-  rw [aBlank', aBlank, tail]
-  cases middle <;> simp [nextTurn]
+  simpa only [goRight, ite_true] using word_inside_of_unmarked_excursion checked bounded aCross bCross apart aBlank bBlank
 
 private theorem direction_across_runs (middle : List Run) (a b : Run)
     (joins : ∀ u v, (u, v) ∈ (a :: (middle ++ [b])).zip (middle ++ [b]) → u.forward ≠ v.forward) :
