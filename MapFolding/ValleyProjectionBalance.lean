@@ -2118,7 +2118,9 @@ theorem balance_of_backward_projection {outerLetters middleLetters : List Ray}
     marked startSide startPhase sameLengthParity route start finish
     (fun j page b => route.flattened_backward_start_free startSide start exposed j page b) endFree
 
-private theorem flattened_finish_free_at_backward_exit
+/-- An exterior exit on the open page leaves the final packed wall
+outside every earlier same-page link. -/
+theorem flattened_finish_free_at_backward_exit
     {exit : Fin n} (middleEnd : middle.start+middleLength = exit.val)
     (exitPage : outer.start%2 ≠ exit.val%2)
     (outside : ∀ a, (layout.wallRank (a,exit.succ)).val ≤

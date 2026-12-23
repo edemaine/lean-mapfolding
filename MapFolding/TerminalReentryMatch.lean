@@ -126,25 +126,26 @@ theorem UnmarkedAscentExteriorData.backwardTerminalSlice_word {w : List Junction
     simpa only [k,Ray.junction] using read.symm
 
 /-- When a backward terminal projection traverses the entire earlier
-descent, the traversed terminal slice matches that descent. -/
+descent and exits its far tunnel, the terminal slice matches the
+descent with zero balance at both ends. -/
 theorem UnmarkedAscentExteriorData.match_of_far_descent_reentry
     {w : List Junction} (d : UnmarkedAscentExteriorData w) {anchor reentry : Fin w.length}
     (later : d.terminal.junction d.departure.edge < reentry) (before : reentry < anchor)
     (page : anchor.val%2 = d.pos.v.val%2)
     (outside : ¬ InsideTunnel (wallInterval d.layout.wallRank anchor.succ)
       (wallInterval d.layout.wallRank d.pos.v.castSucc))
+    (reentryPage : reentry.val%2 = d.finalEast.val%2)
+    (reentryOutside : ¬ InsideTunnel (wallInterval d.layout.wallRank reentry.castSucc)
+      (wallInterval d.layout.wallRank d.finalEast.castSucc))
     (middle : JunctionInterval w.length (anchor.val-reentry.val-1))
     (starts : middle.start = anchor.rev.val+1)
     (route : (reverseRayRun (d.before ++ [d.last]) d.pos.d).RayProjection middle d.layout.reverse)
     (start : route.host 0 = Fin.last (d.before ++ [d.last]).reverse.length)
     (finish : route.host (Fin.last (anchor.val-reentry.val-1)) = 0) :
-    let slice := ((d.ending.take (anchor.val-d.terminal.start)).drop
-      (reentry.val+1-d.terminal.start)).reverse
-    ∃ net, Arrangable 0 net (d.before ++ [d.last]) slice := by
+    Arrangable 0 0 (d.before ++ [d.last]) (d.backwardTerminalSlice anchor reentry) := by
   let right := d.before ++ [d.last]
   let outer := reverseRayRun right d.pos.d
-  let slice := ((d.ending.take (anchor.val-d.terminal.start)).drop
-    (reentry.val+1-d.terminal.start)).reverse
+  let slice := d.backwardTerminalSlice anchor reentry
   let reversed := fun j : Fin w.length => (w.get j.rev).reverseTurn
   let backFirst := tunnelPhase d.first w.get (Fin.last w.length)
   have past : d.terminal.start ≤ reentry.val := (Nat.le_add_right _ _).trans later.le
@@ -219,8 +220,48 @@ theorem UnmarkedAscentExteriorData.match_of_far_descent_reentry
     simpa only [Fin.rev_castSucc,Fin.rev_rev,wallInterval] using away ((reversed anchor.rev).switchWalls)
   obtain ⟨placement,_,labels,levels⟩ :=
     projected.backward_prefix_match readOuter readSlice side phase sameStart sameFinish exposed
-  refine ⟨balance slice - balance right,?_⟩
-  simpa only [List.reverse_reverse,balance_reverse] using
-    arrangable_of_equal_prefix_balances placement labels levels
+  have exitAt : clipped.start+slice.length = reentry.rev.val := by
+    have := anchor.isLt
+    have := reentry.isLt
+    have ordered : reentry.val < anchor.val := before
+    change middle.start+slice.length = _
+    rw [starts,len]
+    simp only [Fin.val_rev]
+    omega
+  have farStart : outer.start = d.finalEast.rev.val+1 := by
+    have farFits := d.finalEast.isLt
+    have fits := d.pos.d.fits
+    change w.length-(d.pos.d.start+right.length) = _
+    rw [d.outerEnd]
+    simp only [Fin.val_rev]
+    omega
+  have openPage : outer.start%2 ≠ reentry.rev.val%2 := by
+    have := reentry.isLt
+    have := d.finalEast.isLt
+    rw [farStart]
+    simp only [Fin.val_rev]
+    omega
+  have parity : slice.length%2 = right.reverse.length%2 := by omega
+  have farHost : outer.gap 0 = d.finalEast.rev.succ := Fin.ext (by simp only [gap,Fin.val_zero,Nat.add_zero,
+    Fin.val_succ,farStart])
+  have different : reentry.castSucc ≠ d.finalEast.castSucc := by
+    intro eq
+    have same := congrArg Fin.val eq
+    have terminal := d.terminalStart
+    simp only [Fin.val_castSucc] at same
+    omega
+  have exitAway := d.layout.wall_outside_of_disjoint_or_enclosing
+    ((d.layout.laminar different).imp id (Or.imp id fun h => h.resolve_left reentryOutside))
+  have exitWalls (a : Bool) :
+      (d.layout.reverse.wallRank (a,reentry.rev.succ)).val ≤
+        (wallInterval d.layout.reverse.wallRank (outer.gap 0)).1 ∨
+      (wallInterval d.layout.reverse.wallRank (outer.gap 0)).2 ≤
+        (d.layout.reverse.wallRank (a,reentry.rev.succ)).val := by
+    simpa only [farHost,reverse,Fin.rev_succ,Fin.rev_rev,wallInterval] using (exitAway a).imp (·.le) (·.le)
+  have weight := balance_of_backward_projection outer (clipped.takePrefix slice.length le_rfl)
+    d.layout.reverse readOuter readSlice (by simp [right]) side phase parity projected sameStart sameFinish exposed
+    (projected.flattened_finish_free_at_backward_exit exitAt openPage exitWalls sameFinish)
+  have fit := arrangable_of_equal_prefix_balances placement labels levels
+  simpa only [weight,List.reverse_reverse,balance_reverse,sub_self] using fit
 
 end MapFolding.GluingCandidate

@@ -22,7 +22,7 @@ def TerminalDescentReturn {w : List Junction} (d : UnmarkedAscentExteriorData w)
       d.pos.d.ContainsGap d.layout (Fin.last (d.before ++ [d.last]).length) reentry.succ ∧
       ¬ InsideTunnel (wallInterval d.layout.wallRank reentry.castSucc)
         (wallInterval d.layout.wallRank d.finalEast.castSucc) ∧
-      ∃ net, Arrangable 0 net (d.before ++ [d.last]) (d.backwardTerminalSlice anchor reentry)))
+      Arrangable 0 0 (d.before ++ [d.last]) (d.backwardTerminalSlice anchor reentry)))
 
 /-- The bridge itself enters the first descent tunnel or closes a
 return through that tunnel. -/
@@ -208,7 +208,7 @@ theorem UnmarkedAscentExteriorData.descent_reentry_before {w : List Junction}
     have endMatch : matchedRoute.host (Fin.last (anchor.val-r.val-1)) = 0 :=
       Fin.ext (by rw [hostRead,Fin.cast_last,finish])
     refine Or.inr ⟨long,side,?_,leaves,
-      d.match_of_far_descent_reentry before ordered anchorPage outsideAscent matchedPart matchedStart
+      d.match_of_far_descent_reentry before ordered anchorPage outsideAscent side leaves matchedPart matchedStart
         matchedRoute startMatch endMatch⟩
     change InsideTunnel (wallInterval d.layout.wallRank r.succ) (wallInterval d.layout.wallRank (d.pos.d.gap (Fin.last a)))
     rwa [endsAt]
