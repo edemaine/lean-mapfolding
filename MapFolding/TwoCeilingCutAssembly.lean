@@ -1,0 +1,231 @@
+import MapFolding.TwoCeilingCuts
+import MapFolding.CeilingCutRestriction
+
+/-! Conditions under which the two pieces of a cut through two ceilings
+can be assembled. -/
+
+namespace MapFolding.ComponentAssembly.TwoCeilingCut
+
+open GluingCandidate RayDiagram StackAssembly
+
+variable {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+variable {a b : Gap w}
+
+/-- At the fresh coordinate of the doubled cut, the two ceilings are
+the only common columns. -/
+theorem doubled_straddles_iff (cut : TwoCeilingCut x a b) (p : Gap w) :
+    DiagramCut.Straddles (fun s => 2 * x s) (2 * cut.left + 1) p ↔ p = a ∨ p = b := by
+  constructor
+  · intro common
+    by_contra misses
+    have outside := cut.excludes p (fun eq => misses (Or.inl eq)) (fun eq => misses (Or.inr eq))
+    simp only [DiagramCut.Straddles] at common
+    omega
+  · rintro (rfl | rfl)
+    · have atCut := cut.insideFirst
+      simp only [DiagramCut.Straddles]
+      omega
+    · have atCut := cut.insideSecond
+      simp only [DiagramCut.Straddles]
+      omega
+
+/-- Junctions between the two cut gaps are on the interior side,
+with the others on the exterior side. -/
+theorem doubled_junction_side (cut : TwoCeilingCut x a b) (order : WordDrawingOrder x h)
+    (before : a < b) (j : Fin w.length) :
+    DiagramCut.junctionSide (fun s => 2 * x s) (2 * cut.left + 1) j =
+      if a.val ≤ j.val ∧ j.val < b.val then goingRight w a.val else !goingRight w a.val := by
+  have side := cut.word_point_le_iff order before (markerPoint j)
+  change x (markerPoint j) ≤ cut.left ↔ _ at side
+  have index : (markerPoint j).val = j.val + 1 := rfl
+  unfold DiagramCut.junctionSide
+  cases dir : goingRight w a.val <;> by_cases inside : a.val ≤ j.val ∧ j.val < b.val <;>
+    simp only [dir, inside, Bool.false_eq_true, ite_false, ite_true, Bool.not_false, Bool.not_true] at side ⊢
+  · exact decide_eq_false (by omega)
+  · exact decide_eq_true (by omega)
+  · exact decide_eq_true (by omega)
+  · exact decide_eq_false (by omega)
+
+/-- The two pieces fit together if the exterior private columns lie
+inside the lower common tunnel and the interior exposes the common
+walls on the page opposite its incident links. -/
+theorem exists_layout_of_exposed_inner_piece (cut : TwoCeilingCut x a b) (order : WordDrawingOrder x h)
+    (inj : Function.Injective h) (before : a < b) (opposite : a.val % 2 ≠ b.val % 2)
+    {inner outer : Gap w} (pair : (inner = a ∧ outer = b) ∨ (inner = b ∧ outer = a))
+    (low : h (gapRun w inner) < h (gapRun w outer)) {first : Bool}
+    (orders : DiagramCut.Orders first (fun s => 2 * x s) h (2 * cut.left + 1))
+    (outsideInside : ∀ p, DiagramCut.HasGap (fun t => 2 * x t) (2 * cut.left + 1) (!goingRight w a.val) p →
+      p ≠ a → p ≠ b → InsideTunnel
+        (wallInterval (orders.rank (!goingRight w a.val)) p)
+        (wallInterval (orders.rank (!goingRight w a.val)) inner))
+    (insideExposed : ∀ p : Wall w.length, DiagramCut.Straddles (fun t => 2 * x t) (2 * cut.left + 1) p.2 →
+      orders.PageExposedInPiece (goingRight w a.val) ((a.val + 1) % 2) p) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  let y (p : WordPoint w) := 2 * x p
+  let line := 2 * cut.left + 1
+  let inward := goingRight w a.val
+  let protect (page : Nat) := if page = a.val % 2 then !inward else inward
+  have doubled : WordDrawingOrder y h := doubled_drawing_order order
+  have commonI : DiagramCut.Straddles y line inner :=
+    (cut.doubled_straddles_iff inner).mpr (pair.elim (fun eq => Or.inl eq.1) (fun eq => Or.inr eq.1))
+  have commonO : DiagramCut.Straddles y line outer :=
+    (cut.doubled_straddles_iff outer).mpr (pair.elim (fun eq => Or.inr eq.2) (fun eq => Or.inl eq.2))
+  have innerMember (s : Bool) : DiagramCut.HasGap y line s inner := by
+    cases s
+    · exact commonI.1
+    · exact commonI.2
+  have outerMember (s : Bool) : DiagramCut.HasGap y line s outer := by
+    cases s
+    · exact commonO.1
+    · exact commonO.2
+  have innermost {p : Gap w} (common : DiagramCut.Straddles y line p) (different : inner ≠ p) :
+      h (gapRun w inner) < h (gapRun w p) := by
+    rcases pair with ⟨ia, ob⟩ | ⟨ib, oa⟩
+    · rcases (cut.doubled_straddles_iff p).mp common with rfl | rfl
+      · exact (different ia).elim
+      · exact ob ▸ low
+    · rcases (cut.doubled_straddles_iff p).mp common with rfl | rfl
+      · exact oa ▸ low
+      · exact (different ib).elim
+  have away (j : Fin w.length) : y (markerPoint j) ≠ line := by unfold y line; omega
+  have orderedPorts : a.val < b.val := before
+  have clear : orders.LinksClearCommonWalls protect := by
+    intro j protects tag
+    let side := DiagramCut.junctionSide y line j
+    have cutSide : side = if a.val ≤ j.val ∧ j.val < b.val then inward else !inward :=
+      cut.doubled_junction_side order before j
+    have difference : inward ≠ !inward := by cases inward <;> decide
+    have pageCase : (a.val ≤ j.val ∧ j.val < b.val ∧ j.val % 2 ≠ a.val % 2) ∨
+        (¬ (a.val ≤ j.val ∧ j.val < b.val) ∧ j.val % 2 = a.val % 2) := by
+      change side = protect (j.val % 2) at protects
+      rw [cutSide] at protects
+      by_cases interior : a.val ≤ j.val ∧ j.val < b.val <;>
+        by_cases page : j.val % 2 = a.val % 2 <;>
+        simp [protect, interior, page, difference, difference.symm] at protects ⊢
+    have leftA : j.castSucc ≠ a := by
+      intro eq
+      have value : j.val = a.val := congrArg Fin.val eq
+      omega
+    have leftB : j.castSucc ≠ b := by
+      intro eq
+      have value : j.val = b.val := congrArg Fin.val eq
+      omega
+    have rightA : j.succ ≠ a := by
+      intro eq
+      have value : j.val + 1 = a.val := congrArg Fin.val eq
+      omega
+    have rightB : j.succ ≠ b := by
+      intro eq
+      have value : j.val + 1 = b.val := congrArg Fin.val eq
+      omega
+    refine ⟨fun has => ((cut.doubled_straddles_iff _).mp has).elim leftA leftB,
+      fun has => ((cut.doubled_straddles_iff _).mp has).elim rightA rightB, ?_⟩
+    rintro ⟨upper, p⟩ shared
+    by_cases page : j.val % 2 = a.val % 2
+    · have outsideSide : side = !inward := by simpa [protect, page] using protects
+      obtain ⟨keepL, keepR⟩ := DiagramCut.junction_gaps (away j) doubled.gaps
+      change DiagramCut.HasGap y line side j.castSucc at keepL
+      change DiagramCut.HasGap y line side j.succ at keepR
+      have nestedL := outsideInside j.castSucc (outsideSide ▸ keepL) leftA leftB
+      have nestedR := outsideInside j.succ (outsideSide ▸ keepR) rightA rightB
+      change InsideTunnel (wallInterval (orders.rank (!inward)) j.castSucc)
+        (wallInterval (orders.rank (!inward)) inner) at nestedL
+      change InsideTunnel (wallInterval (orders.rank (!inward)) j.succ)
+        (wallInterval (orders.rank (!inward)) inner) at nestedR
+      have nestedOuter := orders.contains (!inward) (innerMember _) (outerMember _) low
+        (DiagramCut.straddling_overlap commonI commonO)
+      have atPort : p = inner ∨ p = outer := by
+        have eq := (cut.doubled_straddles_iff p).mp shared
+        rcases pair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+        · exact eq
+        · exact eq.symm
+      have iOrder := orders.ordered (!inward) inner (innerMember (!inward))
+      have lOrder := orders.ordered (!inward) j.castSucc (outsideSide ▸ keepL)
+      have rOrder := orders.ordered (!inward) j.succ (outsideSide ▸ keepR)
+      simp only [InsideTunnel, wallInterval, Fin.lt_def] at nestedL nestedR nestedOuter iOrder lOrder rOrder
+      change ¬ TunnelWallOrder.BetweenWalls ((orders.rank side (tag, j.castSucc)).val)
+        ((orders.rank side (tag ^^ (w.get j).switchWalls, j.succ)).val)
+        ((orders.rank side (upper, p)).val)
+      rw [outsideSide]
+      rcases atPort with rfl | rfl <;> cases tag <;> cases upper <;> cases read : (w.get j).switchWalls <;>
+        simp only [Bool.false_xor, Bool.true_xor, Bool.not_false, Bool.not_true, TunnelWallOrder.BetweenWalls] <;>
+        omega
+    · have insideSide : side = inward := by simpa [protect, page] using protects
+      have otherPage : j.val % 2 = (a.val + 1) % 2 := by omega
+      change ¬ TunnelWallOrder.BetweenWalls
+        (orders.rank side (link w.get j tag).1).val (orders.rank side (link w.get j tag).2).val
+        (orders.rank side (upper, p)).val
+      rw [insideSide]
+      exact insideExposed (upper, p) shared j insideSide otherPage tag
+  obtain ⟨layout, nested, _, _⟩ := orders.exists_layout_of_links_clear_common_walls
+    doubled.gaps inj away clear commonI innermost
+  refine ⟨layout, fun p q lt overlap => nested p q lt ?_⟩
+  exact ⟨Nat.mul_lt_mul_of_pos_left overlap.1 (by decide),
+    Nat.mul_lt_mul_of_pos_left overlap.2 (by decide)⟩
+
+set_option maxHeartbeats 450000 in
+/-- Join the transported exterior and interior orders when their
+outer-page links avoid the common walls. -/
+theorem exists_layout_of_exposed_partial_orders (cut : TwoCeilingCut x a b)
+    (order : WordDrawingOrder x h) (inj : Function.Injective h) (before : a < b)
+    (opposite : a.val % 2 ≠ b.val % 2) {inner outer : Gap w}
+    (pair : (inner = a ∧ outer = b) ∨ (inner = b ∧ outer = a))
+    (low : h (gapRun w inner) < h (gapRun w outer)) {first : Bool}
+    (wall : ∀ s, TunnelInsertion.PartialWallOrder first w.get
+      (DiagramCut.pieceColumns (x := fun p => 2 * x p) (cut := 2 * cut.left + 1) s))
+    (bounded : ∀ s (p : Wall w.length), DiagramCut.HasGap (fun t => 2 * x t) (2 * cut.left + 1) s p.2 →
+      (wall s).coord p < 2 * (w.length + 1))
+    (nested : ∀ s {p q : Gap w},
+      DiagramCut.HasGap (fun t => 2 * x t) (2 * cut.left + 1) s p →
+      DiagramCut.HasGap (fun t => 2 * x t) (2 * cut.left + 1) s q →
+      h (gapRun w p) < h (gapRun w q) → GapOverlap x p q →
+      InsideTunnel (coordinateInterval (wall s).coord p) (coordinateInterval (wall s).coord q))
+    (outsideInside : ∀ p,
+      DiagramCut.HasGap (fun t => 2 * x t) (2 * cut.left + 1) (!goingRight w a.val) p →
+      p ≠ a → p ≠ b → InsideTunnel
+        (coordinateInterval (wall (!goingRight w a.val)).coord p)
+        (coordinateInterval (wall (!goingRight w a.val)).coord inner))
+    (insideExposed : ∀ p : Wall w.length, p.2 = a ∨ p.2 = b →
+      (wall (goingRight w a.val)).Exposed ((a.val + 1) % 2) p) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  let y (p : WordPoint w) := 2 * x p
+  let line := 2 * cut.left + 1
+  let inward := goingRight w a.val
+  have doubled : WordDrawingOrder y h := doubled_drawing_order order
+  have away (j : Fin w.length) : y (markerPoint j) ≠ line := by unfold y line; omega
+  obtain ⟨orders, reads⟩ := DiagramCut.Orders.of_partial_wall_orders doubled.gaps away wall bounded
+    (height := h) (by
+      intro s p q pm qm lt overlap
+      apply nested s pm qm lt
+      unfold GapOverlap y at overlap
+      unfold GapOverlap
+      omega)
+  have innerCommon : DiagramCut.Straddles y line inner := (cut.doubled_straddles_iff inner).mpr
+    (pair.elim (fun eq => Or.inl eq.1) (fun eq => Or.inr eq.1))
+  apply cut.exists_layout_of_exposed_inner_piece order inj before opposite pair low orders
+  · intro p member pa pb
+    have innerOutside : DiagramCut.HasGap y line (!inward) inner := by
+      cases dir : inward
+      · exact innerCommon.2
+      · exact innerCommon.1
+    rw [wallInterval, wallInterval, reads (!inward) (false, p) member, reads (!inward) (true, p) member,
+      reads (!inward) (false, inner) innerOutside, reads (!inward) (true, inner) innerOutside]
+    exact outsideInside p member pa pb
+  · intro p common j side page tag
+    have piece := DiagramCut.junction_gaps (away j) doubled.gaps
+    change DiagramCut.junctionSide y line j = inward at side
+    rw [side] at piece
+    have keep : TunnelInsertion.RetainedCut (DiagramCut.pieceColumns (x := y) (cut := line) inward) j :=
+      ⟨DiagramCut.mem_pieceColumns.mpr piece.1, DiagramCut.mem_pieceColumns.mpr piece.2⟩
+    change ¬ TunnelWallOrder.BetweenWalls
+      (orders.rank inward (link w.get j tag).1).val
+      (orders.rank inward (link w.get j tag).2).val (orders.rank inward p).val
+    have port : DiagramCut.HasGap y line inward p.2 := by
+      cases inward
+      · exact common.1
+      · exact common.2
+    rw [reads inward (link w.get j tag).1 piece.1,
+      reads inward (link w.get j tag).2 piece.2, reads inward p port]
+    exact insideExposed p ((cut.doubled_straddles_iff _).mp common) j keep page tag
+
+end MapFolding.ComponentAssembly.TwoCeilingCut

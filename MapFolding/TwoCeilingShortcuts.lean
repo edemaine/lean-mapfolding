@@ -102,7 +102,7 @@ def HasExteriorWallOrder {runs : List Run} {line : Nat} (e : TwoRayExcursion run
     words.before.length = (e.pre.map (fun r => r.marks.length + 1)).sum ∧
     words.excursion.length = (e.middle.map (fun r => r.marks.length + 1)).sum + 1 ∧
     ∀ first : Bool, ∃ out : PartialWallOrder first w.get words.exteriorColumns,
-      ∀ p q : Gap w, words.IsExteriorColumn p → words.IsExteriorColumn q →
+      words.ClearsPortLinks out ∧ ∀ p q : Gap w, words.IsExteriorColumn p → words.IsExteriorColumn q →
         h (gapRun w p) < h (gapRun w q) → GapOverlap x p q →
         InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord q)
 
@@ -288,9 +288,9 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
       have exterior : HasExteriorWallOrder e x h (word out) := by
         refine ⟨words, prefixRead, excursionRead, ?_⟩
         intro first
-        obtain ⟨walls, nested⟩ := words.exists_exterior_order_of_clipped_data
+        obtain ⟨walls, clear, nested⟩ := words.exists_exterior_order_of_clipped_data
           (by rw [excursionRead]; omega) lo hi data doubled split shortValid (smaller _ shortSize) first
-        refine ⟨walls, fun p q hp hq lt ov => nested p q hp hq lt ?_⟩
+        refine ⟨walls, clear, fun p q hp hq lt ov => nested p q hp hq lt ?_⟩
         exact ⟨Nat.mul_lt_mul_of_pos_left ov.1 (by decide), Nat.mul_lt_mul_of_pos_left ov.2 (by decide)⟩
       have sliceRead : slice runs lo hi = out := split.symm ▸ eqOut
       change check (slice runs lo hi) = true ∧ slice runs lo hi = out ∧

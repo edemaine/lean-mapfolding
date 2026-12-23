@@ -1,4 +1,4 @@
-import MapFolding.TwoCeilingShortcutWords
+import MapFolding.TwoCeilingShortcutPorts
 
 /-! Match the retained columns of the original drawing to the clipped
 columns of the shorter exterior drawing. -/
@@ -167,12 +167,12 @@ theorem exists_exterior_order_of_clipped_data
     (drawing : WordDrawingOrder x h) (drawn : drawWord x h = full)
     (valid : check short = true) (compatible : CompatibleDrawingOrders (word short)) (first : Bool) :
     ∃ out : PartialWallOrder first w.get shape.exteriorColumns,
-      ∀ p q : Gap w, shape.IsExteriorColumn p → shape.IsExteriorColumn q →
+      shape.ClearsPortLinks out ∧ ∀ p q : Gap w, shape.IsExteriorColumn p → shape.IsExteriorColumn q →
         h (gapRun w p) < h (gapRun w q) → GapOverlap x p q →
         InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord q) := by
   obtain ⟨y, k, order, injective, stations, shortDrawn⟩ := exists_indexed_drawing_of_check valid
   obtain ⟨layout, nesting⟩ := compatible y k order injective (fun {_ _} => stations) (shortDrawn.symm ▸ valid) first
-  refine ⟨shape.exteriorOrder long layout, ?_⟩
+  refine ⟨shape.exteriorOrder long layout, shape.exteriorOrder_clearsPortLinks long layout, ?_⟩
   let clamp (u : Nat) := min hi (max lo u)
   have datum (p : Gap w) (kept : shape.IsExteriorColumn p) :
       k (gapRun (word short) (shape.exteriorColumn p)) = h (gapRun w p) ∧

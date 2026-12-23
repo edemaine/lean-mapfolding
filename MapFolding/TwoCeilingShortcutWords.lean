@@ -292,6 +292,17 @@ def exteriorColumns : Finset (Gap original) :=
     p ∈ shape.exteriorColumns ↔ shape.IsExteriorColumn p := by
   simp [exteriorColumns, IsExteriorColumn]
 
+/-- A retained cut lies in the prefix or suffix when the excursion has an interior column. -/
+theorem retainedCut_outside (long : 1 < shape.excursion.length) {j : Fin original.length}
+    (kept : RetainedCut shape.exteriorColumns j) :
+    j.val < shape.before.length ∨ shape.before.length + shape.excursion.length ≤ j.val := by
+  have left := shape.mem_exteriorColumns.mp kept.1
+  have right := shape.mem_exteriorColumns.mp kept.2
+  unfold IsExteriorColumn at left right
+  change j.val ≤ shape.before.length ∨ shape.before.length + shape.excursion.length ≤ j.val at left
+  change j.val + 1 ≤ shape.before.length ∨ shape.before.length + shape.excursion.length ≤ j.val + 1 at right
+  omega
+
 /-- A wall order of the shortcut gives a partial wall order on the
 unchanged original columns, preserving every retained crease. -/
 def exteriorOrder {first : Bool} (long : 1 < shape.excursion.length)
@@ -302,12 +313,7 @@ def exteriorOrder {first : Bool} (long : 1 < shape.excursion.length)
     exact shape.exteriorColumn_injective (shape.mem_exteriorColumns.mp ha) (shape.mem_exteriorColumns.mp hb) equal
   · intro j kept
     have left := shape.mem_exteriorColumns.mp kept.1
-    have right := shape.mem_exteriorColumns.mp kept.2
-    have outside : j.val < shape.before.length ∨ shape.before.length + shape.excursion.length ≤ j.val := by
-      unfold IsExteriorColumn at left right
-      change j.val ≤ shape.before.length ∨ shape.before.length + shape.excursion.length ≤ j.val at left
-      change j.val + 1 ≤ shape.before.length ∨ shape.before.length + shape.excursion.length ≤ j.val + 1 at right
-      omega
+    have outside := shape.retainedCut_outside long kept
     obtain ⟨k, atLeft, atRight, label, page⟩ := shape.exteriorCut j outside
     refine ⟨k, atLeft, atRight, label, by simpa only [Nat.add_zero] using page, ?_⟩
     exact (shape.exteriorColumn_phase first j.castSucc left).trans

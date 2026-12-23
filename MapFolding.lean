@@ -231,6 +231,8 @@ import MapFolding.TwoCeilingInsideOrders
 import MapFolding.TwoCeilingMarking
 import MapFolding.TwoCeilingParity
 import MapFolding.TwoCeilingShortcutWords
+import MapFolding.TwoCeilingShortcutPorts
+import MapFolding.TwoCeilingCutAssembly
 import MapFolding.TwoCeilingExteriorData
 import MapFolding.TwoCeilingShortcuts
 import MapFolding.CoveredCeilingSlices
