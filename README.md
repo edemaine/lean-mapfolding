@@ -1484,6 +1484,9 @@ boundary balances. The departing ray then leaves the ascent's outer tunnel.
 The exterior floor tunnel lies inside the terminal tunnel reached by that
 ray. If the floor also enters through a ray, the two rays have the same label.
 [UnmarkedAscentDeparture.lean](MapFolding/UnmarkedAscentDeparture.lean)
+A terminal run that copies the whole preceding descent in reverse and adds
+one ray can use this match to continue onto the exposed floor.
+[CopiedTerminalDeparture.lean](MapFolding/CopiedTerminalDeparture.lean)
 [NorthCompletenessReduction.lean](MapFolding/NorthCompletenessReduction.lean)
 [TerminalDescentProjection.lean](MapFolding/TerminalDescentProjection.lean)
 [TerminalRayRunProjection.lean](MapFolding/TerminalRayRunProjection.lean)

@@ -241,3 +241,4 @@ import MapFolding.RayTurnBalance
 import MapFolding.FiveRayCompleteness
 import MapFolding.NorthCompletenessReduction
 import MapFolding.UnmarkedAscentDeparture
+import MapFolding.CopiedTerminalDeparture
