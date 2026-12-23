@@ -33,7 +33,8 @@ theorem earlier_exterior_stop_of_shortened_floor
     (compares : ∀ a b, shorter.wallRank a < shorter.wallRank b ↔
       layout.wallRank (a.1,col a.2) < layout.wallRank (b.1,col b.2)) :
     (∃ net, Arrangable 0 net left.reverse shortFloor) ∨ MatchedTerminalDeparture reduced ∨
-      ∃ next : UnmarkedAscentExteriorData reduced, next.suffix.entry.val < cut.val ∧
+      ∃ next : UnmarkedAscentExteriorData reduced, next.left = left ∧ next.floor = shortFloor ∧
+        next.suffix.entry.val < cut.val ∧
         ExteriorTerminalStops next.layout next.intervals := by
   obtain ⟨newPos⟩ := three_turn_ray_positions (w := reduced) (trailing := [Junction.east] ++ valleyLabels ending)
     left shortFloor [] (before ++ [last]) (by simpa [valleyLabels,List.append_assoc] using read)
@@ -121,7 +122,7 @@ theorem earlier_exterior_stop_of_shortened_floor
       newOuterEnd newTerminalStart terminalReads newDeparture read with matched | ⟨intervals,stops⟩
   · exact Or.inr (Or.inl matched)
   refine Or.inr (Or.inr ⟨⟨left,shortFloor,before,ending,last,markedOpening,shorterFirst,shorter,newPos,newSuffix,
-    newTerminal,newEast,finalKind,newOuterEnd,newTerminalStart,terminalReads,newDeparture,intervals,read⟩,?_,stops⟩)
+    newTerminal,newEast,finalKind,newOuterEnd,newTerminalStart,terminalReads,newDeparture,intervals,read⟩,rfl,rfl,?_,stops⟩)
   have departureInside : InsideTunnel (wallInterval layout.wallRank (terminal.junction departure.edge).castSucc)
       (wallInterval layout.wallRank pos.v.castSucc) := by
     have contained := departure.route.contains (Fin.last departure.edge.val)

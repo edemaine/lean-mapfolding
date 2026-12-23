@@ -7,66 +7,83 @@ namespace MapFolding.GluingCandidate
 
 open JunctionInterval RayMatching TunnelWallOrder StackAssembly
 
-/-- A stopped exterior projection supplies either a matched proper prefix
-of the terminal descent or a floor return. A floor return gives a crossing
-ray or a shorter accepted word with an earlier exterior entry and neither terminal match. -/
+/-- After contracting all unobstructed floor returns, the projection
+uses up the floor or encounters a retained ray crossing its shortcut. -/
 def UnmarkedAscentExteriorFloorCases (w : List Junction) : Prop :=
-  ∃ d : UnmarkedAscentExteriorData w,
-    let outer := reverseRayRun d.intervals.tailRays d.intervals.tail
-    let prior := reverseRayRun d.intervals.priorRays d.intervals.prior
-    let border := d.terminal.junction d.departure.edge
-    (∃ route : outer.RayProjection prior d.layout.reverse,
-      route.host 0 = Fin.last d.intervals.tailRays.reverse.length ∧ (∀ p, route.host p ≠ 0) ∧
-      ExteriorOpeningCases d route ∧
-      ∃ kept rest, d.ending = kept ++ rest ∧ rest ≠ [] ∧
-        MatchedTerminalDeparture
-          (valleyLabels d.left ++ [Junction.east] ++ valleyLabels d.floor ++ [Junction.west,Junction.east] ++
-            valleyLabels (d.before ++ [d.last]) ++ [Junction.east] ++ valleyLabels kept)) ∨
-    ∃ j : Fin d.intervals.priorRays.reverse.length,
-      let cut := (prior.junction j).rev
-      ∃ route : outer.RayProjection (prior.takePrefix j.val j.isLt.le) d.layout.reverse,
+  ∃ v : List Junction, v.Sublist w ∧ (v.length < w.length → solveWordCached v = true) ∧
+    ∃ d : UnmarkedAscentExteriorData v, ¬ d.HasMatch ∧
+      let outer := reverseRayRun d.intervals.tailRays d.intervals.tail
+      let prior := reverseRayRun d.intervals.priorRays d.intervals.prior
+      let border := d.terminal.junction d.departure.edge
+      (∃ route : outer.RayProjection prior d.layout.reverse,
         route.host 0 = Fin.last d.intervals.tailRays.reverse.length ∧ (∀ p, route.host p ≠ 0) ∧
-        route.host (Fin.last j.val) = Fin.last d.intervals.tailRays.reverse.length ∧
-        cut.val%2 = border.val%2 ∧
-        InsideTunnel (wallInterval d.layout.wallRank cut.castSucc) (wallInterval d.layout.wallRank border.castSucc) ∧
-        w.get cut ≠ w.get border ∧
-        ∃ r : Ray, balance (d.intervals.priorRays.reverse.take j.val) = r.turn ∧
-          ((let reduced := w.take cut.val ++ r.junction :: w.drop (d.suffix.entry.val+1)
-            reduced.length < w.length ∧ solveWordCached reduced = true ∧
-            ¬ (MatchedTerminalDeparture reduced ∨ DescentWithinFloorWindow reduced) ∧
-            ∃ next : UnmarkedAscentExteriorData reduced, next.suffix.entry.val < cut.val ∧
-              ExteriorTerminalStops next.layout next.intervals) ∨
-            ∃ k : Fin w.length, (k < cut ∨ border < k) ∧ k.val%2 = d.suffix.entry.val%2 ∧
+        ExteriorOpeningCases d route ∧
+        ∃ kept rest, d.ending = kept ++ rest ∧ rest ≠ [] ∧
+          MatchedTerminalDeparture
+            (valleyLabels d.left ++ [Junction.east] ++ valleyLabels d.floor ++ [Junction.west,Junction.east] ++
+              valleyLabels (d.before ++ [d.last]) ++ [Junction.east] ++ valleyLabels kept)) ∨
+      ∃ j : Fin d.intervals.priorRays.reverse.length,
+        let cut := (prior.junction j).rev
+        ∃ route : outer.RayProjection (prior.takePrefix j.val j.isLt.le) d.layout.reverse,
+          route.host 0 = Fin.last d.intervals.tailRays.reverse.length ∧ (∀ p, route.host p ≠ 0) ∧
+          route.host (Fin.last j.val) = Fin.last d.intervals.tailRays.reverse.length ∧
+          cut.val%2 = border.val%2 ∧
+          InsideTunnel (wallInterval d.layout.wallRank cut.castSucc) (wallInterval d.layout.wallRank border.castSucc) ∧
+          v.get cut ≠ v.get border ∧
+          ∃ r : Ray, balance (d.intervals.priorRays.reverse.take j.val) = r.turn ∧
+            ∃ k : Fin v.length, (k < cut ∨ border < k) ∧ k.val%2 = d.suffix.entry.val%2 ∧
               d.layout.JoinsTunnelInteriors k border ∧
-              ∃ a b, let e := link w.get k a
+              ∃ a b, let e := link v.get k a
                 Alternates (d.layout.wallRank e.1).val (d.layout.wallRank e.2).val
                   (d.layout.wallRank (b,cut.castSucc)).val
-                  (d.layout.wallRank (!b,d.suffix.entry.succ)).val)
+                  (d.layout.wallRank (!b,d.suffix.entry.succ)).val
 
-/-- Apply the shorter-word induction hypothesis to a floor shortcut.
-Either terminal match in the shortened word would lift to the original. -/
-theorem UnmarkedAscentExteriorStop.floorCases {w : List Junction}
-    (stop : UnmarkedAscentExteriorStop w)
+private theorem exterior_floor_cases_of
+    {w : List Junction} (d : UnmarkedAscentExteriorData w)
+    (stop : ExteriorTerminalStops d.layout d.intervals)
     (smaller : ∀ v, v.length < w.length →
       FlatFoldable (Assignment.fromJunctions false v.get) → solveWordCached v = true)
-    (rejected : solveWordCached w ≠ true)
-    (noMatch : ¬ (MatchedTerminalDeparture w ∨ DescentWithinFloorWindow w)) :
+    (noMatches : ¬ d.HasMatch) :
     UnmarkedAscentExteriorFloorCases w := by
-  obtain ⟨d,stop⟩ := stop
-  refine ⟨d,?_⟩
+  have noMatch : ¬ (MatchedTerminalDeparture w ∨ DescentWithinFloorWindow w) :=
+    fun h => noMatches (Or.inr h)
   rcases stop with ⟨route,start,short⟩ | ⟨j,route,start,short,finish,page,inside,opposite⟩
-  · exact Or.inl ⟨route,start,short,d.openingCases smaller noMatch route start short,
+  · refine ⟨w,List.Sublist.refl _,fun lt => (Nat.lt_irrefl _ lt).elim,d,noMatches,Or.inl ?_⟩
+    exact ⟨route,start,short,d.openingCases smaller noMatch route start short,
       matched_prefix_of_exhausted_exterior_floor d.layout d.pos
       d.suffix d.terminal d.finalKind d.outerEnd d.terminalStart d.terminalReads d.departure d.intervals
       route start short⟩
   · obtain ⟨r,weight,outcome⟩ := reduce_exterior_floor_return d.read d.markedOpening d.pos d.suffix d.terminal
       d.finalKind d.outerEnd d.terminalStart d.terminalReads d.departure d.intervals j route start finish page
       inside opposite
-    refine Or.inr ⟨j,route,start,short,finish,page,inside,opposite,r,weight,?_⟩
-    rcases outcome with ⟨shorter,folded,lift,next⟩ | crossing
-    · refine Or.inl ⟨shorter,smaller _ shorter ?_,fun h => noMatch (lift h),next.resolve_left rejected⟩
+    rcases outcome with ⟨shorter,keeps,_,lift,next⟩ | crossing
+    · rcases next with opening | matched | ⟨next,earlier,stops,liftOpening⟩
+      · exact (noMatches (Or.inl opening)).elim
+      · exact (noMatch (Or.inl matched)).elim
+      have noNext : ¬ next.HasMatch := by
+        intro result
+        exact noMatches (result.imp liftOpening lift)
+      obtain ⟨v,sub,_,last,lastNoMatches,ends⟩ :=
+        exterior_floor_cases_of next stops (fun v len folded => smaller v (len.trans shorter) folded) noNext
+      refine ⟨v,sub.trans keeps,fun _ => smaller v (sub.length_le.trans_lt shorter) ?_,last,lastNoMatches,ends⟩
       exact (flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode _ _)).mpr
-        ((flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode _ _)).mp folded)
-    · exact Or.inr crossing
+        ((flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode _ _)).mp
+          ((flatFoldable_iff_tunnelWallOrder _ _).mpr ⟨last.layout⟩))
+    · refine ⟨w,List.Sublist.refl _,fun lt => (Nat.lt_irrefl _ lt).elim,d,noMatches,Or.inr ?_⟩
+      exact ⟨j,route,start,short,finish,page,inside,opposite,r,weight,crossing⟩
+termination_by d.suffix.entry.val
+decreasing_by exact earlier
+
+/-- Repeatedly contract clear floor returns. The shorter-word induction
+accepts every strictly shortened result, and a match would lift back
+through the removed floor blocks. -/
+theorem UnmarkedAscentExteriorStop.floorCases {w : List Junction}
+    (stop : UnmarkedAscentExteriorStop w)
+    (smaller : ∀ v, v.length < w.length →
+      FlatFoldable (Assignment.fromJunctions false v.get) → solveWordCached v = true)
+    (noMatches : ∀ data : UnmarkedAscentExteriorData w, ¬ data.HasMatch) :
+    UnmarkedAscentExteriorFloorCases w := by
+  obtain ⟨d,stop⟩ := stop
+  exact exterior_floor_cases_of d stop smaller (noMatches d)
 
 end MapFolding.GluingCandidate

@@ -9,8 +9,8 @@ namespace MapFolding.GluingCandidate
 open JunctionInterval TunnelWallOrder RayMatching StackAssembly
 
 /-- For a return entirely within the floor, the shorter word has the
-same four turns and lifts either form of terminal match to the original word.
-If the original word is rejected, the shortened exterior floor starts earlier.
+same four turns and lifts opening and terminal matches to the original.
+If there is no such match, the shortened exterior floor starts earlier.
 A crossing ray must be before the removed floor block or after the
 terminal departure. -/
 theorem reduce_exterior_floor_return
@@ -43,12 +43,13 @@ theorem reduce_exterior_floor_return
     let cut := ((reverseRayRun intervals.priorRays intervals.prior).junction j).rev
     ∃ r : Ray, balance (intervals.priorRays.reverse.take j.val) = r.turn ∧
       ((let reduced := w.take cut.val ++ r.junction :: w.drop (suffix.entry.val+1)
-        reduced.length < w.length ∧ FlatFoldable (Assignment.fromJunctions first reduced.get) ∧
+        reduced.length < w.length ∧ reduced.Sublist w ∧ FlatFoldable (Assignment.fromJunctions first reduced.get) ∧
         ((MatchedTerminalDeparture reduced ∨ DescentWithinFloorWindow reduced) →
           MatchedTerminalDeparture w ∨ DescentWithinFloorWindow w) ∧
-        (solveWordCached w = true ∨
-          ∃ next : UnmarkedAscentExteriorData reduced, next.suffix.entry.val < cut.val ∧
-            ExteriorTerminalStops next.layout next.intervals)) ∨
+        ((∃ net, Arrangable 0 net left.reverse floor) ∨ MatchedTerminalDeparture w ∨
+          ∃ next : UnmarkedAscentExteriorData reduced, next.suffix.entry.val < suffix.entry.val ∧
+            ExteriorTerminalStops next.layout next.intervals ∧
+            ((∃ net, Arrangable 0 net next.left.reverse next.floor) → ∃ net, Arrangable 0 net left.reverse floor))) ∨
         ∃ k : Fin w.length, (k < cut ∨ terminal.junction departure.edge < k) ∧
           k.val%2 = suffix.entry.val%2 ∧ layout.JoinsTunnelInteriors k (terminal.junction departure.edge) ∧
           ∃ a b, let e := link w.get k a
@@ -167,7 +168,20 @@ theorem reduce_exterior_floor_return
         List.nil_append,List.cons_append]
       cases r <;> rfl
     have blockWeight : balance block = r.turn := by rw [balance_reverse]; exact weight
-    refine Or.inl ⟨shorter,(flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode _ _)).mpr
+    have keeps : (w.take cut.val ++ r.junction :: w.drop (suffix.entry.val+1)).Sublist w := by
+      have retained : [r.junction].Sublist removed := by
+        apply List.singleton_sublist.mpr
+        rcases return_block_is_balanced_insertion labelsOpposite blockWeight with ⟨same,_⟩ | ⟨same,_⟩
+        · change r.junction ∈ openingRay.junction :: _
+          rw [same]
+          exact List.mem_cons_self
+        · change r.junction ∈ openingRay.junction :: (valleyLabels block ++ [intervals.label.junction])
+          rw [same]
+          exact List.mem_cons_of_mem _ (List.mem_append_right _ List.mem_cons_self)
+      rw [takeRead,dropRead,split]
+      simpa only [List.append_assoc,List.singleton_append] using
+        (retained.append (List.Sublist.refl tail)).append_left front
+    refine Or.inl ⟨shorter,keeps,(flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode _ _)).mpr
       ((flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode _ _)).mp folded),?_,?_⟩
     · intro matched
       let reduced := w.take cut.val ++ r.junction :: w.drop (suffix.entry.val+1)
@@ -200,17 +214,18 @@ theorem reduce_exterior_floor_return
         inner cutOrder markedOpening floorLengths
         (by simpa only [List.append_assoc,List.singleton_append,List.nil_append,show valleyLabels [] = [] from rfl]
           using foldedShape) col location compares
-      rcases next with ⟨net,fit⟩ | matched | stops
-      · refine Or.inl ?_
-        rw [read,floorShape]
-        exact solveWordCached_of_arranged_unmarked_ascent_terminal first left _ before last ending
-          markedOpening (arrangable_expand_floor_return labelsOpposite blockWeight fit)
+      rcases next with ⟨net,fit⟩ | matched | ⟨next,leftRead,floorRead,earlier,stops⟩
+      · exact Or.inl ⟨net,floorShape.symm ▸ arrangable_expand_floor_return labelsOpposite blockWeight fit⟩
       · have expanded := (foldedShape ▸ matched).expand_floor_return left lead suffix.rays [] (before ++ [last]) ending
           block labelsOpposite blockWeight
-        refine Or.inl (MatchedTerminalDeparture.accepted ?_)
+        refine Or.inr (Or.inl ?_)
         simpa only [read,floorShape,List.append_assoc,List.cons_append,List.singleton_append,List.nil_append,
           show valleyLabels [] = [] from rfl] using expanded
-      · exact Or.inr stops
+      · refine Or.inr (Or.inr ⟨next,earlier.trans cutOrder,stops,?_⟩)
+        intro opening
+        rw [leftRead,floorRead] at opening
+        obtain ⟨net,fit⟩ := opening
+        exact ⟨net,floorShape.symm ▸ arrangable_expand_floor_return labelsOpposite blockWeight fit⟩
   · have external : k < cut ∨ edge < k := by
       rcases retained with beforeReturn | afterEntry
       · exact Or.inl beforeReturn

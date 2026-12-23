@@ -37,6 +37,20 @@ structure UnmarkedAscentExteriorData (w : List Junction) where
   read : w = valleyLabels left ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west,Junction.east] ++
     valleyLabels (before ++ [last]) ++ [Junction.east] ++ valleyLabels ending
 
+/-- The opening run matches the floor, or the terminal run has a complete match. -/
+def UnmarkedAscentExteriorData.HasMatch {w : List Junction} (d : UnmarkedAscentExteriorData w) : Prop :=
+  (∃ net, Arrangable 0 net d.left.reverse d.floor) ∨
+    MatchedTerminalDeparture w ∨ DescentWithinFloorWindow w
+
+theorem UnmarkedAscentExteriorData.HasMatch.accepted {w : List Junction}
+    {d : UnmarkedAscentExteriorData w} (matched : d.HasMatch) : solveWordCached w = true := by
+  rcases matched with ⟨net,fit⟩ | terminal | window
+  · rw [d.read]
+    exact solveWordCached_of_arranged_unmarked_ascent_terminal d.first d.left d.floor d.before
+      d.last d.ending d.markedOpening fit
+  · exact terminal.accepted
+  · exact window.accepted
+
 /-- A static fold in which an exterior floor projection stops before
 reaching the terminal endpoint. -/
 def UnmarkedAscentExteriorStop (w : List Junction) : Prop :=
