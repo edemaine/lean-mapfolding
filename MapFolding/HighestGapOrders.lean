@@ -9,6 +9,7 @@ import MapFolding.CeilingBaseGeometry
 import MapFolding.TerminalFiveExterior
 import MapFolding.ExteriorSuffixClipGeometry
 import MapFolding.SeparatedExteriorOrders
+import MapFolding.RootedInteriorCeilingReversal
 
 /-! At the unique highest gap, a turn-only child can expose a wall for
 an attaching turn by sweeping the child together with the highest gap. -/
@@ -2201,6 +2202,8 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
                 ¬ (cut.HasRisingCoveringShortcut h ∨ cut.HasFallingCoveringExcursion h) ∧
                 ¬ cut.HasMarkedSingleRunExteriors h ∧
                 ¬ cut.HasAscendingExteriorPair h ∧
+                ¬ (TwoCeilingCut.HasRootedExteriorBeforeCeilings x h g q ∨
+                  TwoCeilingCut.HasRootedExteriorAfterCeilings x h g q) ∧
                 (¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val) →
                   ¬ (min g.val q.val = 1 ∧ max g.val q.val + 1 = w.length) ∧
                   ((g.val = 0 ∨ g.val = w.length) →
@@ -2421,8 +2424,17 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
           have noAscendingPair : ¬ cut.HasAscendingExteriorPair h := fun shape =>
             solved (cut.exists_layout_of_ascending_exterior_pair order injective checked low belowQ noVisible
               prior shape first)
+          have noRootedExterior : ¬ (TwoCeilingCut.HasRootedExteriorBeforeCeilings x h g q ∨
+              TwoCeilingCut.HasRootedExteriorAfterCeilings x h g q) := by
+            rintro (rootedBefore | rootedAfter)
+            · have space := rootedBefore.1
+              have apart : ¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val) := by omega
+              exact solved (cut.exists_layout_of_rooted_prefix_at_interior_ceilings order injective low belowQ
+                (clipped.exists_exterior apart) rootedBefore first)
+            · exact solved (cut.exists_layout_of_rooted_suffix_at_interior_ceilings order injective checked
+                low belowQ noVisible prior rootedAfter first)
           refine Or.inl ⟨overlap, fun _ ends => (noTerminal ends).elim, fun _ _ =>
-            Or.inr ⟨cut, clipped, unjoined, noMarkedSingleRun, noAscendingPair, ?_⟩⟩
+            Or.inr ⟨cut, clipped, unjoined, noMarkedSingleRun, noAscendingPair, noRootedExterior, ?_⟩⟩
           intro separated
           have noEndPair : ¬ (min g.val q.val = 1 ∧ max g.val q.val + 1 = w.length) := by
             intro ends

@@ -32,11 +32,35 @@ private theorem coordinate_between_enclosing_walls {first : Bool} {columns : Fin
     change old.coord (true, p) < old.coord (true, q) at right
     cases a <;> omega
 
+/-- Two exterior blocks joined by one ray. The upper ceiling can have
+an exterior link on the page opposite the ray. -/
+structure ExteriorRayPartition (x : WordPoint w → Nat) (exterior : Finset (Gap w))
+    (inner outer : Gap w) where
+  near : Finset (Gap w)
+  far : Finset (Gap w)
+  ray : Fin w.length
+  nearPort : Gap w
+  farPort : Gap w
+  nearMem : nearPort ∈ near
+  farMem : farPort ∈ far
+  innerMem : inner ∈ near
+  portDifferent : nearPort ≠ inner
+  outerAbsent : outer ∉ near ∪ far
+  apart : Disjoint near far
+  partition : insert outer near ∪ far = exterior
+  rayKind : (w.get ray).switchWalls = true
+  ports : (ray.castSucc = nearPort ∧ ray.succ = farPort) ∨
+    (ray.castSucc = farPort ∧ ray.succ = nearPort)
+  retainedOnPage : ∀ k, RetainedCut (insert outer near) k →
+    k.val % 2 = ray.val % 2 → RetainedCut near k
+  classify : ∀ k, RetainedCut exterior k → k = ray ∨ RetainedCut (insert outer near) k ∨ RetainedCut far k
+  separated : ∀ {p q : Gap w}, p ∈ near → p ≠ inner → q ∈ far → ¬ GapOverlap x p q
+
 /-- An existing exterior order can be reassembled across a separating
 ray if the near block lies inside the lower ceiling and the farther
 block lies inside its own port. This allows rays in both blocks. -/
-theorem exists_enclosed_order_of_rooted_exterior_split {exterior : Finset (Gap w)} {inner outer : Gap w}
-    (split : ExteriorRaySplit x exterior inner outer) {first : Bool}
+theorem exists_enclosed_order_of_rooted_exterior_partition {exterior : Finset (Gap w)} {inner outer : Gap w}
+    (split : ExteriorRayPartition x exterior inner outer) {first : Bool}
     (old : PartialWallOrder first w.get exterior) (bound : ∀ p : Wall w.length, old.coord p < 2 * (w.length + 1))
     (nests : ∀ p q, p ∈ exterior → q ∈ exterior → h (gapRun w p) < h (gapRun w q) →
       GapOverlap x p q → InsideTunnel (coordinateInterval old.coord p) (coordinateInterval old.coord q))
@@ -110,8 +134,12 @@ theorem exists_enclosed_order_of_rooted_exterior_split {exterior : Finset (Gap w
     change ¬ BetweenWalls (old.coord (b, k.castSucc)) (old.coord (b ^^ (w.get k).switchWalls, k.succ))
       (old.coord (a, split.nearPort))
     intro covered
-    have nearKept := split.retainedNear k kept
-    have notRay := (split.nearRetained k nearKept).2.1
+    have nearKept := split.retainedOnPage k kept page
+    have notRay : k ≠ j := by
+      rintro rfl
+      have farNear := split.ports.elim (fun ports => ports.2 ▸ nearKept.2)
+        (fun ports => ports.1 ▸ nearKept.1)
+      exact Finset.disjoint_left.mp split.apart farNear split.farMem
     have within (a : Bool) {p : Gap w} (pm : p ∈ split.near) :=
       coordinate_between_enclosing_walls old (inPrimary (Finset.mem_insert_of_mem pm)) a
         ((eq_or_ne p inner).imp_right (nearRoot p pm))
@@ -148,8 +176,7 @@ theorem exists_enclosed_order_of_rooted_exterior_split {exterior : Finset (Gap w
     cases a <;> omega
   obtain ⟨joined, joinedBound, keepBase, keepFar, attachFar, _⟩ := exists_order_of_one_ray
     base extra disjoint nearPortMem split.farMem split.ports split.rayKind
-    (fun k hm => (split.classify k (split.partition ▸ hm)).imp_right
-      (fun hs => hs.imp (fun nk => ⟨Finset.mem_insert_of_mem nk.1, Finset.mem_insert_of_mem nk.2⟩) id)) baseFree farFree
+    (fun k hm => split.classify k (split.partition ▸ hm)) baseFree farFree
   have enclosed {p : Gap w} (pm : p ∈ primary ∪ split.far) (po : p ≠ outer) (pi : p ≠ inner) :
       InsideTunnel (coordinateInterval joined.coord p) (coordinateInterval joined.coord inner) := by
     rcases Finset.mem_union.mp pm with here | there
@@ -184,6 +211,90 @@ theorem exists_enclosed_order_of_rooted_exterior_split {exterior : Finset (Gap w
     exact joinedNests (equal.symm ▸ pm) (equal.symm ▸ qm) lt ov, fun p pm po pi => by
     rw [reads]
     exact enclosed (equal.symm ▸ pm) po pi⟩
+
+private def ExteriorRaySplit.toExteriorRayPartition {exterior : Finset (Gap w)} {inner outer : Gap w}
+    (split : ExteriorRaySplit x exterior inner outer) : ExteriorRayPartition x exterior inner outer where
+  near := split.near
+  far := split.far
+  ray := split.ray
+  nearPort := split.nearPort
+  farPort := split.farPort
+  nearMem := split.nearMem
+  farMem := split.farMem
+  innerMem := split.innerMem
+  portDifferent := split.portDifferent
+  outerAbsent := split.outerAbsent
+  apart := split.apart
+  partition := split.partition
+  rayKind := split.rayKind
+  ports := split.ports
+  retainedOnPage k kept _ := split.retainedNear k kept
+  classify k kept := (split.classify k kept).imp_right (Or.imp_left (fun nk =>
+    ⟨Finset.mem_insert_of_mem nk.1, Finset.mem_insert_of_mem nk.2⟩))
+  separated := split.separated
+
+theorem exists_enclosed_order_of_rooted_exterior_split {exterior : Finset (Gap w)} {inner outer : Gap w}
+    (split : ExteriorRaySplit x exterior inner outer) {first : Bool}
+    (old : PartialWallOrder first w.get exterior) (bound : ∀ p : Wall w.length, old.coord p < 2 * (w.length + 1))
+    (nests : ∀ p q, p ∈ exterior → q ∈ exterior → h (gapRun w p) < h (gapRun w q) →
+      GapOverlap x p q → InsideTunnel (coordinateInterval old.coord p) (coordinateInterval old.coord q))
+    (low : h (gapRun w inner) < h (gapRun w outer))
+    (below : ∀ p : Gap w, p ≠ outer → p ≠ inner → h (gapRun w p) < h (gapRun w inner))
+    (ceilings : GapOverlap x inner outer)
+    (nearRoot : ∀ p ∈ split.near, p ≠ inner →
+      InsideTunnel (coordinateInterval old.coord p) (coordinateInterval old.coord inner))
+    (farRoot : ∀ p ∈ split.far, p ≠ split.farPort →
+      InsideTunnel (coordinateInterval old.coord p) (coordinateInterval old.coord split.farPort)) :
+    ∃ out : PartialWallOrder first w.get exterior,
+      (∀ p : Wall w.length, out.coord p < 2 * (w.length + 1)) ∧
+      (∀ p q, p ∈ exterior → q ∈ exterior → h (gapRun w p) < h (gapRun w q) →
+        GapOverlap x p q → InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord q)) ∧
+      ∀ p ∈ exterior, p ≠ outer → p ≠ inner →
+        InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord inner) :=
+  exists_enclosed_order_of_rooted_exterior_partition split.toExteriorRayPartition old bound nests low below ceilings
+    nearRoot farRoot
+
+/-- A partition with rising paths to its two roots supplies the
+enclosed exterior order of the shorter shortcut. -/
+theorem enclosed_exterior_of_rooted_partition (cut : TwoCeilingCut x g q)
+    (split : ExteriorRayPartition x (DiagramCut.pieceColumns (x := fun p => 2 * x p)
+      (cut := 2 * cut.left + 1) (!goingRight w q.val)) q g)
+    (low : h (gapRun w q) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
+    (nearPaths : ∀ p ∈ split.near, p ≠ q → Rising x h p q)
+    (farPaths : ∀ p ∈ split.far, p ≠ split.farPort → Rising x h p split.farPort)
+    {e : TwoRayExcursion (drawWord (fun p => 2 * x p) h) (2 * cut.left + 1)} {short : List Junction}
+    (fits : HasExteriorWallOrder e x h g q short) (heading : goingRight w q.val = e.entering.forward) :
+    cut.HasEnclosedExteriorWallOrder h e := by
+  obtain ⟨words, _, _, _, _, _, _, _, _, _, _, ext, _, _, oldOrders, _⟩ := fits
+  unfold HasEnclosedExteriorWallOrder
+  dsimp only
+  rw [← heading]
+  intro phase
+  obtain ⟨old, _, bound, nests⟩ := oldOrders phase
+  let outside := DiagramCut.pieceColumns (x := fun p => 2 * x p) (cut := 2 * cut.left + 1) (!goingRight w q.val)
+  have cols : words.exteriorColumns = outside := by simpa only [outside, ← heading] using ext
+  let base : PartialWallOrder phase w.get outside := restrictPartialOrder old (fun _ pm => cols.symm ▸ pm)
+  have oldNests (p s : Gap w) (pm : p ∈ outside) (sm : s ∈ outside)
+      (lt : h (gapRun w p) < h (gapRun w s)) (ov : GapOverlap x p s) :
+      InsideTunnel (coordinateInterval base.coord p) (coordinateInterval base.coord s) :=
+    nests p s (words.mem_exteriorColumns.mp (cols.symm ▸ pm)) (words.mem_exteriorColumns.mp (cols.symm ▸ sm)) lt ov
+  have lift (p s : Gap w) (pm : DiagramCut.HasGap (fun p => 2 * x p) (2 * cut.left + 1) (!goingRight w q.val) p)
+      (sm : DiagramCut.HasGap (fun p => 2 * x p) (2 * cut.left + 1) (!goingRight w q.val) s) :=
+    oldNests p s (DiagramCut.mem_pieceColumns.mpr pm) (DiagramCut.mem_pieceColumns.mpr sm)
+  refine exists_enclosed_order_of_rooted_exterior_partition split base bound oldNests low below cut.overlap.symm ?_ ?_
+  · intro p mem ne
+    exact cut.nested_of_rising_in_piece low.le below lift (nearPaths p mem ne)
+      (DiagramCut.mem_pieceColumns.mp (split.partition ▸ Finset.mem_union.mpr (Or.inl (Finset.mem_insert_of_mem mem))))
+  · intro p mem ne
+    have noOuter : split.farPort ≠ g := fun eq => split.outerAbsent
+      (Eq.mp (congrArg (fun p => p ∈ split.near ∪ split.far) eq) (Finset.mem_union.mpr (Or.inr split.farMem)))
+    have noInner : split.farPort ≠ q := fun eq =>
+      Finset.disjoint_left.mp split.apart split.innerMem
+        (Eq.mp (congrArg (fun p => p ∈ split.far) eq) split.farMem)
+    have high := below split.farPort noOuter noInner
+    exact cut.nested_of_rising_in_piece (high.trans low).le below lift (farPaths p mem ne)
+      (DiagramCut.mem_pieceColumns.mp (split.partition ▸ Finset.mem_union.mpr (Or.inr mem)))
 
 /-- A separating exterior ray of a final ceiling has a rising path
 from each near gap to the lower ceiling and from each farther gap to
@@ -241,51 +352,21 @@ theorem exists_layout_of_final_ceiling_with_rooted_shortcut (cut : TwoCeilingCut
     · rw [← far, atRay] at p
       exact ((Nat.lt_succ_self _).not_ge p).elim
     · exact far.symm.trans (congrArg Fin.castSucc atRay)
-  have capOverlap : GapOverlap x q g :=
-    ⟨cut.insideSecond.1.trans_lt cut.insideFirst.2, cut.insideFirst.1.trans_lt cut.insideSecond.2⟩
   apply cut.exists_layout_of_final_ceiling_with_enclosed_exterior order injective low below
     exterior terminal enoughPrefix space _ first
   intro e short fits heading
-  obtain ⟨words, _, _, _, _, _, _, _, _, _, _, ext, _, _, oldOrders, _⟩ := fits
-  unfold HasEnclosedExteriorWallOrder
-  dsimp only
-  rw [← heading]
-  intro phase
-  obtain ⟨old, _, bound, nests⟩ := oldOrders phase
-  let outside := DiagramCut.pieceColumns (x := fun p => 2 * x p) (cut := 2 * cut.left + 1) (!goingRight w q.val)
-  have cols : words.exteriorColumns = outside := by simpa only [outside, ← heading] using ext
-  let base : PartialWallOrder phase w.get outside := restrictPartialOrder old (fun _ pm => cols.symm ▸ pm)
-  have oldNests (p s : Gap w) (pm : p ∈ outside) (sm : s ∈ outside)
-      (lt : h (gapRun w p) < h (gapRun w s)) (ov : GapOverlap x p s) :
-      InsideTunnel (coordinateInterval base.coord p) (coordinateInterval base.coord s) := by
-    exact nests p s (words.mem_exteriorColumns.mp (cols.symm ▸ pm)) (words.mem_exteriorColumns.mp (cols.symm ▸ sm)) lt ov
-  have lift (p s : Gap w) (pm : DiagramCut.HasGap (fun p => 2 * x p) (2 * cut.left + 1) (!goingRight w q.val) p)
-      (sm : DiagramCut.HasGap (fun p => 2 * x p) (2 * cut.left + 1) (!goingRight w q.val) s) :=
-    oldNests p s (DiagramCut.mem_pieceColumns.mpr pm) (DiagramCut.mem_pieceColumns.mpr sm)
-  refine exists_enclosed_order_of_rooted_exterior_split split base bound oldNests low below capOverlap ?_ ?_
+  apply cut.enclosed_exterior_of_rooted_partition split.toExteriorRayPartition low below _ _ fits heading
   · intro p mem ne
     have idx := (split.nearIndices p).mp mem
     rw [atRay] at idx
     simp only [jBefore, ite_false] at idx
-    have reaches := nearPaths p (show j.val + 1 ≤ p.val by omega)
+    exact nearPaths p (show j.val + 1 ≤ p.val by omega)
       (lt_of_le_of_ne (show p ≤ q from idx.2) ne)
-    exact cut.nested_of_rising_in_piece low.le below lift reaches
-      (DiagramCut.mem_pieceColumns.mp (split.partition ▸ Finset.mem_union.mpr (Or.inl (Finset.mem_insert_of_mem mem))))
   · intro p mem ne
-    have reaches := farPaths p (lt_of_le_of_ne (farIndex p mem) (farPort ▸ ne))
-    have noOuter : split.farPort ≠ g := by
-      intro eq
-      exact split.outerAbsent (Eq.mp (congrArg (fun p => p ∈ split.near ∪ split.far) eq)
-        (Finset.mem_union.mpr (Or.inr split.farMem)))
-    have noInner : split.farPort ≠ q := by
-      intro eq
-      have mem := split.farMem
-      rw [eq] at mem
-      exact Finset.disjoint_left.mp split.apart split.innerMem mem
-    have high := below split.farPort noOuter noInner
-    rw [farPort] at high ⊢
-    exact cut.nested_of_rising_in_piece (high.trans low).le below lift reaches
-      (DiagramCut.mem_pieceColumns.mp (split.partition ▸ Finset.mem_union.mpr (Or.inr mem)))
+    change p ≠ split.farPort at ne
+    change Rising x h p split.farPort
+    rw [farPort]
+    exact farPaths p (lt_of_le_of_ne (farIndex p mem) (farPort ▸ ne))
 
 theorem exists_layout_of_final_ceiling_with_rooted_exterior (cut : TwoCeilingCut x g q)
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
