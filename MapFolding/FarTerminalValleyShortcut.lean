@@ -110,4 +110,33 @@ theorem FarTerminalFloorRay.valley_shortcut
       exact Or.inl ((show d.HasMatch from Or.inl ⟨_,full⟩).accepted)
     · exact Or.inr (Or.inl ⟨net,closing⟩)
 
+
+/-- With no retained bridge, a terminal tail longer than the surviving
+floor forces the two-turn shortcut to use an opening match. -/
+theorem FarTerminalFloorRay.accepted_of_long_tail
+    {w : List Junction} {d : UnmarkedAscentExteriorData w} {cut reentry : Fin w.length}
+    (pair : FarTerminalFloorRay d cut reentry) (after : d.finalEast < reentry)
+    (side : reentry.val%2 = d.finalEast.val%2) (laterRay : (w.get reentry).switchWalls = true)
+    (long : cut.val-d.pos.b.start < w.length-(reentry.val+1))
+    (clear : ∀ kept : Fin w.length, (kept < cut ∨ reentry < kept) → kept.val%2 = cut.val%2 →
+      ¬ d.layout.JoinsTunnelInteriors kept reentry) : solveWordCached w = true := by
+  have nonempty : reentry.val+1 < w.length := by omega
+  have matchBound {a b : Int} {top bottom : List Ray} (fit : Arrangable a b top bottom) :
+      top.length ≤ bottom.length := by
+    induction fit with
+    | done => simp
+    | matchRay _ _ ih =>
+      simp only [List.length_cons,List.length_append]
+      omega
+  rcases pair.valley_shortcut after side laterRay nonempty with accepted | matched | crossing
+  · exact accepted
+  · obtain ⟨_,fit⟩ := matched
+    have size := matchBound fit
+    have tailSize := congrArg List.length (d.retargeted_tail_word after)
+    simp only [List.length_reverse,List.length_take,List.length_drop] at size
+    simp only [valleyLabels,List.length_map,List.length_drop] at tailSize
+    omega
+  · obtain ⟨k,retained,onPage,bridge,_⟩ := crossing
+    exact (clear k retained onPage bridge).elim
+
 end MapFolding.GluingCandidate

@@ -1,5 +1,7 @@
 import MapFolding.NearTerminalReturn
 import MapFolding.FarTerminalValleyShortcut
+import MapFolding.FarAscentReentry
+import MapFolding.FarTerminalLength
 
 /-! Follow a later visit to the descent back to its re-entry ray. -/
 
@@ -21,13 +23,16 @@ def TerminalDescentReturn {w : List Junction} (d : UnmarkedAscentExteriorData w)
         (wallInterval d.layout.wallRank d.pos.v.castSucc) ∧
       NearTerminalReturn d reentry anchor) ∨
     ((d.before ++ [d.last]).length ≤ anchor.val-1-reentry.val ∧
+      2*(d.before ++ [d.last]).length+3+(d.before ++ [d.last]).length%2 ≤ d.ending.length ∧
       reentry.val%2 = d.finalEast.val%2 ∧
       d.pos.d.ContainsGap d.layout (Fin.last (d.before ++ [d.last]).length) reentry.succ ∧
       ¬ InsideTunnel (wallInterval d.layout.wallRank reentry.castSucc)
         (wallInterval d.layout.wallRank d.finalEast.castSucc) ∧
       Arrangable 0 0 (d.before ++ [d.last]) (d.backwardTerminalSlice anchor reentry) ∧
       FarTerminalFloorBoundary d reentry ∧
-      (∀ cut, FarTerminalFloorRay d cut reentry → FarTerminalValleyOutcome d cut reentry) ∧
+      (∀ cut, FarTerminalFloorRay d cut reentry →
+        2*(d.before ++ [d.last]).length+4+((d.before ++ [d.last]).length+1)%2 ≤ d.ending.length ∧
+        FarAscentReentry d reentry ∧ FarTerminalValleyOutcome d cut reentry) ∧
       FarTerminalRetargetOutcome d reentry anchor ∧
       (FarTerminalShortening d reentry anchor → FarTerminalFloorContinuation d reentry anchor)))
 
@@ -231,10 +236,18 @@ theorem UnmarkedAscentExteriorData.descent_reentry_before {w : List Junction}
       · exact (Nat.le_add_right _ _).trans before.le
       · rw [d.terminal_finishes_word]
         exact r.isLt
-    exact Or.inr ⟨long,side,enters,leaves,matched,
+    have reachesFar : InsideTunnel (wallInterval d.layout.wallRank r.succ)
+        (wallInterval d.layout.wallRank d.finalEast.castSucc) := by
+      simpa only [ContainsGap,endsAt] using enters
+    have staysUnderAscent : InsideTunnel (wallInterval d.layout.wallRank r.succ)
+        (wallInterval d.layout.wallRank d.pos.v.castSucc) :=
+      ⟨(descentInside (Fin.last a)).1.trans enters.1,enters.2.trans (descentInside (Fin.last a)).2⟩
+    exact Or.inr ⟨long,d.length_of_far_terminal_return before ordered side long,side,enters,leaves,matched,
       d.far_terminal_floor_boundary afterEast side reentryRay enters floorProjection,
-      (fun _ pair => pair.valley_shortcut afterEast side reentryRay
-        (lt_of_le_of_lt (Nat.succ_le_of_lt ordered) anchor.isLt)),
+      (fun _ pair => ⟨pair.length_of_terminal_return before ordered side long,
+        pair.ascent_reentry before reentryRay side reachesFar staysUnderAscent,
+        pair.valley_shortcut afterEast side reentryRay
+          (lt_of_le_of_lt (Nat.succ_le_of_lt ordered) anchor.isLt)⟩),
       d.retarget_far_terminal_reentry before ordered side anchorPage leaves outsideAscent enters
         matchedPart matchedStart matchedRoute startMatch endMatch matched,
       fun shortened => shortened.exterior_floor afterEast ordered⟩

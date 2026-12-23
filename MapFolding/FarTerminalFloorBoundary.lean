@@ -13,6 +13,10 @@ structure FarTerminalFloorRay {w : List Junction} (d : UnmarkedAscentExteriorDat
     (cut reentry : Fin w.length) : Prop where
   onFloor : d.pos.b.start ≤ cut.val
   beforeWest : cut < d.pos.u
+  insideAscent : InsideTunnel (wallInterval d.layout.wallRank cut.succ)
+    (wallInterval d.layout.wallRank d.pos.v.castSucc)
+  outsideDescent : ¬ InsideTunnel (wallInterval d.layout.wallRank cut.succ)
+    (wallInterval d.layout.wallRank d.finalEast.castSucc)
   page : cut.val%2 = d.finalEast.val%2
   ray : (w.get cut).switchWalls = true
   labels : w.get cut = w.get reentry
@@ -145,7 +149,16 @@ theorem UnmarkedAscentExteriorData.far_terminal_floor_boundary
         have toggled := arrivalPhase
         rw [tunnelPhase_succ,ray,Bool.xor_true] at toggled
         rw [tunnelPhase_succ,floorRay,Bool.xor_true,floorPhase,← toggled,Bool.not_not]
-      exact Or.inl ⟨onFloor,strictlyBefore,atCut,floorRay,
+      have inAscent : InsideTunnel (t cut.succ) (t d.pos.v.castSucc) := by
+        have ends := d.suffix.finish
+        change cut.val < d.pos.u.val at strictlyBefore
+        let j : Fin (d.suffix.rays.length+1) := ⟨floor.count+1,by omega⟩
+        have eq : d.suffix.floor.gap j = cut.succ := Fin.ext (by
+          change d.suffix.floor.start+(floor.count+1) = cut.val+1
+          omega)
+        rw [← eq]
+        exact d.suffix.inside j
+      exact Or.inl ⟨onFloor,strictlyBefore,inAscent,outside,atCut,floorRay,
         ray_label_eq_of_reversed_nested_tunnels d.layout floorRay ray reversePhase nested.2 nested.1,
         floorPhase.trans arrivalPhase.symm,nested.2,nested.1⟩
     · exact Or.inr crosses
