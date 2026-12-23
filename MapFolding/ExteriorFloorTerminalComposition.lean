@@ -1,4 +1,5 @@
 import MapFolding.ExteriorFloorReturn
+import MapFolding.FloorPromotionGeometry
 import MapFolding.NearTerminalReturn
 import MapFolding.ShortcutComposition
 
@@ -68,7 +69,9 @@ def ExteriorFloorTerminalOutcome {w : List Junction} (d : UnmarkedAscentExterior
       let reduced := exteriorFloorTerminalWord w cut d.suffix.entry reentry anchor r label
       let floorShortened := w.take cut.val ++ r.junction :: w.drop (d.suffix.entry.val+1)
       reduced.length < w.length ∧ solveWordCached reduced = true ∧
-        (solveWordCached floorShortened = true ∨ BlockedFourTurnTerminalPromotion floorShortened reduced)
+        ((solveWordCached floorShortened = true ∧
+            (solveWordCached w ≠ true → BlockedFourTurnFloorPromotion w floorShortened)) ∨
+          BlockedFourTurnTerminalPromotion floorShortened reduced)
 
 /-- If the near terminal return is clear, its replacement ray cannot
 obstruct the floor shortcut: the former has both ends outside the ascent
@@ -81,6 +84,7 @@ theorem NearTerminalReturn.compose_exterior_floor_return
     (later : d.terminal.junction d.departure.edge < reentry)
     (floorStep : ExteriorFloorReturnStep d.layout cut d.suffix.entry
       (d.terminal.junction d.departure.edge) r)
+    (floorExpansion : FloorShortcutExpansion w (w.take cut.val ++ r.junction :: w.drop (d.suffix.entry.val+1)))
     (inner : InsideTunnel (wallInterval d.layout.wallRank cut.castSucc)
       (wallInterval d.layout.wallRank (d.terminal.junction d.departure.edge).castSucc))
     (smaller : ∀ v : List Junction, v.length < w.length →
@@ -143,21 +147,15 @@ theorem NearTerminalReturn.compose_exterior_floor_return
       ((flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode false reduced.get)).mpr normalized)
     let floorShortened := w.take cut.val ++ r.junction :: w.drop (d.suffix.entry.val+1)
     refine Or.inr (Or.inr ⟨label,expands,short,accepted,?_⟩)
+    have turns : floorShortened.filter (fun j => !j.switchWalls) =
+        [Junction.east,Junction.west,Junction.east,Junction.east] :=
+      floorStep.filter_turns.trans d.four_turn_word
     by_cases restored : solveWordCached floorShortened = true
-    · exact Or.inl restored
+    · exact Or.inl ⟨restored,fun rejected =>
+        (floorExpansion.blocked_promotion_of_shorter_accepted rejected restored).with_four_turn_geometry turns⟩
     · have shifted : TerminalWordExpansion floorShortened reduced
           (reentry.val-(d.suffix.entry.val-cut.val)) :=
         TerminalWordExpansion.shorten_prefix expands floorStep.ordered before r.junction
-      have noTurns (rays : List Ray) : (valleyLabels rays).filter (fun j => !j.switchWalls) = [] := by
-        apply List.filter_eq_nil_iff.mpr
-        intro j mem
-        obtain ⟨ray,_,rfl⟩ := List.mem_map.mp mem
-        cases ray <;> decide
-      have turns : floorShortened.filter (fun j => !j.switchWalls) =
-          [Junction.east,Junction.west,Junction.east,Junction.east] := by
-        rw [show floorShortened.filter (fun j => !j.switchWalls) = _ from floorStep.filter_turns]
-        simp only [d.read,List.filter_append,noTurns,List.nil_append,List.append_nil]
-        decide
       exact Or.inr ((shifted.blocked_promotion_of_shorter_accepted restored accepted).with_four_turn_geometry turns)
   · exact Or.inl crossing
 

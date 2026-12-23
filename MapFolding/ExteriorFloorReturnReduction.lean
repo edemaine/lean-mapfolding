@@ -1,6 +1,7 @@
 import MapFolding.ExteriorFloorReturn
 import MapFolding.ExteriorFloorShortcut
 import MapFolding.OpeningReturnAscent
+import MapFolding.FloorShortcutExpansion
 
 /-! Lift a matched terminal departure through a return across the floor. -/
 
@@ -43,6 +44,7 @@ theorem reduce_exterior_floor_return
     let cut := ((reverseRayRun intervals.priorRays intervals.prior).junction j).rev
     ∃ r : Ray, balance (intervals.priorRays.reverse.take j.val) = r.turn ∧
       ExteriorFloorReturnStep layout cut suffix.entry (terminal.junction departure.edge) r ∧
+      FloorShortcutExpansion w (w.take cut.val ++ r.junction :: w.drop (suffix.entry.val+1)) ∧
       ((let reduced := w.take cut.val ++ r.junction :: w.drop (suffix.entry.val+1)
         reduced.length < w.length ∧ reduced.Sublist w ∧ FlatFoldable (Assignment.fromJunctions first reduced.get) ∧
         ((MatchedTerminalDeparture reduced ∨ DescentWithinFloorWindow reduced) →
@@ -68,98 +70,120 @@ theorem reduce_exterior_floor_return
     terminalStart terminalReads departure
   obtain ⟨r,weight,placement,shortcut⟩ := exterior_floor_return_shortens_or_has_crossing_ray intervals aligned
     entryRay depRay j route start finish page inner
-  refine ⟨r,weight,placement,?_⟩
+  let openingRay := intervals.priorRays.reverse.get j
+  let lead := (intervals.priorRays.reverse.drop (j.val+1)).reverse
+  let block := (intervals.priorRays.reverse.take j.val).reverse
+  have parts : intervals.priorRays = lead ++ openingRay :: block := by
+    have split : intervals.priorRays.reverse =
+        intervals.priorRays.reverse.take j.val ++
+          openingRay :: intervals.priorRays.reverse.drop (j.val+1) :=
+      (List.take_append_drop j.val _).symm.trans
+        (congrArg ((intervals.priorRays.reverse.take j.val) ++ · )
+          (List.drop_eq_getElem_cons j.isLt))
+    simpa only [lead,block,List.reverse_reverse,List.reverse_append,List.reverse_cons,
+      List.append_assoc,List.singleton_append] using congrArg List.reverse split
+  have floorShape : floor = lead ++ openingRay :: block ++ intervals.label :: suffix.rays := by
+    refine suffix.split.symm.trans ?_
+    refine (congrArg (· ++ suffix.rays) intervals.prefixRead).trans ?_
+    rw [parts]
+    simp only [List.cons_append,List.append_assoc,List.nil_append]
+  have openingRead : w.get cut = openingRay.junction := by
+    have reads := reverseRayRun_read _ _ intervals.priorReads j
+    change (w.get cut).reverseTurn = openingRay.junction at reads
+    have same := congrArg Junction.reverseTurn reads
+    have rayTurn : openingRay.junction.reverseTurn = openingRay.junction := by
+      cases openingRay <;> rfl
+    simpa only [Junction.reverseTurn_reverseTurn,rayTurn] using same
+  have departureRead : w.get edge = intervals.label.junction := by
+    have dropRead := List.drop_eq_getElem_cons departure.edge.isLt
+    change ending.drop departure.edge.val = ending[departure.edge.val] :: ending.drop (departure.edge.val+1)
+      at dropRead
+    rw [intervals.continues] at dropRead
+    rw [terminalReads]
+    exact congrArg Ray.junction (List.cons.inj dropRead).1.symm
+  have labelsOpposite : openingRay ≠ intervals.label := by
+    intro same
+    exact opposite (openingRead.trans (same ▸ departureRead.symm))
+  have base : intervals.prior.start = pos.b.start := by
+    have lastAt := intervals.priorAt
+    have begins := suffix.entryAt
+    have offset := suffix.offset
+    rw [intervals.prefixRead,List.length_append,List.length_singleton] at offset
+    omega
+  have readCut : cut.val = pos.b.start+lead.length := by
+    have cutRead : cut = intervals.prior.junction (j.cast List.length_reverse).rev := by
+      change ex.rev = _
+      rw [show ex = _ from reverseRayRun_junction _ _ _,Fin.rev_rev]
+    have count := congrArg List.length parts
+    have blockLen : block.length = j.val := by
+      rw [show block.length = (intervals.priorRays.reverse.take j.val).length from List.length_reverse]
+      exact List.length_take_of_le j.isLt.le
+    rw [cutRead]
+    change intervals.prior.start+((j.cast List.length_reverse).rev).val = _
+    simp only [Fin.val_rev,Fin.val_cast,List.length_append,List.length_cons,blockLen] at *
+    omega
+  let front := valleyLabels left ++ [Junction.east] ++ valleyLabels lead
+  let removed := openingRay.junction :: valleyLabels block ++ [intervals.label.junction]
+  let tail := valleyLabels suffix.rays ++ [Junction.west,Junction.east] ++
+    valleyLabels (before ++ [last]) ++ [Junction.east] ++ valleyLabels ending
+  have split : w = (front ++ removed) ++ tail := by
+    rw [read,floorShape]
+    simp only [front,removed,tail,valleyLabels,List.map_append,List.map_cons,List.append_assoc,
+      List.cons_append,List.map_nil,List.nil_append]
+    have rayLabel (a : Ray) : (if a = Ray.north then Junction.north else Junction.south) = a.junction := by
+      cases a <;> rfl
+    rw [rayLabel,rayLabel]
+  have frontLen : front.length = cut.val := by
+    rw [readCut,pos.bStart]
+    simp only [front,valleyLabels,List.length_append,List.length_map,List.length_singleton]
+  have removedLen : (front ++ removed).length = suffix.entry.val+1 := by
+    have splitLen : intervals.priorRays.length = lead.length+(block.length+1) := by
+      have sizes := congrArg List.length parts
+      simpa only [List.length_append,List.length_cons,Nat.add_comm 1] using sizes
+    have offset := suffix.offset
+    have entryAt := suffix.entryAt
+    rw [intervals.prefixRead,List.length_append,List.length_singleton] at offset
+    calc
+      (front ++ removed).length = cut.val+(block.length+2) := by
+        rw [List.length_append,frontLen]
+        simp only [removed,valleyLabels,List.length_cons,List.length_append,List.length_map,
+          List.length_nil]
+      _ = suffix.entry.val+1 := by omega
+  have takeRead : w.take cut.val = front := by
+    calc
+      w.take cut.val = (front ++ (removed ++ tail)).take cut.val :=
+        congrArg (List.take cut.val) (split.trans (List.append_assoc _ _ _))
+      _ = front := by rw [← frontLen,List.take_append_of_le_length le_rfl,List.take_length]
+  have dropRead : w.drop (suffix.entry.val+1) = tail := by
+    calc
+      w.drop (suffix.entry.val+1) = ((front ++ removed) ++ tail).drop (suffix.entry.val+1) :=
+        congrArg (List.drop (suffix.entry.val+1)) split
+      _ = tail := by rw [← removedLen]; exact List.drop_left
+  have blockWeight : balance block = r.turn := by rw [balance_reverse]; exact weight
+  have frontTurns : front.filter (fun t => !t.switchWalls) = [Junction.east] := by
+    have noTurns (rays : List Ray) : (valleyLabels rays).filter (fun t => !t.switchWalls) = [] := by
+      apply List.filter_eq_nil_iff.mpr
+      intro t mem
+      obtain ⟨x,_,rfl⟩ := List.mem_map.mp mem
+      cases x <;> decide
+    simp only [front,List.filter_append,noTurns,List.nil_append,List.append_nil]
+    decide
+  have expansion : FloorShortcutExpansion w (w.take cut.val ++ r.junction :: w.drop (suffix.entry.val+1)) := by
+    rw [takeRead,dropRead]
+    rcases return_block_is_balanced_insertion labelsOpposite blockWeight with ⟨rfl,zero⟩ | ⟨rfl,zero⟩
+    · refine ⟨front ++ [openingRay.junction],tail,block ++ [intervals.label],?_,by simp,zero,?_,?_⟩
+      · rw [List.filter_append,frontTurns]
+        cases openingRay <;> rfl
+      · simpa only [removed,valleyLabels,Ray.junction,List.map_append,List.map_cons,List.map_nil,List.append_assoc,
+          List.singleton_append,List.cons_append,List.nil_append] using split
+      · simp only [List.append_assoc,List.singleton_append]
+    · refine ⟨front,intervals.label.junction :: tail,openingRay :: block,frontTurns,List.cons_ne_nil _ _,
+          zero,?_,rfl⟩
+      simpa only [removed,valleyLabels,Ray.junction,List.map_append,List.map_cons,List.map_nil,List.append_assoc,
+        List.singleton_append,List.cons_append,List.nil_append] using split
+  refine ⟨r,weight,placement,expansion,?_⟩
   rcases shortcut with ⟨shorter,order,col,location,compares⟩ | ⟨k,retained,kPage,bridge,cross⟩
   · have folded := (flatFoldable_iff_tunnelWallOrder _ _).mpr ⟨order⟩
-    let openingRay := intervals.priorRays.reverse.get j
-    let lead := (intervals.priorRays.reverse.drop (j.val+1)).reverse
-    let block := (intervals.priorRays.reverse.take j.val).reverse
-    have parts : intervals.priorRays = lead ++ openingRay :: block := by
-      have split : intervals.priorRays.reverse =
-          intervals.priorRays.reverse.take j.val ++
-            openingRay :: intervals.priorRays.reverse.drop (j.val+1) :=
-        (List.take_append_drop j.val _).symm.trans
-          (congrArg ((intervals.priorRays.reverse.take j.val) ++ · )
-            (List.drop_eq_getElem_cons j.isLt))
-      simpa only [lead,block,List.reverse_reverse,List.reverse_append,List.reverse_cons,
-        List.append_assoc,List.singleton_append] using congrArg List.reverse split
-    have floorShape : floor = lead ++ openingRay :: block ++ intervals.label :: suffix.rays := by
-      refine suffix.split.symm.trans ?_
-      refine (congrArg (· ++ suffix.rays) intervals.prefixRead).trans ?_
-      rw [parts]
-      simp only [List.cons_append,List.append_assoc,List.nil_append]
-    have openingRead : w.get cut = openingRay.junction := by
-      have reads := reverseRayRun_read _ _ intervals.priorReads j
-      change (w.get cut).reverseTurn = openingRay.junction at reads
-      have same := congrArg Junction.reverseTurn reads
-      have rayTurn : openingRay.junction.reverseTurn = openingRay.junction := by
-        cases openingRay <;> rfl
-      simpa only [Junction.reverseTurn_reverseTurn,rayTurn] using same
-    have departureRead : w.get edge = intervals.label.junction := by
-      have dropRead := List.drop_eq_getElem_cons departure.edge.isLt
-      change ending.drop departure.edge.val = ending[departure.edge.val] :: ending.drop (departure.edge.val+1)
-        at dropRead
-      rw [intervals.continues] at dropRead
-      rw [terminalReads]
-      exact congrArg Ray.junction (List.cons.inj dropRead).1.symm
-    have labelsOpposite : openingRay ≠ intervals.label := by
-      intro same
-      exact opposite (openingRead.trans (same ▸ departureRead.symm))
-    have base : intervals.prior.start = pos.b.start := by
-      have lastAt := intervals.priorAt
-      have begins := suffix.entryAt
-      have offset := suffix.offset
-      rw [intervals.prefixRead,List.length_append,List.length_singleton] at offset
-      omega
-    have readCut : cut.val = pos.b.start+lead.length := by
-      have cutRead : cut = intervals.prior.junction (j.cast List.length_reverse).rev := by
-        change ex.rev = _
-        rw [show ex = _ from reverseRayRun_junction _ _ _,Fin.rev_rev]
-      have count := congrArg List.length parts
-      have blockLen : block.length = j.val := by
-        rw [show block.length = (intervals.priorRays.reverse.take j.val).length from List.length_reverse]
-        exact List.length_take_of_le j.isLt.le
-      rw [cutRead]
-      change intervals.prior.start+((j.cast List.length_reverse).rev).val = _
-      simp only [Fin.val_rev,Fin.val_cast,List.length_append,List.length_cons,blockLen] at *
-      omega
-    let front := valleyLabels left ++ [Junction.east] ++ valleyLabels lead
-    let removed := openingRay.junction :: valleyLabels block ++ [intervals.label.junction]
-    let tail := valleyLabels suffix.rays ++ [Junction.west,Junction.east] ++
-      valleyLabels (before ++ [last]) ++ [Junction.east] ++ valleyLabels ending
-    have split : w = (front ++ removed) ++ tail := by
-      rw [read,floorShape]
-      simp only [front,removed,tail,valleyLabels,List.map_append,List.map_cons,List.append_assoc,
-        List.cons_append,List.map_nil,List.nil_append]
-      have rayLabel (a : Ray) : (if a = Ray.north then Junction.north else Junction.south) = a.junction := by
-        cases a <;> rfl
-      rw [rayLabel,rayLabel]
-    have frontLen : front.length = cut.val := by
-      rw [readCut,pos.bStart]
-      simp only [front,valleyLabels,List.length_append,List.length_map,List.length_singleton]
-    have removedLen : (front ++ removed).length = suffix.entry.val+1 := by
-      have splitLen : intervals.priorRays.length = lead.length+(block.length+1) := by
-        have sizes := congrArg List.length parts
-        simpa only [List.length_append,List.length_cons,Nat.add_comm 1] using sizes
-      have offset := suffix.offset
-      have entryAt := suffix.entryAt
-      rw [intervals.prefixRead,List.length_append,List.length_singleton] at offset
-      calc
-        (front ++ removed).length = cut.val+(block.length+2) := by
-          rw [List.length_append,frontLen]
-          simp only [removed,valleyLabels,List.length_cons,List.length_append,List.length_map,
-            List.length_nil]
-        _ = suffix.entry.val+1 := by omega
-    have takeRead : w.take cut.val = front := by
-      calc
-        w.take cut.val = (front ++ (removed ++ tail)).take cut.val :=
-          congrArg (List.take cut.val) (split.trans (List.append_assoc _ _ _))
-        _ = front := by rw [← frontLen,List.take_append_of_le_length le_rfl,List.take_length]
-    have dropRead : w.drop (suffix.entry.val+1) = tail := by
-      calc
-        w.drop (suffix.entry.val+1) = ((front ++ removed) ++ tail).drop (suffix.entry.val+1) :=
-          congrArg (List.drop (suffix.entry.val+1)) split
-        _ = tail := by rw [← removedLen]; exact List.drop_left
     have foldedShape : w.take cut.val ++ r.junction :: w.drop (suffix.entry.val+1) =
         valleyLabels left ++ [Junction.east] ++ valleyLabels (lead ++ r :: suffix.rays) ++
           [Junction.west] ++ valleyLabels [] ++ [Junction.east] ++ valleyLabels (before ++ [last]) ++
@@ -168,7 +192,6 @@ theorem reduce_exterior_floor_return
       simp only [front,tail,valleyLabels,List.map_append,List.map_cons,List.map_nil,List.append_assoc,
         List.nil_append,List.cons_append]
       cases r <;> rfl
-    have blockWeight : balance block = r.turn := by rw [balance_reverse]; exact weight
     have keeps : (w.take cut.val ++ r.junction :: w.drop (suffix.entry.val+1)).Sublist w := by
       have retained : [r.junction].Sublist removed := by
         apply List.singleton_sublist.mpr

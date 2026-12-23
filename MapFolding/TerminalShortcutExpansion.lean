@@ -163,6 +163,46 @@ theorem TerminalWordExpansion.blocked_visible_cut_of_rejected
       (by rwa [readLeft,readRight] at read) checked readMarks isCovered nonempty fit endpoints).accepted)
   · exact Or.inl fit
 
+/-- A checked drawing of a balanced insertion leaves the insertion gap
+covered, and every valid placement changes a balance above it, if the
+word with the insertion is rejected. -/
+theorem blocked_ray_placement_at_gap_of_rejected {w : List Junction}
+    (rejected : solveWordCached w ≠ true) (past future : List Run) (r : Run) (pre post : List Mark)
+    (gap : List Ray)
+    (read : w = (word (past ++ [{r with marks := []}]) ++ markWord pre) ++ valleyLabels gap ++
+      (markWord post ++ nextTurn r future ++ word future))
+    (nonempty : gap ≠ []) (balanced : balance gap = 0)
+    (checked : check (past ++ r :: future) = true) (readMarks : r.marks = pre ++ post) :
+    let base := past ++ r :: future
+    let g := r.gapBetweenMarks pre post
+    constrained base r g.1 g.2 = true ∧
+    ∀ added, added.map Prod.snd = gap → VisibleRayPlacement base r g.1 g.2 added →
+      ∃ s ∈ base, r.height < s.height ∧ ∃ a b, (a,b) ∈ s.segments ∧
+        constrained base s a b = true ∧
+        balanceWhere (fun m => a < m.1 && m.1 < b && visible base r s m.1) added ≠ 0 := by
+  classical
+  dsimp only
+  let base := past ++ r :: future
+  have covered : constrained base r (r.gapBetweenMarks pre post).1 (r.gapBetweenMarks pre post).2 = true := by
+    by_contra wrong
+    rw [Bool.not_eq_true] at wrong
+    exact rejected (HasBalancedInsertionAtUnconstrainedGap.accepted
+      ⟨past,future,r,pre,post,gap,read,nonempty,balanced,checked,readMarks,wrong⟩)
+  refine ⟨covered,?_⟩
+  intro added labels placed
+  by_contra blocked
+  have balances : PromotionBalanceAbove base r added := by
+    intro s sm _ a b segment covers
+    by_cases above : r.height < s.height
+    · by_contra wrong
+      exact blocked ⟨s,sm,above,a,b,segment,covers,wrong⟩
+    · simp [balanceWhere,visible,above,balance]
+  have markerRead : markWord added = valleyLabels gap := by
+    rw [← labels]
+    simp only [markWord,valleyLabels,List.map_map,Function.comp_def]
+  exact rejected (HasInsertionOfVisibleRays.accepted
+    ⟨past,future,r,pre,added,post,by rwa [markerRead],checked,readMarks,placed,balances⟩)
+
 /-- Promoting any arranged choice of visible markers would disturb the
 balance of a covered segment above the gap in a rejected expansion. -/
 theorem TerminalWordExpansion.unbalanced_placement_of_rejected
@@ -183,29 +223,11 @@ theorem TerminalWordExpansion.unbalanced_placement_of_rejected
           ∃ s ∈ base, r.height < s.height ∧ ∃ a b, (a,b) ∈ s.segments ∧
             constrained base s a b = true ∧
             balanceWhere (fun m => a < m.1 && m.1 < b && visible base r s m.1) added ≠ 0 := by
-  classical
-  obtain ⟨left,right,gap,nonempty,balanced,read,short,terminal,covered⟩ :=
-    expands.constrained_cut_of_rejected rejected
+  obtain ⟨left,right,gap,_,nonempty,balanced,read,short,terminal⟩ := expands
   refine ⟨left,right,gap,nonempty,balanced,read,short,terminal,?_⟩
   intro past future r pre post readLeft readRight checked readMarks
-  dsimp only
-  refine ⟨covered past future r pre post readLeft readRight checked readMarks,?_⟩
-  intro added labels placed
-  by_contra blocked
-  let base := past ++ r :: future
-  have balances : PromotionBalanceAbove base r added := by
-    intro s sm _ a b segment covered
-    by_cases above : r.height < s.height
-    · by_contra wrong
-      exact blocked ⟨s,sm,above,a,b,segment,covered,wrong⟩
-    · simp [balanceWhere,visible,above,balance]
-  have markerRead : markWord added = valleyLabels gap := by
-    rw [← labels]
-    simp only [markWord,valleyLabels,List.map_map,Function.comp_def]
-  exact rejected (HasInsertionOfVisibleRays.accepted
-    ⟨past,future,r,pre,added,post,by rwa [markerRead,← readLeft,← readRight],
-      checked,readMarks,placed,balances⟩)
-
+  exact blocked_ray_placement_at_gap_of_rejected rejected past future r pre post gap
+    (by rwa [← readLeft,← readRight]) nonempty balanced checked readMarks
 
 /-- A checked drawing at the expansion cut of a shorter terminal
 shortcut, with the balance obstruction for every possible placement. -/

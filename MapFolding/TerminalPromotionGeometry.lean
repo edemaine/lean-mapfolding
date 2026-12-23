@@ -21,7 +21,9 @@ private theorem BlockedTerminalPromotionAt.turns
   rw [read,List.filter_append,List.filter_append,raysOnly,List.append_nil,word_through_run,marks]
   simp only [markWord,List.map_append,nextTurn,word,List.append_nil,List.filter_append,List.append_assoc]
 
-private theorem read_four_turn_run_heights {past : List Run} {r : Run}
+/-- The four turns of the compass word locate the five runs and their
+successive height comparisons in any checked drawing. -/
+theorem read_four_turn_run_heights {past : List Run} {r : Run}
     (checked : RayDiagram.check (past ++ [r]) = true)
     (turns : (word (past ++ [r])).filter (fun j => !j.switchWalls) =
       [Junction.east,Junction.west,Junction.east,Junction.east]) :

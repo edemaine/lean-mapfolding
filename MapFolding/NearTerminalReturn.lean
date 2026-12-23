@@ -8,6 +8,16 @@ namespace MapFolding.GluingCandidate
 
 open JunctionInterval RayMatching TunnelWallOrder StackAssembly
 
+theorem UnmarkedAscentExteriorData.four_turn_word {w : List Junction} (d : UnmarkedAscentExteriorData w) :
+    w.filter (fun j => !j.switchWalls) = [.east,.west,.east,.east] := by
+  have noTurns (rays : List Ray) : (valleyLabels rays).filter (fun j => !j.switchWalls) = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro j mem
+    obtain ⟨ray,_,rfl⟩ := List.mem_map.mp mem
+    cases ray <;> decide
+  simp only [d.read,List.filter_append,noTurns,List.nil_append,List.append_nil]
+  decide
+
 /-- A near terminal return supplies a shorter word and a balanced
 expansion. The retained walls either fit its shortcut or obstruct it. -/
 def NearTerminalReturn {w : List Junction} (d : UnmarkedAscentExteriorData w)
@@ -56,17 +66,8 @@ theorem NearTerminalReturn.blocked_promotion_or_crossing
       reduced.length < w.length ∧ BlockedFourTurnTerminalPromotion w reduced ∧
         ClearsEarlierAscentReturns d reentry anchor) ∨ RetainedNearTerminalCrossing d reentry anchor := by
   obtain ⟨label,expands,⟨short,accepted,clear⟩ | crossing⟩ := found.shorter_accepted_or_crossing ordered smaller
-  · have noTurns (rays : List Ray) : (valleyLabels rays).filter (fun j => !j.switchWalls) = [] := by
-      apply List.filter_eq_nil_iff.mpr
-      intro j mem
-      obtain ⟨ray,_,rfl⟩ := List.mem_map.mp mem
-      cases ray <;> decide
-    have turns : w.filter (fun j => !j.switchWalls) =
-        [Junction.east,Junction.west,Junction.east,Junction.east] := by
-      simp only [d.read,List.filter_append,noTurns,List.nil_append,List.append_nil]
-      decide
-    exact Or.inl ⟨label,short,
-      (TerminalWordExpansion.blocked_promotion_of_shorter_accepted expands rejected accepted).with_four_turn_geometry turns,clear⟩
+  · exact Or.inl ⟨label,short,
+      (TerminalWordExpansion.blocked_promotion_of_shorter_accepted expands rejected accepted).with_four_turn_geometry d.four_turn_word,clear⟩
   · exact Or.inr crossing
 
 private theorem UnmarkedAscentExteriorData.terminal_shortcut_expansion
