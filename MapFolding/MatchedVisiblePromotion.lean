@@ -55,30 +55,24 @@ private theorem adjacent_mark_pair_of_clear {marks : List Mark}
             (List.pairwise_cons.mp tailOrder).1 _ nRest⟩).elim
       · exact List.mem_cons_of_mem _ (ih tailOrder mTail nTail (fun p mem => clear p (List.mem_cons_of_mem _ mem)))
 
-/-- A subset matched with zero balance between the markers of a covered
-gap can be promoted to its run. No higher run may start or end inside
-the gap. -/
-theorem exists_check_promote_matching_visible_sequence {past future : List Run} {r : Run}
-    (checked : check (past ++ r :: future) = true)
-    (pre post : List Mark) (read : r.marks = pre ++ post)
-    (rays : List Ray) (nonempty : rays ≠ [])
-    (covered : let g := r.gapBetweenMarks pre post
-      constrained (past ++ r :: future) r g.1 g.2 = true)
-    (fit : let g := r.gapBetweenMarks pre post
-      Arrangable 0 0 rays ((visibleInTraversalOrder (past ++ r :: future) r g.1 g.2).map Prod.snd))
-    (upperEnds : let g := r.gapBetweenMarks pre post
-      ∀ s ∈ past ++ r :: future, r.height < s.height →
-        ¬ (g.1 < s.start ∧ s.start < g.2) ∧ ¬ (g.1 < s.finish ∧ s.finish < g.2)) :
-    ∃ added : List Mark, added.map Prod.snd = rays ∧
-      check (past ++ {r with marks := pre ++ added ++ post} :: future) = true := by
-  let runs := past ++ r :: future
-  let g := r.gapBetweenMarks pre post
-  let visible := visibleInTraversalOrder runs r g.1 g.2
+/-- A chosen subsequence, in traversal order, whose omitted visible
+rays balance before, after and between the chosen rays. -/
+def VisibleRayPlacement (runs : List Run) (r : Run) (lo hi : Nat) (added : List Mark) : Prop :=
+  let visible := visibleInTraversalOrder runs r lo hi
+  let bottom := if r.forward then visible else visible.reverse
+  let chosen := if r.forward then added else added.reverse
+  added ≠ [] ∧ added.Sublist visible ∧ BoundaryBalances 0 0 chosen bottom ∧
+    ∀ pair ∈ chosen.zip chosen.tail, gapBalance pair.1.1 pair.2.1 bottom = 0
+
+/-- Realize an arranged ray word by choosing visible markers. -/
+theorem exists_visible_ray_placement {runs : List Run} (checked : check runs = true)
+    (r : Run) (lo hi : Nat) {rays : List Ray} (nonempty : rays ≠ [])
+    (fit : Arrangable 0 0 rays ((visibleInTraversalOrder runs r lo hi).map Prod.snd)) :
+    ∃ added : List Mark, added.map Prod.snd = rays ∧ VisibleRayPlacement runs r lo hi added := by
+  let visible := visibleInTraversalOrder runs r lo hi
   let bottom := if r.forward then visible else visible.reverse
   let top := if r.forward then rays else rays.reverse
-  have rMem : r ∈ runs := List.mem_append_right _ List.mem_cons_self
-  have ordered := List.all_eq_true.mp (ordered_of_check checked) r rMem
-  have visibleSorted := sorted_visibleInTraversalOrder checked r g.1 g.2
+  have visibleSorted := sorted_visibleInTraversalOrder checked r lo hi
   have sorted : bottom.Pairwise fun m n => m.1 < n.1 := by
     cases dir : r.forward <;>
       simpa only [bottom,dir,ite_true,ite_false,Bool.false_eq_true,List.pairwise_reverse] using visibleSorted
@@ -86,11 +80,6 @@ theorem exists_check_promote_matching_visible_sequence {past future : List Run} 
     cases dir : r.forward
     · simpa only [bottom,top,dir,ite_false,Bool.false_eq_true,List.map_reverse,Int.neg_zero] using fit.reverse
     · simpa only [bottom,top,dir,ite_true] using fit
-  have visiblePerm : visible.Perm (visibleMarks runs r g.1 g.2) := List.mergeSort_perm _ _
-  have represents : bottom.Perm (visibleMarks runs r g.1 g.2) := by
-    cases dir : r.forward
-    · simpa only [bottom,dir,Bool.false_eq_true,ite_false] using (List.reverse_perm visible).trans visiblePerm
-    · simpa only [bottom,dir,ite_true] using visiblePerm
   obtain ⟨chosen,colors,sub,ends,internal⟩ := matched.positioned bottom rfl sorted
   let added := if r.forward then chosen else chosen.reverse
   have addedColors : added.map Prod.snd = rays := by
@@ -98,45 +87,69 @@ theorem exists_check_promote_matching_visible_sequence {past future : List Run} 
     · simp only [added,top,dir,Bool.false_eq_true,ite_false,List.map_reverse] at colors ⊢
       rw [colors,List.reverse_reverse]
     · simpa only [added,top,dir,ite_true] using colors
+  have addedNonempty : added ≠ [] := by
+    intro empty
+    exact nonempty (by simpa only [empty,List.map_nil] using addedColors.symm)
+  refine ⟨added,addedColors,addedNonempty,?_,?_,?_⟩
+  · cases dir : r.forward
+    · simpa only [added,bottom,dir,Bool.false_eq_true,ite_false,List.reverse_reverse] using sub.reverse
+    · simpa only [added,bottom,dir,ite_true] using sub
+  · change BoundaryBalances 0 0 (if r.forward then added else added.reverse) bottom
+    cases dir : r.forward <;>
+      simpa only [added,dir,Bool.false_eq_true,ite_true,ite_false,List.reverse_reverse] using ends
+  · change ∀ pair ∈ (if r.forward then added else added.reverse).zip
+      (if r.forward then added else added.reverse).tail, gapBalance pair.1.1 pair.2.1 bottom = 0
+    cases dir : r.forward <;>
+      simpa only [added,dir,Bool.false_eq_true,ite_true,ite_false,List.reverse_reverse] using internal
+
+/-- A chosen balanced placement preserves the checker exactly when
+its contributions to other covered segments balance. -/
+theorem check_promote_visible_ray_placement_iff {past future : List Run} {r : Run}
+    (checked : check (past ++ r :: future) = true) (pre added post : List Mark)
+    (read : r.marks = pre ++ post)
+    (placed : let g := r.gapBetweenMarks pre post
+      VisibleRayPlacement (past ++ r :: future) r g.1 g.2 added) :
+    check (past ++ {r with marks := pre ++ added ++ post} :: future) = true ↔
+      PromotionBalanceAbove (past ++ r :: future) r added := by
+  let runs := past ++ r :: future
+  let g := r.gapBetweenMarks pre post
+  let visible := visibleInTraversalOrder runs r g.1 g.2
+  let bottom := if r.forward then visible else visible.reverse
+  let chosen := if r.forward then added else added.reverse
+  obtain ⟨nonempty,addedSub,ends,internal⟩ := placed
+  change added.Sublist visible at addedSub
+  change BoundaryBalances 0 0 chosen bottom at ends
+  change ∀ pair ∈ chosen.zip chosen.tail, gapBalance pair.1.1 pair.2.1 bottom = 0 at internal
+  have sub : chosen.Sublist bottom := by
+    cases dir : r.forward
+    · simpa only [chosen,bottom,dir,Bool.false_eq_true,ite_false] using addedSub.reverse
+    · simpa only [chosen,bottom,dir,ite_true] using addedSub
   have chosenNonempty : chosen ≠ [] := by
     intro empty
-    have topEmpty : top = [] := by simpa only [empty,List.map_nil] using colors.symm
     apply nonempty
     cases dir : r.forward
-    · simpa only [top,dir,Bool.false_eq_true,ite_false,List.reverse_eq_nil_iff] using topEmpty
-    · simpa only [top,dir,ite_true] using topEmpty
-  have chosenSorted := sorted.sublist sub
-  have addedSorted : added.Pairwise (fun m n => if r.forward then m.1 < n.1 else n.1 < m.1) := by
+    · simpa only [chosen,dir,Bool.false_eq_true,ite_false,List.reverse_reverse,List.reverse_nil] using
+        congrArg List.reverse empty
+    · simpa only [chosen,dir,ite_true] using empty
+  have rMem : r ∈ runs := List.mem_append_right _ List.mem_cons_self
+  have ordered := List.all_eq_true.mp (ordered_of_check checked) r rMem
+  have visibleSorted := sorted_visibleInTraversalOrder checked r g.1 g.2
+  have sorted : bottom.Pairwise fun m n => m.1 < n.1 := by
     cases dir : r.forward <;>
-      simpa only [added,dir,ite_true,ite_false,Bool.false_eq_true,List.pairwise_reverse] using chosenSorted
-  have chosenVisible {m : Mark} (mem : m ∈ chosen) : m ∈ visible :=
-    visiblePerm.mem_iff.mpr (represents.mem_iff.mp (sub.subset mem))
-  have addedVisible {m : Mark} (mem : m ∈ added) : m ∈ visible := by
-    apply chosenVisible
-    cases dir : r.forward <;> simpa only [added,dir,ite_true,ite_false,Bool.false_eq_true,List.mem_reverse] using mem
+      simpa only [bottom,dir,ite_true,ite_false,Bool.false_eq_true,List.pairwise_reverse] using visibleSorted
+  have visiblePerm : visible.Perm (visibleMarks runs r g.1 g.2) := List.mergeSort_perm _ _
+  have represents : bottom.Perm (visibleMarks runs r g.1 g.2) := by
+    cases dir : r.forward
+    · simpa only [bottom,dir,Bool.false_eq_true,ite_false] using (List.reverse_perm visible).trans visiblePerm
+    · simpa only [bottom,dir,ite_true] using visiblePerm
+  have chosenSorted := sorted.sublist sub
+  have addedSorted := visibleSorted.sublist addedSub
   have inside (m : Mark) (mem : m ∈ added) : g.1 < m.1 ∧ m.1 < g.2 := by
-    obtain ⟨s,sm,mark,left,right,sees⟩ := mem_visibleInTraversalOrder.mp (addedVisible mem)
+    obtain ⟨s,sm,mark,left,right,sees⟩ := mem_visibleInTraversalOrder.mp (addedSub.subset mem)
     exact ⟨left,right⟩
   obtain ⟨oldGap,newOrder⟩ := r.insert_betweenMarks_order pre added post read ordered inside addedSorted
-  have balanced : balance (added.map Prod.snd) = 0 := by
-    have baseBalance : balance (bottom.map Prod.snd) = 0 := by
-      have eq := gapBalance_visible_perm represents (a := g.1) (b := g.2) le_rfl le_rfl
-      have baseZero : visibleBalance runs r g.1 g.2 = 0 := balance_of_check checked rMem oldGap covered
-      rw [baseZero] at eq
-      have inGap : ∀ m ∈ bottom, g.1 < m.1 ∧ m.1 < g.2 := by
-        intro m mem
-        obtain ⟨s,sm,mark,left,right,sees⟩ := mem_visibleInTraversalOrder.mp
-          (visiblePerm.mem_iff.mpr (represents.mem_iff.mp mem))
-        exact ⟨left,right⟩
-      have whole : bottom.filter (fun m => g.1 < m.1 && m.1 < g.2) = bottom :=
-        List.filter_eq_self.mpr (fun m mem => by simpa only [Bool.and_eq_true,decide_eq_true_eq] using inGap m mem)
-      simpa only [gapBalance,balanceWhere,whole] using eq
-    have topZero : balance top = 0 := by simpa [baseBalance] using matched.total_balance.symm
-    rw [addedColors]
-    cases dir : r.forward <;>
-      simpa only [top,dir,ite_true,ite_false,Bool.false_eq_true,balance_reverse] using topZero
-  refine ⟨added,addedColors,check_promote_visible_marks_in_gap checked pre added post read newOrder oldGap inside
-    (fun m mem => mem_visibleInTraversalOrder.mp (addedVisible mem)) ?_ balanced upperEnds⟩
+  refine check_promote_visible_marks_in_gap_iff_balance_above checked pre added post read newOrder oldGap inside
+    (fun m mem => mem_visibleInTraversalOrder.mp (addedSub.subset mem)) ?_
   dsimp only
   intro a b seg loA bHi _
   change g.1 ≤ a at loA
@@ -145,7 +158,7 @@ theorem exists_check_promote_matching_visible_sequence {past future : List Run} 
   have width := extended.segment_lt newOrder seg
   have atChosen (m : Mark) (mem : m ∈ chosen) : m.1 ∈ extended.points := by
     have keep : m ∈ added := by
-      cases dir : r.forward <;> simpa only [added,dir,ite_true,ite_false,Bool.false_eq_true,List.mem_reverse] using mem
+      cases dir : r.forward <;> simpa only [chosen,dir,ite_true,ite_false,Bool.false_eq_true,List.mem_reverse] using mem
     unfold extended Run.points
     exact List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map_of_mem
       (List.mem_append_left _ (List.mem_append_right _ keep))))
@@ -158,7 +171,7 @@ theorem exists_check_promote_matching_visible_sequence {past future : List Run} 
     by_cases addedPoint : p ∈ added.map Prod.fst
     · obtain ⟨m,hm,rfl⟩ := List.mem_map.mp addedPoint
       have take : m ∈ chosen := by
-        cases dir : r.forward <;> simpa only [added,dir,ite_true,ite_false,Bool.false_eq_true,List.mem_reverse] using hm
+        cases dir : r.forward <;> simpa only [chosen,dir,ite_true,ite_false,Bool.false_eq_true,List.mem_reverse] using hm
       exact Or.inr (Or.inr ⟨m,take,rfl⟩)
     · have oldPoint : p ∈ r.points := by
         simp only [extended,Run.points,read,List.mem_append,List.mem_cons,List.map_append] at mem ⊢
@@ -227,5 +240,71 @@ theorem exists_check_promote_matching_visible_sequence {past future : List Run} 
       simpa only [gapBalance,balanceWhere,filterEq] using trailingZero
     · exact internal (m,n) (adjacent_mark_pair_of_clear chosenSorted hm hn width
         (fun p pm => extended.no_point_inside_segment newOrder seg (atChosen p pm)))
+
+/-- An arranged sequence of chosen visible markers can be promoted
+whenever its contributions to other covered segments balance. -/
+theorem check_promote_visible_ray_placement {past future : List Run} {r : Run}
+    (checked : check (past ++ r :: future) = true) (pre added post : List Mark)
+    (read : r.marks = pre ++ post)
+    (placed : let g := r.gapBetweenMarks pre post
+      VisibleRayPlacement (past ++ r :: future) r g.1 g.2 added)
+    (balanceAbove : PromotionBalanceAbove (past ++ r :: future) r added) :
+    check (past ++ {r with marks := pre ++ added ++ post} :: future) = true := by
+  exact (check_promote_visible_ray_placement_iff checked pre added post read placed).mpr balanceAbove
+
+/-- In an endpoint-free gap, an arranged subset of a balanced
+covered gap preserves the balances above it. -/
+theorem VisibleRayPlacement.balance_above_of_clear_gap {past future : List Run} {r : Run}
+    (checked : check (past ++ r :: future) = true) (pre added post : List Mark)
+    (read : r.marks = pre ++ post)
+    (placed : let g := r.gapBetweenMarks pre post
+      VisibleRayPlacement (past ++ r :: future) r g.1 g.2 added)
+    (covered : let g := r.gapBetweenMarks pre post
+      constrained (past ++ r :: future) r g.1 g.2 = true)
+    (fit : let g := r.gapBetweenMarks pre post
+      Arrangable 0 0 (added.map Prod.snd) ((visibleInTraversalOrder (past ++ r :: future) r g.1 g.2).map Prod.snd))
+    (upperEnds : let g := r.gapBetweenMarks pre post
+      ∀ s ∈ past ++ r :: future, r.height < s.height →
+        ¬ (g.1 < s.start ∧ s.start < g.2) ∧ ¬ (g.1 < s.finish ∧ s.finish < g.2)) :
+    PromotionBalanceAbove (past ++ r :: future) r added := by
+  let runs := past ++ r :: future
+  let g := r.gapBetweenMarks pre post
+  have rMem : r ∈ runs := List.mem_append_right _ List.mem_cons_self
+  have ordered := List.all_eq_true.mp (ordered_of_check checked) r rMem
+  have addedSub : added.Sublist (visibleInTraversalOrder runs r g.1 g.2) := placed.2.1
+  have inside (m : Mark) (mem : m ∈ added) : g.1 < m.1 ∧ m.1 < g.2 := by
+    obtain ⟨s,sm,mark,left,right,sees⟩ := mem_visibleInTraversalOrder.mp (addedSub.subset mem)
+    exact ⟨left,right⟩
+  have addedSorted := (sorted_visibleInTraversalOrder checked r g.1 g.2).sublist addedSub
+  have oldGap := (r.insert_betweenMarks_order pre added post read ordered inside addedSorted).1
+  have zero := (balance_visibleInTraversalOrder runs r g.1 g.2).trans (balance_of_check checked rMem oldGap covered)
+  have balanced : balance (added.map Prod.snd) = 0 := by
+    have total : balance ((visibleInTraversalOrder runs r g.1 g.2).map Prod.snd) =
+        0 + balance (added.map Prod.snd) + 0 := fit.total_balance
+    rw [zero,Int.zero_add,Int.add_zero] at total
+    exact total.symm
+  exact promotion_balance_above_of_clear_gap checked rMem oldGap inside balanced upperEnds
+
+/-- A subset matched with zero balance between the markers of a covered
+gap can be promoted to its run. No higher run may start or end inside
+the gap. -/
+theorem exists_check_promote_matching_visible_sequence {past future : List Run} {r : Run}
+    (checked : check (past ++ r :: future) = true)
+    (pre post : List Mark) (read : r.marks = pre ++ post)
+    (rays : List Ray) (nonempty : rays ≠ [])
+    (covered : let g := r.gapBetweenMarks pre post
+      constrained (past ++ r :: future) r g.1 g.2 = true)
+    (fit : let g := r.gapBetweenMarks pre post
+      Arrangable 0 0 rays ((visibleInTraversalOrder (past ++ r :: future) r g.1 g.2).map Prod.snd))
+    (upperEnds : let g := r.gapBetweenMarks pre post
+      ∀ s ∈ past ++ r :: future, r.height < s.height →
+        ¬ (g.1 < s.start ∧ s.start < g.2) ∧ ¬ (g.1 < s.finish ∧ s.finish < g.2)) :
+    ∃ added : List Mark, added.map Prod.snd = rays ∧
+      check (past ++ {r with marks := pre ++ added ++ post} :: future) = true := by
+  let g := r.gapBetweenMarks pre post
+  obtain ⟨added,colors,placed⟩ := exists_visible_ray_placement checked r g.1 g.2 nonempty fit
+  have above := placed.balance_above_of_clear_gap checked pre added post read covered
+    (by rwa [colors]) upperEnds
+  exact ⟨added,colors,check_promote_visible_ray_placement checked pre added post read placed above⟩
 
 end MapFolding.RayDiagram

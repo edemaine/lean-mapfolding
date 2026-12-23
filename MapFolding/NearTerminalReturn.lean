@@ -1,5 +1,5 @@
 import MapFolding.NearTerminalShortcut
-import MapFolding.TerminalShortcutExpansion
+import MapFolding.TerminalPromotionGeometry
 import MapFolding.TerminalExcursionStep
 
 /-! Extract a signed ray shortcut at the near endpoint of the descent. -/
@@ -39,6 +39,32 @@ theorem NearTerminalReturn.shorter_accepted_or_crossing
     exact ⟨label,expands,Or.inl ⟨short,smaller reduced short foldedFalse,clear⟩⟩
   · exact ⟨label,expands,Or.inr crosses⟩
 
+/-- A rejected word with a clear near shortcut has a concrete balance
+obstruction at the cut in a checked drawing of the shorter word. -/
+theorem NearTerminalReturn.blocked_promotion_or_crossing
+    {w : List Junction} {d : UnmarkedAscentExteriorData w} {reentry anchor : Fin w.length}
+    (found : NearTerminalReturn d reentry anchor) (ordered : reentry < anchor)
+    (smaller : ∀ v : List Junction, v.length < w.length →
+      FlatFoldable (Assignment.fromJunctions false v.get) → solveWordCached v = true)
+    (rejected : solveWordCached w ≠ true) :
+    (∃ label : Ray,
+      let reduced := w.take reentry.val ++ label.junction :: w.drop (anchor.val+1)
+      reduced.length < w.length ∧ BlockedFourTurnTerminalPromotion w reduced ∧
+        ClearsEarlierAscentReturns d reentry anchor) ∨ RetainedNearTerminalCrossing d reentry anchor := by
+  obtain ⟨label,expands,⟨short,accepted,clear⟩ | crossing⟩ := found.shorter_accepted_or_crossing ordered smaller
+  · have noTurns (rays : List Ray) : (valleyLabels rays).filter (fun j => !j.switchWalls) = [] := by
+      apply List.filter_eq_nil_iff.mpr
+      intro j mem
+      obtain ⟨ray,_,rfl⟩ := List.mem_map.mp mem
+      cases ray <;> decide
+    have turns : w.filter (fun j => !j.switchWalls) =
+        [Junction.east,Junction.west,Junction.east,Junction.east] := by
+      simp only [d.read,List.filter_append,noTurns,List.nil_append,List.append_nil]
+      decide
+    exact Or.inl ⟨label,short,
+      (expands.blocked_promotion_of_shorter_accepted rejected accepted).with_four_turn_geometry turns,clear⟩
+  · exact Or.inr crossing
+
 private theorem UnmarkedAscentExteriorData.terminal_shortcut_expansion
     {w : List Junction} (d : UnmarkedAscentExteriorData w) {anchor reentry : Fin w.length}
     (later : d.terminal.junction d.departure.edge < reentry) (before : reentry < anchor)
@@ -60,21 +86,37 @@ private theorem UnmarkedAscentExteriorData.terminal_shortcut_expansion
       rwa [takeCut,List.take_succ_eq_append_getElem reentry.isLt,← List.get_eq_getElem,enterKind,← segment] at cut
     have splitAt := (List.take_append_drop (anchor.val+1) w).symm
     rwa [List.take_succ_eq_append_getElem anchor.isLt,← List.get_eq_getElem,leaveKind,prefixRead] at splitAt
+  have terminal (j : Junction) (mem : j ∈ w.drop (anchor.val+1)) : j.switchWalls = true := by
+    obtain ⟨i,within,atJ⟩ := List.mem_iff_getElem.mp mem
+    have fits : anchor.val+1+i < w.length := by
+      simp only [List.length_drop] at within
+      omega
+    let k : Fin w.length := ⟨anchor.val+1+i,fits⟩
+    have labelAt : w.get k = j := by simpa only [k,List.get_eq_getElem,List.getElem_drop] using atJ
+    have begins : d.terminal.start ≤ anchor.val := (Nat.le_add_right _ _).trans ((later.trans before).le)
+    have atK : d.terminal.start ≤ k.val := begins.trans (by dsimp only [k]; omega)
+    rw [← labelAt]
+    exact ray_at_between d.terminal d.terminalReads k atK (by rw [d.terminal_finishes_word]; exact fits)
   dsimp only at balanced
   change (enterRay = label ∧ balance (leaveRay :: block) = 0) ∨
     (leaveRay = label ∧ balance (block ++ [enterRay]) = 0) at balanced
   rcases balanced with ⟨rfl,zero⟩ | ⟨rfl,zero⟩
   · refine ⟨w.take reentry.val ++ [enterRay.junction],w.drop (anchor.val+1),
-      block.reverse ++ [leaveRay],by simp,?_,?_,by simp only [List.append_assoc,List.singleton_append]⟩
+      block.reverse ++ [leaveRay],by simp,?_,?_,by simp only [List.append_assoc,List.singleton_append],terminal⟩
     · simpa only [List.reverse_cons,balance_reverse] using (balance_reverse (leaveRay :: block)).trans zero
     · simpa only [valleyLabels,List.map_append,List.map_cons,List.map_nil,Ray.junction,List.append_assoc,
         List.singleton_append,List.cons_append,List.nil_append] using split
   · refine ⟨w.take reentry.val,leaveRay.junction :: w.drop (anchor.val+1),
-      enterRay :: block.reverse,List.cons_ne_nil _ _,?_,?_,rfl⟩
+      enterRay :: block.reverse,List.cons_ne_nil _ _,?_,?_,rfl,?_⟩
     · simpa only [List.reverse_append,List.reverse_singleton,List.singleton_append] using
         (balance_reverse (block ++ [enterRay])).trans zero
     · simpa only [valleyLabels,List.map_append,List.map_cons,List.map_nil,Ray.junction,List.append_assoc,
         List.singleton_append,List.cons_append,List.nil_append] using split
+    · intro j member
+      rcases List.mem_cons.mp member with rfl | later
+      · cases leaveRay <;> rfl
+      · exact terminal j later
+
 
 theorem UnmarkedAscentExteriorData.shortcut_of_near_descent_reentry
     {w : List Junction} (d : UnmarkedAscentExteriorData w) {anchor reentry : Fin w.length}

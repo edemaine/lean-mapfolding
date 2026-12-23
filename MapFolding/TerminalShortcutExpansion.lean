@@ -1,4 +1,5 @@
 import MapFolding.FiveRayCompleteness
+import MapFolding.DiagramWordGap
 import MapFolding.MatchedVisiblePromotion
 
 /-! Expand a terminal ray shortcut at its cut in a checked drawing. -/
@@ -7,37 +8,55 @@ namespace MapFolding.GluingCandidate
 
 open RayMatching RayDiagram IsolatedRayPair
 
-/-- A balanced ray block can be matched against the rays visible in
-a covered gap of a shorter drawing with no higher endpoint inside. -/
+/-- An arranged block of visible rays can be inserted when its new
+contributions to covered segments above the insertion balance. -/
 def HasInsertionOfVisibleRays (w : List Junction) : Prop :=
-  ∃ (past future : List Run) (r : Run) (pre post : List Mark) (rays : List Ray),
+  ∃ (past future : List Run) (r : Run) (pre added post : List Mark),
     let base := past ++ r :: future
     let g := r.gapBetweenMarks pre post
-    let lower := visibleInTraversalOrder base r g.1 g.2
-    w = (word (past ++ [{r with marks := []}]) ++ markWord pre) ++ valleyLabels rays ++
+    w = (word (past ++ [{r with marks := []}]) ++ markWord pre) ++ markWord added ++
       (markWord post ++ nextTurn r future ++ word future) ∧
-    check base = true ∧ r.marks = pre ++ post ∧ constrained base r g.1 g.2 = true ∧ rays ≠ [] ∧
-    Arrangable 0 0 rays (lower.map Prod.snd) ∧
-    ∀ s ∈ base, r.height < s.height →
-      ¬ (g.1 < s.start ∧ s.start < g.2) ∧ ¬ (g.1 < s.finish ∧ s.finish < g.2)
+    check base = true ∧ r.marks = pre ++ post ∧
+    VisibleRayPlacement base r g.1 g.2 added ∧ PromotionBalanceAbove base r added
 
 theorem HasInsertionOfVisibleRays.accepted {w : List Junction} (shape : HasInsertionOfVisibleRays w) :
     solveWordCached w = true := by
-  obtain ⟨past,future,r,pre,post,rays,read,checked,readMarks,covered,nonempty,fit,ends⟩ := shape
-  obtain ⟨added,labels,valid⟩ := exists_check_promote_matching_visible_sequence
-    checked pre post readMarks rays nonempty covered fit ends
+  obtain ⟨past,future,r,pre,added,post,read,checked,readMarks,placed,above⟩ := shape
+  have valid := check_promote_visible_ray_placement checked pre added post readMarks placed above
   apply (AcceptedGap.solveWordCached_iff_diagram _).mpr
   refine ⟨_,?_,valid⟩
   let extended := {r with marks := pre ++ added ++ post}
   change word (past ++ extended :: future) = w
-  have markerRead : markWord added = valleyLabels rays := by
-    rw [← labels]
-    simp only [markWord,valleyLabels,List.map_map,Function.comp_def]
   have emptyEq : {extended with marks := []} = {r with marks := []} := rfl
   have turnEq : nextTurn extended future = nextTurn r future := by cases future <;> rfl
   rw [word_through_run,emptyEq,turnEq,read]
-  simp only [extended,markWord,List.map_append,List.append_assoc] at markerRead ⊢
-  rw [markerRead]
+  simp only [extended,markWord,List.map_append,List.append_assoc]
+
+/-- An arrangement spanning a covered gap needs no extra balance
+check when all higher endpoints lie outside the gap. -/
+theorem HasInsertionOfVisibleRays.of_arrangable_in_clear_gap
+    {w : List Junction} (past future : List Run) (r : Run) (pre post : List Mark) (rays : List Ray)
+    (read : w = (word (past ++ [{r with marks := []}]) ++ markWord pre) ++ valleyLabels rays ++
+      (markWord post ++ nextTurn r future ++ word future))
+    (checked : check (past ++ r :: future) = true) (readMarks : r.marks = pre ++ post)
+    (covered : let g := r.gapBetweenMarks pre post
+      constrained (past ++ r :: future) r g.1 g.2 = true)
+    (nonempty : rays ≠ [])
+    (fit : let g := r.gapBetweenMarks pre post
+      Arrangable 0 0 rays ((visibleInTraversalOrder (past ++ r :: future) r g.1 g.2).map Prod.snd))
+    (upperEnds : let g := r.gapBetweenMarks pre post
+      ∀ s ∈ past ++ r :: future, r.height < s.height →
+        ¬ (g.1 < s.start ∧ s.start < g.2) ∧ ¬ (g.1 < s.finish ∧ s.finish < g.2)) :
+    HasInsertionOfVisibleRays w := by
+  let base := past ++ r :: future
+  let g := r.gapBetweenMarks pre post
+  obtain ⟨added,labels,placed⟩ := exists_visible_ray_placement checked r g.1 g.2 nonempty fit
+  have above := placed.balance_above_of_clear_gap checked pre added post readMarks covered
+    (by rwa [labels]) upperEnds
+  have markerRead : markWord added = valleyLabels rays := by
+    rw [← labels]
+    simp only [markWord,valleyLabels,List.map_map,Function.comp_def]
+  exact ⟨past,future,r,pre,added,post,by rwa [markerRead],checked,readMarks,placed,above⟩
 
 theorem HasInsertionOfVisibleRays.accepted_either_direction {w : List Junction}
     (shape : HasInsertionOfVisibleRays w ∨ HasInsertionOfVisibleRays (reverseWord w)) :
@@ -52,7 +71,8 @@ beside the retained ray of the shortcut. -/
 def TerminalShortcutExpansion {w : List Junction} (reentry anchor : Fin w.length) (label : Ray) : Prop :=
   ∃ (left right : List Junction) (gap : List Ray), gap ≠ [] ∧ balance gap = 0 ∧
     w = left ++ valleyLabels gap ++ right ∧
-    (w.take reentry.val ++ label.junction :: w.drop (anchor.val+1)) = left ++ right
+    (w.take reentry.val ++ label.junction :: w.drop (anchor.val+1)) = left ++ right ∧
+    ∀ j ∈ right, j.switchWalls = true
 
 /-- In a rejected word, a balanced terminal expansion identifies the
 cut where every checked drawing of the shortened word is constrained. -/
@@ -62,14 +82,15 @@ theorem TerminalShortcutExpansion.constrained_cut_of_rejected
     ∃ (left right : List Junction) (gap : List Ray), gap ≠ [] ∧ balance gap = 0 ∧
       w = left ++ valleyLabels gap ++ right ∧
       w.take reentry.val ++ label.junction :: w.drop (anchor.val+1) = left ++ right ∧
+      (∀ j ∈ right, j.switchWalls = true) ∧
       ∀ (past future : List Run) (r : Run) (pre post : List Mark),
         left = word (past ++ [{r with marks := []}]) ++ markWord pre →
         right = markWord post ++ nextTurn r future ++ word future →
         check (past ++ r :: future) = true → r.marks = pre ++ post →
         let g := r.gapBetweenMarks pre post
         constrained (past ++ r :: future) r g.1 g.2 = true := by
-  obtain ⟨left,right,gap,nonempty,balanced,read,shortRead⟩ := expands
-  refine ⟨left,right,gap,nonempty,balanced,read,shortRead,?_⟩
+  obtain ⟨left,right,gap,nonempty,balanced,read,shortRead,terminal⟩ := expands
+  refine ⟨left,right,gap,nonempty,balanced,read,shortRead,terminal,?_⟩
   intro past future r pre post readLeft readRight checked marks
   dsimp only
   by_contra wrong
@@ -97,7 +118,7 @@ theorem TerminalShortcutExpansion.blocked_visible_cut_of_rejected
           ∃ s ∈ base, r.height < s.height ∧
             ((g.1 < s.start ∧ s.start < g.2) ∨ (g.1 < s.finish ∧ s.finish < g.2))) := by
   classical
-  obtain ⟨left,right,gap,nonempty,balanced,read,short,covered⟩ :=
+  obtain ⟨left,right,gap,nonempty,balanced,read,short,_,covered⟩ :=
     expands.constrained_cut_of_rejected rejected
   refine ⟨left,right,gap,nonempty,balanced,read,short,?_⟩
   intro past future r pre post readLeft readRight checked readMarks
@@ -113,9 +134,103 @@ theorem TerminalShortcutExpansion.blocked_visible_cut_of_rejected
         ¬ (g.1 < s.start ∧ s.start < g.2) ∧ ¬ (g.1 < s.finish ∧ s.finish < g.2) := by
       exact ⟨fun left => ((clear s sm above).1 left.1).not_gt left.2,
         fun right => ((clear s sm above).2 right.1).not_gt right.2⟩
-    exact rejected (HasInsertionOfVisibleRays.accepted
-      ⟨past,future,r,pre,post,gap,by rwa [readLeft,readRight] at read,
-        checked,readMarks,isCovered,nonempty,fit,endpoints⟩)
+    exact rejected ((HasInsertionOfVisibleRays.of_arrangable_in_clear_gap past future r pre post gap
+      (by rwa [readLeft,readRight] at read) checked readMarks isCovered nonempty fit endpoints).accepted)
   · exact Or.inl fit
+
+/-- Promoting any arranged choice of visible markers would disturb the
+balance of a covered segment above the gap in a rejected expansion. -/
+theorem TerminalShortcutExpansion.unbalanced_placement_of_rejected
+    {w : List Junction} {reentry anchor : Fin w.length} {label : Ray}
+    (expands : TerminalShortcutExpansion reentry anchor label) (rejected : solveWordCached w ≠ true) :
+    ∃ (left right : List Junction) (gap : List Ray), gap ≠ [] ∧ balance gap = 0 ∧
+      w = left ++ valleyLabels gap ++ right ∧
+      w.take reentry.val ++ label.junction :: w.drop (anchor.val+1) = left ++ right ∧
+      (∀ j ∈ right, j.switchWalls = true) ∧
+      ∀ (past future : List Run) (r : Run) (pre post : List Mark),
+        left = word (past ++ [{r with marks := []}]) ++ markWord pre →
+        right = markWord post ++ nextTurn r future ++ word future →
+        check (past ++ r :: future) = true → r.marks = pre ++ post →
+        let base := past ++ r :: future
+        let g := r.gapBetweenMarks pre post
+        constrained base r g.1 g.2 = true ∧
+        ∀ added, added.map Prod.snd = gap → VisibleRayPlacement base r g.1 g.2 added →
+          ∃ s ∈ base, r.height < s.height ∧ ∃ a b, (a,b) ∈ s.segments ∧
+            constrained base s a b = true ∧
+            balanceWhere (fun m => a < m.1 && m.1 < b && visible base r s m.1) added ≠ 0 := by
+  classical
+  obtain ⟨left,right,gap,nonempty,balanced,read,short,terminal,covered⟩ :=
+    expands.constrained_cut_of_rejected rejected
+  refine ⟨left,right,gap,nonempty,balanced,read,short,terminal,?_⟩
+  intro past future r pre post readLeft readRight checked readMarks
+  dsimp only
+  refine ⟨covered past future r pre post readLeft readRight checked readMarks,?_⟩
+  intro added labels placed
+  by_contra blocked
+  let base := past ++ r :: future
+  have balances : PromotionBalanceAbove base r added := by
+    intro s sm _ a b segment covered
+    by_cases above : r.height < s.height
+    · by_contra wrong
+      exact blocked ⟨s,sm,above,a,b,segment,covered,wrong⟩
+    · simp [balanceWhere,visible,above,balance]
+  have markerRead : markWord added = valleyLabels gap := by
+    rw [← labels]
+    simp only [markWord,valleyLabels,List.map_map,Function.comp_def]
+  exact rejected (HasInsertionOfVisibleRays.accepted
+    ⟨past,future,r,pre,added,post,by rwa [markerRead,← readLeft,← readRight],
+      checked,readMarks,placed,balances⟩)
+
+
+/-- A checked drawing at the expansion cut of a shorter terminal
+shortcut, with the balance obstruction for every possible placement. -/
+def BlockedTerminalPromotionAt (w reduced : List Junction)
+    (past : List Run) (r : Run) (pre post : List Mark) (gap : List Ray) : Prop :=
+  let base := past ++ [r]
+  let g := r.gapBetweenMarks pre post
+  word base = reduced ∧ check base = true ∧ r.marks = pre ++ post ∧
+  gap ≠ [] ∧ balance gap = 0 ∧
+  w = (word (past ++ [{r with marks := []}]) ++ markWord pre) ++ valleyLabels gap ++
+    markWord post ∧ constrained base r g.1 g.2 = true ∧
+  ∀ added, added.map Prod.snd = gap → VisibleRayPlacement base r g.1 g.2 added →
+    ∃ s ∈ base, r.height < s.height ∧ ∃ a b, (a,b) ∈ s.segments ∧
+      constrained base s a b = true ∧
+      balanceWhere (fun m => a < m.1 && m.1 < b && visible base r s m.1) added ≠ 0
+
+def BlockedTerminalPromotion (w reduced : List Junction) : Prop :=
+  ∃ (past : List Run) (r : Run) (pre post : List Mark) (gap : List Ray),
+    BlockedTerminalPromotionAt w reduced past r pre post gap
+
+/-- Acceptance by the shorter-word induction supplies a drawing at the
+specific cut needed for the expansion. -/
+theorem TerminalShortcutExpansion.blocked_promotion_of_shorter_accepted
+    {w : List Junction} {reentry anchor : Fin w.length} {label : Ray}
+    (expands : TerminalShortcutExpansion reentry anchor label) (rejected : solveWordCached w ≠ true)
+    (accepted : solveWordCached (w.take reentry.val ++ label.junction :: w.drop (anchor.val+1)) = true) :
+    BlockedTerminalPromotion w (w.take reentry.val ++ label.junction :: w.drop (anchor.val+1)) := by
+  obtain ⟨left,right,gap,nonempty,balanced,read,short,terminal,obstruction⟩ :=
+    expands.unbalanced_placement_of_rejected rejected
+  obtain ⟨runs,spells,checked⟩ := (AcceptedGap.solveWordCached_iff_diagram _).mp accepted
+  have runsNonempty : runs ≠ [] := by
+    rintro rfl
+    simp [RayDiagram.check,simpleCenterline] at checked
+  obtain ⟨past,future,r,pre,post,split,marks,readLeft,readRight⟩ :=
+    exists_gap_at_word_split runsNonempty (spells.trans short)
+  have finalRun : future = [] := by
+    cases future with
+    | nil => rfl
+    | cons next rest =>
+      let turn := if next.height < r.height then Junction.east else Junction.west
+      have mem : turn ∈ right := by
+        rw [readRight]
+        simp [nextTurn,turn]
+      have ray := terminal turn mem
+      dsimp only [turn] at ray
+      split at ray <;> contradiction
+  subst runs
+  subst future
+  obtain ⟨covered,unbalanced⟩ := obstruction past [] r pre post readLeft readRight checked marks
+  exact ⟨past,r,pre,post,gap,spells,checked,marks,nonempty,balanced,
+    by simpa only [readLeft,readRight,nextTurn,word,List.append_nil] using read,covered,unbalanced⟩
 
 end MapFolding.GluingCandidate
