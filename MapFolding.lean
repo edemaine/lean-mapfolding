@@ -246,6 +246,9 @@ import MapFolding.CopiedTerminalDeparture
 import MapFolding.ProjectedTerminalContinuation
 import MapFolding.TerminalDepartureWindow
 import MapFolding.TerminalReturnShortcut
+import MapFolding.EastTurnRetarget
+import MapFolding.RetainedRayProjection
+import MapFolding.TerminalReentryRetarget
 import MapFolding.TerminalReturnExpansion
 import MapFolding.ExhaustedExteriorFloor
 import MapFolding.OpeningTailProjection

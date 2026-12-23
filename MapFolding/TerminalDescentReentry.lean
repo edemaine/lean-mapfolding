@@ -1,4 +1,5 @@
 import MapFolding.NearTerminalReturn
+import MapFolding.TerminalReentryRetarget
 
 /-! Follow a later visit to the descent back to its re-entry ray. -/
 
@@ -8,7 +9,8 @@ open JunctionInterval RayMatching TunnelWallOrder StackAssembly
 
 /-- A return from the exterior to the first descent tunnel can be traced
 back to an earlier entry. A near entry yields a ray shortcut between
-the two cuts. A far entry supplies a match of the complete descent. -/
+the two cuts. A far entry supplies a match of the complete descent
+and either retargets the final east turn or exhibits a retained crossing. -/
 def TerminalDescentReturn {w : List Junction} (d : UnmarkedAscentExteriorData w)
     (anchor : Fin w.length) : Prop :=
   ∃ reentry : Fin w.length,
@@ -22,7 +24,8 @@ def TerminalDescentReturn {w : List Junction} (d : UnmarkedAscentExteriorData w)
       d.pos.d.ContainsGap d.layout (Fin.last (d.before ++ [d.last]).length) reentry.succ ∧
       ¬ InsideTunnel (wallInterval d.layout.wallRank reentry.castSucc)
         (wallInterval d.layout.wallRank d.finalEast.castSucc) ∧
-      Arrangable 0 0 (d.before ++ [d.last]) (d.backwardTerminalSlice anchor reentry)))
+      Arrangable 0 0 (d.before ++ [d.last]) (d.backwardTerminalSlice anchor reentry) ∧
+      FarTerminalRetargetOutcome d reentry anchor))
 
 /-- The bridge itself enters the first descent tunnel or closes a
 return through that tunnel. -/
@@ -207,11 +210,15 @@ theorem UnmarkedAscentExteriorData.descent_reentry_before {w : List Junction}
       omega
     have endMatch : matchedRoute.host (Fin.last (anchor.val-r.val-1)) = 0 :=
       Fin.ext (by rw [hostRead,Fin.cast_last,finish])
-    refine Or.inr ⟨long,side,?_,leaves,
-      d.match_of_far_descent_reentry before ordered anchorPage outsideAscent side leaves matchedPart matchedStart
-        matchedRoute startMatch endMatch⟩
-    change InsideTunnel (wallInterval d.layout.wallRank r.succ) (wallInterval d.layout.wallRank (d.pos.d.gap (Fin.last a)))
-    rwa [endsAt]
+    have enters : d.pos.d.ContainsGap d.layout (Fin.last a) r.succ := by
+      change InsideTunnel (wallInterval d.layout.wallRank r.succ)
+        (wallInterval d.layout.wallRank (d.pos.d.gap (Fin.last a)))
+      rwa [endsAt]
+    have matched := d.match_of_far_descent_reentry before ordered anchorPage outsideAscent side leaves
+      matchedPart matchedStart matchedRoute startMatch endMatch
+    exact Or.inr ⟨long,side,enters,leaves,matched,
+      d.retarget_far_terminal_reentry before ordered side anchorPage leaves outsideAscent enters
+        matchedPart matchedStart matchedRoute startMatch endMatch matched⟩
   · rw [outerEnd] at page
     have side : r.val%2 = d.pos.v.val%2 := by
       have eastFits := d.pos.v.isLt
