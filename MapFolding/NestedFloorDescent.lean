@@ -1352,12 +1352,10 @@ private theorem direction_in_valley_ray_run {w pre post : List Junction} {rays :
 
 open JunctionInterval in
 /-- With an unmarked ascent and one terminal ray, a static fold with no
-opening match supplies the floor match. For an opposite terminal ray the
-preceding descent has odd length, so the floor exits on the other page. -/
+opening match supplies the floor match for either terminal ray label. -/
 theorem solveWordCached_complete_of_unmatched_opening_and_single_terminal_ray
     (first : Bool) (left floor before : List Ray) (last label : Ray)
-    (opening : ¬ ∃ v, Arrangable 0 v left.reverse floor)
-    (odd : last ≠ label → (before ++ [last]).length % 2 = 1) :
+    (opening : ¬ ∃ v, Arrangable 0 v left.reverse floor) :
     let w := valleyLabels left ++ [.east] ++ valleyLabels floor ++ [.west,.east] ++
       valleyLabels (before ++ [last]) ++ [.east] ++ valleyLabels [label]
     FlatFoldable (Assignment.fromJunctions first w.get) → solveWordCached w = true := by
@@ -1403,7 +1401,7 @@ theorem solveWordCached_complete_of_unmatched_opening_and_single_terminal_ray
     simp only [goingRight,List.take_length,floorPrefix,List.countP_append,turns_in_valley_labels]
     decide
   have fits := terminal_floor_matches_of_unmarked_ascent pos.d suffix.floor terminal layout
-    pos.readD suffix.reads terminalReads (odd same) suffix.balanced pos.uKind pos.vKind finalKind
+    pos.readD suffix.reads terminalReads suffix.balanced pos.uKind pos.vKind finalKind
     suffix.entryAt suffix.finish adjacent pos.dBeg (descentEnd.trans finalAt.symm) terminalStart same
     suffix.inside suffix.outside suffix.begins terminalDirection floorDirection
   simpa only [w,suffix.split,List.append_assoc] using
@@ -1411,11 +1409,9 @@ theorem solveWordCached_complete_of_unmatched_opening_and_single_terminal_ray
       (before ++ [last]) label fits
 
 /-- A rejected static fold with this terminal shape must match its opening
-arm to the floor. The label condition covers equal terminal rays and
-opposite terminal rays after an odd first descent. -/
+arm to the floor. -/
 def SingleTerminalRayOpeningMatches (w : List Junction) : Prop :=
   ∀ left floor before : List Ray, ∀ last label : Ray,
-    (last ≠ label → (before ++ [last]).length % 2 = 1) →
     w = valleyLabels left ++ [.east] ++ valleyLabels floor ++ [.west,.east] ++
       valleyLabels (before ++ [last]) ++ [.east] ++ valleyLabels [label] →
     ∃ v, Arrangable 0 v left.reverse floor
@@ -1423,10 +1419,54 @@ def SingleTerminalRayOpeningMatches (w : List Junction) : Prop :=
 theorem SingleTerminalRayOpeningMatches.of_flatFoldable_of_rejected (first : Bool) {w : List Junction}
     (folded : FlatFoldable (Assignment.fromJunctions first w.get))
     (rejected : solveWordCached w ≠ true) : SingleTerminalRayOpeningMatches w := by
-  intro left floor before last label odd shape
+  intro left floor before last label shape
   by_contra opening
   subst w
   exact rejected (solveWordCached_complete_of_unmatched_opening_and_single_terminal_ray
-    first left floor before last label opening odd folded)
+    first left floor before last label opening folded)
+
+/-- An E-W-E-E valley with a marked opening, an unmarked ascent, and a
+single terminal ray is complete for either label and either first-descent parity. -/
+theorem solveWordCached_complete_of_unmarked_ascent_and_single_terminal_ray
+    (first : Bool) (left floor before : List Ray) (last label : Ray) (marked : left ≠ []) :
+    let w := valleyLabels left ++ [.east] ++ valleyLabels floor ++ [.west,.east] ++
+      valleyLabels (before ++ [last]) ++ [.east] ++ valleyLabels [label]
+    FlatFoldable (Assignment.fromJunctions first w.get) → solveWordCached w = true := by
+  intro w folded
+  by_cases opening : ∃ v, Arrangable 0 v left.reverse floor
+  · obtain ⟨v,fit⟩ := opening
+    let suffix := [.east] ++ valleyLabels (before ++ [last]) ++ [.east] ++ valleyLabels [label]
+    have noWest (rays : List Ray) : Junction.west ∉ valleyLabels rays := by
+      intro mem
+      obtain ⟨ray,_,eq⟩ := List.mem_map.mp mem
+      cases ray <;> cases eq
+    have noValley : ¬ List.Sublist [.east,.west] suffix := by
+      intro sub
+      have mem := sub.subset (by simp : Junction.west ∈ [.east,.west])
+      simp [suffix,List.mem_append,noWest] at mem
+    simpa only [w,suffix,List.append_assoc,List.cons_append,List.nil_append] using
+      (accepted_and_folded_of_arranged_valley_continuation first marked fit suffix noValley).1
+  · exact solveWordCached_complete_of_unmatched_opening_and_single_terminal_ray
+      first left floor before last label opening folded
+
+def UnmarkedAscentSingleTerminalRayValley (w : List Junction) : Prop :=
+  ∃ (left floor before : List Ray) (last label : Ray), left ≠ [] ∧
+    w = valleyLabels left ++ [.east] ++ valleyLabels floor ++ [.west,.east] ++
+      valleyLabels (before ++ [last]) ++ [.east] ++ valleyLabels [label]
+
+theorem UnmarkedAscentSingleTerminalRayValley.complete_either_direction {w : List Junction}
+    (shape : UnmarkedAscentSingleTerminalRayValley w ∨
+      UnmarkedAscentSingleTerminalRayValley (reverseWord w)) (first : Bool)
+    (folded : FlatFoldable (Assignment.fromJunctions first w.get)) :
+    solveWordCached w = true := by
+  rcases shape with ⟨left,floor,before,last,label,marked,rfl⟩ | backward
+  · exact solveWordCached_complete_of_unmarked_ascent_and_single_terminal_ray
+      first left floor before last label marked folded
+  · rw [← solveWordCached_reverseWord w]
+    have foldedBack := (flatFoldable_iff_reverseWord first w).mp folded
+    obtain ⟨left,floor,before,last,label,marked,eq⟩ := backward
+    rw [eq] at foldedBack ⊢
+    exact solveWordCached_complete_of_unmarked_ascent_and_single_terminal_ray
+      first left floor before last label marked foldedBack
 
 end MapFolding.GluingCandidate

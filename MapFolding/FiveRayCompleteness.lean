@@ -483,12 +483,11 @@ def RemainingNorthCompletenessAfterExposedSplits : Prop :=
     ¬ (BalancedReflectedWestSuffix w ∨ BalancedReflectedWestSuffix (reverseWord w)) →
     ¬ (NestedFloorDescent w ∨ NestedFloorDescent (reverseWord w)) →
     ¬ (DescentWithinFloorWindow w ∨ DescentWithinFloorWindow (reverseWord w)) →
+    ¬ (UnmarkedAscentSingleTerminalRayValley w ∨ UnmarkedAscentSingleTerminalRayValley (reverseWord w)) →
     ¬ (HasBalancedInsertionAtUnconstrainedGap w ∨ HasBalancedInsertionAtUnconstrainedGap (reverseWord w)) →
     ¬ HasClearFinishSplice w →
     WestLeadingValleyOpeningMatches w →
     WestLeadingValleyOpeningMatches (reverseWord w) →
-    SingleTerminalRayOpeningMatches w →
-    SingleTerminalRayOpeningMatches (reverseWord w) →
     FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true)
 
 theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits :
@@ -530,6 +529,9 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
     · exact NestedFloorDescent.accepted_either_direction nestedFloor
     by_cases insideFloor : DescentWithinFloorWindow w ∨ DescentWithinFloorWindow (reverseWord w)
     · exact DescentWithinFloorWindow.accepted_either_direction insideFloor
+    by_cases terminal : UnmarkedAscentSingleTerminalRayValley w ∨
+        UnmarkedAscentSingleTerminalRayValley (reverseWord w)
+    · exact UnmarkedAscentSingleTerminalRayValley.complete_either_direction terminal false folded
     by_cases balancedInsertion :
         HasBalancedInsertionAtUnconstrainedGap w ∨ HasBalancedInsertionAtUnconstrainedGap (reverseWord w)
     · exact HasBalancedInsertionAtUnconstrainedGap.accepted_either_direction balancedInsertion
@@ -543,12 +545,10 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
     have opening := WestLeadingValleyOpeningMatches.of_flatFoldable_of_rejected false folded rejectedWord
     have openingBack := WestLeadingValleyOpeningMatches.of_flatFoldable_of_rejected false
       foldedBack rejectedBack
-    have terminal := SingleTerminalRayOpeningMatches.of_flatFoldable_of_rejected false folded rejectedWord
-    have terminalBack := SingleTerminalRayOpeningMatches.of_flatFoldable_of_rejected false foldedBack rejectedBack
     exact rejectedWord (complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
       count adjusted reduced long separated highest smaller head last valley double pattern many larger leading
-      alternating westEastWestEast triple combined reflected balancedReflect nestedFloor insideFloor balancedInsertion split
-      opening openingBack terminal terminalBack folded)
+      alternating westEastWestEast triple combined reflected balancedReflect nestedFloor insideFloor terminal
+      balancedInsertion split opening openingBack folded)
 
 /-- Both residual obligations suffice for correctness of the cached solver. -/
 theorem solveAssignment_correct_of_remaining_ceiling_and_exposed_split_cases

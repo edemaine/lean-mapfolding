@@ -568,7 +568,7 @@ theorem exists_maximal_projection_from_east
       · exact ⟨j,inside.trans (Nat.le_succ _),route,start,Or.inr exits⟩
   exact walk middleLength le_rfl
 
-private theorem forward_projection_finishes_off_west_page
+private theorem forward_projection_end_at_west
     {n aLength bLength : Nat} (outer : JunctionInterval n aLength) (middle : JunctionInterval n bLength)
     {first : Bool} {word : Fin n → Junction} (layout : TunnelWallOrder first word)
     (aRays : ∀ j : Fin aLength, (word (outer.junction j)).switchWalls = true)
@@ -578,8 +578,9 @@ private theorem forward_projection_finishes_off_west_page
     (inside : ∀ p, InsideTunnel (wallInterval layout.wallRank (middle.gap p))
       (wallInterval layout.wallRank east.castSucc))
     (route : outer.RayProjection middle layout) (start : route.host 0 = 0) :
+    InsideTunnel (wallInterval layout.wallRank (outer.gap (route.host (Fin.last bLength))))
+      (wallInterval layout.wallRank west.succ) ∧
     ¬ ∃ q, outer.AdjacentOnSide (west.val%2) (route.host (Fin.last bLength)) q := by
-  intro face
   let t := wallInterval layout.wallRank
   have westTurn : (word west).switchWalls = false := by rw [westKind]; rfl
   have eastTurn : (word east).switchWalls = false := by rw [eastKind]; rfl
@@ -609,6 +610,8 @@ private theorem forward_projection_finishes_off_west_page
   have hostInside := route.nesting_of_start constant aRays (fun j => j.elim0) (fun _ j => j.elim0)
     noShared startInside (Fin.last bLength)
   change InsideTunnel (t (outer.gap host)) (t east.castSucc) at hostInside
+  refine ⟨overlaps ▸ hostInside, ?_⟩
+  intro face
   have atWest : middle.gap (Fin.last bLength) = west.castSucc := Fin.ext bEnd
   have lastHeld : InsideTunnel (t west.castSucc) (t (outer.gap host)) := by
     have last := route.contains (Fin.last bLength)
@@ -628,6 +631,45 @@ private theorem forward_projection_finishes_off_west_page
     have forces := layout.same_side_ray_turn_force_inside distinct side (aRays j) westTurn incident
     simp only [turnInner,turnOuter,westKind,westNotEast,ite_false,overlaps] at forces
     exact Nat.lt_asymm (forces lastHeld).1 hostInside.1
+
+private theorem forward_projection_finishes_at_far_host
+    {n aLength bLength : Nat} (outer : JunctionInterval n aLength) (middle : JunctionInterval n bLength)
+    {first : Bool} {word : Fin n → Junction} (layout : TunnelWallOrder first word)
+    (marked : 0 < aLength)
+    (aRays : ∀ j : Fin aLength, (word (outer.junction j)).switchWalls = true)
+    {west east : Fin n} (westKind : word west = .west) (eastKind : word east = .east)
+    (adjacent : west.val+1 = east.val) (aStart : outer.start = east.val+1)
+    (bEnd : middle.start+bLength = west.val)
+    (inside : ∀ p, InsideTunnel (wallInterval layout.wallRank (middle.gap p))
+      (wallInterval layout.wallRank east.castSucc))
+    (route : outer.RayProjection middle layout) (start : route.host 0 = 0) :
+    route.host (Fin.last bLength) = Fin.last aLength ∧ west.val%2 = (outer.start+aLength)%2 ∧
+    InsideTunnel (wallInterval layout.wallRank (outer.gap (Fin.last aLength)))
+      (wallInterval layout.wallRank west.succ) := by
+  obtain ⟨nested,noNeighbor⟩ := forward_projection_end_at_west outer middle layout aRays
+    westKind eastKind adjacent aStart bEnd inside route start
+  let host := route.host (Fin.last bLength)
+  have atFar : host = Fin.last aLength := by
+    by_contra earlier
+    apply noNeighbor
+    by_cases init : host = 0
+    · let f : Fin aLength := ⟨0,marked⟩
+      have page : (outer.junction f).val % 2 = west.val % 2 := by
+        change (outer.start+0)%2 = _
+        omega
+      exact ⟨f.succ,f,page,Or.inl ⟨init,rfl⟩⟩
+    · exact outer.exists_adjacent_on_side_of_interior (Nat.mod_lt _ (by decide))
+        (Nat.pos_of_ne_zero (fun zero => init (Fin.ext zero))) (Fin.lt_last_iff_ne_last.mpr earlier)
+  have page : west.val%2 = (outer.start+aLength)%2 := by
+    by_contra different
+    let lastRay : Fin aLength := ⟨aLength-1,by omega⟩
+    have incident : (outer.junction lastRay).val % 2 = west.val % 2 := by
+      change (outer.start+(aLength-1))%2 = west.val%2
+      omega
+    apply noNeighbor
+    exact ⟨lastRay.castSucc,lastRay,incident,Or.inr
+      ⟨atFar.trans (Fin.ext (by change aLength = aLength-1+1; omega)),rfl⟩⟩
+  exact ⟨atFar,page,atFar ▸ nested⟩
 
 
 /-- Two adjacent turns can enclose the start of both ray runs. If
@@ -652,21 +694,45 @@ theorem exists_forward_projection_under_adjacent_turns
   · exact ⟨k,within,route,start,reached⟩
   · subst k
     change outer.RayProjection middle layout at route
-    by_cases reached : route.host (Fin.last bLength) = Fin.last aLength
-    · exact ⟨bLength,le_rfl,route,start,reached⟩
-    let host := route.host (Fin.last bLength)
-    have beforeFar : host.val < aLength := Fin.lt_last_iff_ne_last.mpr reached
-    have face : ∃ q, outer.AdjacentOnSide (west.val%2) host q := by
-      by_cases init : host = 0
-      · let f : Fin aLength := ⟨0,by omega⟩
-        have page : (outer.junction f).val % 2 = west.val % 2 := by
-          change (outer.start+0)%2 = _
-          omega
-        exact ⟨f.succ,f,page,Or.inl ⟨init,rfl⟩⟩
-      · exact outer.exists_adjacent_on_side_of_interior (Nat.mod_lt _ (by decide))
-          (Nat.pos_of_ne_zero (fun z => init (Fin.ext z))) beforeFar
-    exact (forward_projection_finishes_off_west_page outer middle layout aRays westKind eastKind
-      adjacent aStart bEnd inside route start face).elim
+    by_cases marked : 0 < aLength
+    · exact ⟨bLength,le_rfl,route,start,(forward_projection_finishes_at_far_host outer middle layout
+        marked aRays westKind eastKind adjacent aStart bEnd inside route start).1⟩
+    · have empty : aLength = 0 := by omega
+      exact ⟨bLength,le_rfl,route,start,Fin.ext (by have h := (route.host (Fin.last bLength)).isLt; omega)⟩
+
+/-- The maximal floor projection reaches the far host. It either leaves
+that host across a ray, or reaches the enclosing west turn on the page
+opposite the last host boundary. -/
+theorem exists_forward_projection_to_ray_or_west
+    {n aLength bLength : Nat} (outer : JunctionInterval n aLength) (middle : JunctionInterval n bLength)
+    {first : Bool} {word : Fin n → Junction} (layout : TunnelWallOrder first word)
+    (marked : 0 < aLength)
+    (aRays : ∀ j : Fin aLength, (word (outer.junction j)).switchWalls = true)
+    (bRays : ∀ j : Fin bLength, (word (middle.junction j)).switchWalls = true)
+    {west east : Fin n} (westKind : word west = .west) (eastKind : word east = .east)
+    (adjacent : west.val+1 = east.val) (aStart : outer.start = east.val+1)
+    (bEnd : middle.start+bLength = west.val)
+    (inside : ∀ p, InsideTunnel (wallInterval layout.wallRank (middle.gap p))
+      (wallInterval layout.wallRank east.castSucc))
+    (begins : outer.ContainsGap layout 0 (middle.gap 0)) :
+    ∃ k, ∃ within : k ≤ bLength, ∃ route : outer.RayProjection (middle.takePrefix k within) layout,
+      route.host 0 = 0 ∧ route.host (Fin.last k) = Fin.last aLength ∧
+      ((∃ exit : Fin bLength, exit.val = k ∧ (middle.junction exit).val % 2 = (outer.start+aLength)%2 ∧
+        ¬ outer.ContainsGap layout (Fin.last aLength) (middle.junction exit).succ) ∨
+        k = bLength ∧ west.val%2 = (outer.start+aLength)%2 ∧
+          InsideTunnel (wallInterval layout.wallRank (outer.gap (Fin.last aLength)))
+            (wallInterval layout.wallRank west.succ)) := by
+  obtain ⟨k,within,route,start,complete⟩ := exists_maximal_forward_projection_inside_east outer middle
+    layout marked aRays bRays eastKind aStart (by omega) inside begins
+  rcases complete with full | ⟨exit,whereExit,atFar,side,leaves⟩
+  · subst k
+    change outer.RayProjection middle layout at route
+    obtain ⟨atFar,page,hostInside⟩ := forward_projection_finishes_at_far_host outer middle layout
+      marked aRays westKind eastKind adjacent aStart bEnd inside route start
+    exact ⟨bLength,le_rfl,route,start,atFar,Or.inr ⟨rfl,page,hostInside⟩⟩
+  · refine ⟨k,within,route,start,atFar,Or.inl ⟨exit,whereExit,?_,leaves⟩⟩
+    change (middle.junction exit).val % 2 ≠ (outer.start+(aLength-1)) % 2 at side
+    omega
 
 /-- When the marked inner run has an odd number of rays, the floor
 leaves its final host on the page of the entry east turn. -/
@@ -686,34 +752,12 @@ theorem exists_forward_projection_with_far_exit_under_adjacent_turns
       route.host 0 = 0 ∧ route.host (Fin.last k) = Fin.last aLength ∧
         ∃ exit : Fin bLength, exit.val = k ∧ (middle.junction exit).val % 2 = east.val % 2 ∧
           ¬ outer.ContainsGap layout (Fin.last aLength) (middle.junction exit).succ := by
-  have marked : 0 < aLength := by omega
-  obtain ⟨k, within, route, start, complete⟩ := exists_maximal_forward_projection_inside_east outer middle
-    layout marked aRays bRays eastKind aStart (by omega) inside begins
-  rcases complete with full | ⟨exit, whereExit, atFar, side, leaves⟩
-  · subst k
-    change outer.RayProjection middle layout at route
-    let host := route.host (Fin.last bLength)
-    have face : ∃ q, outer.AdjacentOnSide (west.val%2) host q := by
-      by_cases init : host = 0
-      · let f : Fin aLength := ⟨0,marked⟩
-        have page : (outer.junction f).val % 2 = west.val % 2 := by
-          change (outer.start+0)%2 = _
-          omega
-        exact ⟨f.succ, f, page, Or.inl ⟨init, rfl⟩⟩
-      by_cases far : host = Fin.last aLength
-      · let lastRay : Fin aLength := ⟨aLength-1, by omega⟩
-        have side : (outer.junction lastRay).val % 2 = west.val % 2 := by
-          change (outer.start+(aLength-1))%2 = _
-          omega
-        exact ⟨lastRay.castSucc, lastRay, side,
-          Or.inr ⟨far.trans (Fin.ext (by change aLength = aLength-1+1; omega)), rfl⟩⟩
-      exact outer.exists_adjacent_on_side_of_interior (Nat.mod_lt _ (by decide))
-        (Nat.pos_of_ne_zero (fun z => init (Fin.ext z))) (Fin.lt_last_iff_ne_last.mpr far)
-    exact (forward_projection_finishes_off_west_page outer middle layout aRays westKind eastKind
-      adjacent aStart bEnd inside route start face).elim
-  · refine ⟨k, within, route, start, atFar, exit, whereExit, ?_, leaves⟩
-    change (middle.junction exit).val % 2 ≠ (outer.start+(aLength-1)) % 2 at side
-    omega
+  obtain ⟨k,within,route,start,atFar,ray | westEnd⟩ :=
+    exists_forward_projection_to_ray_or_west outer middle layout (by omega) aRays bRays
+      westKind eastKind adjacent aStart bEnd inside begins
+  · obtain ⟨exit,whereExit,side,leaves⟩ := ray
+    exact ⟨k,within,route,start,atFar,exit,whereExit,by omega,leaves⟩
+  · exact (by have page := westEnd.2.1; omega : False).elim
 
 /-- Starting inside the east turn, follow the middle run until its
 projection reaches the far end, or follow it through its last gap. -/

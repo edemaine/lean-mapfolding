@@ -1458,10 +1458,14 @@ the last wall of the projection. Its balance through that wall gives the
 match before the final entrance, even when the projection returns to an
 earlier host. The reduction uses aligned start phases and pages, an exposed
 starting wall, and a balanced floor suffix.
-The unmarked-ascent classification now supplies that suffix and its
-entry wall. With a single terminal ray, a rejected fold must match the
-opening arm whenever the terminal ray copies the preceding label or the
-preceding descent has odd length.
+The unmarked-ascent classification supplies that suffix and its entry
+wall. The forward projection can end at a ray exit or at the west turn
+with the far host inside that turn. Either boundary gives the balance
+needed for the opposite terminal ray. If the opening arm matches the floor,
+the rest of the word extends that valley with only east turns and rays.
+Together these cases prove completeness for E-W-E-E words with a marked
+opening, an unmarked ascent, a nonempty first descent, and a single terminal
+ray, in either traversal direction.
 [TerminalDescentProjection.lean](MapFolding/TerminalDescentProjection.lean)
 [ValleyThreeProjection.lean](MapFolding/ValleyThreeProjection.lean)
 [ValleyThirdTurnStack.lean](MapFolding/ValleyThirdTurnStack.lean)
