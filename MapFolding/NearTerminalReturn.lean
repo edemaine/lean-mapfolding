@@ -24,6 +24,20 @@ def NearTerminalInterior {w : List Junction} (d : UnmarkedAscentExteriorData w)
   ∀ col : Fin (w.length+1), reentry.val < col.val → col.val ≤ anchor.val →
     InsideTunnel (wallInterval d.layout.wallRank col) (wallInterval d.layout.wallRank d.pos.v.castSucc)
 
+/-- The signed junction of a near return has its original two tunnel
+ports and folded side, even before its crossing test. -/
+structure NearTerminalShortcutStep {w : List Junction} (d : UnmarkedAscentExteriorData w)
+    (reentry anchor : Fin w.length) (label : Ray) : Prop where
+  ordered : reentry < anchor
+  entryPage : reentry.val%2 = d.pos.v.val%2
+  exitPage : anchor.val%2 = d.pos.v.val%2
+  entryRay : (w.get reentry).switchWalls = true
+  exitRay : (w.get anchor).switchWalls = true
+  phase : (tunnelPhase d.first w.get reentry.castSucc ^^ label.junction.switchWalls) =
+    tunnelPhase d.first w.get anchor.succ
+  step : TunnelStep label.junction (tunnelPhase d.first w.get reentry.castSucc)
+    (wallInterval d.layout.wallRank reentry.castSucc) (wallInterval d.layout.wallRank anchor.succ)
+
 /-- A near terminal return supplies a shorter word and a balanced
 expansion. The retained walls either fit its shortcut or obstruct it. -/
 def NearTerminalReturn {w : List Junction} (d : UnmarkedAscentExteriorData w)
@@ -33,7 +47,8 @@ def NearTerminalReturn {w : List Junction} (d : UnmarkedAscentExteriorData w)
   ¬ InsideTunnel (wallInterval d.layout.wallRank anchor.succ)
     (wallInterval d.layout.wallRank d.pos.v.castSucc) ∧
   NearTerminalInterior d reentry anchor ∧
-  ∃ label : Ray, TerminalShortcutExpansion reentry anchor label ∧ NearTerminalShortcutOutcome d reentry anchor label
+  ∃ label : Ray, TerminalShortcutExpansion reentry anchor label ∧ NearTerminalShortcutStep d reentry anchor label ∧
+    NearTerminalShortcutOutcome d reentry anchor label
 
 /-- Two near returns either share both boundary rays or are disjoint.
 An exterior boundary tunnel of one return cannot belong to the interior
@@ -73,7 +88,7 @@ theorem NearTerminalReturn.shorter_accepted_or_crossing
       ((let reduced := w.take reentry.val ++ label.junction :: w.drop (anchor.val+1)
         reduced.length < w.length ∧ solveWordCached reduced = true ∧ ClearsEarlierAscentReturns d reentry anchor) ∨
         RetainedNearTerminalCrossing d reentry anchor) := by
-  obtain ⟨_,_,_,label,expands,⟨⟨layout,_⟩,clear⟩ | crosses⟩ := found
+  obtain ⟨_,_,_,label,expands,_,⟨⟨layout,_⟩,clear,_⟩ | crosses⟩ := found
   · let reduced := w.take reentry.val ++ label.junction :: w.drop (anchor.val+1)
     have short : reduced.length < w.length := by
       have enterBound := reentry.isLt
@@ -305,7 +320,12 @@ theorem UnmarkedAscentExteriorData.shortcut_of_near_descent_reentry
     rw [atCol] at inside
     have host := insideAscent (trace.host i)
     exact ⟨host.1.trans inside.1,inside.2.trans host.2⟩
+  have phase : (tunnelPhase d.first w.get reentry.castSucc ^^ label.junction.switchWalls) =
+      tunnelPhase d.first w.get anchor.succ := by
+    have labelRay : label.junction.switchWalls = true := by cases label <;> rfl
+    rw [tunnelPhase_succ,enterPhase,anchorPhase,labelRay,leaveMark]
   exact ⟨outsideReentry,outsideAnchor,interior,label,d.terminal_shortcut_expansion later before enterKind leaveKind balanced.symm,
+    ⟨before,reentryPage,anchorPage,enterMark,leaveMark,phase,forward⟩,
     d.near_terminal_shortcut_or_crossing before reentryPage anchorPage enterMark leaveMark
       (enterPhase.trans anchorPhase.symm) reentryInNear anchorInNear outsideReentry outsideAnchor forward⟩
 

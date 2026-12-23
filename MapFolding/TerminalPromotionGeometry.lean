@@ -215,6 +215,80 @@ theorem BlockedTerminalPromotionAt.four_turn_geometry
       (fun h => h.1.inside_gap (source added placed)) (fun h => h.1.inside_gap (source added placed)))
   · exact Or.inl fit
 
+/-- In a common drawing, at most two distinct terminal gaps can block
+balanced insertions that have ordered visible matches. Each such gap
+contains one of the same two stations. -/
+theorem card_of_distinct_blocked_terminal_gaps {ι : Type*} [Fintype ι]
+    {past : List Run} {r : Run} {w : ι → List Junction}
+    {pre post : ι → List Mark} {rays : ι → List Ray}
+    (checked : check (past ++ [r]) = true)
+    (turns : (word (past ++ [r])).filter (fun j => !j.switchWalls) = [.east,.west,.east,.east])
+    (blocked : ∀ i, BlockedTerminalPromotionAt (w i) (word (past ++ [r])) past r (pre i) (post i) (rays i))
+    (fits : ∀ i, let g := r.gapBetweenMarks (pre i) (post i)
+      Arrangable 0 0 (rays i) ((visibleInTraversalOrder (past ++ [r]) r g.1 g.2).map Prod.snd))
+    (distinct : Function.Injective fun i => r.gapBetweenMarks (pre i) (post i)) :
+    Fintype.card ι ≤ 2 := by
+  obtain ⟨a,b,c,d,rfl,_,_,_,_⟩ := read_four_turn_run_heights checked turns
+  let base := [a,b,c,d,r]
+  let g := fun i => r.gapBetweenMarks (pre i) (post i)
+  let station := if a.height < r.height then b.finish else a.start
+  have hit (i : ι) : (g i).1 < c.finish ∧ c.finish < (g i).2 ∨
+      (g i).1 < station ∧ station < (g i).2 := by
+    have wordTurns := (blocked i).turns.symm.trans turns
+    obtain ⟨aa,bb,cc,dd,read,_,_,located,_,_⟩ := (blocked i).four_turn_geometry wordTurns
+    simp only [List.cons.injEq,and_true] at read
+    obtain ⟨rfl,rfl,rfl,rfl⟩ := read
+    exact located.resolve_left (fun absent => absent (fits i))
+  have ordered := List.all_eq_true.mp (ordered_of_check checked) r (by simp)
+  have segment (i : ι) : g i ∈ r.segments :=
+    (r.insert_betweenMarks_order (pre i) [] (post i) (blocked i).2.2.1 ordered (by simp) (by simp)).1
+  have unique {i j : ι} {x : Nat} (hi : (g i).1 < x ∧ x < (g i).2)
+      (hj : (g j).1 < x ∧ x < (g j).2) : i = j := by
+    by_contra different
+    rcases r.segments_separated ordered (segment i) (segment j) (distinct.ne different) with left | right
+    · change (g i).2 ≤ (g j).1 at left
+      exact (hi.2.trans_le left).not_gt hj.1
+    · change (g j).2 ≤ (g i).1 at right
+      exact (hj.2.trans_le right).not_gt hi.1
+  let pick := fun i => decide ((g i).1 < c.finish ∧ c.finish < (g i).2)
+  have injective : Function.Injective pick := by
+    intro i j equal
+    by_cases here : (g i).1 < c.finish ∧ c.finish < (g i).2
+    · have there : (g j).1 < c.finish ∧ c.finish < (g j).2 :=
+        decide_eq_true_eq.mp (equal.symm.trans (decide_eq_true here))
+      exact unique here there
+    · have elsewhere : ¬ ((g j).1 < c.finish ∧ c.finish < (g j).2) :=
+        decide_eq_false_iff_not.mp (equal.symm.trans (decide_eq_false here))
+      exact unique ((hit i).resolve_left here) ((hit j).resolve_left elsewhere)
+  simpa using Fintype.card_le_of_injective pick injective
+
+/-- Three matched balanced insertions at distinct terminal gaps cannot
+all fail to restore their words. -/
+theorem some_arranged_terminal_insertion_accepted
+    {past : List Run} {r : Run} {w : Fin 3 → List Junction}
+    {pre post : Fin 3 → List Mark} {rays : Fin 3 → List Ray}
+    (checked : check (past ++ [r]) = true)
+    (turns : (word (past ++ [r])).filter (fun j => !j.switchWalls) = [.east,.west,.east,.east])
+    (reads : ∀ i, w i = (word (past ++ [{r with marks := []}]) ++ markWord (pre i)) ++
+      valleyLabels (rays i) ++ markWord (post i))
+    (marks : ∀ i, r.marks = pre i ++ post i)
+    (nonempty : ∀ i, rays i ≠ []) (balanced : ∀ i, balance (rays i) = 0)
+    (fits : ∀ i, let g := r.gapBetweenMarks (pre i) (post i)
+      Arrangable 0 0 (rays i) ((visibleInTraversalOrder (past ++ [r]) r g.1 g.2).map Prod.snd))
+    (distinct : Function.Injective fun i => r.gapBetweenMarks (pre i) (post i)) :
+    ∃ i, solveWordCached (w i) = true := by
+  classical
+  by_contra! rejected
+  have blocked (i : Fin 3) :
+      BlockedTerminalPromotionAt (w i) (word (past ++ [r])) past r (pre i) (post i) (rays i) := by
+    have promotion := blocked_ray_placement_at_gap_of_rejected (rejected i)
+      past [] r (pre i) (post i) (rays i) (by simpa only [nextTurn,word,List.append_nil] using reads i)
+      (nonempty i) (balanced i) checked (marks i)
+    exact ⟨rfl,checked,marks i,nonempty i,balanced i,reads i,promotion⟩
+  have count := card_of_distinct_blocked_terminal_gaps checked turns blocked fits distinct
+  simp only [Fintype.card_fin] at count
+  omega
+
 /-- A blocked promotion with the geometry of its four-turn drawing. -/
 def BlockedFourTurnTerminalPromotion (w reduced : List Junction) : Prop :=
   ∃ (past : List Run) (r : Run) (pre post : List Mark) (gap : List Ray),

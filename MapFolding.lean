@@ -245,6 +245,7 @@ import MapFolding.FloorShortcutExpansion
 import MapFolding.PromotionPrefixBalance
 import MapFolding.StationRayPlacement
 import MapFolding.FloorPromotionGeometry
+import MapFolding.NearTerminalComposition
 import MapFolding.ExteriorFloorTerminalComposition
 import MapFolding.NorthExteriorFloorReduction
 import MapFolding.UnmarkedAscentDeparture

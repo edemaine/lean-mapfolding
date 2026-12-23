@@ -1,6 +1,7 @@
 import MapFolding.ExteriorFloorReturn
 import MapFolding.FloorPromotionGeometry
 import MapFolding.TerminalDescentReentry
+import MapFolding.NearTerminalComposition
 import MapFolding.ShortcutComposition
 
 /-! A later near terminal shortcut can remove the bridge blocking an exterior floor return. -/
@@ -103,7 +104,9 @@ def exteriorFloorTerminalWord (w : List Junction) (cut entry reentry anchor : Fi
 at least one of their two seams. -/
 def ExteriorFloorTerminalOutcome {w : List Junction} (d : UnmarkedAscentExteriorData w)
     (cut reentry anchor : Fin w.length) (r : Ray) : Prop :=
-  RetainedNearTerminalCrossing d reentry anchor ∨ RetainedExteriorFloorCrossing d cut reentry ∨
+  RetainedNearTerminalCrossing d reentry anchor ∨
+    (RetainedExteriorFloorCrossing d cut reentry ∧
+      ∀ p q : Fin w.length, q < reentry → NearTerminalReturn d p q → NearTerminalCompositionOutcome d p q reentry anchor) ∨
     ∃ label, TerminalShortcutExpansion reentry anchor label ∧
       (∀ k, ExteriorFloorCrossingAt d.layout cut d.suffix.entry k → k = reentry ∨ k = anchor) ∧
       let reduced := exteriorFloorTerminalWord w cut d.suffix.entry reentry anchor r label
@@ -143,11 +146,17 @@ theorem NearTerminalReturn.compose_exterior_floor_return
     have terminal := d.terminalStart
     omega
   have before := entryBefore.trans later
-  obtain ⟨leftOutside,rightOutside,interior,label,expands,outcome⟩ := found
-  rcases outcome with ⟨⟨lateOrder,col,location,compare⟩,_⟩ | crossing
+  have laterReturn := found
+  obtain ⟨leftOutside,rightOutside,interior,label,expands,_,outcome⟩ := found
+  rcases outcome with ⟨⟨lateOrder,col,location,compare⟩,_,_⟩ | crossing
   · classical
     by_cases blocked : RetainedExteriorFloorCrossing d cut reentry
-    · exact Or.inr (Or.inl blocked)
+    · refine Or.inr (Or.inl ⟨blocked,?_⟩)
+      intro p q earlier other
+      have starts : p < q := by
+        obtain ⟨_,_,_,_,_,step,_⟩ := other
+        exact step.ordered
+      exact other.compose_earlier_return laterReturn (starts.trans earlier)
     have surviving (k : Fin w.length) (earlier : k < reentry)
         (atK : ExteriorFloorCrossingAt d.layout cut d.suffix.entry k) :
         RetainedExteriorFloorCrossing d cut reentry := by

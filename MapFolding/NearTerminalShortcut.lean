@@ -23,6 +23,15 @@ def ClearsEarlierAscentReturns {w : List Junction} (d : UnmarkedAscentExteriorDa
       (d.layout.wallRank (!a,anchor.succ)).val (d.layout.wallRank (b,entry.castSucc)).val
       (d.layout.wallRank (c,exit.succ)).val
 
+/-- A same-page link at a cut outside the terminal return crosses a
+proposed replacement link. -/
+def NearTerminalCrossingAt {w : List Junction} (d : UnmarkedAscentExteriorData w)
+    (reentry anchor k : Fin w.length) : Prop :=
+  (k < reentry ∨ anchor < k) ∧ k.val%2 = d.pos.v.val%2 ∧
+    ∃ a b, let e := link w.get k a
+      Alternates (d.layout.wallRank e.1).val (d.layout.wallRank e.2).val
+        (d.layout.wallRank (b,reentry.castSucc)).val (d.layout.wallRank (!b,anchor.succ)).val
+
 /-- A retained same-page link crosses the proposed terminal shortcut.
 A crossing ray must reach from the descent to the exterior of the ascent. -/
 def RetainedNearTerminalCrossing {w : List Junction} (d : UnmarkedAscentExteriorData w)
@@ -49,7 +58,8 @@ def NearTerminalShortcutOutcome {w : List Junction} (d : UnmarkedAscentExteriorD
        (∀ p, (col p).val = if p.val ≤ reentry.val then p.val else p.val + (anchor.val-reentry.val)) ∧
        ∀ a b, shorter.wallRank a < shorter.wallRank b ↔
          d.layout.wallRank (a.1,col a.2) < d.layout.wallRank (b.1,col b.2)) ∧
-      ClearsEarlierAscentReturns d reentry anchor ∨
+      ClearsEarlierAscentReturns d reentry anchor ∧
+      (∀ k, ¬ NearTerminalCrossingAt d reentry anchor k) ∨
   RetainedNearTerminalCrossing d reentry anchor
 
 theorem UnmarkedAscentExteriorData.near_terminal_shortcut_or_crossing
@@ -69,10 +79,7 @@ theorem UnmarkedAscentExteriorData.near_terminal_shortcut_or_crossing
       (wallInterval d.layout.wallRank reentry.castSucc) (wallInterval d.layout.wallRank anchor.succ)) :
     NearTerminalShortcutOutcome d reentry anchor label := by
   classical
-  by_cases obstruction : ∃ k : Fin w.length, (k < reentry ∨ anchor < k) ∧ k.val%2 = d.pos.v.val%2 ∧
-      ∃ a b, let e := link w.get k a
-        Alternates (d.layout.wallRank e.1).val (d.layout.wallRank e.2).val
-          (d.layout.wallRank (b,reentry.castSucc)).val (d.layout.wallRank (!b,anchor.succ)).val
+  by_cases obstruction : ∃ k, NearTerminalCrossingAt d reentry anchor k
   · obtain ⟨k,retained,page,a,b,crosses⟩ := obstruction
     have neEntry : k ≠ reentry := retained.elim (·.ne) (fun h => (ordered.trans h).ne')
     have neExit : k ≠ anchor := retained.elim (fun h => (h.trans ordered).ne) (·.ne')
@@ -114,7 +121,7 @@ theorem UnmarkedAscentExteriorData.near_terminal_shortcut_or_crossing
         (fun k retained page a b crosses => obstruction
           ⟨k,retained,page.trans reentryPage,a,b,by simpa only [isRay,Bool.xor_true] using crosses⟩)
     rw [List.ofFn_get] at outcome
-    refine Or.inl ⟨outcome,?_⟩
+    refine Or.inl ⟨outcome,?_,fun k h => obstruction ⟨k,h⟩⟩
     intro entry exit order before pageEntry pageExit rayEntry rayExit insideEntry insideExit a b c
     have beforeEntry : entry < reentry := by
       change entry.val < exit.val at order
