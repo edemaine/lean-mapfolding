@@ -16,6 +16,28 @@ private theorem UnmarkedAscentExteriorData.length_before_final_east
   simp only [valleyLabels,List.length_append,List.length_map,List.length_cons,List.length_nil] at length ⊢
   omega
 
+/-- Dropping the word at a later terminal ray reads exactly the
+remaining terminal labels. -/
+theorem UnmarkedAscentExteriorData.retargeted_tail_word {w : List Junction}
+    (d : UnmarkedAscentExteriorData w) {reentry : Fin w.length} (after : d.finalEast < reentry) :
+    w.drop (reentry.val+1) =
+      valleyLabels (d.ending.drop (reentry.val+1-d.terminal.start)) := by
+  let prefixWord := valleyLabels d.left ++ [Junction.east] ++ valleyLabels d.floor ++
+    [Junction.west,Junction.east] ++ valleyLabels (d.before ++ [d.last])
+  have size : prefixWord.length = d.finalEast.val := d.length_before_final_east
+  have read : w = (prefixWord ++ [Junction.east]) ++ valleyLabels d.ending := d.read
+  have skip : prefixWord.length+1 ≤ reentry.val+1 := by
+    rw [size]
+    exact Nat.succ_le_succ after.le
+  have all := congrArg (List.drop (reentry.val+1)) read
+  rw [List.drop_append] at all
+  have baseLength : (prefixWord ++ [Junction.east]).length = d.terminal.start := by
+    simp only [List.length_append,List.length_singleton,size,d.terminalStart]
+  have gone : (prefixWord ++ [Junction.east]).drop (reentry.val+1) = [] :=
+    List.drop_eq_nil_of_le (by simpa using skip)
+  rw [gone,List.nil_append,baseLength] at all
+  simpa only [valleyLabels,← List.map_drop] using all
+
 /-- The floor and descent words are unchanged by deleting the earlier
 terminal excursion. -/
 theorem UnmarkedAscentExteriorData.retargeted_word {w : List Junction}
@@ -32,20 +54,7 @@ theorem UnmarkedAscentExteriorData.retargeted_word {w : List Junction}
     rw [← size]
     have all := congrArg (List.take prefixWord.length) read
     simpa only [List.append_assoc,List.take_append_of_le_length le_rfl,List.take_length] using all
-  have skip : prefixWord.length+1 ≤ reentry.val+1 := by
-    rw [size]
-    exact Nat.succ_le_succ after.le
-  have trailing : w.drop (reentry.val+1) =
-      valleyLabels (d.ending.drop (reentry.val+1-d.terminal.start)) := by
-    have all := congrArg (List.drop (reentry.val+1)) read
-    rw [List.drop_append] at all
-    have baseLength : (prefixWord ++ [Junction.east]).length = d.terminal.start := by
-      simp only [List.length_append,List.length_singleton,size,d.terminalStart]
-    have gone : (prefixWord ++ [Junction.east]).drop (reentry.val+1) = [] :=
-      List.drop_eq_nil_of_le (by simpa using skip)
-    rw [gone,List.nil_append,baseLength] at all
-    simpa only [valleyLabels,← List.map_drop] using all
-  rw [leading,trailing]
+  rw [leading,d.retargeted_tail_word after]
   simp only [List.append_assoc,List.singleton_append,prefixWord]
 
 private theorem UnmarkedAscentExteriorData.floor_suffix_of_retained_prefix

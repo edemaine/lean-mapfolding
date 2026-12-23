@@ -250,6 +250,9 @@ import MapFolding.EastTurnRetarget
 import MapFolding.RetainedRayProjection
 import MapFolding.TerminalReentryRetarget
 import MapFolding.RetargetedTerminalFloor
+import MapFolding.RetargetedTurnCrossing
+import MapFolding.FarTerminalFloorBoundary
+import MapFolding.FarTerminalValleyShortcut
 import MapFolding.TerminalReturnExpansion
 import MapFolding.ExhaustedExteriorFloor
 import MapFolding.OpeningTailProjection

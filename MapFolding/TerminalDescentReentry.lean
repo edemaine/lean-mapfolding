@@ -1,5 +1,5 @@
 import MapFolding.NearTerminalReturn
-import MapFolding.RetargetedTerminalFloor
+import MapFolding.FarTerminalValleyShortcut
 
 /-! Follow a later visit to the descent back to its re-entry ray. -/
 
@@ -26,6 +26,8 @@ def TerminalDescentReturn {w : List Junction} (d : UnmarkedAscentExteriorData w)
       ¬ InsideTunnel (wallInterval d.layout.wallRank reentry.castSucc)
         (wallInterval d.layout.wallRank d.finalEast.castSucc) ∧
       Arrangable 0 0 (d.before ++ [d.last]) (d.backwardTerminalSlice anchor reentry) ∧
+      FarTerminalFloorBoundary d reentry ∧
+      (∀ cut, FarTerminalFloorRay d cut reentry → FarTerminalValleyOutcome d cut reentry) ∧
       FarTerminalRetargetOutcome d reentry anchor ∧
       (FarTerminalShortening d reentry anchor → FarTerminalFloorContinuation d reentry anchor)))
 
@@ -224,7 +226,15 @@ theorem UnmarkedAscentExteriorData.descent_reentry_before {w : List Junction}
       change border.val < r.val at before
       change d.finalEast.val < r.val
       omega
+    have reentryRay : (w.get r).switchWalls = true := by
+      apply ray_at_between d.terminal d.terminalReads
+      · exact (Nat.le_add_right _ _).trans before.le
+      · rw [d.terminal_finishes_word]
+        exact r.isLt
     exact Or.inr ⟨long,side,enters,leaves,matched,
+      d.far_terminal_floor_boundary afterEast side reentryRay enters floorProjection,
+      (fun _ pair => pair.valley_shortcut afterEast side reentryRay
+        (lt_of_le_of_lt (Nat.succ_le_of_lt ordered) anchor.isLt)),
       d.retarget_far_terminal_reentry before ordered side anchorPage leaves outsideAscent enters
         matchedPart matchedStart matchedRoute startMatch endMatch matched,
       fun shortened => shortened.exterior_floor afterEast ordered⟩
