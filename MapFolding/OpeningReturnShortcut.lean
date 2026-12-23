@@ -70,6 +70,8 @@ theorem exists_wall_order_of_opening_return_shortcut
           InsideTunnel (wallInterval layout.wallRank kept.succ) (wallInterval layout.wallRank border.succ)) ∨
         (InsideTunnel (wallInterval layout.wallRank kept.castSucc) (wallInterval layout.wallRank border.succ) ∧
           InsideTunnel (wallInterval layout.wallRank kept.succ) (wallInterval layout.wallRank border.castSucc))) →
+      (InsideTunnel (wallInterval layout.wallRank kept.castSucc) (wallInterval layout.wallRank exit.succ) ∨
+        InsideTunnel (wallInterval layout.wallRank kept.succ) (wallInterval layout.wallRank exit.succ)) →
       ∀ a b, let e := link word kept a
         ¬ Alternates (layout.wallRank e.1).val (layout.wallRank e.2).val
           (layout.wallRank (b,entry.castSucc)).val (layout.wallRank (b,exit.succ)).val) :
@@ -116,6 +118,13 @@ theorem exists_wall_order_of_opening_return_shortcut
     simpa only [firstCol,lastCol,Junction.switchWalls,Bool.xor_false] using crossing
   have bridge := (crossing_return_shortcut_requires_bridge layout notEntry notExit keptPage
     (keptPage.trans (entryPage.symm.trans exitPage)) borderRay entryRay exitRay before starts ends after crosses).2
-  exact clearBridge j ne same bridge a b crosses
+  have leftDistinct : kept.castSucc ≠ exit.succ := by
+    intro eq
+    have idx : kept.val = exit.val+1 := congrArg Fin.val eq
+    have page := keptPage.trans (entryPage.symm.trans exitPage)
+    omega
+  have rightDistinct : kept.succ ≠ exit.succ := fun eq => notExit (Fin.succ_injective _ eq)
+  have insideEnd := crossing_shortcut_requires_endpoint_inside layout leftDistinct rightDistinct step crosses
+  exact clearBridge j ne same bridge insideEnd a b crosses
 
 end MapFolding.TunnelWallOrder

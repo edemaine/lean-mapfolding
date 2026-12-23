@@ -119,6 +119,57 @@ theorem crossing_return_shortcut_requires_bridge
     simp only [inNear,inFar,t,near,far,InsideTunnel,BelowTunnel,wallInterval] at *
     rcases connects with ⟨l,r⟩ | ⟨l,r⟩ <;> rcases disjoint with lo | hi <;> omega
 
+/-- A link crossing a shortcut between strictly nested
+tunnels has an endpoint tunnel strictly inside the larger one. -/
+theorem crossing_shortcut_requires_endpoint_inside
+    {n : Nat} {first : Bool} {word : Fin n → Junction}
+    (layout : TunnelWallOrder first word) {kept : Fin n} {inner outer : Fin (n+1)}
+    (left : kept.castSucc ≠ outer) (right : kept.succ ≠ outer)
+    (nested : InsideTunnel (wallInterval layout.wallRank inner) (wallInterval layout.wallRank outer))
+    {a b : Bool}
+    (crossing : let e := link word kept a
+      Alternates (layout.wallRank e.1).val (layout.wallRank e.2).val
+        (layout.wallRank (b,inner)).val (layout.wallRank (b,outer)).val) :
+    InsideTunnel (wallInterval layout.wallRank kept.castSucc) (wallInterval layout.wallRank outer) ∨
+      InsideTunnel (wallInterval layout.wallRank kept.succ) (wallInterval layout.wallRank outer) := by
+  by_contra! outside
+  have leftOutside := layout.wall_outside_of_disjoint_or_enclosing
+    ((layout.laminar left).imp id (Or.imp id fun h => h.resolve_left outside.1)) a
+  have rightOutside := layout.wall_outside_of_disjoint_or_enclosing
+    ((layout.laminar right).imp id (Or.imp id fun h => h.resolve_left outside.2))
+      (a ^^ (word kept).switchWalls)
+  let x := (layout.wallRank (a,kept.castSucc)).val
+  let y := (layout.wallRank (a ^^ (word kept).switchWalls,kept.succ)).val
+  let lo := (layout.wallRank (false,outer)).val
+  let hi := (layout.wallRank (true,outer)).val
+  let i := (layout.wallRank (b,inner)).val
+  have inside : lo < i ∧ i < hi := by
+    have ordered := layout.ordered inner
+    cases b <;> simp only [i,lo,hi,InsideTunnel,wallInterval] at nested ⊢ <;> omega
+  change x < lo ∨ hi < x at leftOutside
+  change y < lo ∨ hi < y at rightOutside
+  have ordered := layout.ordered outer
+  change lo < hi at ordered
+  have clear {j : Nat} (atWall : j = lo ∨ j = hi) : ¬ Alternates x y i j := by
+    rcases inside with ⟨loI,iHi⟩
+    rcases atWall with rfl | rfl
+    · have side : lo ≤ i := loI.le
+      by_cases h : x ≤ y
+      · simp only [Alternates,min_eq_left h,max_eq_right h,min_eq_right side,max_eq_left side]
+        rcases leftOutside with lx | lx <;> rcases rightOutside with ly | ly <;> omega
+      · have order : y ≤ x := Nat.le_of_not_ge h
+        simp only [Alternates,min_eq_right order,max_eq_left order,min_eq_right side,max_eq_left side]
+        rcases leftOutside with lx | lx <;> rcases rightOutside with ly | ly <;> omega
+    · have side : i ≤ hi := iHi.le
+      by_cases h : x ≤ y
+      · simp only [Alternates,min_eq_left h,max_eq_right h,min_eq_left side,max_eq_right side]
+        rcases leftOutside with lx | lx <;> rcases rightOutside with ly | ly <;> omega
+      · have order : y ≤ x := Nat.le_of_not_ge h
+        simp only [Alternates,min_eq_right order,max_eq_left order,min_eq_left side,max_eq_right side]
+        rcases leftOutside with lx | lx <;> rcases rightOutside with ly | ly <;> omega
+  exact clear (j := (layout.wallRank (b,outer)).val)
+    (by cases b; exacts [Or.inl rfl,Or.inr rfl]) crossing
+
 /-- A return block can be contracted by checking the retained same-page
 rays that bridge the two departure tunnels. The shortened wall order
 uses the original coordinates of the retained columns. -/

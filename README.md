@@ -1540,6 +1540,8 @@ tunnels to nest. The order of their walls determines the balance difference
 between the earlier floor and the visited opening rays. When both blocks
 have equal balance and the retained bridge rays clear the shortcut,
 contracting to the opening turn produces a shorter flat-foldable word.
+An obstructing bridge must also have one end inside the larger retained
+tunnel.
 A matched terminal departure or a match within the floor window in the
 shorter word lifts back to the original word.
 [OpeningReturnBalance.lean](MapFolding/OpeningReturnBalance.lean)

@@ -17,7 +17,8 @@ private theorem wallRank_val_castLength
 
 /-- A nested, unobstructed opening return can be shortened in the indexing
 of the input word. Only retained cuts on the return page that join the
-departure tunnels need a crossing check. -/
+departure tunnels and have an endpoint inside the larger retained
+tunnel need a crossing check. -/
 theorem flatFoldable_of_opening_return_word
     {n : Nat} {first : Bool} {word : Fin n → Junction}
     (layout : TunnelWallOrder first word) {border entry exit : Fin n}
@@ -41,6 +42,8 @@ theorem flatFoldable_of_opening_return_word
           InsideTunnel (wallInterval layout.wallRank j.succ) (wallInterval layout.wallRank border.succ)) ∨
         (InsideTunnel (wallInterval layout.wallRank j.castSucc) (wallInterval layout.wallRank border.succ) ∧
           InsideTunnel (wallInterval layout.wallRank j.succ) (wallInterval layout.wallRank border.castSucc))) →
+      (InsideTunnel (wallInterval layout.wallRank j.castSucc) (wallInterval layout.wallRank exit.succ) ∨
+        InsideTunnel (wallInterval layout.wallRank j.succ) (wallInterval layout.wallRank exit.succ)) →
       ∀ a b, let e := link word j a
         ¬ Alternates (layout.wallRank e.1).val (layout.wallRank e.2).val
           (layout.wallRank (b,entry.castSucc)).val (layout.wallRank (b,exit.succ)).val) :
@@ -94,7 +97,7 @@ theorem flatFoldable_of_opening_return_word
   obtain ⟨shorter,_⟩ := contraction (by
     intro j ne same
     dsimp only
-    intro bridge a b
+    intro bridge insideEnd a b
     let kept := eraseBlockCut seam j d
     let original := kept.cast size
     have retained : original < entry ∨ exit < original := by
@@ -116,7 +119,8 @@ theorem flatFoldable_of_opening_return_word
     have post : kept.succ.cast (congrArg (·+1) size) = original.succ := Fin.ext rfl
     dsimp only [kept,original] at pre post
     have actualBridge := clearBridge original retained retainedPage
-      (by simpa only [interval,oldBorder,castPre,castPost,pre,post] using bridge) a b
+      (by simpa only [interval,oldBorder,castPre,castPost,pre,post] using bridge)
+      (by simpa only [interval,oldExit,castPost,pre,post] using insideEnd) a b
     simpa only [link,placed,wallRank_val_castLength,oldEntry,oldExit,castPre,castPost,pre,post,original,kept]
       using actualBridge)
   have result := flatFoldable_of_layout_ofFn shorter

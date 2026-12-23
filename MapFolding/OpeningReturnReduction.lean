@@ -140,6 +140,8 @@ theorem reduce_balanced_opening_return
           InsideTunnel (wallInterval back.wallRank k.succ) (wallInterval back.wallRank border.succ)) ∨
         (InsideTunnel (wallInterval back.wallRank k.castSucc) (wallInterval back.wallRank border.succ) ∧
           InsideTunnel (wallInterval back.wallRank k.succ) (wallInterval back.wallRank border.castSucc))) →
+      (InsideTunnel (wallInterval back.wallRank k.castSucc) (wallInterval back.wallRank exit.succ) ∨
+        InsideTunnel (wallInterval back.wallRank k.succ) (wallInterval back.wallRank exit.succ)) →
       ∀ a b, let e := link word k a
         ¬ Alternates (back.wallRank e.1).val (back.wallRank e.2).val
           (back.wallRank (b,entry.castSucc)).val (back.wallRank (b,exit.succ)).val) :
