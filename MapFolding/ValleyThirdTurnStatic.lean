@@ -44,7 +44,7 @@ private theorem no_immediate_ray_entry_before_peak
   simp only [turnInner,turnOuter,rise,westNotEast,ite_false,← firstCol,middleCol] at impossible
   exact Nat.lt_asymm (impossible enters).1 falling.1
 
-private theorem valley_left_match_or_balanced_middle_of_enclosed
+private theorem valley_left_reaches_or_encloses_ascent
     {w : List Junction} {first : Bool} {leftLength middleLength : Nat}
     (left : JunctionInterval w.length leftLength) (middle : JunctionInterval w.length middleLength)
     (layout : TunnelWallOrder first w.get)
@@ -56,9 +56,7 @@ private theorem valley_left_match_or_balanced_middle_of_enclosed
     (enclosed : ∀ p, InsideTunnel (wallInterval layout.wallRank (middle.gap p))
       (wallInterval layout.wallRank west.succ)) :
     left.ReachesFarEnd middle layout ∨
-      (InsideTunnel (wallInterval layout.wallRank west.succ) (wallInterval layout.wallRank east.castSucc) ∧
-        ∃ chain : RayRun w middle.start middleLength, middleLength % 2 = 0 ∧
-          balance (List.ofFn chain.rayAt) = 0) := by
+      InsideTunnel (wallInterval layout.wallRank west.succ) (wallInterval layout.wallRank east.castSucc) := by
   let t := wallInterval layout.wallRank
   have aPort : left.gap (Fin.last leftLength) = east.castSucc := Fin.ext leftEnd
   have bPort : middle.gap 0 = east.succ := Fin.ext (by simpa [JunctionInterval.gap] using middleStart)
@@ -104,28 +102,7 @@ private theorem valley_left_match_or_balanced_middle_of_enclosed
       rwa [atC] at insideEnd
     exact (proj.cannot_finish_inside_west_outer leftRays middleRays leftEnd middleStart middleEnd
       eastKind westKind atStart reached nestedEnd).elim
-  · let chain : RayRun w middle.start middleLength :=
-      ⟨middle.fits, fun j lo hi => by
-        let i : Fin middleLength := ⟨j.val-middle.start,by omega⟩
-        have read : middle.junction i = j := Fin.ext (by change middle.start+(j.val-middle.start) = j.val; omega)
-        exact read ▸ middleRays i⟩
-    have startPos : 0 < middle.start := by omega
-    have finishBefore : middle.start+middleLength < w.length := middleEnd ▸ west.isLt
-    have startAt : (⟨middle.start-1,by omega⟩ : Gap w) = east.castSucc := Fin.ext (by simp; omega)
-    have endAt : (⟨middle.start+middleLength+1,by omega⟩ : Gap w) = west.succ :=
-      Fin.ext (by change middle.start+middleLength+1 = west.val+1; omega)
-    have inside (p : Gap w) (pm : p ∈ rayRunColumns w middle.start middleLength) :
-        InsideTunnel (t p) (t west.succ) := by
-      obtain ⟨lo,hi⟩ := mem_rayRunColumns.mp pm
-      let i : Fin (middleLength+1) := ⟨p.val-middle.start,by omega⟩
-      have atP : middle.gap i = p := Fin.ext (by change middle.start+(p.val-middle.start) = p.val; omega)
-      exact atP ▸ enclosed i
-    have balanced := chain.balance_of_nested_enclosing_turns layout startPos finishBefore
-      (by simpa only [show (⟨middle.start-1,by omega⟩ : Fin w.length) = east from Fin.ext (by simp; omega)] using eastKind)
-      (by simpa only [show (⟨middle.start+middleLength,finishBefore⟩ : Fin w.length) = west from Fin.ext middleEnd] using westKind)
-      (fun p pm => endAt.symm ▸ inside p pm) (endAt.symm ▸ startAt.symm ▸ cWithin)
-    exact Or.inr ⟨cWithin,chain,balanced.1,balanced.2⟩
-
+  · exact Or.inr cWithin
 
 private theorem rayRun_reads_suffix {w : List Junction} {letters : List Ray}
     (middle : JunctionInterval w.length letters.length)
@@ -289,68 +266,89 @@ private theorem ray_intervals (left middle right : List Ray)
     by simp [a,e],rfl,rfl,rfl,rfl,rfl⟩
 
 
-private theorem three_turn_unmarked_matches {w : List Junction} {first : Bool}
-    {left middle right : List Ray}
-    (a : JunctionInterval w.length left.length) (b : JunctionInterval w.length middle.length)
-    (c : JunctionInterval w.length right.length) (layout : TunnelWallOrder first w.get)
-    (readA : ∀ j, w.get (a.junction j) = (left.get j).junction)
+
+/-- A ray-free ascent either supplies the balanced suffix match or covers
+the whole floor. In the full case, containment of the unmarked peak in
+the opening east tunnel gives the balanced suffix match as well. -/
+private theorem unmarked_match_or_full_ascent {w : List Junction} {first : Bool}
+    {middle right : List Ray}
+    (b : JunctionInterval w.length middle.length) (c : JunctionInterval w.length right.length)
+    (layout : TunnelWallOrder first w.get)
     (readB : ∀ j, w.get (b.junction j) = (middle.get j).junction)
     (readC : ∀ j, w.get (c.junction j) = (right.get j).junction)
     {e u d r : Fin w.length} (eKind : w.get e = .east) (uKind : w.get u = .west)
     (dKind : w.get d = .east) (rKind : (w.get r).switchWalls = true)
-    (aEnd : a.start + left.length = e.val) (bStart : b.start = e.val + 1)
+    (bStart : b.start = e.val + 1)
     (bEnd : b.start + middle.length = u.val) (uEnd : u.val + 1 = d.val)
     (dEnd : d.val + 1 = r.val) (cStart : c.start = d.val + 1) :
-    (∃ v, Arrangable 0 v left.reverse middle) ∨
-      ∃ suffix : List Ray, suffix <:+ middle ∧ balance suffix = 0 ∧
-        (∃ v, Arrangable 0 v right suffix) ∧ right.length ≤ middle.length ∧
-        (right.length = middle.length →
-          InsideTunnel (wallInterval layout.wallRank e.succ) (wallInterval layout.wallRank d.succ) ∧
-          c.ContainsGap layout (Fin.last right.length) u.castSucc) := by
+    let Matches := ∃ suffix : List Ray, suffix <:+ middle ∧ balance suffix = 0 ∧
+      (∃ v, Arrangable 0 v right suffix) ∧ right.length ≤ middle.length ∧
+      (right.length = middle.length →
+        InsideTunnel (wallInterval layout.wallRank e.succ) (wallInterval layout.wallRank d.succ) ∧
+        c.ContainsGap layout (Fin.last right.length) u.castSucc)
+    Matches ∨
+      ((∀ i, InsideTunnel (wallInterval layout.wallRank (b.gap i)) (wallInterval layout.wallRank u.succ)) ∧
+        (InsideTunnel (wallInterval layout.wallRank u.succ) (wallInterval layout.wallRank e.castSucc) → Matches)) := by
   classical
-  let inside (i : Fin (middle.length+1)) :=
+  let inside (i : Fin (middle.length + 1)) :=
     InsideTunnel (wallInterval layout.wallRank (b.gap i)) (wallInterval layout.wallRank u.succ)
-  have rayA (j : Fin left.length) : (w.get (a.junction j)).switchWalls = true := by
-    rw [readA]
-    cases left.get j <;> rfl
   have rayB (j : Fin middle.length) : (w.get (b.junction j)).switchWalls = true := by
     rw [readB]
     cases middle.get j <;> rfl
   by_cases allIn : ∀ i, inside i
-  · rcases valley_left_match_or_balanced_middle_of_enclosed a b layout rayA rayB eKind uKind
-      aEnd bStart bEnd allIn with reaches | ⟨insideOuter,run,even,balanced⟩
-    · exact Or.inl ⟨_, RayProjection.arrangable_of_reaches_far_end a b layout readA readB aEnd bStart eKind reaches⟩
-    · have reads := rayRun_reads_suffix b readB (cut := 0) (by simp)
-        (show RayRun w (b.start+0) middle.length from run)
-      rw [List.drop_zero] at reads
-      let t := wallInterval layout.wallRank
-      have gapB : b.gap 0 = e.succ := Fin.ext (by simpa [JunctionInterval.gap] using bStart)
-      have gapC : u.succ = d.castSucc := Fin.ext uEnd
-      have side : e.val%2 = d.val%2 := by omega
-      have eTurn : (w.get e).switchWalls = false := by rw [eKind]; rfl
-      have dTurn : (w.get d).switchWalls = false := by rw [dKind]; rfl
-      have different : e ≠ d := by intro eq; have := congrArg Fin.val eq; omega
-      have forges := layout.same_side_turns_force_inside different side eTurn dTurn
-      have kindE : w.get e = .east := eKind
-      have kindD : w.get d = .east := dKind
-      change InsideTunnel (t (turnOuter w.get d)) (t (turnOuter w.get e)) →
-        InsideTunnel (t (turnInner w.get e)) (t (turnOuter w.get d)) →
-          InsideTunnel (t (turnInner w.get e)) (t (turnInner w.get d)) at forges
-      simp only [turnInner,turnOuter,kindE,kindD,ite_true] at forges
-      have enters : c.ContainsGap layout 0 (b.gap 0) := by
-        change InsideTunnel (t (b.gap 0)) (t (c.gap 0))
-        have port : c.gap 0 = d.succ := Fin.ext (by simpa [JunctionInterval.gap] using cStart)
-        rw [gapB,port]
-        exact forges (gapC ▸ insideOuter) (gapC ▸ gapB ▸ allIn 0)
-      have outerLeft : (layout.wallRank ((w.get e).switchWalls,e.castSucc)).val < (t d.castSucc).1 := by
-        rw [eTurn]
-        exact (gapC ▸ insideOuter).1
-      obtain ⟨net, remaining, bound, endInside⟩ :=
-        anchored_right_match_in_floor_suffix b c layout readB readC uKind dKind bStart bEnd
-        uEnd cStart even (fun p => gapC ▸ allIn p) enters (Or.inl outerLeft)
-      have cPort : c.gap 0 = d.succ := Fin.ext (by simpa [JunctionInterval.gap] using cStart)
-      exact Or.inr ⟨middle, ⟨[], rfl⟩, reads ▸ balanced, ⟨net, remaining⟩, bound,
-        fun same => ⟨by simpa only [ContainsGap, cPort, gapB] using enters, endInside same⟩⟩
+  · refine Or.inr ⟨allIn, ?_⟩
+    intro insideOuter
+    let chain : RayRun w b.start middle.length :=
+      ⟨b.fits, fun j lo hi => by
+        let i : Fin middle.length := ⟨j.val - b.start, by omega⟩
+        have read : b.junction i = j := Fin.ext (by change b.start + (j.val - b.start) = j.val; omega)
+        exact read ▸ rayB i⟩
+    have startPos : 0 < b.start := by omega
+    have finishBefore : b.start + middle.length < w.length := bEnd ▸ u.isLt
+    have startAt : (⟨b.start - 1, by omega⟩ : Gap w) = e.castSucc := Fin.ext (by simp; omega)
+    have endAt : (⟨b.start + middle.length + 1, by omega⟩ : Gap w) = u.succ :=
+      Fin.ext (by change b.start + middle.length + 1 = u.val + 1; omega)
+    have inHost (p : Gap w) (mem : p ∈ rayRunColumns w b.start middle.length) :
+        InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank u.succ) := by
+      obtain ⟨lo, hi⟩ := mem_rayRunColumns.mp mem
+      let i : Fin (middle.length + 1) := ⟨p.val - b.start, by omega⟩
+      have same : b.gap i = p := Fin.ext (by change b.start + (p.val - b.start) = p.val; omega)
+      exact same ▸ allIn i
+    obtain ⟨even, balanced⟩ := chain.balance_of_nested_enclosing_turns layout startPos finishBefore
+      (by simpa only [show (⟨b.start - 1, by omega⟩ : Fin w.length) = e from Fin.ext (by simp; omega)] using eKind)
+      (by simpa only [show (⟨b.start + middle.length, finishBefore⟩ : Fin w.length) = u from Fin.ext bEnd] using uKind)
+      (fun p mem => endAt.symm ▸ inHost p mem) (endAt.symm ▸ startAt.symm ▸ insideOuter)
+    have reads := rayRun_reads_suffix b readB (cut := 0) (by simp)
+        (show RayRun w (b.start+0) middle.length from chain)
+    rw [List.drop_zero] at reads
+    let t := wallInterval layout.wallRank
+    have gapB : b.gap 0 = e.succ := Fin.ext (by simpa [JunctionInterval.gap] using bStart)
+    have gapC : u.succ = d.castSucc := Fin.ext uEnd
+    have side : e.val%2 = d.val%2 := by omega
+    have eTurn : (w.get e).switchWalls = false := by rw [eKind]; rfl
+    have dTurn : (w.get d).switchWalls = false := by rw [dKind]; rfl
+    have different : e ≠ d := by intro eq; have := congrArg Fin.val eq; omega
+    have forges := layout.same_side_turns_force_inside different side eTurn dTurn
+    have kindE : w.get e = .east := eKind
+    have kindD : w.get d = .east := dKind
+    change InsideTunnel (t (turnOuter w.get d)) (t (turnOuter w.get e)) →
+      InsideTunnel (t (turnInner w.get e)) (t (turnOuter w.get d)) →
+        InsideTunnel (t (turnInner w.get e)) (t (turnInner w.get d)) at forges
+    simp only [turnInner,turnOuter,kindE,kindD,ite_true] at forges
+    have enters : c.ContainsGap layout 0 (b.gap 0) := by
+      change InsideTunnel (t (b.gap 0)) (t (c.gap 0))
+      have port : c.gap 0 = d.succ := Fin.ext (by simpa [JunctionInterval.gap] using cStart)
+      rw [gapB,port]
+      exact forges (gapC ▸ insideOuter) (gapC ▸ gapB ▸ allIn 0)
+    have outerLeft : (layout.wallRank ((w.get e).switchWalls,e.castSucc)).val < (t d.castSucc).1 := by
+      rw [eTurn]
+      exact (gapC ▸ insideOuter).1
+    obtain ⟨net, remaining, bound, endInside⟩ :=
+      anchored_right_match_in_floor_suffix b c layout readB readC uKind dKind bStart bEnd
+      uEnd cStart even (fun p => gapC ▸ allIn p) enters (Or.inl outerLeft)
+    have cPort : c.gap 0 = d.succ := Fin.ext (by simpa [JunctionInterval.gap] using cStart)
+    exact ⟨middle, ⟨[], rfl⟩, reads ▸ balanced, ⟨net, remaining⟩, bound,
+      fun same => ⟨by simpa only [ContainsGap, cPort, gapB] using enters, endInside same⟩⟩
   · let exits := (Finset.univ : Finset (Fin (middle.length+1))).filter (fun i => ¬ inside i)
     have existsExit : exits.Nonempty := by
       obtain ⟨i,yes⟩ := not_forall.mp allIn
@@ -454,8 +452,100 @@ private theorem three_turn_unmarked_matches {w : List Junction} {first : Bool}
       offset.symm (by change b.start+skip+suffix.length = u.val; omega)
       uEnd cStart (size ▸ even) inSuffix enters outsideWall
     have positive : 0 < skip := Nat.succ_pos _
-    exact Or.inr ⟨suffix, ⟨middle.take skip, List.take_append_drop skip middle⟩, balancedSuffix,
+    exact Or.inl ⟨suffix, ⟨middle.take skip, List.take_append_drop skip middle⟩, balancedSuffix,
       ⟨net, remaining⟩, by omega, fun same => False.elim (by omega)⟩
+
+
+private theorem of_list_words (P : ∀ {n : Nat}, (Fin n → Junction) → Prop)
+    (lists : ∀ w : List Junction, P w.get) {n : Nat} (word : Fin n → Junction) : P word := by
+  let w := List.ofFn word
+  have len : w.length = n := List.length_ofFn
+  have transfer {k : Nat} (h : w.length = k) (letters : Fin k → Junction)
+      (reads : ∀ i, letters (i.cast h) = w.get i) : P letters := by
+    subst k
+    have eq : letters = w.get := by
+      funext i
+      simpa only [Fin.cast_eq_self] using reads i
+    rw [eq]
+    exact lists w
+  apply transfer len
+  intro i
+  simp [w,List.get_eq_getElem]
+
+  rfl
+
+theorem unmarked_match_or_full_ascent_of_word {n : Nat} {word : Fin n → Junction} {first : Bool}
+    {middle right : List Ray}
+    (b : JunctionInterval n middle.length) (c : JunctionInterval n right.length)
+    (layout : TunnelWallOrder first word)
+    (readB : ∀ j, word (b.junction j) = (middle.get j).junction)
+    (readC : ∀ j, word (c.junction j) = (right.get j).junction)
+    {e u d r : Fin n} (eKind : word e = .east) (uKind : word u = .west)
+    (dKind : word d = .east) (rKind : (word r).switchWalls = true)
+    (bStart : b.start = e.val + 1)
+    (bEnd : b.start + middle.length = u.val) (uEnd : u.val + 1 = d.val)
+    (dEnd : d.val + 1 = r.val) (cStart : c.start = d.val + 1) :
+    let Matches := ∃ suffix : List Ray, suffix <:+ middle ∧ balance suffix = 0 ∧
+      (∃ v, Arrangable 0 v right suffix) ∧ right.length ≤ middle.length ∧
+      (right.length = middle.length →
+        InsideTunnel (wallInterval layout.wallRank e.succ) (wallInterval layout.wallRank d.succ) ∧
+        c.ContainsGap layout (Fin.last right.length) u.castSucc)
+    Matches ∨
+      ((∀ i, InsideTunnel (wallInterval layout.wallRank (b.gap i)) (wallInterval layout.wallRank u.succ)) ∧
+        (InsideTunnel (wallInterval layout.wallRank u.succ) (wallInterval layout.wallRank e.castSucc) → Matches)) := by
+  let P : ∀ {n : Nat}, (Fin n → Junction) → Prop := fun {n} word =>
+    ∀ {first : Bool}
+        {middle right : List Ray}
+        (b : JunctionInterval n middle.length) (c : JunctionInterval n right.length)
+        (layout : TunnelWallOrder first word)
+        (readB : ∀ j, word (b.junction j) = (middle.get j).junction)
+        (readC : ∀ j, word (c.junction j) = (right.get j).junction)
+        {e u d r : Fin n} (eKind : word e = .east) (uKind : word u = .west)
+        (dKind : word d = .east) (rKind : (word r).switchWalls = true)
+        (bStart : b.start = e.val + 1)
+        (bEnd : b.start + middle.length = u.val) (uEnd : u.val + 1 = d.val)
+        (dEnd : d.val + 1 = r.val) (cStart : c.start = d.val + 1),
+        let Matches := ∃ suffix : List Ray, suffix <:+ middle ∧ balance suffix = 0 ∧
+          (∃ v, Arrangable 0 v right suffix) ∧ right.length ≤ middle.length ∧
+          (right.length = middle.length →
+            InsideTunnel (wallInterval layout.wallRank e.succ) (wallInterval layout.wallRank d.succ) ∧
+            c.ContainsGap layout (Fin.last right.length) u.castSucc)
+        Matches ∨
+          ((∀ i, InsideTunnel (wallInterval layout.wallRank (b.gap i)) (wallInterval layout.wallRank u.succ)) ∧
+            (InsideTunnel (wallInterval layout.wallRank u.succ) (wallInterval layout.wallRank e.castSucc) → Matches))
+  exact (of_list_words P (fun w => @unmarked_match_or_full_ascent w) word)
+    b c layout readB readC eKind uKind dKind rKind bStart bEnd uEnd dEnd cStart
+
+private theorem three_turn_unmarked_matches {w : List Junction} {first : Bool}
+    {left middle right : List Ray}
+    (a : JunctionInterval w.length left.length) (b : JunctionInterval w.length middle.length)
+    (c : JunctionInterval w.length right.length) (layout : TunnelWallOrder first w.get)
+    (readA : ∀ j, w.get (a.junction j) = (left.get j).junction)
+    (readB : ∀ j, w.get (b.junction j) = (middle.get j).junction)
+    (readC : ∀ j, w.get (c.junction j) = (right.get j).junction)
+    {e u d r : Fin w.length} (eKind : w.get e = .east) (uKind : w.get u = .west)
+    (dKind : w.get d = .east) (rKind : (w.get r).switchWalls = true)
+    (aEnd : a.start + left.length = e.val) (bStart : b.start = e.val + 1)
+    (bEnd : b.start + middle.length = u.val) (uEnd : u.val + 1 = d.val)
+    (dEnd : d.val + 1 = r.val) (cStart : c.start = d.val + 1) :
+    (∃ v, Arrangable 0 v left.reverse middle) ∨
+      ∃ suffix : List Ray, suffix <:+ middle ∧ balance suffix = 0 ∧
+        (∃ v, Arrangable 0 v right suffix) ∧ right.length ≤ middle.length ∧
+        (right.length = middle.length →
+          InsideTunnel (wallInterval layout.wallRank e.succ) (wallInterval layout.wallRank d.succ) ∧
+          c.ContainsGap layout (Fin.last right.length) u.castSucc) := by
+  rcases unmarked_match_or_full_ascent b c layout readB readC eKind uKind dKind rKind
+    bStart bEnd uEnd dEnd cStart with matched | ⟨allIn, finish⟩
+  · exact Or.inr matched
+  have rays {xs : List Ray} {i : JunctionInterval w.length xs.length}
+      (read : ∀ j, w.get (i.junction j) = (xs.get j).junction) (j : Fin xs.length) :
+      (w.get (i.junction j)).switchWalls = true := by
+    rw [read]
+    cases xs.get j <;> rfl
+  rcases valley_left_reaches_or_encloses_ascent a b layout (rays readA) (rays readB) eKind uKind
+    aEnd bStart bEnd allIn with reaches | contains
+  · exact Or.inl ⟨_, RayProjection.arrangable_of_reaches_far_end a b layout readA readB aEnd bStart eKind reaches⟩
+  · exact Or.inr (finish contains)
 
 /-- A static fold of a three-turn valley matches the left arm to the
 floor or the last arm to a balanced suffix of the floor. -/
@@ -934,5 +1024,81 @@ theorem RejectedAlternatingThreeTurnFactor.not_flatFoldable {w : List Junction}
     rw [← List.append_assoc]
     exact folded)
   exact Bool.noConfusion (rejected.symm.trans ((shape.solver_correct _).mpr restricted))
+
+/-- A three-turn floor either has its nested ray matches or projects all
+the way into the ascent, including when the ascent is ray-free. -/
+theorem matches_or_full_projection_of_valley_ascent
+    {n floorLength ascentLength descentLength : Nat} {word : Fin n → Junction} {first : Bool}
+    {floorLetters ascentLetters descentLetters : List Ray}
+    (floor : JunctionInterval n floorLength) (ascent : JunctionInterval n ascentLength)
+    (descent : JunctionInterval n descentLength) (layout : TunnelWallOrder first word)
+    (floorSize : floorLetters.length = floorLength) (ascentSize : ascentLetters.length = ascentLength)
+    (descentSize : descentLetters.length = descentLength)
+    (readFloor : ∀ j, word (floor.junction j) = (floorLetters.get (j.cast floorSize.symm)).junction)
+    (readAscent : ∀ j, word (ascent.junction j) = (ascentLetters.get (j.cast ascentSize.symm)).junction)
+    (readDescent : ∀ j, word (descent.junction j) = (descentLetters.get (j.cast descentSize.symm)).junction)
+    (descentMarked : descentLetters ≠ [])
+    {east west finalEast : Fin n}
+    (eastKind : word east = .east) (westKind : word west = .west) (finalKind : word finalEast = .east)
+    (floorStart : floor.start = east.val + 1) (floorEnd : floor.start + floorLength = west.val)
+    (ascentStart : ascent.start = west.val + 1) (ascentEnd : ascent.start + ascentLength = finalEast.val)
+    (descentStart : descent.start = finalEast.val + 1) :
+    let Matches := ∃ pre under beyond, floorLetters = pre ++ (under ++ beyond) ∧
+      Arrangable 0 0 descentLetters under ∧ Arrangable 0 0 ascentLetters.reverse (descentLetters ++ beyond)
+    Matches ∨ ∃ route : ascent.RayProjection floor layout, route.host (Fin.last floorLength) = 0 ∧
+      (InsideTunnel (wallInterval layout.wallRank (ascent.gap (route.host 0)))
+        (wallInterval layout.wallRank east.castSucc) → Matches) := by
+  subst floorLength ascentLength descentLength
+  simp only [Fin.cast_eq_self] at readFloor readAscent readDescent
+  by_cases marked : 0 < ascentLetters.length
+  · have rays {xs : List Ray} {i : JunctionInterval n xs.length}
+        (read : ∀ j, word (i.junction j) = (xs.get j).junction) (j : Fin xs.length) :
+        (word (i.junction j)).switchWalls = true := by
+      rw [read]
+      cases xs.get j <;> rfl
+    have finish (entry : NestedValleyEntry floor ascent layout finalEast) :=
+      entry.arrangable rfl rfl rfl readFloor readAscent readDescent marked
+        (List.length_pos_of_ne_nil descentMarked) westKind finalKind floorEnd ascentStart ascentEnd descentStart
+    rcases nested_entry_or_full_ascent_projection floor ascent layout marked (rays readFloor) (rays readAscent)
+      eastKind westKind finalKind floorStart floorEnd ascentStart ascentEnd with
+      nested | ⟨route, atEnd, convert⟩
+    · exact Or.inl (finish nested)
+    · exact Or.inr ⟨route, atEnd, fun inside => finish (convert inside)⟩
+  have empty : ascentLetters = [] := List.length_eq_zero_iff.mp (by omega)
+  subst ascentLetters
+  let r := descent.junction ⟨0, List.length_pos_of_ne_nil descentMarked⟩
+  have rSide : (word r).switchWalls = true := by
+    change (word (descent.junction _)).switchWalls = true
+    rw [readDescent]
+    cases descentLetters.get ⟨0, List.length_pos_of_ne_nil descentMarked⟩ <;> rfl
+  have adjacent : west.val + 1 = finalEast.val := by simp_all
+  have rStart : finalEast.val + 1 = r.val := descentStart.symm
+  have convert {suffix : List Ray} (part : suffix <:+ floorLetters) (balanced : balance suffix = 0)
+      {net : Int} (fit : Arrangable 0 net descentLetters suffix) :
+      ∃ pre under beyond, floorLetters = pre ++ (under ++ beyond) ∧
+        Arrangable 0 0 descentLetters under ∧ Arrangable 0 0 [] (descentLetters ++ beyond) := by
+    obtain ⟨pre, split⟩ := part
+    obtain ⟨before, last, beyond, read, fitted⟩ := fit.prefix_ending_at_match descentMarked
+    refine ⟨pre, before ++ [last], beyond, split.symm.trans ?_, fitted, .done ?_⟩
+    · simpa only [List.append_assoc, List.singleton_append] using congrArg (pre ++ ·) read
+    · have total := fitted.total_balance
+      rw [read, balance_append] at balanced
+      rw [balance_append]
+      omega
+  rcases unmarked_match_or_full_ascent_of_word floor descent layout readFloor readDescent
+    eastKind westKind finalKind rSide floorStart floorEnd adjacent rStart descentStart with
+    ⟨_, part, balanced, ⟨_, fit⟩, _⟩ | ⟨allIn, finish⟩
+  · exact Or.inl (convert part balanced fit)
+  let route : ascent.RayProjection floor layout :=
+    ⟨fun _ => 0, fun i => by
+      change InsideTunnel (wallInterval layout.wallRank (floor.gap i)) (wallInterval layout.wallRank (ascent.gap 0))
+      rw [show ascent.gap 0 = west.succ from Fin.ext (by simpa [gap] using ascentStart)]
+      exact allIn i, fun _ => Or.inl rfl⟩
+  refine Or.inr ⟨route, rfl, ?_⟩
+  intro inside
+  have peak : ascent.gap (route.host 0) = west.succ := Fin.ext (by simpa [route, gap] using ascentStart)
+  rw [peak] at inside
+  obtain ⟨_, part, balanced, ⟨_, fit⟩, _⟩ := finish inside
+  exact convert part balanced fit
 
 end MapFolding.GluingCandidate

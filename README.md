@@ -945,11 +945,13 @@ equal lengths, the opposite projection rules out mutual containment of
 their opening tunnels. With a ray-free ascent, the two traversals force
 at least one outer run to match its valley floor.
 A nested E-W-E valley can attach to a leading cone of west turns and
-rays. In a W-E-W-E word with rays on the four arms, the two maximal
-projections of the floor give a nested match in one direction.
-If either projection leaves its inner arm, its last host supplies
-the entry. If both span the floor, containment of their hosts selects
-the inner projection. This proves completeness for those words.
+rays. In a W-E-W-E word with ray endpoints, the two maximal projections
+of the floor give a nested match in one direction. If either projection
+leaves its inner arm, its last host supplies the entry. If both span
+the floor, containment of their hosts selects the inner projection.
+A ray-free arm has a constant projection, and the corresponding
+nested match uses a balanced suffix of the floor. This proves
+completeness for the W-E-W-E turn sequence with ray endpoints.
 For the remaining west-leading E-W-E words, the opening arm must
 match into the floor in either applicable reading direction.
 An east-east-east-west word also satisfies completeness when the opening

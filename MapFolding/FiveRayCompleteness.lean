@@ -459,10 +459,10 @@ theorem HasClearFinishSplice.of_west_cone_and_enclosing_turn {leading back : Lis
   obtain ⟨factor, exposed⟩ := layout.exists_prefix_with_terminal_page encloses
   exact HasClearFinishSplice.of_west_cone_and_exposed_factor noEast shape ⟨first, factor, exposed⟩
 
-/-- Four alternating W-E-W-E turns with rays on the outer and inner arms. -/
-def WestEastWestEastWithMarkedArms (w : List Junction) : Prop :=
+/-- Four alternating W-E-W-E turns with rays on the outer arms. -/
+def WestEastWestEastValley (w : List Junction) : Prop :=
   ∃ left down floor up right : List RayMatching.Ray,
-    left ≠ [] ∧ down ≠ [] ∧ up ≠ [] ∧ right ≠ [] ∧
+    left ≠ [] ∧ right ≠ [] ∧
     w = valleyLabels left ++ [.west] ++ valleyLabels down ++ [.east] ++ valleyLabels floor ++
       [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right
 
@@ -476,7 +476,7 @@ def RemainingNorthCompletenessAfterExposedSplits : Prop :=
     6 < (w.filter Junction.switchWalls).length →
     ¬ (DoubleDescentAscentDescent w ∨ DoubleDescentAscentDescent (reverseWord w)) →
     ¬ AlternatingFourTurnValley w →
-    ¬ WestEastWestEastWithMarkedArms w →
+    ¬ WestEastWestEastValley w →
     ¬ (MatchedTripleDescentValley w ∨ MatchedTripleDescentValley (reverseWord w)) →
     ¬ (CombinedTripleDescentFloor w ∨ CombinedTripleDescentFloor (reverseWord w)) →
     ¬ (ReflectedTurnSuffix w ∨ ReflectedTurnSuffix (reverseWord w)) →
@@ -511,10 +511,10 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
     · exact DoubleDescentAscentDescent.complete_either_direction leading reduced false folded
     by_cases alternating : AlternatingFourTurnValley w
     · exact alternating.complete false folded
-    by_cases markedArms : WestEastWestEastWithMarkedArms w
-    · obtain ⟨left, down, floor, up, lastArm, leftMarked, downMarked, upMarked, rightMarked, rfl⟩ := markedArms
+    by_cases westEastWestEast : WestEastWestEastValley w
+    · obtain ⟨left, down, floor, up, lastArm, leftMarked, rightMarked, rfl⟩ := westEastWestEast
       exact solveWordCached_complete_of_west_east_west_east false left down floor up lastArm
-        leftMarked downMarked upMarked rightMarked folded
+        leftMarked rightMarked folded
     by_cases triple : MatchedTripleDescentValley w ∨ MatchedTripleDescentValley (reverseWord w)
     · exact MatchedTripleDescentValley.complete_either_direction triple false folded
     by_cases combined : CombinedTripleDescentFloor w ∨ CombinedTripleDescentFloor (reverseWord w)
@@ -539,7 +539,7 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
       ((flatFoldable_iff_reverseWord false w).mp folded) rejectedBack
     exact rejectedWord (complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
       count adjusted reduced long separated highest smaller head last valley double pattern many larger leading
-      alternating markedArms triple combined reflected balancedReflect nestedFloor balancedInsertion split
+      alternating westEastWestEast triple combined reflected balancedReflect nestedFloor balancedInsertion split
       opening openingBack folded)
 
 /-- Both residual obligations suffice for correctness of the cached solver. -/

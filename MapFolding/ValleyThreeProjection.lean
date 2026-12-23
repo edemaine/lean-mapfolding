@@ -343,6 +343,54 @@ theorem three_turn_valley_nested_entry
   have eastGap : left.gap (Fin.last leftLength) = east.castSucc := Fin.ext leftEnd
   exact Or.inr (nested (by simpa only [ContainsGap,otherStart,eastGap] using ascentInside))
 
+/-- Full projections from opposite ends of a floor are nested. The inner
+projection gives whichever continuation is available when its first tunnel
+is contained in the opposite turn. -/
+theorem resolve_opposite_floor_projections
+    (left : JunctionInterval n leftLength) (floor : JunctionInterval n floorLength)
+    (ascent : JunctionInterval n ascentLength) (layout : TunnelWallOrder first word)
+    (leftRays : ∀ j, (word (left.junction j)).switchWalls = true)
+    (ascentRays : ∀ j, (word (ascent.junction j)).switchWalls = true)
+    {east west : Fin n} (leftEnd : left.start + leftLength = east.val)
+    (floorStart : floor.start = east.val + 1) (floorEnd : floor.start + floorLength = west.val)
+    (ascentStart : ascent.start = west.val + 1) {forward backward : Prop}
+    (right : ascent.RayProjection floor layout)
+    (rightEnd : right.host (Fin.last floorLength) = 0)
+    (toRight : InsideTunnel (wallInterval layout.wallRank (ascent.gap (right.host 0)))
+      (wallInterval layout.wallRank east.castSucc) → forward)
+    (back : left.reversed.RayProjection floor.reversed layout.reverse)
+    (backEnd : back.host (Fin.last floorLength) = 0)
+    (toLeft : InsideTunnel (wallInterval layout.reverse.wallRank (left.reversed.gap (back.host 0)))
+      (wallInterval layout.reverse.wallRank west.rev.castSucc) → backward) : forward ∨ backward := by
+  let front := back.unreverse
+  have frontStart : front.host 0 = Fin.last leftLength := by
+    change (back.host (0 : Fin (floorLength + 1)).rev).rev = _
+    rw [Fin.rev_zero, backEnd, Fin.rev_zero]
+  have distinct (i : Fin (leftLength + 1)) (j : Fin (ascentLength + 1)) : left.gap i ≠ ascent.gap j := by
+    intro eq
+    have value := congrArg Fin.val eq
+    change left.start + i.val = ascent.start + j.val at value
+    have := i.isLt
+    omega
+  have differentCuts (i : Fin leftLength) (j : Fin ascentLength) : left.junction i ≠ ascent.junction j := by
+    intro eq
+    exact distinct i.castSucc j.castSucc (by simp only [gap_castSucc, eq])
+  have options := LaminarTunnels.containers_comparable
+    (layout.laminar (distinct (front.host 0) (right.host 0)))
+    (layout.ordered (floor.gap 0)).le (front.contains 0) (right.contains 0)
+  rcases options with leftInside | rightInside
+  · have atEnd := front.nesting_of_start right leftRays ascentRays differentCuts distinct leftInside
+        (Fin.last floorLength)
+    have westGap : ascent.gap 0 = west.succ := Fin.ext (by simpa [gap] using ascentStart)
+    have backStart : front.host (Fin.last floorLength) = (back.host 0).rev := by
+      change (back.host (Fin.last floorLength).rev).rev = _
+      rw [Fin.rev_last]
+    exact Or.inr (toLeft (by
+      simpa only [ContainsGap, rightEnd, westGap, backStart, wallInterval, TunnelWallOrder.reverse,
+        reversed_gap, Fin.rev_rev, Fin.rev_succ, Fin.rev_castSucc] using atEnd))
+  · have eastGap : left.gap (Fin.last leftLength) = east.castSucc := Fin.ext leftEnd
+    exact Or.inl (toRight (by simpa only [frontStart, eastGap] using rightInside))
+
 /-- With rays on both inner arms, a valley between an opening west and
 a final east has a nested entry in one reading direction. If both
 projections cover the whole floor, the inner one gives the entry. -/
@@ -392,34 +440,8 @@ theorem nested_entry_of_alternating_four_turns
     floorRaysRev leftRaysRev revEast revWest revFinal revFloorStart revFloorEnd revLeftStart revLeftEnd with
     nested | ⟨back, backEnd, toLeft⟩
   · exact Or.inr nested
-  let front := back.unreverse
-  have frontStart : front.host 0 = Fin.last leftLength := by
-    change (back.host (0 : Fin (floorLength + 1)).rev).rev = _
-    rw [Fin.rev_zero, backEnd, Fin.rev_zero]
-  have distinct (i : Fin (leftLength + 1)) (j : Fin (ascentLength + 1)) : left.gap i ≠ ascent.gap j := by
-    intro eq
-    have value := congrArg Fin.val eq
-    change left.start + i.val = ascent.start + j.val at value
-    have := i.isLt
-    omega
-  have differentCuts (i : Fin leftLength) (j : Fin ascentLength) : left.junction i ≠ ascent.junction j := by
-    intro eq
-    exact distinct i.castSucc j.castSucc (by simp only [gap_castSucc, eq])
-  have options := LaminarTunnels.containers_comparable
-    (layout.laminar (distinct (front.host 0) (right.host 0)))
-    (layout.ordered (floor.gap 0)).le (front.contains 0) (right.contains 0)
-  rcases options with leftInside | rightInside
-  · have atEnd := front.nesting_of_start right leftRays ascentRays differentCuts distinct leftInside
-        (Fin.last floorLength)
-    have westGap : ascent.gap 0 = west.succ := Fin.ext (by simpa [gap] using ascentStart)
-    have backStart : front.host (Fin.last floorLength) = (back.host 0).rev := by
-      change (back.host (Fin.last floorLength).rev).rev = _
-      rw [Fin.rev_last]
-    exact Or.inr (toLeft (by
-      simpa only [ContainsGap, rightEnd, westGap, backStart, wallInterval, TunnelWallOrder.reverse,
-        reversed_gap, Fin.rev_rev, Fin.rev_succ, Fin.rev_castSucc] using atEnd))
-  · have eastGap : left.gap (Fin.last leftLength) = east.castSucc := Fin.ext leftEnd
-    exact Or.inl (toRight (by simpa only [frontStart, eastGap] using rightInside))
+  exact resolve_opposite_floor_projections left floor ascent layout leftRays ascentRays
+    leftEnd floorStart floorEnd ascentStart right rightEnd toRight back backEnd toLeft
 
 /-- When the lower projection revisits a host, its containing projection
 revisits the same host as well. A return crosses the last departure edge
