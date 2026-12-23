@@ -134,14 +134,11 @@ theorem reduce_balanced_opening_return
       let word := fun k : Fin w.length => (w.get k.rev).reverseTurn
       let entry := suffix.entry.rev
       let exit := (reverseRayRun left pos.a).junction j
-      let border := (terminal.junction edge).rev
       ∀ k : Fin w.length, (k < entry ∨ exit < k) → k.val%2 = entry.val%2 →
-      ((InsideTunnel (wallInterval back.wallRank k.castSucc) (wallInterval back.wallRank border.castSucc) ∧
-          InsideTunnel (wallInterval back.wallRank k.succ) (wallInterval back.wallRank border.succ)) ∨
-        (InsideTunnel (wallInterval back.wallRank k.castSucc) (wallInterval back.wallRank border.succ) ∧
-          InsideTunnel (wallInterval back.wallRank k.succ) (wallInterval back.wallRank border.castSucc))) →
-      (InsideTunnel (wallInterval back.wallRank k.castSucc) (wallInterval back.wallRank exit.succ) ∨
-        InsideTunnel (wallInterval back.wallRank k.succ) (wallInterval back.wallRank exit.succ)) →
+      ((InsideTunnel (wallInterval back.wallRank k.castSucc) (wallInterval back.wallRank exit.castSucc) ∧
+          InsideTunnel (wallInterval back.wallRank k.succ) (wallInterval back.wallRank exit.succ)) ∨
+        (InsideTunnel (wallInterval back.wallRank k.castSucc) (wallInterval back.wallRank exit.succ) ∧
+          InsideTunnel (wallInterval back.wallRank k.succ) (wallInterval back.wallRank exit.castSucc))) →
       ∀ a b, let e := link word k a
         ¬ Alternates (back.wallRank e.1).val (back.wallRank e.2).val
           (back.wallRank (b,entry.castSucc)).val (back.wallRank (b,exit.succ)).val) :

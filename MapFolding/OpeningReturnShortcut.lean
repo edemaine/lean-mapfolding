@@ -42,6 +42,49 @@ theorem inside_across_return_rays
   rcases ray_tunnels_disjoint layout borderRay with lo | hi <;>
     simp only [InsideTunnel,BelowTunnel,BetweenWalls,wallInterval] at * <;> omega
 
+/-- Move the seam endpoints to the other sides of the return rays.
+Noncrossing with each ray preserves whether a retained link separates
+the two endpoints. -/
+private theorem crossing_opening_shortcut_inside
+    {n : Nat} {first : Bool} {word : Fin n → Junction}
+    (layout : TunnelWallOrder first word) {entry exit kept : Fin n}
+    (keptEntry : kept ≠ entry) (keptExit : kept ≠ exit)
+    (entryPage : kept.val%2 = entry.val%2) (exitPage : kept.val%2 = exit.val%2)
+    (entryRay : (word entry).switchWalls = true) (exitRay : (word exit).switchWalls = true)
+    {a b : Bool}
+    (crosses : let e := link word kept a
+      Alternates (layout.wallRank e.1).val (layout.wallRank e.2).val
+        (layout.wallRank (b,entry.castSucc)).val (layout.wallRank (b,exit.succ)).val) :
+    let e := link word kept a
+    Alternates (layout.wallRank e.1).val (layout.wallRank e.2).val
+      (layout.wallRank (!b,entry.succ)).val (layout.wallRank (!b,exit.castSucc)).val := by
+  let e := link word kept a
+  have ranks {p q : Wall n} (h : p.2.val ≠ q.2.val) :
+      (layout.wallRank p).val ≠ (layout.wallRank q).val :=
+    fun eq => h (congrArg (fun t : Wall n => t.2.val) (layout.distinct (Fin.ext eq)))
+  have cuts {j : Fin n} (ne : kept ≠ j) (page : kept.val%2 = j.val%2) (p q : Bool) :
+      kept.val+p.toNat ≠ j.val+q.toNat := by
+    have diff := Fin.val_injective.ne ne
+    cases p <;> cases q <;> simp only [Bool.toNat_true,Bool.toNat_false,Nat.add_zero] <;> omega
+  have toEntry := layout.same_side_link_between keptEntry entryPage a b
+  have toExit := layout.same_side_link_between keptExit exitPage a (!b)
+  simp only [link,entryRay,exitRay,Bool.xor_true,Bool.not_not] at toEntry toExit
+  have inner := not_alternates_iff_between_walls
+    (ranks (cuts keptEntry entryPage false true)) (ranks (cuts keptExit exitPage false false))
+    (ranks (cuts keptEntry entryPage true true)) (ranks (cuts keptExit exitPage true false))
+    (a := (layout.wallRank e.1).val) (b := (layout.wallRank e.2).val)
+    (x := (layout.wallRank (!b,entry.succ)).val)
+    (y := (layout.wallRank (!b,exit.castSucc)).val)
+  have outer := not_alternates_iff_between_walls
+    (ranks (cuts keptEntry entryPage false false)) (ranks (cuts keptExit exitPage false true))
+    (ranks (cuts keptEntry entryPage true false)) (ranks (cuts keptExit exitPage true true))
+    (a := (layout.wallRank e.1).val) (b := (layout.wallRank e.2).val)
+    (x := (layout.wallRank (b,entry.castSucc)).val)
+    (y := (layout.wallRank (b,exit.succ)).val)
+  dsimp only
+  by_contra clear
+  exact outer.mpr (toEntry.trans ((inner.mp clear).trans toExit)) crosses
+
 /-- Replace an opening return by a west turn if its end tunnels are
 nested in the turn's direction and the retained bridge rays clear the
 shortcut. The retained columns keep their original wall order. -/
@@ -66,12 +109,10 @@ theorem exists_wall_order_of_opening_return_shortcut
     (endPhase : tunnelPhase first word entry.castSucc = tunnelPhase first word exit.succ)
     (clearBridge : ∀ j : Fin n, j ≠ seam → j.val%2 = seam.val%2 →
       let kept := eraseBlockCut seam j d
-      ((InsideTunnel (wallInterval layout.wallRank kept.castSucc) (wallInterval layout.wallRank border.castSucc) ∧
-          InsideTunnel (wallInterval layout.wallRank kept.succ) (wallInterval layout.wallRank border.succ)) ∨
-        (InsideTunnel (wallInterval layout.wallRank kept.castSucc) (wallInterval layout.wallRank border.succ) ∧
-          InsideTunnel (wallInterval layout.wallRank kept.succ) (wallInterval layout.wallRank border.castSucc))) →
-      (InsideTunnel (wallInterval layout.wallRank kept.castSucc) (wallInterval layout.wallRank exit.succ) ∨
-        InsideTunnel (wallInterval layout.wallRank kept.succ) (wallInterval layout.wallRank exit.succ)) →
+      ((InsideTunnel (wallInterval layout.wallRank kept.castSucc) (wallInterval layout.wallRank exit.castSucc) ∧
+          InsideTunnel (wallInterval layout.wallRank kept.succ) (wallInterval layout.wallRank exit.succ)) ∨
+        (InsideTunnel (wallInterval layout.wallRank kept.castSucc) (wallInterval layout.wallRank exit.succ) ∧
+          InsideTunnel (wallInterval layout.wallRank kept.succ) (wallInterval layout.wallRank exit.castSucc))) →
       ∀ a b, let e := link word kept a
         ¬ Alternates (layout.wallRank e.1).val (layout.wallRank e.2).val
           (layout.wallRank (b,entry.castSucc)).val (layout.wallRank (b,exit.succ)).val) :
@@ -116,8 +157,7 @@ theorem exists_wall_order_of_opening_return_shortcut
       Alternates (layout.wallRank e.1).val (layout.wallRank e.2).val
         (layout.wallRank (b,entry.castSucc)).val (layout.wallRank (b,exit.succ)).val := by
     simpa only [firstCol,lastCol,Junction.switchWalls,Bool.xor_false] using crossing
-  have bridge := (crossing_return_shortcut_requires_bridge layout notEntry notExit keptPage
-    (keptPage.trans (entryPage.symm.trans exitPage)) borderRay entryRay exitRay before starts ends after crosses).2
+  have onExitPage := keptPage.trans (entryPage.symm.trans exitPage)
   have leftDistinct : kept.castSucc ≠ exit.succ := by
     intro eq
     have idx : kept.val = exit.val+1 := congrArg Fin.val eq
@@ -125,6 +165,30 @@ theorem exists_wall_order_of_opening_return_shortcut
     omega
   have rightDistinct : kept.succ ≠ exit.succ := fun eq => notExit (Fin.succ_injective _ eq)
   have insideEnd := crossing_shortcut_requires_endpoint_inside layout leftDistinct rightDistinct step crosses
-  exact clearBridge j ne same bridge insideEnd a b crosses
+  have leftInner : kept.castSucc ≠ exit.castSucc := fun eq => notExit (Fin.castSucc_injective _ eq)
+  have rightInner : kept.succ ≠ exit.castSucc := by
+    intro eq
+    have idx : kept.val+1 = exit.val := congrArg Fin.val eq
+    omega
+  have crossesInner := crossing_opening_shortcut_inside layout notEntry notExit keptPage onExitPage
+    entryRay exitRay crosses
+  have insideStart := crossing_shortcut_requires_endpoint_inside layout leftInner rightInner nested crossesInner
+  have disjoint := ray_tunnels_disjoint layout exitRay
+  have separated {p : Fin (n+d+1)}
+      (l : InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank exit.castSucc))
+      (r : InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank exit.succ)) : False := by
+    have width := layout.ordered p
+    rcases disjoint with lo | hi <;> simp only [InsideTunnel,BelowTunnel,wallInterval] at * <;> omega
+  have bridge :
+      (InsideTunnel (wallInterval layout.wallRank kept.castSucc) (wallInterval layout.wallRank exit.castSucc) ∧
+        InsideTunnel (wallInterval layout.wallRank kept.succ) (wallInterval layout.wallRank exit.succ)) ∨
+      (InsideTunnel (wallInterval layout.wallRank kept.castSucc) (wallInterval layout.wallRank exit.succ) ∧
+        InsideTunnel (wallInterval layout.wallRank kept.succ) (wallInterval layout.wallRank exit.castSucc)) := by
+    rcases insideStart with left | right <;> rcases insideEnd with low | high
+    · exact (separated left low).elim
+    · exact Or.inl ⟨left,high⟩
+    · exact Or.inr ⟨low,right⟩
+    · exact (separated right high).elim
+  exact clearBridge j ne same bridge a b crosses
 
 end MapFolding.TunnelWallOrder
