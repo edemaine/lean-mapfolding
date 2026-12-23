@@ -191,6 +191,42 @@ theorem eraseBlockWord_blockWord (leading removed trailing : List Junction) (non
       List.getElem_append_right old, List.getElem_append_right (Nat.le_of_not_gt left)]
     exact congrArg trailing.get (Fin.ext (by simp only [List.length_append]; omega))
 
+/-- Replace the first retained letter after an erased block. -/
+theorem replace_block_seam_word (lead removed tail : List Junction) (old replacement : Junction) :
+    let seam := blockSeam lead (old :: tail) (by simp)
+    let eqLength : (lead ++ old :: tail).length = (lead ++ replacement :: tail).length := by
+      simp only [List.length_append,List.length_cons]
+    (fun j => if j = seam then replacement else eraseBlockWord seam (blockWord lead removed (old :: tail)) j) =
+      fun j => (lead ++ replacement :: tail).get (j.cast eqLength) := by
+  dsimp only
+  rw [eraseBlockWord_blockWord]
+  funext j
+  by_cases before : j.val < lead.length
+  · have notSeam : j ≠ blockSeam lead (old :: tail) (by simp) := fun eq => before.ne (congrArg Fin.val eq)
+    simp only [notSeam,ite_false,List.get_eq_getElem,Fin.val_cast,List.getElem_append_left before]
+  · have after : lead.length ≤ j.val := Nat.le_of_not_gt before
+    by_cases atSeam : j = blockSeam lead (old :: tail) (by simp)
+    · subst j
+      simp [blockSeam,List.get_eq_getElem,List.getElem_append_right]
+    · have distinct : j.val ≠ lead.length := fun eq => atSeam (Fin.ext eq)
+      have pos : 0 < j.val-lead.length := by omega
+      simp only [atSeam,ite_false,List.get_eq_getElem,Fin.val_cast,
+        List.getElem_append_right after,List.getElem_cons,Nat.ne_of_gt pos,dite_false]
+
+/-- Read the contracted layout as a flat fold of the shortened list. -/
+theorem flatFoldable_of_replaced_block_word {first : Bool}
+    (lead removed tail : List Junction) (old replacement : Junction)
+    (layout : let seam := blockSeam lead (old :: tail) (by simp)
+      TunnelWallOrder first
+        (fun j => if j = seam then replacement else eraseBlockWord seam (blockWord lead removed (old :: tail)) j)) :
+    FlatFoldable (Assignment.fromJunctions first (lead ++ replacement :: tail).get) := by
+  dsimp only at layout
+  rw [replace_block_seam_word lead removed tail old replacement] at layout
+  have lengths : (lead ++ replacement :: tail).length = (lead ++ old :: tail).length := by
+    simp only [List.length_append,List.length_cons]
+  have shortened : TunnelWallOrder first (lead ++ replacement :: tail).get := castLength lengths layout
+  exact ⟨shortened.toRank,shortened.toRank_valid⟩
+
 /-- An even ray count makes the two sides of the deleted block have equal phases. -/
 theorem eraseBlock_phase_of_even_rays (first : Bool) (leading removed trailing : List Junction)
     (nonempty : trailing ≠ []) (even : Even (removed.countP Junction.switchWalls)) :

@@ -1514,6 +1514,10 @@ static fold if the intervening ray links between the departure tunnels
 clear the shortcut.
 [TerminalReturnBlock.lean](MapFolding/TerminalReturnBlock.lean)
 [TerminalReturnShortcut.lean](MapFolding/TerminalReturnShortcut.lean)
+A matched terminal departure of the shorter word lifts through this
+contraction. One boundary ray is retained and the other rays form a
+balanced insertion in the floor, preserving the existing matches.
+[TerminalReturnExpansion.lean](MapFolding/TerminalReturnExpansion.lean)
 
 For the two-middle-ray case, there is also a separate certificate proof.
 A contiguous factor caps each outer run at three rays. Lean checks
