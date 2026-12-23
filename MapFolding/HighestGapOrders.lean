@@ -1940,15 +1940,20 @@ theorem HasRisingSecondCeilingAssembly.decomposition
     exact rising_to_second_ceiling_of_local_maxima maxima lower (fun eq => low.not_ge (eq ▸ le)) ne
   · exact ExteriorTurnsHavePhase.of_visible_phase (fun {_ _} => stations) checked phase
 
-private theorem top_gaps_of_spanning_common_base
+/-- Both ceilings lie within the horizontal interval of the common base's root gap. -/
+def CeilingsWithinBaseExtent {w : List Junction} (x : WordPoint w → Nat) (g q b : Gap w) : Prop :=
+  ∀ r : Gap w, r = g ∨ r = q →
+    x (gapLeft w b) ≤ x (gapLeft w r) ∧ x (gapRight w r) ≤ x (gapRight w b)
+
+private theorem top_gaps_around_common_root
     {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
     {order : WordDrawingOrder x h} {inj : Function.Injective h} {g q b : Gap w}
     (checked : check (drawWord x h) = true)
     (below : (gapSegment order inj b).height < (gapSegment order inj q).height)
     (low : h (gapRun w q) < h (gapRun w g))
     (base : ∀ p : Gap w, p ≠ g → p ≠ q → (gapSegment order inj p).Within (gapSegment order inj b))
-    (left : (gapSegment order inj b).spanLeft = x (gapLeft w b))
-    (right : (gapSegment order inj b).spanRight = x (gapRight w b)) :
+    (spanOrRoofs : ((gapSegment order inj b).spanLeft = x (gapLeft w b) ∧
+        (gapSegment order inj b).spanRight = x (gapRight w b)) ∨ CeilingsWithinBaseExtent x g q b) :
     w.length ≤ 2 ∨ AdjacentHighestCeilings g q ∨
       (g = 0 ∧ q.val = 1 ∧ b.val = 2) ∨
       (g = Fin.last w.length ∧ q.val + 1 = w.length ∧ b.val + 2 = w.length) := by
@@ -1969,8 +1974,17 @@ private theorem top_gaps_of_spanning_common_base
     have leaves : ¬ RetainedCut cols j := fun kept =>
       absent (cut.elim (fun edge => edge.1 ▸ kept.1) (fun edge => edge.1 ▸ kept.2))
     have inc : GapIncident (portColumn r j) j := by unfold portColumn; split <;> simp [GapIncident]
-    exact exterior_turn_port_eq_spanning_root checked left right turn leaves inc
-      (mem_sublevelColumns.mp (port_mem cut))
+    rcases spanOrRoofs with ⟨left, right⟩ | contained
+    · exact exterior_turn_port_eq_spanning_root checked left right turn leaves inc
+        (mem_sublevelColumns.mp (port_mem cut))
+    · obtain ⟨lo, hi⟩ := contained r roof
+      have atR : GapIncident r j := cut.imp (fun edge => edge.1.symm) (fun edge => edge.1.symm)
+      apply exterior_turn_at_root_extent checked turn leaves inc (mem_sublevelColumns.mp (port_mem cut))
+      rcases marker_at_end_of_incident_gap (x := x) atR with atLeft | atRight
+      · rw [atLeft]
+        exact ⟨lo, (order.gaps r).le.trans hi⟩
+      · rw [atRight]
+        exact ⟨lo.trans (order.gaps r).le, hi⟩
   have neighbors {r : Gap w} (roof : r = g ∨ r = q) :
       (r.val = 0 ∨ r.val = g.val + 1 ∨ r.val = q.val + 1 ∨ r.val = b.val + 1) ∧
       (r.val = w.length ∨ r.val + 1 = g.val ∨ r.val + 1 = q.val ∨ r.val + 1 = b.val) := by
@@ -2024,17 +2038,17 @@ private theorem top_gaps_of_spanning_common_base
   have bb := b.isLt
   omega
 
-private theorem spanning_common_base_raises_terminal_cap
+private theorem common_root_raises_terminal_cap
     {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
     {order : WordDrawingOrder x h} {inj : Function.Injective h} {g q b : Gap w}
     (checked : check (drawWord x h) = true)
     (below : (gapSegment order inj b).height < (gapSegment order inj q).height)
     (low : h (gapRun w q) < h (gapRun w g))
     (base : ∀ p : Gap w, p ≠ g → p ≠ q → (gapSegment order inj p).Within (gapSegment order inj b))
-    (left : (gapSegment order inj b).spanLeft = x (gapLeft w b))
-    (right : (gapSegment order inj b).spanRight = x (gapRight w b)) :
+    (spanOrRoofs : ((gapSegment order inj b).spanLeft = x (gapLeft w b) ∧
+        (gapSegment order inj b).spanRight = x (gapRight w b)) ∨ CeilingsWithinBaseExtent x g q b) :
     w.length ≤ 2 ∨ AdjacentHighestCeilings g q ∨ RaisableTerminalCap x h g q := by
-  rcases top_gaps_of_spanning_common_base checked below low base left right with small | adjacent | initial | final
+  rcases top_gaps_around_common_root checked below low base spanOrRoofs with small | adjacent | initial | final
   · exact Or.inl small
   · exact Or.inr (Or.inl adjacent)
   all_goals
@@ -2054,18 +2068,26 @@ private theorem spanning_common_base_raises_terminal_cap
       exact ne (gapSegment_injective order inj (inside.eq_of_height_eq checked equal))
     have maximal (i : Gap w) (lo : h (gapRun w i) < h (gapRun w q)) : h (gapRun w i) ≤ h (gapRun w b) :=
       lower (fun eq => low.not_gt (eq ▸ lo)) (fun eq => (lt_irrefl _) (eq ▸ lo))
-    have reaches {i : Gap w} (ig : i ≠ g) (iq : i ≠ q) :
-        x (gapLeft w b) < x (gapRight w i) ∧ x (gapLeft w i) < x (gapRight w b) := by
-      have bounds := span_bounds (base i ig iq)
-      exact ⟨(left.symm.trans_le bounds.1).trans_lt (order.gaps i),
-        (order.gaps i).trans_le (bounds.2.trans_eq right)⟩
+    have reaches {i r : Gap w} (ig : i ≠ g) (iq : i ≠ q) (roof : r = b ∨ r = g ∨ r = q)
+        (overlap : GapOverlap x i r) : GapOverlap x i b := by
+      rcases spanOrRoofs with ⟨left, right⟩ | contained
+      · have bounds := span_bounds (base i ig iq)
+        exact ⟨(order.gaps i).trans_le (bounds.2.trans_eq right),
+          (left.symm.trans_le bounds.1).trans_lt (order.gaps i)⟩
+      · rcases roof with rfl | roof
+        · exact overlap
+        · obtain ⟨lo, hi⟩ := contained r roof
+          exact ⟨overlap.1.trans_le hi, lo.trans_lt overlap.2⟩
     refine ⟨b, bBelow, separate, fun i _ _ _ lo => maximal i lo, ?_⟩
   · obtain ⟨rfl, qAt, bAt⟩ := initial
     refine Or.inr ⟨rfl, qAt, bAt, ?_⟩
-    intro i _ early _ _
+    intro i r early atR overlap
+    have roof : r = b ∨ r = 0 ∨ r = q := by
+      simp only [Fin.ext_iff, Fin.val_zero]
+      omega
     have ig : i ≠ 0 := fun eq => by rw [eq, Fin.val_zero, bAt] at early; omega
     have iq : i ≠ q := fun eq => by rw [eq, qAt, bAt] at early; omega
-    obtain ⟨leftReach, rightReach⟩ := reaches ig iq
+    obtain ⟨rightReach, leftReach⟩ := reaches ig iq roof overlap
     cases dir : goingRight w b.val
     · have width := order.gaps b
       simp only [gapLeft, gapRight, dir, Bool.false_eq_true, ↓reduceIte] at width leftReach
@@ -2077,10 +2099,14 @@ private theorem spanning_common_base_raises_terminal_cap
       exact rightReach
   · obtain ⟨rfl, qAt, bAt⟩ := final
     refine Or.inl ⟨rfl, qAt, bAt, ?_⟩
-    intro i _ early _ _
+    intro i r early atR overlap
+    have roof : r = b ∨ r = Fin.last w.length ∨ r = q := by
+      simp only [Fin.ext_iff, Fin.val_last]
+      have := r.isLt
+      omega
     have ig : i ≠ Fin.last w.length := fun eq => by rw [eq, Fin.val_last] at early; omega
     have iq : i ≠ q := fun eq => by rw [eq] at early; omega
-    obtain ⟨leftReach, rightReach⟩ := reaches ig iq
+    obtain ⟨rightReach, leftReach⟩ := reaches ig iq roof overlap
     cases dir : goingRight w b.val
     · have width := order.gaps b
       simp only [gapLeft, gapRight, dir, Bool.false_eq_true, ↓reduceIte] at width rightReach
@@ -2096,8 +2122,9 @@ run has an applicable endpoint attachment or a visible ray, and
 neither traversal direction supplies a two-ceiling anchor repair.
 A second ceiling over a common base still lacks the assembly from
 its exterior phase and rising ports to the highest ceiling, or direct
-containment at their same-page ports. A common base whose root spans
-the component admits a terminal-cap assembly. Disjoint
+containment at their same-page ports. The terminal-cap assembly applies
+when the base root spans the component or contains both ceilings'
+horizontal intervals. Disjoint
 ceilings have one common base. Overlapping terminal
 ceilings also have a common base, or a ray visible to the lower
 ceiling lies on a separator of the retained gaps.
@@ -2155,8 +2182,9 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
           ∃ base : Gap w,
             (gapSegment order injective base).height < (gapSegment order injective q).height ∧
             (∀ p : Gap w, p ≠ g → p ≠ q → (gapSegment order injective p).Within (gapSegment order injective base)) ∧
-            ¬ ((gapSegment order injective base).spanLeft = x (gapLeft w base) ∧
-              (gapSegment order injective base).spanRight = x (gapRight w base)) ∧
+            ¬ (((gapSegment order injective base).spanLeft = x (gapLeft w base) ∧
+              (gapSegment order injective base).spanRight = x (gapRight w base)) ∨
+              CeilingsWithinBaseExtent x g q base) ∧
             (¬ GapOverlap x g q → SeparatedTerminalCeilings g q →
               ¬ DisjointCeilingAnchorsInDrawing x h g q))) →
       (∀ m (chain : CoveredCeilingChain order injective g m), GapCovered x h g →
@@ -2229,15 +2257,16 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
     by_cases raiseCap : 2 < w.length ∧ RaisableTerminalCap x h g q
     · exact raiseCap.2.exists_layout (order := order) (inj := injective) (fun {_ _} => stations)
         checked raiseCap.1 low belowQ smaller first
-    have noSpanningBase (b : Gap w)
+    have noBaseCap (b : Gap w)
         (below : (gapSegment order injective b).height < (gapSegment order injective q).height)
         (connected : ∀ p : Gap w, p ≠ g → p ≠ q → (gapSegment order injective p).Within
           (gapSegment order injective b)) :
-        ¬ ((gapSegment order injective b).spanLeft = x (gapLeft w b) ∧
-          (gapSegment order injective b).spanRight = x (gapRight w b)) := by
-      rintro ⟨left, right⟩
+        ¬ (((gapSegment order injective b).spanLeft = x (gapLeft w b) ∧
+          (gapSegment order injective b).spanRight = x (gapRight w b)) ∨
+          CeilingsWithinBaseExtent x g q b) := by
+      intro extent
       by_cases long : 2 < w.length
-      · rcases spanning_common_base_raises_terminal_cap checked below low connected left right with
+      · rcases common_root_raises_terminal_cap checked below low connected extent with
           short | near | cap
         · omega
         · exact adjacent ⟨by omega, near⟩
@@ -2261,6 +2290,16 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
         omega
       have base : CeilingDecomposition order injective b b := .cutFree fun {_} lo hi =>
         Fin.castSucc_lt_succ.ne ((unique lo).trans (unique hi).symm)
+      have left : (gapSegment order injective b).spanLeft = x (gapLeft w b) := by
+        obtain ⟨edge, own, atLeft⟩ := (gapSegment order injective b).spanLeft_attained
+        obtain ⟨p, rfl⟩ := (gapSegment_bijective order injective).2 edge
+        obtain rfl := unique own
+        exact atLeft.symm
+      have right : (gapSegment order injective b).spanRight = x (gapRight w b) := by
+        obtain ⟨edge, own, atRight⟩ := (gapSegment order injective b).spanRight_attained
+        obtain ⟨p, rfl⟩ := (gapSegment_bijective order injective).2 edge
+        obtain rfl := unique own
+        exact atRight.symm
       let cols (p : Gap w) := sublevelColumns (order := order) (injective := injective)
         (gapSegment order injective p)
       have atQ : insert q (cols b) = cols q := by
@@ -2317,12 +2356,12 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
           ((g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length))
       · rcases common_base_or_visible_ray_of_terminal_ceilings order injective (fun {_ _} => stations)
             noRays terminal.1 terminal.2 low belowQ noVisible with ⟨base, baseLow, connected⟩ | seen
-        · exact Or.inr ⟨base, baseLow, connected, noSpanningBase base baseLow connected, fun apart => (apart overlap).elim⟩
+        · exact Or.inr ⟨base, baseLow, connected, noBaseCap base baseLow connected, fun apart => (apart overlap).elim⟩
         · exact Or.inl ⟨overlap, fun _ _ => seen⟩
       · exact Or.inl ⟨overlap, fun long ends => (terminal ⟨long, ends⟩).elim⟩
     · obtain ⟨base, baseLow, connected⟩ := common_base_of_disjoint_upper_gaps order injective
         (fun {_ _} => stations) checked noCut noRays promote low owns overlap
-      refine Or.inr ⟨base, baseLow, connected, noSpanningBase base baseLow connected, fun _ ends => ?_⟩
+      refine Or.inr ⟨base, baseLow, connected, noBaseCap base baseLow connected, fun _ ends => ?_⟩
       intro geometry
       refine anchored ⟨q, overlap, low, belowQ, ?_⟩
       obtain ⟨walls, nested⟩ := lowerOrder ends

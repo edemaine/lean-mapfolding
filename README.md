@@ -929,6 +929,8 @@ When the base root spans its component, exterior turns attach to the
 root gap itself. This forces the two ceilings to the same terminal end
 unless the word has at most two junctions. The terminal-cap
 constructions handle these spanning bases directly.
+The same cap repair applies when both ceilings lie within the base
+root’s horizontal interval.
 The remaining north-opening completeness cases have at least seven ray
 letters and four turns.
 They exclude both double-descent valley orientations

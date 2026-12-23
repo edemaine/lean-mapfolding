@@ -9,32 +9,16 @@ open GluingCandidate RayDiagram RayDiagram.Segment RayFaceAccounting TunnelInser
 variable {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
 variable {order : WordDrawingOrder x h} {inj : Function.Injective h} {g b : Gap w}
 
-/-- When a sublevel's root spans the component, every exterior
-junction incident to the component is at a span endpoint. -/
-theorem exterior_port_at_spanning_root
+/-- An exterior junction avoids the strict interior of the component's root gap. -/
+theorem exterior_port_avoids_root_interior
     (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
     (checked : check (drawWord x h) = true)
-    (spanLeft : (gapSegment order inj b).spanLeft = x (gapLeft w b))
-    (spanRight : (gapSegment order inj b).spanRight = x (gapRight w b))
     {j : Fin w.length} {p : Gap w}
     (outside : ¬ RetainedCut (sublevelColumns (order := order) (injective := inj) (gapSegment order inj b)) j)
     (incident : GapIncident p j) (inside : (gapSegment order inj p).Within (gapSegment order inj b)) :
-    x (markerPoint j) = (gapSegment order inj b).spanLeft ∨
-      x (markerPoint j) = (gapSegment order inj b).spanRight := by
+    ¬ InGap x (markerPoint j) b := by
   let seg := gapSegment order inj
-  have bounds : (seg b).spanLeft ≤ x (gapLeft w p) ∧ x (gapRight w p) ≤ (seg b).spanRight :=
-    span_bounds inside
-  have withinSpan : (seg b).spanLeft ≤ x (markerPoint j) ∧ x (markerPoint j) ≤ (seg b).spanRight := by
-    rcases marker_at_end_of_incident_gap (x := x) incident with left | right
-    · rw [left]
-      exact ⟨bounds.1, (order.gaps p).le.trans bounds.2⟩
-    · rw [right]
-      exact ⟨bounds.1.trans (order.gaps p).le, bounds.2⟩
-  by_contra! off
-  have through : InGap x (markerPoint j) b := by
-    unfold InGap
-    rw [← spanLeft, ← spanRight]
-    exact ⟨lt_of_le_of_ne withinSpan.1 (Ne.symm off.1), lt_of_le_of_ne withinSpan.2 off.2⟩
+  intro through
   have pNeB : p ≠ b := by
     intro same
     subst p
@@ -76,6 +60,34 @@ theorem exterior_port_at_spanning_root
   rcases incident with rfl | rfl
   · exact impossible (Or.inl ⟨rfl, rfl⟩) (fun mem => outside ⟨pm, mem_sublevelColumns.mpr mem⟩)
   · exact impossible (Or.inr ⟨rfl, rfl⟩) (fun mem => outside ⟨mem_sublevelColumns.mpr mem, pm⟩)
+
+/-- When a sublevel's root spans the component, every exterior
+junction incident to the component is at a span endpoint. -/
+theorem exterior_port_at_spanning_root
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    (checked : check (drawWord x h) = true)
+    (spanLeft : (gapSegment order inj b).spanLeft = x (gapLeft w b))
+    (spanRight : (gapSegment order inj b).spanRight = x (gapRight w b))
+    {j : Fin w.length} {p : Gap w}
+    (outside : ¬ RetainedCut (sublevelColumns (order := order) (injective := inj) (gapSegment order inj b)) j)
+    (incident : GapIncident p j) (inside : (gapSegment order inj p).Within (gapSegment order inj b)) :
+    x (markerPoint j) = (gapSegment order inj b).spanLeft ∨
+      x (markerPoint j) = (gapSegment order inj b).spanRight := by
+  let seg := gapSegment order inj
+  have bounds : (seg b).spanLeft ≤ x (gapLeft w p) ∧ x (gapRight w p) ≤ (seg b).spanRight :=
+    span_bounds inside
+  have withinSpan : (seg b).spanLeft ≤ x (markerPoint j) ∧ x (markerPoint j) ≤ (seg b).spanRight := by
+    rcases marker_at_end_of_incident_gap (x := x) incident with left | right
+    · rw [left]
+      exact ⟨bounds.1, (order.gaps p).le.trans bounds.2⟩
+    · rw [right]
+      exact ⟨bounds.1.trans (order.gaps p).le, bounds.2⟩
+  by_contra! off
+  have through : InGap x (markerPoint j) b := by
+    unfold InGap
+    rw [← spanLeft, ← spanRight]
+    exact ⟨lt_of_le_of_ne withinSpan.1 (Ne.symm off.1), lt_of_le_of_ne withinSpan.2 off.2⟩
+  exact exterior_port_avoids_root_interior (fun {_ _} => stations) checked outside incident inside through
 
 /-- Distinct exterior ports at the ends of the same span use opposite
 folded pages when one port is a turn. -/
@@ -139,23 +151,26 @@ theorem ExteriorTurnsHavePhase.of_single_base
       exact ⟨Finset.mem_insert_of_mem kept.1, Finset.mem_insert_of_mem kept.2⟩
     exact (basePhase outside incident (mem_sublevelColumns.mp member) kind).trans same.symm
 
-/-- A turn leaving a component with a spanning root is incident to the root gap. -/
-theorem exterior_turn_port_eq_spanning_root
+/-- A turn within the closed extent of the root can leave the component
+only through that root gap. -/
+theorem exterior_turn_at_root_extent
     {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
     {order : WordDrawingOrder x h} {inj : Function.Injective h} {b : Gap w}
     (checked : check (drawWord x h) = true)
-    (left : (gapSegment order inj b).spanLeft = x (gapLeft w b))
-    (right : (gapSegment order inj b).spanRight = x (gapRight w b))
     {j : Fin w.length} {p : Gap w} (turn : (w.get j).switchWalls = false)
     (leaves : ¬ RetainedCut (sublevelColumns (order := order) (injective := inj) (gapSegment order inj b)) j)
-    (atP : GapIncident p j) (own : (gapSegment order inj p).Within (gapSegment order inj b)) :
+    (atP : GapIncident p j) (own : (gapSegment order inj p).Within (gapSegment order inj b))
+    (closed : x (gapLeft w b) ≤ x (markerPoint j) ∧
+      x (markerPoint j) ≤ x (gapRight w b)) :
     p = b := by
   have stations : ∀ {s t}, IsStation w s → x s = x t → s = t :=
     drawWord_stations_separate_of_check order checked
-  have edge := exterior_port_at_spanning_root (fun {_ _} => stations) checked left right leaves atP own
+  have edge : x (markerPoint j) = x (gapLeft w b) ∨ x (markerPoint j) = x (gapRight w b) := by
+    by_contra! away
+    exact exterior_port_avoids_root_interior (fun {_ _} => stations) checked leaves atP own
+      ⟨lt_of_le_of_ne closed.1 away.1.symm, lt_of_le_of_ne closed.2 away.2⟩
   have point : markerPoint j = gapLeft w b ∨ markerPoint j = gapRight w b :=
-    edge.imp (fun eq => stations (station_of_turn turn) (eq.trans left))
-      (fun eq => stations (station_of_turn turn) (eq.trans right))
+    edge.imp (fun eq => stations (station_of_turn turn) eq) (fun eq => stations (station_of_turn turn) eq)
   have atB : GapIncident b j := by
     cases dir : goingRight w b.val <;> simp only [gapLeft, gapRight, dir, Bool.false_eq_true,
       ↓reduceIte] at point
@@ -174,6 +189,27 @@ theorem exterior_turn_port_eq_spanning_root
   · exact (leaves ⟨pMem, eq ▸ bMem⟩).elim
   · exact (leaves ⟨eq ▸ bMem, pMem⟩).elim
   · exact eq.symm
+
+/-- A turn leaving a component with a spanning root is incident to the root gap. -/
+theorem exterior_turn_port_eq_spanning_root
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    {order : WordDrawingOrder x h} {inj : Function.Injective h} {b : Gap w}
+    (checked : check (drawWord x h) = true)
+    (left : (gapSegment order inj b).spanLeft = x (gapLeft w b))
+    (right : (gapSegment order inj b).spanRight = x (gapRight w b))
+    {j : Fin w.length} {p : Gap w} (turn : (w.get j).switchWalls = false)
+    (leaves : ¬ RetainedCut (sublevelColumns (order := order) (injective := inj) (gapSegment order inj b)) j)
+    (atP : GapIncident p j) (own : (gapSegment order inj p).Within (gapSegment order inj b)) :
+    p = b := by
+  have stations : ∀ {s t}, IsStation w s → x s = x t → s = t :=
+    drawWord_stations_separate_of_check order checked
+  have edge := exterior_port_at_spanning_root (fun {_ _} => stations) checked left right leaves atP own
+  apply exterior_turn_at_root_extent checked turn leaves atP own
+  rcases edge with atLeft | atRight
+  · rw [atLeft.trans left]
+    exact ⟨le_rfl, (order.gaps b).le⟩
+  · rw [atRight.trans right]
+    exact ⟨(order.gaps b).le, le_rfl⟩
 
 
 open TunnelWallOrder in
