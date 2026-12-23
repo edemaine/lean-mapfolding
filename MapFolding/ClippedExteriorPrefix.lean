@@ -6,7 +6,7 @@ beyond its last separating ray. -/
 
 namespace MapFolding.ComponentAssembly.TwoCeilingCut
 
-open GluingCandidate RayDiagram RayFaceAccounting RayParity StackAssembly TunnelInsertion
+open GluingCandidate RayDiagram RayFaceAccounting RayParity StackAssembly TunnelInsertion DiagramSeparator
 
 variable {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
 variable {g q : Gap w}
@@ -152,13 +152,14 @@ theorem enclosed_exterior_order_of_clipped_prefix (cut : TwoCeilingCut x q g)
 
 /-- A final upper ceiling with a clipped exterior prefix can be
 assembled with a single cap on the rising interior. -/
-theorem exists_layout_of_final_ceiling_with_clipped_exterior (cut : TwoCeilingCut x g q)
+theorem exists_layout_of_final_ceiling_with_prefix_shortcut (cut : TwoCeilingCut x g q)
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
     (checked : check (drawWord x h) = true)
     (low : h (gapRun w q) < h (gapRun w g))
     (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
     (smaller : ∀ u : List Junction, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u)
-    (clipped : cut.HasClippedOrders h)
+    (exterior : ∃ (e : TwoRayExcursion (drawWord (fun p => 2 * x p) h) (2 * cut.left + 1))
+      (short : List Junction), HasExteriorWallOrder e x h g q short)
     (separated : ¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val))
     (shape : HasClippedExteriorPrefix x h g q) (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
@@ -171,8 +172,7 @@ theorem exists_layout_of_final_ceiling_with_clipped_exterior (cut : TwoCeilingCu
   have space : q.val + 1 < g.val := by
     have nonAdjacent := fun same => separated (Or.inr same)
     omega
-  obtain ⟨bound, e, _, _, _, _, _, empty | ⟨valid, strip, orders, exterior⟩⟩ := clipped
-  · exact (separated empty.2).elim
+  obtain ⟨e, _, exterior⟩ := exterior
   have completeExterior := exterior
   obtain ⟨words, beforeRead, _, _, long, _, ports, _, leftHeight, rightHeight, heading, _⟩ := exterior
   have indices : words.leftPort.val < words.rightPort.val := by
@@ -207,5 +207,27 @@ theorem exists_layout_of_final_ceiling_with_clipped_exterior (cut : TwoCeilingCu
       space low below smaller shape first
   exact cut.exists_layout_of_rising_exterior_order order injective low below completeExterior rise oneCap
     (Or.inr terminal) cover first
+
+/-- A nonadjacent two-ceiling cut with clipped orders has an exterior shortcut. -/
+theorem HasClippedOrders.exists_exterior {cut : TwoCeilingCut x g q} (clipped : cut.HasClippedOrders h)
+    (separated : ¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val)) :
+    ∃ (e : TwoRayExcursion (drawWord (fun p => 2 * x p) h) (2 * cut.left + 1))
+      (short : List Junction), HasExteriorWallOrder e x h g q short := by
+  obtain ⟨_, e, _, _, _, _, _, empty | ⟨_, _, _, exterior⟩⟩ := clipped
+  · exact (separated empty.2).elim
+  · exact ⟨e, _, exterior⟩
+
+theorem exists_layout_of_final_ceiling_with_clipped_exterior (cut : TwoCeilingCut x g q)
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true)
+    (low : h (gapRun w q) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
+    (smaller : ∀ u : List Junction, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u)
+    (clipped : cut.HasClippedOrders h)
+    (separated : ¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val))
+    (shape : HasClippedExteriorPrefix x h g q) (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h :=
+  cut.exists_layout_of_final_ceiling_with_prefix_shortcut order injective checked low below smaller
+    (clipped.exists_exterior separated) separated shape first
 
 end MapFolding.ComponentAssembly.TwoCeilingCut
