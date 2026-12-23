@@ -82,7 +82,8 @@ private theorem port_ne_turn_end {k : Fin word.length} {p q : Gap word}
     (fun h => crosses ((blocks.mem_columns.mp h.1).symm.trans (blocks.mem_columns.mp h.2)))
     contact side endpt
 
-private theorem turn_step_iff {k : Fin word.length} (turn : (word.get k).switchWalls = false)
+/-- A turn step is exactly the nesting of its inner tunnel in its outer tunnel. -/
+theorem turn_step_iff {k : Fin word.length} (turn : (word.get k).switchWalls = false)
     (coord : Wall word.length → Nat) :
     TunnelStep (word.get k) (tunnelPhase first word.get k.castSucc)
       (coordinateInterval coord k.castSucc) (coordinateInterval coord k.succ) ↔

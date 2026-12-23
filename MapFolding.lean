@@ -234,6 +234,7 @@ import MapFolding.TwoCeilingParity
 import MapFolding.TwoCeilingShortcutWords
 import MapFolding.TwoCeilingShortcutPorts
 import MapFolding.TwoCeilingCutAssembly
+import MapFolding.TwoCeilingTurnExterior
 import MapFolding.TwoCeilingExteriorData
 import MapFolding.TwoCeilingInteriorOrders
 import MapFolding.TwoCeilingShortcuts
