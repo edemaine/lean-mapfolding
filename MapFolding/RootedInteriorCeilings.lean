@@ -1,7 +1,7 @@
 import MapFolding.EnclosedTwoCeilingAssembly
 import MapFolding.SeparatedExteriorOrders
 
-/-! A rooted exterior separated by a ray before two interior ceilings. -/
+/-! Join a rooted exterior at a ray before two ceilings. -/
 
 namespace MapFolding.ComponentAssembly.TwoCeilingCut
 
@@ -10,21 +10,21 @@ open GluingCandidate RayDiagram DiagramSeparator StackAssembly TunnelInsertion
 variable {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
 variable {g q : Gap w}
 
-/-- A ray before the lower ceiling separates the initial block from
-the other private columns. The initial block rises to the ray port,
-and the later exterior gaps rise to the lower ceiling. -/
+/-- A ray before the lower ceiling joins two exterior blocks. Each
+block rises to its root. A later private gap meeting the initial block
+also receives a rising path from the near ray port. -/
 def HasRootedExteriorBeforeCeilings (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g q : Gap w) : Prop :=
-  q.val + 1 < g.val ∧ g.val < w.length ∧ ∃ j : Fin w.length,
+  q.val + 1 < g.val ∧ ∃ j : Fin w.length,
     j.val + 1 < q.val ∧ (w.get j).switchWalls = true ∧
-    (∀ p s : Gap w, p ≤ j.castSucc → (j.succ ≤ s ∧ s < q) ∨ g < s → ¬ GapOverlap x p s) ∧
+    (∀ p s : Gap w, p ≤ j.castSucc → (j.succ ≤ s ∧ s < q) ∨ g < s → GapOverlap x p s →
+      Rising x h j.succ s) ∧
     (∀ p : Gap w, (j.succ ≤ p ∧ p < q) ∨ g < p → Rising x h p q) ∧
     (∀ p : Gap w, p < j.castSucc → Rising x h p j.castSucc)
 
 private def prefixRayPartition (cut : TwoCeilingCut x g q) (order : WordDrawingOrder x h)
     (space : q.val + 1 < g.val) (j : Fin w.length) (before : j.val + 1 < q.val)
-    (ray : (w.get j).switchWalls = true)
-    (separates : ∀ p s : Gap w, p ≤ j.castSucc → (j.succ ≤ s ∧ s < q) ∨ g < s → ¬ GapOverlap x p s) :
-    ExteriorRayPartition x (DiagramCut.pieceColumns (x := fun p => 2 * x p)
+    (ray : (w.get j).switchWalls = true) :
+    ExteriorRayPartition (w := w) (DiagramCut.pieceColumns (x := fun p => 2 * x p)
       (cut := 2 * cut.left + 1) (!goingRight w q.val)) q g := by
   classical
   let outside := DiagramCut.pieceColumns (x := fun p => 2 * x p) (cut := 2 * cut.left + 1) (!goingRight w q.val)
@@ -63,7 +63,6 @@ private def prefixRayPartition (cut : TwoCeilingCut x g q) (order : WordDrawingO
     rayKind := ray
     ports := Or.inr ⟨rfl, rfl⟩
     classify := ?_
-    separated := ?_
   }
   · intro mem
     rw [Finset.mem_union, nearIff, farIff] at mem
@@ -84,17 +83,11 @@ private def prefixRayPartition (cut : TwoCeilingCut x g q) (order : WordDrawingO
     · have index : j.val < k.val := lt_of_le_of_ne (Fin.le_def.mp (le_of_not_gt early)) unequal.symm
       exact Or.inr (Or.inl ⟨(mainIff _).mpr ⟨index, left⟩,
         (mainIff _).mpr ⟨index.trans_le (Nat.le_succ _), right⟩⟩)
-  · intro p s pn pq sf overlap
-    have nearP := (nearIff p).mp pn
-    have different : p.val ≠ q.val := Fin.val_injective.ne pq
-    exact separates s p ((farIff s).mp sf) (by
-      change (j.val + 1 ≤ p.val ∧ p.val < q.val) ∨ g.val < p.val
-      omega) overlap.symm
 
-/-- The initial exterior block has at least two junctions, and the
-upper ceiling has an exterior successor. Together they pay for both
-interior caps. -/
-theorem exists_layout_of_rooted_prefix_at_interior_ceilings (cut : TwoCeilingCut x g q)
+/-- The rooted exterior joins to one interior cap when the roof is
+terminal. An exterior successor at an interior roof pays for the
+second cap. -/
+theorem exists_layout_of_rooted_prefix_at_ceilings (cut : TwoCeilingCut x g q)
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
     (low : h (gapRun w q) < h (gapRun w g))
     (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
@@ -102,7 +95,7 @@ theorem exists_layout_of_rooted_prefix_at_interior_ceilings (cut : TwoCeilingCut
       (short : List Junction), HasExteriorWallOrder e x h g q short)
     (shape : HasRootedExteriorBeforeCeilings x h g q) (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
-  obtain ⟨space, finish, j, before, ray, separated, near, far⟩ := shape
+  obtain ⟨space, j, before, ray, cross, near, far⟩ := shape
   obtain ⟨e, short, fits⟩ := exterior
   have details := fits
   obtain ⟨words, prefixRead, suffixRead, _, _, _, ports, _, leftHeight, rightHeight, head, _⟩ := details
@@ -130,24 +123,36 @@ theorem exists_layout_of_rooted_prefix_at_interior_ceilings (cut : TwoCeilingCut
   have suffixLength : words.before.length + words.excursion.length + words.after.length = w.length := by
     simpa only [List.length_append] using (congrArg List.length words.originalRead).symm
   have rightIndex : words.before.length + words.excursion.length = g.val := congrArg Fin.val atPorts.2
-  have budget : InteriorCapsFit e .both := by
-    left
-    have pre := count e.pre
-    have post := count e.post
-    simp only [ReturnCaps.cost, List.length_append, List.map_append, List.sum_append]
-    omega
-  let split := cut.prefixRayPartition order space j before ray separated
-  have nearPaths (p : Gap w) (mem : p ∈ split.near) (neq : p ≠ q) : Rising x h p q := by
+  let split := cut.prefixRayPartition order space j before ray
+  have nearLocation (p : Gap w) (mem : p ∈ split.near) (neq : p ≠ q) : (j.succ ≤ p ∧ p < q) ∨ g < p := by
     have idx : (j.val + 1 ≤ p.val ∧ p.val ≤ q.val) ∨ g.val < p.val := by
       simpa only [split, prefixRayPartition, Finset.mem_filter, Finset.mem_univ, true_and, Fin.le_def, Fin.lt_def,
         Fin.val_succ] using mem
     have different : p.val ≠ q.val := Fin.val_injective.ne neq
-    apply near
     change (j.val + 1 ≤ p.val ∧ p.val < q.val) ∨ g.val < p.val
     omega
+  have nearPaths (p : Gap w) (mem : p ∈ split.near) (neq : p ≠ q) : Rising x h p q :=
+    near p (nearLocation p mem neq)
   have farPaths (p : Gap w) (mem : p ∈ split.far) (neq : p ≠ split.farPort) : Rising x h p split.farPort :=
     far p (lt_of_le_of_ne (Finset.mem_Iic.mp mem) neq)
-  exact cut.exists_layout_of_double_capped_interior_and_enclosed_exterior order injective low fits rise budget
-    (cut.enclosed_exterior_of_rooted_partition split low below nearPaths farPaths fits heading) first
+  have crossPaths (p : Gap w) (pm : p ∈ split.near) (neq : p ≠ q) (s : Gap w) (sm : s ∈ split.far)
+      (overlap : GapOverlap x p s) : Rising x h split.nearPort p :=
+    cross s p (Finset.mem_Iic.mp sm) (nearLocation p pm neq) overlap.symm
+  have cover := cut.enclosed_exterior_of_rooted_partition split low below nearPaths farPaths crossPaths fits heading
+  have pre := count e.pre
+  have post := count e.post
+  by_cases last : g.val = w.length
+  · have budget : InteriorCapsFit e .initial := by
+      left
+      simp only [ReturnCaps.cost, List.length_append, List.map_append, List.sum_append]
+      omega
+    exact cut.exists_layout_of_rising_exterior_order order injective low below fits rise budget
+      (Or.inr last) cover first
+  · have beforeLast := Nat.lt_of_le_of_ne (Nat.le_of_lt_succ g.isLt) last
+    have budget : InteriorCapsFit e .both := by
+      left
+      simp only [ReturnCaps.cost, List.length_append, List.map_append, List.sum_append]
+      omega
+    exact cut.exists_layout_of_double_capped_interior_and_enclosed_exterior order injective low fits rise budget cover first
 
 end MapFolding.ComponentAssembly.TwoCeilingCut

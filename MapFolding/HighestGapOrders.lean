@@ -2429,9 +2429,9 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
             rintro (rootedBefore | rootedAfter)
             · have space := rootedBefore.1
               have apart : ¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val) := by omega
-              exact solved (cut.exists_layout_of_rooted_prefix_at_interior_ceilings order injective low belowQ
+              exact solved (cut.exists_layout_of_rooted_prefix_at_ceilings order injective low belowQ
                 (clipped.exists_exterior apart) rootedBefore first)
-            · exact solved (cut.exists_layout_of_rooted_suffix_at_interior_ceilings order injective checked
+            · exact solved (cut.exists_layout_of_rooted_suffix_at_ceilings order injective checked
                 low belowQ noVisible prior rootedAfter first)
           refine Or.inl ⟨overlap, fun _ ends => (noTerminal ends).elim, fun _ _ =>
             Or.inr ⟨cut, clipped, unjoined, noMarkedSingleRun, noAscendingPair, noRootedExterior, ?_⟩⟩

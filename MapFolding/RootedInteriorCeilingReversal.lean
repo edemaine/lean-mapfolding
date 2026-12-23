@@ -1,7 +1,7 @@
 import MapFolding.RootedInteriorCeilings
 import MapFolding.TwoCeilingReversal
 
-/-! Reverse the rooted exterior of a falling interior excursion. -/
+/-! Reverse the rooted exterior of a falling excursion. -/
 
 namespace MapFolding.ComponentAssembly.TwoCeilingCut
 
@@ -12,11 +12,13 @@ variable {xs : WordPoint v → Nat} {hs : RunIndex v → Nat}
 variable {g q : Gap w}
 
 /-- The final block of a rooted exterior joins the other private
-gaps at a separating ray. -/
+gaps at a ray. Overlapping far gaps must lie beneath an ancestor of
+the near ray port. -/
 def HasRootedExteriorAfterCeilings (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g q : Gap w) : Prop :=
-  g.val + 1 < q.val ∧ 0 < g.val ∧ ∃ j : Fin w.length,
+  g.val + 1 < q.val ∧ ∃ j : Fin w.length,
     q.val < j.val ∧ (w.get j).switchWalls = true ∧
-    (∀ p s : Gap w, j.succ ≤ p → (q < s ∧ s ≤ j.castSucc) ∨ s < g → ¬ GapOverlap x p s) ∧
+    (∀ p s : Gap w, j.succ ≤ p → (q < s ∧ s ≤ j.castSucc) ∨ s < g → GapOverlap x p s →
+      Rising x h j.castSucc s) ∧
     (∀ p : Gap w, (q < p ∧ p ≤ j.castSucc) ∨ p < g → Rising x h p q) ∧
     (∀ p : Gap w, j.succ < p → Rising x h p j.succ)
 
@@ -26,7 +28,7 @@ private theorem HasRootedExteriorAfterCeilings.reversed
     (levels : ∀ p, hs (gapRun v (gaps p)) = h (gapRun w p))
     (overlap : ∀ p s, GapOverlap xs (gaps p) (gaps s) ↔ GapOverlap x p s) :
     HasRootedExteriorBeforeCeilings xs hs (gaps g) (gaps q) := by
-  obtain ⟨space, starts, j, after, ray, separated, near, far⟩ := shape
+  obtain ⟨space, j, after, ray, cross, near, far⟩ := shape
   have len : v.length = w.length := (congrArg List.length read).trans (reverseWord_length w)
   let k := reverseIndex len j
   have atK : k.val = w.length - (j.val + 1) := reverseIndex_val len j
@@ -63,12 +65,12 @@ private theorem HasRootedExteriorAfterCeilings.reversed
   have rises {p s : Gap w} (path : Rising x h p s) : Rising xs hs (gaps p) (gaps s) :=
     Relation.TransGen.lift gaps (fun a b step =>
       ⟨(overlap a b).mpr step.1, by rw [levels, levels]; exact step.2⟩) p s path
-  refine ⟨by rw [index, index]; omega, by rw [index, len]; omega,
-    k, by rw [atK, index]; omega, rayLabel, ?_, ?_, ?_⟩
+  refine ⟨by rw [index, index]; omega, k, by rw [atK, index]; omega, rayLabel, ?_, ?_, ?_⟩
   · intro p s early late intersects
     obtain ⟨p, rfl⟩ := gaps.surjective p
     obtain ⟨s, rfl⟩ := gaps.surjective s
-    exact separated p s ((farIndex p).mp early) ((nearIndex s).mp late) ((overlap p s).mp intersects)
+    rw [laterPort]
+    exact rises (cross p s ((farIndex p).mp early) ((nearIndex s).mp late) ((overlap p s).mp intersects))
   · intro p late
     obtain ⟨p, rfl⟩ := gaps.surjective p
     exact rises (near p ((nearIndex p).mp late))
@@ -81,7 +83,7 @@ private theorem HasRootedExteriorAfterCeilings.reversed
 
 /-- Read a rooted final exterior backward, obtain its smaller shortcut,
 and transport the assembled wall order to the original traversal. -/
-theorem exists_layout_of_rooted_suffix_at_interior_ceilings (cut : TwoCeilingCut x g q)
+theorem exists_layout_of_rooted_suffix_at_ceilings (cut : TwoCeilingCut x g q)
     (order : WordDrawingOrder x h) (injective : Function.Injective h) (checked : check (drawWord x h) = true)
     (low : h (gapRun w q) < h (gapRun w g))
     (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
@@ -132,7 +134,7 @@ theorem exists_layout_of_rooted_suffix_at_interior_ceilings (cut : TwoCeilingCut
   · have space := revShape.1
     exfalso
     rcases empty.2 with eq | eq <;> omega
-  · obtain ⟨layout, nested⟩ := revCut.exists_layout_of_rooted_prefix_at_interior_ceilings ord inj'
+  · obtain ⟨layout, nested⟩ := revCut.exists_layout_of_rooted_prefix_at_ceilings ord inj'
       revLow revBelow ⟨e, _, exterior⟩ revShape first
     exact exists_layout_of_reversed_nesting read gaps index levels
       (fun p r ov => (spans.overlap p r).mpr ov) layout nested first
