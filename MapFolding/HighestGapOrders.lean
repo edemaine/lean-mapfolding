@@ -6,8 +6,7 @@ import MapFolding.RunHeightRedraw
 import MapFolding.DisjointAnchors
 import MapFolding.AnchorGeometry
 import MapFolding.CeilingBaseGeometry
-import MapFolding.TerminalShortExterior
-import MapFolding.OneTurnExteriorExcursion
+import MapFolding.TerminalFiveExterior
 
 /-! At the unique highest gap, a turn-only child can expose a wall for
 an attaching turn by sweeping the child together with the highest gap. -/
@@ -2203,7 +2202,7 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
                 (¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val) →
                   ¬ (min g.val q.val = 1 ∧ max g.val q.val + 1 = w.length) ∧
                   ((g.val = 0 ∨ g.val = w.length) →
-                    max g.val q.val + 4 < w.length + min g.val q.val ∧ ¬ TwoCeilingCut.ExteriorTurnsOnly g q ∧
+                    max g.val q.val + 5 < w.length + min g.val q.val ∧ ¬ TwoCeilingCut.ExteriorTurnsOnly g q ∧
                       ∃ p : Gap w, RetainedGapLocalMaximum x h g q p ∧
                         (p.val < min g.val q.val ∨ max g.val q.val < p.val) ∧ ¬ GapOverlap x p q) ∧
                   ∃ p : Gap w, RetainedGapLocalMaximum x h g q p ∧ ¬ GapOverlap x p g ∧ ¬ GapOverlap x p q ∧
@@ -2430,23 +2429,26 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
                 Rising x h p q) : False :=
               solved (cut.exists_layout_of_terminal_enclosed_exterior order injective checked low belowQ
                 noVisible prior clipped interior separated terminal paths first)
-            refine ⟨lt_of_not_ge ?_, ?_, ?_⟩
+            have excludesTurns (turns : TwoCeilingCut.ExteriorTurnsOnly g q) : False :=
+              solved (cut.exists_layout_of_terminal_turn_exterior order injective checked low belowQ
+                noVisible prior clipped interior separated terminal turns first)
+            refine ⟨lt_of_not_ge ?_, excludesTurns, ?_⟩
             · intro short
               by_cases oneCap : w.length + min g.val q.val ≤ max g.val q.val + 2
               · exact excludes (cut.exterior_paths_of_short_terminal_cut order belowQ terminal oneCap)
-              have paths (p : Gap w) (outside : p.val < min g.val q.val ∨ max g.val q.val < p.val) :
-                  Rising x h p g := by
-                by_cases three : w.length + min g.val q.val = max g.val q.val + 3
-                · exact cut.exterior_paths_of_three_terminal_junctions order (fun {_ _} => stations) low belowQ
-                    noCut terminal three p outside
-                have four : w.length + min g.val q.val = max g.val q.val + 4 := by omega
-                exact cut.exterior_paths_of_four_terminal_junctions order injective checked (fun {_ _} => stations)
-                  low belowQ noCut terminal four p outside
-              exact solved (cut.exists_layout_of_ceilings_with_exterior_room order injective checked low belowQ
-                noVisible prior clipped (Or.inr interior) separated paths (Or.inl (Or.inl (by omega))) first)
-            · intro turns
-              exact solved (cut.exists_layout_of_terminal_turn_exterior order injective checked low belowQ
-                noVisible prior clipped interior separated terminal turns first)
+              have excludesPaths (paths : ∀ p : Gap w,
+                  p.val < min g.val q.val ∨ max g.val q.val < p.val → Rising x h p g) : False :=
+                solved (cut.exists_layout_of_ceilings_with_exterior_room order injective checked low belowQ
+                  noVisible prior clipped (Or.inr interior) separated paths (Or.inl (Or.inl (by omega))) first)
+              by_cases three : w.length + min g.val q.val = max g.val q.val + 3
+              · exact excludesPaths (cut.exterior_paths_of_three_terminal_junctions order
+                  (fun {_ _} => stations) low belowQ noCut terminal three)
+              by_cases four : w.length + min g.val q.val = max g.val q.val + 4
+              · exact excludesPaths (cut.exterior_paths_of_four_terminal_junctions order injective checked
+                  (fun {_ _} => stations) low belowQ noCut terminal four)
+              have five : w.length + min g.val q.val = max g.val q.val + 5 := by omega
+              exact (cut.exterior_turns_or_paths_of_five_terminal_junctions order injective checked
+                (fun {_ _} => stations) low belowQ noCut noRays terminal five).elim excludesTurns excludesPaths
             by_contra noPeak
             apply excludes
             intro p exterior

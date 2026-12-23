@@ -102,7 +102,8 @@ private theorem stations_of_no_shared_run (p : Gap w)
         (atP ▸ (ray_same_run j ray).symm))
   cases dir : goingRight w p.val <;> simp [gapLeft, gapRight, dir, left, right]
 
-private theorem ceiling_runs_unique (low : h (gapRun w q) < h (gapRun w g))
+/-- Each of the two highest gaps is the only gap on its run. -/
+theorem ceiling_runs_unique (low : h (gapRun w q) < h (gapRun w g))
     (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q)) :
     (∀ p : Gap w, p ≠ g → gapRun w p ≠ gapRun w g) ∧
       (∀ p : Gap w, p ≠ q → gapRun w p ≠ gapRun w q) := by
@@ -157,10 +158,12 @@ private theorem exterior_side_at_cut {p : Gap w} (cut : TwoCeilingCut x g q)
     · exact Or.inl eq
     · simpa only [min_eq_right le, max_eq_left le] using Or.inr (Or.inr out)
 
-private def CrossesLine (edge : Nat) (p : Gap w) : Prop :=
+/-- The gap crosses the unit interval just to the right of the cut. -/
+def CrossesLine (edge : Nat) (p : Gap w) : Prop :=
   x (gapLeft w p) ≤ edge ∧ edge < x (gapRight w p)
 
-private theorem crossesLine_iff (order : WordDrawingOrder x h) (edge : Nat) (p : Gap w) :
+/-- A crossing has traversal endpoints on opposite sides of the cut. -/
+theorem crossesLine_iff (order : WordDrawingOrder x h) (edge : Nat) (p : Gap w) :
     CrossesLine (x := x) edge p ↔ decide (x p.castSucc ≤ edge) ≠ decide (x p.succ ≤ edge) := by
   have width := order.gaps p
   cases dir : goingRight w p.val <;>
@@ -168,13 +171,16 @@ private theorem crossesLine_iff (order : WordDrawingOrder x h) (edge : Nat) (p :
     by_cases a : x p.castSucc ≤ edge <;> by_cases b : x p.succ ≤ edge <;>
     simp [a, b] <;> omega
 
-private theorem excludes_of_not_crossesLine {edge : Nat} {p : Gap w}
+/-- A gap that does not cross lies entirely on one side of the cut. -/
+theorem excludes_of_not_crossesLine {edge : Nat} {p : Gap w}
     (absent : ¬ CrossesLine (x := x) edge p) :
     x (gapRight w p) ≤ edge ∨ edge < x (gapLeft w p) := by
   unfold CrossesLine at absent
   omega
 
-private theorem separates_far_exterior_gap (cut : TwoCeilingCut x g q)
+/-- An exterior gap missing both ceilings can be separated from them
+by a cut crossed only by gaps on the exterior. -/
+theorem separates_far_exterior_gap (cut : TwoCeilingCut x g q)
     (order : WordDrawingOrder x h)
     (stations : ∀ {i j}, IsStation w i → x i = x j → i = j)
     (uniqueG : ∀ r : Gap w, r ≠ g → gapRun w r ≠ gapRun w g)
@@ -188,6 +194,7 @@ private theorem separates_far_exterior_gap (cut : TwoCeilingCut x g q)
       let left (t : WordPoint w) := decide (x t ≤ edge)
       (left p.castSucc = side ∧ left p.succ = side) ∧
       (left v.castSucc = !side ∧ left v.succ = !side) ∧
+      (if side then edge < x (gapLeft w q) else x (gapRight w q) ≤ edge) ∧
       ∀ r : Gap w, CrossesLine (x := x) edge r →
         r.val < min g.val q.val ∨ max g.val q.val < r.val := by
   have outward : p.val < min g.val q.val ∨ max g.val q.val < p.val := far.imp (fun dist => by omega) (fun dist => by omega)
@@ -230,7 +237,7 @@ private theorem separates_far_exterior_gap (cut : TwoCeilingCut x g q)
     refine ⟨x (gapRight w p), true,
       ⟨decide_eq_true (pointBounds p).1.2, decide_eq_true (pointBounds p).2.2⟩,
       ⟨decide_eq_false (beforeQ.trans_le (span.1.trans (pointBounds v).1.1)).not_ge,
-        decide_eq_false (beforeQ.trans_le (span.1.trans (pointBounds v).2.1)).not_ge⟩, ?_⟩
+        decide_eq_false (beforeQ.trans_le (span.1.trans (pointBounds v).2.1)).not_ge⟩, beforeQ, ?_⟩
     intro r crosses
     have oldSide : DiagramCut.HasGap (fun z => 2 * x z) (2 * cut.left + 1) false r := by
       change 2 * x (gapLeft w r) < 2 * cut.left + 1
@@ -254,7 +261,7 @@ private theorem separates_far_exterior_gap (cut : TwoCeilingCut x g q)
       ⟨decide_eq_false (ends.trans_le (pointBounds p).1.1).not_ge,
         decide_eq_false (ends.trans_le (pointBounds p).2.1).not_ge⟩,
       ⟨decide_eq_true ((pointBounds v).1.2.trans (span.2.trans (le_max_right ..))),
-        decide_eq_true ((pointBounds v).2.2.trans (span.2.trans (le_max_right ..)))⟩, ?_⟩
+        decide_eq_true ((pointBounds v).2.2.trans (span.2.trans (le_max_right ..)))⟩, le_max_right .., ?_⟩
     intro r crosses
     have oldSide : DiagramCut.HasGap (fun z => 2 * x z) (2 * cut.left + 1) true r := by
       change 2 * cut.left + 1 < 2 * x (gapRight w r)
@@ -285,7 +292,7 @@ private theorem far_terminal_gap_overlaps_a_ceiling (cut : TwoCeilingCut x g q)
   by_contra neither
   have noG : ¬ GapOverlap x p g := fun ov => neither (Or.inl ov)
   have noQ : ¬ GapOverlap x p q := fun ov => neither (Or.inr ov)
-  obtain ⟨edge, side, ⟨pl, pr⟩, ⟨vl, vr⟩, classify⟩ :=
+  obtain ⟨edge, side, ⟨pl, pr⟩, ⟨vl, vr⟩, _, classify⟩ :=
     cut.separates_far_exterior_gap order (fun {_ _} => stations) uniqueG uniqueQ far pg pq noG noQ span
   have diff : side ≠ !side := by cases side <;> decide
   have across : CrossesLine (x := x) edge u := by
@@ -303,7 +310,9 @@ private theorem far_terminal_gap_overlaps_a_ceiling (cut : TwoCeilingCut x g q)
   · exact ru rfl
   · exact diff (vl.trans vr.symm)
 
-private theorem nearest_two_exterior_gaps_overlap (cut : TwoCeilingCut x g q)
+/-- The two exterior gaps next to the lower ceiling overlap it.
+The adjacent gap lies within its horizontal span. -/
+theorem nearest_two_exterior_gaps_overlap (cut : TwoCeilingCut x g q)
     (order : WordDrawingOrder x h) {u v : Gap w} (vg : v ≠ g) (vq : v ≠ q)
     (levels : h (gapRun w v) ≠ h (gapRun w q))
     (adjacent : (u.val + 1 = v.val ∧ v.val + 1 = q.val) ∨
@@ -485,7 +494,7 @@ theorem exterior_paths_of_four_terminal_junctions (cut : TwoCeilingCut x g q)
     have sRises : Rising x h s g := by
       apply viaCeiling so
       by_contra neither
-      obtain ⟨edge, side, ⟨sl, sr⟩, ⟨vl, vr⟩, outer⟩ :=
+      obtain ⟨edge, side, ⟨sl, sr⟩, ⟨vl, vr⟩, _, outer⟩ :=
         cut.separates_far_exterior_gap order (fun {_ _} => stations) uniqueG uniqueQ
           sf (awayG so) (awayQ so) (fun ov => neither (Or.inl ov)) (fun ov => neither (Or.inr ov)) span
       have only (p : Gap w) (cross : CrossesLine (x := x) edge p) : p = t ∨ p = u := by
@@ -509,7 +518,7 @@ theorem exterior_paths_of_four_terminal_junctions (cut : TwoCeilingCut x g q)
     have tRises : Rising x h t g := by
       by_cases covers : GapOverlap x t g ∨ GapOverlap x t q
       · exact viaCeiling toOutside covers
-      obtain ⟨edge, side, ⟨tl, tr⟩, ⟨vl, vr⟩, outer⟩ :=
+      obtain ⟨edge, side, ⟨tl, tr⟩, ⟨vl, vr⟩, _, outer⟩ :=
         cut.separates_far_exterior_gap order (fun {_ _} => stations) uniqueG uniqueQ
           tf (awayG toOutside) (awayQ toOutside) (fun ov => covers (Or.inl ov)) (fun ov => covers (Or.inr ov)) span
       have only (p : Gap w) (cross : CrossesLine (x := x) edge p) : p = s ∨ p = u := by
