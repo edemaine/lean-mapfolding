@@ -484,6 +484,7 @@ def RemainingNorthCompletenessAfterExposedSplits : Prop :=
     ¬ (NestedFloorDescent w ∨ NestedFloorDescent (reverseWord w)) →
     ¬ (DescentWithinFloorWindow w ∨ DescentWithinFloorWindow (reverseWord w)) →
     ¬ (UnmarkedAscentTerminalDescentValley w ∨ UnmarkedAscentTerminalDescentValley (reverseWord w)) →
+    ¬ (UnmarkedAscentConfinedTerminalDescent w ∨ UnmarkedAscentConfinedTerminalDescent (reverseWord w)) →
     ¬ (HasBalancedInsertionAtUnconstrainedGap w ∨ HasBalancedInsertionAtUnconstrainedGap (reverseWord w)) →
     ¬ HasClearFinishSplice w →
     WestLeadingValleyOpeningMatches w →
@@ -532,6 +533,9 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
     by_cases terminal : UnmarkedAscentTerminalDescentValley w ∨
         UnmarkedAscentTerminalDescentValley (reverseWord w)
     · exact UnmarkedAscentTerminalDescentValley.complete_either_direction terminal false folded
+    by_cases confined : UnmarkedAscentConfinedTerminalDescent w ∨
+        UnmarkedAscentConfinedTerminalDescent (reverseWord w)
+    · exact UnmarkedAscentConfinedTerminalDescent.accepted_either_direction confined
     by_cases balancedInsertion :
         HasBalancedInsertionAtUnconstrainedGap w ∨ HasBalancedInsertionAtUnconstrainedGap (reverseWord w)
     · exact HasBalancedInsertionAtUnconstrainedGap.accepted_either_direction balancedInsertion
@@ -548,7 +552,7 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
     exact rejectedWord (complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
       count adjusted reduced long separated highest smaller head last valley double pattern many larger leading
       alternating westEastWestEast triple combined reflected balancedReflect nestedFloor insideFloor terminal
-      balancedInsertion split opening openingBack folded)
+      confined balancedInsertion split opening openingBack folded)
 
 /-- Both residual obligations suffice for correctness of the cached solver. -/
 theorem solveAssignment_correct_of_remaining_ceiling_and_exposed_split_cases

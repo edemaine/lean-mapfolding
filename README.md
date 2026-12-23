@@ -1465,10 +1465,14 @@ needed for the opposite terminal ray. If the opening arm matches the floor,
 the rest of the word extends that valley with only east turns and rays.
 Together these cases prove completeness for E-W-E-E words with a marked
 opening, an unmarked ascent, a nonempty first descent, and a single terminal
-ray, in either traversal direction. The proof also covers arbitrarily long
-terminal descents that omit the preceding ray's label. Reading the balanced
-floor block backwards gives a projection through the terminal run, with
-an exposed entry wall that preserves the balances of the matched prefixes.
+ray, in either traversal direction. It also covers a terminal descent whose
+tunnels all lie in the preceding descent's last tunnel in some static fold.
+This containment follows when the preceding ray cannot match after a balanced
+terminal prefix. Reading the floor block backwards gives a projection through
+the terminal run, with an exposed entry wall that preserves the balances of
+the matched prefixes.
+If the terminal descent copies a prefix of the preceding descent in reverse,
+the floor window can be cut at the last copied match.
 [TerminalDescentProjection.lean](MapFolding/TerminalDescentProjection.lean)
 [TerminalRayRunProjection.lean](MapFolding/TerminalRayRunProjection.lean)
 [ValleyThreeProjection.lean](MapFolding/ValleyThreeProjection.lean)
