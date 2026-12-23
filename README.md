@@ -1443,6 +1443,10 @@ For an E-W-E-E word, a match into a balanced floor block can supply
 the last descent before it reaches any ray of the preceding descent.
 The construction preserves the visible balance in every gap of the
 preceding descent and applies in either reading direction.
+The final descent can also stop inside the preceding descent's floor window.
+It copies the preceding descent's rays up to the cut and can use additional
+floor rays. The signed turns on the two sides of the cut cancel in the
+preceding descent's gap.
 [NestedFloorDescent.lean](MapFolding/NestedFloorDescent.lean)
 In the static model, with an unmarked ascent and an odd first descent,
 the nested floor projection leaves the last host on the page of the

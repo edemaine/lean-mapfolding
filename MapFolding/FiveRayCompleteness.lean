@@ -482,7 +482,7 @@ def RemainingNorthCompletenessAfterExposedSplits : Prop :=
     ¬ (ReflectedTurnSuffix w ∨ ReflectedTurnSuffix (reverseWord w)) →
     ¬ (BalancedReflectedWestSuffix w ∨ BalancedReflectedWestSuffix (reverseWord w)) →
     ¬ (NestedFloorDescent w ∨ NestedFloorDescent (reverseWord w)) →
-    ¬ (DescentIntoBalancedFloorBlock w ∨ DescentIntoBalancedFloorBlock (reverseWord w)) →
+    ¬ (DescentWithinFloorWindow w ∨ DescentWithinFloorWindow (reverseWord w)) →
     ¬ (HasBalancedInsertionAtUnconstrainedGap w ∨ HasBalancedInsertionAtUnconstrainedGap (reverseWord w)) →
     ¬ HasClearFinishSplice w →
     WestLeadingValleyOpeningMatches w →
@@ -493,10 +493,10 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
     (∀ {n : Nat} (mv : Assignment (n + 1)), FlatFoldable mv → solveAssignment mv = true) ↔
       RemainingNorthCompletenessAfterExposedSplits := by
   constructor
-  · intro complete w _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ head last valley
-    intros
-    exact (solveAssignment_complete_iff_north_endpoint_with_east_before_west.mp complete) w head last valley
-      (by assumption)
+  · intro complete w
+    repeat intro
+    exact (solveAssignment_complete_iff_north_endpoint_with_east_before_west.mp complete) w
+      (by assumption) (by assumption) (by assumption) (by assumption)
   · intro complete
     apply solveAssignment_complete_iff_remaining_north_cases_with_six_rays.mpr
     intro w len obs chains turns cont splice alt right nested pairs unarranged rejected count adjusted
@@ -526,8 +526,8 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
     · exact BalancedReflectedWestSuffix.accepted_either_direction balancedReflect
     by_cases nestedFloor : NestedFloorDescent w ∨ NestedFloorDescent (reverseWord w)
     · exact NestedFloorDescent.accepted_either_direction nestedFloor
-    by_cases floorBlock : DescentIntoBalancedFloorBlock w ∨ DescentIntoBalancedFloorBlock (reverseWord w)
-    · exact DescentIntoBalancedFloorBlock.accepted_either_direction floorBlock
+    by_cases insideFloor : DescentWithinFloorWindow w ∨ DescentWithinFloorWindow (reverseWord w)
+    · exact DescentWithinFloorWindow.accepted_either_direction insideFloor
     by_cases balancedInsertion :
         HasBalancedInsertionAtUnconstrainedGap w ∨ HasBalancedInsertionAtUnconstrainedGap (reverseWord w)
     · exact HasBalancedInsertionAtUnconstrainedGap.accepted_either_direction balancedInsertion
@@ -542,7 +542,7 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
       ((flatFoldable_iff_reverseWord false w).mp folded) rejectedBack
     exact rejectedWord (complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
       count adjusted reduced long separated highest smaller head last valley double pattern many larger leading
-      alternating westEastWestEast triple combined reflected balancedReflect nestedFloor floorBlock balancedInsertion split
+      alternating westEastWestEast triple combined reflected balancedReflect nestedFloor insideFloor balancedInsertion split
       opening openingBack folded)
 
 /-- Both residual obligations suffice for correctness of the cached solver. -/

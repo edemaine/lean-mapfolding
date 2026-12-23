@@ -977,11 +977,19 @@ private theorem positioned_floor_window_tight (base : Nat) {top window : List Ra
 
 /-- Realize the nested branch of a three-turn valley by first placing the
 final descent on the floor and then matching the ascent to the rays it sees. -/
-private theorem exists_positioned_three_turn_rays
+private theorem exists_positioned_three_turn_rays_with
     (left pre underLast beyondLast ascent right : List Ray)
-    (fitLast : Arrangable 0 0 right underLast)
     (fitAscent : Arrangable 0 0 ascent.reverse (right ++ beyondLast))
-    (tight : Bool) (trimmed : tight = true → TightMatch right underLast) :
+    (tight : Bool) (windowNonempty : tight = true → 0 < underLast.length)
+    (extra : Nat → List Mark → Prop)
+    (choose : ∀ base, ∃ lastUp : List Mark,
+      let lower := (floorMarks base underLast).reverse
+      let points := (base + if tight then 2 else 1) :: lastUp.map Prod.fst ++
+        [base + 3 * underLast.length + if tight then 1 else 2]
+      lastUp.map Prod.snd = right.reverse ∧ lastUp.Sublist lower ∧
+      (∀ p ∈ points.zip points.tail, gapBalance p.1 p.2 lower = 0) ∧
+      (tight = true → ∃ lo hi, lastUp.head? = some lo ∧ lastUp.getLast? = some hi ∧
+        lo.1 = base + 3 ∧ hi.1 = base + 3 * underLast.length) ∧ extra base lastUp) :
     ∃ (floor foot entry far : Nat) (middle last : List Mark),
       let upper := GluingCandidate.ascendingValleyMarks 1 left
       let lower := floorMarks floor (pre ++ (underLast ++ beyondLast))
@@ -997,7 +1005,8 @@ private theorem exists_positioned_three_turn_rays
       (tight = false →
         entry = floor + 3 * (underLast ++ beyondLast).length + 2 ∧
         far = floor + 3 * (underLast ++ beyondLast).length + 3 * pre.length + 3 ∧
-        last.map Prod.snd = right ∧ foot = floor + 3 * beyondLast.length + 1) := by
+        last.map Prod.snd = right ∧ foot = floor + 3 * beyondLast.length + 1) ∧
+      extra (floor + 3 * beyondLast.length) last.reverse := by
   let floor := left.length + 2
   let base := floor + 3 * beyondLast.length
   let covered := base + 3 * underLast.length
@@ -1014,8 +1023,7 @@ private theorem exists_positioned_three_turn_rays
     cases tight <;> (dsimp [foot,base]; omega)
   have footEntry : foot < entry := by
     by_cases enabled : tight = true
-    · have len : 0 < underLast.length := by
-        rcases trimmed enabled with ⟨_,_,eq⟩ | ⟨_,_,_,_,_,eq,_⟩ <;> rw [eq] <;> simp
+    · have len := windowNonempty enabled
       simp [foot,entry,covered,enabled]
       omega
     · simp [foot,entry,covered,enabled]
@@ -1031,7 +1039,7 @@ private theorem exists_positioned_three_turn_rays
   obtain ⟨upperRead,upperSorted,upperBounds⟩ := GluingCandidate.ascendingValleyMarks_data 1 left
   obtain ⟨lowerRead,lowerSorted,lowerBounds⟩ := floorMarks_data floor (pre ++ (underLast ++ beyondLast))
   obtain ⟨leftRead,leftSorted,leftBounds⟩ := floorMarks_data floor beyondLast
-  obtain ⟨rightRead,rightSorted,rightBounds⟩ := floorMarks_data base underLast
+  obtain ⟨_,rightSorted,rightBounds⟩ := floorMarks_data base underLast
   have onRight (m : Mark) (hm : m ∈ rightFloor) : foot < m.1 ∧ m.1 < entry := by
     have h := rightBounds m hm
     cases tight <;> simp [foot,entry,covered] <;> omega
@@ -1054,18 +1062,7 @@ private theorem exists_positioned_three_turn_rays
       List.filter_eq_nil_iff.mpr (fun m hm => by simp [(onLeft m hm).2.not_gt])]
     simp
   have risingRight : rightFloor.reverse.Pairwise (fun l r => l.1 < r.1) := List.pairwise_reverse.mpr rightSorted
-  have possible : ∃ lastUp, lastUp.map Prod.snd = right.reverse ∧ lastUp.Sublist rightFloor.reverse ∧
-      BoundaryBalances 0 0 lastUp rightFloor.reverse ∧
-      (∀ pair ∈ lastUp.zip lastUp.tail, gapBalance pair.1.1 pair.2.1 rightFloor.reverse = 0) ∧
-      (tight = true → ∃ lo hi, lastUp.head? = some lo ∧ lastUp.getLast? = some hi ∧
-        lo.1 = base+3 ∧ hi.1 = covered) := by
-    by_cases enabled : tight = true
-    · obtain ⟨lastUp,reads,sub,ends,gaps,ports⟩ := positioned_floor_window_tight base (trimmed enabled)
-      exact ⟨lastUp,reads,sub,ends,gaps,fun _ => ports⟩
-    · obtain ⟨lastUp,reads,sub,ends,gaps⟩ := fitLast.reverse.positioned rightFloor.reverse
-        (by rw [List.map_reverse]; exact congrArg List.reverse rightRead) risingRight
-      exact ⟨lastUp,reads,sub,ends,gaps,fun falseCase => (enabled falseCase).elim⟩
-  obtain ⟨lastUp,lastRead,lastSub,lastEnds,lastGaps,lastPorts⟩ := possible
+  obtain ⟨lastUp,lastRead,lastSub,lastGaps,lastPorts,kept⟩ := choose base
   have lastBounds (m : Mark) (hm : m ∈ lastUp) : foot < m.1 ∧ m.1 < entry :=
     onRight m (List.mem_reverse.mp (lastSub.subset hm))
   let seen := leftFloor.reverse ++ lastUp
@@ -1109,11 +1106,8 @@ private theorem exists_positioned_three_turn_rays
     exact ⟨(bounded u points.1).1,(bounded v points.2).2⟩
   have zerosD (u v : Nat) (gap : (u,v) ∈ d.segments) : gapBalance u v lower = 0 := by
     obtain ⟨lo,hi⟩ := boundsD gap
-    have matchZero := zero_gapBalance_of_positioned
-      (fun m hm => onRight m (List.mem_reverse.mp hm)) lastEnds lastGaps
-      (by
-        change (u,v) ∈ d.pointsLeftToRight.zip d.pointsLeftToRight.tail at gap
-        simpa only [dPoints] using gap)
+    change (u,v) ∈ d.pointsLeftToRight.zip d.pointsLeftToRight.tail at gap
+    have matchZero : gapBalance u v rightFloor.reverse = 0 := lastGaps (u,v) (dPoints ▸ gap)
     rwa [gapBalance_reverse,← rightWindow,gapBalance_window lower lo hi] at matchZero
   have zerosC (u v : Nat) (gap : (u,v) ∈ c.segments) :
       gapBalance u v ((lower.filter (fun m => m.1 < foot)) ++ lastUp.reverse) = 0 := by
@@ -1157,18 +1151,55 @@ private theorem exists_positioned_three_turn_rays
       lastUp.reverse.map Prod.snd = right ∧ foot = floor + 3 * beyondLast.length + 1 := by
     simp [entry,far,foot,covered,base,enabled,List.length_append,lastReads]
     omega
-  refine ⟨floor,foot,entry,far,middle,lastUp.reverse,checked,?_,middleRead,subLower,rfl,floorPos,floorFoot,footEntry,entryFar,?_,window⟩
+  refine ⟨floor,foot,entry,far,middle,lastUp.reverse,checked,?_,middleRead,subLower,rfl,floorPos,floorFoot,footEntry,entryFar,
+    ?_,window,by simpa only [List.reverse_reverse] using kept⟩
   swap
   · intro enabled
     obtain ⟨lo,hi,head,last,firstCoord,lastCoord⟩ := lastPorts enabled
     refine ⟨hi,lo,by rwa [List.head?_reverse],by rwa [List.getLast?_reverse],?_,?_⟩
-    · simp [entry,enabled,lastCoord]
+    · simp [entry,covered,enabled,lastCoord]
     · simp [foot,enabled,firstCoord]
   have reads (marks : List Mark) :
       marks.map (fun m => if m.2 = Ray.north then Junction.north else .south) =
         GluingCandidate.valleyLabels (marks.map Prod.snd) := by
     simp [GluingCandidate.valleyLabels,List.map_map,Function.comp_def]
   simp [word,reads,List.append_assoc,upperRead,lowerRead,middleRead,lastReads]
+
+private theorem positioned_floor_window (base : Nat) {right underLast : List Ray}
+    (fit : Arrangable 0 0 right underLast) (tight : Bool)
+    (trimmed : tight = true → TightMatch right underLast) :
+    ∃ lastUp : List Mark,
+      let lower := (floorMarks base underLast).reverse
+      let points := (base + if tight then 2 else 1) :: lastUp.map Prod.fst ++
+        [base + 3 * underLast.length + if tight then 1 else 2]
+      lastUp.map Prod.snd = right.reverse ∧ lastUp.Sublist lower ∧
+      (∀ p ∈ points.zip points.tail, gapBalance p.1 p.2 lower = 0) ∧
+      (tight = true → ∃ lo hi, lastUp.head? = some lo ∧ lastUp.getLast? = some hi ∧
+        lo.1 = base + 3 ∧ hi.1 = base + 3 * underLast.length) ∧ True := by
+  let lower := (floorMarks base underLast).reverse
+  have ⟨read, sorted, bounds⟩ := floorMarks_data base underLast
+  have inside (m : Mark) (mem : m ∈ lower) :
+      base + (if tight then 2 else 1) < m.1 ∧
+      m.1 < base + 3 * underLast.length + (if tight then 1 else 2) := by
+    have h := bounds m (List.mem_reverse.mp mem)
+    cases tight <;> simp <;> omega
+  have possible : ∃ lastUp, lastUp.map Prod.snd = right.reverse ∧ lastUp.Sublist lower ∧
+      BoundaryBalances 0 0 lastUp lower ∧
+      (∀ p ∈ lastUp.zip lastUp.tail, gapBalance p.1.1 p.2.1 lower = 0) ∧
+      (tight = true → ∃ lo hi, lastUp.head? = some lo ∧ lastUp.getLast? = some hi ∧
+        lo.1 = base + 3 ∧ hi.1 = base + 3 * underLast.length) := by
+    by_cases enabled : tight = true
+    · obtain ⟨lastUp,reads,sub,ends,gaps,ports⟩ := positioned_floor_window_tight base (trimmed enabled)
+      exact ⟨lastUp,reads,sub,ends,gaps,fun _ => ports⟩
+    · obtain ⟨lastUp,reads,sub,ends,gaps⟩ := fit.reverse.positioned lower
+        (by dsimp [lower]; rw [List.map_reverse,read]) (List.pairwise_reverse.mpr sorted)
+      exact ⟨lastUp,reads,sub,ends,gaps,fun h => (enabled h).elim⟩
+  obtain ⟨lastUp,reads,sub,ends,gaps,ports⟩ := possible
+  exact ⟨lastUp,reads,sub,fun _ mem => zero_gapBalance_of_positioned inside ends gaps mem,ports,trivial⟩
+
+private theorem TightMatch.window_nonempty {top window : List Ray} (h : TightMatch top window) :
+    0 < window.length := by
+  rcases h with ⟨_,_,rfl⟩ | ⟨_,_,_,_,_,rfl,_⟩ <;> simp
 
 /-- Realize the nested branch of a three-turn valley by first placing the
 final descent on the floor and then matching the ascent to the rays it sees. -/
@@ -1185,9 +1216,9 @@ theorem exists_positioned_three_turn_rays_of_nested_match
         GluingCandidate.valleyLabels (pre ++ (underLast ++ beyondLast)) ++ [.west] ++
         GluingCandidate.valleyLabels ascent ++ [.east] ++ GluingCandidate.valleyLabels right ∧
       0 < floor ∧ floor < foot ∧ foot < entry ∧ entry < far := by
-  obtain ⟨floor,foot,entry,far,middle,last,checked,reads,_,_,_,fp,ff,fe,ef,_,_⟩ :=
-    exists_positioned_three_turn_rays left pre underLast beyondLast ascent right fitLast fitAscent false
-      (by simp)
+  obtain ⟨floor,foot,entry,far,middle,last,checked,reads,_,_,_,fp,ff,fe,ef,_,_,_⟩ :=
+    exists_positioned_three_turn_rays_with left pre underLast beyondLast ascent right fitAscent false
+      (by simp) (fun _ _ => True) (fun base => positioned_floor_window base fitLast false (by simp))
   exact ⟨floor,foot,entry,far,middle,last,checked,reads,fp,ff,fe,ef⟩
 
 /-- The nested placement puts the exposed floor prefix between the third turn
@@ -1208,11 +1239,48 @@ theorem exists_positioned_three_turn_rays_of_nested_match_with_floor_window
       entry = floor + 3 * (underLast ++ beyondLast).length + 2 ∧
       far = floor + 3 * (underLast ++ beyondLast).length + 3 * pre.length + 3 ∧
       last.map Prod.snd = right := by
-  obtain ⟨floor,foot,entry,far,middle,last,checked,reads,_,_,loc,fp,ff,fe,ef,_,window⟩ :=
-    exists_positioned_three_turn_rays left pre underLast beyondLast ascent right fitLast fitAscent false
-      (by simp)
+  obtain ⟨floor,foot,entry,far,middle,last,checked,reads,_,_,loc,fp,ff,fe,ef,_,window,_⟩ :=
+    exists_positioned_three_turn_rays_with left pre underLast beyondLast ascent right fitAscent false
+      (by simp) (fun _ _ => True) (fun base => positioned_floor_window base fitLast false (by simp))
   obtain ⟨entryAt, farAt, labels, _⟩ := window rfl
   exact ⟨floor,foot,entry,far,middle,last,checked,reads,loc,fp,ff,fe,ef,entryAt,farAt,labels⟩
+
+/-- Place a three-turn valley using a prescribed match in the descent's
+floor window. Data about that match is retained for extending the drawing. -/
+theorem exists_positioned_three_turn_rays_with_floor_match
+    (left pre under beyond ascent right : List Ray)
+    (fitAscent : Arrangable 0 0 ascent.reverse (right ++ beyond))
+    (extra : Nat → List Mark → Prop)
+    (choose : ∀ base, ∃ lastUp : List Mark,
+      let lower := (floorMarks base under).reverse
+      let points := (base+1) :: lastUp.map Prod.fst ++ [base + 3*under.length + 2]
+      lastUp.map Prod.snd = right.reverse ∧ lastUp.Sublist lower ∧
+      (∀ p ∈ points.zip points.tail, gapBalance p.1 p.2 lower = 0) ∧ extra base lastUp) :
+    ∃ (rising descending : List Mark),
+      let floor := left.length + 2
+      let base := floor + 3*beyond.length
+      let foot := base + 1
+      let entry := base + 3*under.length + 2
+      let far := base + 3*under.length + 3*pre.length + 3
+      let upper := GluingCandidate.ascendingValleyMarks 1 left
+      let bottom := floorMarks floor (pre ++ (under ++ beyond))
+      check [⟨0,far,3,upper⟩,⟨far,floor,0,bottom⟩,⟨floor,entry,2,rising⟩,⟨entry,foot,1,descending⟩] = true ∧
+      rising.map Prod.snd = ascent ∧ descending.map Prod.snd = right ∧ extra base descending.reverse := by
+  obtain ⟨floor,foot,entry,far,middle,last,checked,_,middleRead,_,location,_,_,_,_,_,window,kept⟩ :=
+    exists_positioned_three_turn_rays_with left pre under beyond ascent right fitAscent false (by simp) extra
+      (fun base => by
+        obtain ⟨marks,read,sub,gaps,kept⟩ := choose base
+        exact ⟨marks,read,sub,gaps,by simp,kept⟩)
+  obtain ⟨entryAt, farAt, lastRead, footAt⟩ := window rfl
+  refine ⟨middle,last,?_,middleRead,lastRead,?_⟩
+  · have entryAt' : entry = floor + 3*beyond.length + 3*under.length + 2 := by
+      simp only [List.length_append] at entryAt
+      omega
+    have farAt' : far = floor + 3*beyond.length + 3*under.length + 3*pre.length + 3 := by
+      simp only [List.length_append] at farAt
+      omega
+    simpa only [entryAt',farAt',footAt,location] using checked
+  · simpa only [location] using kept
 
 /-- The foot of the descent separates its floor window from the floor
 rays that are visible directly to the ascent. -/
@@ -1230,9 +1298,9 @@ theorem exists_positioned_three_turn_rays_at_floor_cut
         GluingCandidate.valleyLabels ascent ++ [.east] ++ GluingCandidate.valleyLabels right ∧
       floor = left.length + 2 ∧ 0 < floor ∧ floor < foot ∧ foot < entry ∧ entry < far ∧
       foot = floor + 3 * beyondLast.length + 1 ∧ middle.map Prod.snd = ascent ∧ last.map Prod.snd = right := by
-  obtain ⟨floor, foot, entry, far, middle, last, checked, reads, middleRead, _, loc, fp, ff, fe, ef, _, window⟩ :=
-    exists_positioned_three_turn_rays left pre underLast beyondLast ascent right fitLast fitAscent false
-      (by simp)
+  obtain ⟨floor, foot, entry, far, middle, last, checked, reads, middleRead, _, loc, fp, ff, fe, ef, _, window, _⟩ :=
+    exists_positioned_three_turn_rays_with left pre underLast beyondLast ascent right fitAscent false
+      (by simp) (fun _ _ => True) (fun base => positioned_floor_window base fitLast false (by simp))
   obtain ⟨_, _, lastRead, footAt⟩ := window rfl
   exact ⟨floor, foot, entry, far, middle, last, checked, reads, loc, fp, ff, fe, ef, footAt, middleRead, lastRead⟩
 
@@ -2195,9 +2263,10 @@ theorem exists_tight_three_turn_drawing
   have shape : pre ++ (underLast ++ beyondLast) = (pre ++ skipped) ++ (retained ++ (trailing ++ beyondLast)) := by
     rw [split]
     simp only [List.append_assoc]
-  obtain ⟨floor,foot,entry,far,middle,last,checked,reads,_,_,loc,fp,ff,fe,ef,ports,_⟩ :=
-    exists_positioned_three_turn_rays left (pre ++ skipped) retained (trailing ++ beyondLast) ascent right
-      (TightMatch.arrangable matched) (by simpa only [List.append_assoc] using arranged) true (fun _ => matched)
+  obtain ⟨floor,foot,entry,far,middle,last,checked,reads,_,_,loc,fp,ff,fe,ef,ports,_,_⟩ :=
+    exists_positioned_three_turn_rays_with left (pre ++ skipped) retained (trailing ++ beyondLast) ascent right
+      (by simpa only [List.append_assoc] using arranged) true (fun _ => TightMatch.window_nonempty matched)
+      (fun _ _ => True) (fun base => positioned_floor_window base (TightMatch.arrangable matched) true (fun _ => matched))
   have shape : (pre ++ skipped) ++ (retained ++ (trailing ++ beyondLast)) = pre ++ (underLast ++ beyondLast) := shape.symm
   simp only [shape] at checked reads
   exact ⟨floor,foot,entry,far,middle,last,checked,reads,loc,fp,ff,fe,ef,ports rfl⟩
@@ -2222,9 +2291,10 @@ theorem exists_positioned_three_turn_valley_at_floor (left pre suffix right : Li
     rw [zero] at total
     rw [balance_append,postBalance]
     omega)
-  obtain ⟨floor,foot,entry,far,middle,last,checked,reads,ascentLabels,subLower,loc,fp,ff,fe,ef,ports,_⟩ :=
-    exists_positioned_three_turn_rays left (pre ++ skipped) retained trailing [] right
-      (TightMatch.arrangable matched) sees true (fun _ => matched)
+  obtain ⟨floor,foot,entry,far,middle,last,checked,reads,ascentLabels,subLower,loc,fp,ff,fe,ef,ports,_,_⟩ :=
+    exists_positioned_three_turn_rays_with left (pre ++ skipped) retained trailing [] right
+      sees true (fun _ => TightMatch.window_nonempty matched) (fun _ _ => True)
+      (fun base => positioned_floor_window base (TightMatch.arrangable matched) true (fun _ => matched))
   have shape : (pre ++ skipped) ++ (retained ++ trailing) = pre ++ suffix := by
     rw [split]
     simp only [List.append_assoc]
