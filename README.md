@@ -923,6 +923,8 @@ the anchor slots or the placement of a final run just inside the roof.
 Two ceilings on different folded pages can attach to a shared base.
 On the same page, the exterior port can fit the second ceiling through
 a rising path to its attaching tunnel or through the base enclosure.
+For disjoint ceilings over an exposed common base, one insertion order
+works for all same-page ports when the word has at least six junctions.
 When the base root spans its component, exterior turns attach to the
 root gap itself. This forces the two ceilings to the same terminal end
 unless the word has at most two junctions. The terminal-cap

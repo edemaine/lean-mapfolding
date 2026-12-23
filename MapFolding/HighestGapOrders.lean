@@ -1677,6 +1677,12 @@ private def HasSecondCeilingBase {w : List Junction} {x : WordPoint w → Nat} {
       UsesPage (cols b) (j.val % 2) →
       (x (markerPoint j) = (seg b).spanLeft ∨ x (markerPoint j) = (seg b).spanRight) ∨ a = p) ∧ ports b a
 
+/-- The second ceiling has a common base whose exterior ports can be
+exposed at a span endpoint or through the base's enclosing tunnel. -/
+def HasSecondCeilingWithExposedBase {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h) (q : Gap w) : Prop :=
+  HasSecondCeilingBase order injective q fun _ _ => True
+
 /-- At each pair of turns on the same page, the port at the highest ceiling
 is already inside the second ceiling's attaching tunnel in the base order. -/
 def HasSecondCeilingWithFittingPorts {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
@@ -1723,6 +1729,100 @@ theorem HasSecondCeilingWithFittingPorts.decomposition
   rcases fits j k cut incident.1 (fun eq => different (incident.2.trans eq)) page with eq | nested
   · exact Or.inl (incident.2.trans eq)
   · exact Or.inr ⟨inside, incident.2.symm ▸ nested⟩
+
+/-- Removing two gaps can delete at most two cuts on either page. -/
+private theorem usesPage_of_two_omitted_gaps {w : List Junction} {cols : Finset (Gap w)}
+    {g q : Gap w} (long : 6 ≤ w.length)
+    (keeps : ∀ p : Gap w, p ≠ g → p ≠ q → p ∈ cols)
+    {page : Nat} (side : page < 2) : UsesPage cols page := by
+  by_contra unused
+  have omitted (j : Fin w.length) (parity : j.val % 2 = page) :
+      g.val = j.val ∨ g.val = j.val + 1 ∨ q.val = j.val ∨ q.val = j.val + 1 := by
+    by_contra! notOmitted
+    obtain ⟨ga, gb, qa, qb⟩ := notOmitted
+    exact unused ⟨j, ⟨keeps _ (fun eq => ga (congrArg Fin.val eq).symm)
+        (fun eq => qa (congrArg Fin.val eq).symm),
+      keeps _ (fun eq => gb (congrArg Fin.val eq).symm)
+        (fun eq => qb (congrArg Fin.val eq).symm)⟩, parity⟩
+  have first := omitted ⟨page, by omega⟩ (by change page % 2 = page; omega)
+  have second := omitted ⟨page + 2, by omega⟩ (by change (page + 2) % 2 = page; omega)
+  have third := omitted ⟨page + 4, by omega⟩ (by change (page + 4) % 2 = page; omega)
+  change g.val = page ∨ g.val = page + 1 ∨ q.val = page ∨ q.val = page + 1 at first
+  change g.val = page + 2 ∨ g.val = page + 3 ∨ q.val = page + 2 ∨ q.val = page + 3 at second
+  change g.val = page + 4 ∨ g.val = page + 5 ∨ q.val = page + 4 ∨ q.val = page + 5 at third
+  omega
+
+/-- Disjoint ceilings over an exposed base with both pages in use can
+be nested in one of the two orders. -/
+theorem disjoint_ceilings_decompose_over_exposed_base
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    {order : WordDrawingOrder x h} {inj : Function.Injective h} {g q b a : Gap w}
+    (checked : check (drawWord x h) = true)
+    (long : 6 ≤ w.length)
+    (apart : ¬ GapOverlap x g q)
+    (all : ∀ p : Gap w, (gapSegment order inj p).Within (gapSegment order inj g))
+    (low : h (gapRun w q) < h (gapRun w g))
+    (owns : ∀ p : Gap w, p ≠ g → (gapSegment order inj p).Within (gapSegment order inj q))
+    (below : (gapSegment order inj b).height < (gapSegment order inj q).height)
+    (atQ : insert q (sublevelColumns (order := order) (injective := inj) (gapSegment order inj b)) =
+      sublevelColumns (order := order) (injective := inj) (gapSegment order inj q))
+    (base : CeilingDecomposition order inj b a)
+    (basePorts : ∀ {j p}, ¬ RetainedCut
+      (sublevelColumns (order := order) (injective := inj) (gapSegment order inj b)) j →
+      GapIncident p j → (gapSegment order inj p).Within (gapSegment order inj b) →
+      UsesPage (sublevelColumns (order := order) (injective := inj) (gapSegment order inj b)) (j.val % 2) →
+      (x (markerPoint j) = (gapSegment order inj b).spanLeft ∨
+        x (markerPoint j) = (gapSegment order inj b).spanRight) ∨ a = p) :
+    ∃ enclosing, CeilingDecomposition order inj g enclosing := by
+  classical
+  let seg := gapSegment order inj
+  let cols (p : Gap w) := sublevelColumns (order := order) (injective := inj) (seg p)
+  change insert q (cols b) = cols q at atQ
+  have kept (p : Gap w) (oldG : p ≠ g) (oldQ : p ≠ q) : p ∈ cols b :=
+    (Finset.mem_insert.mp (atQ.symm ▸ mem_sublevelColumns.mpr (owns p oldG))).resolve_left oldQ
+  rcases disjoint_ceilings_choose_enclosing_port checked apart low below
+      (fun _ side => usesPage_of_two_omitted_gaps long kept side) (fun {_ _} => basePorts) with forward | reverse
+  · refine ⟨g, HasSecondCeilingWithFittingPorts.decomposition
+      ⟨b, a, below, atQ, base, (fun {_ _} => basePorts), ?_⟩ all low owns⟩
+    intro j k cut exterior oldQ page
+    change IncidentCut (cols q) g k at exterior
+    have old : IncidentCut (cols b) g k := by
+      rcases exterior with ⟨before, present⟩ | ⟨after, present⟩
+      · refine Or.inl ⟨before, (Finset.mem_insert.mp (atQ.symm ▸ present)).resolve_left ?_⟩
+        simpa [portColumn, before] using oldQ
+      · have ne : k.castSucc ≠ g := after ▸ Fin.castSucc_lt_succ.ne
+        refine Or.inr ⟨after, (Finset.mem_insert.mp (atQ.symm ▸ present)).resolve_left ?_⟩
+        simpa [portColumn, ne] using oldQ
+    exact Or.inr (Or.inr (forward j k cut old page))
+  · have columns : insert q (insert g (cols b)) = cols g := by
+      rw [Finset.insert_comm, atQ]
+      ext p
+      constructor
+      · intro _
+        exact mem_sublevelColumns.mpr (all p)
+      · intro _
+        by_cases eq : p = g
+        · exact Finset.mem_insert.mpr (Or.inl eq)
+        · exact Finset.mem_insert_of_mem (mem_sublevelColumns.mpr (owns p eq))
+    refine ⟨q, .pair ⟨low, fun ov => apart ov.symm, ?_, columns, (fun {_ _} => basePorts), ?_, ?_⟩ base⟩
+    · intro p own
+      simpa only [Segment.height, gapSegment_height] using own.height_le.trans_lt below
+    · intro k j p exterior leaves inc present page
+      have retains {r : Gap w} (ne : r ≠ q) : r ∈ insert g (cols b) := by
+        by_cases eq : r = g
+        · exact Finset.mem_insert.mpr (Or.inl eq)
+        · exact Finset.mem_insert_of_mem (kept r eq ne)
+      have cut : IncidentCut (cols b) q j := by
+        rcases inc with rfl | rfl
+        · exact Or.inr ⟨Classical.byContradiction (fun ne =>
+            leaves ⟨Finset.mem_insert_of_mem present, retains ne⟩), present⟩
+        · exact Or.inl ⟨Classical.byContradiction (fun ne =>
+            leaves ⟨retains ne, Finset.mem_insert_of_mem present⟩), present⟩
+      exact Or.inr ⟨mem_sublevelColumns.mp present, Or.inr (reverse j k cut exterior page.symm)⟩
+    · intro _ j _ _ leaves _ _ _
+      exact (leaves (columns.symm ▸
+        ⟨mem_sublevelColumns.mpr (all j.castSucc), mem_sublevelColumns.mpr (all j.succ)⟩)).elim
+
 
 /-- The second ceiling attaches to a common base on different folded pages
 from the exterior turns into the highest ceiling. -/
@@ -2036,6 +2136,7 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
         (∀ p : Gap w, p ≠ g → (gapSegment order injective p).Within (gapSegment order injective q)) ∧
         ¬ HasSecondCeilingWithRisingPorts order injective g q ∧
         ¬ HasSecondCeilingWithFittingPorts order injective g q ∧
+        (¬ GapOverlap x g q → 6 ≤ w.length → ¬ HasSecondCeilingWithExposedBase order injective q) ∧
         (1 < w.length → ¬ AdjacentHighestCeilings g q) ∧
         (2 < w.length → ¬ TerminalTripleCeiling h g q) ∧
         (2 < w.length → ¬ DescendingInitialCeilings x h g q) ∧
@@ -2117,6 +2218,12 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
       fun shape => noDecomposition g (shape.decomposition (fun {_ _} => stations) checked within low owns)
     have noFittingPorts : ¬ HasSecondCeilingWithFittingPorts order injective g q :=
       fun shape => noDecomposition g (shape.decomposition within low owns)
+    have noExposedBase (apart : ¬ GapOverlap x g q) (long : 6 ≤ w.length) :
+        ¬ HasSecondCeilingWithExposedBase order injective q := by
+      rintro ⟨b, a, below, atQ, base, ports, _⟩
+      obtain ⟨enclosing, assembly⟩ := disjoint_ceilings_decompose_over_exposed_base checked
+        long apart within low owns below atQ base (fun {_ _} => ports)
+      exact noDecomposition enclosing assembly
     by_cases adjacent : 1 < w.length ∧ AdjacentHighestCeilings g q
     · exact adjacent.2.exists_layout order injective checked adjacent.1 low belowQ smaller first
     by_cases raiseCap : 2 < w.length ∧ RaisableTerminalCap x h g q
@@ -2199,7 +2306,7 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
     refine remaining w smaller first x h order injective (fun {_ _} => stations) checked noCut noRays
       g within highest marks noDecomposition promote raised anchored reversedAnchors raisedPair reversedPair
       finalChain initialChain raiseChain relevant
-      ⟨q, low, owns, noRisingAssembly, noFittingPorts,
+      ⟨q, low, owns, noRisingAssembly, noFittingPorts, noExposedBase,
         fun long shape => adjacent ⟨long, shape⟩, fun long shape => triple ⟨long, shape⟩,
         fun long shape => descending ⟨long, shape⟩,
         fun long shape => raiseCap ⟨long, shape⟩, inner, revInner, portObstruction, anchorObstruction,

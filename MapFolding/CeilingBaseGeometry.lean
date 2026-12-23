@@ -175,4 +175,150 @@ theorem exterior_turn_port_eq_spanning_root
   · exact (leaves ⟨eq ▸ bMem, pMem⟩).elim
   · exact eq.symm
 
+
+open TunnelWallOrder in
+/-- If disjoint roofs turn around opposite ends of a shared inner gap,
+their other ends lie strictly inside that gap's geometric extent. -/
+theorem other_port_of_disjoint_roofs_at_common_tunnel
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) {j k l : Fin w.length}
+    (jTurn : (w.get j).switchWalls = false) (kTurn : (w.get k).switchWalls = false)
+    (shared : turnInner w.get j = turnInner w.get k)
+    (different : j ≠ k)
+    (apart : ¬ GapOverlap x (turnOuter w.get j) (turnOuter w.get k))
+    (atOther : GapIncident (turnOuter w.get j) l) (other : j ≠ l) :
+    InGap x (markerPoint l) (turnInner w.get j) := by
+  have stationNe : markerPoint j ≠ markerPoint k := fun eq => different (markerPoint_injective eq)
+  have otherNe : markerPoint j ≠ markerPoint l := fun eq => other (markerPoint_injective eq)
+  have width := order.gaps (turnInner w.get j)
+  obtain leftJ | rightJ := turn_ends jTurn
+  all_goals obtain leftK | rightK := turn_ends kTurn
+  · exact (stationNe (leftJ.1.symm.trans (shared ▸ leftK.1))).elim
+  · have across : x (gapRight w (turnOuter w.get j)) ≤ x (gapLeft w (turnOuter w.get k)) := by
+      apply Nat.le_of_not_gt
+      intro crosses
+      apply apart
+      unfold GapOverlap
+      refine ⟨?_, crosses⟩
+      rw [leftJ.2, rightK.2, ← leftJ.1, ← rightK.1, ← shared]
+      exact width
+    have atRight := (incident_end atOther).resolve_left (fun eq => otherNe (leftJ.2.symm.trans eq))
+    refine ⟨?_, ?_⟩
+    · rw [← atRight, leftJ.1, ← leftJ.2]
+      exact order.gaps _
+    · rw [← atRight, shared, rightK.1, ← rightK.2]
+      exact across.trans_lt (order.gaps _)
+  · have across : x (gapRight w (turnOuter w.get k)) ≤ x (gapLeft w (turnOuter w.get j)) := by
+      apply Nat.le_of_not_gt
+      intro crosses
+      apply apart
+      unfold GapOverlap
+      refine ⟨crosses, ?_⟩
+      rw [leftK.2, rightJ.2, ← leftK.1, ← rightJ.1, ← shared]
+      exact width
+    have atLeft := (incident_end atOther).resolve_right (fun eq => otherNe (rightJ.2.symm.trans eq))
+    refine ⟨?_, ?_⟩
+    · rw [← atLeft, shared, leftK.1, ← leftK.2]
+      exact (order.gaps _).trans_le across
+    · rw [← atLeft, rightJ.1, ← rightJ.2]
+      exact order.gaps _
+  · exact (stationNe (rightJ.1.symm.trans (shared ▸ rightK.1))).elim
+
+open TunnelWallOrder in
+/-- At every shared page the same ceiling can attach to the base enclosure.
+This chooses an insertion order for two disjoint ceilings. -/
+theorem disjoint_ceilings_choose_enclosing_port
+    {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    {order : WordDrawingOrder x h} {inj : Function.Injective h} {g q b a : Gap w}
+    (checked : check (drawWord x h) = true)
+    (apart : ¬ GapOverlap x g q)
+    (low : h (gapRun w q) < h (gapRun w g))
+    (below : (gapSegment order inj b).height < (gapSegment order inj q).height)
+    (used : ∀ i, i < 2 → UsesPage
+      (sublevelColumns (order := order) (injective := inj) (gapSegment order inj b)) i)
+    (basePorts : ∀ {j p}, ¬ RetainedCut
+      (sublevelColumns (order := order) (injective := inj) (gapSegment order inj b)) j →
+      GapIncident p j → (gapSegment order inj p).Within (gapSegment order inj b) →
+      UsesPage (sublevelColumns (order := order) (injective := inj) (gapSegment order inj b)) (j.val % 2) →
+      (x (markerPoint j) = (gapSegment order inj b).spanLeft ∨
+        x (markerPoint j) = (gapSegment order inj b).spanRight) ∨ a = p) :
+    let cols := sublevelColumns (order := order) (injective := inj) (gapSegment order inj b)
+    (∀ j k, IncidentCut cols q j → IncidentCut cols g k → j.val % 2 = k.val % 2 → a = portColumn q j) ∨
+    (∀ j k, IncidentCut cols q j → IncidentCut cols g k → j.val % 2 = k.val % 2 → a = portColumn g k) := by
+  classical
+  let seg := gapSegment order inj
+  let cols := sublevelColumns (order := order) (injective := inj) (seg b)
+  change (∀ j k, IncidentCut cols q j → IncidentCut cols g k → j.val % 2 = k.val % 2 → a = portColumn q j) ∨
+    (∀ j k, IncidentCut cols q j → IncidentCut cols g k → j.val % 2 = k.val % 2 → a = portColumn g k)
+  have bLow {p : Gap w} (mem : p ∈ cols) : h (gapRun w p) < h (gapRun w q) := by
+    simpa only [seg, Segment.height, gapSegment_height] using (mem_sublevelColumns.mp mem).height_le.trans_lt below
+  have gLow {p : Gap w} (mem : p ∈ cols) : h (gapRun w p) < h (gapRun w g) := (bLow mem).trans low
+  have qAbsent : q ∉ cols := fun mem => (lt_irrefl _) (bLow mem)
+  have gAbsent : g ∉ cols := fun mem => (lt_irrefl _) (gLow mem)
+  have different : q ≠ g := fun eq => (lt_irrefl _) (eq ▸ low)
+  have data {s : Gap w} {j : Fin w.length}
+      (absent : s ∉ cols) (lower : ∀ {p}, p ∈ cols → h (gapRun w p) < h (gapRun w s))
+      (cut : IncidentCut cols s j) :
+      (w.get j).switchWalls = false ∧ turnOuter w.get j = s ∧ turnInner w.get j = portColumn s j := by
+    have kind := enclosing_turns_of_lower_gaps order absent (fun {_} => lower) j cut
+    rcases cut with ⟨before, present⟩ | ⟨after, present⟩
+    · simp only [before, ↓reduceIte] at kind
+      change w[j.val] = .east at kind
+      simp [turnOuter, turnInner, portColumn, kind, before, Junction.switchWalls]
+    · have ne : j.castSucc ≠ s := fun eq => absent (eq ▸ present)
+      simp only [ne, ↓reduceIte] at kind
+      change w[j.val] = .west at kind
+      simp [turnOuter, turnInner, portColumn, kind, after, ne, Junction.switchWalls]
+  have atPort {s : Gap w} {j : Fin w.length} : GapIncident (portColumn s j) j := by
+    unfold portColumn
+    split
+    · exact Or.inr rfl
+    · exact Or.inl rfl
+  have exposed {s : Gap w} {j : Fin w.length} (absent : s ∉ cols) (cut : IncidentCut cols s j) :
+      (x (markerPoint j) = (seg b).spanLeft ∨ x (markerPoint j) = (seg b).spanRight) ∨ a = portColumn s j :=
+    basePorts (fun kept => absent (cut.elim (fun endAt => endAt.1 ▸ kept.1) (fun endAt => endAt.1 ▸ kept.2)))
+      atPort (mem_sublevelColumns.mp (port_mem cut)) (used _ (Nat.mod_lt _ (by decide)))
+  have distinct {j k : Fin w.length} (jAt : IncidentCut cols q j) (kAt : IncidentCut cols g k) :
+      j ≠ k := by
+    rintro rfl
+    rcases jAt with ⟨jAt, neighbor⟩ | ⟨jAt, neighbor⟩ <;> rcases kAt with ⟨kAt, kept⟩ | ⟨kAt, kept⟩
+    · exact different (jAt.symm.trans kAt)
+    · exact gAbsent (kAt ▸ neighbor)
+    · exact gAbsent (kAt ▸ neighbor)
+    · exact different (jAt.symm.trans kAt)
+  have covers {j k : Fin w.length} (jAt : IncidentCut cols q j) (kAt : IncidentCut cols g k)
+      (page : j.val % 2 = k.val % 2) : a = portColumn q j ∨ a = portColumn g k := by
+    rcases exposed qAbsent jAt with edgeJ | eqJ
+    · rcases exposed gAbsent kAt with edgeK | eqK
+      · exact (span_end_ports_use_opposite_pages checked (distinct jAt kAt)
+          (data qAbsent (fun {_} => bLow) jAt).1 edgeJ edgeK page).elim
+      · exact Or.inr eqK
+    · exact Or.inl eqJ
+  by_cases forward : ∀ j k, IncidentCut cols q j → IncidentCut cols g k → j.val % 2 = k.val % 2 →
+      a = portColumn q j
+  · exact Or.inl forward
+  push Not at forward
+  obtain ⟨j₀, k₀, cut₀, exterior₀, page₀, bad₀⟩ := forward
+  have atAnchor := (covers cut₀ exterior₀ page₀).resolve_left bad₀
+  refine Or.inr fun j k cut exterior page => ?_
+  by_contra bad
+  have anchorQ := (covers cut exterior page).resolve_right bad
+  have distinctG : k₀ ≠ k := fun eq => bad (eq ▸ atAnchor)
+  obtain ⟨gTurn, gOuter, gInner⟩ := data gAbsent (fun {_} => gLow) exterior₀
+  obtain ⟨qTurn, qOuter, qInner⟩ := data qAbsent (fun {_} => bLow) cut
+  have cutInside : InGap x (markerPoint k) a := by
+    have byGeometry := other_port_of_disjoint_roofs_at_common_tunnel order gTurn qTurn
+      (gInner.trans (atAnchor.symm.trans (anchorQ.trans qInner.symm)))
+      (distinct cut exterior₀).symm
+      (by rw [gOuter, qOuter]; exact apart)
+      (by rw [gOuter]; exact exterior.imp (fun atG => atG.1.symm) (fun atG => atG.1.symm)) distinctG
+    rwa [gInner, ← atAnchor] at byGeometry
+  have inside := mem_sublevelColumns.mp (port_mem exterior₀)
+  rw [← atAnchor] at inside
+  have bounds := span_bounds inside
+  rcases exposed gAbsent exterior with (edge | edge) | eq
+  · exact ((bounds.1.trans_lt cutInside.1).ne edge.symm).elim
+  · exact ((cutInside.2.trans_le bounds.2).ne edge).elim
+  · exact bad eq
+
 end MapFolding.ComponentAssembly
