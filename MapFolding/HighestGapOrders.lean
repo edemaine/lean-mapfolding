@@ -7,6 +7,7 @@ import MapFolding.DisjointAnchors
 import MapFolding.AnchorGeometry
 import MapFolding.CeilingBaseGeometry
 import MapFolding.TerminalShortExterior
+import MapFolding.OneTurnExteriorExcursion
 
 /-! At the unique highest gap, a turn-only child can expose a wall for
 an attaching turn by sweeping the child together with the highest gap. -/
@@ -2206,6 +2207,8 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
                       ∃ p : Gap w, RetainedGapLocalMaximum x h g q p ∧
                         (p.val < min g.val q.val ∨ max g.val q.val < p.val) ∧ ¬ GapOverlap x p q) ∧
                   ∃ p : Gap w, RetainedGapLocalMaximum x h g q p ∧ ¬ GapOverlap x p g ∧ ¬ GapOverlap x p q ∧
+                    (∀ j : Fin w.length, GapIncident p j → (w.get j).switchWalls = false) ∧
+                    ¬ InsideSingleTurnExcursion x p ∧
                     (max g.val q.val + 3 ≤ w.length + min g.val q.val →
                       p.val < min g.val q.val ∨ max g.val q.val < p.val)))) ∨
           ∃ base : Gap w,
@@ -2471,7 +2474,11 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
               by_cases meetsCap : GapOverlap x r q
               · exact Relation.TransGen.tail (Relation.TransGen.single ⟨meetsCap, belowQ r peak.1 peak.2.1⟩)
                   ⟨overlap.symm, low⟩
-              · refine (absent ⟨r, peak, meetsRoof, meetsCap, fun budget => ?_⟩).elim
+              · refine (absent ⟨r, peak, meetsRoof, meetsCap,
+                  fun _ incident => peak.incident_turn_of_disjoint_ceilings order injective checked noRays
+                    meetsRoof meetsCap incident,
+                  peak.not_inside_single_turn_excursion order injective checked noRays meetsRoof meetsCap,
+                  fun budget => ?_⟩).elim
                 have rBelow := belowQ r peak.1 peak.2.1
                 exact reaches.elim (fun eq => eq ▸ outside budget)
                   (fun path => cut.exterior_of_rising_below order path (outside budget) (rBelow.trans low) rBelow)

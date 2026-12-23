@@ -244,6 +244,7 @@ import MapFolding.TwoCeilingRisingAssembly
 import MapFolding.TwoCeilingReversal
 import MapFolding.TwoCeilingFallingAssembly
 import MapFolding.TerminalShortExterior
+import MapFolding.OneTurnExteriorExcursion
 import MapFolding.CoveredCeilingSlices
 import MapFolding.CoveredCeilingSideCaps
 import MapFolding.PairedCeilingOrders
