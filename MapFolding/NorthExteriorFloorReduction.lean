@@ -10,6 +10,7 @@ exterior floor, including the outcome of its return shortcut. -/
 def RemainingNorthCompletenessAfterExteriorFloorReturns : Prop :=
   RemainingNorthAfterProjectedTerminalWith (fun w =>
     ¬ (MatchedTerminalDeparture w ∨ MatchedTerminalDeparture (reverseWord w)) →
+    ¬ (HasInsertionOfVisibleRays w ∨ HasInsertionOfVisibleRays (reverseWord w)) →
     ((UnmarkedAscentFourTurnValley w ∨ UnmarkedAscentFourTurnValley (reverseWord w)) →
       UnmarkedAscentExteriorFloorCases w ∨ UnmarkedAscentExteriorFloorCases (reverseWord w)) →
     FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true)
@@ -38,10 +39,12 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exterior_floor_
         exact Or.inr (backward.floorCases
           (fun v len folded => smaller v (by simpa only [reverseWord_length] using len) folded)
           (fun _ matchShape => rejectedBack matchShape.accepted))
+    have noVisibleExpansion : ¬ (HasInsertionOfVisibleRays w ∨ HasInsertionOfVisibleRays (reverseWord w)) :=
+      fun expanded => accepted (HasInsertionOfVisibleRays.accepted_either_direction expanded)
     exact complete w len obs chains turns cont splice alt right nested pairs unarranged rejected count adjusted
       reduced long separated highest smaller head last valley double pattern many larger leading
       alternating westEastWestEast triple combined reflected balancedReflect nestedFloor insideFloor terminal
-      confined projected balancedInsertion split opening openingBack departure casesOfValley folded
+      confined projected balancedInsertion split opening openingBack departure noVisibleExpansion casesOfValley folded
 
 theorem solveAssignment_correct_of_remaining_ceiling_and_exterior_floor_cases
     (orders : ComponentAssembly.RemainingHighestGapOrdersAfterPairedCaps)
