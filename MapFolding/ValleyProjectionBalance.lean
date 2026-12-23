@@ -349,7 +349,7 @@ def TurnsInPairs (middle : JunctionInterval n middleLength) (word : Fin n → Ju
     ∃ i : Fin middleLength, i.val+1 = j.val ∧ (word (middle.junction i)).switchWalls = false ∧
       word (middle.junction j) = word (middle.junction i)
 
-private theorem phase_xor_false {size : Nat} (first' : Bool) (labels : Fin size → Junction) (p : Fin (size+1)) :
+theorem phase_xor_false {size : Nat} (first' : Bool) (labels : Fin size → Junction) (p : Fin (size+1)) :
     tunnelPhase first' labels p = (first' ^^ tunnelPhase false labels p) := by
   induction p using Fin.induction with
   | zero => cases first' <;> rfl

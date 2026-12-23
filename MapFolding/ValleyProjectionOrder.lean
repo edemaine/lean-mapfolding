@@ -627,4 +627,56 @@ theorem disjoint_end_tunnels_of_odd_closure_at_last_host
   · exact (noNested (Or.inr inside)).elim
   · exact (noNested (Or.inl around)).elim
 
+/-- An odd path with odd turn parity and clear equal-wall closing links
+at the last host has nested endpoint tunnels. Disjoint endpoints would
+allow a noncrossing ray closure, which has even turn parity. -/
+theorem nested_end_tunnels_of_odd_turn_closure_at_last_host
+    (outerRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
+    (odd : middleLength%2=1) (page : middle.start%2 ≠ (outer.start+length)%2)
+    (startAt : proj.host 0 = Fin.last length) (endAt : proj.host (Fin.last middleLength) = Fin.last length)
+    (oddTurns : Odd (Finset.univ.filter fun j : Fin middleLength => !(word (middle.junction j)).switchWalls).card)
+    (localClear : ∀ j : Fin middleLength, j.val%2=1 →
+      proj.host j.castSucc = Fin.last length → proj.host j.succ = Fin.last length →
+      ∀ a b,
+        ¬ Alternates (layout.wallRank (a,middle.gap 0)).val
+          (layout.wallRank (a,middle.gap (Fin.last middleLength))).val
+          (layout.wallRank (b,middle.gap j.castSucc)).val
+          (layout.wallRank (b ^^ (word (middle.junction j)).switchWalls,middle.gap j.succ)).val) :
+    InsideTunnel (wallInterval layout.wallRank (middle.gap 0))
+        (wallInterval layout.wallRank (middle.gap (Fin.last middleLength))) ∨
+      InsideTunnel (wallInterval layout.wallRank (middle.gap (Fin.last middleLength)))
+        (wallInterval layout.wallRank (middle.gap 0)) := by
+  have distinct : middle.gap 0 ≠ middle.gap (Fin.last middleLength) := by
+    intro eq
+    have vals := congrArg Fin.val eq
+    change middle.start+0 = middle.start+middleLength at vals
+    omega
+  have notDisjoint :
+      ¬ (BelowTunnel (wallInterval layout.wallRank (middle.gap 0))
+          (wallInterval layout.wallRank (middle.gap (Fin.last middleLength))) ∨
+        BelowTunnel (wallInterval layout.wallRank (middle.gap (Fin.last middleLength)))
+          (wallInterval layout.wallRank (middle.gap 0))) := by
+    intro disjoint
+    let packed := proj.repackedOrder false outerRays
+    have even := packed.even_turn_count_of_odd_disjoint_closure odd ?_ ?_
+    · rw [Nat.odd_iff] at oddTurns
+      simp only [repackedWord_switch,Nat.even_iff] at even
+      omega
+    · intro j side a b
+      change ¬ Alternates (proj.flattenedCoord (a,0)) (proj.flattenedCoord (a,Fin.last middleLength))
+        (proj.flattenedCoord (b,j.castSucc))
+        (proj.flattenedCoord (b ^^ (proj.repackedWord false j).switchWalls,j.succ))
+      simpa only [repackedWord_switch] using proj.flattened_end_links_clear page startAt endAt localClear j side a b
+    · change BelowTunnel (coordinateInterval proj.flattenedCoord 0)
+          (coordinateInterval proj.flattenedCoord (Fin.last middleLength)) ∨
+        BelowTunnel (coordinateInterval proj.flattenedCoord (Fin.last middleLength))
+          (coordinateInterval proj.flattenedCoord 0)
+      simpa only [BelowTunnel,coordinateInterval,wallInterval,flattenedCoord,JunctionInterval.wall,
+        startAt,endAt,Nat.add_lt_add_iff_left] using disjoint
+  rcases layout.laminar distinct with left | right | inside | around
+  · exact (notDisjoint (Or.inl left)).elim
+  · exact (notDisjoint (Or.inr right)).elim
+  · exact Or.inl inside
+  · exact Or.inr around
+
 end MapFolding.JunctionInterval.RayProjection

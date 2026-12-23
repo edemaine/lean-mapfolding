@@ -251,3 +251,4 @@ import MapFolding.OpeningTailProjection
 import MapFolding.OpeningTailMatch
 import MapFolding.OpeningReturnBalance
 import MapFolding.OpeningReturnShortcut
+import MapFolding.OpeningReturnReduction

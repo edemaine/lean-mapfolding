@@ -113,22 +113,24 @@ theorem WallMatching.position_parity_ne {coord : α → Nat} (pairing : WallMatc
     rw [pairing.paired] at backwards
     exact backwards.symm
 
-private def ClosedWallEdge {n : Nat} (word : Fin n → Junction) (side : Nat) (a b : Wall n) : Prop :=
+private def ClosedWallEdge {n : Nat} (swaps : Bool) (word : Fin n → Junction) (side : Nat) (a b : Wall n) : Prop :=
   (∃ j : Fin n, j.val%2 = side ∧ b.1 = (a.1 ^^ (word j).switchWalls) ∧
     ((a.2 = j.castSucc ∧ b.2 = j.succ) ∨ (a.2 = j.succ ∧ b.2 = j.castSucc))) ∨
-  (side = 1 ∧ b.1 = a.1 ∧
+  (side = 1 ∧ b.1 = (a.1 ^^ swaps) ∧
     ((a.2 = 0 ∧ b.2 = Fin.last n) ∨ (a.2 = Fin.last n ∧ b.2 = 0)))
 
-private theorem ClosedWallEdge.symm {n side : Nat} {word : Fin n → Junction} {a b : Wall n} (h : ClosedWallEdge word side a b) :
-    ClosedWallEdge word side b a := by
+private theorem ClosedWallEdge.symm {n side : Nat} {swaps : Bool} {word : Fin n → Junction} {a b : Wall n} (h : ClosedWallEdge swaps word side a b) :
+    ClosedWallEdge swaps word side b a := by
   rcases h with ⟨j, page, flip, endpoints⟩ | ⟨page, same, endpoints⟩
   · refine Or.inl ⟨j, page, ?_, ?_⟩
     · rw [flip]; cases a.1 <;> cases (word j).switchWalls <;> rfl
     · exact (endpoints.imp And.symm And.symm).symm
-  · exact Or.inr ⟨page, same.symm, (endpoints.imp And.symm And.symm).symm⟩
+  · refine Or.inr ⟨page, ?_, (endpoints.imp And.symm And.symm).symm⟩
+    rw [same]
+    cases a.1 <;> cases swaps <;> rfl
 
-private theorem ClosedWallEdge.ne {n side : Nat} {word : Fin n → Junction} (odd : n%2=1) {a b : Wall n}
-    (h : ClosedWallEdge word side a b) : a ≠ b := by
+private theorem ClosedWallEdge.ne {n side : Nat} {swaps : Bool} {word : Fin n → Junction} (odd : n%2=1) {a b : Wall n}
+    (h : ClosedWallEdge swaps word side a b) : a ≠ b := by
   rintro rfl
   rcases h with ⟨j, _, _, endpoints⟩ | ⟨_, _, endpoints⟩
   · rcases endpoints with ⟨l,r⟩ | ⟨r,l⟩ <;>
@@ -139,8 +141,8 @@ private theorem ClosedWallEdge.ne {n side : Nat} {word : Fin n → Junction} (od
     have zero : 0 = n := congrArg Fin.val same
     omega
 
-private theorem ClosedWallEdge.unique {n side : Nat} {word : Fin n → Junction} (odd : n%2=1) {a b c : Wall n}
-    (hb : ClosedWallEdge word side a b) (hc : ClosedWallEdge word side a c) : b = c := by
+private theorem ClosedWallEdge.unique {n side : Nat} {swaps : Bool} {word : Fin n → Junction} (odd : n%2=1) {a b c : Wall n}
+    (hb : ClosedWallEdge swaps word side a b) (hc : ClosedWallEdge swaps word side a c) : b = c := by
   rcases hb with ⟨j, pageJ, flipB, endsB⟩ | ⟨pageJ, flipB, endsB⟩ <;>
     rcases hc with ⟨k, pageK, flipC, endsC⟩ | ⟨pageK, flipC, endsC⟩ <;>
     rcases endsB with ⟨ab, bb⟩ | ⟨ab, bb⟩ <;> rcases endsC with ⟨ac, cc⟩ | ⟨ac, cc⟩
@@ -157,15 +159,15 @@ private theorem ClosedWallEdge.unique {n side : Nat} {word : Fin n → Junction}
     | exact Prod.ext (flipB.trans flipC.symm) (Fin.ext (by omega))
     | exfalso; omega
 
-private theorem ClosedWallEdge.exists_mate {n side : Nat} {word : Fin n → Junction} (odd : n%2=1) (bit : side<2)
-    (a : Wall n) : ∃ b, ClosedWallEdge word side a b := by
+private theorem ClosedWallEdge.exists_mate {n side : Nat} {swaps : Bool} {word : Fin n → Junction} (odd : n%2=1) (bit : side<2)
+    (a : Wall n) : ∃ b, ClosedWallEdge swaps word side a b := by
   by_cases page : a.2.val%2 = side
   · by_cases final : a.2.val = n
-    · exact ⟨(a.1, 0), Or.inr ⟨by omega, rfl, Or.inr ⟨Fin.ext final, rfl⟩⟩⟩
+    · exact ⟨(a.1 ^^ swaps, 0), Or.inr ⟨by omega, rfl, Or.inr ⟨Fin.ext final, rfl⟩⟩⟩
     let j : Fin n := ⟨a.2.val, by have := a.2.isLt; omega⟩
     exact ⟨(a.1 ^^ (word j).switchWalls, j.succ), Or.inl ⟨j, page, rfl, Or.inl ⟨Fin.ext rfl, rfl⟩⟩⟩
   · by_cases initial : a.2.val = 0
-    · exact ⟨(a.1, Fin.last n), Or.inr ⟨by omega, rfl, Or.inl ⟨Fin.ext initial, rfl⟩⟩⟩
+    · exact ⟨(a.1 ^^ swaps, Fin.last n), Or.inr ⟨by omega, rfl, Or.inl ⟨Fin.ext initial, rfl⟩⟩⟩
     let j : Fin n := ⟨a.2.val-1, by have := a.2.isLt; omega⟩
     have jPage : j.val%2 = side := by change (a.2.val-1)%2 = side; omega
     have atRight : a.2 = j.succ := Fin.ext (by change a.2.val = a.2.val-1+1; omega)
@@ -219,12 +221,12 @@ private theorem links_at_one_cut (j : Fin n) (a b : Bool) :
       Bool.xor_true, Bool.xor_false, Bool.not_false, Bool.not_true, Bool.false_eq_true,
       Alternates, coordinateInterval, BelowTunnel, InsideTunnel] at step ⊢ <;> omega
 
-private theorem ClosedWallEdge.read {side : Nat} {a b : Wall n}
-    (edge : ClosedWallEdge word side a b) :
+private theorem ClosedWallEdge.read {swaps : Bool} {side : Nat} {a b : Wall n}
+    (edge : ClosedWallEdge swaps word side a b) :
     (∃ j : Fin n, ∃ w : Bool, j.val%2 = side ∧
       ((a,b) = link word j w ∨ (b,a) = link word j w)) ∨
     (side = 1 ∧ ∃ w : Bool,
-      (a,b) = ((w,0),(w,Fin.last n)) ∨ (b,a) = ((w,0),(w,Fin.last n))) := by
+      (a,b) = ((w,0),(w ^^ swaps,Fin.last n)) ∨ (b,a) = ((w,0),(w ^^ swaps,Fin.last n))) := by
   rcases edge with ⟨j, page, flip, ⟨left, right⟩ | ⟨right, left⟩⟩ |
     ⟨page, same, ⟨left, right⟩ | ⟨right, left⟩⟩
   · exact Or.inl ⟨j, a.1, page, Or.inl (Prod.ext (Prod.ext rfl left) (Prod.ext flip right))⟩
@@ -232,7 +234,10 @@ private theorem ClosedWallEdge.read {side : Nat} {a b : Wall n}
       rw [flip]; cases a.1 <;> cases (word j).switchWalls <;> rfl
     exact Or.inl ⟨j, b.1, page, Or.inr (Prod.ext (Prod.ext rfl left) (Prod.ext swap right))⟩
   · exact Or.inr ⟨page, a.1, Or.inl (Prod.ext (Prod.ext rfl left) (Prod.ext same right))⟩
-  · exact Or.inr ⟨page, b.1, Or.inr (Prod.ext (Prod.ext rfl left) (Prod.ext same.symm right))⟩
+  · have swap : a.1 = (b.1 ^^ swaps) := by
+      rw [same]
+      cases a.1 <;> cases swaps <;> rfl
+    exact Or.inr ⟨page, b.1, Or.inr (Prod.ext (Prod.ext rfl left) (Prod.ext swap right))⟩
 
 private theorem noncrossing_of_oriented_ends {a b c d u v x y : Wall n}
     (firstJoin : (a,b) = (u,v) ∨ (b,a) = (u,v))
@@ -248,13 +253,14 @@ private theorem noncrossing_of_oriented_ends {a b c d u v x y : Wall n}
   · exact alternates_swap_left.not.mp clear
   · exact alternates_swap_left.not.mp (alternates_swap_right.not.mp clear)
 
-private theorem closed_wall_edges_noncrossing
-    (nested : InsideTunnel (coordinateInterval old.coord (Fin.last n)) (coordinateInterval old.coord 0) ∨
-      InsideTunnel (coordinateInterval old.coord 0) (coordinateInterval old.coord (Fin.last n)))
+private theorem closed_wall_edges_noncrossing {swaps : Bool}
+    (ends : ∀ u v : Bool,
+      ¬ Alternates (old.coord (u,0)) (old.coord (u ^^ swaps,Fin.last n))
+        (old.coord (v,0)) (old.coord (v ^^ swaps,Fin.last n)))
     (clear : ∀ j : Fin n, j.val%2=1 → ∀ a b,
-      ¬ Alternates (old.coord (a,0)) (old.coord (a,Fin.last n))
+      ¬ Alternates (old.coord (a,0)) (old.coord (a ^^ swaps,Fin.last n))
         (old.coord (link word j b).1) (old.coord (link word j b).2))
-    {side : Nat} {a b c d : Wall n} (left : ClosedWallEdge word side a b) (right : ClosedWallEdge word side c d) :
+    {side : Nat} {a b c d : Wall n} (left : ClosedWallEdge swaps word side a b) (right : ClosedWallEdge swaps word side c d) :
     ¬ Alternates (old.coord a) (old.coord b) (old.coord c) (old.coord d) := by
   have together (j k : Fin n) (page : j.val%2=k.val%2) (u v : Bool) :
       ¬ linkCrosses old.coord (link word j u) (link word k v) := by
@@ -264,13 +270,6 @@ private theorem closed_wall_edges_noncrossing
     · exact old.links j k ⟨Finset.mem_univ _, Finset.mem_univ _⟩ ⟨Finset.mem_univ _, Finset.mem_univ _⟩
         same page u v
   have join := clear
-  have ends (u v : Bool) :
-      ¬ Alternates (old.coord (u,0)) (old.coord (u,Fin.last n))
-        (old.coord (v,0)) (old.coord (v,Fin.last n)) := by
-    have l := old.ordered 0 (Finset.mem_univ _)
-    have r := old.ordered (Fin.last n) (Finset.mem_univ _)
-    rcases nested with nested | nested <;> cases u <;> cases v <;>
-      simp only [Alternates, coordinateInterval, InsideTunnel] at * <;> omega
   rcases ClosedWallEdge.read left with ⟨j, u, pageJ, root⟩ | ⟨pageJ, u, root⟩ <;>
     rcases ClosedWallEdge.read right with ⟨k, v, pageK, target⟩ | ⟨pageK, v, target⟩
   · exact old.noncrossing_of_oriented_ends root target (together j k (pageJ.trans pageK.symm) u v)
@@ -298,23 +297,24 @@ private def tunnelWallMatching : WallMatching old.coord where
     rcases laminar with low | high | inside | inside <;> cases a <;> cases b <;>
       simp only [Alternates, Bool.not_false, Bool.not_true, coordinateInterval, InsideTunnel, BelowTunnel] at * <;> omega
 
-/-- If an odd-length chain closes by a turn, it already has an odd
-number of turns. Each junction link reverses parity in the ordered
-wall matching. A ray also swaps walls within a tunnel. -/
-theorem odd_turn_count_of_odd_closed_word (odd : n%2=1)
+/-- A noncrossing closure of an odd-length chain by a turn requires
+odd turn parity. Closing by a ray requires even turn parity. -/
+private theorem turn_parity_of_odd_closed_word (swaps : Bool) (odd : n%2=1)
     (clear : ∀ j : Fin n, j.val%2=1 → ∀ a b,
-      ¬ Alternates (old.coord (a,0)) (old.coord (a,Fin.last n))
+      ¬ Alternates (old.coord (a,0)) (old.coord (a ^^ swaps,Fin.last n))
         (old.coord (link word j b).1) (old.coord (link word j b).2))
-    (nested : InsideTunnel (coordinateInterval old.coord (Fin.last n)) (coordinateInterval old.coord 0) ∨
-      InsideTunnel (coordinateInterval old.coord 0) (coordinateInterval old.coord (Fin.last n))) :
-    Odd (Finset.univ.filter fun j : Fin n => !(word j).switchWalls).card := by
+    (ends : ∀ u v : Bool,
+      ¬ Alternates (old.coord (u,0)) (old.coord (u ^^ swaps,Fin.last n))
+        (old.coord (v,0)) (old.coord (v ^^ swaps,Fin.last n))) :
+    (Finset.univ.filter fun j : Fin n => !(word j).switchWalls).card % 2 =
+      if swaps then 0 else 1 := by
   have page (side : Nat) (bit : side<2) :
       ∃ pairing : WallMatching old.coord,
-        ∀ {a b}, ClosedWallEdge word side a b → pairing.mate a = b := by
-    exact WallMatching.ofRelation (ClosedWallEdge word side) (ClosedWallEdge.exists_mate odd bit)
+        ∀ {a b}, ClosedWallEdge swaps word side a b → pairing.mate a = b := by
+    exact WallMatching.ofRelation (ClosedWallEdge swaps word side) (ClosedWallEdge.exists_mate odd bit)
       (ClosedWallEdge.unique odd) ClosedWallEdge.symm (ClosedWallEdge.ne odd)
-      (fun a b _ _ => old.closed_wall_edges_noncrossing nested clear a b)
-  have flips {side : Nat} (bit : side<2) {a b : Wall n} (edge : ClosedWallEdge word side a b) :
+      (fun a b _ _ => old.closed_wall_edges_noncrossing ends clear a b)
+  have flips {side : Nat} (bit : side<2) {a b : Wall n} (edge : ClosedWallEdge swaps word side a b) :
       wallPosition old.coord a % 2 ≠ wallPosition old.coord b % 2 := by
     obtain ⟨pairs, mateEq⟩ := page side bit
     simpa only [mateEq edge] using pairs.position_parity_ne old.coord_injective a
@@ -322,7 +322,7 @@ theorem odd_turn_count_of_odd_closed_word (odd : n%2=1)
   let count (p : Fin (n+1)) := (Finset.univ.filter fun j : Fin n => j.val < p.val ∧ !(word j).switchWalls).card
   have steps (j : Fin n) : lower j.succ =
       (lower j.castSucc + if (word j).switchWalls then 0 else 1) % 2 := by
-    have edge : ClosedWallEdge word (j.val % 2) (false,j.castSucc) ((word j).switchWalls,j.succ) :=
+    have edge : ClosedWallEdge swaps word (j.val % 2) (false,j.castSucc) ((word j).switchWalls,j.succ) :=
       Or.inl ⟨j, rfl, by simp, Or.inl ⟨rfl,rfl⟩⟩
     have cross := flips (Nat.mod_lt _ (by decide : 0 < 2)) edge
     have pair := (old.tunnelWallMatching).position_parity_ne old.coord_injective (false,j.succ)
@@ -351,15 +351,104 @@ theorem odd_turn_count_of_odd_closed_word (odd : n%2=1)
     induction p using Fin.induction with
     | zero => simp [count, lower]
     | succ j ih => rw [steps, counts, ih]; omega
-  have closure : ClosedWallEdge word 1 (false, 0) (false, Fin.last n) :=
-    Or.inr ⟨rfl, rfl, Or.inl ⟨rfl, rfl⟩⟩
-  have different : lower 0 ≠ lower (Fin.last n) := flips (show 1 < 2 by decide) closure
-  rw [alignment (Fin.last n)] at different
+  have closure : ClosedWallEdge swaps word 1 (false, 0) (swaps, Fin.last n) :=
+    Or.inr ⟨rfl, by simp, Or.inl ⟨rfl, rfl⟩⟩
+  have different := flips (show 1 < 2 by decide) closure
+  have wallPair := (old.tunnelWallMatching).position_parity_ne old.coord_injective (false,Fin.last n)
+  change lower 0 ≠ wallPosition old.coord (swaps,Fin.last n) % 2 at different
+  change lower (Fin.last n) ≠ wallPosition old.coord (true,Fin.last n) % 2 at wallPair
   have endCount : count (Fin.last n) = (Finset.univ.filter fun j : Fin n => !(word j).switchWalls).card := by
     simp [count]
-  rw [← endCount, Nat.odd_iff]
-  dsimp only [lower] at different
-  omega
+  have endAlign := alignment (Fin.last n)
+  rw [endCount] at endAlign
+  have loBound : lower 0 % 2 = lower 0 := Nat.mod_mod _ _
+  have loLt : lower 0 < 2 := by unfold lower; omega
+  cases swaps
+  · change lower 0 ≠ lower (Fin.last n) at different
+    simp only [Bool.false_eq_true,ite_false]
+    omega
+  · simp only [ite_true]
+    omega
+
+/-- If an odd-length chain closes by a turn, it has odd turn parity. -/
+theorem odd_turn_count_of_odd_closed_word (odd : n%2=1)
+    (clear : ∀ j : Fin n, j.val%2=1 → ∀ a b,
+      ¬ Alternates (old.coord (a,0)) (old.coord (a,Fin.last n))
+        (old.coord (link word j b).1) (old.coord (link word j b).2))
+    (nested : InsideTunnel (coordinateInterval old.coord (Fin.last n)) (coordinateInterval old.coord 0) ∨
+      InsideTunnel (coordinateInterval old.coord 0) (coordinateInterval old.coord (Fin.last n))) :
+    Odd (Finset.univ.filter fun j : Fin n => !(word j).switchWalls).card := by
+  rw [Nat.odd_iff]
+  refine old.turn_parity_of_odd_closed_word false odd (by simpa only [Bool.xor_false] using clear) ?_
+  intro u v
+  have l := old.ordered 0 (Finset.mem_univ _)
+  have r := old.ordered (Fin.last n) (Finset.mem_univ _)
+  rcases nested with nested | nested <;> cases u <;> cases v <;>
+    simp only [Bool.xor_false,Alternates,coordinateInterval,InsideTunnel] at * <;> omega
+
+/-- For disjoint endpoint tunnels, a link that clears the two equal-wall
+connections also clears the crossed-wall connections. The two pairs of
+endpoints are in consecutive order, so alternating membership in the
+link's interior is impossible. -/
+private theorem clear_crossed_closure_of_disjoint (odd : n%2=1)
+    (disjoint : BelowTunnel (coordinateInterval old.coord 0) (coordinateInterval old.coord (Fin.last n)) ∨
+      BelowTunnel (coordinateInterval old.coord (Fin.last n)) (coordinateInterval old.coord 0))
+    (clear : ∀ j : Fin n, j.val%2=1 → ∀ a b,
+      ¬ Alternates (old.coord (a,0)) (old.coord (a,Fin.last n))
+        (old.coord (link word j b).1) (old.coord (link word j b).2))
+    (j : Fin n) (page : j.val%2=1) (a b : Bool) :
+    ¬ Alternates (old.coord (a,0)) (old.coord (a ^^ true,Fin.last n))
+      (old.coord (link word j b).1) (old.coord (link word j b).2) := by
+  let e := link word j b
+  let low := old.coord e.1
+  let high := old.coord e.2
+  have noEnd {u v : Wall n} (different : u.2.val ≠ v.2.val) : old.coord u ≠ old.coord v :=
+    fun eq => different (congrArg (fun wall : Wall n => wall.2.val) (old.coord_injective eq))
+  have leftNotZero (a : Bool) : low ≠ old.coord (a,0) := noEnd (by
+    change j.val ≠ 0
+    omega)
+  have leftNotLast (a : Bool) : low ≠ old.coord (a,Fin.last n) := noEnd (by
+    change j.val ≠ n
+    exact j.isLt.ne)
+  have rightNotZero (a : Bool) : high ≠ old.coord (a,0) := noEnd (by
+    change j.val+1 ≠ 0
+    omega)
+  have rightNotLast (a : Bool) : high ≠ old.coord (a,Fin.last n) := noEnd (by
+    change j.val+1 ≠ n
+    omega)
+  have clearSame (a : Bool) :
+      BetweenWalls low high (old.coord (a,0)) ↔ BetweenWalls low high (old.coord (a,Fin.last n)) :=
+    (not_alternates_iff_between_walls (leftNotZero a) (leftNotLast a)
+      (rightNotZero a) (rightNotLast a)).mp
+      (alternates_exchange.not.mp (clear j page a b))
+  apply alternates_exchange.not.mpr
+  apply (not_alternates_iff_between_walls (leftNotZero a) (leftNotLast (a ^^ true))
+    (rightNotZero a) (rightNotLast (a ^^ true))).mpr
+  have startOrdered := old.ordered 0 (Finset.mem_univ _)
+  have finishOrdered := old.ordered (Fin.last n) (Finset.mem_univ _)
+  have lower := clearSame false
+  have upper := clearSame true
+  cases a <;> rcases disjoint with before | after <;>
+    simp only [Bool.xor_true,Bool.not_false,Bool.not_true,BelowTunnel,coordinateInterval,BetweenWalls] at * <;>
+    omega
+
+/-- An odd chain with disjoint endpoints and clear equal-wall closing
+links has even turn parity. Its crossed-wall closure is a ray. -/
+theorem even_turn_count_of_odd_disjoint_closure (odd : n%2=1)
+    (clear : ∀ j : Fin n, j.val%2=1 → ∀ a b,
+      ¬ Alternates (old.coord (a,0)) (old.coord (a,Fin.last n))
+        (old.coord (link word j b).1) (old.coord (link word j b).2))
+    (disjoint : BelowTunnel (coordinateInterval old.coord 0) (coordinateInterval old.coord (Fin.last n)) ∨
+      BelowTunnel (coordinateInterval old.coord (Fin.last n)) (coordinateInterval old.coord 0)) :
+    Even (Finset.univ.filter fun j : Fin n => !(word j).switchWalls).card := by
+  rw [Nat.even_iff]
+  refine old.turn_parity_of_odd_closed_word true odd
+    (fun j page a b => old.clear_crossed_closure_of_disjoint odd disjoint clear j page a b) ?_
+  intro u v
+  have l := old.ordered 0 (Finset.mem_univ _)
+  have r := old.ordered (Fin.last n) (Finset.mem_univ _)
+  rcases disjoint with before | after <;> cases u <;> cases v <;>
+    simp only [Bool.xor_true,Bool.not_false,Bool.not_true,Alternates,coordinateInterval,BelowTunnel] at * <;> omega
 
 /-- An odd chain of rays cannot be closed by a turn on its free folded side. -/
 theorem not_nested_ends_of_odd_closed_ray_run

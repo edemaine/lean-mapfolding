@@ -6,6 +6,138 @@ namespace MapFolding.JunctionInterval
 
 open TunnelWallOrder RayMatching RayProjection StackAssembly
 
+/-- When a returning path enters and leaves one host through exterior
+walls, its start and finish walls are exposed to links on the entry page
+whose endpoints lie in that host. -/
+theorem RayProjection.return_boundary_exposed_at_last_host
+    {n h m : Nat} {first : Bool} {word : Fin n → Junction}
+    {outer : JunctionInterval n h} {middle : JunctionInterval n m}
+    {layout : TunnelWallOrder first word}
+    (route : outer.RayProjection middle layout)
+    {entry exit : Fin n}
+    (entryAt : middle.start = entry.val+1) (exitAt : middle.start+m = exit.val)
+    (entryPage : (outer.start+h)%2 = entry.val%2)
+    (exitPage : (outer.start+h)%2 = exit.val%2)
+    (before : ∀ a, (layout.wallRank (a,entry.castSucc)).val <
+        (wallInterval layout.wallRank (outer.gap (Fin.last h))).1 ∨
+      (wallInterval layout.wallRank (outer.gap (Fin.last h))).2 <
+        (layout.wallRank (a,entry.castSucc)).val)
+    (after : ∀ a, (layout.wallRank (a,exit.succ)).val <
+        (wallInterval layout.wallRank (outer.gap (Fin.last h))).1 ∨
+      (wallInterval layout.wallRank (outer.gap (Fin.last h))).2 <
+        (layout.wallRank (a,exit.succ)).val)
+    (j : Fin m) (page : j.val%2=1)
+      (left : route.host j.castSucc = Fin.last h)
+      (right : route.host j.succ = Fin.last h) (a b : Bool) :
+      let e := link (middle.letters word) j b
+      ¬ BetweenWalls (layout.wallRank (middle.wall e.1)).val
+        (layout.wallRank (middle.wall e.2)).val (layout.wallRank (a,middle.gap 0)).val ∧
+      ¬ BetweenWalls (layout.wallRank (middle.wall e.1)).val
+        (layout.wallRank (middle.wall e.2)).val
+        (layout.wallRank (a,middle.gap (Fin.last m))).val := by
+  let cut := middle.junction j
+  let e := link (middle.letters word) j b
+  have entrySide : cut.val%2 = entry.val%2 := by change (middle.start+j.val)%2 = _; omega
+  have exitSide : cut.val%2 = exit.val%2 := entrySide.trans (entryPage.symm.trans exitPage)
+  have afterEntry : entry < cut := by change entry.val < middle.start+j.val; omega
+  have beforeExit : cut < exit := by change middle.start+j.val < _; have := j.isLt; omega
+  have entryLink := layout.same_side_link_between afterEntry.ne.symm entrySide b (a ^^ (word entry).switchWalls)
+  have exitLink := layout.same_side_link_between beforeExit.ne exitSide b a
+  have e₁ : middle.wall e.1 = (b,cut.castSucc) := by
+    simp [e,link,wall,cut,middle.gap_castSucc]
+  have e₂ : middle.wall e.2 = (b ^^ (word cut).switchWalls,cut.succ) := by
+    simp [e,link,wall,cut,middle.gap_succ,letters]
+  have lo := route.wall_in_host e.1
+  have hi := route.wall_in_host e.2
+  change (layout.wallRank (false,outer.gap (route.host j.castSucc))).val <
+    (layout.wallRank (middle.wall e.1)).val ∧
+    (layout.wallRank (middle.wall e.1)).val < (layout.wallRank (true,outer.gap (route.host j.castSucc))).val at lo
+  change (layout.wallRank (false,outer.gap (route.host j.succ))).val <
+    (layout.wallRank (middle.wall e.2)).val ∧
+    (layout.wallRank (middle.wall e.2)).val < (layout.wallRank (true,outer.gap (route.host j.succ))).val at hi
+  rw [left,e₁] at lo
+  rw [right,e₂] at hi
+  have firstGap : middle.gap 0 = entry.succ := Fin.ext entryAt
+  have lastGap : middle.gap (Fin.last m) = exit.castSucc := Fin.ext exitAt
+  change ¬ BetweenWalls (layout.wallRank (middle.wall e.1)).val
+    (layout.wallRank (middle.wall e.2)).val (layout.wallRank (a,middle.gap 0)).val ∧
+    ¬ BetweenWalls (layout.wallRank (middle.wall e.1)).val
+    (layout.wallRank (middle.wall e.2)).val (layout.wallRank (a,middle.gap (Fin.last m))).val
+  rw [e₁,e₂,firstGap,lastGap]
+  simp only [link,Bool.xor_assoc,Bool.xor_self,Bool.xor_false] at entryLink exitLink
+  have outsideEntry := before (a ^^ (word entry).switchWalls)
+  have outsideExit := after (a ^^ (word exit).switchWalls)
+  simp only [wallInterval] at outsideEntry outsideExit
+  constructor
+  · apply mt entryLink.mpr
+    rcases outsideEntry with low | high <;> unfold BetweenWalls <;> omega
+  · apply mt exitLink.mp
+    rcases outsideExit with low | high <;> unfold BetweenWalls <;> omega
+
+/-- A same-page return with odd turn parity has nested end tunnels if
+the incident entry and exit links join those ends to exterior walls. -/
+theorem RayProjection.nested_return_ends_of_odd_turns
+    {n h m : Nat} {first : Bool} {word : Fin n → Junction}
+    {outer : JunctionInterval n h} {middle : JunctionInterval n m}
+    {layout : TunnelWallOrder first word}
+    (route : outer.RayProjection middle layout)
+    (outerRays : ∀ j : Fin h, (word (outer.junction j)).switchWalls = true)
+    {entry exit : Fin n} (entryAt : middle.start = entry.val+1) (exitAt : middle.start+m = exit.val)
+    (entryPage : (outer.start+h)%2 = entry.val%2) (exitPage : (outer.start+h)%2 = exit.val%2)
+    (startAt : route.host 0 = Fin.last h) (finishAt : route.host (Fin.last m) = Fin.last h)
+    (oddTurns : Odd (Finset.univ.filter fun j : Fin m => !(word (middle.junction j)).switchWalls).card)
+    (before : ∀ a, (layout.wallRank (a,entry.castSucc)).val <
+        (wallInterval layout.wallRank (outer.gap (Fin.last h))).1 ∨
+      (wallInterval layout.wallRank (outer.gap (Fin.last h))).2 <
+        (layout.wallRank (a,entry.castSucc)).val)
+    (after : ∀ a, (layout.wallRank (a,exit.succ)).val <
+        (wallInterval layout.wallRank (outer.gap (Fin.last h))).1 ∨
+      (wallInterval layout.wallRank (outer.gap (Fin.last h))).2 <
+        (layout.wallRank (a,exit.succ)).val) :
+    InsideTunnel (wallInterval layout.wallRank (middle.gap 0))
+        (wallInterval layout.wallRank (middle.gap (Fin.last m))) ∨
+      InsideTunnel (wallInterval layout.wallRank (middle.gap (Fin.last m)))
+        (wallInterval layout.wallRank (middle.gap 0)) := by
+  have odd : m%2 = 1 := by omega
+  refine route.nested_end_tunnels_of_odd_turn_closure_at_last_host outerRays odd
+    (by omega) startAt finishAt oddTurns ?_
+  intro j side left right a b
+  let e := link (middle.letters word) j b
+  have ⟨firstFree,lastFree⟩ :=
+    route.return_boundary_exposed_at_last_host entryAt exitAt entryPage exitPage before after j side left right a b
+  have l : middle.wall e.1 = (b,middle.gap j.castSucc) := rfl
+  have r : middle.wall e.2 = (b ^^ (word (middle.junction j)).switchWalls,middle.gap j.succ) := rfl
+  have distinct (p q : Wall n) (different : p.2.val ≠ q.2.val) :
+      (layout.wallRank p).val ≠ (layout.wallRank q).val :=
+    fun same => different (congrArg (fun p : Wall n => p.2.val) (layout.distinct (Fin.ext same)))
+  have lStart : (layout.wallRank (middle.wall e.1)).val ≠ (layout.wallRank (a,middle.gap 0)).val := by
+    apply distinct
+    rw [l]
+    change middle.start+j.val ≠ middle.start+0
+    omega
+  have lEnd : (layout.wallRank (middle.wall e.1)).val ≠
+      (layout.wallRank (a,middle.gap (Fin.last m))).val := by
+    apply distinct
+    rw [l]
+    change middle.start+j.val ≠ middle.start+m
+    have := j.isLt
+    omega
+  have rStart : (layout.wallRank (middle.wall e.2)).val ≠ (layout.wallRank (a,middle.gap 0)).val := by
+    apply distinct
+    rw [r]
+    change middle.start+(j.val+1) ≠ middle.start+0
+    omega
+  have rEnd : (layout.wallRank (middle.wall e.2)).val ≠
+      (layout.wallRank (a,middle.gap (Fin.last m))).val := by
+    apply distinct
+    rw [r]
+    change middle.start+(j.val+1) ≠ middle.start+m
+    omega
+  have clear := (not_alternates_iff_between_walls lStart lEnd rStart rEnd).mpr
+    ⟨fun h => (firstFree h).elim,fun h => (lastFree h).elim⟩
+  rw [l,r] at clear
+  exact fun cross => clear (Or.comm.mp cross)
+
 /-- A projected exterior block returning to its starting host has
 disjoint endpoints. Their order fixes its signed balance. -/
 theorem terminal_return_block_endpoints
@@ -42,53 +174,7 @@ theorem terminal_return_block_endpoints
   have middleSwitches (j : Fin block.length) : (word (middle.junction j)).switchWalls = true := by
     rw [middleReads]
     cases block.get j <;> rfl
-  have freeWalls (j : Fin block.length) (page : j.val%2=1)
-      (left : route.host j.castSucc = Fin.last outerRays.length)
-      (right : route.host j.succ = Fin.last outerRays.length) (a b : Bool) :
-      let e := link (middle.letters word) j b
-      ¬ BetweenWalls (layout.wallRank (middle.wall e.1)).val
-        (layout.wallRank (middle.wall e.2)).val (layout.wallRank (a,middle.gap 0)).val ∧
-      ¬ BetweenWalls (layout.wallRank (middle.wall e.1)).val
-        (layout.wallRank (middle.wall e.2)).val
-        (layout.wallRank (a,middle.gap (Fin.last block.length))).val := by
-    let cut := middle.junction j
-    let e := link (middle.letters word) j b
-    have entrySide : cut.val%2 = entry.val%2 := by change (middle.start+j.val)%2 = _; omega
-    have exitSide : cut.val%2 = exit.val%2 := entrySide.trans (entryPage.symm.trans exitPage)
-    have afterEntry : entry < cut := by change entry.val < middle.start+j.val; omega
-    have beforeExit : cut < exit := by change middle.start+j.val < _; have := j.isLt; omega
-    have entryLink := layout.same_side_link_between afterEntry.ne.symm entrySide b (a ^^ (word entry).switchWalls)
-    have exitLink := layout.same_side_link_between beforeExit.ne exitSide b a
-    have e₁ : middle.wall e.1 = (b,cut.castSucc) := by
-      simp [e,link,wall,cut,middle.gap_castSucc]
-    have e₂ : middle.wall e.2 = (b ^^ (word cut).switchWalls,cut.succ) := by
-      simp [e,link,wall,cut,middle.gap_succ,letters]
-    have lo := route.wall_in_host e.1
-    have hi := route.wall_in_host e.2
-    change (layout.wallRank (false,outer.gap (route.host j.castSucc))).val <
-      (layout.wallRank (middle.wall e.1)).val ∧
-      (layout.wallRank (middle.wall e.1)).val < (layout.wallRank (true,outer.gap (route.host j.castSucc))).val at lo
-    change (layout.wallRank (false,outer.gap (route.host j.succ))).val <
-      (layout.wallRank (middle.wall e.2)).val ∧
-      (layout.wallRank (middle.wall e.2)).val < (layout.wallRank (true,outer.gap (route.host j.succ))).val at hi
-    rw [left,e₁] at lo
-    rw [right,e₂] at hi
-    have firstGap : middle.gap 0 = entry.succ := Fin.ext entryAt
-    have lastGap : middle.gap (Fin.last block.length) = exit.castSucc := Fin.ext exitAt
-    change ¬ BetweenWalls (layout.wallRank (middle.wall e.1)).val
-      (layout.wallRank (middle.wall e.2)).val (layout.wallRank (a,middle.gap 0)).val ∧
-      ¬ BetweenWalls (layout.wallRank (middle.wall e.1)).val
-      (layout.wallRank (middle.wall e.2)).val (layout.wallRank (a,middle.gap (Fin.last block.length))).val
-    rw [e₁,e₂,firstGap,lastGap]
-    simp only [link,Bool.xor_assoc,Bool.xor_self,Bool.xor_false] at entryLink exitLink
-    have outsideEntry := before (a ^^ (word entry).switchWalls)
-    have outsideExit := after (a ^^ (word exit).switchWalls)
-    simp only [wallInterval] at outsideEntry outsideExit
-    constructor
-    · apply mt entryLink.mpr
-      rcases outsideEntry with low | high <;> unfold BetweenWalls <;> omega
-    · apply mt exitLink.mp
-      rcases outsideExit with low | high <;> unfold BetweenWalls <;> omega
+  have freeWalls := route.return_boundary_exposed_at_last_host entryAt exitAt entryPage exitPage before after
   have labelsApart := route.disjoint_end_tunnels_of_odd_closure_at_last_host
     outerSwitches middleSwitches odd (by omega) start finish (by
       intro j page atLeft atRight a b

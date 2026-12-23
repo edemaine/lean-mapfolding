@@ -1532,15 +1532,16 @@ rays, the terminal tail splits into a floor match and an opening match.
 The opening turn shifts the balance between the matches without
 consuming a terminal ray.
 [OpeningTailMatch.lean](MapFolding/OpeningTailMatch.lean)
-For a return through the opening, the order of the exposed walls
-determines the balance difference between the earlier floor and the
-visited opening rays. With the required nesting and phase, the return
-contracts to a turn when the intervening bridge rays clear the seam.
+For a return through the opening, the parity of the turn forces the exposed
+tunnels to nest. The order of their walls determines the balance difference
+between the earlier floor and the visited opening rays. When both blocks
+have equal balance and the retained bridge rays clear the shortcut,
+contracting to the opening turn produces a shorter flat-foldable word.
+A matched terminal departure or a match within the floor window in the
+shorter word lifts back to the original word.
 [OpeningReturnBalance.lean](MapFolding/OpeningReturnBalance.lean)
 [OpeningReturnShortcut.lean](MapFolding/OpeningReturnShortcut.lean)
-Restoring rays around the opening turn preserves a matched departure or
-a terminal descent already matched within its floor window.
-[TerminalReturnExpansion.lean](MapFolding/TerminalReturnExpansion.lean)
+[OpeningReturnReduction.lean](MapFolding/OpeningReturnReduction.lean)
 
 For the two-middle-ray case, there is also a separate certificate proof.
 A contiguous factor caps each outer run at three rays. Lean checks
