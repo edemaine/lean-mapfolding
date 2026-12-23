@@ -8,24 +8,18 @@ namespace MapFolding.JunctionInterval
 
 open StackAssembly TunnelWallOrder TunnelInsertion
 
-/-- If the preceding and following tunnels enclose an interval, its
-order has both boundary pages exposed. The restriction preserves
-every comparison of retained walls. -/
-theorem exists_layout_exposed_of_enclosing_end_tunnels
+/-- The preceding enclosing tunnel exposes the initial port of a
+restriction that preserves all wall comparisons. -/
+theorem initial_page_exposed_of_enclosing_previous
     {n length : Nat} (interval : JunctionInterval n length)
     {first : Bool} {labels : Fin n → Junction} (layout : TunnelWallOrder first labels)
-    (left right : Fin n) (atLeft : left.val + 1 = interval.start)
-    (atRight : interval.start + length = right.val)
+    (left : Fin n) (atLeft : left.val + 1 = interval.start)
     (before : ∀ p ∈ interval.columns,
       InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank left.castSucc))
-    (after : ∀ p ∈ interval.columns,
-      InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank right.succ)) :
-    ∃ out : TunnelWallOrder (tunnelPhase first labels (interval.gap 0)) (interval.letters labels),
-      out.InitialPageExposed ∧ out.TerminalPageExposed ∧
-        ∀ a b : Wall length, out.wallRank a < out.wallRank b ↔
-          layout.wallRank (interval.wall a) < layout.wallRank (interval.wall b) := by
-  obtain ⟨out, terminal, compare⟩ :=
-    interval.exists_layout_with_terminal_page_of_enclosing_next_preserving_order layout right atRight after
+    (out : TunnelWallOrder (tunnelPhase first labels (interval.gap 0)) (interval.letters labels))
+    (compare : ∀ a b : Wall length, out.wallRank a < out.wallRank b ↔
+      layout.wallRank (interval.wall a) < layout.wallRank (interval.wall b)) :
+    out.InitialPageExposed := by
   have beginGap : interval.gap 0 = left.succ := Fin.ext (by simpa [gap] using atLeft.symm)
   have limits (p : Fin (n + 1)) (mem : p ∈ interval.columns) (a : Bool) :
       layout.wallRank (false, left.castSucc) < layout.wallRank (a, p) ∧
@@ -35,7 +29,6 @@ theorem exists_layout_exposed_of_enclosing_end_tunnels
     cases a
     · exact ⟨lo, well.trans hi⟩
     · exact ⟨lo.trans well, hi⟩
-  refine ⟨out, ?_, terminal, compare⟩
   intro k page a b
   change ¬ BetweenWalls (out.wallRank (b, k.castSucc)).val
     (out.wallRank (b ^^ ((interval.letters labels) k).switchWalls, k.succ)).val
@@ -69,6 +62,27 @@ theorem exists_layout_exposed_of_enclosing_end_tunnels
   cases h : tag <;> rw [h] at exposedOuter
   · exact exposedOuter.elim (fun p => lb.not_gt p.1) (fun p => ld.not_gt p.1)
   · exact exposedOuter.elim (fun p => ud.not_gt p.2) (fun p => ub.not_gt p.2)
+
+/-- If the preceding and following tunnels enclose an interval, its
+order has both boundary pages exposed. The restriction preserves
+every comparison of retained walls. -/
+theorem exists_layout_exposed_of_enclosing_end_tunnels
+    {n length : Nat} (interval : JunctionInterval n length)
+    {first : Bool} {labels : Fin n → Junction} (layout : TunnelWallOrder first labels)
+    (left right : Fin n) (atLeft : left.val + 1 = interval.start)
+    (atRight : interval.start + length = right.val)
+    (before : ∀ p ∈ interval.columns,
+      InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank left.castSucc))
+    (after : ∀ p ∈ interval.columns,
+      InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank right.succ)) :
+    ∃ out : TunnelWallOrder (tunnelPhase first labels (interval.gap 0)) (interval.letters labels),
+      out.InitialPageExposed ∧ out.TerminalPageExposed ∧
+        ∀ a b : Wall length, out.wallRank a < out.wallRank b ↔
+          layout.wallRank (interval.wall a) < layout.wallRank (interval.wall b) := by
+  obtain ⟨out, terminal, compare⟩ :=
+    interval.exists_layout_with_terminal_page_of_enclosing_next_preserving_order layout right atRight after
+  exact ⟨out, interval.initial_page_exposed_of_enclosing_previous layout left atLeft before out compare,
+    terminal, compare⟩
 
 end MapFolding.JunctionInterval
 
@@ -319,10 +333,9 @@ private theorem traversalExtrema {runs : List Run} (checked : check runs = true)
   cases dir : s.run.forward <;> simp [traversalEndpoints, dir, min_eq_left width, max_eq_right width,
     min_eq_right width, max_eq_left width]
 
-/-- A path returning near its initial endpoint has a wall order
-exposing both ends whenever the word with its two caps has a compatible
-order. The old overlap nesting is preserved. -/
-theorem exposed_orders_of_compatible_double_cap
+/-- The initial cap encloses the interior and exposes its initial
+port. An optional final cap also exposes the terminal port. -/
+theorem orders_of_compatible_return_caps
     {head last : Run} {middle : List Run} {bound level : Nat}
     (valid : check (head :: (middle ++ [last])) = true)
     (heading : head.forward = true) (ending : last.forward = false)
@@ -332,11 +345,13 @@ theorem exposed_orders_of_compatible_double_cap
     (clearStart : ∀ r ∈ head :: (middle ++ [last]), head.height < r.height → r.covers head.start = false)
     (clearFinish : ∀ r ∈ head :: (middle ++ [last]), last.height < r.height → r.covers last.finish = false)
     (pastEnds : ∀ s : Segment (head :: (middle ++ [last])), last.finish < s.right)
-    (orders : CompatibleDrawingOrders (.east :: (word (head :: (middle ++ [last])) ++ [.west])))
+    (finishCap : Bool)
+    (orders : CompatibleDrawingOrders
+      (.east :: (word (head :: (middle ++ [last])) ++ if finishCap then [.west] else [])))
     (first : Bool) :
     let w := word (head :: (middle ++ [last]))
     ∃ out : TunnelWallOrder first w.get,
-      out.InitialPageExposed ∧ out.TerminalPageExposed ∧
+      out.InitialPageExposed ∧ (finishCap = true → out.TerminalPageExposed) ∧
       ∀ p q : Gap w, (Segment.ofColumn valid p).height < (Segment.ofColumn valid q).height →
         (Segment.ofColumn valid p).Overlaps (Segment.ofColumn valid q) →
         InsideTunnel (wallInterval out.wallRank p) (wallInterval out.wallRank q) := by
@@ -344,39 +359,67 @@ theorem exposed_orders_of_compatible_double_cap
   let w := word core
   let start : Run := ⟨bound + 2, head.start, level + 1, []⟩
   let finish : Run := ⟨last.finish, bound + 1, level, []⟩
-  let capped := start :: core ++ [finish]
+  let capped := start :: core ++ (if finishCap then [finish] else [])
   let mirror (x : Nat) := bound + 2 - x
   let norm := orientRight capped (bound + 2)
   let whole := word norm
-  obtain ⟨path, conditions⟩ :=
+  obtain ⟨doublePath, doubleConditions⟩ :=
     double_cap_run_conditions valid heading ending staggered within low clearStart clearFinish
+  have path : RunConnections capped := by
+    cases cap : finishCap
+    · simpa only [capped, cap, Bool.false_eq_true, ite_false, List.append_nil] using
+        (RunConnections.prefix (pre := start :: core) (post := [finish]) doublePath)
+    · simpa only [capped, cap, ite_true] using doublePath
+  have conditions : RunConditions capped := by
+    cases cap : finishCap
+    · have startOrder : start.wellOrdered = true := by
+        have order := doubleConditions.ordered
+        exact List.all_eq_true.mp order start List.mem_cons_self
+      have inserted := RunConditions.insert_highest_iff (before := []) (after := core) (top := start)
+        (fun r mem => by
+          have below := low r mem
+          change r.height < level + 1
+          omega)
+      have topCheck := unmarked_checks_against_of_rightmost startOrder
+        (show start.marks = [] from rfl) (fun r mem => by
+          have right := within r mem
+          change r.right < max (bound + 2) head.start
+          omega)
+      simpa only [capped, cap, Bool.false_eq_true, ite_false, List.append_nil, List.nil_append] using
+        inserted.mpr ⟨RunConditions.of_check valid, topCheck⟩
+    · simpa only [capped, cap, ite_true] using doubleConditions
   have headBound : head.start ≤ bound := (le_max_left _ _).trans (within head List.mem_cons_self)
   have lastMem : last ∈ core := List.mem_cons_of_mem _ (List.mem_append_right _ List.mem_cons_self)
-  have lastBound : last.finish ≤ bound := (le_max_right _ _).trans (within last lastMem)
   have startDir : start.forward = false :=
     decide_eq_false (show ¬ bound + 2 < head.start by omega)
-  have finishDir : finish.forward = true :=
-    decide_eq_true (show last.finish < bound + 1 by omega)
   have rightBound (r : Run) (rm : r ∈ capped) : r.right ≤ bound + 2 := by
-    change r ∈ start :: (core ++ [finish]) at rm
+    change r ∈ start :: (core ++ if finishCap then [finish] else []) at rm
     rcases List.mem_cons.mp rm with rfl | rest
     · change max (bound + 2) head.start ≤ bound + 2
       omega
     rcases List.mem_append.mp rest with inCore | eq
     · exact (within r inCore).trans (by omega)
-    · obtain rfl := List.mem_singleton.mp eq
-      change max last.finish (bound + 1) ≤ bound + 2
-      omega
+    · cases cap : finishCap
+      · simp [cap] at eq
+      · obtain rfl := List.mem_singleton.mp (by simpa only [cap, ite_true] using eq)
+        change max last.finish (bound + 1) ≤ bound + 2
+        have lastBound := (le_max_right _ _).trans (within last lastMem)
+        omega
   have normOk : check norm = true := check_orientRight
     (fun r rm p pm => ((r.point_between_edges (List.all_eq_true.mp conditions.ordered r rm) pm).2).trans
       (rightBound r rm)) path conditions (by simp [capped])
-  have read : whole = .east :: (w ++ [.west]) :=
-    (word_orientRight capped _).trans (word_double_cap (by simp [core]) rfl rfl
-      (fun r mem => (low r mem).trans (Nat.lt_succ_self _)) low)
-  have length : whole.length = w.length + 2 := by simp [read]
-  let interval : JunctionInterval whole.length w.length := ⟨1, by omega⟩
-  let endCut : Fin whole.length := ⟨w.length + 1, by omega⟩
-  have lastEq : endCut.succ = Fin.last whole.length := Fin.ext length.symm
+  have read : whole = .east :: (w ++ if finishCap then [.west] else []) := by
+    rw [show whole = word capped from word_orientRight capped _]
+    cases cap : finishCap
+    · have headLow := low head List.mem_cons_self
+      simp [capped, cap, core, w, word, start, show head.height < level + 1 by omega]
+    · simpa only [capped, cap, ite_true] using
+        word_double_cap (core := core) (a := start) (b := finish) (by simp [core]) rfl rfl
+          (fun r mem => (low r mem).trans (Nat.lt_succ_self _)) low
+  have length : whole.length = w.length + (if finishCap then 2 else 1) := by
+    rw [read]
+    cases finishCap <;> simp
+  let interval : JunctionInterval whole.length w.length := ⟨1, by rw [length]; cases finishCap <;> simp <;> omega⟩
   obtain ⟨xs, hs, ord, inj, stations, drawn⟩ := exists_indexed_drawing_of_check normOk
   have compat : CompatibleDrawingOrders whole := read.symm ▸ orders
   obtain ⟨layout, nesting⟩ := compat xs hs ord inj (fun {_ _} => stations) (drawn.symm ▸ normOk) first
@@ -385,7 +428,7 @@ theorem exposed_orders_of_compatible_double_cap
   have allData : (Segment.all norm).map data =
       [(start.height, mirror start.start, mirror start.finish)] ++
         ((Segment.all core).map data).map reflect ++
-        [(finish.height, mirror finish.start, mirror finish.finish)] := by
+        (if finishCap then [(finish.height, mirror finish.start, mirror finish.finish)] else []) := by
     have atHead : (capped.head?.map Run.forward).getD false = false := startDir
     have reflected := orientRight_traversalData capped (bound + 2)
     simp only [atHead, Bool.false_eq_true, ite_false] at reflected
@@ -393,7 +436,7 @@ theorem exposed_orders_of_compatible_double_cap
     rw [reflected]
     dsimp only [data, Segment.height]
     rw [Segment.all_traversalData capped, Segment.all_traversalData core]
-    simp [capped, start, finish, Run.points, reflect, List.flatMap_append]
+    cases finishCap <;> simp [capped, start, finish, Run.points, reflect, List.flatMap_append]
   have oldLength : ((Segment.all core).map data).length = w.length + 1 := by
     rw [List.length_map, Segment.all_length (by simp [core])]
   have mapped (p : Gap w) :
@@ -444,61 +487,32 @@ theorem exposed_orders_of_compatible_double_cap
     rw [ends] at edges
     exact ⟨congrArg Prod.fst eq, by simpa [min_eq_left le] using edges.1.symm,
       by simpa [max_eq_right le] using edges.2.symm⟩
-  have capLast : (new endCut.succ).height = finish.height ∧
-      (new endCut.succ).left = mirror finish.finish ∧ (new endCut.succ).right = mirror last.finish := by
-    have entry := columnData_drawn ord inj normOk drawn endCut.succ endCut.succ rfl
-    change ((Segment.all norm).map data)[endCut.succ.val]? = _ at entry
-    have finalIndex : endCut.succ.val = (w.length + 1) + 1 := rfl
-    simp only [allData, List.cons_append, List.nil_append, finalIndex,
-      List.getElem?_cons_succ] at entry
-    have len : (((Segment.all core).map data).map reflect).length = w.length + 1 := by
-      rw [List.length_map, oldLength]
-    rw [List.getElem?_append_right len.le, len, Nat.sub_self] at entry
-    have eq : (data (new endCut.succ)) = (finish.height, mirror finish.start, mirror finish.finish) :=
-      (Option.some.inj entry).symm
-    have edges := traversalExtrema (drawn.symm ▸ normOk) (new endCut.succ)
-    have ends := congrArg Prod.snd eq
-    change (new endCut.succ).traversalEndpoints = (mirror last.finish, mirror finish.finish) at ends
-    have le : mirror finish.finish ≤ mirror last.finish := by dsimp [mirror, finish]; omega
-    rw [ends] at edges
-    exact ⟨congrArg Prod.fst eq, by simpa [min_eq_right le] using edges.1.symm,
-      by simpa [max_eq_left le] using edges.2.symm⟩
-  have inside (p : Gap w) :
-      InsideTunnel (wallInterval layout.wallRank (interval.gap p)) (wallInterval layout.wallRank 0) ∧
-      InsideTunnel (wallInterval layout.wallRank (interval.gap p)) (wallInterval layout.wallRank endCut.succ) := by
+  have lastBound : last.finish ≤ bound := (le_max_right _ _).trans (within last lastMem)
+  have enclosedStart (p : Gap w) :
+      InsideTunnel (wallInterval layout.wallRank (interval.gap p)) (wallInterval layout.wallRank 0) := by
     have lowOld := low (old p).run (old p).runMem
-    have highRight := pastEnds (old p)
+    have pastStart := staggered.trans (pastEnds (old p))
     obtain ⟨pLeft, pRight⟩ := oldBounds p
     obtain ⟨lh, ll, lr⟩ := capFirst
-    obtain ⟨rh, rl, rr⟩ := capLast
     obtain ⟨pl, pr⟩ := positions p
     have beforeLow : (new (interval.gap p)).height < (new 0).height := by
       rw [(mapped p).1, lh]
       exact lowOld.trans (Nat.lt_succ_self _)
-    have afterLow : (new (interval.gap p)).height < (new endCut.succ).height := by
-      rw [(mapped p).1, rh]
-      exact lowOld
     have beforeOverlap : (new (interval.gap p)).Overlaps (new 0) := by
       unfold Overlaps
       rw [pl, pr, ll, lr]
       dsimp [mirror, start]
       omega
-    have afterOverlap : (new (interval.gap p)).Overlaps (new endCut.succ) := by
-      unfold Overlaps
-      rw [pl, pr, rl, rr]
-      dsimp [mirror, finish]
-      omega
-    exact ⟨nesting _ _ (by simpa only [new, Segment.height, gapSegment_height] using beforeLow) beforeOverlap,
-      nesting _ _ (by simpa only [new, Segment.height, gapSegment_height] using afterLow) afterOverlap⟩
+    exact nesting _ _ (by simpa only [new, Segment.height, gapSegment_height] using beforeLow) beforeOverlap
   have letters : interval.letters whole.get = w.get := by
     funext i
-    have atI : 1 + i.val < whole.length := by have := i.isLt; omega
+    have atI : 1 + i.val < whole.length := by rw [length]; cases finishCap <;> simp <;> omega
     have equality : whole[1 + i.val]? = some (w.get i) := by
       rw [read, Nat.add_comm 1, List.getElem?_cons_succ, List.getElem?_append_left i.isLt,
         List.getElem?_eq_getElem i.isLt]
       rfl
     exact Option.some.inj ((List.getElem?_eq_getElem atI).symm.trans equality)
-  let firstCut : Fin whole.length := ⟨0, by omega⟩
+  let firstCut : Fin whole.length := ⟨0, by rw [read]; simp⟩
   have firstGap : firstCut.castSucc = 0 := Fin.ext rfl
   have phase : tunnelPhase first whole.get (interval.gap 0) = first := by
     have loc : interval.gap 0 = firstCut.succ := Fin.ext rfl
@@ -508,10 +522,65 @@ theorem exposed_orders_of_compatible_double_cap
       exact Option.some.inj ((List.getElem?_eq_getElem firstCut.isLt).symm.trans wordAt)
     rw [loc, tunnelPhase_succ, east, firstGap]
     simp [tunnelPhase_zero, Junction.switchWalls]
-  have result := interval.exists_layout_exposed_of_enclosing_end_tunnels layout firstCut endCut rfl
-    (by change 1 + w.length = w.length + 1; omega)
-    (by intro q mem; obtain ⟨p, rfl⟩ := interval.mem_columns.mp mem; simpa only [firstGap] using (inside p).1)
-    (by intro q mem; obtain ⟨p, rfl⟩ := interval.mem_columns.mp mem; exact (inside p).2)
+  have enclosingStart (p : Gap whole) (mem : p ∈ interval.columns) :
+      InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank firstCut.castSucc) := by
+    obtain ⟨p, rfl⟩ := interval.mem_columns.mp mem
+    simpa only [firstGap] using enclosedStart p
+  have result :
+      ∃ out : TunnelWallOrder (tunnelPhase first whole.get (interval.gap 0)) (interval.letters whole.get),
+        out.InitialPageExposed ∧ (finishCap = true → out.TerminalPageExposed) ∧
+        ∀ a b : Wall w.length, out.wallRank a < out.wallRank b ↔
+          layout.wallRank (interval.wall a) < layout.wallRank (interval.wall b) := by
+    by_cases both : finishCap = true
+    · let endCut : Fin whole.length := ⟨w.length + 1, by rw [length, both]; change w.length + 1 < w.length + 2; omega⟩
+      have capLast : (new endCut.succ).height = finish.height ∧
+          (new endCut.succ).left = mirror finish.finish ∧ (new endCut.succ).right = mirror last.finish := by
+        have entry := columnData_drawn ord inj normOk drawn endCut.succ endCut.succ rfl
+        change ((Segment.all norm).map data)[endCut.succ.val]? = _ at entry
+        have finalIndex : endCut.succ.val = (w.length + 1) + 1 := rfl
+        simp only [allData, both, ite_true, List.cons_append, List.nil_append, finalIndex,
+          List.getElem?_cons_succ] at entry
+        have len : (((Segment.all core).map data).map reflect).length = w.length + 1 := by
+          rw [List.length_map, oldLength]
+        rw [List.getElem?_append_right len.le, len, Nat.sub_self] at entry
+        have eq : (data (new endCut.succ)) = (finish.height, mirror finish.start, mirror finish.finish) :=
+          (Option.some.inj entry).symm
+        have edges := traversalExtrema (drawn.symm ▸ normOk) (new endCut.succ)
+        have ends := congrArg Prod.snd eq
+        change (new endCut.succ).traversalEndpoints = (mirror last.finish, mirror finish.finish) at ends
+        have le : mirror finish.finish ≤ mirror last.finish := by dsimp [mirror, finish]; omega
+        rw [ends] at edges
+        exact ⟨congrArg Prod.fst eq, by simpa [min_eq_right le] using edges.1.symm,
+          by simpa [max_eq_left le] using edges.2.symm⟩
+      have enclosedFinish (p : Gap w) :
+          InsideTunnel (wallInterval layout.wallRank (interval.gap p)) (wallInterval layout.wallRank endCut.succ) := by
+        have lowOld := low (old p).run (old p).runMem
+        have highRight := pastEnds (old p)
+        obtain ⟨pLeft, pRight⟩ := oldBounds p
+        obtain ⟨rh, rl, rr⟩ := capLast
+        obtain ⟨pl, pr⟩ := positions p
+        have afterLow : (new (interval.gap p)).height < (new endCut.succ).height := by
+          rw [(mapped p).1, rh]
+          exact lowOld
+        have afterOverlap : (new (interval.gap p)).Overlaps (new endCut.succ) := by
+          unfold Overlaps
+          rw [pl, pr, rl, rr]
+          dsimp [mirror, finish]
+          omega
+        exact nesting _ _ (by simpa only [new, Segment.height, gapSegment_height] using afterLow) afterOverlap
+      obtain ⟨out, initial, terminal, compares⟩ :=
+        interval.exists_layout_exposed_of_enclosing_end_tunnels layout firstCut endCut rfl
+          (by change 1 + w.length = w.length + 1; omega)
+          enclosingStart
+          (by intro q mem; obtain ⟨p, rfl⟩ := interval.mem_columns.mp mem; exact enclosedFinish p)
+      exact ⟨out, initial, fun _ => terminal, compares⟩
+    · let restricted := interval.restrictPartialWallOrder (TunnelInsertion.PartialWallOrder.restrict layout interval.columns)
+      obtain ⟨out, comparison⟩ := restricted.complete (fun p => Finset.mem_univ p)
+      have compares (a b : Wall w.length) : out.wallRank a < out.wallRank b ↔
+          layout.wallRank (interval.wall a) < layout.wallRank (interval.wall b) :=
+        comparison (Finset.mem_univ _) (Finset.mem_univ _)
+      exact ⟨out, interval.initial_page_exposed_of_enclosing_previous layout firstCut rfl enclosingStart out compares,
+        fun impossible => (both impossible).elim, compares⟩
   rw [letters, phase] at result
   obtain ⟨out, initial, terminal, compare⟩ := result
   refine ⟨out, initial, terminal, ?_⟩
@@ -532,6 +601,31 @@ theorem exposed_orders_of_compatible_double_cap
     constructor <;> omega
   have inner := nesting _ _ (by simpa only [new, Segment.height, gapSegment_height] using leveled) overlaps
   exact ⟨(compare (false, q) (false, p)).mpr inner.1, (compare (true, p) (true, q)).mpr inner.2⟩
+
+/-- A path returning near its initial endpoint has a wall order
+exposing both ends whenever the word with its two caps has a compatible
+order. The old overlap nesting is preserved. -/
+theorem exposed_orders_of_compatible_double_cap
+    {head last : Run} {middle : List Run} {bound level : Nat}
+    (valid : check (head :: (middle ++ [last])) = true)
+    (heading : head.forward = true) (ending : last.forward = false)
+    (staggered : head.start < last.finish)
+    (within : ∀ r ∈ head :: (middle ++ [last]), r.right ≤ bound)
+    (low : ∀ r ∈ head :: (middle ++ [last]), r.height < level)
+    (clearStart : ∀ r ∈ head :: (middle ++ [last]), head.height < r.height → r.covers head.start = false)
+    (clearFinish : ∀ r ∈ head :: (middle ++ [last]), last.height < r.height → r.covers last.finish = false)
+    (pastEnds : ∀ s : Segment (head :: (middle ++ [last])), last.finish < s.right)
+    (orders : CompatibleDrawingOrders (.east :: (word (head :: (middle ++ [last])) ++ [.west])))
+    (first : Bool) :
+    let w := word (head :: (middle ++ [last]))
+    ∃ out : TunnelWallOrder first w.get,
+      out.InitialPageExposed ∧ out.TerminalPageExposed ∧
+      ∀ p q : Gap w, (Segment.ofColumn valid p).height < (Segment.ofColumn valid q).height →
+        (Segment.ofColumn valid p).Overlaps (Segment.ofColumn valid q) →
+        InsideTunnel (wallInterval out.wallRank p) (wallInterval out.wallRank q) := by
+  obtain ⟨out, initial, terminal, nested⟩ := orders_of_compatible_return_caps
+    valid heading ending staggered within low clearStart clearFinish pastEnds true orders first
+  exact ⟨out, initial, terminal rfl, nested⟩
 
 end MapFolding.RayDiagram
 
@@ -997,6 +1091,30 @@ theorem traversal_orders_of_checked {runs : List Run} (valid : check runs = true
     apply (castOverlap drawn _ _).mp
     rwa [read, read]
 
+/-- The initial cap exposes the entering port. The second cap also
+exposes the leaving port. -/
+inductive ReturnCaps where
+  | none
+  | initial
+  | both
+  deriving DecidableEq
+
+def ReturnCaps.word (caps : ReturnCaps) (core : List Junction) : List Junction :=
+  match caps with
+  | .none => core
+  | .initial => .east :: core
+  | .both => .east :: (core ++ [.west])
+
+def ReturnCaps.cost : ReturnCaps → Nat
+  | .none => 0
+  | .initial => 1
+  | .both => 2
+
+def ReturnCaps.Exposes (caps : ReturnCaps) {n : Nat} {first : Bool} {labels : Fin n → Junction}
+    (layout : TunnelWallOrder first labels) : Prop :=
+  (caps ≠ .none → layout.InitialPageExposed) ∧
+    (caps = .both → layout.TerminalPageExposed)
+
 /-- Stagger the initial endpoint of a return path. A compatible order
 for the uncapped word preserves nesting, and a compatible capped order
 also exposes its ports. -/
@@ -1012,13 +1130,13 @@ theorem orders_of_left_return
       m.1 ∉ (head :: (middle ++ [last])).map Run.finish)
     (joinsCore : ∀ a b, (a,b) ∈ (head :: (middle ++ [last])).zip (middle ++ [last]) →
       joins (head :: (middle ++ [last])) a b = true)
-    (capped : Bool)
+    (caps : ReturnCaps)
     (orders : let core := word (head :: (middle ++ [last]))
-      CompatibleDrawingOrders (if capped then .east :: (core ++ [.west]) else core))
+      CompatibleDrawingOrders (caps.word core))
     (first : Bool) :
     let core := head :: (middle ++ [last])
     ∃ out : TunnelWallOrder first (word core).get,
-      (capped = true → out.InitialPageExposed ∧ out.TerminalPageExposed) ∧ RespectsTraversalNesting out (List.cons_ne_nil _ _) := by
+      caps.Exposes out ∧ RespectsTraversalNesting out (List.cons_ne_nil _ _) := by
   obtain ⟨valid, reads⟩ :=
     check_staggered_left_return conditions heading ending starts finishes positive middleInside
       ends marksClear joinsCore
@@ -1085,16 +1203,27 @@ theorem orders_of_left_return
       exact le.trans_lt (lower.trans_lt width)
   have coreOrders :
       ∃ layout : TunnelWallOrder first (word staggered).get,
-        (capped = true → layout.InitialPageExposed ∧ layout.TerminalPageExposed) ∧
+        caps.Exposes layout ∧
         RespectsTraversalNesting layout (List.cons_ne_nil _ _) := by
-    cases cap : capped
+    have staggeredRead : word staggered = word (head :: (middle ++ [last])) := reads
+    have withCap (atEnd : Bool)
+        (compatible : CompatibleDrawingOrders
+          (.east :: (word staggered ++ if atEnd then [.west] else []))) :
+        ∃ layout : TunnelWallOrder first (word staggered).get,
+          layout.InitialPageExposed ∧ (atEnd = true → layout.TerminalPageExposed) ∧
+          RespectsTraversalNesting layout (List.cons_ne_nil _ _) :=
+      orders_of_compatible_return_caps (bound := bound) (level := level) valid startDir ending
+        (by rw [startAt, finishes]; omega) within low startClear finishClear pastEnds atEnd compatible first
+    cases cap : caps
     · obtain ⟨_, layout, nesting⟩ := traversal_orders_of_checked valid
-        (by simpa only [cap, Bool.false_eq_true, ite_false, reads] using orders) first
-      exact ⟨layout, fun impossible => Bool.noConfusion impossible, nesting⟩
-    · obtain ⟨layout, initial, terminal, nesting⟩ := exposed_orders_of_compatible_double_cap (bound := bound)
-        (level := level) valid startDir ending (by rw [startAt, finishes]; omega)
-        within low startClear finishClear pastEnds (by simpa only [cap, ite_true, reads] using orders) first
-      exact ⟨layout, fun _ => ⟨initial, terminal⟩, nesting⟩
+        (by simpa only [cap, ReturnCaps.word, reads] using orders) first
+      exact ⟨layout, ⟨fun impossible => (impossible rfl).elim, fun impossible => ReturnCaps.noConfusion impossible⟩, nesting⟩
+    · obtain ⟨layout, initial, _, nesting⟩ := withCap false
+        (by simpa only [cap, ReturnCaps.word, Bool.false_eq_true, ite_false, List.append_nil, staggeredRead] using orders)
+      exact ⟨layout, ⟨fun _ => initial, fun impossible => ReturnCaps.noConfusion impossible⟩, nesting⟩
+    · obtain ⟨layout, initial, terminal, nesting⟩ := withCap true
+        (by simpa only [cap, ReturnCaps.word, ite_true, staggeredRead] using orders)
+      exact ⟨layout, ⟨fun _ => initial, fun _ => terminal rfl⟩, nesting⟩
   obtain ⟨layout, exposed, nesting⟩ := coreOrders
   let widened := {head with start := line - 1} :: (middle ++ [last])
   have widenedOrder : widened.all Run.wellOrdered = true := by
@@ -1104,7 +1233,7 @@ theorem orders_of_left_return
   let HasOrder (r : Run) :=
     let runs := r :: (middle ++ [last])
     ∃ out : TunnelWallOrder first (word runs).get,
-      (capped = true → out.InitialPageExposed ∧ out.TerminalPageExposed) ∧ RespectsTraversalNesting out (List.cons_ne_nil _ _)
+      caps.Exposes out ∧ RespectsTraversalNesting out (List.cons_ne_nil _ _)
   have beforeMove : HasOrder start := ⟨layout, exposed, nesting⟩
   have transfer : HasOrder {head with start := line - 1} := moved ▸ beforeMove
   obtain ⟨out, exposed, contains⟩ := transfer
@@ -1140,7 +1269,7 @@ theorem exposed_orders_of_left_return
     ∃ out : TunnelWallOrder first (word core).get,
       out.InitialPageExposed ∧ out.TerminalPageExposed ∧ RespectsTraversalNesting out (List.cons_ne_nil _ _) := by
   obtain ⟨out, exposed, nesting⟩ := orders_of_left_return conditions heading ending starts finishes positive
-    middleInside headLower ends marksClear joinsCore true orders first
-  exact ⟨out, (exposed rfl).1, (exposed rfl).2, nesting⟩
+    middleInside headLower ends marksClear joinsCore .both orders first
+  exact ⟨out, exposed.1 (by decide), exposed.2 rfl, nesting⟩
 
 end MapFolding.RayDiagram

@@ -41,7 +41,7 @@ theorem exists_layout_of_falling_covering_excursion (cut : TwoCeilingCut x g q)
     (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
     (fits : cut.HasFallingCoveringExcursion h) (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
-  obtain ⟨old, fall, nonemptyMiddle, ⟨capped, sizeOutside, insidePaths⟩, paths⟩ := fits
+  obtain ⟨old, fall, nonemptyMiddle, ⟨caps, sizeOutside, insidePaths⟩, paths⟩ := fits
   obtain ⟨head, tail, drawn⟩ := List.exists_cons_of_ne_nil (l := drawWord x h)
     (fun empty => by rw [empty] at checked; contradiction)
   obtain ⟨pre, last, bound, mirror, xs, hs, ord, inj', gaps, points, reversedCheck, reversedDraw,
@@ -116,7 +116,7 @@ theorem exists_layout_of_falling_covering_excursion (cut : TwoCeilingCut x g q)
       simp [enter, leave] at opposite ⊢
   have transported : ∃ e : TwoRayExcursion (drawWord ys hs) line',
       e.entering.height < e.leaving.height ∧ e.middle ≠ [] ∧
-      (if capped then 2 else 0) < (e.pre ++ e.post).length + 4 * ((e.pre ++ e.post).map (fun r => r.marks.length)).sum ∧
+      caps.cost < (e.pre ++ e.post).length + 4 * ((e.pre ++ e.post).map (fun r => r.marks.length)).sum ∧
       e.entering.forward = (old.entering.forward ^^ mirror) := by
     rw [doubledDraw, ← lineRead]
     refine ⟨next, fall, ?_, ?_, forward⟩
@@ -139,10 +139,13 @@ theorem exists_layout_of_falling_covering_excursion (cut : TwoCeilingCut x g q)
   rcases outcome with empty | ⟨_, _, _, exterior⟩
   · exact (middle' empty).elim
   have interior : reversed.HasInteriorAssembly hs candidate := by
-    refine ⟨capped, enough', ?_⟩
-    intro bare
-    have reversedPaths := cut.rising_paths_reversed spans levels (insidePaths bare)
-    rwa [← heading'] at reversedPaths
+    refine ⟨caps, enough', ?_⟩
+    intro missing
+    have reversedPaths := cut.rising_paths_reversed spans levels (insidePaths missing)
+    rw [← heading'] at reversedPaths
+    by_cases bare : caps = .none
+    · simpa only [ite_eq_left bare] using reversedPaths
+    · simpa only [ite_eq_right bare] using reversedPaths
   have rising : reversed.HasRisingCoveringShortcut hs :=
     ⟨candidate, _, exterior, rise', interior, reversedPaths⟩
   obtain ⟨walls, nested⟩ := reversed.exists_layout_of_rising_covering_shortcut ord inj' reversedLow reversedBelow rising first

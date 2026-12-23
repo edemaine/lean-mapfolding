@@ -27,9 +27,9 @@ private theorem drawingSize_word_of_nonempty {runs : List Run} (nonempty : runs 
 pay for the optional caps. -/
 theorem drawingSize_return_inside_lt {pre middle post inside : List Run} {a b : Run} {lo hi : Nat}
     (shape : inside = a.clipped lo hi :: (middle ++ [b.clipped lo hi]))
-    (capped : Bool)
-    (exterior : (if capped then 2 else 0) < (pre ++ post).length + 4 * ((pre ++ post).map (fun r => r.marks.length)).sum) :
-    drawingSize (if capped then .east :: (word inside ++ [.west]) else word inside) < drawingSize (word (pre ++ a :: (middle ++ b :: post))) := by
+    (caps : ReturnCaps)
+    (exterior : caps.cost < (pre ++ post).length + 4 * ((pre ++ post).map (fun r => r.marks.length)).sum) :
+    drawingSize (caps.word (word inside)) < drawingSize (word (pre ++ a :: (middle ++ b :: post))) := by
   let full := pre ++ a :: (middle ++ b :: post)
   have fullSize := drawingSize_word_of_nonempty (runs := full) (by simp [full])
   have insideSize := drawingSize_word_of_nonempty (runs := inside) (by rw [shape]; simp)
@@ -43,9 +43,9 @@ theorem drawingSize_return_inside_lt {pre middle post inside : List Run} {a b : 
   simp only [List.length_append, List.length_cons, List.length_nil, List.map_append,
     List.map_cons, List.map_nil, List.sum_append, List.sum_cons, List.sum_nil, Nat.add_zero]
     at fullSize insideSize exterior
-  have capCost : drawingSize (if capped then .east :: (word inside ++ [.west]) else word inside) =
-      drawingSize (word inside) + (if capped then 2 else 0) := by
-    cases capped <;> simp [drawingSize, List.countP_append, Junction.switchWalls, Nat.add_right_comm, Nat.add_assoc]
+  have capCost : drawingSize (caps.word (word inside)) =
+      drawingSize (word inside) + caps.cost := by
+    cases caps <;> simp [ReturnCaps.word, ReturnCaps.cost, drawingSize, List.countP_append, Junction.switchWalls, Nat.add_right_comm, Nat.add_assoc]
   rw [capCost]
   omega
 
@@ -55,7 +55,7 @@ theorem drawingSize_capped_inside_lt {pre middle post inside : List Run} {a b : 
     (shape : inside = a.clipped lo hi :: (middle ++ [b.clipped lo hi]))
     (exterior : 2 < (pre ++ post).length + 4 * ((pre ++ post).map (fun r => r.marks.length)).sum) :
     drawingSize (.east :: word inside ++ [.west]) < drawingSize (word (pre ++ a :: (middle ++ b :: post))) := by
-  exact drawingSize_return_inside_lt shape true exterior
+  exact drawingSize_return_inside_lt shape .both exterior
 
 /-- The inside of a rightward rising excursion has both boundary pages
 exposed if the two added caps cost less than the removed exterior runs. -/
