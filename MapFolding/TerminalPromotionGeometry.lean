@@ -1,4 +1,5 @@
 import MapFolding.TerminalShortcutExpansion
+import MapFolding.PromotionPrefixBalance
 
 /-! In a four-turn valley, only two stations can split visibility above
 the insertion gap of a shortened terminal run. -/
@@ -66,7 +67,8 @@ def FourTurnPromotionGeometry (past : List Run) (r : Run) (pre post : List Mark)
     (¬ Arrangable 0 0 gap ((visibleInTraversalOrder (past ++ [r]) r g.1 g.2).map Prod.snd) ∨
       (g.1 < c.finish ∧ c.finish < g.2) ∨ (g.1 < station ∧ station < g.2)) ∧
     ∀ added, added.map Prod.snd = gap → VisibleRayPlacement (past ++ [r]) r g.1 g.2 added →
-      MarkerSupportSpans added c.finish ∨ MarkerSupportSpans added station
+      (MarkerSupportSpans added c.finish ∧ balanceWhere (fun m => m.1 < c.finish) added ≠ 0) ∨
+        (MarkerSupportSpans added station ∧ balanceWhere (fun m => m.1 < station) added ≠ 0)
 
 /-- In a checked four-turn valley at a blocked terminal cut, the floor
 is lower than the terminal run. If a placement exists, a change in the
@@ -154,39 +156,57 @@ theorem BlockedTerminalPromotionAt.four_turn_geometry
     exact ⟨lo,hi⟩
   have spans (added : List Mark) (labels : added.map Prod.snd = gap)
       (placed : VisibleRayPlacement base r g.1 g.2 added) :
-      MarkerSupportSpans added c.finish ∨ MarkerSupportSpans added station := by
+      (MarkerSupportSpans added c.finish ∧ balanceWhere (fun m => m.1 < c.finish) added ≠ 0) ∨
+        (MarkerSupportSpans added station ∧ balanceWhere (fun m => m.1 < station) added ≠ 0) := by
     classical
-    by_contra! avoided
-    have noWest : ¬ MarkerSupportSpans added c.start := by
+    by_contra avoided
+    have addedZero : balance (added.map Prod.snd) = 0 := labels ▸ balanced
+    have zero (x : Nat) (mem : x ∈ [c.finish,station]) : balanceWhere (fun m => m.1 < x) added = 0 := by
+      by_contra unequal
+      have span := MarkerSupportSpans.of_nonzero_prefix addedZero unequal
+      rcases List.mem_cons.mp mem with rfl | tail
+      · exact avoided (Or.inl ⟨span,unequal⟩)
+      · obtain rfl := List.mem_singleton.mp tail
+        exact avoided (Or.inr ⟨span,unequal⟩)
+    have actual (x : Nat) (mem : x ∈ [c.finish,station]) : x ∈ stationAbscissas base := by
+      rcases List.mem_cons.mp mem with rfl | tail
+      · simp [base,stationAbscissas]
+      · obtain rfl := List.mem_singleton.mp tail
+        by_cases below : a.height < r.height <;> simp [station,below,base,stationAbscissas]
+    have fresh (x : Nat) (mem : x ∈ [c.finish,station]) (m : Mark) (hm : m ∈ added) : m.1 ≠ x := by
+      obtain ⟨s,sm,mark,_,_,_⟩ := mem_visibleInTraversalOrder.mp (placed.2.1.subset hm)
+      exact mark_avoids_station_of_check checked sm mark (actual x mem)
+    have west (span : MarkerSupportSpans added c.start) : c.start ∈ [c.finish,station] := by
       by_cases below : a.height < r.height
-      · simpa only [station,below,ite_true,nearBC.1] using avoided.2
+      · simp [station,below,nearBC.1]
       · obtain ⟨low,mem,sub,lo,_⟩ := coverAt g.1 le_rfl width
         have eq := (lowerRun mem sub).resolve_left (fun h => below (h ▸ sub))
         rw [eq,Run.left,min_eq_right bOrder,nearBC.1] at lo
-        exact fun spans => (not_lt_of_ge lo) (spans.inside_gap (source added placed)).1
+        exact ((not_lt_of_ge lo) (span.inside_gap (source added placed)).1).elim
     have ends (s : Run) (mem : s ∈ base) (above : r.height < s.height) :
-        ¬ MarkerSupportSpans added s.start ∧ ¬ MarkerSupportSpans added s.finish := by
+        (MarkerSupportSpans added s.start → s.start ∈ [c.finish,station]) ∧
+        (MarkerSupportSpans added s.finish → s.finish ∈ [c.finish,station]) := by
       simp only [base,List.mem_cons,List.not_mem_nil,or_false] at mem
       rcases mem with rfl | rfl | rfl | rfl | rfl
-      · refine ⟨?_,fun spans => (not_lt_of_ge hiBound) (spans.inside_gap (source added placed)).2⟩
-        simpa only [station,ite_eq_right (not_lt_of_ge above.le)] using avoided.2
+      · refine ⟨fun _ => ?_,fun span => ((not_lt_of_ge hiBound) (span.inside_gap (source added placed)).2).elim⟩
+        simp [station,ite_eq_right (not_lt_of_ge above.le)]
       · exact (not_lt_of_ge floorBelow.le above).elim
-      · exact ⟨noWest,avoided.1⟩
-      · exact ⟨by simpa only [← nearCD.1] using avoided.1,fun spans => by
-          have mid := (spans.inside_gap (source added placed)).1
-          rw [nearDR.1] at mid
-          omega⟩
+      · exact ⟨west,fun _ => List.mem_cons_self⟩
+      · refine ⟨fun _ => by simp [← nearCD.1],fun span => ?_⟩
+        have mid := (span.inside_gap (source added placed)).1
+        rw [nearDR.1] at mid
+        omega
       · exact ((Nat.lt_irrefl _) above).elim
     obtain ⟨s,mem,above,x,y,segment,affected,wrong⟩ := obstruction added labels placed
-    have addedZero : balance (added.map Prod.snd) = 0 := labels ▸ balanced
-    exact wrong (promotion_balance_above_of_clear_support checked rMem seg (source added placed) addedZero ends
+    exact wrong (promotion_balance_above_of_zero_station_prefixes checked rMem seg [c.finish,station]
+      added (source added placed) addedZero fresh zero ends
       s mem (fun eq => above.ne' (congrArg Run.height eq)) x y segment affected)
   refine ⟨a,b,c,d,rfl,floorBelow,hiBound,?_,spans⟩
   classical
   by_cases fit : Arrangable 0 0 gap ((visibleInTraversalOrder base r g.1 g.2).map Prod.snd)
   · obtain ⟨added,labels,placed⟩ := exists_visible_ray_placement checked r g.1 g.2 nonempty fit
     exact Or.inr ((spans added labels placed).imp
-      (fun h => h.inside_gap (source added placed)) (fun h => h.inside_gap (source added placed)))
+      (fun h => h.1.inside_gap (source added placed)) (fun h => h.1.inside_gap (source added placed)))
   · exact Or.inl fit
 
 /-- A blocked promotion with the geometry of its four-turn drawing. -/

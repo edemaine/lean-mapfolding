@@ -242,6 +242,7 @@ import MapFolding.FiveRayCompleteness
 import MapFolding.NorthCompletenessReduction
 import MapFolding.ShortcutComposition
 import MapFolding.FloorShortcutExpansion
+import MapFolding.PromotionPrefixBalance
 import MapFolding.FloorPromotionGeometry
 import MapFolding.ExteriorFloorTerminalComposition
 import MapFolding.NorthExteriorFloorReduction
