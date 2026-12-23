@@ -239,6 +239,73 @@ theorem exterior_paths_of_one_turn_at_each_end (cut : TwoCeilingCut x g q)
       exact (touches q g ends.1 ends.2 both (both.trans low) exterior).symm
   exact nearPort.elim id (fun path => .tail path ⟨cut.overlap.symm, low⟩)
 
+private theorem exists_layout_of_compatible_cut_pieces (cut : TwoCeilingCut x g q)
+    (order : WordDrawingOrder x h) (inj : Function.Injective h) (checked : check (drawWord x h) = true)
+    (low : h (gapRun w q) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
+    (invisible : ∀ j : Fin w.length, ¬ VisibleToGap x h j g)
+    (prior : ∀ u : List Junction, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u)
+    {e : TwoRayExcursion (drawWord (fun p => 2 * x p) h) (2 * cut.left + 1)} {short : List Junction}
+    (exterior : HasExteriorWallOrder e x h g q short) (fits : cut.HasInteriorAssembly h e)
+    (paths : ∀ p : Gap w, DiagramCut.HasGap (fun t => 2 * x t) (2 * cut.left + 1) (!e.entering.forward) p →
+      p ≠ g → p ≠ q → Rising x h p g) (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  have keep := exterior
+  obtain ⟨words, _, _, excursionRead, long, _, ports, _, leftHeight, rightHeight, _⟩ := exterior
+  rcases ports with ⟨atLeft, atRight⟩ | ⟨atLeft, atRight⟩
+  · have fall : e.leaving.height < e.entering.height := by
+      rw [← leftHeight, ← rightHeight, atLeft, atRight]
+      exact low
+    have nonempty : e.middle ≠ [] := by
+      intro empty
+      rw [excursionRead, empty] at long
+      exact (lt_irrefl _) long
+    exact cut.exists_layout_of_falling_covering_excursion order inj checked low below invisible prior
+      ⟨e, fall, nonempty, fits, paths⟩ first
+  · have rise : e.entering.height < e.leaving.height := by
+      rw [← leftHeight, ← rightHeight, atLeft, atRight]
+      exact low
+    exact cut.exists_layout_of_rising_covering_shortcut order inj low below ⟨e, short, keep, rise, fits, paths⟩ first
+
+/-- At most one run lies on each exterior side and at least one of
+the exterior runs is marked. -/
+def HasMarkedSingleRunExteriors (cut : TwoCeilingCut x g q) (h : RunIndex w → Nat) : Prop :=
+  ∃ e : TwoRayExcursion (drawWord (fun p => 2 * x p) h) (2 * cut.left + 1), ∃ short : List Junction,
+    HasExteriorWallOrder e x h g q short ∧ e.pre.length ≤ 1 ∧ e.post.length ≤ 1 ∧
+      ∃ r ∈ e.pre ++ e.post, r.marks ≠ []
+
+/-- One run on each exterior side supplies exterior enclosure. A ray
+in either run pays for two interior caps. -/
+theorem exists_layout_of_marked_single_run_exteriors (cut : TwoCeilingCut x g q)
+    (order : WordDrawingOrder x h) (inj : Function.Injective h) (checked : check (drawWord x h) = true)
+    (low : h (gapRun w q) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
+    (invisible : ∀ j : Fin w.length, ¬ VisibleToGap x h j g)
+    (prior : ∀ u : List Junction, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u)
+    (ends : cut.HasMarkedSingleRunExteriors h) (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  obtain ⟨e, short, exterior, preOne, postOne, r, member, marked⟩ := ends
+  have caps : InteriorCapsFit e .both := by
+    have pos := List.length_pos_iff.mpr marked
+    have le := List.le_sum_of_mem (List.mem_map_of_mem (f := fun s : Run => s.marks.length) member)
+    exact Or.inl (show 2 < _ by omega)
+  apply cut.exists_layout_of_compatible_cut_pieces order inj checked low below invisible prior exterior
+    ⟨.both, caps, fun absent => (absent rfl).elim⟩ _ first
+  obtain ⟨words, _, _, _, _, _, ports, _, _, _, _, outCols, _, ⟨front, back⟩, _⟩ := exterior
+  intro p onSide pg pq
+  have outside := words.mem_exteriorColumns.mp (outCols.symm ▸ DiagramCut.mem_pieceColumns.mpr onSide)
+  have rises (port : Gap w) (which : port = g ∨ port = q) (ov : GapOverlap x p port) : Rising x h p g := by
+    rcases which with rfl | rfl
+    · exact .single ⟨ov, (below p pg pq).trans low⟩
+    · exact .tail (.single ⟨ov, below p pg pq⟩) ⟨cut.overlap.symm, low⟩
+  rcases outside with before | after
+  · have which := ports.imp And.left And.left
+    refine rises words.leftPort which (front preOne p (lt_of_le_of_ne before ?_))
+    exact fun eq => which.elim (fun gEq => pg ((Fin.ext eq).trans gEq)) (fun qEq => pq ((Fin.ext eq).trans qEq))
+  · have which : words.rightPort = g ∨ words.rightPort = q := (ports.imp And.right And.right).symm
+    refine rises words.rightPort which (back postOne p (lt_of_le_of_ne after ?_))
+    exact fun eq => which.elim (fun gEq => pg ((Fin.ext eq.symm).trans gEq)) (fun qEq => pq ((Fin.ext eq.symm).trans qEq))
+
 /-- One cap suffices when the interior gaps reach the upper ceiling.
 It can replace a lone exterior turn at the lower port. Two caps give
 exposure without interior paths. -/
@@ -360,14 +427,6 @@ theorem exists_layout_of_ceilings_with_exterior_room (cut : TwoCeilingCut x g q)
       intro eq
       exact ports.elim (fun pair => pq ((Fin.ext eq).trans pair.2)) (fun pair => pg ((Fin.ext eq).trans pair.2))
     exact paths p (by omega) (by omega)
-  rcases levels with ⟨enter, leave⟩ | ⟨enter, leave⟩
-  · have nonempty : e.middle ≠ [] := by
-      intro empty
-      rw [excursionRead, empty] at long
-      exact (lt_irrefl _) long
-    exact cut.exists_layout_of_falling_covering_excursion order inj checked low below invisible prior
-      ⟨e, by rwa [enter, leave], nonempty, fits, outsidePaths⟩ first
-  · exact cut.exists_layout_of_rising_covering_shortcut order inj low below
-      ⟨e, _, exteriorKeep, by rwa [enter, leave], fits, outsidePaths⟩ first
+  exact cut.exists_layout_of_compatible_cut_pieces order inj checked low below invisible prior exteriorKeep fits outsidePaths first
 
 end MapFolding.ComponentAssembly.TwoCeilingCut

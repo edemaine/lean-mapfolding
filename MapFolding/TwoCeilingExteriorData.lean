@@ -221,15 +221,15 @@ theorem exists_exterior_order_of_clipped_data
 end TurnShortcutWords
 /-- Identify the two exterior ports in the original drawing using
 the positions of the unmarked crossing runs. -/
-theorem height_at_shortcut_ports
+private theorem columnData_at_shortcut_ports
     {w short : List Junction} {pre middle post : List Run} {a b : Run}
     {x : WordPoint w → Nat} {h : RunIndex w → Nat}
     (order : WordDrawingOrder x h) (drawn : drawWord x h = pre ++ a :: (middle ++ b :: post))
     (shape : TurnShortcutWords w short) (aBlank : a.marks = []) (bBlank : b.marks = [])
     (prefixSize : shape.before.length = (pre.map (fun r => r.marks.length + 1)).sum)
     (excursionSize : shape.excursion.length = (middle.map (fun r => r.marks.length + 1)).sum + 1) :
-    h (gapRun w shape.leftPort) = a.height ∧ h (gapRun w shape.rightPort) = b.height ∧
-      goingRight w shape.leftPort.val = a.forward ∧ goingRight w shape.rightPort.val = b.forward := by
+    (h (gapRun w shape.leftPort), x shape.leftPort.castSucc, x shape.leftPort.succ) = (a.height, a.start, a.finish) ∧
+      (h (gapRun w shape.rightPort), x shape.rightPort.castSucc, x shape.rightPort.succ) = (b.height, b.start, b.finish) := by
   let lead := pre.flatMap runData
   let mid := middle.flatMap runData
   let tail := post.flatMap runData
@@ -256,6 +256,18 @@ theorem height_at_shortcut_ports
     rw [List.append_assoc (lead ++ [(a.height, a.start, a.finish)] ++ mid),
       List.getElem?_append_right le_rfl, Nat.sub_self]
     rfl
+  exact ⟨Option.some.inj (firstDatum.symm.trans firstAt), Option.some.inj (lastDatum.symm.trans lastAt)⟩
+
+theorem height_at_shortcut_ports
+    {w short : List Junction} {pre middle post : List Run} {a b : Run}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (drawn : drawWord x h = pre ++ a :: (middle ++ b :: post))
+    (shape : TurnShortcutWords w short) (aBlank : a.marks = []) (bBlank : b.marks = [])
+    (prefixSize : shape.before.length = (pre.map (fun r => r.marks.length + 1)).sum)
+    (excursionSize : shape.excursion.length = (middle.map (fun r => r.marks.length + 1)).sum + 1) :
+    h (gapRun w shape.leftPort) = a.height ∧ h (gapRun w shape.rightPort) = b.height ∧
+      goingRight w shape.leftPort.val = a.forward ∧ goingRight w shape.rightPort.val = b.forward := by
+  obtain ⟨oldFirst, oldLast⟩ := columnData_at_shortcut_ports order drawn shape aBlank bBlank prefixSize excursionSize
   have direction (p : Gap w) (r : Run)
       (read : (h (gapRun w p), x p.castSucc, x p.succ) = (r.height, r.start, r.finish)) :
       goingRight w p.val = r.forward := by
@@ -266,9 +278,139 @@ theorem height_at_shortcut_ports
       simp only [gapLeft, gapRight, dir, Bool.false_eq_true, ite_false, ite_true, start, finish] at bounds
     · exact (decide_eq_false bounds.not_gt).symm
     · exact (decide_eq_true bounds).symm
-  have oldFirst := Option.some.inj (firstDatum.symm.trans firstAt)
-  have oldLast := Option.some.inj (lastDatum.symm.trans lastAt)
   exact ⟨congrArg Prod.fst oldFirst, congrArg Prod.fst oldLast, direction _ _ oldFirst, direction _ _ oldLast⟩
+
+private theorem gap_extrema {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (p : Gap w) :
+    x (gapLeft w p) = min (x p.castSucc) (x p.succ) ∧
+      x (gapRight w p) = max (x p.castSucc) (x p.succ) := by
+  have width := order.gaps p
+  cases dir : goingRight w p.val <;>
+    simp only [gapLeft, gapRight, dir, Bool.false_eq_true, ite_false, ite_true] at width ⊢
+  · simp [min_eq_right width.le, max_eq_left width.le]
+  · simp [min_eq_left width.le, max_eq_right width.le]
+
+private theorem gap_bounds_of_runData {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) {p : Gap w} {r : Run} (ordered : r.wellOrdered = true)
+    (data : (h (gapRun w p), x p.castSucc, x p.succ) ∈ runData r) :
+    r.left ≤ x (gapLeft w p) ∧ x (gapRight w p) ≤ r.right := by
+  obtain ⟨⟨s, t⟩, mem, eq⟩ := List.mem_map.mp data
+  obtain ⟨left, right⟩ := List.of_mem_zip mem
+  obtain ⟨start, finish⟩ := Prod.mk.inj (Prod.mk.inj eq).2
+  have boundsL := r.point_between_edges ordered left
+  have boundsR := r.point_between_edges ordered (List.mem_of_mem_tail right)
+  rw [(gap_extrema order p).1, (gap_extrema order p).2, ← start, ← finish]
+  exact ⟨le_min boundsL.1 boundsR.1, max_le boundsL.2 boundsR.2⟩
+
+/-- If an exterior side consists of a single run, every gap of that
+run lies horizontally within the adjacent crossing gap. -/
+theorem exterior_overlaps_of_single_runs
+    {w short : List Junction} {pre middle post : List Run} {a b : Run} {line : Nat}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (drawn : drawWord x h = pre ++ a :: (middle ++ b :: post))
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ s ∈ pre ++ middle ++ post, s.right < line ∨ line < s.left)
+    (shape : TurnShortcutWords w short) (aBlank : a.marks = []) (bBlank : b.marks = [])
+    (prefixSize : shape.before.length = (pre.map (fun r => r.marks.length + 1)).sum)
+    (excursionSize : shape.excursion.length = (middle.map (fun r => r.marks.length + 1)).sum + 1) :
+    (pre.length ≤ 1 → ∀ p : Gap w, p.val < shape.leftPort.val → GapOverlap x p shape.leftPort) ∧
+      (post.length ≤ 1 → ∀ p : Gap w, shape.rightPort.val < p.val → GapOverlap x p shape.rightPort) := by
+  let full := pre ++ a :: (middle ++ b :: post)
+  let lead := pre.flatMap runData
+  let mid := middle.flatMap runData
+  let tail := post.flatMap runData
+  let through := lead ++ runData a ++ mid ++ runData b
+  have data : columnData (drawWord x h) = through ++ tail := by
+    rw [drawn, columnData_eq]
+    simp only [List.flatMap_append, List.flatMap_cons, lead, mid, tail, through, List.append_assoc]
+  have leadLen : lead.length = shape.leftPort.val := by
+    simp only [lead, length_data, prefixSize, TurnShortcutWords.leftPort]
+  have throughLen : through.length = shape.rightPort.val + 1 := by
+    simp only [through, leadLen, mid, List.length_append, length_data, blank_column aBlank,
+      blank_column bBlank, List.length_singleton, TurnShortcutWords.leftPort, TurnShortcutWords.rightPort, excursionSize]
+    omega
+  obtain ⟨aData, bData⟩ := columnData_at_shortcut_ports order drawn shape aBlank bBlank prefixSize excursionSize
+  have edges {p : Gap w} {r : Run}
+      (eq : (h (gapRun w p), x p.castSucc, x p.succ) = (r.height, r.start, r.finish)) :
+      x (gapLeft w p) = r.left ∧ x (gapRight w p) = r.right := by
+    obtain ⟨start, finish⟩ := Prod.mk.inj (Prod.mk.inj eq).2
+    rw [(gap_extrema order p).1, (gap_extrema order p).2, start, finish]
+    exact ⟨rfl, rfl⟩
+  have sides := runs_on_sides_of_two_crossings checked aCross bCross apart
+  have ordered (s : Run) (mem : s ∈ full) := List.all_eq_true.mp (ordered_of_check checked) s mem
+  have linkData {u v : Run} (mem : (u, v) ∈ full.zip full.tail) :
+      u.finish = v.start ∧ u.forward ≠ v.forward := by
+    have linked := (RunConnections.of_check checked).connectors u v mem
+    simp only [joins, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at linked
+    exact linked.1
+  constructor
+  · intro one p before
+    have atP := columnDataAtGap order p
+    rw [data, show through ++ tail = lead ++ (runData a ++ mid ++ runData b ++ tail) by
+      simp [through, List.append_assoc], List.getElem?_append_left (leadLen.symm ▸ before)] at atP
+    obtain ⟨r, mem, datum⟩ := List.mem_flatMap.mp (List.mem_of_getElem? atP)
+    have eq : pre = [r] := by
+      cases pre with
+      | nil => simp at mem
+      | cons first rest =>
+        have empty : rest = [] := List.length_eq_zero_iff.mp (by simp only [List.length_cons] at one; omega)
+        rw [empty] at mem ⊢
+        simp_all only [List.mem_singleton]
+    have atR : r ∈ full := by simp [full, eq]
+    have ⟨meet, flip⟩ := linkData (u := r) (v := a) (by simp [full, eq])
+    have limits := sides.2.1 r (List.mem_append_left _ mem)
+    obtain ⟨pLeft, pRight⟩ := gap_bounds_of_runData order (ordered r atR) datum
+    obtain ⟨aLeft, aRight⟩ := edges aData
+    have width := order.gaps p
+    rw [GapOverlap, aRight, aLeft]
+    cases af : a.forward <;> cases rf : r.forward <;> simp only [af, rf, ne_eq, not_true_eq_false,
+      Bool.false_eq_true, Bool.true_eq_false, ite_true, ite_false] at flip limits
+    · have ax : a.finish ≤ a.start := Nat.le_of_not_gt (of_decide_eq_false af)
+      have rx : r.start < r.finish := of_decide_eq_true rf
+      simp only [Run.left, Run.right, min_eq_right ax, max_eq_left ax,
+        min_eq_left rx.le, max_eq_right rx.le] at aCross limits pLeft pRight ⊢
+      omega
+    · have ax : a.start < a.finish := of_decide_eq_true af
+      have rx : r.finish ≤ r.start := Nat.le_of_not_gt (of_decide_eq_false rf)
+      simp only [Run.left, Run.right, min_eq_left ax.le, max_eq_right ax.le,
+        min_eq_right rx, max_eq_left rx] at aCross limits pLeft pRight ⊢
+      omega
+  · intro one p after
+    have atP := columnDataAtGap order p
+    rw [data, List.getElem?_append_right (by omega)] at atP
+    obtain ⟨r, mem, datum⟩ := List.mem_flatMap.mp (List.mem_of_getElem? atP)
+    have eq : post = [r] := by
+      cases post with
+      | nil => simp at mem
+      | cons first rest =>
+        have empty : rest = [] := List.length_eq_zero_iff.mp (by simp only [List.length_cons] at one; omega)
+        rw [empty] at mem ⊢
+        simp_all only [List.mem_singleton]
+    have atR : r ∈ full := by simp [full, eq]
+    have ⟨meet, flip⟩ := linkData (u := b) (v := r) (by
+      rw [show full = (pre ++ a :: middle) ++ b :: post by simp [full, List.append_assoc]]
+      rw [zip_tail_at_crossing]
+      exact List.mem_append_right _ (by simp [eq]))
+    have limits := sides.2.1 r (List.mem_append_right _ mem)
+    obtain ⟨pLeft, pRight⟩ := gap_bounds_of_runData order (ordered r atR) datum
+    obtain ⟨bLeft, bRight⟩ := edges bData
+    have width := order.gaps p
+    rw [GapOverlap, bRight, bLeft]
+    cases af : a.forward <;> cases bf : b.forward <;> cases rf : r.forward <;>
+      simp only [af, bf, rf, ne_eq, not_true_eq_false, Bool.false_eq_true, Bool.true_eq_false,
+        ite_true, ite_false] at flip limits
+    all_goals try (exact (sides.1 (af.trans bf.symm)).elim)
+    · have bx : b.start < b.finish := of_decide_eq_true bf
+      have rx : r.finish ≤ r.start := Nat.le_of_not_gt (of_decide_eq_false rf)
+      simp only [Run.left, Run.right, min_eq_left bx.le, max_eq_right bx.le,
+        min_eq_right rx, max_eq_left rx] at bCross limits pLeft pRight ⊢
+      omega
+    · have bx : b.finish ≤ b.start := Nat.le_of_not_gt (of_decide_eq_false bf)
+      have rx : r.start < r.finish := of_decide_eq_true rf
+      simp only [Run.left, Run.right, min_eq_right bx, max_eq_left bx,
+        min_eq_left rx.le, max_eq_right rx.le] at bCross limits pLeft pRight ⊢
+      omega
 
 /-- In an unmarked excursion, the clipped interior columns
 are the clipped copies of one contiguous block of the original data. -/

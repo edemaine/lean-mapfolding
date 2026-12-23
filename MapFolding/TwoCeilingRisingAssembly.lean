@@ -108,7 +108,7 @@ theorem exists_layout_of_rising_covering_shortcut (cut : TwoCeilingCut x g q)
     (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
     (fits : cut.HasRisingCoveringShortcut h) (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
-  obtain ⟨e, short, ⟨words, _, _, _, long, _, ports, opposite, leftHeight, rightHeight, heading, exterior, interior, outOrders, inOrders⟩,
+  obtain ⟨e, short, ⟨words, _, _, _, long, _, ports, opposite, leftHeight, rightHeight, heading, exterior, interior, _, outOrders, inOrders⟩,
     rise, ⟨caps, enough, interiorPaths⟩, covers⟩ := fits
   obtain ⟨out, clear, outBound, outNested⟩ := outOrders first
   obtain ⟨inside, inBound, inNested, exposed⟩ := inOrders rise caps enough first

@@ -2197,6 +2197,7 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
             (GapCovered x h q ∧ ∃ j : Fin w.length, VisibleToGap x h j q) ∨
               ∃ cut : TwoCeilingCut x g q, cut.HasClippedOrders h ∧
                 ¬ (cut.HasRisingCoveringShortcut h ∨ cut.HasFallingCoveringExcursion h) ∧
+                ¬ cut.HasMarkedSingleRunExteriors h ∧
                 (¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val) →
                   ¬ (min g.val q.val = 1 ∧ max g.val q.val + 1 = w.length) ∧
                   ∃ p : Gap w, RetainedGapLocalMaximum x h g q p ∧ ¬ GapOverlap x p g ∧ ¬ GapOverlap x p q ∧
@@ -2401,8 +2402,11 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
               (fun rise => cut.exists_layout_of_rising_covering_shortcut order injective low belowQ rise first)
               (fun fall => cut.exists_layout_of_falling_covering_excursion order injective checked low
                 belowQ noVisible prior fall first))
+          have noMarkedSingleRun : ¬ cut.HasMarkedSingleRunExteriors h := fun shape =>
+            solved (cut.exists_layout_of_marked_single_run_exteriors order injective checked low belowQ noVisible
+              prior shape first)
           refine Or.inl ⟨overlap, fun _ ends => (noTerminal ends).elim, fun _ _ =>
-            Or.inr ⟨cut, clipped, unjoined, ?_⟩⟩
+            Or.inr ⟨cut, clipped, unjoined, noMarkedSingleRun, ?_⟩⟩
           intro separated
           have noEndPair : ¬ (min g.val q.val = 1 ∧ max g.val q.val + 1 = w.length) := by
             intro ends

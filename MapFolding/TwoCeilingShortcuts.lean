@@ -125,6 +125,8 @@ def HasExteriorWallOrder {runs : List Run} {line : Nat} (e : TwoRayExcursion run
       (cut := line) (!e.entering.forward) ∧
     words.interiorInterval.columns = DiagramCut.pieceColumns (x := fun p => 2 * x p)
       (cut := line) e.entering.forward ∧
+    ((e.pre.length ≤ 1 → ∀ p : Gap w, p.val < words.leftPort.val → GapOverlap x p words.leftPort) ∧
+      (e.post.length ≤ 1 → ∀ p : Gap w, words.rightPort.val < p.val → GapOverlap x p words.rightPort)) ∧
     (∀ first : Bool, ∃ out : PartialWallOrder first w.get words.exteriorColumns,
       words.ClearsPortLinks out ∧ (∀ p : Wall w.length, out.coord p < 2 * (w.length + 1)) ∧ ∀ p q : Gap w, words.IsExteriorColumn p → words.IsExteriorColumn q →
         h (gapRun w p) < h (gapRun w q) → GapOverlap x p q →
@@ -426,7 +428,10 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
         rfl
       have exterior : HasExteriorWallOrder e x h g q (word out) := by
         refine ⟨words, prefixRead, suffixRead, excursionRead, (by rw [excursionRead]; omega), excursionWord, ports,
-          opposite, leftHeight, rightHeight, leftDirection, columns, interiorColumns, ?_, ?_⟩
+          opposite, leftHeight, rightHeight, leftDirection, columns, interiorColumns, ?_, ?_, ?_⟩
+        · obtain ⟨left, right⟩ := exterior_overlaps_of_single_runs doubled split (split ▸ valid)
+            aCross bCross apart words aBlank bBlank prefixRead excursionRead
+          simpa only [GapOverlap, y, Nat.mul_lt_mul_left (by decide : 0 < 2)] using And.intro left right
         · intro first
           obtain ⟨walls, clear, bound, nested⟩ := words.exists_exterior_order_of_clipped_data
             (by rw [excursionRead]; omega) lo hi data doubled split shortValid (smaller _ shortSize) first
