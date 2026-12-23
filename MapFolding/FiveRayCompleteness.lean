@@ -483,7 +483,7 @@ def RemainingNorthCompletenessAfterExposedSplits : Prop :=
     ¬ (BalancedReflectedWestSuffix w ∨ BalancedReflectedWestSuffix (reverseWord w)) →
     ¬ (NestedFloorDescent w ∨ NestedFloorDescent (reverseWord w)) →
     ¬ (DescentWithinFloorWindow w ∨ DescentWithinFloorWindow (reverseWord w)) →
-    ¬ (UnmarkedAscentSingleTerminalRayValley w ∨ UnmarkedAscentSingleTerminalRayValley (reverseWord w)) →
+    ¬ (UnmarkedAscentTerminalDescentValley w ∨ UnmarkedAscentTerminalDescentValley (reverseWord w)) →
     ¬ (HasBalancedInsertionAtUnconstrainedGap w ∨ HasBalancedInsertionAtUnconstrainedGap (reverseWord w)) →
     ¬ HasClearFinishSplice w →
     WestLeadingValleyOpeningMatches w →
@@ -529,9 +529,9 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
     · exact NestedFloorDescent.accepted_either_direction nestedFloor
     by_cases insideFloor : DescentWithinFloorWindow w ∨ DescentWithinFloorWindow (reverseWord w)
     · exact DescentWithinFloorWindow.accepted_either_direction insideFloor
-    by_cases terminal : UnmarkedAscentSingleTerminalRayValley w ∨
-        UnmarkedAscentSingleTerminalRayValley (reverseWord w)
-    · exact UnmarkedAscentSingleTerminalRayValley.complete_either_direction terminal false folded
+    by_cases terminal : UnmarkedAscentTerminalDescentValley w ∨
+        UnmarkedAscentTerminalDescentValley (reverseWord w)
+    · exact UnmarkedAscentTerminalDescentValley.complete_either_direction terminal false folded
     by_cases balancedInsertion :
         HasBalancedInsertionAtUnconstrainedGap w ∨ HasBalancedInsertionAtUnconstrainedGap (reverseWord w)
     · exact HasBalancedInsertionAtUnconstrainedGap.accepted_either_direction balancedInsertion

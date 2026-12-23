@@ -1,3 +1,4 @@
+import MapFolding.TerminalRayRunProjection
 import MapFolding.ValleyThirdTurnStatic
 
 /-! Track the last descent and the floor block that reaches its turn. -/
@@ -201,10 +202,34 @@ theorem terminal_descent_projection_cases
   · exact Or.inl ⟨_, RayProjection.arrangable_of_reaches_far_end outer inner layout outerReads innerReads
       outerEnd innerStart eastKind ⟨count, within, proj, starts, endAt⟩⟩
 
-private theorem first_ray_mem_of_match {a : Ray} {tail bottom : List Ray} {left right : Int}
-    (fit : Arrangable left right (a :: tail) bottom) : a ∈ bottom := by
-  cases fit
-  exact List.mem_append_right _ List.mem_cons_self
+/-- If the terminal descent never uses the final ray label of the first
+descent, all its gaps stay in the last tunnel of the first descent. -/
+theorem terminal_descent_stays_in_last_host_of_label_absent
+    {n : Nat} {first : Bool} {word : Fin n → Junction}
+    (before : List Ray) {last : Ray} (ending : List Ray) (absent : last ∉ ending)
+    (outer : JunctionInterval n (before ++ [last]).length) (inner : JunctionInterval n ending.length)
+    (layout : TunnelWallOrder first word)
+    (outerReads : ∀ j, word (outer.junction j) = ((before ++ [last]).get j).junction)
+    (innerReads : ∀ j, word (inner.junction j) = (ending.get j).junction)
+    {east : Fin n} (eastKind : word east = .east)
+    (outerEnd : outer.start + (before ++ [last]).length = east.val) (innerStart : inner.start = east.val + 1) :
+    ∀ p, outer.ContainsGap layout (Fin.last (before ++ [last]).length) (inner.gap p) := by
+  have noMatch (k : Nat) (short : k < (before ++ [last]).length) {net : Int}
+      (fit : Arrangable 0 net ((before ++ [last]).drop k).reverse ending) : False := by
+    have bound : k ≤ before.length := by simp at short; omega
+    rw [List.drop_append, Nat.sub_eq_zero_of_le bound, List.drop_zero, List.reverse_append] at fit
+    cases fit
+    exact absent (List.mem_append_right _ List.mem_cons_self)
+  rcases terminal_descent_projection_cases outer inner layout (by simp) outerReads innerReads
+    eastKind outerEnd innerStart with ⟨net, full⟩ | ⟨route, _, k, finish, _, _, stays, net, fit⟩
+  · exact (noMatch 0 (by simp) (by simpa only [List.drop_zero] using full)).elim
+  · have bound : (before ++ [last]).length ≤ k := by
+      by_contra! short
+      exact noMatch k short fit
+    intro p
+    have host : route.host p = Fin.last (before ++ [last]).length :=
+      (Fin.le_last (route.host p)).antisymm (bound.trans (stays p))
+    simpa only [host] using route.contains p
 
 /-- A one-ray descent with the opposite label from the preceding ray
 stays inside the last tunnel of the preceding run. -/
@@ -217,22 +242,10 @@ theorem opposite_terminal_ray_stays_in_last_host
     (innerReads : ∀ j, word (inner.junction j) = (([final] : List Ray).get j).junction)
     {east : Fin n} (eastKind : word east = .east)
     (outerEnd : outer.start + (before ++ [last]).length = east.val) (innerStart : inner.start = east.val + 1) :
-    ∀ p, outer.ContainsGap layout (Fin.last (before ++ [last]).length) (inner.gap p) := by
-  have noMatch (k : Nat) (short : k < (before ++ [last]).length) {net : Int}
-      (fit : Arrangable 0 net ((before ++ [last]).drop k).reverse [final]) : False := by
-    have bound : k ≤ before.length := by simp at short; omega
-    rw [List.drop_append, Nat.sub_eq_zero_of_le bound, List.drop_zero, List.reverse_append] at fit
-    exact opposite (List.mem_singleton.mp (first_ray_mem_of_match fit))
-  rcases terminal_descent_projection_cases outer inner layout (by simp) outerReads innerReads
-    eastKind outerEnd innerStart with ⟨net, full⟩ | ⟨route, _, k, finish, _, depth, stays, net, fit⟩
-  · exact (noMatch 0 (by simp) (by simpa only [List.drop_zero] using full)).elim
-  · have bound : (before ++ [last]).length ≤ k := by
-      by_contra! short
-      exact noMatch k short fit
-    intro p
-    have host : route.host p = Fin.last (before ++ [last]).length :=
-      (Fin.le_last (route.host p)).antisymm (bound.trans (stays p))
-    simpa only [host] using route.contains p
+    ∀ p, outer.ContainsGap layout (Fin.last (before ++ [last]).length) (inner.gap p) :=
+  terminal_descent_stays_in_last_host_of_label_absent before [final]
+    (fun mem => opposite (List.mem_singleton.mp mem)) outer inner layout outerReads innerReads
+    eastKind outerEnd innerStart
 
 open TunnelWallOrder in
 /-- With an unmarked ascent and an odd first descent, the floor's
@@ -762,11 +775,10 @@ theorem terminal_single_ray_matches_floor_block
     (layout.wall_outside_of_disjoint_or_enclosing (apart.imp id Or.inl)) finalInside directionFinal directionFloor
 
 open ComponentAssembly in
-/-- The first crossings match the prefix before the terminal ray's balanced
-block. The far exit fixes the balance through the final entrance even when
-the projection has already visited the last host. -/
-theorem RayProjection.floor_matches_of_exterior_end
-    {w : List Junction} {first : Bool} {before floorRays : List Ray} {last label : Ray}
+/-- The forward projection matches the floor before the balanced block.
+A match confined to that block supplies the terminal descent. -/
+private theorem RayProjection.floor_matches_of_exterior_end_with_match
+    {w : List Junction} {first : Bool} {before floorRays ending : List Ray} {last : Ray}
     {outer : JunctionInterval w.length (before ++ [last]).length}
     {floor : JunctionInterval w.length floorRays.length}
     {layout : TunnelWallOrder first w.get} {k : Nat} {within : k ≤ floorRays.length}
@@ -777,8 +789,8 @@ theorem RayProjection.floor_matches_of_exterior_end
     (phase : tunnelPhase first w.get (outer.gap 0) = tunnelPhase first w.get (floor.gap 0))
     (exposed : route.StartWallExposedAt 0)
     (starts : route.host 0 = 0) (ends : route.host (Fin.last k) = Fin.last (before ++ [last]).length)
-    (floorBefore : floor.start + floorRays.length ≤ outer.start) (floorBalance : balance floorRays = 0)
-    {east : Fin w.length} (eastKind : w.get east = .east)
+    (floorBalance : balance floorRays = 0)
+    {east : Fin w.length}
     (outerEnd : outer.start + (before ++ [last]).length = east.val)
     {exit : Fin w.length} (exitAt : exit.val = floor.start+k)
     (exitSide : exit.val % 2 = east.val % 2)
@@ -786,19 +798,22 @@ theorem RayProjection.floor_matches_of_exterior_end
         (layout.wallRank (false,outer.gap (Fin.last (before ++ [last]).length))).val ∨
       (layout.wallRank (true,outer.gap (Fin.last (before ++ [last]).length))).val <
         (layout.wallRank (a,exit.succ)).val)
-    (exitInside : InsideTunnel (wallInterval layout.wallRank exit.castSucc)
-      (wallInterval layout.wallRank east.succ))
-    (terminal : JunctionInterval w.length ([label] : List Ray).length)
-    (terminalReads : ∀ j, w.get (terminal.junction j) = (([label] : List Ray).get j).junction)
-    (terminalStart : terminal.start = east.val + 1) (opposite : last ≠ label)
-    (directionLast : GluingCandidate.goingRight w (terminal.junction 0).val = true)
-    (directionFloor : ∀ j, GluingCandidate.goingRight w (floor.junction j).val = false) :
+    (matchTerminal : ∀ {blockStart blockLength : Nat} (block : RayRun w blockStart blockLength)
+      (enterCut : Fin w.length),
+      blockStart = enterCut.val+1 → enterCut.val%2 = (east.val+1)%2 →
+      exit.val = blockStart+blockLength →
+      (∀ p, InsideTunnel (wallInterval layout.wallRank (block.gap p))
+        (wallInterval layout.wallRank east.castSucc)) →
+      (¬ InsideTunnel (wallInterval layout.wallRank enterCut.castSucc)
+        (wallInterval layout.wallRank east.castSucc)) →
+      (∀ i, ∃ j, floor.junction j = block.cut i) →
+      balance (List.ofFn block.rayAt) = 0 →
+      Arrangable 0 (-balance ending) ending (List.ofFn block.rayAt).reverse) :
     ∃ under block beyond, floorRays = under ++ block ++ beyond ∧
       Arrangable 0 0 (before ++ [last]) under ∧ balance block = 0 ∧
-      Arrangable 0 (-label.turn) [label] block.reverse ∧ balance ((before ++ [last]) ++ beyond) = 0 := by
+      Arrangable 0 (-balance ending) ending block.reverse ∧ balance ((before ++ [last]) ++ beyond) = 0 := by
   let descent := before ++ [last]
   let lastRay : Fin descent.length := ⟨before.length, by simp [descent]⟩
-  let final := terminal.junction 0
   have marked : 0 < descent.length := by simp [descent]
   have lastRayIndex : (⟨(before ++ [last]).length-1,by simp⟩ : Fin (before ++ [last]).length) = lastRay :=
     Fin.ext (by simp [lastRay])
@@ -823,42 +838,23 @@ theorem RayProjection.floor_matches_of_exterior_end
   have blockEnd : blockStart+blockLength = exit.val := by
     simp only [blockStart,blockLength,enterCut,junction]
     omega
-  have floorBound : exit.val < east.val := by omega
-  have next : east.val+1 = final.val := terminalStart.symm
-  have enterSide : (blockStart-1)%2 = final.val%2 := by
+  have enterSide : enterCut.val%2 = (east.val+1)%2 := by
     rw [lastRayIndex] at enterPage
-    simp only [blockStart,Nat.add_sub_cancel]
-    omega
+    exact enterPage.trans (by omega)
   have outerEndGap : outer.gap (Fin.last (before ++ [last]).length) = east.castSucc := Fin.ext outerEnd
-  have finalEndGap : terminal.gap (Fin.last 1) = final.succ := by
-    apply Fin.ext
-    simp [gap,junction,final]
-  have finalInside : InsideTunnel (wallInterval layout.wallRank final.succ)
-      (wallInterval layout.wallRank east.castSucc) := by
-    have nests := opposite_terminal_ray_stays_in_last_host before opposite outer terminal layout
-      outerReads terminalReads eastKind outerEnd terminalStart (Fin.last 1)
-    rwa [ContainsGap,finalEndGap,outerEndGap] at nests
   have blockInside (p : Fin (blockLength+1)) : InsideTunnel (wallInterval layout.wallRank (block.gap p))
       (wallInterval layout.wallRank east.castSucc) := by
     simpa only [ContainsGap,outerEndGap] using covered _ (block.gap_mem p)
-  have enterGap : (⟨blockStart-1,by have := east.isLt; omega⟩ : Gap w) = enterCut.castSucc :=
-    Fin.ext (by simp [blockStart])
-  have startOutside : ¬ InsideTunnel
-      (wallInterval layout.wallRank ⟨blockStart-1,by have := east.isLt; omega⟩)
+  have entryOutside : ¬ InsideTunnel (wallInterval layout.wallRank enterCut.castSucc)
       (wallInterval layout.wallRank east.castSucc) := by
-    simpa only [ContainsGap,outerEndGap,enterGap] using outside
-  have endGap : block.gap (Fin.last blockLength) = exit.castSucc := Fin.ext blockEnd
+    simpa only [ContainsGap,outerEndGap] using outside
   let floorIndex (i : Fin blockLength) : Fin floorRays.length := ⟨enter.val+1+i.val,by
       have small : i.val < k - (enter.val+1) := i.isLt
       omega⟩
   have atCut (i : Fin blockLength) : floor.junction (floorIndex i) = block.cut i :=
     Fin.ext (by simp [junction,RayRun.cut,floorIndex,Nat.add_assoc])
-  have tailFit := terminal_single_ray_matches_floor_block_at_exterior_end block layout eastKind (terminalReads 0)
-    next (by omega) (blockEnd.trans_le floorBound.le) enterSide
-    blockEnd.symm exitSide blockInside startOutside (endGap.symm ▸ exitInside)
-    (by simpa only [outerEndGap] using exitWalls) finalInside directionLast
-    (fun i => atCut i ▸ directionFloor (floorIndex i))
-  rw [balanced,zero_sub] at tailFit
+  have tailFit := matchTerminal block enterCut rfl enterSide blockEnd.symm blockInside entryOutside
+    (fun i => ⟨floorIndex i,atCut i⟩) balanced
   obtain ⟨matching,positions,labels,levels⟩ := forward_projection_match outer floor layout outerReads floorReads
     sameStart phase route starts ends exposed
   have matchAt : (matching lastRay).val ≤ enter.val := by
@@ -927,6 +923,140 @@ theorem RayProjection.floor_matches_of_exterior_end
     exact floorBalance
   exact ⟨under,List.ofFn block.rayAt,beyond,split,fitUnder,balanced,tailFit,endBalance⟩
 
+
+open ComponentAssembly in
+/-- The terminal ray uses the floor block after the last entrance
+to the final host of the first descent. -/
+theorem RayProjection.floor_matches_of_exterior_end
+    {w : List Junction} {first : Bool} {before floorRays : List Ray} {last label : Ray}
+    {outer : JunctionInterval w.length (before ++ [last]).length}
+    {floor : JunctionInterval w.length floorRays.length}
+    {layout : TunnelWallOrder first w.get} {k : Nat} {within : k ≤ floorRays.length}
+    (route : outer.RayProjection (floor.takePrefix k within) layout)
+    (outerReads : ∀ j, w.get (outer.junction j) = ((before ++ [last]).get j).junction)
+    (floorReads : ∀ j, w.get (floor.junction j) = (floorRays.get j).junction)
+    (sameStart : outer.start % 2 = floor.start % 2)
+    (phase : tunnelPhase first w.get (outer.gap 0) = tunnelPhase first w.get (floor.gap 0))
+    (exposed : route.StartWallExposedAt 0)
+    (starts : route.host 0 = 0) (ends : route.host (Fin.last k) = Fin.last (before ++ [last]).length)
+    (floorBefore : floor.start + floorRays.length ≤ outer.start) (floorBalance : balance floorRays = 0)
+    {east : Fin w.length} (eastKind : w.get east = .east)
+    (outerEnd : outer.start + (before ++ [last]).length = east.val)
+    {exit : Fin w.length} (exitAt : exit.val = floor.start+k)
+    (exitSide : exit.val % 2 = east.val % 2)
+    (exitWalls : ∀ a, (layout.wallRank (a,exit.succ)).val <
+        (layout.wallRank (false,outer.gap (Fin.last (before ++ [last]).length))).val ∨
+      (layout.wallRank (true,outer.gap (Fin.last (before ++ [last]).length))).val <
+        (layout.wallRank (a,exit.succ)).val)
+    (exitInside : InsideTunnel (wallInterval layout.wallRank exit.castSucc)
+      (wallInterval layout.wallRank east.succ))
+    (terminal : JunctionInterval w.length ([label] : List Ray).length)
+    (terminalReads : ∀ j, w.get (terminal.junction j) = (([label] : List Ray).get j).junction)
+    (terminalStart : terminal.start = east.val + 1) (opposite : last ≠ label)
+    (directionLast : GluingCandidate.goingRight w (terminal.junction 0).val = true)
+    (directionFloor : ∀ j, GluingCandidate.goingRight w (floor.junction j).val = false) :
+    ∃ under block beyond, floorRays = under ++ block ++ beyond ∧
+      Arrangable 0 0 (before ++ [last]) under ∧ balance block = 0 ∧
+      Arrangable 0 (-label.turn) [label] block.reverse ∧ balance ((before ++ [last]) ++ beyond) = 0 := by
+  have outerEndGap : outer.gap (Fin.last (before ++ [last]).length) = east.castSucc := Fin.ext outerEnd
+  let final := terminal.junction 0
+  have next : east.val+1 = final.val := terminalStart.symm
+  have finalEndGap : terminal.gap (Fin.last 1) = final.succ := Fin.ext (by simp [gap,junction,final])
+  have finalInside : InsideTunnel (wallInterval layout.wallRank final.succ)
+      (wallInterval layout.wallRank east.castSucc) := by
+    have nested := opposite_terminal_ray_stays_in_last_host before opposite outer terminal layout
+      outerReads terminalReads eastKind outerEnd terminalStart (Fin.last 1)
+    rwa [ContainsGap,finalEndGap,outerEndGap] at nested
+  have fit := route.floor_matches_of_exterior_end_with_match outerReads floorReads sameStart phase exposed starts ends
+      floorBalance outerEnd exitAt exitSide exitWalls (ending := [label]) ?_
+  · simpa only [balance,List.foldr,Int.add_zero] using fit
+  · intro start length block enter enterAt enterSide endAt inside outside cuts balanced
+    have startPos : 0 < start := by omega
+    have enterGap : (⟨start-1,by have := east.isLt; omega⟩ : Gap w) = enter.castSucc :=
+      Fin.ext (by change start-1 = enter.val; omega)
+    have endGap : block.gap (Fin.last length) = exit.castSucc := Fin.ext endAt.symm
+    have tailFit := terminal_single_ray_matches_floor_block_at_exterior_end block layout eastKind (terminalReads 0)
+      next startPos (by omega) (by omega) endAt exitSide inside (enterGap.symm ▸ outside)
+      (endGap.symm ▸ exitInside) (by simpa only [outerEndGap] using exitWalls) finalInside directionLast
+      (fun i => by obtain ⟨j,atCut⟩ := cuts i; exact atCut ▸ directionFloor j)
+    simpa only [balanced,zero_sub,balance,List.foldr,Int.add_zero,List.get_cons_zero] using tailFit
+
+open ComponentAssembly in
+/-- A terminal run confined to the final host matches the balanced floor block. -/
+private theorem RayProjection.floor_matches_of_exterior_end_and_absent_label
+    {w : List Junction} {first : Bool} {before floorRays ending : List Ray} {last : Ray}
+    {outer : JunctionInterval w.length (before ++ [last]).length}
+    {floor : JunctionInterval w.length floorRays.length}
+    {layout : TunnelWallOrder first w.get} {k : Nat} {within : k ≤ floorRays.length}
+    (route : outer.RayProjection (floor.takePrefix k within) layout)
+    (outerReads : ∀ j, w.get (outer.junction j) = ((before ++ [last]).get j).junction)
+    (floorReads : ∀ j, w.get (floor.junction j) = (floorRays.get j).junction)
+    (sameStart : outer.start % 2 = floor.start % 2)
+    (phase : tunnelPhase first w.get (outer.gap 0) = tunnelPhase first w.get (floor.gap 0))
+    (exposed : route.StartWallExposedAt 0)
+    (starts : route.host 0 = 0) (ends : route.host (Fin.last k) = Fin.last (before ++ [last]).length)
+    (floorBefore : floor.start + floorRays.length ≤ outer.start) (floorBalance : balance floorRays = 0)
+    {east : Fin w.length} (eastKind : w.get east = .east)
+    (outerEnd : outer.start + (before ++ [last]).length = east.val)
+    {exit : Fin w.length} (exitAt : exit.val = floor.start+k)
+    (exitSide : exit.val % 2 = east.val % 2)
+    (exitWalls : ∀ a, (layout.wallRank (a,exit.succ)).val <
+        (layout.wallRank (false,outer.gap (Fin.last (before ++ [last]).length))).val ∨
+      (layout.wallRank (true,outer.gap (Fin.last (before ++ [last]).length))).val <
+        (layout.wallRank (a,exit.succ)).val)
+    (exitInside : InsideTunnel (wallInterval layout.wallRank exit.castSucc)
+      (wallInterval layout.wallRank east.succ))
+    (terminal : JunctionInterval w.length ending.length)
+    (terminalReads : ∀ j, w.get (terminal.junction j) = (ending.get j).junction)
+    (terminalStart : terminal.start = east.val + 1) (markedEnding : ending ≠ [])
+    (absent : last ∉ ending)
+    (terminalPhase : tunnelPhase first w.get exit.castSucc = tunnelPhase first w.get (terminal.gap 0)) :
+    ∃ under block beyond, floorRays = under ++ block ++ beyond ∧
+      Arrangable 0 0 (before ++ [last]) under ∧ balance block = 0 ∧
+      Arrangable 0 (-balance ending) ending block.reverse ∧ balance ((before ++ [last]) ++ beyond) = 0 := by
+  have outerEndGap : outer.gap (Fin.last (before ++ [last]).length) = east.castSucc := Fin.ext outerEnd
+  refine route.floor_matches_of_exterior_end_with_match outerReads floorReads sameStart phase exposed starts ends
+      floorBalance outerEnd exitAt exitSide exitWalls ?_
+  intro blockStart blockLength block enterCut enterAt enterSide exitAtBlock blockInside entryOutside _ balanced
+  have terminalInside (p : Fin (ending.length+1)) : InsideTunnel
+      (wallInterval layout.wallRank (terminal.gap p)) (wallInterval layout.wallRank east.castSucc) := by
+    have nested := terminal_descent_stays_in_last_host_of_label_absent before ending absent outer terminal layout
+      outerReads terminalReads eastKind outerEnd terminalStart p
+    rwa [ContainsGap,outerEndGap] at nested
+  let blockRays := List.ofFn block.rayAt
+  have blockSize : blockRays.length = blockLength := List.length_ofFn
+  let blockInterval : JunctionInterval w.length blockRays.length :=
+    ⟨blockStart,blockSize.symm ▸ block.bound⟩
+  have blockReads (j : Fin blockRays.length) : w.get (blockInterval.junction j) = (blockRays.get j).junction := by
+    let i := j.cast blockSize
+    have atCut : blockInterval.junction j = block.cut i := rfl
+    have ray := block.rays (block.cut i)
+      (by change blockStart ≤ blockStart+i.val; omega)
+      (by change blockStart+i.val < blockStart+blockLength; exact Nat.add_lt_add_left i.isLt _)
+    rw [atCut]
+    have atRay : blockRays.get j = block.rayAt i := by
+      simp only [blockRays,List.get_eq_getElem,List.getElem_ofFn]
+      rfl
+    rw [atRay]
+    cases read : w.get (block.cut i) <;> simp only [read,RayRun.rayAt,Ray.junction,Junction.switchWalls,reduceCtorEq,↓reduceIte, Bool.false_eq_true] at ray ⊢
+  have terminalZero : terminal.gap 0 = east.succ := Fin.ext (by simp [gap,terminalStart])
+  have blockLast : blockInterval.gap (Fin.last blockRays.length) = exit.castSucc :=
+    Fin.ext (by change blockStart+blockRays.length = exit.val; rw [blockSize,exitAtBlock])
+  have endIn : terminal.ContainsGap layout 0 (blockInterval.gap (Fin.last blockRays.length)) := by
+    simpa only [ContainsGap,blockLast,terminalZero] using exitInside
+  have marked : 0 < (before ++ [last]).length := by simp
+  have tailFit := terminal_run_matches_reversed_floor_block terminal blockInterval layout terminalReads blockReads
+    (List.length_pos_of_ne_nil markedEnding) eastKind terminalStart
+    (by change blockStart+blockRays.length < east.val; rw [blockSize,← exitAtBlock]; omega)
+    enterAt (by change exit.val = blockStart+blockRays.length; rw [blockSize,exitAtBlock]) exitSide
+    (enterSide.trans (congrArg (· % 2) terminalStart.symm))
+    (blockLast.symm ▸ terminalPhase) terminalInside
+    (fun p => blockInside (p.cast (congrArg (·+1) blockSize))) endIn
+    (by simpa only [outerEndGap,wallInterval] using exitWalls) entryOutside
+  change Arrangable 0 (balance (List.ofFn block.rayAt) - balance ending) ending _ at tailFit
+  simpa only [balanced,zero_sub] using tailFit
+
+
 /-- The ray-exit case of the terminal matching construction. -/
 theorem RayProjection.floor_matches_of_far_exit
     {w : List Junction} {first : Bool} {before floorRays : List Ray} {last label : Ray}
@@ -972,24 +1102,24 @@ theorem RayProjection.floor_matches_of_far_exit
 
 open TunnelWallOrder in
 /-- A balanced floor suffix under an unmarked ascent supplies both matches
-for a single opposite terminal ray. The floor projection can end at a ray
-exit or at the enclosing west turn. -/
-theorem terminal_floor_matches_of_unmarked_ascent
-    {w : List Junction} {first : Bool} {before floorRays : List Ray} {last label : Ray}
+when the terminal descent omits the preceding ray's label. The floor projection
+can end at a ray exit or at the enclosing west turn. -/
+theorem terminal_floor_matches_of_unmarked_ascent_and_absent_label
+    {w : List Junction} {first : Bool} {before floorRays ending : List Ray} {last : Ray}
     (outer : JunctionInterval w.length (before ++ [last]).length)
     (floor : JunctionInterval w.length floorRays.length)
-    (terminal : JunctionInterval w.length ([label] : List Ray).length)
+    (terminal : JunctionInterval w.length ending.length)
     (layout : TunnelWallOrder first w.get)
     (outerReads : ∀ j, w.get (outer.junction j) = ((before ++ [last]).get j).junction)
     (floorReads : ∀ j, w.get (floor.junction j) = (floorRays.get j).junction)
-    (terminalReads : ∀ j, w.get (terminal.junction j) = (([label] : List Ray).get j).junction)
+    (terminalReads : ∀ j, w.get (terminal.junction j) = (ending.get j).junction)
     (floorBalance : balance floorRays = 0)
     {entry west east finalEast : Fin w.length}
     (westKind : w.get west = .west) (eastKind : w.get east = .east) (finalKind : w.get finalEast = .east)
     (starts : floor.start = entry.val+1) (floorEnd : floor.start+floorRays.length = west.val)
     (adjacent : west.val+1 = east.val) (outerStart : outer.start = east.val+1)
     (outerEnd : outer.start+(before ++ [last]).length = finalEast.val)
-    (terminalStart : terminal.start = finalEast.val+1) (opposite : last ≠ label)
+    (terminalStart : terminal.start = finalEast.val+1) (markedEnding : ending ≠ []) (absent : last ∉ ending)
     (inside : ∀ p, InsideTunnel (wallInterval layout.wallRank (floor.gap p))
       (wallInterval layout.wallRank east.castSucc))
     (outside : (layout.wallRank ((w.get entry).switchWalls,entry.castSucc)).val <
@@ -997,11 +1127,10 @@ theorem terminal_floor_matches_of_unmarked_ascent
       (wallInterval layout.wallRank east.castSucc).2 <
         (layout.wallRank ((w.get entry).switchWalls,entry.castSucc)).val)
     (begins : outer.ContainsGap layout 0 (floor.gap 0))
-    (directionLast : GluingCandidate.goingRight w (terminal.junction 0).val = true)
-    (directionFloor : ∀ j, GluingCandidate.goingRight w (floor.junction j).val = false) :
+    :
     ∃ under block beyond, floorRays = under ++ block ++ beyond ∧
       Arrangable 0 0 (before ++ [last]) under ∧ balance block = 0 ∧
-      Arrangable 0 (-label.turn) [label] block.reverse ∧ balance ((before ++ [last]) ++ beyond) = 0 := by
+      Arrangable 0 (-balance ending) ending block.reverse ∧ balance ((before ++ [last]) ++ beyond) = 0 := by
   have aRays (j : Fin (before ++ [last]).length) : (w.get (outer.junction j)).switchWalls = true := by
     rw [outerReads]
     cases (before ++ [last]).get j <;> rfl
@@ -1020,7 +1149,7 @@ theorem terminal_floor_matches_of_unmarked_ascent
       RayProjection.phase_along_ray_run floor bRays (Fin.last floorRays.length)]
     simp [even]
   have marked : 0 < (before ++ [last]).length := by simp
-  obtain ⟨k,within,route,head,tail,ending⟩ := exists_forward_projection_to_ray_or_west
+  obtain ⟨k,within,route,head,tail,stops⟩ := exists_forward_projection_to_ray_or_west
     outer floor layout marked aRays bRays westKind eastKind adjacent outerStart floorEnd inside begins
   let t := wallInterval layout.wallRank
   let far := outer.gap (Fin.last (before ++ [last]).length)
@@ -1030,7 +1159,7 @@ theorem terminal_floor_matches_of_unmarked_ascent
       (BelowTunnel (t exit.succ) (t far) ∨ BelowTunnel (t far) (t exit.succ) ∨
         InsideTunnel (t far) (t exit.succ)) ∧
       InsideTunnel (t exit.castSucc) (t finalEast.succ) := by
-    rcases ending with ⟨exit,atExit,page,leaves⟩ | ⟨full,page,encloses⟩
+    rcases stops with ⟨exit,atExit,page,leaves⟩ | ⟨full,page,encloses⟩
     · let cut := floor.junction exit
       have cutAt : cut.val = floor.start+k := by simp [cut,junction,atExit]
       have cutPage : cut.val%2 = finalEast.val%2 := by simpa only [cut,outerEnd] using page
@@ -1075,9 +1204,52 @@ theorem terminal_floor_matches_of_unmarked_ascent
         (wallInterval layout.wallRank east.castSucc) := inside (p.castLE (Nat.succ_le_succ within))
     exact start_wall_clear_of_external_entry run layout starts east.castSucc j parity
       (inPrefix j.castSucc) (inPrefix j.succ) outside b
-  exact route.floor_matches_of_exterior_end outerReads floorReads sameStart phase exposed head tail
+  have terminalPhase : tunnelPhase first w.get exit.castSucc = tunnelPhase first w.get (terminal.gap 0) := by
+    have exitGap : floor.gap ⟨k,by omega⟩ = exit.castSucc := Fin.ext exitAt.symm
+    have terminalZero : terminal.gap 0 = finalEast.succ := Fin.ext (by simp [gap,terminalStart])
+    have parity : k % 2 = (before ++ [last]).length % 2 := by omega
+    rw [← exitGap,RayProjection.phase_along_ray_run floor bRays,
+      terminalZero,tunnelPhase_succ,finalTurn,Bool.xor_false,← farGap,
+      RayProjection.phase_along_ray_run outer aRays (Fin.last (before ++ [last]).length),phase]
+    simp only [Fin.val_last,parity]
+  exact route.floor_matches_of_exterior_end_and_absent_label outerReads floorReads sameStart phase exposed head tail
     (by omega) floorBalance finalKind outerEnd exitAt page
     (layout.wall_outside_of_disjoint_or_enclosing apart) exitInside
-    terminal terminalReads terminalStart opposite directionLast directionFloor
+    terminal terminalReads terminalStart markedEnding absent terminalPhase
+
+/-- The terminal match specializes to a single ray of the opposite label. -/
+theorem terminal_floor_matches_of_unmarked_ascent
+    {w : List Junction} {first : Bool} {before floorRays : List Ray} {last label : Ray}
+    (outer : JunctionInterval w.length (before ++ [last]).length)
+    (floor : JunctionInterval w.length floorRays.length)
+    (terminal : JunctionInterval w.length ([label] : List Ray).length)
+    (layout : TunnelWallOrder first w.get)
+    (outerReads : ∀ j, w.get (outer.junction j) = ((before ++ [last]).get j).junction)
+    (floorReads : ∀ j, w.get (floor.junction j) = (floorRays.get j).junction)
+    (terminalReads : ∀ j, w.get (terminal.junction j) = (([label] : List Ray).get j).junction)
+    (floorBalance : balance floorRays = 0)
+    {entry west east finalEast : Fin w.length}
+    (westKind : w.get west = .west) (eastKind : w.get east = .east) (finalKind : w.get finalEast = .east)
+    (starts : floor.start = entry.val+1) (floorEnd : floor.start+floorRays.length = west.val)
+    (adjacent : west.val+1 = east.val) (outerStart : outer.start = east.val+1)
+    (outerEnd : outer.start+(before ++ [last]).length = finalEast.val)
+    (terminalStart : terminal.start = finalEast.val+1) (opposite : last ≠ label)
+    (inside : ∀ p, InsideTunnel (wallInterval layout.wallRank (floor.gap p))
+      (wallInterval layout.wallRank east.castSucc))
+    (outside : (layout.wallRank ((w.get entry).switchWalls,entry.castSucc)).val <
+        (wallInterval layout.wallRank east.castSucc).1 ∨
+      (wallInterval layout.wallRank east.castSucc).2 <
+        (layout.wallRank ((w.get entry).switchWalls,entry.castSucc)).val)
+    (begins : outer.ContainsGap layout 0 (floor.gap 0))
+    (_directionLast : GluingCandidate.goingRight w (terminal.junction 0).val = true)
+    (_directionFloor : ∀ j, GluingCandidate.goingRight w (floor.junction j).val = false) :
+    ∃ under block beyond, floorRays = under ++ block ++ beyond ∧
+      Arrangable 0 0 (before ++ [last]) under ∧ balance block = 0 ∧
+      Arrangable 0 (-label.turn) [label] block.reverse ∧ balance ((before ++ [last]) ++ beyond) = 0 := by
+  have extracted := terminal_floor_matches_of_unmarked_ascent_and_absent_label outer floor terminal layout
+    outerReads floorReads terminalReads floorBalance westKind eastKind finalKind starts floorEnd adjacent
+    outerStart outerEnd terminalStart (by simp) (fun mem => opposite (List.mem_singleton.mp mem))
+    inside outside begins
+  simpa only [balance,List.foldr,Int.add_zero] using extracted
 
 end MapFolding.JunctionInterval

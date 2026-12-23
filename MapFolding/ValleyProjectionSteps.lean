@@ -476,16 +476,19 @@ theorem exists_forward_prefix_projection_inside_east
     subst p
     exact begins
 
-/-- A ray path starting at an east turn can be projected all the way
-through a marked host run, up to a possible exit on the free side of
-the host's first tunnel. -/
-theorem exists_maximal_projection_from_east
+/-- Start in the last host of a ray run. If steps on the final boundary's
+unpaired side stay inside, the first exit leaves the first host. -/
+theorem exists_maximal_backward_ray_projection
     (outer : JunctionInterval n length) (middle : JunctionInterval n middleLength)
     (layout : TunnelWallOrder first word) (marked : 0 < length)
     (outerRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
-    (middleRays : ∀ j : Fin middleLength, (word (middle.junction j)).switchWalls = true)
-    {east : Fin n} (eastKind : word east = .east)
-    (outerEnd : outer.start+length = east.val) (starts : middle.start = east.val+1) :
+    (separated : outer.start+length ≤ middle.start)
+    (begins : outer.ContainsGap layout (Fin.last length) (middle.gap 0))
+    (staysAtTurn : ∀ (k : Nat) (strict : k < middleLength)
+      (route : outer.RayProjection (middle.takePrefix k strict.le) layout),
+      route.host 0 = Fin.last length → route.host (Fin.last k) = Fin.last length →
+      (outer.start+length)%2 = (middle.junction ⟨k,strict⟩).val%2 →
+      outer.ContainsGap layout (Fin.last length) (middle.junction ⟨k,strict⟩).succ) :
     ∃ k, ∃ within : k ≤ middleLength, ∃ route : outer.RayProjection (middle.takePrefix k within) layout,
       route.host 0 = Fin.last length ∧
       (k = middleLength ∨
@@ -501,16 +504,10 @@ theorem exists_maximal_projection_from_east
             ¬ outer.ContainsGap layout 0 (middle.junction edge).succ) := by
     induction count with
     | zero =>
-      have turn : (word east).switchWalls = false := by rw [eastKind]; rfl
-      have firstGap : (middle.takePrefix 0 bound).gap 0 = east.succ := Fin.ext (by simpa [takePrefix,gap] using starts)
-      have hostGap : outer.gap (Fin.last length) = east.castSucc := Fin.ext outerEnd
-      have inFirst : outer.ContainsGap layout (Fin.last length) ((middle.takePrefix 0 bound).gap 0) := by
-        simp only [ContainsGap,firstGap,hostGap]
-        simpa only [turnInner,turnOuter,eastKind,↓reduceIte] using layout.turn_inner_inside east turn
       refine ⟨0,le_rfl,⟨fun _ => Fin.last length,?_,fun _ => Or.inl rfl⟩,rfl,Or.inl rfl⟩
       intro p
       rw [show p = 0 from Fin.ext (by have := p.isLt; omega)]
-      exact inFirst
+      exact begins
     | succ k ih =>
       have strict : k < middleLength := bound
       obtain ⟨j,inside,route,start,reached⟩ := ih strict.le
@@ -544,11 +541,8 @@ theorem exists_maximal_projection_from_east
         · have successor : ∃ q, (q = host ∨ outer.AdjacentOnSide (cut.val%2) host q) ∧
               outer.ContainsGap layout q cut.succ := by
             by_cases atEnd : host = Fin.last length
-            · by_cases page : east.val%2 = cut.val%2
-              · have stays := route.at_east_stays_on_turn_side outerRays
-                  (fun i => middleRays (i.castLE strict.le)) outerEnd starts rfl eastKind
-                  (middleRays next) page start atEnd
-                exact ⟨host,Or.inl rfl,atEnd.symm ▸ stays⟩
+            · by_cases page : (outer.start+length)%2 = cut.val%2
+              · exact ⟨host,Or.inl rfl,atEnd.symm ▸ staysAtTurn k strict route start atEnd page⟩
               · let r : Fin length := ⟨length-1,by omega⟩
                 have page' : (outer.junction r).val%2 = cut.val%2 := by
                   change (outer.start+(length-1))%2 = _
@@ -567,6 +561,34 @@ theorem exists_maximal_projection_from_east
           exact ⟨k+1,le_rfl,extended,begin.trans start,Or.inl rfl⟩
       · exact ⟨j,inside.trans (Nat.le_succ _),route,start,Or.inr exits⟩
   exact walk middleLength le_rfl
+
+/-- A ray path starting at an east turn can be projected all the way
+through a marked host run, up to a possible exit on the free side of
+the host's first tunnel. -/
+theorem exists_maximal_projection_from_east
+    (outer : JunctionInterval n length) (middle : JunctionInterval n middleLength)
+    (layout : TunnelWallOrder first word) (marked : 0 < length)
+    (outerRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
+    (middleRays : ∀ j : Fin middleLength, (word (middle.junction j)).switchWalls = true)
+    {east : Fin n} (eastKind : word east = .east)
+    (outerEnd : outer.start+length = east.val) (starts : middle.start = east.val+1) :
+    ∃ k, ∃ within : k ≤ middleLength, ∃ route : outer.RayProjection (middle.takePrefix k within) layout,
+      route.host 0 = Fin.last length ∧
+      (k = middleLength ∨
+        ∃ edge : Fin middleLength, edge.val = k ∧ route.host (Fin.last k) = 0 ∧
+          (middle.junction edge).val % 2 ≠ (outer.junction ⟨0,marked⟩).val % 2 ∧
+          ¬ outer.ContainsGap layout 0 (middle.junction edge).succ) := by
+  have turn : (word east).switchWalls = false := by rw [eastKind]; rfl
+  have firstGap : middle.gap 0 = east.succ := Fin.ext (by simpa [gap] using starts)
+  have hostGap : outer.gap (Fin.last length) = east.castSucc := Fin.ext outerEnd
+  have begins : outer.ContainsGap layout (Fin.last length) (middle.gap 0) := by
+    simp only [ContainsGap,firstGap,hostGap]
+    simpa only [turnInner,turnOuter,eastKind,ite_true] using layout.turn_inner_inside east turn
+  apply exists_maximal_backward_ray_projection outer middle layout marked outerRays (by omega) begins
+  intro k strict route start finish page
+  exact route.at_east_stays_on_turn_side outerRays
+    (fun i => middleRays (i.castLE strict.le)) outerEnd starts rfl eastKind
+    (middleRays ⟨k,strict⟩) (outerEnd ▸ page) start finish
 
 private theorem forward_projection_end_at_west
     {n aLength bLength : Nat} (outer : JunctionInterval n aLength) (middle : JunctionInterval n bLength)
