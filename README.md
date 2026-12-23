@@ -1487,6 +1487,9 @@ ray. If the floor also enters through a ray, the two rays have the same label.
 A terminal run that copies the whole preceding descent in reverse and adds
 one ray can use this match to continue onto the exposed floor.
 [CopiedTerminalDeparture.lean](MapFolding/CopiedTerminalDeparture.lean)
+The same construction accepts a longer extension if the exterior floor projects
+through the remaining terminal tunnels and reaches the terminal end.
+[ProjectedTerminalContinuation.lean](MapFolding/ProjectedTerminalContinuation.lean)
 [NorthCompletenessReduction.lean](MapFolding/NorthCompletenessReduction.lean)
 [TerminalDescentProjection.lean](MapFolding/TerminalDescentProjection.lean)
 [TerminalRayRunProjection.lean](MapFolding/TerminalRayRunProjection.lean)

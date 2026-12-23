@@ -242,3 +242,4 @@ import MapFolding.FiveRayCompleteness
 import MapFolding.NorthCompletenessReduction
 import MapFolding.UnmarkedAscentDeparture
 import MapFolding.CopiedTerminalDeparture
+import MapFolding.ProjectedTerminalContinuation

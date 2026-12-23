@@ -30,9 +30,17 @@ theorem solveWordCached_or_terminal_departure_of_unmarked_ascent
       finalKind outerEnd terminalStart terminalReads markedEnding read).accepted
   · exact Or.inr departure
 
-/-- The terminal departure contains the floor entry. When the floor
-enters through a ray, the terminal departure has the same label. -/
-theorem terminal_departure_matches_floor_entry
+/-- The two entry tunnels, their page, and their common phase inside the ascent. -/
+structure TerminalDepartureAlignment {n : Nat} {first : Bool} {word : Fin n → Junction}
+    (layout : TunnelWallOrder first word) (entry exit : Fin n) : Prop where
+  inner : InsideTunnel (wallInterval layout.wallRank entry.succ) (wallInterval layout.wallRank exit.castSucc)
+  outer : InsideTunnel (wallInterval layout.wallRank entry.castSucc) (wallInterval layout.wallRank exit.succ)
+  page : exit.val%2 = entry.val%2
+  innerPhase : tunnelPhase first word entry.succ = tunnelPhase first word exit.castSucc
+
+/-- The terminal departure and floor entry occupy the same folded side
+and have nested tunnels with aligned inner phases. -/
+theorem terminal_departure_aligns_floor_entry
     {w : List Junction} {first : Bool} {left floor before ending : List Ray} {last : Ray}
     (layout : TunnelWallOrder first w.get)
     (pos : ThreeTurnRayPositions w left floor [] (before ++ [last]))
@@ -43,9 +51,7 @@ theorem terminal_departure_matches_floor_entry
     (terminalStart : terminal.start = finalEast.val+1)
     (terminalReads : ∀ j, w.get (terminal.junction j) = (ending.get j).junction)
     (departure : TerminalDeparture pos.d terminal layout pos.v) :
-    InsideTunnel (wallInterval layout.wallRank suffix.entry.castSucc)
-      (wallInterval layout.wallRank (terminal.junction departure.edge).succ) ∧
-    ((w.get suffix.entry).switchWalls = true → w.get suffix.entry = w.get (terminal.junction departure.edge)) := by
+    TerminalDepartureAlignment layout suffix.entry (terminal.junction departure.edge) := by
   have adjacent : pos.u.val+1 = pos.v.val := pos.cBeg.symm.trans (by simpa using pos.cEnd)
   obtain ⟨projected⟩ :=
     exists_unmarked_floor_projection pos.d suffix.floor layout pos.readD suffix.reads suffix.balanced
@@ -119,7 +125,6 @@ theorem terminal_departure_matches_floor_entry
   have ⟨inner,outer⟩ := floor_entry_tunnels_under_terminal_departure low finish suffix.entryAt rfl
     (bRays departure.edge) (Fin.ne_of_lt edgeLater).symm edgePage
     (terminalUnder (Fin.last departure.edge.val)) entryOutside
-  refine ⟨outer, fun ray => ?_⟩
   have hostLast : pos.d.gap (Fin.last (before ++ [last]).length) = finalEast.castSucc :=
     Fin.ext outerEnd
   have entryGap : suffix.floor.gap 0 = suffix.entry.succ := Fin.ext suffix.entryAt
@@ -139,6 +144,30 @@ theorem terminal_departure_matches_floor_entry
     rw [← entryGap, ← terminalLast, RayProjection.phase_along_ray_run followed terminalRays,
       sameFirst, RayProjection.phase_along_ray_run pos.d aRays, projected.phase]
     simp only [Fin.val_last,parity,Bool.xor_assoc,Bool.xor_self,Bool.xor_false]
-  exact ray_label_eq_of_reversed_nested_tunnels layout ray (bRays departure.edge) phase inner outer
+  exact ⟨inner,outer,edgePage,phase⟩
+
+/-- The terminal departure contains the floor entry. When the floor
+enters through a ray, the terminal departure has the same label. -/
+theorem terminal_departure_matches_floor_entry
+    {w : List Junction} {first : Bool} {left floor before ending : List Ray} {last : Ray}
+    (layout : TunnelWallOrder first w.get)
+    (pos : ThreeTurnRayPositions w left floor [] (before ++ [last]))
+    (suffix : UnmarkedFloorSuffix pos.b pos.d layout pos.e pos.u pos.v)
+    (terminal : JunctionInterval w.length ending.length)
+    {finalEast : Fin w.length} (finalKind : w.get finalEast = .east)
+    (outerEnd : pos.d.start + (before ++ [last]).length = finalEast.val)
+    (terminalStart : terminal.start = finalEast.val+1)
+    (terminalReads : ∀ j, w.get (terminal.junction j) = (ending.get j).junction)
+    (departure : TerminalDeparture pos.d terminal layout pos.v) :
+    InsideTunnel (wallInterval layout.wallRank suffix.entry.castSucc)
+      (wallInterval layout.wallRank (terminal.junction departure.edge).succ) ∧
+    ((w.get suffix.entry).switchWalls = true → w.get suffix.entry = w.get (terminal.junction departure.edge)) := by
+  have aligned := terminal_departure_aligns_floor_entry layout pos suffix terminal
+    finalKind outerEnd terminalStart terminalReads departure
+  refine ⟨aligned.outer, fun ray => ?_⟩
+  have terminalRay : (w.get (terminal.junction departure.edge)).switchWalls = true := by
+    rw [terminalReads]
+    cases ending.get departure.edge <;> rfl
+  exact ray_label_eq_of_reversed_nested_tunnels layout ray terminalRay aligned.innerPhase aligned.inner aligned.outer
 
 end MapFolding.GluingCandidate

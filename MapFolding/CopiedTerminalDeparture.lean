@@ -14,6 +14,78 @@ private theorem matched_length_le {a b : Int} {upper lower : List Ray} (fit : Ar
     simp only [List.length_cons, List.length_append]
     omega
 
+/-- A ray entry is the last marker of the exterior floor prefix. -/
+theorem floor_prefix_ends_at_entry_ray
+    {w : List Junction} {first : Bool} {left floor right : List Ray} {label : Ray}
+    {layout : TunnelWallOrder first w.get}
+    (pos : ThreeTurnRayPositions w left floor [] right)
+    (suffix : UnmarkedFloorSuffix pos.b pos.d layout pos.e pos.u pos.v)
+    (entryRead : w.get suffix.entry = label.junction) :
+    ∃ prior, suffix.prefixRays = prior ++ [label] := by
+  cases preRead : suffix.prefixRays.reverse with
+  | nil =>
+    have empty : suffix.prefixRays = [] := by
+      simpa only [List.reverse_reverse,List.reverse_nil] using congrArg List.reverse preRead
+    have atOpen : suffix.entry = pos.e := by
+      apply Fin.ext
+      have offset := suffix.offset
+      have enters := suffix.entryAt
+      have starts := pos.bBeg
+      simp only [empty,List.length_nil,Nat.add_zero] at offset
+      omega
+    rw [atOpen,pos.eKind] at entryRead
+    cases label <;> cases entryRead
+  | cons first exposed =>
+    have prefixRead : suffix.prefixRays = exposed.reverse ++ [first] := by
+      simpa only [List.reverse_reverse,List.reverse_cons] using congrArg List.reverse preRead
+    have floorRead : floor = exposed.reverse ++ first :: suffix.rays := by
+      exact suffix.split.symm.trans (by rw [prefixRead,List.append_assoc,List.singleton_append])
+    have jLt : exposed.length < floor.length := by rw [floorRead]; simp
+    let j : Fin floor.length := ⟨exposed.length,jLt⟩
+    have atEntry : pos.b.junction j = suffix.entry := by
+      apply Fin.ext
+      have offset := suffix.offset
+      have enters := suffix.entryAt
+      simp only [prefixRead,List.length_append,List.length_reverse,List.length_singleton] at offset
+      change pos.b.start+exposed.length = suffix.entry.val
+      omega
+    have firstRead : (floor.get j) = first := by
+      change floor[exposed.length] = first
+      have getEq : floor[exposed.length] = (exposed.reverse ++ first :: suffix.rays)[exposed.length]'
+          (floorRead ▸ jLt) := List.getElem_of_eq floorRead jLt
+      rw [getEq,List.getElem_append_right (by simp)]
+      simp
+    rw [← atEntry,pos.readB,firstRead] at entryRead
+    have labelEq : first = label := by
+      cases first <;> cases label <;> first | rfl | cases entryRead
+    exact ⟨exposed.reverse, by rw [prefixRead,labelEq]⟩
+
+/-- A matched extension continues a copied descent along the exposed floor. -/
+theorem solveWordCached_of_copied_terminal_and_extension
+    {w : List Junction} {first : Bool} {left floor before ending extension : List Ray} {last : Ray}
+    {layout : TunnelWallOrder first w.get}
+    (pos : ThreeTurnRayPositions w left floor [] (before ++ [last]))
+    (suffix : UnmarkedFloorSuffix pos.b pos.d layout pos.e pos.u pos.v)
+    (marked : extension ≠ []) {net : Int}
+    (extensionFit : Arrangable 0 net extension suffix.prefixRays.reverse)
+    (copies : ending = (before ++ [last]).reverse ++ extension)
+    (read : w = valleyLabels left ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west,Junction.east] ++
+      valleyLabels (before ++ [last]) ++ [Junction.east] ++ valleyLabels ending) :
+    solveWordCached w = true := by
+  have adjacent : pos.u.val+1 = pos.v.val := pos.cBeg.symm.trans (by simpa using pos.cEnd)
+  obtain ⟨⟨v,fit⟩,_,_⟩ := suffix.match_descent pos.readD pos.uKind pos.vKind adjacent pos.dBeg
+  obtain ⟨under,lastRay,beyond,split,underFit⟩ := fit.prefix_ending_at_match (by simp)
+  have balanceSuffix := suffix.balanced
+  rw [split,balance_append] at balanceSuffix
+  have total := underFit.total_balance
+  have balanced : balance ((before ++ [last]) ++ beyond) = 0 := by
+    rw [balance_append]
+    omega
+  refine NestedFloorDescent.accepted ⟨left,suffix.prefixRays,under ++ [lastRay],beyond,[],
+    before ++ [last],extension,?_,underFit,.done (by simpa using balanced),marked,net,extensionFit⟩
+  simpa only [← split,suffix.split,copies,valleyLabels,List.map_nil,List.nil_append,
+    List.cons_append,List.append_assoc] using read
+
 /-- If the terminal descent copies the entire preceding descent and then
 leaves through one last ray, a ray entry on the floor supplies its extension. -/
 theorem solveWordCached_of_copied_terminal_and_single_departure
@@ -50,57 +122,11 @@ theorem solveWordCached_of_copied_terminal_and_single_departure
   have entryRead := (terminal_departure_matches_floor_entry layout pos suffix terminal
     finalKind outerEnd terminalStart terminalReads departure).2 entryRay
   rw [departureRead] at entryRead
-  cases preRead : suffix.prefixRays.reverse with
-  | nil =>
-    have empty : suffix.prefixRays = [] := by
-      simpa only [List.reverse_reverse,List.reverse_nil] using congrArg List.reverse preRead
-    have atOpen : suffix.entry = pos.e := by
-      apply Fin.ext
-      have offset := suffix.offset
-      have enters := suffix.entryAt
-      have starts := pos.bBeg
-      simp only [empty,List.length_nil,Nat.add_zero] at offset
-      omega
-    simp only [atOpen,pos.eKind,Junction.switchWalls,Bool.false_eq_true] at entryRay
-  | cons first exposed =>
-    have prefixRead : suffix.prefixRays = exposed.reverse ++ [first] := by
-      simpa only [List.reverse_reverse,List.reverse_cons] using congrArg List.reverse preRead
-    have floorRead : floor = exposed.reverse ++ first :: suffix.rays := by
-      exact suffix.split.symm.trans (by rw [prefixRead,List.append_assoc,List.singleton_append])
-    have jLt : exposed.length < floor.length := by rw [floorRead]; simp
-    let j : Fin floor.length := ⟨exposed.length,jLt⟩
-    have atEntry : pos.b.junction j = suffix.entry := by
-      apply Fin.ext
-      have offset := suffix.offset
-      have enters := suffix.entryAt
-      simp only [prefixRead,List.length_append,List.length_reverse,List.length_singleton] at offset
-      change pos.b.start+exposed.length = suffix.entry.val
-      omega
-    have firstRead : (floor.get j) = first := by
-      change floor[exposed.length] = first
-      have getEq : floor[exposed.length] = (exposed.reverse ++ first :: suffix.rays)[exposed.length]'
-          (floorRead ▸ jLt) := List.getElem_of_eq floorRead jLt
-      rw [getEq,List.getElem_append_right (by simp)]
-      simp
-    rw [← atEntry,pos.readB,firstRead] at entryRead
-    have labelEq : first = label := by
-      cases first <;> cases label <;> first | rfl | cases entryRead
-    have adjacent : pos.u.val+1 = pos.v.val := pos.cBeg.symm.trans (by simpa using pos.cEnd)
-    obtain ⟨⟨v,fit⟩,_,_⟩ := suffix.match_descent pos.readD pos.uKind pos.vKind adjacent pos.dBeg
-    obtain ⟨under,lastRay,beyond,split,underFit⟩ := fit.prefix_ending_at_match (by simp)
-    have balanceSuffix := suffix.balanced
-    rw [split,balance_append] at balanceSuffix
-    have total := underFit.total_balance
-    have balanced : balance ((before ++ [last]) ++ beyond) = 0 := by
-      rw [balance_append]
-      omega
-    have extension : Arrangable 0 (balance exposed) [label] suffix.prefixRays.reverse := by
-      rw [preRead,labelEq]
-      exact .matchRay (gap := []) rfl (.done (by simp))
-    refine NestedFloorDescent.accepted ⟨left,suffix.prefixRays,under ++ [lastRay],beyond,[],
-      before ++ [last],[label],?_,underFit,.done (by simpa using balanced),by simp,balance exposed,extension⟩
-    simpa only [← split,suffix.split,copies,List.reverse_append,List.reverse_singleton,
-      List.reverse_reverse,valleyLabels,List.map_nil,List.nil_append,List.cons_append,List.append_assoc] using read
+  obtain ⟨exposed,prefixRead⟩ := floor_prefix_ends_at_entry_ray pos suffix entryRead
+  have extension : Arrangable 0 (balance exposed) [label] suffix.prefixRays.reverse := by
+    rw [prefixRead,List.reverse_append,List.reverse_singleton,List.singleton_append]
+    exact .matchRay (gap := []) rfl (.done (by simp [balance_reverse]))
+  exact solveWordCached_of_copied_terminal_and_extension pos suffix (by simp) extension copies read
 
 /-- With a ray entry on the floor, a terminal descent that copies the
 preceding descent and adds one ray is accepted, whether it exits or stays
