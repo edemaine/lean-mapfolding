@@ -267,28 +267,47 @@ private theorem ray_intervals (left middle right : List Ray)
 
 
 
-/-- A ray-free ascent either supplies the balanced suffix match or covers
-the whole floor. In the full case, containment of the unmarked peak in
-the opening east tunnel gives the balanced suffix match as well. -/
-private theorem unmarked_match_or_full_ascent {w : List Junction} {first : Bool}
+/-- The suffix of the floor beneath an unmarked ascent, together with
+the entry wall that exposes the start of its forward projection. -/
+structure UnmarkedFloorSuffix {w : List Junction} {first : Bool} {middle right : List Ray}
+    (b : JunctionInterval w.length middle.length) (c : JunctionInterval w.length right.length)
+    (layout : TunnelWallOrder first w.get) (opening west east : Fin w.length) where
+  prefixRays : List Ray
+  rays : List Ray
+  split : prefixRays ++ rays = middle
+  floor : JunctionInterval w.length rays.length
+  offset : floor.start = b.start + prefixRays.length
+  entry : Fin w.length
+  entryAt : floor.start = entry.val+1
+  finish : floor.start+rays.length = west.val
+  reads : ∀ j, w.get (floor.junction j) = (rays.get j).junction
+  balanced : balance rays = 0
+  inside : ∀ p, InsideTunnel (wallInterval layout.wallRank (floor.gap p))
+    (wallInterval layout.wallRank east.castSucc)
+  outside : (layout.wallRank ((w.get entry).switchWalls,entry.castSucc)).val <
+      (wallInterval layout.wallRank east.castSucc).1 ∨
+    (wallInterval layout.wallRank east.castSucc).2 <
+      (layout.wallRank ((w.get entry).switchWalls,entry.castSucc)).val
+  begins : c.ContainsGap layout 0 (floor.gap 0)
+  openingIfFull : rays.length = middle.length →
+    InsideTunnel (wallInterval layout.wallRank opening.succ) (wallInterval layout.wallRank east.succ)
+
+/-- A ray-free ascent supplies a balanced suffix with its entry conditions,
+or encloses the whole floor and needs the opening turn to enclose the ascent. -/
+private theorem unmarked_floor_or_full_ascent {w : List Junction} {first : Bool}
     {middle right : List Ray}
     (b : JunctionInterval w.length middle.length) (c : JunctionInterval w.length right.length)
     (layout : TunnelWallOrder first w.get)
     (readB : ∀ j, w.get (b.junction j) = (middle.get j).junction)
-    (readC : ∀ j, w.get (c.junction j) = (right.get j).junction)
     {e u d r : Fin w.length} (eKind : w.get e = .east) (uKind : w.get u = .west)
     (dKind : w.get d = .east) (rKind : (w.get r).switchWalls = true)
     (bStart : b.start = e.val + 1)
     (bEnd : b.start + middle.length = u.val) (uEnd : u.val + 1 = d.val)
     (dEnd : d.val + 1 = r.val) (cStart : c.start = d.val + 1) :
-    let Matches := ∃ suffix : List Ray, suffix <:+ middle ∧ balance suffix = 0 ∧
-      (∃ v, Arrangable 0 v right suffix) ∧ right.length ≤ middle.length ∧
-      (right.length = middle.length →
-        InsideTunnel (wallInterval layout.wallRank e.succ) (wallInterval layout.wallRank d.succ) ∧
-        c.ContainsGap layout (Fin.last right.length) u.castSucc)
-    Matches ∨
+    let Suffix := Nonempty (UnmarkedFloorSuffix b c layout e u d)
+    Suffix ∨
       ((∀ i, InsideTunnel (wallInterval layout.wallRank (b.gap i)) (wallInterval layout.wallRank u.succ)) ∧
-        (InsideTunnel (wallInterval layout.wallRank u.succ) (wallInterval layout.wallRank e.castSucc) → Matches)) := by
+        (InsideTunnel (wallInterval layout.wallRank u.succ) (wallInterval layout.wallRank e.castSucc) → Suffix)) := by
   classical
   let inside (i : Fin (middle.length + 1)) :=
     InsideTunnel (wallInterval layout.wallRank (b.gap i)) (wallInterval layout.wallRank u.succ)
@@ -343,12 +362,10 @@ private theorem unmarked_match_or_full_ascent {w : List Junction} {first : Bool}
     have outerLeft : (layout.wallRank ((w.get e).switchWalls,e.castSucc)).val < (t d.castSucc).1 := by
       rw [eTurn]
       exact (gapC ▸ insideOuter).1
-    obtain ⟨net, remaining, bound, endInside⟩ :=
-      anchored_right_match_in_floor_suffix b c layout readB readC uKind dKind bStart bEnd
-      uEnd cStart even (fun p => gapC ▸ allIn p) enters (Or.inl outerLeft)
     have cPort : c.gap 0 = d.succ := Fin.ext (by simpa [JunctionInterval.gap] using cStart)
-    exact ⟨middle, ⟨[], rfl⟩, reads ▸ balanced, ⟨net, remaining⟩, bound,
-      fun same => ⟨by simpa only [ContainsGap, cPort, gapB] using enters, endInside same⟩⟩
+    exact ⟨⟨[],middle,rfl,b,by simp,e,bStart,bEnd,readB,reads ▸ balanced,
+      (fun p => gapC ▸ allIn p),Or.inl outerLeft,enters,
+      fun _ => by simpa only [ContainsGap,cPort,gapB] using enters⟩⟩
   · let exits := (Finset.univ : Finset (Fin (middle.length+1))).filter (fun i => ¬ inside i)
     have existsExit : exits.Nonempty := by
       obtain ⟨i,yes⟩ := not_forall.mp allIn
@@ -447,13 +464,72 @@ private theorem unmarked_match_or_full_ascent {w : List Junction} {first : Bool}
       change balance (middle.drop skip) = 0
       rw [← reads]
       exact balanced
-    obtain ⟨net, remaining, bound, _⟩ :=
-      anchored_right_match_in_floor_suffix suffixRun c layout readsSuffix readC uKind dKind
-      offset.symm (by change b.start+skip+suffix.length = u.val; omega)
-      uEnd cStart (size ▸ even) inSuffix enters outsideWall
     have positive : 0 < skip := Nat.succ_pos _
-    exact Or.inl ⟨suffix, ⟨middle.take skip, List.take_append_drop skip middle⟩, balancedSuffix,
-      ⟨net, remaining⟩, by omega, fun same => False.elim (by omega)⟩
+    have skipBound : skip ≤ middle.length := by omega
+    exact Or.inl ⟨⟨middle.take skip,suffix,List.take_append_drop skip middle,suffixRun,
+      by simp [suffixRun,List.length_take_of_le skipBound],j,offset.symm,
+      by change b.start+skip+suffix.length = u.val; omega,readsSuffix,balancedSuffix,
+      inSuffix,outsideWall,enters,fun same => False.elim (by omega)⟩⟩
+
+/-- The exposed, balanced suffix supplies the forward match for the descent. -/
+theorem UnmarkedFloorSuffix.match_descent {w : List Junction} {first : Bool}
+    {middle right : List Ray} {b : JunctionInterval w.length middle.length}
+    {c : JunctionInterval w.length right.length} {layout : TunnelWallOrder first w.get}
+    {opening west east : Fin w.length} (suffix : UnmarkedFloorSuffix b c layout opening west east)
+    (readC : ∀ j, w.get (c.junction j) = (right.get j).junction)
+    (westKind : w.get west = .west) (eastKind : w.get east = .east)
+    (adjacent : west.val+1 = east.val) (starts : c.start = east.val+1) :
+    (∃ v, Arrangable 0 v right suffix.rays) ∧ right.length ≤ suffix.rays.length ∧
+      (right.length = suffix.rays.length → c.ContainsGap layout (Fin.last right.length) west.castSucc) := by
+  obtain ⟨net, fit, bound, finish⟩ := anchored_right_match_in_floor_suffix suffix.floor c layout
+    suffix.reads readC westKind eastKind suffix.entryAt suffix.finish adjacent starts
+    (RayChain.even_length_of_balance suffix.balanced) suffix.inside suffix.begins suffix.outside
+  exact ⟨⟨net, fit⟩, bound, finish⟩
+
+private theorem UnmarkedFloorSuffix.three_turn_matches {w : List Junction} {first : Bool}
+    {middle right : List Ray} {b : JunctionInterval w.length middle.length}
+    {c : JunctionInterval w.length right.length} {layout : TunnelWallOrder first w.get}
+    {opening west east : Fin w.length} (suffix : UnmarkedFloorSuffix b c layout opening west east)
+    (readC : ∀ j, w.get (c.junction j) = (right.get j).junction)
+    (westKind : w.get west = .west) (eastKind : w.get east = .east)
+    (adjacent : west.val+1 = east.val) (starts : c.start = east.val+1) :
+    ∃ tail : List Ray, tail <:+ middle ∧ balance tail = 0 ∧
+      (∃ v, Arrangable 0 v right tail) ∧ right.length ≤ middle.length ∧
+      (right.length = middle.length →
+        InsideTunnel (wallInterval layout.wallRank opening.succ) (wallInterval layout.wallRank east.succ) ∧
+        c.ContainsGap layout (Fin.last right.length) west.castSucc) := by
+  obtain ⟨fits, bound, finish⟩ := suffix.match_descent readC westKind eastKind adjacent starts
+  have size : suffix.prefixRays.length+suffix.rays.length = middle.length := by
+    simpa only [List.length_append] using congrArg List.length suffix.split
+  exact ⟨suffix.rays,⟨suffix.prefixRays,suffix.split⟩,suffix.balanced,fits,by omega,
+    fun equal => ⟨suffix.openingIfFull (by omega),finish (by omega)⟩⟩
+
+private theorem unmarked_match_or_full_ascent {w : List Junction} {first : Bool}
+    {middle right : List Ray}
+    (b : JunctionInterval w.length middle.length) (c : JunctionInterval w.length right.length)
+    (layout : TunnelWallOrder first w.get)
+    (readB : ∀ j, w.get (b.junction j) = (middle.get j).junction)
+    (readC : ∀ j, w.get (c.junction j) = (right.get j).junction)
+    {e u d r : Fin w.length} (eKind : w.get e = .east) (uKind : w.get u = .west)
+    (dKind : w.get d = .east) (rKind : (w.get r).switchWalls = true)
+    (bStart : b.start = e.val + 1)
+    (bEnd : b.start + middle.length = u.val) (uEnd : u.val + 1 = d.val)
+    (dEnd : d.val + 1 = r.val) (cStart : c.start = d.val + 1) :
+    let Matches := ∃ suffix : List Ray, suffix <:+ middle ∧ balance suffix = 0 ∧
+      (∃ v, Arrangable 0 v right suffix) ∧ right.length ≤ middle.length ∧
+      (right.length = middle.length →
+        InsideTunnel (wallInterval layout.wallRank e.succ) (wallInterval layout.wallRank d.succ) ∧
+        c.ContainsGap layout (Fin.last right.length) u.castSucc)
+    Matches ∨
+      ((∀ i, InsideTunnel (wallInterval layout.wallRank (b.gap i)) (wallInterval layout.wallRank u.succ)) ∧
+        (InsideTunnel (wallInterval layout.wallRank u.succ) (wallInterval layout.wallRank e.castSucc) → Matches)) := by
+  rcases unmarked_floor_or_full_ascent b c layout readB eKind uKind dKind rKind
+    bStart bEnd uEnd dEnd cStart with balanced | ⟨covered, finish⟩
+  · obtain ⟨suffix⟩ := balanced
+    exact Or.inl (suffix.three_turn_matches readC uKind dKind uEnd cStart)
+  · exact Or.inr ⟨covered, fun held => by
+      obtain ⟨suffix⟩ := finish held
+      exact suffix.three_turn_matches readC uKind dKind uEnd cStart⟩
 
 
 private theorem of_list_words (P : ∀ {n : Nat}, (Fin n → Junction) → Prop)
@@ -516,25 +592,20 @@ theorem unmarked_match_or_full_ascent_of_word {n : Nat} {word : Fin n → Juncti
   exact (of_list_words P (fun w => @unmarked_match_or_full_ascent w) word)
     b c layout readB readC eKind uKind dKind rKind bStart bEnd uEnd dEnd cStart
 
-private theorem three_turn_unmarked_matches {w : List Junction} {first : Bool}
+private theorem three_turn_unmarked_floor {w : List Junction} {first : Bool}
     {left middle right : List Ray}
     (a : JunctionInterval w.length left.length) (b : JunctionInterval w.length middle.length)
     (c : JunctionInterval w.length right.length) (layout : TunnelWallOrder first w.get)
     (readA : ∀ j, w.get (a.junction j) = (left.get j).junction)
     (readB : ∀ j, w.get (b.junction j) = (middle.get j).junction)
-    (readC : ∀ j, w.get (c.junction j) = (right.get j).junction)
     {e u d r : Fin w.length} (eKind : w.get e = .east) (uKind : w.get u = .west)
     (dKind : w.get d = .east) (rKind : (w.get r).switchWalls = true)
     (aEnd : a.start + left.length = e.val) (bStart : b.start = e.val + 1)
     (bEnd : b.start + middle.length = u.val) (uEnd : u.val + 1 = d.val)
     (dEnd : d.val + 1 = r.val) (cStart : c.start = d.val + 1) :
     (∃ v, Arrangable 0 v left.reverse middle) ∨
-      ∃ suffix : List Ray, suffix <:+ middle ∧ balance suffix = 0 ∧
-        (∃ v, Arrangable 0 v right suffix) ∧ right.length ≤ middle.length ∧
-        (right.length = middle.length →
-          InsideTunnel (wallInterval layout.wallRank e.succ) (wallInterval layout.wallRank d.succ) ∧
-          c.ContainsGap layout (Fin.last right.length) u.castSucc) := by
-  rcases unmarked_match_or_full_ascent b c layout readB readC eKind uKind dKind rKind
+      Nonempty (UnmarkedFloorSuffix b c layout e u d) := by
+  rcases unmarked_floor_or_full_ascent b c layout readB eKind uKind dKind rKind
     bStart bEnd uEnd dEnd cStart with matched | ⟨allIn, finish⟩
   · exact Or.inr matched
   have rays {xs : List Ray} {i : JunctionInterval w.length xs.length}
@@ -559,10 +630,12 @@ theorem three_turn_valley_matches_of_flatFoldable (first : Bool)
   obtain ⟨a, b, c, e, u, d, r, readA, readB, readC, eKind, uKind, dKind, rKind,
     aEnd, bStart, bEnd, uEnd, dEnd, cStart⟩ := ray_intervals left middle right lastMarked
   obtain ⟨layout⟩ := (flatFoldable_iff_tunnelWallOrder _ _).mp folded
-  rcases three_turn_unmarked_matches a b c layout readA readB readC eKind uKind dKind rKind
-      aEnd bStart bEnd uEnd dEnd cStart with fits | ⟨suffix, part, zero, fits, _, _⟩
+  rcases three_turn_unmarked_floor a b c layout readA readB eKind uKind dKind rKind
+      aEnd bStart bEnd uEnd dEnd cStart with fits | balanced
   · exact Or.inl fits
-  · exact Or.inr ⟨suffix, part, zero, fits⟩
+  · obtain ⟨suffix⟩ := balanced
+    exact Or.inr ⟨suffix.rays,⟨suffix.prefixRays,suffix.split⟩,suffix.balanced,
+      (suffix.match_descent readC uKind dKind uEnd cStart).1⟩
 
 /-- A static fold supplies one of the two checked matchings of a
 three-turn valley, so Morgan's solver accepts it. -/
@@ -662,6 +735,22 @@ theorem three_turn_ray_positions {w trailing : List Junction} (left middle ascen
   exact ⟨⟨a, b, c, d, e, u, v, readA, readB, readC, readD, eKind, uKind, vKind, aStart,
     by simpa [preB, valleyLabels] using bStart, aEnd, bBeg, bEnd, cBeg, cEnd, dBeg⟩⟩
 
+/-- An unmarked ascent gives either a match for the opening arm or an
+exposed, balanced floor suffix for the descent. -/
+theorem ThreeTurnRayPositions.unmarked_floor_suffix {w : List Junction} {first : Bool}
+    {left middle right : List Ray} (pos : ThreeTurnRayPositions w left middle [] right)
+    (layout : TunnelWallOrder first w.get) (marked : right ≠ []) :
+    (∃ v, Arrangable 0 v left.reverse middle) ∨
+      Nonempty (UnmarkedFloorSuffix pos.b pos.d layout pos.e pos.u pos.v) := by
+  let ray : Fin right.length := ⟨0, List.length_pos_of_ne_nil marked⟩
+  have kind : (w.get (pos.d.junction ray)).switchWalls = true := by
+    rw [pos.readD]
+    cases right.get ray <;> rfl
+  exact three_turn_unmarked_floor pos.a pos.b pos.d layout pos.readA pos.readB
+    pos.eKind pos.uKind pos.vKind kind pos.aEnd pos.bBeg pos.bEnd
+    (pos.cBeg.symm.trans (by simpa using pos.cEnd))
+    (by simpa [JunctionInterval.junction, ray] using pos.dBeg.symm) pos.dBeg
+
 /-- When the ascent is empty, a nested match between equal-length runs
 contains both floor endpoints in the corresponding descent tunnels. -/
 theorem ThreeTurnRayPositions.unmarked_matches {w : List Junction} {first : Bool}
@@ -673,14 +762,11 @@ theorem ThreeTurnRayPositions.unmarked_matches {w : List Junction} {first : Bool
         (right.length = middle.length →
           InsideTunnel (wallInterval layout.wallRank pos.e.succ) (wallInterval layout.wallRank pos.v.succ) ∧
           pos.d.ContainsGap layout (Fin.last right.length) pos.u.castSucc) := by
-  let ray : Fin right.length := ⟨0, List.length_pos_of_ne_nil marked⟩
-  have kind : (w.get (pos.d.junction ray)).switchWalls = true := by
-    rw [pos.readD]
-    cases right.get ray <;> rfl
-  exact three_turn_unmarked_matches pos.a pos.b pos.d layout pos.readA pos.readB pos.readD
-    pos.eKind pos.uKind pos.vKind kind pos.aEnd pos.bBeg pos.bEnd
-    (pos.cBeg.symm.trans (by simpa using pos.cEnd))
-    (by simpa [JunctionInterval.junction, ray] using pos.dBeg.symm) pos.dBeg
+  rcases pos.unmarked_floor_suffix layout marked with fits | balanced
+  · exact Or.inl fits
+  · obtain ⟨suffix⟩ := balanced
+    have adjacent : pos.u.val+1 = pos.v.val := pos.cBeg.symm.trans (by simpa using pos.cEnd)
+    exact Or.inr (suffix.three_turn_matches pos.readD pos.uKind pos.vKind adjacent pos.dBeg)
 
 /-- A nested valley has an unoccupied floor prefix before the two
 projected matches. -/

@@ -487,6 +487,8 @@ def RemainingNorthCompletenessAfterExposedSplits : Prop :=
     ¬ HasClearFinishSplice w →
     WestLeadingValleyOpeningMatches w →
     WestLeadingValleyOpeningMatches (reverseWord w) →
+    SingleTerminalRayOpeningMatches w →
+    SingleTerminalRayOpeningMatches (reverseWord w) →
     FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true)
 
 theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits :
@@ -537,13 +539,16 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
     have rejectedBack : solveWordCached (reverseWord w) ≠ true := by
       rw [solveWordCached_reverseWord]
       exact rejectedWord
+    have foldedBack := (flatFoldable_iff_reverseWord false w).mp folded
     have opening := WestLeadingValleyOpeningMatches.of_flatFoldable_of_rejected false folded rejectedWord
     have openingBack := WestLeadingValleyOpeningMatches.of_flatFoldable_of_rejected false
-      ((flatFoldable_iff_reverseWord false w).mp folded) rejectedBack
+      foldedBack rejectedBack
+    have terminal := SingleTerminalRayOpeningMatches.of_flatFoldable_of_rejected false folded rejectedWord
+    have terminalBack := SingleTerminalRayOpeningMatches.of_flatFoldable_of_rejected false foldedBack rejectedBack
     exact rejectedWord (complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
       count adjusted reduced long separated highest smaller head last valley double pattern many larger leading
       alternating westEastWestEast triple combined reflected balancedReflect nestedFloor insideFloor balancedInsertion split
-      opening openingBack folded)
+      opening openingBack terminal terminalBack folded)
 
 /-- Both residual obligations suffice for correctness of the cached solver. -/
 theorem solveAssignment_correct_of_remaining_ceiling_and_exposed_split_cases

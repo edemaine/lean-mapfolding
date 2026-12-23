@@ -1458,6 +1458,10 @@ the last wall of the projection. Its balance through that wall gives the
 match before the final entrance, even when the projection returns to an
 earlier host. The reduction uses aligned start phases and pages, an exposed
 starting wall, and a balanced floor suffix.
+The unmarked-ascent classification now supplies that suffix and its
+entry wall. With a single terminal ray, a rejected fold must match the
+opening arm whenever the terminal ray copies the preceding label or the
+preceding descent has odd length.
 [TerminalDescentProjection.lean](MapFolding/TerminalDescentProjection.lean)
 [ValleyThreeProjection.lean](MapFolding/ValleyThreeProjection.lean)
 [ValleyThirdTurnStack.lean](MapFolding/ValleyThirdTurnStack.lean)
