@@ -59,10 +59,10 @@ theorem crossing_return_shortcut_requires_bridge
       (wallInterval layout.wallRank border.castSucc))
     (after : InsideTunnel (wallInterval layout.wallRank exit.succ)
       (wallInterval layout.wallRank border.succ))
-    {a b : Bool}
+    {a b c : Bool}
     (crosses : let e := link word kept a
       Alternates (layout.wallRank e.1).val (layout.wallRank e.2).val
-        (layout.wallRank (b,entry.castSucc)).val (layout.wallRank (!b,exit.succ)).val) :
+        (layout.wallRank (b,entry.castSucc)).val (layout.wallRank (c,exit.succ)).val) :
     (word kept).switchWalls = true ∧
       ((InsideTunnel (wallInterval layout.wallRank kept.castSucc) (wallInterval layout.wallRank border.castSucc) ∧
         InsideTunnel (wallInterval layout.wallRank kept.succ) (wallInterval layout.wallRank border.succ)) ∨
@@ -92,17 +92,17 @@ theorem crossing_return_shortcut_requires_bridge
     (different (neAtEntry false)) (different (neAtExit false))
     (different (neAtEntry true)) (different (neAtExit true))
     (a := (layout.wallRank e.1).val) (b := (layout.wallRank e.2).val)
-    (x := (layout.wallRank (b,entry.castSucc)).val) (y := (layout.wallRank (!b,exit.succ)).val)
+    (x := (layout.wallRank (b,entry.castSucc)).val) (y := (layout.wallRank (c,exit.succ)).val)
   have bridgeToA := layout.same_side_link_between keptEntry entryPage a b
-  have bridgeToB := layout.same_side_link_between keptExit exitPage a b
-  simp only [link,entryRay,exitRay,Bool.xor_true] at bridgeToA bridgeToB
+  have bridgeToB := layout.same_side_link_between keptExit exitPage a (!c)
+  simp only [link,entryRay,exitRay,Bool.xor_true,Bool.not_not] at bridgeToA bridgeToB
   have someNear : inNear kept.castSucc ∨ inNear kept.succ := by
     by_contra! out
-    have same := link_constant_inside_tunnel layout out.1 out.2 starts ends (!b) b a
+    have same := link_constant_inside_tunnel layout out.1 out.2 starts ends (!b) (!c) a
     exact (noncross.mpr (bridgeToA.trans (same.trans bridgeToB))) crosses
   have someFar : inFar kept.castSucc ∨ inFar kept.succ := by
     by_contra! out
-    exact (noncross.mpr (link_constant_inside_tunnel layout out.1 out.2 before after b (!b) a)) crosses
+    exact (noncross.mpr (link_constant_inside_tunnel layout out.1 out.2 before after b c a)) crosses
   have connects : (inNear kept.castSucc ∧ inFar kept.succ) ∨
       (inFar kept.castSucc ∧ inNear kept.succ) := by
     rcases someNear with nearLeft | nearRight <;> rcases someFar with farLeft | farRight

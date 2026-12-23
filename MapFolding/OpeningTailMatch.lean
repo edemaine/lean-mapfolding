@@ -9,10 +9,9 @@ namespace MapFolding.GluingCandidate
 
 open JunctionInterval TunnelWallOrder RayMatching RayProjection
 
-/-- Reaching the terminal end through the opening run splits the terminal
-tail into a match over the earlier floor and a match over the opening.
-The opening turn shifts the balance passed between the matches. -/
-theorem matched_tail_of_projection_through_opening
+/-- Join the floor and opening projections, preserving the exposed
+starting wall and the end host of the opening projection. -/
+theorem exposed_projection_through_opening
     {w : List Junction} {first : Bool} {left floor before ending : List Ray} {last : Ray}
     {layout : TunnelWallOrder first w.get}
     (pos : ThreeTurnRayPositions w left floor [] (before ++ [last]))
@@ -30,15 +29,23 @@ theorem matched_tail_of_projection_through_opening
     {count : Nat} {within : count ≤ left.reverse.length}
     (openingProjection : (reverseRayRun intervals.tailRays intervals.tail).RayProjection
       ((reverseRayRun left pos.a).takePrefix count within) layout.reverse)
-    (joinHost : floorProjection.host (Fin.last intervals.priorRays.reverse.length) = openingProjection.host 0)
-    (finish : openingProjection.host (Fin.last count) = 0) :
-    let face := tunnelPhase first w.get suffix.entry.castSucc
-    let marker := if face then Ray.north else Ray.south
-    let opening := (left.reverse.take count).map Ray.reflectRows
-    ∃ near far : List Ray, ∃ cut : Int,
-      intervals.tailRays = near ++ far ∧ Arrangable 0 cut near intervals.priorRays.reverse ∧
-      Arrangable (-cut-marker.turn)
-        (balance (intervals.priorRays.reverse ++ marker :: opening)-balance intervals.tailRays) far opening := by
+    (joinHost : floorProjection.host (Fin.last intervals.priorRays.reverse.length) = openingProjection.host 0) :
+    let reversedFirst := tunnelPhase first w.get (Fin.last w.length)
+    let reversedWord := fun i : Fin w.length => (w.get i.rev).reverseTurn
+    let outer := reverseRayRun intervals.tailRays intervals.tail
+    let size := intervals.priorRays.reverse.length+1+count
+    ∃ whole : JunctionInterval w.length size,
+      whole.start = suffix.entry.rev.val+1 ∧
+      whole.start+size = (reverseRayRun left pos.a).start+count ∧
+      List.ofFn (whole.letters reversedWord) =
+        valleyLabels intervals.priorRays.reverse ++ [Junction.west] ++ valleyLabels (left.reverse.take count) ∧
+      ∃ route : outer.RayProjection whole layout.reverse,
+        route.host 0 = Fin.last intervals.tailRays.reverse.length ∧
+        route.host (Fin.last size) = openingProjection.host (Fin.last count) ∧
+        route.StartWallExposedAt (Fin.last intervals.tailRays.reverse.length) ∧
+        whole.start%2 = (outer.start+intervals.tailRays.reverse.length+1)%2 ∧
+        tunnelPhase reversedFirst reversedWord (whole.gap 0) =
+          tunnelPhase reversedFirst reversedWord (outer.gap (Fin.last intervals.tailRays.reverse.length)) := by
   let prior := reverseRayRun intervals.priorRays intervals.prior
   let outer := reverseRayRun intervals.tailRays intervals.tail
   let opening := reverseRayRun left pos.a
@@ -67,8 +74,6 @@ theorem matched_tail_of_projection_through_opening
     crossing.join openingProjection atOpening (crossingFinish.trans joinHost)
   have startAt : route.host 0 = Fin.last intervals.tailRays.reverse.length :=
     begins.trans (crossingStart.trans start)
-  have finishAt : route.host (Fin.last (intervals.priorRays.reverse.length+1+count)) = 0 :=
-    ends.trans finish
   have readStart : whole.start = entry.val+1 := wholeAt.trans (crossedAt.trans priorAt)
   have readFirst : whole.gap 0 = prior.gap 0 := Fin.ext (by simp [JunctionInterval.gap,wholeAt,crossedAt,prior])
   have port : outer.gap (Fin.last intervals.tailRays.reverse.length) = depart.castSucc := Fin.ext outerEnd
@@ -90,10 +95,6 @@ theorem matched_tail_of_projection_through_opening
     intro j odd leftHost rightHost a
     exact start_wall_clear_of_external_entry whole layout.reverse readStart _ j odd
       (leftHost ▸ route.contains j.castSucc) (rightHost ▸ route.contains j.succ) (outside _) a
-  have rays (j : Fin intervals.tailRays.reverse.length) : (reversedWord (outer.junction j)).switchWalls = true := by
-    change ((w.get (outer.junction j).rev).reverseTurn).switchWalls = true
-    rw [reverseRayRun_read intervals.tailRays intervals.tail intervals.tailReads]
-    cases intervals.tailRays.reverse.get j <;> rfl
   have face : tunnelPhase reversedFirst reversedWord (whole.gap 0) =
       tunnelPhase reversedFirst reversedWord (outer.gap (Fin.last intervals.tailRays.reverse.length)) :=
     readFirst.symm ▸ phase
@@ -102,7 +103,6 @@ theorem matched_tail_of_projection_through_opening
     change depart.val%2 = entry.val%2 at page
     rw [readStart,outerEnd]
     omega
-  have adjusted := route.adjusted_match_of_exposed_start rays startSide face startAt finishAt exposed
   have runAt : whole.start + (intervals.priorRays.reverse.length+1) = opening.start :=
     (congrArg (· + (intervals.priorRays.reverse.length+1)) wholeAt).trans atOpening.symm
   have readTurn : whole.start+intervals.priorRays.reverse.length = turn.val := by
@@ -165,15 +165,61 @@ theorem matched_tail_of_projection_through_opening
           simp only [valleyLabels,List.getElem_map,List.getElem_take,List.length_append,
             List.length_map,List.length_singleton]
           rfl
+  have wholeEnd : whole.start+(intervals.priorRays.reverse.length+1+count) = opening.start+count := by
+    rw [wholeAt,atOpening]
+    omega
+  exact ⟨whole,readStart,wholeEnd,wordRead,route,startAt,ends,exposed,startSide,face⟩
+
+/-- Reaching the terminal end through the opening run splits the terminal
+tail into a match over the earlier floor and a match over the opening.
+The opening turn shifts the balance passed between the matches. -/
+theorem matched_tail_of_projection_through_opening
+    {w : List Junction} {first : Bool} {left floor before ending : List Ray} {last : Ray}
+    {layout : TunnelWallOrder first w.get}
+    (pos : ThreeTurnRayPositions w left floor [] (before ++ [last]))
+    (suffix : UnmarkedFloorSuffix pos.b pos.d layout pos.e pos.u pos.v)
+    {terminal : JunctionInterval w.length ending.length} {edge : Fin ending.length}
+    (intervals : TerminalExteriorIntervals (word := w.get) suffix.entry terminal edge suffix.prefixRays)
+    (terminalLater : pos.e.val < terminal.start)
+    (entryRay : (w.get suffix.entry).switchWalls = true)
+    (departureRay : (w.get (terminal.junction edge)).switchWalls = true)
+    (aligned : TerminalDepartureAlignment layout suffix.entry (terminal.junction edge))
+    (floorProjection : (reverseRayRun intervals.tailRays intervals.tail).RayProjection
+      (reverseRayRun intervals.priorRays intervals.prior) layout.reverse)
+    (start : floorProjection.host 0 = Fin.last intervals.tailRays.reverse.length)
+    (short : ∀ p, floorProjection.host p ≠ 0)
+    {count : Nat} {within : count ≤ left.reverse.length}
+    (openingProjection : (reverseRayRun intervals.tailRays intervals.tail).RayProjection
+      ((reverseRayRun left pos.a).takePrefix count within) layout.reverse)
+    (joinHost : floorProjection.host (Fin.last intervals.priorRays.reverse.length) = openingProjection.host 0)
+    (finish : openingProjection.host (Fin.last count) = 0) :
+    let face := tunnelPhase first w.get suffix.entry.castSucc
+    let marker := if face then Ray.north else Ray.south
+    let opening := (left.reverse.take count).map Ray.reflectRows
+    ∃ near far : List Ray, ∃ cut : Int,
+      intervals.tailRays = near ++ far ∧ Arrangable 0 cut near intervals.priorRays.reverse ∧
+      Arrangable (-cut-marker.turn)
+        (balance (intervals.priorRays.reverse ++ marker :: opening)-balance intervals.tailRays) far opening := by
+  let outer := reverseRayRun intervals.tailRays intervals.tail
+  let reversedWord := fun i : Fin w.length => (w.get i.rev).reverseTurn
+  let reversedFirst := tunnelPhase first w.get (Fin.last w.length)
+  obtain ⟨whole,readStart,_,wordRead,route,startAt,ends,exposed,startSide,face⟩ :=
+    exposed_projection_through_opening pos suffix intervals terminalLater entryRay departureRay aligned
+      floorProjection start short openingProjection joinHost
+  have rays (j : Fin intervals.tailRays.reverse.length) : (reversedWord (outer.junction j)).switchWalls = true := by
+    change ((w.get (outer.junction j).rev).reverseTurn).switchWalls = true
+    rw [reverseRayRun_read intervals.tailRays intervals.tail intervals.tailReads]
+    cases intervals.tailRays.reverse.get j <;> rfl
   have outerReads (j : Fin intervals.tailRays.reverse.length) :
       reversedWord (outer.junction j) = (intervals.tailRays.reverse.get j).junction :=
     reverseRayRun_read intervals.tailRays intervals.tail intervals.tailReads j
+  have adjusted := route.adjusted_match_of_exposed_start rays startSide face startAt (ends.trans finish) exposed
   have fitted := adjusted.indexed_match_across_single_west outerReads wordRead
   have orientation : tunnelPhase reversedFirst reversedWord (whole.gap 0) =
       tunnelPhase first w.get suffix.entry.castSucc := by
-    have gap : whole.gap 0 = entry.succ := Fin.ext (by simpa [JunctionInterval.gap] using readStart)
+    have gap : whole.gap 0 = suffix.entry.rev.succ := Fin.ext (by simpa [JunctionInterval.gap] using readStart)
     rw [show reversedFirst = _ from rfl,show reversedWord = _ from rfl,phase_reverse,gap]
-    simp only [entry,Fin.rev_succ,Fin.rev_rev]
+    simp only [Fin.rev_succ,Fin.rev_rev]
   dsimp only at fitted
   change tunnelPhase (tunnelPhase first w.get (Fin.last w.length)) reversedWord (whole.gap 0) = _ at orientation
   rw [orientation,List.reverse_reverse] at fitted

@@ -2240,6 +2240,67 @@ theorem balance_of_backward_projection_from_east_at_exit {outerLetters middleLet
     (fun j page b => route.flattened_start_free outerEnd starts eastKind start j page false b)
     (route.flattened_finish_free_at_backward_exit middleEnd exitPage outside finish)
 
+/-- For a projected path returning to its starting host with exposed
+boundaries, repacking leaves the adjusted balance unchanged. -/
+theorem adjusted_balance_of_backward_projection_returning_at_exit
+    (outer : JunctionInterval n length) (middle : JunctionInterval n middleLength)
+    (layout : TunnelWallOrder first word)
+    (outerRays : ∀ j : Fin length, (word (outer.junction j)).switchWalls = true)
+    (odd : middleLength%2 = 1)
+    (startSide : middle.start%2 = (outer.start+length+1)%2)
+    (startPhase : tunnelPhase first word (middle.gap 0) =
+      tunnelPhase first word (outer.gap (Fin.last length)))
+    (route : outer.RayProjection middle layout)
+    (start : route.host 0 = Fin.last length)
+    (finish : route.host (Fin.last middleLength) = Fin.last length)
+    (exposed : route.StartWallExposedAt (Fin.last length))
+    {exit : Fin n} (middleEnd : middle.start+middleLength = exit.val)
+    (exitPage : (outer.start+length)%2 = exit.val%2)
+    (outside : ∀ a, (layout.wallRank (a,exit.succ)).val <
+        (layout.wallRank (false,outer.gap (Fin.last length))).val ∨
+      (layout.wallRank (true,outer.gap (Fin.last length))).val <
+        (layout.wallRank (a,exit.succ)).val) :
+    adjustedPrefixWeight middle word (tunnelPhase first word (middle.gap 0)) middleLength =
+      if tunnelPhase first word (middle.gap 0) ^^
+        decide ((layout.wallRank (false,middle.gap 0)).val <
+          (layout.wallRank (tunnelPhase false (middle.letters word) (Fin.last middleLength),
+            middle.gap (Fin.last middleLength))).val) then 1 else -1 := by
+  let face := tunnelPhase first word (middle.gap 0)
+  let labels := List.ofFn fun j : Fin middleLength => route.pathRay face j
+  obtain ⟨order,compares⟩ := route.repacked_ray_prefix_order (Fin.last middleLength) outerRays face
+    (fun j _ page b => route.flattened_backward_start_free startSide start exposed j page b)
+    (fun j _ page b => route.flattened_finish_free_at_exterior_end middleEnd exitPage finish outside j page b)
+  change RayChain.Order middleLength (RayChain.direction face labels) at order
+  have flatRead : balance labels = route.pathPrefixWeight face middleLength := by
+    rw [ray_balance_sum,List.map_ofFn,List.sum_ofFn,pathPrefixWeight,
+      ← Fin.sum_univ_eq_sum_range (route.pathCutWeight face)]
+    apply Finset.sum_congr rfl
+    intro j _
+    simp only [Function.comp_apply,pathCutWeight,dite_eq_left j.isLt]
+  have correction := route.adjusted_prefix_correction startSide startPhase outerRays start
+    (Fin.last middleLength)
+  simp only [Fin.val_last,finish,balanceCorrection,packedSuffix,Nat.sub_self,signedSuffix_end,
+    Nat.zero_mod,Nat.zero_ne_one,ite_false,sub_zero] at correction
+  change route.pathPrefixWeight face middleLength - adjustedPrefixWeight middle word face middleLength = 0 at correction
+  have sameBalance : adjustedPrefixWeight middle word face middleLength = balance labels := by omega
+  have pathFirst : pathWall middle word (0 : Fin (middleLength+1)) = (false,0) := rfl
+  have comparesEnds : order.rank 0 < order.rank middleLength ↔
+      (layout.wallRank (false,middle.gap 0)).val <
+        (layout.wallRank (tunnelPhase false (middle.letters word) (Fin.last middleLength),
+          middle.gap (Fin.last middleLength))).val := by
+    rw [compares 0 (Nat.zero_le _),compares middleLength le_rfl]
+    change route.flattenedCoord (pathWall middle word 0) <
+      route.flattenedCoord (pathWall middle word (Fin.last middleLength)) ↔ _
+    rw [pathFirst]
+    exact route.flattenedCoord_lt_iff_of_same_host (start.trans finish.symm)
+  have sign {rs : List Ray} {m : Nat} (len : rs.length = m) (isOdd : m%2=1)
+      (o : RayChain.Order m (RayChain.direction face rs)) :
+      balance rs = if face ^^ decide (o.rank 0 < o.rank m) then 1 else -1 := by
+    subst m
+    exact RayChain.balance_eq_endpoint_sign_of_order_of_odd_length isOdd o
+  rw [sameBalance,sign List.length_ofFn odd order]
+  simp only [face,comparesEnds]
+
 /-- Return to the last host along an odd ray prefix with exposed boundary
 walls. Since the host at both ends is the same, the correction from
 repacking vanishes and the endpoint order determines the signed balance. -/
@@ -2269,50 +2330,21 @@ theorem balance_of_backward_projection_returning_at_exit {outerLetters middleLet
     (outerReads j).symm ▸ ray_junction_switch _
   have middleRays (j : Fin middleLetters.length) : (word (middle.junction j)).switchWalls = true :=
     (middleReads j).symm ▸ ray_junction_switch _
-  let face := tunnelPhase first word (middle.gap 0)
-  let labels := List.ofFn fun j : Fin middleLetters.length => route.pathRay face j
-  obtain ⟨order,compares⟩ := route.repacked_ray_prefix_order (Fin.last middleLetters.length) outerRays face
-    (fun j _ page b => route.flattened_backward_start_free startSide start exposed j page b)
-    (fun j _ page b => route.flattened_finish_free_at_exterior_end middleEnd exitPage finish outside j page b)
-  change RayChain.Order middleLetters.length (RayChain.direction face labels) at order
-  have flatRead : balance labels = route.pathPrefixWeight face middleLetters.length := by
-    rw [ray_balance_sum,List.map_ofFn,List.sum_ofFn,pathPrefixWeight,
-      ← Fin.sum_univ_eq_sum_range (route.pathCutWeight face)]
-    apply Finset.sum_congr rfl
-    intro j _
-    simp only [Function.comp_apply,pathCutWeight,dite_eq_left j.isLt]
+  have adjusted := adjusted_balance_of_backward_projection_returning_at_exit outer middle layout
+    outerRays odd startSide startPhase route start finish exposed middleEnd exitPage outside
   have phaseParity (p : Fin (middleLetters.length+1)) :
       tunnelPhase false (middle.letters word) p = decide (p.val%2=1) := by
     induction p using Fin.induction with
     | zero => rfl
     | succ j ih =>
       exact (aligned_phase_succ (word := word) (middle := middle) j).mpr ⟨fun _ => middleRays j, fun _ => ih⟩
-  have original := adjustedPrefixWeight_difference (turnsInPairs_of_rays middleRays) face (Fin.last middleLetters.length)
+  have original := adjustedPrefixWeight_difference (turnsInPairs_of_rays middleRays)
+    (tunnelPhase first word (middle.gap 0)) (Fin.last middleLetters.length)
   simp only [phaseParity,ite_true,Fin.val_last,prefixWeight_eq_balance_take_of_ray_run middle middleReads le_rfl,
     List.take_length] at original
-  have correction := route.adjusted_prefix_correction startSide startPhase outerRays start
-    (Fin.last middleLetters.length)
-  simp only [Fin.val_last,finish,balanceCorrection,packedSuffix,Nat.sub_self,signedSuffix_end,
-    Nat.zero_mod,Nat.zero_ne_one,ite_false,sub_zero] at correction
-  change route.pathPrefixWeight face middleLetters.length - adjustedPrefixWeight middle word face middleLetters.length = 0 at correction
-  have sameBalance : balance middleLetters = balance labels := by omega
-  have pathFirst : pathWall middle word (0 : Fin (middleLetters.length+1)) = (false,0) := rfl
-  have pathLast : pathWall middle word (Fin.last middleLetters.length) = (true,Fin.last _) := by
-    simp only [pathWall,phaseParity,Fin.val_last,odd,decide_true]
-  have comparesEnds : order.rank 0 < order.rank middleLetters.length ↔
-      (layout.wallRank (false,middle.gap 0)).val <
-      (layout.wallRank (true,middle.gap (Fin.last middleLetters.length))).val := by
-    rw [compares 0 (Nat.zero_le _),compares middleLetters.length le_rfl]
-    change route.flattenedCoord (pathWall middle word 0) <
-      route.flattenedCoord (pathWall middle word (Fin.last middleLetters.length)) ↔ _
-    rw [pathFirst,pathLast]
-    exact route.flattenedCoord_lt_iff_of_same_host (start.trans finish.symm)
-  have sign {rs : List Ray} {m : Nat} (len : rs.length = m) (isOdd : m%2=1)
-      (o : RayChain.Order m (RayChain.direction face rs)) :
-      balance rs = if face ^^ decide (o.rank 0 < o.rank m) then 1 else -1 := by
-    subst m
-    exact RayChain.balance_eq_endpoint_sign_of_order_of_odd_length isOdd o
-  rw [sameBalance,sign List.length_ofFn odd order]
-  simp only [face,comparesEnds]
+  have same : balance middleLetters = adjustedPrefixWeight middle word
+      (tunnelPhase first word (middle.gap 0)) middleLetters.length := by omega
+  rw [same]
+  simpa only [phaseParity,Fin.val_last,odd,decide_true] using adjusted
 
 end MapFolding.JunctionInterval.RayProjection

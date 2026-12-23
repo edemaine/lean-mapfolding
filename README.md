@@ -1532,6 +1532,12 @@ rays, the terminal tail splits into a floor match and an opening match.
 The opening turn shifts the balance between the matches without
 consuming a terminal ray.
 [OpeningTailMatch.lean](MapFolding/OpeningTailMatch.lean)
+For a return through the opening, the order of the exposed walls
+determines the balance difference between the earlier floor and the
+visited opening rays. With the required nesting and phase, the return
+contracts to a turn when the intervening bridge rays clear the seam.
+[OpeningReturnBalance.lean](MapFolding/OpeningReturnBalance.lean)
+[OpeningReturnShortcut.lean](MapFolding/OpeningReturnShortcut.lean)
 
 For the two-middle-ray case, there is also a separate certificate proof.
 A contiguous factor caps each outer run at three rays. Lean checks
