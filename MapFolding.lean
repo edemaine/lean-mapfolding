@@ -218,6 +218,7 @@ import MapFolding.ExcursionNonalternation
 import MapFolding.BoundaryCapTraversal
 import MapFolding.BoundaryCapOrders
 import MapFolding.RaySeparatorInduction
+import MapFolding.LowPrefixSlice
 import MapFolding.FinalCeilingOrders
 import MapFolding.DisjointAnchors
 import MapFolding.TerminalWindow
