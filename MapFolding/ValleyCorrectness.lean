@@ -13,7 +13,7 @@ private theorem arrange_cast {n a b : Nat} {word : Fin n → Junction} {first : 
     (outerReads : ∀ j, word (outer.junction j) = (left.get (j.cast la.symm)).junction)
     (middleReads : ∀ j, word (inside.junction j) = (middle.get (j.cast lb.symm)).junction)
     {east : Fin n} (outerEnd : outer.start+a = east.val)
-    (starts : inside.start = east.val+1) (eastKind : word east = .east)
+    (starts : inside.start = east.val+1) (eastKind : word east = Junction.east)
     (reaches : outer.ReachesFarEnd inside layout) :
     Arrangable 0 (balance middle-balance left.reverse) left.reverse middle := by
   subst a
@@ -33,10 +33,10 @@ private theorem reflectedRay_reads {n : Nat} {word : Fin n → Junction}
 the two whole-run matches tested by the cached solver. -/
 theorem solveWordCached_complete_of_valley (first : Bool) (left middle right : List Ray)
     (nonemptyLeft : left ≠ []) (nonemptyRight : right ≠ []) :
-    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right
+    let w := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels right
     FlatFoldable (Assignment.fromJunctions first w.get) → solveWordCached w = true := by
-  let w := valleyLabels left ++ .east :: (valleyLabels middle ++ .west :: valleyLabels right)
-  have shape : w = valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right := by
+  let w := valleyLabels left ++ Junction.east :: (valleyLabels middle ++ Junction.west :: valleyLabels right)
+  have shape : w = valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels right := by
     simp only [w, List.append_assoc, List.cons_append, List.nil_append]
   rw [← shape]
   change FlatFoldable (Assignment.fromJunctions first w.get) → solveWordCached w = true
@@ -80,14 +80,14 @@ theorem solveWordCached_complete_of_valley (first : Bool) (left middle right : L
     have atJ : middle.length+1+j.val-(valleyLabels middle).length = j.val+1 := by simp [valleyLabels]; omega
     simp only [atJ, List.getElem_cons_succ]
     simp only [valleyLabels, List.getElem_map, Ray.junction, List.get_eq_getElem]
-  have eastKind : w.get e = .east := by
-    change w[left.length] = .east
+  have eastKind : w.get e = Junction.east := by
+    change w[left.length] = Junction.east
     have atE : (valleyLabels left).length = left.length := by simp [valleyLabels]
     simp only [w]
     rw [List.getElem_append_right atE.le]
     simp [atE]
-  have westKind : w.get f = .west := by
-    change w[left.length+1+middle.length] = .west
+  have westKind : w.get f = Junction.west := by
+    change w[left.length+1+middle.length] = Junction.west
     have atE : (valleyLabels left).length = left.length := by simp [valleyLabels]
     have atW : (valleyLabels middle).length = middle.length := by simp [valleyLabels]
     simp only [w]
@@ -102,7 +102,7 @@ theorem solveWordCached_complete_of_valley (first : Bool) (left middle right : L
   apply (solveWordCached_iff_arrangable_valley left middle right nonemptyLeft nonemptyRight).mpr
   rcases reaches with climb | climb
   · exact Or.inl ⟨_, arrangable_of_reaches_far_end a b layout aRead bRead (by simp [a, e]) rfl eastKind climb⟩
-  · have eastRev : (w.get f.rev.rev).reverseTurn = .east := by rw [Fin.rev_rev, westKind]; rfl
+  · have eastRev : (w.get f.rev.rev).reverseTurn = Junction.east := by rw [Fin.rev_rev, westKind]; rfl
     have endRev : c.reversed.start+right.length = f.rev.val := by simp [reversed, c, f, size, Fin.val_rev]
     have startsRev : b.reversed.start = f.rev.val+1 := by simp [reversed, b, f, size, Fin.val_rev]; omega
     have arranged := arrange_cast List.length_reverse List.length_reverse c.reversed b.reversed layout.reverse
@@ -113,7 +113,7 @@ theorem solveWordCached_complete_of_valley (first : Bool) (left middle right : L
 valley whose two outer runs are nonempty. -/
 theorem solveWordCached_iff_flatFoldable_valley (first : Bool) (left middle right : List Ray)
     (nonemptyLeft : left ≠ []) (nonemptyRight : right ≠ []) :
-    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right
+    let w := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels right
     solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) :=
   ⟨solveWordCached_sound_of_valley first left middle right nonemptyLeft nonemptyRight,
     solveWordCached_complete_of_valley first left middle right nonemptyLeft nonemptyRight⟩
@@ -123,11 +123,11 @@ statically foldable word. -/
 theorem not_flatFoldable_of_unarranged_valley_factor {w : List Junction}
     (first : Bool) (left middle right : List Ray)
     (nonemptyLeft : left ≠ []) (nonemptyRight : right ≠ [])
-    (factor : (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right) <:+: w)
+    (factor : (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels right) <:+: w)
     (noLeft : ¬ ∃ v, Arrangable 0 v left.reverse middle)
     (noRight : ¬ ∃ v, Arrangable 0 v right middle.reverse) :
     ¬ FlatFoldable (Assignment.fromJunctions first w.get) := by
-  let valley := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right
+  let valley := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels right
   change valley <:+: w at factor
   obtain ⟨leading, trailing, rfl⟩ := factor
   intro fold
@@ -154,7 +154,7 @@ theorem valley_arrangable_of_turn_pairs {n b : Nat} {word : Fin n → Junction} 
     (cuts : Fin middleRays.length ↪o Fin b)
     (reads : ∀ i, word (middle.junction (cuts i)) = (middleRays.get i).junction)
     (onto : ∀ j, (word (middle.junction j)).switchWalls = true → ∃ i, cuts i = j)
-    {east west : Fin n} (eastKind : word east = .east) (westKind : word west = .west)
+    {east west : Fin n} (eastKind : word east = Junction.east) (westKind : word west = Junction.west)
     (leftEnd : left.start+leftRays.length = east.val) (middleStart : middle.start = east.val+1)
     (middleEnd : middle.start+b = west.val) (rightStart : right.start = west.val+1)
     (evenForward : middle.EvenPrefixesOnSide word (east.val%2))
@@ -172,7 +172,7 @@ theorem valley_arrangable_of_turn_pairs {n b : Nat} {word : Fin n → Junction} 
   · exact Or.inl (arrangable_of_reaches_far_end_of_turn_pairs left middle layout leftReads cuts reads onto
       forwardPairs leftEnd middleStart eastKind climb)
   · let reverseWord := fun j : Fin n => (word j.rev).reverseTurn
-    have reverseEast : reverseWord west.rev = .east := by simp [reverseWord, westKind, Junction.reverseTurn]
+    have reverseEast : reverseWord west.rev = Junction.east := by simp [reverseWord, westKind, Junction.reverseTurn]
     have endAt : right.reversed.start+rightRays.length = west.rev.val := by
       have bound := right.fits
       simp only [JunctionInterval.reversed, Fin.val_rev]
@@ -223,7 +223,7 @@ theorem valley_adjusted_match_of_even_prefixes {n a b c : Nat}
     (right : JunctionInterval n c) (layout : TunnelWallOrder first word)
     (leftRays : ∀ j, (word (left.junction j)).switchWalls = true)
     (rightRays : ∀ j, (word (right.junction j)).switchWalls = true)
-    {east west : Fin n} (eastKind : word east = .east) (westKind : word west = .west)
+    {east west : Fin n} (eastKind : word east = Junction.east) (westKind : word west = Junction.west)
     (leftEnd : left.start+a = east.val) (middleStart : middle.start = east.val+1)
     (middleEnd : middle.start+b = west.val) (rightStart : right.start = west.val+1)
     (forward : middle.EvenPrefixesOnSide word (east.val%2))
@@ -236,7 +236,7 @@ theorem valley_adjusted_match_of_even_prefixes {n a b c : Nat}
     eastKind westKind leftEnd middleStart middleEnd rightStart forward backward evenTurns with climb | climb
   · exact Or.inl (adjusted_match_of_reaches_far_end left middle layout leftRays leftEnd middleStart eastKind climb)
   · let rev := fun j : Fin n => (word j.rev).reverseTurn
-    have revEast : rev west.rev = .east := by simp [rev,westKind,Junction.reverseTurn]
+    have revEast : rev west.rev = Junction.east := by simp [rev,westKind,Junction.reverseTurn]
     have endAt : right.reversed.start+c = west.rev.val := by
       have bound := right.fits
       simp only [JunctionInterval.reversed, Fin.val_rev]
@@ -257,7 +257,7 @@ def ValleyAdjustedMatchObstruction (w : List Junction) : Prop :=
     (right : JunctionInterval w.length c) (east west : Fin w.length),
     (∀ j, (w.get (left.junction j)).switchWalls = true) ∧
     (∀ j, (w.get (right.junction j)).switchWalls = true) ∧
-    w.get east = .east ∧ w.get west = .west ∧ left.start+a = east.val ∧ middle.start = east.val+1 ∧
+    w.get east = Junction.east ∧ w.get west = Junction.west ∧ left.start+a = east.val ∧ middle.start = east.val+1 ∧
     middle.start+b = west.val ∧ right.start = west.val+1 ∧
     middle.EvenPrefixesOnSide w.get (east.val%2) ∧
     middle.reversed.EvenPrefixesOnSide (fun j => (w.get j.rev).reverseTurn) (west.rev.val%2) ∧
@@ -287,7 +287,7 @@ def ValleyRayCountObstruction (w : List Junction) : Prop :=
     (right : JunctionInterval w.length c) (east west : Fin w.length),
     (∀ j, (w.get (left.junction j)).switchWalls = true) ∧
     (∀ j, (w.get (right.junction j)).switchWalls = true) ∧
-    w.get east = .east ∧ w.get west = .west ∧ left.start+a = east.val ∧ middle.start = east.val+1 ∧
+    w.get east = Junction.east ∧ w.get west = Junction.west ∧ left.start+a = east.val ∧ middle.start = east.val+1 ∧
     middle.start+b = west.val ∧ right.start = west.val+1 ∧
     middle.EvenPrefixesOnSide w.get (east.val%2) ∧
     middle.reversed.EvenPrefixesOnSide (fun j => (w.get j.rev).reverseTurn) (west.rev.val%2) ∧
