@@ -64,4 +64,39 @@ theorem exteriorOrder_clearsPortLinks {first : Bool} (long : 1 < shape.excursion
   simpa only [linkCrosses, link, exteriorOrder_coord, left, right, jLeft, jRight,
     label, seamLetter, shape.turnOnly, Bool.xor_false] using noncross
 
+/-- Transport the interior wall order to the original columns.
+Both ports stay exposed on the page opposite the shortcut turn. -/
+theorem exists_interior_order_with_exposed_ports {first : Bool}
+    (layout : TunnelWallOrder (tunnelPhase first original.get (shape.interiorInterval.gap 0))
+      (shape.interiorInterval.letters original.get))
+    (initial : layout.InitialPageExposed) (terminal : layout.TerminalPageExposed) :
+    ∃ out : PartialWallOrder first original.get shape.interiorInterval.columns,
+      (∀ p : Wall shape.excursion.length,
+        out.coord (shape.interiorInterval.wall p) = (layout.wallRank p).val) ∧
+      ∀ a : Bool,
+        out.Exposed ((shape.before.length + 1) % 2) (a, shape.leftPort) ∧
+          out.Exposed ((shape.before.length + 1) % 2) (a, shape.rightPort) := by
+  let interval := shape.interiorInterval
+  let part := PartialWallOrder.restrict layout Finset.univ
+  have odd := shape.oddLength
+  obtain ⟨out, compare, exposed⟩ := interval.exists_transferred_partial_wall_order_for_side part
+  have left (a : Bool) : interval.wall (a, 0) = (a, shape.leftPort) := by
+    apply Prod.ext rfl
+    exact Fin.ext rfl
+  have right (a : Bool) : interval.wall (a, Fin.last shape.excursion.length) = (a, shape.rightPort) := by
+    apply Prod.ext rfl
+    rfl
+  have initialFree (a : Bool) : part.Exposed (1 % 2) (a, 0) := by
+    intro j _ page b
+    exact initial j page a b
+  have terminalFree (a : Bool) : part.Exposed (1 % 2) (a, Fin.last shape.excursion.length) := by
+    intro j _ page b
+    exact terminal j (by rw [odd]; exact page) a b
+  refine ⟨out, (fun p => compare p (Finset.mem_univ _)), fun a => ?_⟩
+  have leftFree := exposed 1 (a, 0) (Finset.mem_univ _) (initialFree a)
+  have rightFree := exposed 1 (a, Fin.last shape.excursion.length) (Finset.mem_univ _) (terminalFree a)
+  rw [left] at leftFree
+  rw [right] at rightFree
+  exact ⟨leftFree, rightFree⟩
+
 end MapFolding.RayDiagram.TurnShortcutWords

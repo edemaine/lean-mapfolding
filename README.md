@@ -925,6 +925,8 @@ The retained exterior links avoid crossing the two links that join the
 corresponding walls at the cut. The cut assembly applies when the exterior
 private columns lie inside the lower common tunnel and the interior
 exposes both common tunnels on the opposite page.
+The rising rightward interior order transfers its exposed walls to the
+exact original interval of columns.
 For two nonadjacent ceilings, pruning an initial or final run gives the
 lower wall order by induction, including when the other ceiling is interior.
 Rising overlaps and link intervals in the drawing can certify the placements

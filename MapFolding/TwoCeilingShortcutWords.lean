@@ -30,6 +30,27 @@ private theorem last_unmarked_word {a b : Run} (before : List Run)
   · rw [← List.dropLast_append_getLast empty, word_snoc_unmarked _ _ _ blankA,
       word_snoc_unmarked _ _ _ blankB, level]
 
+/-- Clipping the inside of an excursion through two unmarked runs
+keeps all of its junction letters. -/
+theorem word_inside_of_unmarked_crossings
+    {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ s ∈ pre ++ middle ++ post, s.right < line ∨ line < s.left)
+    (goRight : a.forward = true) (aBlank : a.marks = []) (bBlank : b.marks = []) :
+    word (slice (pre ++ a :: (middle ++ b :: post)) line bound) = word (a :: (middle ++ [b])) := by
+  rw [slice_inside_right_excursion checked bounded aCross bCross apart goRight]
+  have aBlank' : (a.clipped line bound).marks = [] := by simp [aBlank]
+  have bBlank' : (b.clipped line bound).marks = [] := by simp [bBlank]
+  have tail := last_unmarked_word middle bBlank' bBlank (Run.clipped_height b line bound)
+  change markWord (a.clipped line bound).marks ++
+      nextTurn (a.clipped line bound) (middle ++ [b.clipped line bound]) ++
+        word (middle ++ [b.clipped line bound]) =
+    markWord a.marks ++ nextTurn a (middle ++ [b]) ++ word (middle ++ [b])
+  rw [aBlank', aBlank, tail]
+  cases middle <;> simp [nextTurn]
+
 private theorem direction_across_runs (middle : List Run) (a b : Run)
     (joins : ∀ u v, (u, v) ∈ (a :: (middle ++ [b])).zip (middle ++ [b]) → u.forward ≠ v.forward) :
     a.forward ≠ b.forward ↔ middle.length % 2 = 0 := by
@@ -59,7 +80,8 @@ theorem turnShortcutWords_of_unmarked_crossings
     ∃ shape : TurnShortcutWords (word (pre ++ a :: (middle ++ b :: post)))
         (word (pre ++ a' :: b' :: post)),
       shape.before.length = (pre.map (fun r => r.marks.length + 1)).sum ∧
-      shape.excursion.length = (middle.map (fun r => r.marks.length + 1)).sum + 1 := by
+      shape.excursion.length = (middle.map (fun r => r.marks.length + 1)).sum + 1 ∧
+      shape.excursion = word (a :: (middle ++ [b])) := by
   let before := word (pre ++ [a])
   let excursion := word (a :: (middle ++ [b]))
   let after := nextTurn b post ++ word post
@@ -121,7 +143,7 @@ theorem turnShortcutWords_of_unmarked_crossings
   simp only [List.map_append, List.map_cons, List.map_nil, List.sum_cons, List.sum_append, List.sum_nil,
     aBlank, List.length_nil, Nat.zero_add, Nat.add_zero] at prefixSize
   exact ⟨⟨before, excursion, after, turn, by rw [readA, readB, List.append_assoc], shortA,
-    by unfold turn; split <;> rfl, odd, evenRays⟩, Nat.add_right_cancel prefixSize, coreLength⟩
+    by unfold turn; split <;> rfl, odd, evenRays⟩, Nat.add_right_cancel prefixSize, coreLength, rfl⟩
 
 namespace TurnShortcutWords
 
@@ -291,6 +313,39 @@ def exteriorColumns : Finset (Gap original) :=
 @[simp] theorem mem_exteriorColumns {p : Gap original} :
     p ∈ shape.exteriorColumns ↔ shape.IsExteriorColumn p := by
   simp [exteriorColumns, IsExteriorColumn]
+
+/-- The junction interval of the original excursion, including the
+two ports among its columns. -/
+def interiorInterval : JunctionInterval original.length shape.excursion.length :=
+  ⟨shape.before.length, by
+    have size := congrArg List.length shape.originalRead
+    simp only [List.length_append] at size
+    omega⟩
+
+@[simp] theorem mem_interiorColumns {p : Gap original} :
+    p ∈ shape.interiorInterval.columns ↔
+      shape.before.length ≤ p.val ∧ p.val ≤ shape.before.length + shape.excursion.length := by
+  rw [JunctionInterval.mem_columns]
+  constructor
+  · rintro ⟨q, rfl⟩
+    change shape.before.length ≤ shape.before.length + q.val ∧
+      shape.before.length + q.val ≤ shape.before.length + shape.excursion.length
+    have bound := q.isLt
+    omega
+  · rintro ⟨low, high⟩
+    refine ⟨⟨p.val - shape.before.length, by omega⟩, Fin.ext ?_⟩
+    change shape.before.length + (p.val - shape.before.length) = p.val
+    omega
+
+theorem interiorInterval_letters : shape.interiorInterval.letters original.get = shape.excursion.get := by
+  funext j
+  let k := shape.interiorInterval.junction j
+  have index : k.val = shape.before.length + j.val := rfl
+  have read := congrArg (fun ws : List Junction => ws[k.val]?) shape.originalRead
+  rw [List.append_assoc, List.getElem?_append_right (by omega : shape.before.length ≤ k.val),
+    show k.val - shape.before.length = j.val by omega, List.getElem?_append_left j.isLt,
+    List.getElem?_eq_getElem k.isLt, List.getElem?_eq_getElem j.isLt, Option.some.injEq] at read
+  exact read
 
 /-- A retained cut lies in the prefix or suffix when the excursion has an interior column. -/
 theorem retainedCut_outside (long : 1 < shape.excursion.length) {j : Fin original.length}

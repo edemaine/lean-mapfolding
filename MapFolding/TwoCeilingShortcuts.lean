@@ -102,14 +102,24 @@ def HasExteriorWallOrder {runs : List Run} {line : Nat} (e : TwoRayExcursion run
   ∃ words : TurnShortcutWords w short,
     words.before.length = (e.pre.map (fun r => r.marks.length + 1)).sum ∧
     words.excursion.length = (e.middle.map (fun r => r.marks.length + 1)).sum + 1 ∧
+    words.excursion = word (e.entering :: (e.middle ++ [e.leaving])) ∧
     ((words.leftPort = g ∧ words.rightPort = q) ∨ (words.leftPort = q ∧ words.rightPort = g)) ∧
     g.val % 2 ≠ q.val % 2 ∧
     words.exteriorColumns = DiagramCut.pieceColumns (x := fun p => 2 * x p)
       (cut := line) (!e.entering.forward) ∧
-    ∀ first : Bool, ∃ out : PartialWallOrder first w.get words.exteriorColumns,
+    words.interiorInterval.columns = DiagramCut.pieceColumns (x := fun p => 2 * x p)
+      (cut := line) e.entering.forward ∧
+    (∀ first : Bool, ∃ out : PartialWallOrder first w.get words.exteriorColumns,
       words.ClearsPortLinks out ∧ ∀ p q : Gap w, words.IsExteriorColumn p → words.IsExteriorColumn q →
         h (gapRun w p) < h (gapRun w q) → GapOverlap x p q →
-        InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord q)
+        InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord q)) ∧
+    (e.entering.forward = true → e.entering.height < e.leaving.height →
+      (let exterior := e.pre ++ e.post
+       2 < exterior.length + 4 * (exterior.map (fun r => r.marks.length)).sum) →
+      ∀ first : Bool, ∃ out : PartialWallOrder first w.get words.interiorInterval.columns,
+        ∀ tag : Bool,
+          out.Exposed ((words.before.length + 1) % 2) (tag, words.leftPort) ∧
+            out.Exposed ((words.before.length + 1) % 2) (tag, words.rightPort))
 
 /-- A cut intersecting only the top two gaps gives a checked exterior
 shortcut. It decreases the induction size if any complete run is removed. -/
@@ -231,11 +241,9 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
       rcases pair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
       · exact aside s member na nb
       · exact aside s member nb na
-    refine ⟨⟨pre, middle, post, a, b, split, aCross, bCross, apart, fresh⟩, ?_, ?_, ?_, ?_⟩
-    · rcases pair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · exact Or.inl ⟨roofLevel, capLevel⟩
-      · exact Or.inr ⟨capLevel, roofLevel⟩
-    · intro right rise outside first
+    let e : TwoRayExcursion runs line := ⟨pre, middle, post, a, b, split, aCross, bCross, apart, fresh⟩
+    have interior : HasInsidePortOrders e (2 * bound) := by
+      intro right rise outside first
       change a.forward = true at right
       change a.height < b.height at rise
       change 2 < (pre ++ post).length + 4 * ((pre ++ post).map (fun r => r.marks.length)).sum at outside
@@ -253,6 +261,10 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
         (split ▸ bounded) aCross bCross apart (split ▸ fresh) right rise
         (by rw [← split, top]; exact balance) outside orders first
       rwa [← split] at ports
+    refine ⟨e, ?_, interior, ?_, ?_⟩
+    · rcases pair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · exact Or.inl ⟨roofLevel, capLevel⟩
+      · exact Or.inr ⟨capLevel, roofLevel⟩
     · exact marking.even_excursion_length valid split pair balance
     · by_cases empty : middle = []
       · exact Or.inl empty
@@ -265,7 +277,6 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
         (split ▸ bounded) aCross bCross apart (split ▸ fresh) (by rw [top, ← split]; exact balance) empty
       let lo := if a.forward then 0 else line
       let hi := if a.forward then line else 2 * bound
-      let e : TwoRayExcursion runs line := ⟨pre, middle, post, a, b, split, aCross, bCross, apart, fresh⟩
       let out := pre ++ a.clipped lo hi :: b.clipped lo hi :: post
       have eqOut : slice (pre ++ a :: (middle ++ b :: post)) lo hi = out := short.2.1
       have shortValid : check out = true := by rw [← eqOut]; exact short.1
@@ -276,7 +287,7 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
         exact short.2.2
       have aBlank : a.marks = [] := pair.elim (fun eq => eq.1 ▸ marking.roofBlank) (fun eq => eq.1 ▸ marking.capBlank)
       have bBlank : b.marks = [] := pair.elim (fun eq => eq.2 ▸ marking.capBlank) (fun eq => eq.2 ▸ marking.roofBlank)
-      obtain ⟨raw, prefixSize, excursionSize⟩ := turnShortcutWords_of_unmarked_crossings
+      obtain ⟨raw, prefixSize, excursionSize, excursionWord⟩ := turnShortcutWords_of_unmarked_crossings
         (split ▸ valid) aCross bCross apart aBlank bBlank (by simp [aBlank]) (by simp [bBlank])
         (Run.clipped_height ..) (Run.clipped_height ..) (marking.even_excursion_length valid split pair balance)
       let words : TurnShortcutWords w (word out) := raw.reindexOriginal read
@@ -332,13 +343,38 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
         rw [words.mem_exteriorColumns, DiagramCut.mem_pieceColumns, side]
         change (p.val ≤ words.before.length ∨ words.before.length + words.excursion.length ≤ p.val) ↔ _
         cases goingRight w words.leftPort.val <;> simp [TurnShortcutWords.leftPort, TurnShortcutWords.rightPort]
+      have interiorColumns : words.interiorInterval.columns = DiagramCut.pieceColumns (x := y)
+          (cut := line) a.forward := by
+        rw [← leftDirection]
+        ext p
+        have side := oriented.doubled_hasGap_iff order chronological (goingRight w words.leftPort.val) p
+        rw [sameLine] at side
+        rw [words.mem_interiorColumns, DiagramCut.mem_pieceColumns, side, ite_eq_left rfl]
+        rfl
       have exterior : HasExteriorWallOrder e x h g q (word out) := by
-        refine ⟨words, prefixRead, excursionRead, ports, opposite, columns, ?_⟩
-        intro first
-        obtain ⟨walls, clear, nested⟩ := words.exists_exterior_order_of_clipped_data
-          (by rw [excursionRead]; omega) lo hi data doubled split shortValid (smaller _ shortSize) first
-        refine ⟨walls, clear, fun p q hp hq lt ov => nested p q hp hq lt ?_⟩
-        exact ⟨Nat.mul_lt_mul_of_pos_left ov.1 (by decide), Nat.mul_lt_mul_of_pos_left ov.2 (by decide)⟩
+        refine ⟨words, prefixRead, excursionRead, excursionWord, ports, opposite, columns, interiorColumns, ?_, ?_⟩
+        · intro first
+          obtain ⟨walls, clear, nested⟩ := words.exists_exterior_order_of_clipped_data
+            (by rw [excursionRead]; omega) lo hi data doubled split shortValid (smaller _ shortSize) first
+          refine ⟨walls, clear, fun p q hp hq lt ov => nested p q hp hq lt ?_⟩
+          exact ⟨Nat.mul_lt_mul_of_pos_left ov.1 (by decide), Nat.mul_lt_mul_of_pos_left ov.2 (by decide)⟩
+        · intro right rise enough first
+          let phase := tunnelPhase first w.get (words.interiorInterval.gap 0)
+          obtain ⟨_, insideLayout, initial, terminal, _⟩ := interior right rise enough phase
+          have exposed : ∃ layout : TunnelWallOrder phase (word (slice runs line (2 * bound))).get,
+              layout.InitialPageExposed ∧ layout.TerminalPageExposed := ⟨insideLayout, initial, terminal⟩
+          have core : word (slice runs line (2 * bound)) = words.excursion := by
+            rw [split, word_inside_of_unmarked_crossings (split ▸ valid) (split ▸ bounded)
+              aCross bCross apart right aBlank bBlank]
+            exact excursionWord.symm
+          obtain ⟨indexed, indexedInitial, indexedTerminal⟩ :
+              ∃ layout : TunnelWallOrder phase (words.interiorInterval.letters w.get),
+                layout.InitialPageExposed ∧ layout.TerminalPageExposed := by
+            rw [words.interiorInterval_letters]
+            exact core ▸ exposed
+          obtain ⟨localOrder, _, free⟩ :=
+            words.exists_interior_order_with_exposed_ports indexed indexedInitial indexedTerminal
+          exact ⟨localOrder, free⟩
       have sliceRead : slice runs lo hi = out := split.symm ▸ eqOut
       change check (slice runs lo hi) = true ∧ slice runs lo hi = out ∧
         drawingSize (word (slice runs lo hi)) < drawingSize w ∧ HasExteriorWallOrder e x h g q (word (slice runs lo hi))
