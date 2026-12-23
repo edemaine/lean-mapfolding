@@ -1490,6 +1490,10 @@ one ray can use this match to continue onto the exposed floor.
 The same construction accepts a longer extension if the exterior floor projects
 through the remaining terminal tunnels and reaches the terminal end.
 [ProjectedTerminalContinuation.lean](MapFolding/ProjectedTerminalContinuation.lean)
+A balanced exterior floor can also accommodate a terminal prefix that matches
+the preceding descent with balanced gaps between its rays. The two floor
+matches join at the departure, with opposite charges at the far cut.
+[TerminalDepartureWindow.lean](MapFolding/TerminalDepartureWindow.lean)
 [NorthCompletenessReduction.lean](MapFolding/NorthCompletenessReduction.lean)
 [TerminalDescentProjection.lean](MapFolding/TerminalDescentProjection.lean)
 [TerminalRayRunProjection.lean](MapFolding/TerminalRayRunProjection.lean)
