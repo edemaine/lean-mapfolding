@@ -90,6 +90,53 @@ private theorem bounded_order_of_turn_containments {columns : Finset (Gap w)} {f
           (contains.sameSide kk jj ne.symm side.symm ((nested ..).mp outer) ((nested ..).mp inner))⟩ }
   exact ⟨out, fun p => (rank p).isLt, fun p q => (nested p q).mpr⟩
 
+/-- Sweep a retained turn piece with two common ceilings and optional
+exposed ray ports. -/
+theorem exists_turn_forest_enclosing_two_ceilings {columns : Finset (Gap w)}
+    {leaves : Fin w.length → Prop} {inner outer : Gap w}
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true)
+    (onlyTurns : ∀ k, RetainedCut columns k → (w.get k).switchWalls = false)
+    (notRetained : ∀ j, leaves j → ¬ RetainedCut columns j)
+    {v : Nat} (phase : ∀ p ∈ columns, rightEndParity w p = v)
+    (low : h (gapRun w inner) < h (gapRun w outer))
+    (below : ∀ p : Gap w, p ≠ outer → p ≠ inner → h (gapRun w p) < h (gapRun w inner))
+    (overlap : GapOverlap x inner outer)
+    (ports : ∀ {j p k}, leaves j → p ∈ columns → GapIncident p j →
+      RetainedCut columns k → j.val % 2 = k.val % 2 →
+      (gapLeft w p = markerPoint j → x (markerPoint j) ≤ x (markerPoint k)) ∧
+      (gapRight w p = markerPoint j → x (markerPoint k) ≤ x (markerPoint j))) :
+    ∃ forest : TunnelForest (Gap w), TurnContainments x h columns leaves forest.inside ∧
+      (∀ {p}, p ∈ columns → p ≠ outer → p ≠ inner → inner ∈ columns → forest.inside p inner) ∧
+      (∀ {p}, p ∈ columns → p ≠ outer → outer ∈ columns → forest.inside p outer) := by
+  let ceilings : Finset (Gap w) := {inner, outer}
+  have isPrivate {p : Gap w} : p ∉ ceilings ↔ p ≠ outer ∧ p ≠ inner := by
+    simp [ceilings, and_comm]
+  have roofHeight (g : Gap w) (top : g ∈ ceilings) (p : Gap w) (_ : p ∈ columns) (priv : p ∉ ceilings) :
+      h (gapRun w p) < h (gapRun w g) := by
+    have belowInner := below p (isPrivate.mp priv).1 (isPrivate.mp priv).2
+    rcases (show g = inner ∨ g = outer by simpa [ceilings] using top) with rfl | rfl
+    · exact belowInner
+    · exact belowInner.trans low
+  have roofsOverlap (p : Gap w) (hp : p ∈ ceilings) (q : Gap w) (hq : q ∈ ceilings) (ne : p ≠ q) :
+      GapOverlap x p q := by
+    simp only [ceilings, Finset.mem_insert, Finset.mem_singleton] at hp hq
+    rcases hp with rfl | rfl <;> rcases hq with rfl | rfl
+    · exact (ne rfl).elim
+    · exact overlap
+    · exact overlap.symm
+    · exact (ne rfl).elim
+  have stations {s t} := drawWord_stations_separate_of_check order checked (s := s) (t := t)
+  obtain ⟨forest, contains, encloses⟩ := exists_turn_forest_with_ceilings_of_ports_clear_of_same_page_turns
+    order injective (fun {_ _} => stations) checked onlyTurns notRetained phase ceilings roofHeight roofsOverlap ports
+  refine ⟨forest, contains,
+    fun {_} pm po pi innerMem => encloses (by simp [ceilings]) innerMem pm (isPrivate.mpr ⟨po, pi⟩), ?_⟩
+  intro p pm po outerMem
+  by_cases pi : p = inner
+  · subst p
+    exact contains.overlaps pm outerMem overlap low
+  · exact encloses (by simp [ceilings]) outerMem pm (isPrivate.mpr ⟨po, pi⟩)
+
 /-- Opposite port parities give the two exterior turn chains the same
 phase. Their two ceilings can enclose all private gaps in a common order. -/
 theorem enclosed_exterior_order_of_two_turn_chains {a b inner outer : Gap w}
@@ -127,38 +174,20 @@ theorem enclosed_exterior_order_of_two_turn_chains {a b inner outer : Gap w}
     · exact (phase_of_turn_interval back
         (fun j hj _ => onlyTurns j ⟨(outside _).mpr (Or.inr hj),
           (outside _).mpr (Or.inr (hj.trans j.castSucc_le_succ))⟩)).symm.trans same.symm
-  let ceilings : Finset (Gap w) := {inner, outer}
-  have isPrivate {p : Gap w} : p ∉ ceilings ↔ p ≠ outer ∧ p ≠ inner := by
-    simp [ceilings, and_comm]
-  have roofHeight (g : Gap w) (top : g ∈ ceilings) (p : Gap w) (_ : p ∈ exterior) (priv : p ∉ ceilings) :
-      h (gapRun w p) < h (gapRun w g) := by
-    have belowInner := below p (isPrivate.mp priv).1 (isPrivate.mp priv).2
-    rcases (show g = inner ∨ g = outer by simpa [ceilings] using top) with rfl | rfl
-    · exact belowInner
-    · exact belowInner.trans low
   have roofOverlap : GapOverlap x inner outer := by
     rcases ports with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
     · exact cut.overlap
     · exact cut.overlap.symm
-  have roofsOverlap (p : Gap w) (hp : p ∈ ceilings) (q : Gap w) (hq : q ∈ ceilings) (ne : p ≠ q) :
-      GapOverlap x p q := by
-    simp only [ceilings, Finset.mem_insert, Finset.mem_singleton] at hp hq
-    rcases hp with rfl | rfl <;> rcases hq with rfl | rfl
-    · exact (ne rfl).elim
-    · exact roofOverlap
-    · exact roofOverlap.symm
-    · exact (ne rfl).elim
   have innerMem : inner ∈ exterior := by
     rcases ports with ⟨atA, _⟩ | ⟨atB, _⟩
     · exact atA ▸ (outside a).mpr (Or.inl le_rfl)
     · exact atB ▸ (outside b).mpr (Or.inr le_rfl)
-  have stations {s t} := drawWord_stations_separate_of_check order checked (s := s) (t := t)
-  obtain ⟨forest, contains, encloses⟩ := exists_turn_forest_with_ceilings_of_ports_clear_of_same_page_turns
-    (leaves := fun _ => False) order injective (fun {_ _} => stations) checked onlyTurns
-    (fun _ no => no.elim) phase ceilings roofHeight roofsOverlap (fun no => no.elim)
+  obtain ⟨forest, contains, encloses, _⟩ := exists_turn_forest_enclosing_two_ceilings
+    (leaves := fun _ => False) order injective checked onlyTurns (fun _ no => no.elim)
+    phase low below roofOverlap (fun no => no.elim)
   obtain ⟨out, bounded, realizes⟩ := bounded_order_of_turn_containments (first := first) contains onlyTurns
   exact ⟨out, bounded, fun p q pm qm lt ov => realizes p q (contains.overlaps pm qm ov lt),
-    fun p pm po pi => realizes p inner (encloses (by simp [ceilings]) innerMem pm (isPrivate.mpr ⟨po, pi⟩))⟩
+    fun p pm po pi => realizes p inner (encloses pm po pi innerMem)⟩
 
 /-- If the upper port is terminal and the exterior has only turns,
 its order can place every exterior private gap inside the lower port. -/

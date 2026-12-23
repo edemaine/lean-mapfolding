@@ -21,7 +21,7 @@ def HasRootedExteriorBeforeCeilings (x : WordPoint w → Nat) (h : RunIndex w �
     (∀ p : Gap w, (j.succ ≤ p ∧ p < q) ∨ g < p → Rising x h p q) ∧
     (∀ p : Gap w, p < j.castSucc → Rising x h p j.castSucc)
 
-private def prefixRayPartition (cut : TwoCeilingCut x g q) (order : WordDrawingOrder x h)
+def prefixRayPartition (cut : TwoCeilingCut x g q) (order : WordDrawingOrder x h)
     (space : q.val + 1 < g.val) (j : Fin w.length) (before : j.val + 1 < q.val)
     (ray : (w.get j).switchWalls = true) :
     ExteriorRayPartition (w := w) (DiagramCut.pieceColumns (x := fun p => 2 * x p)
@@ -84,28 +84,25 @@ private def prefixRayPartition (cut : TwoCeilingCut x g q) (order : WordDrawingO
       exact Or.inr (Or.inl ⟨(mainIff _).mpr ⟨index, left⟩,
         (mainIff _).mpr ⟨index.trans_le (Nat.le_succ _), right⟩⟩)
 
-/-- The rooted exterior joins to one interior cap when the roof is
-terminal. An exterior successor at an interior roof pays for the
-second cap. -/
-theorem exists_layout_of_rooted_prefix_at_ceilings (cut : TwoCeilingCut x g q)
+/-- Two exterior junctions before the lower ceiling pay for one cap.
+An exterior successor at the upper ceiling pays for the second cap. -/
+theorem exists_layout_of_rising_cut_with_prefix_room (cut : TwoCeilingCut x g q)
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
     (low : h (gapRun w q) < h (gapRun w g))
     (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
-    (exterior : ∃ (e : TwoRayExcursion (drawWord (fun p => 2 * x p) h) (2 * cut.left + 1))
-      (short : List Junction), HasExteriorWallOrder e x h g q short)
-    (shape : HasRootedExteriorBeforeCeilings x h g q) (first : Bool) :
-    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
-  obtain ⟨space, j, before, ray, cross, near, far⟩ := shape
-  obtain ⟨e, short, fits⟩ := exterior
+    {e : TwoRayExcursion (drawWord (fun p => 2 * x p) h) (2 * cut.left + 1)} {short : List Junction}
+    (fits : HasExteriorWallOrder e x h g q short) (before : q < g) (room : 2 ≤ q.val)
+    (cover : goingRight w q.val = e.entering.forward → cut.HasEnclosedExteriorWallOrder h e)
+    (first : Bool) : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
   have details := fits
   obtain ⟨words, prefixRead, suffixRead, _, _, _, ports, _, leftHeight, rightHeight, head, _⟩ := details
-  have orderPorts : words.leftPort.val ≤ words.rightPort.val := by
-    change words.before.length ≤ words.before.length + words.excursion.length
-    omega
   have atPorts : words.leftPort = q ∧ words.rightPort = g := by
     rcases ports with ⟨left, right⟩ | ports
-    · rw [left, right] at orderPorts
-      omega
+    · have ordered : words.leftPort.val ≤ words.rightPort.val := by
+        change words.before.length ≤ words.before.length + words.excursion.length
+        omega
+      rw [left, right] at ordered
+      exact ((show q.val < g.val from before).not_ge ordered).elim
     · exact ports
   have rise : e.entering.height < e.leaving.height := by
     rw [atPorts.1] at leftHeight
@@ -123,6 +120,34 @@ theorem exists_layout_of_rooted_prefix_at_ceilings (cut : TwoCeilingCut x g q)
   have suffixLength : words.before.length + words.excursion.length + words.after.length = w.length := by
     simpa only [List.length_append] using (congrArg List.length words.originalRead).symm
   have rightIndex : words.before.length + words.excursion.length = g.val := congrArg Fin.val atPorts.2
+  have pre := count e.pre
+  have post := count e.post
+  by_cases last : g.val = w.length
+  · have budget : InteriorCapsFit e .initial := by
+      left
+      simp only [ReturnCaps.cost, List.length_append, List.map_append, List.sum_append]
+      omega
+    exact cut.exists_layout_of_rising_exterior_order order injective low below fits rise budget
+      (Or.inr last) (cover heading) first
+  · have beforeLast := Nat.lt_of_le_of_ne (Nat.le_of_lt_succ g.isLt) last
+    have budget : InteriorCapsFit e .both := by
+      left
+      simp only [ReturnCaps.cost, List.length_append, List.map_append, List.sum_append]
+      omega
+    exact cut.exists_layout_of_double_capped_interior_and_enclosed_exterior order injective low fits rise budget
+      (cover heading) first
+
+/-- Enclose a rooted exterior and join it to the rising interior. -/
+theorem exists_layout_of_rooted_prefix_at_ceilings (cut : TwoCeilingCut x g q)
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (low : h (gapRun w q) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
+    (exterior : ∃ (e : TwoRayExcursion (drawWord (fun p => 2 * x p) h) (2 * cut.left + 1))
+      (short : List Junction), HasExteriorWallOrder e x h g q short)
+    (shape : HasRootedExteriorBeforeCeilings x h g q) (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  obtain ⟨space, j, before, ray, cross, near, far⟩ := shape
+  obtain ⟨e, short, fits⟩ := exterior
   let split := cut.prefixRayPartition order space j before ray
   have nearLocation (p : Gap w) (mem : p ∈ split.near) (neq : p ≠ q) : (j.succ ≤ p ∧ p < q) ∨ g < p := by
     have idx : (j.val + 1 ≤ p.val ∧ p.val ≤ q.val) ∨ g.val < p.val := by
@@ -138,21 +163,8 @@ theorem exists_layout_of_rooted_prefix_at_ceilings (cut : TwoCeilingCut x g q)
   have crossPaths (p : Gap w) (pm : p ∈ split.near) (neq : p ≠ q) (s : Gap w) (sm : s ∈ split.far)
       (overlap : GapOverlap x p s) : Rising x h split.nearPort p :=
     cross s p (Finset.mem_Iic.mp sm) (nearLocation p pm neq) overlap.symm
-  have cover := cut.enclosed_exterior_of_rooted_partition split low below nearPaths farPaths crossPaths fits heading
-  have pre := count e.pre
-  have post := count e.post
-  by_cases last : g.val = w.length
-  · have budget : InteriorCapsFit e .initial := by
-      left
-      simp only [ReturnCaps.cost, List.length_append, List.map_append, List.sum_append]
-      omega
-    exact cut.exists_layout_of_rising_exterior_order order injective low below fits rise budget
-      (Or.inr last) cover first
-  · have beforeLast := Nat.lt_of_le_of_ne (Nat.le_of_lt_succ g.isLt) last
-    have budget : InteriorCapsFit e .both := by
-      left
-      simp only [ReturnCaps.cost, List.length_append, List.map_append, List.sum_append]
-      omega
-    exact cut.exists_layout_of_double_capped_interior_and_enclosed_exterior order injective low fits rise budget cover first
+  exact cut.exists_layout_of_rising_cut_with_prefix_room order injective low below fits
+    (Nat.lt_of_succ_lt space) (by omega)
+    (cut.enclosed_exterior_of_rooted_partition split low below nearPaths farPaths crossPaths fits) first
 
 end MapFolding.ComponentAssembly.TwoCeilingCut

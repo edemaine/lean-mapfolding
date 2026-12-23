@@ -33,27 +33,6 @@ private theorem coordinate_between_enclosing_walls {first : Bool} {columns : Fin
     change old.coord (true, p) < old.coord (true, q) at right
     cases a <;> omega
 
-/-- Two exterior blocks joined by one ray, with the ceilings in the
-block next to the interior. -/
-structure ExteriorRayPartition (exterior : Finset (Gap w))
-    (inner outer : Gap w) where
-  near : Finset (Gap w)
-  far : Finset (Gap w)
-  ray : Fin w.length
-  nearPort : Gap w
-  farPort : Gap w
-  nearMem : nearPort ∈ near
-  farMem : farPort ∈ far
-  innerMem : inner ∈ near
-  portDifferent : nearPort ≠ inner
-  outerAbsent : outer ∉ near ∪ far
-  apart : Disjoint near far
-  partition : insert outer near ∪ far = exterior
-  rayKind : (w.get ray).switchWalls = true
-  ports : (ray.castSucc = nearPort ∧ ray.succ = farPort) ∨
-    (ray.castSucc = farPort ∧ ray.succ = nearPort)
-  classify : ∀ k, RetainedCut exterior k → k = ray ∨ RetainedCut (insert outer near) k ∨ RetainedCut far k
-
 /-- An existing exterior order can be reassembled across a separating
 ray if the near block lies inside the lower ceiling and the farther
 block lies inside its own port. This allows rays in both blocks. -/
@@ -235,25 +214,6 @@ theorem exists_enclosed_order_of_rooted_exterior_partition {exterior : Finset (G
     exact joinedNests (equal.symm ▸ pm) (equal.symm ▸ qm) lt ov, fun p pm po pi => by
     rw [reads]
     exact enclosed (equal.symm ▸ pm) po pi⟩
-
-private def ExteriorRaySplit.toExteriorRayPartition {exterior : Finset (Gap w)} {inner outer : Gap w}
-    (split : ExteriorRaySplit x exterior inner outer) : ExteriorRayPartition (w := w) exterior inner outer where
-  near := split.near
-  far := split.far
-  ray := split.ray
-  nearPort := split.nearPort
-  farPort := split.farPort
-  nearMem := split.nearMem
-  farMem := split.farMem
-  innerMem := split.innerMem
-  portDifferent := split.portDifferent
-  outerAbsent := split.outerAbsent
-  apart := split.apart
-  partition := split.partition
-  rayKind := split.rayKind
-  ports := split.ports
-  classify k kept := (split.classify k kept).imp_right (Or.imp_left (fun nk =>
-    ⟨Finset.mem_insert_of_mem nk.1, Finset.mem_insert_of_mem nk.2⟩))
 
 theorem exists_enclosed_order_of_rooted_exterior_split {exterior : Finset (Gap w)} {inner outer : Gap w}
     (split : ExteriorRaySplit x exterior inner outer) {first : Bool}

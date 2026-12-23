@@ -8,6 +8,27 @@ open GluingCandidate RayDiagram RayFaceAccounting RayParity StackAssembly Tunnel
 
 variable {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
 
+/-- Two exterior blocks joined by one ray, with the ceilings in the
+block next to the interior. -/
+structure ExteriorRayPartition (exterior : Finset (Gap w))
+    (inner outer : Gap w) where
+  near : Finset (Gap w)
+  far : Finset (Gap w)
+  ray : Fin w.length
+  nearPort : Gap w
+  farPort : Gap w
+  nearMem : nearPort ∈ near
+  farMem : farPort ∈ far
+  innerMem : inner ∈ near
+  portDifferent : nearPort ≠ inner
+  outerAbsent : outer ∉ near ∪ far
+  apart : Disjoint near far
+  partition : insert outer near ∪ far = exterior
+  rayKind : (w.get ray).switchWalls = true
+  ports : (ray.castSucc = nearPort ∧ ray.succ = farPort) ∨
+    (ray.castSucc = farPort ∧ ray.succ = nearPort)
+  classify : ∀ k, RetainedCut exterior k → k = ray ∨ RetainedCut (insert outer near) k ∨ RetainedCut far k
+
 structure ExteriorRaySplit (x : WordPoint w → Nat) (exterior : Finset (Gap w))
     (inner outer : Gap w) where
   near : Finset (Gap w)
@@ -49,6 +70,25 @@ structure ExteriorRaySplit (x : WordPoint w → Nat) (exterior : Finset (Gap w))
     (gapLeft w farPort = markerPoint ray → x (markerPoint ray) ≤ x (markerPoint k)) ∧
     (gapRight w farPort = markerPoint ray → x (markerPoint k) ≤ x (markerPoint ray))
 
+def ExteriorRaySplit.toExteriorRayPartition {exterior : Finset (Gap w)} {inner outer : Gap w}
+    (split : ExteriorRaySplit x exterior inner outer) : ExteriorRayPartition (w := w) exterior inner outer where
+  near := split.near
+  far := split.far
+  ray := split.ray
+  nearPort := split.nearPort
+  farPort := split.farPort
+  nearMem := split.nearMem
+  farMem := split.farMem
+  innerMem := split.innerMem
+  portDifferent := split.portDifferent
+  outerAbsent := split.outerAbsent
+  apart := split.apart
+  partition := split.partition
+  rayKind := split.rayKind
+  ports := split.ports
+  classify k kept := (split.classify k kept).imp_right (Or.imp_left (fun nk =>
+    ⟨Finset.mem_insert_of_mem nk.1, Finset.mem_insert_of_mem nk.2⟩))
+
 private theorem in_phase {columns : Finset (Gap w)} {p q : Gap w}
     (interval : ∀ {a b c : Gap w}, a ∈ columns → c ∈ columns → a ≤ b → b ≤ c → b ∈ columns)
     (turns : ∀ k, RetainedCut columns k → (w.get k).switchWalls = false)
@@ -74,7 +114,7 @@ private theorem side_in_interval {columns : Finset (Gap w)} (order : WordDrawing
         ⟨interval ha hc lo (k.castSucc_le_succ.trans hi), interval ha hc (lo.trans k.castSucc_le_succ) hi⟩)
   exact (le_total p q).elim (fun le => (along hp hq le).mp side) (fun le => (along hq hp le).mpr side)
 
-private theorem clear_of_side {j k : Fin w.length} {p q : Gap w} {right : Bool}
+theorem clear_of_side {j k : Fin w.length} {p q : Gap w} {right : Bool}
     (order : WordDrawingOrder x h) (incident : GapIncident q k)
     (portSide : OnRaySide x (x (markerPoint j)) right p)
     (gapSide : OnRaySide x (x (markerPoint j)) right q) :

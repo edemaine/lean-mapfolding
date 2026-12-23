@@ -9,6 +9,95 @@ open GluingCandidate RayDiagram RayFaceAccounting RayParity StackAssembly Tunnel
 
 variable {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
 
+private theorem cast_coord {first : Bool} {a b : Finset (Gap w)} (eq : a = b)
+    (out : PartialWallOrder first w.get a) :
+    (eq ▸ out : PartialWallOrder first w.get b).coord = out.coord := by
+  cases eq
+  rfl
+
+/-- Two exterior orders with exposed ray ports can be joined beneath the
+ceilings when private gaps from different blocks are horizontally disjoint. -/
+theorem exists_enclosed_order_of_separated_ray_partition {exterior : Finset (Gap w)} {inner outer : Gap w}
+    (split : ExteriorRayPartition (w := w) exterior inner outer) {first : Bool}
+    (low : h (gapRun w inner) < h (gapRun w outer))
+    (below : ∀ p : Gap w, p ≠ outer → p ≠ inner → h (gapRun w p) < h (gapRun w inner))
+    (base : PartialWallOrder first w.get (insert outer split.near))
+    (farOrder : PartialWallOrder first w.get split.far)
+    (baseNests : ∀ {p q}, p ∈ insert outer split.near → q ∈ insert outer split.near → GapOverlap x p q →
+      h (gapRun w p) < h (gapRun w q) →
+      InsideTunnel (coordinateInterval base.coord p) (coordinateInterval base.coord q))
+    (farNests : ∀ {p q}, p ∈ split.far → q ∈ split.far → GapOverlap x p q →
+      h (gapRun w p) < h (gapRun w q) →
+      InsideTunnel (coordinateInterval farOrder.coord p) (coordinateInterval farOrder.coord q))
+    (baseInsideInner : ∀ p ∈ split.near, p ≠ inner →
+      InsideTunnel (coordinateInterval base.coord p) (coordinateInterval base.coord inner))
+    (baseInsideOuter : ∀ p ∈ split.near,
+      InsideTunnel (coordinateInterval base.coord p) (coordinateInterval base.coord outer))
+    (baseFree : ∀ a, base.Exposed (split.ray.val % 2) (a, split.nearPort))
+    (farFree : ∀ a, farOrder.Exposed (split.ray.val % 2) (a, split.farPort))
+    (separated : ∀ {p q}, p ∈ split.near → p ≠ inner → q ∈ split.far → ¬ GapOverlap x p q) :
+    ∃ out : PartialWallOrder first w.get exterior,
+      (∀ p : Wall w.length, out.coord p < 2 * (w.length + 1)) ∧
+      (∀ p q, p ∈ exterior → q ∈ exterior → h (gapRun w p) < h (gapRun w q) →
+        GapOverlap x p q → InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord q)) ∧
+      ∀ p ∈ exterior, p ≠ outer → p ≠ inner →
+        InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord inner) := by
+  let primary := insert outer split.near
+  have nearIn : split.nearPort ∈ primary := Finset.mem_insert_of_mem split.nearMem
+  have innerIn : inner ∈ primary := Finset.mem_insert_of_mem split.innerMem
+  have outerIn : outer ∈ primary := Finset.mem_insert_self _ _
+  have notOuter {p : Gap w} (pm : p ∈ split.far) : p ≠ outer :=
+    fun eq => split.outerAbsent (Eq.subst (motive := fun c => c ∈ split.near ∪ split.far) eq
+      (Finset.mem_union.mpr (Or.inr pm)))
+  have disjoint : Disjoint primary split.far := Finset.disjoint_left.mpr fun _ hp hq =>
+    (Finset.mem_insert.mp hp).elim (notOuter hq) (fun hn => Finset.disjoint_left.mp split.apart hn hq)
+  obtain ⟨joined, bounded, keepsBase, keepsFar, insideOfPort, _⟩ := exists_order_of_one_ray
+    base farOrder disjoint nearIn split.farMem split.ports split.rayKind
+    (fun k hm => split.classify k (split.partition ▸ hm)) baseFree farFree
+  have insideInner {p : Gap w} (pm : p ∈ primary ∪ split.far) (po : p ≠ outer) (pi : p ≠ inner) :
+      InsideTunnel (coordinateInterval joined.coord p) (coordinateInterval joined.coord inner) := by
+    rcases Finset.mem_union.mp pm with bp | fp
+    · exact keepsBase bp innerIn (baseInsideInner p ((Finset.mem_insert.mp bp).resolve_left po) pi)
+    · exact insideOfPort fp innerIn (baseInsideInner _ split.nearMem split.portDifferent)
+  have belowOuter {p : Gap w} (pm : p ∈ primary ∪ split.far) (po : p ≠ outer) :
+      InsideTunnel (coordinateInterval joined.coord p) (coordinateInterval joined.coord outer) := by
+    rcases Finset.mem_union.mp pm with bp | fp
+    · exact keepsBase bp outerIn (baseInsideOuter p ((Finset.mem_insert.mp bp).resolve_left po))
+    · exact insideOfPort fp outerIn (baseInsideOuter _ split.nearMem)
+  have outerHigh {p : Gap w} (ne : p ≠ outer) : h (gapRun w p) < h (gapRun w outer) := by
+    by_cases eq : p = inner
+    · exact eq ▸ low
+    · exact (below p ne eq).trans low
+  have joinedNests {p q : Gap w} (pm : p ∈ primary ∪ split.far) (qm : q ∈ primary ∪ split.far)
+      (lt : h (gapRun w p) < h (gapRun w q)) (ov : GapOverlap x p q) :
+      InsideTunnel (coordinateInterval joined.coord p) (coordinateInterval joined.coord q) := by
+    have po : p ≠ outer := fun eq => by
+      subst p
+      exact (lt.trans (outerHigh (fun eq => lt.ne (congrArg (h ∘ gapRun w) eq.symm)))).false
+    by_cases qo : q = outer
+    · subst q
+      exact belowOuter pm po
+    by_cases qi : q = inner
+    · subst q
+      exact insideInner pm po (fun eq => lt.ne (congrArg (h ∘ gapRun w) eq))
+    rcases Finset.mem_union.mp pm with bp | fp <;> rcases Finset.mem_union.mp qm with bq | fq
+    · exact keepsBase bp bq (baseNests bp bq ov lt)
+    · have pi : p ≠ inner := fun eq => (below q qo qi).not_gt (eq ▸ lt)
+      exact (separated ((Finset.mem_insert.mp bp).resolve_left po) pi fq ov).elim
+    · exact (separated ((Finset.mem_insert.mp bq).resolve_left qo) qi fp ov.symm).elim
+    · exact keepsFar fp fq (farNests fp fq ov lt)
+  have eq := split.partition
+  refine ⟨eq ▸ joined, ?_, ?_, ?_⟩
+  · intro p
+    rw [cast_coord eq joined]
+    exact bounded p
+  · intro p q pm qm lt ov
+    rw [cast_coord eq joined]
+    exact joinedNests (eq.symm ▸ pm) (eq.symm ▸ qm) lt ov
+  · intro p pm po pi
+    rw [cast_coord eq joined]
+    exact insideInner (eq.symm ▸ pm) po pi
+
 /-- Join the sweep of the near columns to an exposed order of the
 farther columns, placing both inside the lower ceiling. -/
 theorem exists_enclosed_order_of_exterior_ray_split {exterior : Finset (Gap w)} {inner outer : Gap w}
@@ -116,59 +205,13 @@ theorem exists_enclosed_order_of_exterior_ray_split {exterior : Finset (Gap w)} 
         exact Bool.noConfusion (split.rayKind.symm.trans (nearTurns j (split.retainedNear j kept))))
   have nearIn : split.nearPort ∈ primary := Finset.mem_insert_of_mem split.nearMem
   have innerIn : inner ∈ primary := Finset.mem_insert_of_mem split.innerMem
-  have outerIn : outer ∈ primary := Finset.mem_insert_self _ _
   have nearIncident : GapIncident split.nearPort j :=
     split.ports.elim (fun p => Or.inl p.1.symm) (fun p => Or.inr p.2.symm)
-  have disjoint : Disjoint primary split.far := Finset.disjoint_left.mpr (fun _ hp hq =>
-    (Finset.mem_insert.mp hp).elim (noFar hq) (fun hn => Finset.disjoint_left.mp split.apart hn hq))
-  obtain ⟨joined, bounded, keepsBase, keepsFar, insideOfPort, _⟩ := exists_order_of_one_ray
-    base farOrder disjoint nearIn split.farMem split.ports split.rayKind
-    (fun k hm => (split.classify k (split.partition ▸ hm)).imp_right
-      (fun hs => hs.imp (fun nk => ⟨Finset.mem_insert_of_mem nk.1, Finset.mem_insert_of_mem nk.2⟩) id))
-    (baseFree j rfl nearIncident nearIn) farFree
-  have insideInner {p : Gap w} (pm : p ∈ primary ∪ split.far)
-      (po : p ≠ outer) (pi : p ≠ inner) :
-      InsideTunnel (coordinateInterval joined.coord p) (coordinateInterval joined.coord inner) := by
-    rcases Finset.mem_union.mp pm with baseP | farP
-    · have nearP := (Finset.mem_insert.mp baseP).resolve_left po
-      exact keepsBase baseP innerIn (baseInside ((inFull nearP split.innerMem).mpr (nearEnclosed rfl split.innerMem nearP pi)))
-    · have encloses := nearEnclosed rfl split.innerMem split.nearMem split.portDifferent
-      exact insideOfPort farP innerIn (baseInside ((inFull split.nearMem split.innerMem).mpr encloses))
-  have belowOuter {p : Gap w} (pm : p ∈ primary ∪ split.far) (po : p ≠ outer) :
-      InsideTunnel (coordinateInterval joined.coord p) (coordinateInterval joined.coord outer) := by
-    rcases Finset.mem_union.mp pm with baseP | farP
-    · exact keepsBase baseP outerIn (baseInside (show full.inside p outer from ⟨po, Or.inl rfl⟩))
-    · exact insideOfPort farP outerIn (baseInside
-        (show full.inside split.nearPort outer from ⟨noNear split.nearMem, Or.inl rfl⟩))
-  have joinedNests {p q : Gap w} (pm : p ∈ primary ∪ split.far) (qm : q ∈ primary ∪ split.far)
-      (lt : h (gapRun w p) < h (gapRun w q)) (ov : GapOverlap x p q) :
-      InsideTunnel (coordinateInterval joined.coord p) (coordinateInterval joined.coord q) := by
-    have po : p ≠ outer := fun eq => by
-      subst p
-      exact (lt.trans (outerHigh (fun eq => lt.ne (congrArg (h ∘ gapRun w) eq.symm)))).false
-    by_cases qo : q = outer
-    · subst q
-      exact belowOuter pm po
-    by_cases qi : q = inner
-    · subst q
-      exact insideInner pm po (fun eq => lt.ne (congrArg (h ∘ gapRun w) eq))
-    rcases Finset.mem_union.mp pm with bp | fp <;> rcases Finset.mem_union.mp qm with bq | fq
-    · exact keepsBase bp bq (baseNests bp bq ov lt)
-    · have pi : p ≠ inner := fun eq => (below q qo qi).not_gt (eq ▸ lt)
-      exact (split.separated ((Finset.mem_insert.mp bp).resolve_left po) pi fq ov).elim
-    · exact (split.separated ((Finset.mem_insert.mp bq).resolve_left qo) qi fp ov.symm).elim
-    · exact keepsFar fp fq (farNests fp fq ov lt)
-  have eq := split.partition
-  let out : PartialWallOrder first w.get exterior := eq ▸ joined
-  have reads : out.coord = joined.coord := by
-    generalize insert outer split.near ∪ split.far = columns at eq joined out
-    cases eq
-    rfl
-  exact ⟨out, fun p => by rw [reads]; exact bounded p, fun p q pm qm lt ov => by
-    rw [reads]
-    exact joinedNests (eq.symm ▸ pm) (eq.symm ▸ qm) lt ov, fun p pm po pi => by
-    rw [reads]
-    exact insideInner (eq.symm ▸ pm) po pi⟩
+  exact exists_enclosed_order_of_separated_ray_partition split.toExteriorRayPartition low below
+    base farOrder baseNests farNests
+    (fun p pm ne => baseInside ((inFull pm split.innerMem).mpr (nearEnclosed rfl split.innerMem pm ne)))
+    (fun p pm => baseInside (show full.inside p outer from ⟨noNear pm, Or.inl rfl⟩))
+    (baseFree j rfl nearIncident nearIn) farFree split.separated
 
 /-- Enclose the exterior of a terminal cut when its only ray separates the
 private columns into two turn intervals. -/
