@@ -928,8 +928,10 @@ exposes both common tunnels on the opposite page.
 The interior order preserves exposure and overlap nesting when transferred
 to the original columns. The two orders assemble for a rising excursion
 with a smaller capped interior when every exterior private gap
-reaches the lower ceiling by rising overlaps. This case is excluded from
-the remaining soundness obligation.
+reaches the lower ceiling by rising overlaps. Traversal reversal preserves
+the cut, visibility, and exterior paths, so the construction also applies
+to falling excursions with a shorter exterior and a smaller capped interior.
+These cases are excluded from the remaining soundness obligation.
 For two nonadjacent ceilings, pruning an initial or final run gives the
 lower wall order by induction, including when the other ceiling is interior.
 Rising overlaps and link intervals in the drawing can certify the placements
