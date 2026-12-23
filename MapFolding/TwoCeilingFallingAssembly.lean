@@ -137,7 +137,7 @@ theorem exists_layout_of_falling_covering_excursion (cut : TwoCeilingCut x g q)
   have reversedPaths := cut.rising_paths_reversed spans levels paths
   rw [exteriorSide] at reversedPaths
   rcases outcome with empty | ⟨_, _, _, exterior⟩
-  · exact (middle' empty).elim
+  · exact (middle' empty.1).elim
   have interior : reversed.HasInteriorAssembly hs candidate := by
     refine ⟨caps, enough', ?_⟩
     intro missing
@@ -151,5 +151,63 @@ theorem exists_layout_of_falling_covering_excursion (cut : TwoCeilingCut x g q)
   obtain ⟨walls, nested⟩ := reversed.exists_layout_of_rising_covering_shortcut ord inj' reversedLow reversedBelow rising first
   exact exists_layout_of_reversed_nesting read gaps index levels
     (fun p r ov => (spans.overlap p r).mpr ov) walls nested first
+
+/-- If two junctions remain outside a nonempty excursion, the exterior
+pays for one cap. The cut assembles whenever every private gap reaches
+the upper ceiling. -/
+theorem exists_layout_of_ceilings_with_rising_paths_and_exterior_room (cut : TwoCeilingCut x g q)
+    (order : WordDrawingOrder x h) (inj : Function.Injective h) (checked : check (drawWord x h) = true)
+    (low : h (gapRun w q) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
+    (invisible : ∀ j : Fin w.length, ¬ VisibleToGap x h j g)
+    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (clipped : cut.HasClippedOrders h)
+    (room : max g.val q.val + 2 ≤ w.length + min g.val q.val)
+    (separated : ¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val))
+    (paths : ∀ p : Gap w, p ≠ g → p ≠ q → Rising x h p g) (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  obtain ⟨bound, e, _, _, levels, _, _, empty | ⟨valid, shape, orders, exterior⟩⟩ := clipped
+  · exact (separated empty.2).elim
+  have exteriorKeep := exterior
+  obtain ⟨words, prefixRead, suffixRead, excursionRead, long, _, ports, _⟩ := exterior
+  have portOrder : words.leftPort.val ≤ words.rightPort.val := by
+    change words.before.length ≤ words.before.length + words.excursion.length
+    omega
+  have retained : words.rightPort.val + 2 ≤ w.length + words.leftPort.val := by
+    rcases ports with ⟨left, right⟩ | ⟨left, right⟩
+    · rw [left, right] at portOrder ⊢
+      simpa only [max_eq_right portOrder, min_eq_left portOrder] using room
+    · rw [left, right] at portOrder ⊢
+      simpa only [max_eq_left portOrder, min_eq_right portOrder] using room
+  have len := congrArg List.length words.originalRead
+  simp only [List.length_append] at len
+  change words.before.length + words.excursion.length + 2 ≤ w.length + words.before.length at retained
+  have counts (runs : List Run) :
+      (runs.map (fun r => r.marks.length + 1)).sum =
+        (runs.map (fun r => r.marks.length)).sum + runs.length := by
+    induction runs with
+    | nil => rfl
+    | cons r rest ih =>
+      simp only [List.map_cons, List.sum_cons, List.length_cons, ih]
+      omega
+  have budget : ReturnCaps.initial.cost <
+      (e.pre ++ e.post).length + 4 * ((e.pre ++ e.post).map (fun r => r.marks.length)).sum := by
+    change 1 < _
+    have enough : 2 ≤ words.before.length + words.after.length := by omega
+    rw [prefixRead, suffixRead, counts, counts] at enough
+    rw [List.length_append, List.map_append, List.sum_append]
+    omega
+  have fits : cut.HasInteriorAssembly h e := by
+    refine ⟨.initial, budget, fun _ p _ pg pq => ?_⟩
+    exact paths p pg pq
+  rcases levels with ⟨enter, leave⟩ | ⟨enter, leave⟩
+  · have nonempty : e.middle ≠ [] := by
+      intro empty
+      rw [excursionRead, empty] at long
+      exact (lt_irrefl _) long
+    exact cut.exists_layout_of_falling_covering_excursion order inj checked low below invisible smaller
+      ⟨e, by rwa [enter, leave], nonempty, fits, fun p _ pg pq => paths p pg pq⟩ first
+  · exact cut.exists_layout_of_rising_covering_shortcut order inj low below
+      ⟨e, _, exteriorKeep, by rwa [enter, leave], fits, fun p _ pg pq => paths p pg pq⟩ first
 
 end MapFolding.ComponentAssembly.TwoCeilingCut

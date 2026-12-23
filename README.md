@@ -932,7 +932,10 @@ When the interior gaps reach the upper ceiling, one cap exposes the
 lower port and upper-ceiling containment exposes the other port.
 Together the exterior and interior orders assemble the full drawing.
 Traversal reversal preserves the cut, visibility, and rising paths, so
-both rising and falling excursions admit these constructions.
+both rising and falling excursions admit these constructions. Two
+junctions outside a nonempty excursion pay for one cap. In that case,
+if the cut still gives no layout, some retained local maximum is
+disjoint from both ceilings.
 For two nonadjacent ceilings, pruning an initial or final run gives the
 lower wall order by induction, including when the other ceiling is interior.
 Rising overlaps and link intervals in the drawing can certify the placements

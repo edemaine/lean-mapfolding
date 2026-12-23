@@ -2185,7 +2185,9 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
           (0 < q.val → q.val < w.length →
             (GapCovered x h q ∧ ∃ j : Fin w.length, VisibleToGap x h j q) ∨
               ∃ cut : TwoCeilingCut x g q, cut.HasClippedOrders h ∧
-                ¬ (cut.HasRisingCoveringShortcut h ∨ cut.HasFallingCoveringExcursion h))) ∨
+                ¬ (cut.HasRisingCoveringShortcut h ∨ cut.HasFallingCoveringExcursion h) ∧
+                (max g.val q.val + 2 ≤ w.length + min g.val q.val → ¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val) →
+                  ∃ p, RetainedGapLocalMaximum x h g q p ∧ ¬ GapOverlap x p g ∧ ¬ GapOverlap x p q))) ∨
           ∃ base : Gap w,
             (gapSegment order injective base).height < (gapSegment order injective q).height ∧
             (∀ p : Gap w, p ≠ g → p ≠ q → (gapSegment order injective p).Within (gapSegment order injective base)) ∧
@@ -2377,12 +2379,28 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
             exact Or.inr ⟨base, baseLow, connected, noBaseCap base baseLow connected,
               fun apart => (apart overlap).elim⟩
         · obtain ⟨cut⟩ := cut
-          exact Or.inl ⟨overlap, fun _ ends => (noTerminal ends).elim, fun _ _ =>
-            Or.inr ⟨cut, cut.hasClippedOrders order injective checked low belowQ within owns noVisible smaller,
-              fun fits => solved (fits.elim
-                (fun rise => cut.exists_layout_of_rising_covering_shortcut order injective low belowQ rise first)
-                (fun fall => cut.exists_layout_of_falling_covering_excursion order injective checked low
-                  belowQ noVisible smaller fall first))⟩⟩
+          have clipped := cut.hasClippedOrders order injective checked low belowQ within owns noVisible smaller
+          have unjoined : ¬ (cut.HasRisingCoveringShortcut h ∨ cut.HasFallingCoveringExcursion h) :=
+            fun fits => solved (fits.elim
+              (fun rise => cut.exists_layout_of_rising_covering_shortcut order injective low belowQ rise first)
+              (fun fall => cut.exists_layout_of_falling_covering_excursion order injective checked low
+                belowQ noVisible smaller fall first))
+          refine Or.inl ⟨overlap, fun _ ends => (noTerminal ends).elim, fun _ _ =>
+            Or.inr ⟨cut, clipped, unjoined, ?_⟩⟩
+          intro exteriorRoom separated
+          by_contra absent
+          have paths (p : Gap w) (pg : p ≠ g) (pq : p ≠ q) : Rising x h p g := by
+            obtain ⟨r, peak, reaches⟩ := exists_rising_to_retained_local_maximum (x := x) (h := h) pg pq
+            have rise : Rising x h r g := by
+              by_cases meetsRoof : GapOverlap x r g
+              · exact Relation.TransGen.single ⟨meetsRoof, (belowQ r peak.1 peak.2.1).trans low⟩
+              by_cases meetsCap : GapOverlap x r q
+              · exact Relation.TransGen.tail (Relation.TransGen.single ⟨meetsCap, belowQ r peak.1 peak.2.1⟩)
+                  ⟨overlap.symm, low⟩
+              · exact (absent ⟨r, peak, meetsRoof, meetsCap⟩).elim
+            exact reaches.elim (fun eq => eq.symm ▸ rise) (fun walk => walk.trans rise)
+          exact solved (cut.exists_layout_of_ceilings_with_rising_paths_and_exterior_room order injective checked low belowQ
+            noVisible smaller clipped exteriorRoom separated paths first)
       · have noInterior (lo : 0 < q.val) (hi : q.val < w.length) : False := interior ⟨lo, hi⟩
         by_cases terminal : 1 < w.length ∧
             ((g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length))

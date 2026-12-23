@@ -103,6 +103,7 @@ def HasExteriorWallOrder {runs : List Run} {line : Nat} (e : TwoRayExcursion run
     (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g q : Gap w) (short : List Junction) : Prop :=
   ∃ words : TurnShortcutWords w short,
     words.before.length = (e.pre.map (fun r => r.marks.length + 1)).sum ∧
+    words.after.length = (e.post.map (fun r => r.marks.length + 1)).sum ∧
     words.excursion.length = (e.middle.map (fun r => r.marks.length + 1)).sum + 1 ∧
     1 < words.excursion.length ∧
     words.excursion = word (e.entering :: (e.middle ++ [e.leaving])) ∧
@@ -145,7 +146,7 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
         e.entering.height = h (gapRun w q) ∧ e.leaving.height = h (gapRun w g)) ∧
       HasInsidePortOrders e (2 * bound) ∧
     (e.middle.map (fun r => r.marks.length + 1)).sum % 2 = 0 ∧
-      (e.middle = [] ∨
+      ((e.middle = [] ∧ (g.val + 1 = q.val ∨ q.val + 1 = g.val)) ∨
         let lo := if e.entering.forward then 0 else line
         let hi := if e.entering.forward then line else 2 * bound
         let out := slice runs lo hi
@@ -216,7 +217,7 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
           e.entering.height = h (gapRun w q) ∧ e.leaving.height = h (gapRun w g)) ∧
         HasInsidePortOrders e (2 * bound) ∧
         (e.middle.map (fun r => r.marks.length + 1)).sum % 2 = 0 ∧
-        (e.middle = [] ∨
+        ((e.middle = [] ∧ (g.val + 1 = q.val ∨ q.val + 1 = g.val)) ∨
           let lo := if e.entering.forward then 0 else line
           let hi := if e.entering.forward then line else 2 * bound
           let out := slice runs lo hi
@@ -273,25 +274,11 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
       · exact Or.inl ⟨roofLevel, capLevel⟩
       · exact Or.inr ⟨capLevel, roofLevel⟩
     · exact marking.even_excursion_length valid split pair balance
-    · by_cases empty : middle = []
-      · exact Or.inl empty
-      apply Or.inr
-      have top : (if a.height < b.height then b else a) = roof.run := by
-        rcases pair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-        · simp [levels.not_gt]
-        · simp [levels]
-      have short := check_slice_outside_two_high_runs (split ▸ valid)
-        (split ▸ bounded) aCross bCross apart (split ▸ fresh) (by rw [top, ← split]; exact balance) empty
-      let lo := if a.forward then 0 else line
+    · let lo := if a.forward then 0 else line
       let hi := if a.forward then line else 2 * bound
       let out := pre ++ a.clipped lo hi :: b.clipped lo hi :: post
-      have eqOut : slice (pre ++ a :: (middle ++ b :: post)) lo hi = out := short.2.1
-      have shortValid : check out = true := by rw [← eqOut]; exact short.1
       have read : word (pre ++ a :: (middle ++ b :: post)) = w :=
         split ▸ word_drawWord_of_order doubled
-      have shortSize : drawingSize (word out) < drawingSize w := by
-        rw [← read, ← eqOut]
-        exact short.2.2
       have aBlank : a.marks = [] := pair.elim (fun eq => eq.1 ▸ marking.roofBlank) (fun eq => eq.1 ▸ marking.capBlank)
       have bBlank : b.marks = [] := pair.elim (fun eq => eq.2 ▸ marking.capBlank) (fun eq => eq.2 ▸ marking.roofBlank)
       obtain ⟨raw, prefixSize, excursionSize, excursionWord⟩ := turnShortcutWords_of_unmarked_crossings
@@ -302,12 +289,6 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
         prefixSize
       have excursionRead : words.excursion.length = (middle.map (fun r => r.marks.length + 1)).sum + 1 :=
         excursionSize
-      have data := exteriorColumnData_of_unmarked_crossings (split ▸ valid) (split ▸ bounded)
-        aCross bCross apart aBlank bBlank words prefixRead excursionRead
-      have cost : 0 < (middle.map (fun r => r.marks.length + 1)).sum := by
-        cases middle with
-        | nil => exact (empty rfl).elim
-        | cons r rs => simp
       obtain ⟨leftHeight, rightHeight, leftDirection, _⟩ := height_at_shortcut_ports doubled split words aBlank bBlank
         prefixRead excursionRead
       have atRoof (p : Gap w) (level : h (gapRun w p) = roof.run.height) : p = g :=
@@ -321,6 +302,38 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
             atCap _ (rightHeight.trans (congrArg Run.height rb))⟩
         · exact Or.inr ⟨atCap _ (leftHeight.trans (congrArg Run.height ra)),
             atRoof _ (rightHeight.trans (congrArg Run.height rb))⟩
+      have suffixRead : words.after.length = (post.map (fun r => r.marks.length + 1)).sum := by
+        have count := word_length_from_run_sizes (runs := pre ++ a :: (middle ++ b :: post)) (by simp)
+        rw [read, words.originalRead] at count
+        simp only [List.length_append, List.map_append, List.map_cons, List.sum_append, List.sum_cons,
+          aBlank, bBlank, List.length_nil, Nat.zero_add, prefixRead, excursionRead] at count
+        omega
+      by_cases empty : middle = []
+      · have adjacent : words.leftPort.val + 1 = words.rightPort.val := by
+          change words.before.length + 1 = words.before.length + words.excursion.length
+          simp [excursionRead, empty]
+        refine Or.inl ⟨empty, ?_⟩
+        rcases ports with ⟨left, right⟩ | ⟨left, right⟩
+        · exact Or.inl (by simpa only [left, right] using adjacent)
+        · exact Or.inr (by simpa only [left, right] using adjacent)
+      apply Or.inr
+      have top : (if a.height < b.height then b else a) = roof.run := by
+        rcases pair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+        · simp [levels.not_gt]
+        · simp [levels]
+      have short := check_slice_outside_two_high_runs (split ▸ valid)
+        (split ▸ bounded) aCross bCross apart (split ▸ fresh) (by rw [top, ← split]; exact balance) empty
+      have eqOut : slice (pre ++ a :: (middle ++ b :: post)) lo hi = out := short.2.1
+      have shortValid : check out = true := by rw [← eqOut]; exact short.1
+      have shortSize : drawingSize (word out) < drawingSize w := by
+        rw [← read, ← eqOut]
+        exact short.2.2
+      have data := exteriorColumnData_of_unmarked_crossings (split ▸ valid) (split ▸ bounded)
+        aCross bCross apart aBlank bBlank words prefixRead excursionRead
+      have cost : 0 < (middle.map (fun r => r.marks.length + 1)).sum := by
+        cases middle with
+        | nil => exact (empty rfl).elim
+        | cons r rs => simp
       have chronological : words.leftPort < words.rightPort := by
         change words.before.length < words.before.length + words.excursion.length
         have odd := words.oddLength
@@ -359,7 +372,7 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
         rw [words.mem_interiorColumns, DiagramCut.mem_pieceColumns, side, ite_eq_left rfl]
         rfl
       have exterior : HasExteriorWallOrder e x h g q (word out) := by
-        refine ⟨words, prefixRead, excursionRead, (by rw [excursionRead]; omega), excursionWord, ports,
+        refine ⟨words, prefixRead, suffixRead, excursionRead, (by rw [excursionRead]; omega), excursionWord, ports,
           opposite, leftHeight, rightHeight, leftDirection, columns, interiorColumns, ?_, ?_⟩
         · intro first
           obtain ⟨walls, clear, bound, nested⟩ := words.exists_exterior_order_of_clipped_data
@@ -417,7 +430,7 @@ def HasClippedOrders (cut : TwoCeilingCut x g q) (h : RunIndex w → Nat) : Prop
       e.entering.height = h (gapRun w q) ∧ e.leaving.height = h (gapRun w g)) ∧
     HasInsidePortOrders e (2 * bound) ∧
     (e.middle.map (fun r => r.marks.length + 1)).sum % 2 = 0 ∧
-    (e.middle = [] ∨
+    ((e.middle = [] ∧ (g.val + 1 = q.val ∨ q.val + 1 = g.val)) ∨
       let lo := if e.entering.forward then 0 else line
       let hi := if e.entering.forward then line else 2 * bound
       let out := slice runs lo hi
