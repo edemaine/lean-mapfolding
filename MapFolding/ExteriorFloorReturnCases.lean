@@ -5,7 +5,7 @@ import MapFolding.ExteriorOpeningCases
 
 namespace MapFolding.GluingCandidate
 
-open JunctionInterval RayMatching TunnelWallOrder StackAssembly
+open JunctionInterval RayMatching TunnelWallOrder StackAssembly AlternatingRayContraction
 
 /-- After contracting all unobstructed floor returns, the projection
 uses up the floor or encounters a retained ray crossing its shortcut. -/
@@ -31,7 +31,10 @@ def UnmarkedAscentExteriorFloorCases (w : List Junction) : Prop :=
           InsideTunnel (wallInterval d.layout.wallRank cut.castSucc) (wallInterval d.layout.wallRank border.castSucc) ∧
           v.get cut ≠ v.get border ∧
           ∃ r : Ray, balance (d.intervals.priorRays.reverse.take j.val) = r.turn ∧
-            ∃ k : Fin v.length, (k < cut ∨ border < k) ∧ k.val%2 = d.suffix.entry.val%2 ∧
+            ∃ k : Fin v.length,
+              ((k < cut ∧ (k.val < d.pos.e.val ∨ HasEqualRayPairBetween v.get k cut)) ∨
+                (border.val+3 < k.val ∧ HasEqualRayPairBetween v.get border k)) ∧
+              k.val%2 = d.suffix.entry.val%2 ∧
               d.layout.JoinsTunnelInteriors k border ∧
               ∃ a b, let e := link v.get k a
                 Alternates (d.layout.wallRank e.1).val (d.layout.wallRank e.2).val
@@ -70,7 +73,17 @@ private theorem exterior_floor_cases_of
         ((flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode _ _)).mp
           ((flatFoldable_iff_tunnelWallOrder _ _).mpr ⟨last.layout⟩))
     · refine ⟨w,List.Sublist.refl _,fun lt => (Nat.lt_irrefl _ lt).elim,d,noMatches,Or.inr ?_⟩
-      exact ⟨j,route,start,short,finish,page,inside,opposite,r,weight,crossing⟩
+      obtain ⟨k,location,kPage,bridge,links⟩ := crossing
+      refine ⟨j,route,start,short,finish,page,inside,opposite,r,weight,k,?_,kPage,bridge,links⟩
+      have aligned := terminal_departure_aligns_floor_entry d.layout d.pos d.suffix d.terminal d.finalKind
+        d.outerEnd d.terminalStart d.terminalReads d.departure
+      rcases location with early | late
+      · exact Or.inl ⟨early,d.earlier_floor_bridge_repeats early (d.floor_cut_before_west j)
+          (kPage.trans (aligned.page.symm.trans page.symm)) bridge
+          (d.floor_return_joins_departure j route finish inside)⟩
+      · have page := aligned.page.trans kPage.symm
+        exact Or.inr ⟨d.terminal_bridge_at_least_four_later late page bridge,
+          d.terminal_bridge_repeats late page bridge⟩
 termination_by d.suffix.entry.val
 decreasing_by exact earlier
 

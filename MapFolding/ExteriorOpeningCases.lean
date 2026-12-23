@@ -1,4 +1,4 @@
-import MapFolding.OpeningReturnDichotomy
+import MapFolding.ExteriorCrossingRuns
 import MapFolding.OpeningTailMatch
 import MapFolding.UniformRayMatch
 import MapFolding.UnmarkedAscentExteriorCompleteness
@@ -7,7 +7,7 @@ import MapFolding.UnmarkedAscentExteriorCompleteness
 
 namespace MapFolding.GluingCandidate
 
-open JunctionInterval RayMatching TunnelWallOrder StackAssembly
+open JunctionInterval RayMatching TunnelWallOrder StackAssembly AlternatingRayContraction
 
 /-- A continuation past the floor can reach the terminal end, cover the
 opening run before that end, or return through an opening ray. A return
@@ -44,7 +44,9 @@ def ExteriorOpeningCases {w : List Junction} (d : UnmarkedAscentExteriorData w)
           (equal → Ray.north ∈ d.left.reverse.take j.val ∧ Ray.south ∈ d.left.reverse.take j.val ∧
             ¬ (MatchedTerminalDeparture reduced ∨ DescentWithinFloorWindow reduced) ∧
             ¬ Arrangable 0 0 (d.left.drop cut.val).reverse d.suffix.prefixRays)) ∨
-      ∃ k : Fin w.length, (k.val+1 < cut.val ∨ border.val+1 < k.val) ∧
+      ∃ k : Fin w.length,
+        ((k.val+1 < cut.val ∧ HasEqualRayPairBetween w.get k cut) ∨
+          (border.val+3 < k.val ∧ HasEqualRayPairBetween w.get border k)) ∧
         k.val%2 = d.suffix.entry.val%2 ∧ (w.get k).switchWalls = true ∧
         d.layout.JoinsTunnelInteriors k large ∧ d.layout.JoinsTunnelInteriors k border ∧
         ¬ InsideTunnel (wallInterval d.layout.wallRank k.castSucc) (wallInterval d.layout.wallRank small) ∧
@@ -193,6 +195,22 @@ theorem UnmarkedAscentExteriorData.openingCases
         cases b
         · rfl
         · exact (absent mem).elim
-  · exact Or.inr crossing
+  · obtain ⟨k,location,kPage,kRay,largeBridge,bridge,kLeft,kRight,links⟩ := crossing
+    refine Or.inr ⟨k,?_,kPage,kRay,largeBridge,bridge,kLeft,kRight,links⟩
+    rcases location with early | late
+    · have joins := opening_exit_joins_departure d.pos d.suffix d.intervals later entryRay departureRay
+        aligned j page (finish ▸ route.contains (Fin.last j.val)) leaves
+      have cutPage : (opening.junction j).rev.val%2 = border.val%2 := by
+        have exitFits := (opening.junction j).isLt
+        have borderFits := border.isLt
+        change border.rev.val%2 = (opening.junction j).val%2 at page
+        simp only [Fin.val_rev] at page ⊢
+        omega
+      exact Or.inl ⟨early,d.opening_bridges_repeat (by exact Nat.lt_of_succ_lt early)
+        (d.opening_cut_before_turn j) (kPage.trans (aligned.page.symm.trans cutPage.symm)) bridge joins⟩
+    · have later : border < k := Nat.lt_of_succ_lt late
+      have page := aligned.page.trans kPage.symm
+      exact Or.inr ⟨d.terminal_bridge_at_least_four_later later page bridge,
+        d.terminal_bridge_repeats later page bridge⟩
 
 end MapFolding.GluingCandidate

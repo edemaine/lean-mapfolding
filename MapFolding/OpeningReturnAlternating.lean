@@ -1,56 +1,10 @@
-import MapFolding.OpeningReturnDichotomy
-import MapFolding.AlternatingRayRun
+import MapFolding.ReturnBridgeRuns
 
 /-! Clear opening-return shortcuts when the retained runs alternate. -/
 
 namespace MapFolding.GluingCandidate
 
 open JunctionInterval TunnelWallOrder RayMatching AlternatingRayContraction
-
-/-- Two separated cuts of a monotone alternating run cannot both join
-the two interiors of a single ray. -/
-private theorem no_two_bridges_in_alternating_run
-    {n start length : Nat} {first : Bool} {word : Fin n → Junction}
-    {layout : TunnelWallOrder first word} {a b reference : Fin n}
-    (run : AlternatingRun word start length)
-    (starts : start ≤ a.val) (apart : a.val+1 < b.val) (ends : b.val < start+length)
-    (ray : (word reference).switchWalls = true)
-    (firstBridge : layout.JoinsTunnelInteriors a reference)
-    (secondBridge : layout.JoinsTunnelInteriors b reference) : False := by
-  obtain ⟨asc,order⟩ := run.tunnels_monotone layout (by omega)
-  have firstStep := order a.castSucc a.succ starts (Nat.lt_succ_self _) (by simp only [Fin.val_succ]; omega)
-  have middle := order a.succ b.castSucc (by simp only [Fin.val_succ]; omega) apart (by simp only [Fin.val_castSucc]; omega)
-  have secondStep := order b.castSucc b.succ (by simp only [Fin.val_castSucc]; omega) (Nat.lt_succ_self _) (by simp only [Fin.val_succ]; omega)
-  have widthALeft := layout.ordered a.castSucc
-  have widthARight := layout.ordered a.succ
-  have widthBLeft := layout.ordered b.castSucc
-  have widthBRight := layout.ordered b.succ
-  have separated := ray_tunnels_disjoint layout ray
-  rcases firstBridge with ⟨al,ar⟩ | ⟨al,ar⟩ <;>
-    rcases secondBridge with ⟨bl,br⟩ | ⟨bl,br⟩ <;>
-    rcases separated with l | r <;> cases asc <;>
-    simp only [Bool.false_eq_true,↓reduceIte,InsideTunnel,BelowTunnel,wallInterval,Fin.lt_def] at * <;>
-    omega
-
-/-- An alternating run cannot return through the two tunnels of its
-first ray. -/
-private theorem no_bridge_back_through_alternating_run
-    {n length : Nat} {first : Bool} {word : Fin n → Junction}
-    {layout : TunnelWallOrder first word} {a b : Fin n}
-    (run : AlternatingRun word a.val length)
-    (apart : a.val+1 < b.val) (ends : b.val < a.val+length)
-    (bridge : layout.JoinsTunnelInteriors b a) : False := by
-  obtain ⟨asc,order⟩ := run.tunnels_monotone layout (by omega)
-  have firstStep := order a.castSucc a.succ le_rfl (Nat.lt_succ_self _) (by simp only [Fin.val_succ]; omega)
-  have laterLeft := order a.succ b.castSucc (Nat.le_succ _) apart (by simp only [Fin.val_castSucc]; omega)
-  have laterRight := order a.succ b.succ (Nat.le_succ _) (by simp only [Fin.val_succ]; omega) (by simp only [Fin.val_succ]; omega)
-  have widthALeft := layout.ordered a.castSucc
-  have widthARight := layout.ordered a.succ
-  have widthBLeft := layout.ordered b.castSucc
-  have widthBRight := layout.ordered b.succ
-  rcases bridge with ⟨lo,hi⟩ | ⟨hi,lo⟩ <;> cases asc <;>
-    simp only [Bool.false_eq_true,↓reduceIte,InsideTunnel,BelowTunnel,wallInterval,Fin.lt_def] at * <;>
-    omega
 
 /-- When the retained opening prefix and terminal tail alternate through
 their boundary rays, an opening return always contracts to a shorter fold. -/
@@ -115,12 +69,12 @@ theorem opening_return_shortens_of_alternating_ends
       (floor_entry_is_ray_iff_exterior_nonempty pos suffix).mpr (by simp [intervals.prefixRead])
     have cutJoins := opening_exit_joins_departure pos suffix intervals later entryRay depRay aligned j
       exitPage (finish ▸ openingProjection.contains (Fin.last j.val)) leaves
-    exact no_two_bridges_in_alternating_run openingAlternates (Nat.zero_le _) opening
+    exact openingAlternates.no_two_bridges (Nat.zero_le _) opening
       (by omega : cut.val < 0+(cut.val+1)) depRay bridge cutJoins
   · have bound : k.val < edge.val+(w.length-edge.val) := by
       have kFits := k.isLt
       have edgeFits := edge.isLt
       omega
-    exact no_bridge_back_through_alternating_run terminalAlternates tail bound bridge
+    exact terminalAlternates.no_bridge_back tail bound bridge
 
 end MapFolding.GluingCandidate
