@@ -1481,6 +1481,8 @@ splits there with opposite balances at the cut.
 If the terminal run leaves the preceding descent, its prefix through the
 last enclosed gap matches the entire preceding descent in reverse with zero
 boundary balances. The departing ray then leaves the ascent's outer tunnel.
+The exterior floor tunnel lies inside the terminal tunnel reached by that
+ray. If the floor also enters through a ray, the two rays have the same label.
 [UnmarkedAscentDeparture.lean](MapFolding/UnmarkedAscentDeparture.lean)
 [NorthCompletenessReduction.lean](MapFolding/NorthCompletenessReduction.lean)
 [TerminalDescentProjection.lean](MapFolding/TerminalDescentProjection.lean)

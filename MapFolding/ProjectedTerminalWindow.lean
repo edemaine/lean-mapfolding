@@ -7,6 +7,32 @@ namespace MapFolding.JunctionInterval
 
 open RayMatching StackAssembly TunnelWallOrder RayProjection
 
+/-- The floor projection visits all tunnels of the preceding descent
+inside the unmarked ascent's outer tunnel. -/
+theorem UnmarkedFloorProjection.hosts_inside_ascent
+    {w : List Junction} {first : Bool} {a b : Nat}
+    {outer : JunctionInterval w.length a} {floor : JunctionInterval w.length b}
+    {layout : TunnelWallOrder first w.get} {finalEast east : Fin w.length}
+    (projection : UnmarkedFloorProjection outer floor layout finalEast)
+    (aRays : ∀ j, (w.get (outer.junction j)).switchWalls = true)
+    (eastKind : w.get east = .east) (outerStart : outer.start = east.val+1)
+    (inside : ∀ p, InsideTunnel (wallInterval layout.wallRank (floor.gap p))
+      (wallInterval layout.wallRank east.castSucc)) :
+    ∀ p, InsideTunnel (wallInterval layout.wallRank (outer.gap p))
+      (wallInterval layout.wallRank east.castSucc) := by
+  have roofFirst : InsideTunnel (wallInterval layout.wallRank (outer.gap 0))
+      (wallInterval layout.wallRank east.castSucc) := by
+    have port : outer.gap 0 = east.succ := Fin.ext (by change outer.start+0 = east.val+1; exact outerStart)
+    have turn : (w.get east).switchWalls = false := by rw [eastKind]; rfl
+    rw [port]
+    simpa only [turnInner,turnOuter,eastKind,ite_true] using layout.turn_inner_inside east turn
+  apply projection.route.all_hosts_enclosed aRays projection.starts projection.finishes
+    (fun p => inside (p.castLE (Nat.succ_le_succ projection.within))) roofFirst
+  intro p same
+  have columns := congrArg Fin.val same
+  change outer.start+p.val = east.val at columns
+  omega
+
 /-- A terminal ray run that projects throughout the first descent has
 three matches in the balanced floor window. -/
 theorem terminal_window_of_full_projection
@@ -40,14 +66,15 @@ theorem terminal_window_of_full_projection
       right = (copied ++ remaining).reverse ∧
       Arrangable 0 0 ending covered ∧ Arrangable 0 cut copied ending ∧
       Arrangable (-cut) 0 remaining rest ∧ balance (right ++ beyond) = 0 := by
-  obtain ⟨k,within,route,atStart,atFinish,exit,exitAt,exitPage,exitWalls,exitInside,sameStart,phase,exposed⟩ :=
-    projected
   have aRays (j : Fin right.length) : (w.get (outer.junction j)).switchWalls = true := by
     rw [outerReads j]
     cases right.get j <;> rfl
   have bRays (j : Fin floorRays.length) : (w.get (floor.junction j)).switchWalls = true := by
     rw [floorReads j]
     cases floorRays.get j <;> rfl
+  have roofAll := projected.hosts_inside_ascent aRays eastKind outerStart inside
+  obtain ⟨k,within,route,atStart,atFinish,exit,exitAt,exitPage,exitWalls,exitInside,sameStart,phase,exposed⟩ :=
+    projected
   have endsPage : (outer.start+right.length)%2 = exit.val%2 := by rw [outerEnd,exitPage]
   have prefixBalance := balance_take_of_forward_projection_at_exterior_end outer floor layout
     outerReads floorReads sameStart phase route atStart atFinish exposed exitAt.symm
@@ -64,21 +91,6 @@ theorem terminal_window_of_full_projection
       apply List.getElem_of_eq
       exact prefixEq.symm
     exact List.getElem_take.symm.trans agree.symm
-  have inPrefix (p : Fin (window.length+1)) :
-      InsideTunnel (wallInterval layout.wallRank (clipped.gap p))
-        (wallInterval layout.wallRank east.castSucc) :=
-    inside (p.castLE (Nat.succ_le_succ within))
-  have roofFirst : InsideTunnel (wallInterval layout.wallRank (outer.gap 0))
-      (wallInterval layout.wallRank east.castSucc) := by
-    have port : outer.gap 0 = east.succ := Fin.ext (by change outer.start+0 = east.val+1; exact outerStart)
-    have turn : (w.get east).switchWalls = false := by rw [eastKind]; rfl
-    rw [port]
-    simpa only [turnInner,turnOuter,eastKind,ite_true] using layout.turn_inner_inside east turn
-  have roofAll := route.all_hosts_enclosed aRays atStart atFinish inPrefix roofFirst (by
-    intro p same
-    have columns := congrArg Fin.val same
-    change outer.start+p.val = east.val at columns
-    omega)
   have terminalUnder (p : Fin (ending.length+1)) :
       InsideTunnel (wallInterval layout.wallRank (terminal.gap p))
         (wallInterval layout.wallRank east.castSucc) :=

@@ -8,8 +8,9 @@ namespace MapFolding.JunctionInterval
 open TunnelWallOrder RayProjection
 
 /-- Project the reversed floor into the reversed terminal descent while both
-runs are projected inside the first descent. -/
-theorem exists_nested_backward_projection_at_exterior
+runs are projected inside the first descent. Record the next ray
+when the projection stops before the end of the floor. -/
+theorem exists_nested_backward_projection_with_stop
     {n aLength bLength cLength : Nat} {first : Bool} {word : Fin n → Junction}
     {host : JunctionInterval n aLength} {terminal : JunctionInterval n bLength}
     {floor : JunctionInterval n cLength} {layout : TunnelWallOrder first word}
@@ -31,7 +32,10 @@ theorem exists_nested_backward_projection_at_exterior
     (exterior : ¬ InsideTunnel (wallInterval layout.wallRank edge.succ) (wallInterval layout.wallRank roof))
     (atEdge : floor.start+cLength = edge.val) :
     ∃ k, ∃ within : k ≤ cLength, ∃ route : terminal.RayProjection (floor.takePrefix k within) layout,
-      route.host 0 = Fin.last bLength ∧ route.host (Fin.last k) = 0 := by
+      route.host 0 = Fin.last bLength ∧ route.host (Fin.last k) = 0 ∧
+      (k = cLength ∨ ∃ cut : Fin cLength, cut.val = k ∧
+        (floor.junction cut).val%2 ≠ (terminal.junction ⟨0,terminalMarked⟩).val%2 ∧
+        ¬ terminal.ContainsGap layout 0 (floor.junction cut).succ) := by
   have stays (k : Nat) (strict : k < cLength)
       (route : terminal.RayProjection (floor.takePrefix k strict.le) layout)
       (start : route.host 0 = Fin.last bLength) (atLast : route.host (Fin.last k) = Fin.last bLength)
@@ -83,7 +87,7 @@ theorem exists_nested_backward_projection_at_exterior
     simpa only [ContainsGap,atPort,turnInner,westKind,different,ite_false] using bands.mp source
   obtain ⟨k,within,route,start,stops⟩ := exists_maximal_backward_ray_projection terminal floor layout
     terminalMarked terminalRays (by omega) starts stays
-  refine ⟨k,within,route,start,?_⟩
+  refine ⟨k,within,route,start,?_,?_⟩
   rcases stops with full | ⟨_,_,atFirst,_,_⟩
   · subst k
     change terminal.RayProjection floor layout at route
@@ -114,6 +118,40 @@ theorem exists_nested_backward_projection_at_exterior
     · exact exterior ⟨(terminalUnder lastHost).1.trans here.1,here.2.trans (terminalUnder lastHost).2⟩
     · exact exterior ⟨(terminalUnder neighbor).1.trans moved.1,moved.2.trans (terminalUnder neighbor).2⟩
   · exact atFirst
+  · rcases stops with full | ⟨cut,cutAt,_,page,leaves⟩
+    · exact Or.inl full
+    · exact Or.inr ⟨cut,cutAt,page,leaves⟩
+
+/-- Project the reversed floor into the reversed terminal descent while both
+runs are projected inside the first descent. -/
+theorem exists_nested_backward_projection_at_exterior
+    {n aLength bLength cLength : Nat} {first : Bool} {word : Fin n → Junction}
+    {host : JunctionInterval n aLength} {terminal : JunctionInterval n bLength}
+    {floor : JunctionInterval n cLength} {layout : TunnelWallOrder first word}
+    (onTerminal : host.RayProjection terminal layout) (onFloor : host.RayProjection floor layout)
+    (hostMarked : 0 < aLength) (terminalMarked : 0 < bLength)
+    (hostRays : ∀ j, (word (host.junction j)).switchWalls = true)
+    (terminalRays : ∀ j, (word (terminal.junction j)).switchWalls = true)
+    (floorRays : ∀ j, (word (floor.junction j)).switchWalls = true)
+    (terminalEnd : onTerminal.host (Fin.last bLength) = 0)
+    (floorStart : onFloor.host 0 = 0) (floorEnd : onFloor.host (Fin.last cLength) = Fin.last aLength)
+    {west edge : Fin n} (westKind : word west = .west)
+    (atWest : terminal.start+bLength = west.val) (westBeforeFloor : west.val < floor.start)
+    (incidentPage : (host.junction ⟨0,hostMarked⟩).val % 2 ≠ west.val % 2)
+    (firstHost : host.gap 0 = west.succ)
+    (starts : terminal.ContainsGap layout (Fin.last bLength) (floor.gap 0))
+    {roof : Fin (n+1)}
+    (terminalUnder : ∀ p, InsideTunnel (wallInterval layout.wallRank (terminal.gap p))
+      (wallInterval layout.wallRank roof))
+    (exterior : ¬ InsideTunnel (wallInterval layout.wallRank edge.succ) (wallInterval layout.wallRank roof))
+    (atEdge : floor.start+cLength = edge.val) :
+    ∃ k, ∃ within : k ≤ cLength, ∃ route : terminal.RayProjection (floor.takePrefix k within) layout,
+      route.host 0 = Fin.last bLength ∧ route.host (Fin.last k) = 0 := by
+  obtain ⟨k,within,route,start,finish,_⟩ := exists_nested_backward_projection_with_stop
+    onTerminal onFloor hostMarked terminalMarked hostRays terminalRays floorRays
+    terminalEnd floorStart floorEnd westKind atWest westBeforeFloor incidentPage firstHost starts
+    terminalUnder exterior atEdge
+  exact ⟨k,within,route,start,finish⟩
 
 /-- A first forward crossing of the higher host is a first backward
 crossing of the terminal host during the composed traversal. -/
