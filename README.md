@@ -1523,6 +1523,10 @@ When the exterior floor runs out first, the visited terminal tunnels
 certify a matched terminal departure for a proper prefix of the terminal
 run. The remaining terminal rays lie beyond that prefix.
 [ExhaustedExteriorFloor.lean](MapFolding/ExhaustedExteriorFloor.lean)
+The projection continues across the opening turn in the same tunnel.
+An exit through an opening ray on the departure page has the same label
+as the departure ray.
+[OpeningTailProjection.lean](MapFolding/OpeningTailProjection.lean)
 
 For the two-middle-ray case, there is also a separate certificate proof.
 A contiguous factor caps each outer run at three rays. Lean checks
