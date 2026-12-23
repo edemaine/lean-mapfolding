@@ -43,6 +43,10 @@ theorem enws_ray_word : RayDiagram.word enwsRayDiagram = [.east, .north, .west, 
 theorem enws_validRayDiagram : RayDiagram.check enwsRayDiagram = true := by
   decide
 
+theorem enws_accepted : GluingCandidate.solveWordCached [.east, .north, .west, .south] = true :=
+  (GluingCandidate.AcceptedGap.solveWordCached_iff_diagram _).mpr
+    ⟨enwsRayDiagram, enws_ray_word, enws_validRayDiagram⟩
+
 /-- Inserting WE between the N and W of ENWS produces a nonfoldable word.
 The same-side turn constraints force a ray tunnel between the inner and
 outer tunnels of another turn on its folded side. -/
@@ -73,6 +77,34 @@ theorem news_not_flatFoldable : ¬ FlatFoldable (Assignment.fromJunctions false 
 theorem news_rejected : GluingCandidate.solveWordCached newsWord = false :=
   GluingCandidate.solveWordCached_reject_eastWestBetweenRays news_has_ray_bounds
 
+private abbrev nenwsWord : List Junction := [.north, .east, .north, .west, .south]
+
+private def nenwsMiddle : RayDiagram.Run := ⟨3, 0, 0, [(2, .north)]⟩
+
+private def nenwsDiagram : List RayDiagram.Run :=
+  [⟨1, 3, 1, [(2, .north)]⟩, nenwsMiddle, ⟨0, 5, 2, [(4, .south)]⟩]
+
+/-- The middle north marker of NENWS bounds two unconstrained segments
+in a checked ray diagram. Deleting it gives NEWS, which does not fold. -/
+theorem nenws_unconstrained_ray_deletion :
+    RayDiagram.word nenwsDiagram = nenwsWord ∧ RayDiagram.check nenwsDiagram = true ∧
+    RayDiagram.constrained nenwsDiagram nenwsMiddle 0 2 = false ∧
+    RayDiagram.constrained nenwsDiagram nenwsMiddle 2 3 = false ∧
+    FlatFoldable (Assignment.fromJunctions false nenwsWord.get) ∧
+    ¬ FlatFoldable (Assignment.fromJunctions false (nenwsWord.eraseIdx 2).get) := by
+  let rank : Ranking 6 := fun (row, col) =>
+    if row = 0 then ([6, 7, 8, 5, 11, 0] : List (Fin 12)).get col
+    else ([3, 10, 9, 4, 2, 1] : List (Fin 12)).get col
+  exact ⟨by decide, by decide, by decide, by decide,
+    ⟨rank, (checkStack_iff (Assignment.fromJunctions false nenwsWord.get) rank).mp (by decide)⟩,
+    news_not_flatFoldable⟩
+
+/-- The other north marker reaches the deleted marker's run. -/
+theorem nenws_deletion_loses_ray_matching :
+    RayDiagram.matchingRays
+      [⟨1, 3, 1, [(2, .north)]⟩, ⟨3, 0, 0, []⟩, ⟨0, 5, 2, [(4, .south)]⟩] = false := by
+  decide
+
 /-- Deleting the first WE pair of NWEEWS leaves NEWS. The longer word
 has a valid stack even though the shortened word does not. -/
 theorem nweews_flatFoldable :
@@ -84,14 +116,27 @@ theorem nweews_flatFoldable :
     else ([0, 7, 10, 9, 8, 11, 12] : List (Fin 14)).get col
   exact ⟨rank, (checkStack_iff (Assignment.fromJunctions false word.get) rank).mp (by decide)⟩
 
+private def nweewsUnconstrainedRun : RayDiagram.Run := ⟨5, 1, 3, []⟩
+
+private def nweewsDiagram : List RayDiagram.Run :=
+  [⟨3, 5, 0, [(4, .north)]⟩, nweewsUnconstrainedRun, ⟨1, 2, 2, []⟩, ⟨2, 0, 1, []⟩,
+    ⟨0, 7, 4, [(6, .south)]⟩]
+
+/-- In this checked drawing of NWEEWS, the first W and E bound an
+unconstrained segment. Deleting both markers gives nonfoldable NEWS. -/
+theorem nweews_unconstrained_turn_pair_deletion :
+    RayDiagram.word nweewsDiagram = [.north, .west, .east, .east, .west, .south] ∧
+    RayDiagram.check nweewsDiagram = true ∧
+    RayDiagram.constrained nweewsDiagram nweewsUnconstrainedRun 1 5 = false ∧
+    ¬ FlatFoldable (Assignment.fromJunctions false
+      (((RayDiagram.word nweewsDiagram).eraseIdx 1).eraseIdx 1).get) :=
+  ⟨by decide, by decide, by decide, news_not_flatFoldable⟩
+
 open GluingCandidate in
-/-- The same deletion can change the cached solver's answer. In this
-drawing the two rays lie beyond the spans of all other runs. -/
-theorem nweews_accepted : solveWordCached [.north, .west, .east, .east, .west, .south] = true := by
-  let runs : List RayDiagram.Run :=
-    [⟨0, 10, 1, [(1, .north)]⟩, ⟨10, 3, 4, []⟩, ⟨3, 9, 3, []⟩, ⟨9, 2, 2, []⟩,
-      ⟨2, 14, 5, [(12, .south)]⟩]
-  exact (AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨runs, by decide, by decide⟩
+/-- The same deletion can change the cached solver's answer. -/
+theorem nweews_accepted : solveWordCached [.north, .west, .east, .east, .west, .south] = true :=
+  (AcceptedGap.solveWordCached_iff_diagram _).mpr
+    ⟨nweewsDiagram, nweews_unconstrained_turn_pair_deletion.1, nweews_unconstrained_turn_pair_deletion.2.1⟩
 
 
 /-- A nearby obstruction. Changing the word to NEWN forces crossing creases. -/

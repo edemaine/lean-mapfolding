@@ -816,10 +816,15 @@ mountain–valley-labeled two-row maps. Run `lake build` from this directory.
   coverage of that segment. A second diagram checks why a gluing cut through
   a partially exposed gap must retain coverage information. The recurrence
   accepts checked trees for both diagrams and for a single straight run.
+  The middle N of **NENWS** bounds two unconstrained segments in a checked
+  diagram. Deleting it removes the match for the other N and gives
+  nonfoldable **NEWS**. Coverage of the adjacent segments alone cannot
+  justify the deletion suggested in §2.2.1.
   The same file proves that **NEWN** is nonfoldable. Inserting WE into
-  foldable **ENWS** can give nonfoldable **ENWEWS**. Deleting WE from
-  foldable **NWEEWS** gives nonfoldable **NEWS**. The cached search accepts
-  **NWEEWS** and rejects **NEWS** by the corresponding diagram proofs.
+  foldable **ENWS** can give nonfoldable **ENWEWS**. In a checked drawing
+  of **NWEEWS**, the first W and E bound an unconstrained segment.
+  Deleting both gives **NEWS**. The cached search accepts **NWEEWS** and
+  rejects **NEWS** by the corresponding diagram proofs.
   [Morgan, §2.2.1 and Figures 2-8–2-9](https://erikdemaine.org/theses/tmorgan.pdf#page=21)
 - For **WNWW** the search accepts a tree whose exterior rank labels at the
   start and the last turn contradict the horizontal order forced by their
