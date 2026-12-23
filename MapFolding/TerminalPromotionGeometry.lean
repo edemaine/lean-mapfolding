@@ -1,5 +1,5 @@
 import MapFolding.TerminalShortcutExpansion
-import MapFolding.PromotionPrefixBalance
+import MapFolding.StationRayPlacement
 
 /-! In a four-turn valley, only two stations can split visibility above
 the insertion gap of a shortened terminal run. -/
@@ -66,9 +66,10 @@ def FourTurnPromotionGeometry (past : List Run) (r : Run) (pre post : List Mark)
     g.2 ≤ a.finish ∧
     (¬ Arrangable 0 0 gap ((visibleInTraversalOrder (past ++ [r]) r g.1 g.2).map Prod.snd) ∨
       (g.1 < c.finish ∧ c.finish < g.2) ∨ (g.1 < station ∧ station < g.2)) ∧
-    ∀ added, added.map Prod.snd = gap → VisibleRayPlacement (past ++ [r]) r g.1 g.2 added →
+    (∀ added, added.map Prod.snd = gap → VisibleRayPlacement (past ++ [r]) r g.1 g.2 added →
       (MarkerSupportSpans added c.finish ∧ balanceWhere (fun m => m.1 < c.finish) added ≠ 0) ∨
-        (MarkerSupportSpans added station ∧ balanceWhere (fun m => m.1 < station) added ≠ 0)
+        (MarkerSupportSpans added station ∧ balanceWhere (fun m => m.1 < station) added ≠ 0)) ∧
+    ¬ StationCutMatch (past ++ [r]) r g.1 g.2 c.finish station gap
 
 /-- In a checked four-turn valley at a blocked terminal cut, the floor
 is lower than the terminal run. If a placement exists, a change in the
@@ -154,6 +155,11 @@ theorem BlockedTerminalPromotionAt.four_turn_geometry
       (m : Mark) (member : m ∈ added) : g.1 < m.1 ∧ m.1 < g.2 := by
     obtain ⟨_,_,_,lo,hi,_⟩ := mem_visibleInTraversalOrder.mp (placed.2.1.subset member)
     exact ⟨lo,hi⟩
+  have actual (x : Nat) (mem : x ∈ [c.finish,station]) : x ∈ stationAbscissas base := by
+    rcases List.mem_cons.mp mem with rfl | tail
+    · simp [base,stationAbscissas]
+    · obtain rfl := List.mem_singleton.mp tail
+      by_cases below : a.height < r.height <;> simp [station,below,base,stationAbscissas]
   have spans (added : List Mark) (labels : added.map Prod.snd = gap)
       (placed : VisibleRayPlacement base r g.1 g.2 added) :
       (MarkerSupportSpans added c.finish ∧ balanceWhere (fun m => m.1 < c.finish) added ≠ 0) ∨
@@ -168,11 +174,6 @@ theorem BlockedTerminalPromotionAt.four_turn_geometry
       · exact avoided (Or.inl ⟨span,unequal⟩)
       · obtain rfl := List.mem_singleton.mp tail
         exact avoided (Or.inr ⟨span,unequal⟩)
-    have actual (x : Nat) (mem : x ∈ [c.finish,station]) : x ∈ stationAbscissas base := by
-      rcases List.mem_cons.mp mem with rfl | tail
-      · simp [base,stationAbscissas]
-      · obtain rfl := List.mem_singleton.mp tail
-        by_cases below : a.height < r.height <;> simp [station,below,base,stationAbscissas]
     have fresh (x : Nat) (mem : x ∈ [c.finish,station]) (m : Mark) (hm : m ∈ added) : m.1 ≠ x := by
       obtain ⟨s,sm,mark,_,_,_⟩ := mem_visibleInTraversalOrder.mp (placed.2.1.subset hm)
       exact mark_avoids_station_of_check checked sm mark (actual x mem)
@@ -201,7 +202,12 @@ theorem BlockedTerminalPromotionAt.four_turn_geometry
     exact wrong (promotion_balance_above_of_zero_station_prefixes checked rMem seg [c.finish,station]
       added (source added placed) addedZero fresh zero ends
       s mem (fun eq => above.ne' (congrArg Run.height eq)) x y segment affected)
-  refine ⟨a,b,c,d,rfl,floorBelow,hiBound,?_,spans⟩
+  have noStationMatch : ¬ StationCutMatch base r g.1 g.2 c.finish station gap := by
+    intro fit
+    obtain ⟨added,labels,placed,zeroC,zeroOther⟩ :=
+      fit.exists_placement checked width.le nonempty (actual _ List.mem_cons_self) (actual _ (by simp))
+    exact (spans added labels placed).elim (fun h => h.2 zeroC) (fun h => h.2 zeroOther)
+  refine ⟨a,b,c,d,rfl,floorBelow,hiBound,?_,spans,noStationMatch⟩
   classical
   by_cases fit : Arrangable 0 0 gap ((visibleInTraversalOrder base r g.1 g.2).map Prod.snd)
   · obtain ⟨added,labels,placed⟩ := exists_visible_ray_placement checked r g.1 g.2 nonempty fit

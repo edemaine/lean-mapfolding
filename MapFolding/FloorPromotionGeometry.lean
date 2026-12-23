@@ -19,10 +19,11 @@ def BlockedFourTurnFloorPromotion (w reduced : List Junction) : Prop :=
     (¬ Arrangable 0 0 rays ((visibleInTraversalOrder base floor g.1 g.2).map Prod.snd) ∨
       (g.1 < opening.start ∧ opening.start < g.2) ∨
       (floor.height < descent.height ∧ g.1 < ascent.finish ∧ ascent.finish < g.2)) ∧
-    ∀ added, added.map Prod.snd = rays → VisibleRayPlacement base floor g.1 g.2 added →
+    (∀ added, added.map Prod.snd = rays → VisibleRayPlacement base floor g.1 g.2 added →
       (MarkerSupportSpans added opening.start ∧ balanceWhere (fun m => m.1 < opening.start) added ≠ 0) ∨
         (floor.height < descent.height ∧ MarkerSupportSpans added ascent.finish ∧
-          balanceWhere (fun m => m.1 < ascent.finish) added ≠ 0)
+          balanceWhere (fun m => m.1 < ascent.finish) added ≠ 0)) ∧
+    ¬ StationCutMatch base floor g.1 g.2 opening.start ascent.finish rays
 
 theorem BlockedFloorPromotion.with_four_turn_geometry {w reduced : List Junction}
     (blocked : BlockedFloorPromotion w reduced)
@@ -103,6 +104,11 @@ theorem BlockedFloorPromotion.with_four_turn_geometry {w reduced : List Junction
       (m : Mark) (member : m ∈ added) : g.1 < m.1 ∧ m.1 < g.2 := by
     obtain ⟨_,_,_,lo,hi,_⟩ := mem_visibleInTraversalOrder.mp (placed.2.1.subset member)
     exact ⟨lo,hi⟩
+  have actual (x : Nat) (mem : x ∈ [a.start,c.finish]) : x ∈ stationAbscissas base := by
+    rcases List.mem_cons.mp mem with rfl | tail
+    · simp [base,stationAbscissas]
+    · obtain rfl := List.mem_singleton.mp tail
+      simp [base,stationAbscissas]
   have spans (added : List Mark) (labels : added.map Prod.snd = rays)
       (placed : VisibleRayPlacement base b g.1 g.2 added) :
       (MarkerSupportSpans added a.start ∧ balanceWhere (fun m => m.1 < a.start) added ≠ 0) ∨
@@ -119,11 +125,6 @@ theorem BlockedFloorPromotion.with_four_turn_geometry {w reduced : List Junction
       · obtain rfl := List.mem_singleton.mp tail
         obtain ⟨lo,hi⟩ := span.inside_gap (source added placed)
         exact avoided (Or.inr ⟨highIfTop lo hi,span,unequal⟩)
-    have actual (x : Nat) (mem : x ∈ [a.start,c.finish]) : x ∈ stationAbscissas base := by
-      rcases List.mem_cons.mp mem with rfl | tail
-      · simp [base,stationAbscissas]
-      · obtain rfl := List.mem_singleton.mp tail
-        simp [base,stationAbscissas]
     have fresh (x : Nat) (mem : x ∈ [a.start,c.finish]) (m : Mark) (hm : m ∈ added) : m.1 ≠ x := by
       obtain ⟨s,sm,mark,_,_,_⟩ := mem_visibleInTraversalOrder.mp (placed.2.1.subset hm)
       exact mark_avoids_station_of_check checked sm mark (actual x mem)
@@ -148,8 +149,13 @@ theorem BlockedFloorPromotion.with_four_turn_geometry {w reduced : List Junction
     exact wrong (promotion_balance_above_of_zero_station_prefixes checked bMem seg [a.start,c.finish]
       added (source added placed) addedZero fresh zero ends
       s mem (fun eq => above.ne' (congrArg Run.height eq)) x y segment affected)
+  have noStationMatch : ¬ StationCutMatch base b g.1 g.2 a.start c.finish rays := by
+    intro fit
+    obtain ⟨added,labels,placed,zeroA,zeroC⟩ :=
+      fit.exists_placement checked width.le nonempty (actual _ List.mem_cons_self) (actual _ (by simp))
+    exact (spans added labels placed).elim (fun h => h.2 zeroA) (fun h => h.2.2 zeroC)
   refine ⟨a,b,c,d,e,pre,post,rays,⟨spells,checked,marks,nonempty,balanced,read,covered,obstruction⟩,
-    terminalBelow,?_,spans⟩
+    terminalBelow,?_,spans,noStationMatch⟩
   classical
   by_cases fit : Arrangable 0 0 rays ((visibleInTraversalOrder base b g.1 g.2).map Prod.snd)
   · obtain ⟨added,labels,placed⟩ := exists_visible_ray_placement checked b g.1 g.2 nonempty fit
