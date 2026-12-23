@@ -112,6 +112,55 @@ private theorem RayProjection.finishes_at_first_host_before_exiting
   let entry : Fin aLength := ⟨0,marked⟩
   exact noNeighbor ⟨entry.succ,entry,same.symm,Or.inl ⟨initial,rfl⟩⟩
 
+/-- Read the positions, labels, and signed balances of a backward
+projection through a prefix of the moving ray run. -/
+theorem RayProjection.backward_prefix_match
+    {n : Nat} {first : Bool} {word : Fin n → Junction} {outerRays middleRays : List Ray}
+    {outer : JunctionInterval n outerRays.length} {middle : JunctionInterval n middleRays.length}
+    {layout : TunnelWallOrder first word} {k : Nat} {within : k ≤ middleRays.length}
+    (route : outer.RayProjection (middle.takePrefix k within) layout)
+    (outerReads : ∀ j, word (outer.junction j) = (outerRays.get j).junction)
+    (middleReads : ∀ j, word (middle.junction j) = (middleRays.get j).junction)
+    (side : middle.start % 2 = (outer.start+outerRays.length+1) % 2)
+    (phase : tunnelPhase first word (middle.gap 0) =
+      tunnelPhase first word (outer.gap (Fin.last outerRays.length)))
+    (start : route.host 0 = Fin.last outerRays.length) (finish : route.host (Fin.last k) = 0)
+    (exposed : route.StartWallExposedAt (Fin.last outerRays.length)) :
+    ∃ matching : Fin outerRays.reverse.length ↪o Fin middleRays.length,
+      (∀ i, matching i = (route.firstCrossing start finish (i.cast List.length_reverse).rev).cut.castLE within) ∧
+      (∀ i, outerRays.reverse.get i = middleRays.get (matching i)) ∧
+      (∀ i, balance (outerRays.reverse.take i.val) = balance (middleRays.take (matching i).val)) := by
+  let taken := middleRays.take k
+  have len : k = taken.length := (List.length_take_of_le within).symm
+  generalize prefixEq : taken = kept
+  rw [prefixEq] at len
+  have keptEq : kept = middleRays.take k := prefixEq.symm
+  subst k
+  let clipped := middle.takePrefix kept.length within
+  have sameIndex {xs ys : List Ray} (same : xs = ys) (i : Nat) (hx : i < xs.length)
+      (hy : i < ys.length) : xs[i] = ys[i] := by
+    subst ys
+    rfl
+  have takenRead (i : Nat) (hi : i < kept.length) :
+      kept[i] = middleRays[i]'(hi.trans_le within) := by
+    have inTake : i < (middleRays.take kept.length).length := keptEq ▸ hi
+    exact (sameIndex keptEq i hi inTake).trans List.getElem_take
+  have clippedReads (j : Fin kept.length) : word (clipped.junction j) = (kept.get j).junction := by
+    rw [show clipped.junction j = middle.junction (j.castLE within) from rfl, middleReads]
+    exact congrArg Ray.junction (takenRead j.val j.isLt).symm
+  obtain ⟨matching,atCut,reads,levels⟩ := backward_projection_match outer clipped layout
+    outerReads clippedReads side phase route start finish exposed
+  let placement : Fin outerRays.reverse.length ↪o Fin middleRays.length :=
+    OrderEmbedding.ofStrictMono (fun j => (matching j).castLE within) (fun _ _ lt => matching.strictMono lt)
+  have labels (j : Fin outerRays.reverse.length) : outerRays.reverse.get j = middleRays.get (placement j) := by
+    exact (reads j).trans (takenRead (matching j).val (matching j).isLt)
+  have balances (j : Fin outerRays.reverse.length) :
+      balance (outerRays.reverse.take j.val) = balance (middleRays.take (placement j).val) := by
+    refine (levels j).trans ((congrArg (fun rs => balance (rs.take (matching j).val)) keptEq).trans ?_)
+    rw [List.take_take, min_eq_left (matching j).isLt.le]
+    rfl
+  exact ⟨placement,fun i => congrArg (Fin.castLE within) (atCut i),labels,balances⟩
+
 /-- Read a projected ray prefix, starting against an exterior wall and
 reaching the first host, as a match in the full moving run. -/
 private theorem RayProjection.arrangable_of_backward_prefix_with_entry
@@ -133,40 +182,13 @@ private theorem RayProjection.arrangable_of_backward_prefix_with_entry
       (wallInterval layout.wallRank roof).2 <
         (layout.wallRank ((word entry).switchWalls,entry.castSucc)).val) :
     Arrangable 0 (balance middleRays - balance outerRays) outerRays.reverse middleRays := by
-  let taken := middleRays.take k
-  have len : k = taken.length := (List.length_take_of_le within).symm
-  generalize prefixEq : taken = kept
-  rw [prefixEq] at len
-  have keptEq : kept = middleRays.take k := prefixEq.symm
-  subst k
-  let clipped := middle.takePrefix kept.length within
-  have sameIndex {xs ys : List Ray} (same : xs = ys) (i : Nat) (hx : i < xs.length)
-      (hy : i < ys.length) : xs[i] = ys[i] := by
-    subst ys
-    rfl
-  have takenRead (i : Nat) (hi : i < kept.length) :
-      kept[i] = middleRays[i]'(hi.trans_le within) := by
-    have inTake : i < (middleRays.take kept.length).length := keptEq ▸ hi
-    exact (sameIndex keptEq i hi inTake).trans List.getElem_take
-  have clippedReads (j : Fin kept.length) : word (clipped.junction j) = (kept.get j).junction := by
-    rw [show clipped.junction j = middle.junction (j.castLE within) from rfl, middleReads]
-    exact congrArg Ray.junction (takenRead j.val j.isLt).symm
   have exposed : route.StartWallExposedAt (Fin.last outerRays.length) := by
     intro j odd _ _ b
-    apply start_wall_clear_of_external_entry clipped layout entryAt roof j odd _ _ outside b
+    apply start_wall_clear_of_external_entry (middle.takePrefix k within) layout entryAt roof j odd _ _ outside b
     · exact under (j.castSucc.castLE (Nat.succ_le_succ within))
     · exact under (j.succ.castLE (Nat.succ_le_succ within))
-  obtain ⟨matching,_,reads,levels⟩ := backward_projection_match outer clipped layout
-    outerReads clippedReads side phase route start finish exposed
-  let placement : Fin outerRays.reverse.length ↪o Fin middleRays.length :=
-    OrderEmbedding.ofStrictMono (fun j => (matching j).castLE within) (fun _ _ lt => matching.strictMono lt)
-  have labels (j : Fin outerRays.reverse.length) : outerRays.reverse.get j = middleRays.get (placement j) := by
-    exact (reads j).trans (takenRead (matching j).val (matching j).isLt)
-  have balances (j : Fin outerRays.reverse.length) :
-      balance (outerRays.reverse.take j.val) = balance (middleRays.take (placement j).val) := by
-    refine (levels j).trans ((congrArg (fun rs => balance (rs.take (matching j).val)) keptEq).trans ?_)
-    rw [List.take_take, min_eq_left (matching j).isLt.le]
-    rfl
+  obtain ⟨placement,_,labels,balances⟩ := route.backward_prefix_match
+    outerReads middleReads side phase start finish exposed
   simpa only [balance_reverse,sub_eq_add_neg] using arrangable_of_equal_prefix_balances placement labels balances
 
 private theorem arrangable_of_enclosed_run_between_exterior_cut_and_entry
@@ -219,22 +241,34 @@ private theorem arrangable_of_enclosed_run_between_exterior_cut_and_entry
   exact route.arrangable_of_backward_prefix_with_entry outerReads middleReads side phase start finish
     entryAt west.succ middleInside entryWall
 
-private def reverseRayRun {n : Nat} (rays : List Ray) (run : JunctionInterval n rays.length) :
+def reverseRayRun {n : Nat} (rays : List Ray) (run : JunctionInterval n rays.length) :
     JunctionInterval n rays.reverse.length :=
   ⟨run.reversed.start, by simpa only [List.length_reverse] using run.reversed.fits⟩
 
-private theorem reverseRayRun_gap {n : Nat} (rays : List Ray) (run : JunctionInterval n rays.length)
+theorem reverseRayRun_gap {n : Nat} (rays : List Ray) (run : JunctionInterval n rays.length)
     (p : Fin (rays.reverse.length+1)) :
     (reverseRayRun rays run).gap p =
       (run.gap (p.cast (congrArg (· + 1) List.length_reverse)).rev).rev := by
   rw [← reversed_gap]
   rfl
 
-private theorem reverseRayRun_junction {n : Nat} (rays : List Ray) (run : JunctionInterval n rays.length)
+theorem reverseRayRun_junction {n : Nat} (rays : List Ray) (run : JunctionInterval n rays.length)
     (p : Fin rays.reverse.length) :
     (reverseRayRun rays run).junction p = (run.junction (p.cast List.length_reverse).rev).rev := by
   rw [← reversed_junction]
   rfl
+
+theorem reverseRayRun_read {n : Nat} {word : Fin n → Junction}
+    (rays : List Ray) (run : JunctionInterval n rays.length)
+    (reads : ∀ j, word (run.junction j) = (rays.get j).junction)
+    (j : Fin rays.reverse.length) :
+    (word ((reverseRayRun rays run).junction j).rev).reverseTurn = (rays.reverse.get j).junction := by
+  rw [reverseRayRun_junction, Fin.rev_rev, reads]
+  have aligned : rays.get (j.cast List.length_reverse).rev = rays.reverse.get j := by
+    simp only [List.get_eq_getElem,List.getElem_reverse,Fin.val_rev,Fin.val_cast,Nat.sub_sub,
+      Nat.add_comm 1]
+  rw [aligned]
+  cases rays.reverse.get j <;> rfl
 
 /-- The terminal run matches against the reversed floor between its
 entrance and exterior end when both runs stay in the last host. -/
@@ -263,16 +297,6 @@ theorem terminal_run_matches_reversed_floor_block
     Arrangable 0 (balance floorRays - balance ending) ending floorRays.reverse := by
   let outer := reverseRayRun ending terminal
   let middle := reverseRayRun floorRays floor
-  have rayRead (rays : List Ray) (run : JunctionInterval n rays.length)
-      (reads : ∀ j, word (run.junction j) = (rays.get j).junction)
-      (j : Fin rays.reverse.length) :
-      (word ((reverseRayRun rays run).junction j).rev).reverseTurn = (rays.reverse.get j).junction := by
-    rw [reverseRayRun_junction, Fin.rev_rev, reads]
-    have aligned : rays.get (j.cast List.length_reverse).rev = rays.reverse.get j := by
-      simp only [List.get_eq_getElem,List.getElem_reverse,Fin.val_rev,Fin.val_cast,Nat.sub_sub,
-        Nat.add_comm 1]
-    rw [aligned]
-    cases rays.reverse.get j <;> rfl
   have outerStart : outer.start = n-(terminal.start+ending.length) := rfl
   have middleStart : middle.start = n-(floor.start+floorRays.length) := rfl
   have fitTerminal := terminal.fits
@@ -343,7 +367,7 @@ theorem terminal_run_matches_reversed_floor_block
       using exitWall a
   simpa only [List.reverse_reverse,balance_reverse] using
     arrangable_of_enclosed_run_between_exterior_cut_and_entry outer middle layout.reverse
-      (rayRead ending terminal terminalReads) (rayRead floorRays floor floorReads)
+      (reverseRayRun_read ending terminal terminalReads) (reverseRayRun_read floorRays floor floorReads)
       (by simpa using marked) west endAt after atStart atEdge side edgeSide revPhase
       outerUnder middleUnder startHeld (wall _) revOutside
 

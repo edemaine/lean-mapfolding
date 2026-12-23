@@ -1165,28 +1165,44 @@ theorem RayProjection.floor_matches_of_far_exit
     (layout.wall_outside_of_disjoint_or_enclosing (apart.imp id Or.inl)) exitInside
     terminal terminalReads terminalStart opposite directionLast directionFloor
 
+/-- A balanced floor suffix has a projection from the first through the
+last host, ending at an exterior junction before the terminal descent. -/
+structure UnmarkedFloorProjection
+    {w : List Junction} {first : Bool} {a b : Nat}
+    (outer : JunctionInterval w.length a) (floor : JunctionInterval w.length b)
+    (layout : TunnelWallOrder first w.get) (finalEast : Fin w.length) where
+  count : Nat
+  within : count ≤ b
+  route : outer.RayProjection (floor.takePrefix count within) layout
+  starts : route.host 0 = 0
+  finishes : route.host (Fin.last count) = Fin.last a
+  exit : Fin w.length
+  exitAt : exit.val = floor.start+count
+  exitPage : exit.val % 2 = finalEast.val % 2
+  exitWalls : ∀ side, (layout.wallRank (side,exit.succ)).val <
+      (wallInterval layout.wallRank (outer.gap (Fin.last a))).1 ∨
+    (wallInterval layout.wallRank (outer.gap (Fin.last a))).2 <
+      (layout.wallRank (side,exit.succ)).val
+  finalInside : InsideTunnel (wallInterval layout.wallRank exit.castSucc)
+    (wallInterval layout.wallRank finalEast.succ)
+  sameStart : outer.start % 2 = floor.start % 2
+  phase : tunnelPhase first w.get (outer.gap 0) = tunnelPhase first w.get (floor.gap 0)
+  exposed : route.StartWallExposedAt 0
+
 open TunnelWallOrder in
-/-- A balanced floor suffix under an unmarked ascent supplies both matches
-when the terminal descent stays in the final host. The floor projection
-can end at a ray exit or at the enclosing west turn. -/
-theorem terminal_floor_matches_of_unmarked_ascent_of_confined_terminal
-    {w : List Junction} {first : Bool} {before floorRays ending : List Ray} {last : Ray}
+theorem exists_unmarked_floor_projection
+    {w : List Junction} {first : Bool} {before floorRays : List Ray} {last : Ray}
     (outer : JunctionInterval w.length (before ++ [last]).length)
     (floor : JunctionInterval w.length floorRays.length)
-    (terminal : JunctionInterval w.length ending.length)
     (layout : TunnelWallOrder first w.get)
     (outerReads : ∀ j, w.get (outer.junction j) = ((before ++ [last]).get j).junction)
     (floorReads : ∀ j, w.get (floor.junction j) = (floorRays.get j).junction)
-    (terminalReads : ∀ j, w.get (terminal.junction j) = (ending.get j).junction)
     (floorBalance : balance floorRays = 0)
     {entry west east finalEast : Fin w.length}
     (westKind : w.get west = .west) (eastKind : w.get east = .east) (finalKind : w.get finalEast = .east)
     (starts : floor.start = entry.val+1) (floorEnd : floor.start+floorRays.length = west.val)
     (adjacent : west.val+1 = east.val) (outerStart : outer.start = east.val+1)
     (outerEnd : outer.start+(before ++ [last]).length = finalEast.val)
-    (terminalStart : terminal.start = finalEast.val+1) (markedEnding : ending ≠ [])
-    (terminalInside : ∀ p, InsideTunnel (wallInterval layout.wallRank (terminal.gap p))
-      (wallInterval layout.wallRank finalEast.castSucc))
     (inside : ∀ p, InsideTunnel (wallInterval layout.wallRank (floor.gap p))
       (wallInterval layout.wallRank east.castSucc))
     (outside : (layout.wallRank ((w.get entry).switchWalls,entry.castSucc)).val <
@@ -1194,9 +1210,7 @@ theorem terminal_floor_matches_of_unmarked_ascent_of_confined_terminal
       (wallInterval layout.wallRank east.castSucc).2 <
         (layout.wallRank ((w.get entry).switchWalls,entry.castSucc)).val)
     (begins : outer.ContainsGap layout 0 (floor.gap 0)) :
-    ∃ under block beyond, floorRays = under ++ block ++ beyond ∧
-      Arrangable 0 0 (before ++ [last]) under ∧ balance block = 0 ∧
-      Arrangable 0 (-balance ending) ending block.reverse ∧ balance ((before ++ [last]) ++ beyond) = 0 := by
+    Nonempty (UnmarkedFloorProjection outer floor layout finalEast) := by
   have aRays (j : Fin (before ++ [last]).length) : (w.get (outer.junction j)).switchWalls = true := by
     rw [outerReads]
     cases (before ++ [last]).get j <;> rfl
@@ -1270,6 +1284,52 @@ theorem terminal_floor_matches_of_unmarked_ascent_of_confined_terminal
         (wallInterval layout.wallRank east.castSucc) := inside (p.castLE (Nat.succ_le_succ within))
     exact start_wall_clear_of_external_entry run layout starts east.castSucc j parity
       (inPrefix j.castSucc) (inPrefix j.succ) outside b
+  exact ⟨⟨k,within,route,head,tail,exit,exitAt,page,
+    (layout.wall_outside_of_disjoint_or_enclosing apart),exitInside,sameStart,phase,exposed⟩⟩
+
+open TunnelWallOrder in
+/-- A balanced floor suffix under an unmarked ascent supplies both matches
+when the terminal descent stays in the final host. The floor projection
+can end at a ray exit or at the enclosing west turn. -/
+theorem terminal_floor_matches_of_unmarked_ascent_of_confined_terminal
+    {w : List Junction} {first : Bool} {before floorRays ending : List Ray} {last : Ray}
+    (outer : JunctionInterval w.length (before ++ [last]).length)
+    (floor : JunctionInterval w.length floorRays.length)
+    (terminal : JunctionInterval w.length ending.length)
+    (layout : TunnelWallOrder first w.get)
+    (outerReads : ∀ j, w.get (outer.junction j) = ((before ++ [last]).get j).junction)
+    (floorReads : ∀ j, w.get (floor.junction j) = (floorRays.get j).junction)
+    (terminalReads : ∀ j, w.get (terminal.junction j) = (ending.get j).junction)
+    (floorBalance : balance floorRays = 0)
+    {entry west east finalEast : Fin w.length}
+    (westKind : w.get west = .west) (eastKind : w.get east = .east) (finalKind : w.get finalEast = .east)
+    (starts : floor.start = entry.val+1) (floorEnd : floor.start+floorRays.length = west.val)
+    (adjacent : west.val+1 = east.val) (outerStart : outer.start = east.val+1)
+    (outerEnd : outer.start+(before ++ [last]).length = finalEast.val)
+    (terminalStart : terminal.start = finalEast.val+1) (markedEnding : ending ≠ [])
+    (terminalInside : ∀ p, InsideTunnel (wallInterval layout.wallRank (terminal.gap p))
+      (wallInterval layout.wallRank finalEast.castSucc))
+    (inside : ∀ p, InsideTunnel (wallInterval layout.wallRank (floor.gap p))
+      (wallInterval layout.wallRank east.castSucc))
+    (outside : (layout.wallRank ((w.get entry).switchWalls,entry.castSucc)).val <
+        (wallInterval layout.wallRank east.castSucc).1 ∨
+      (wallInterval layout.wallRank east.castSucc).2 <
+        (layout.wallRank ((w.get entry).switchWalls,entry.castSucc)).val)
+    (begins : outer.ContainsGap layout 0 (floor.gap 0)) :
+    ∃ under block beyond, floorRays = under ++ block ++ beyond ∧
+      Arrangable 0 0 (before ++ [last]) under ∧ balance block = 0 ∧
+      Arrangable 0 (-balance ending) ending block.reverse ∧ balance ((before ++ [last]) ++ beyond) = 0 := by
+  have aRays (j : Fin (before ++ [last]).length) : (w.get (outer.junction j)).switchWalls = true := by
+    rw [outerReads]
+    cases (before ++ [last]).get j <;> rfl
+  have bRays (j : Fin floorRays.length) : (w.get (floor.junction j)).switchWalls = true := by
+    rw [floorReads]
+    cases floorRays.get j <;> rfl
+  obtain ⟨⟨k,within,route,head,tail,exit,exitAt,page,exitWalls,exitInside,sameStart,phase,exposed⟩⟩ :=
+    exists_unmarked_floor_projection outer floor layout outerReads floorReads floorBalance
+      westKind eastKind finalKind starts floorEnd adjacent outerStart outerEnd inside outside begins
+  have farGap : outer.gap (Fin.last (before ++ [last]).length) = finalEast.castSucc := Fin.ext outerEnd
+  have finalTurn : (w.get finalEast).switchWalls = false := by rw [finalKind]; rfl
   have terminalPhase : tunnelPhase first w.get exit.castSucc = tunnelPhase first w.get (terminal.gap 0) := by
     have exitGap : floor.gap ⟨k,by omega⟩ = exit.castSucc := Fin.ext exitAt.symm
     have terminalZero : terminal.gap 0 = finalEast.succ := Fin.ext (by simp [gap,terminalStart])
@@ -1280,7 +1340,7 @@ theorem terminal_floor_matches_of_unmarked_ascent_of_confined_terminal
     simp only [Fin.val_last,parity]
   exact route.floor_matches_of_exterior_end_of_confined_terminal outerReads floorReads sameStart phase exposed head tail
     (by omega) floorBalance finalKind outerEnd exitAt page
-    (layout.wall_outside_of_disjoint_or_enclosing apart) exitInside
+    exitWalls exitInside
     terminal terminalReads terminalStart markedEnding terminalInside terminalPhase
 
 theorem terminal_floor_matches_of_unmarked_ascent_of_no_initial_match

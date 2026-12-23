@@ -239,3 +239,4 @@ import MapFolding.RayTurnContraction
 import MapFolding.RayWireBundle
 import MapFolding.RayTurnBalance
 import MapFolding.FiveRayCompleteness
+import MapFolding.NorthCompletenessReduction

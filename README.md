@@ -1473,6 +1473,12 @@ the terminal run, with an exposed entry wall that preserves the balances of
 the matched prefixes.
 If the terminal descent copies a prefix of the preceding descent in reverse,
 the floor window can be cut at the last copied match.
+The construction also handles a terminal run that projects entirely into
+the first descent and visits earlier tunnels. Composing the floor and terminal
+projections identifies the first crossings in the reversed floor. The matching
+splits there with opposite balances at the cut.
+[ProjectedTerminalCompleteness.lean](MapFolding/ProjectedTerminalCompleteness.lean)
+[NorthCompletenessReduction.lean](MapFolding/NorthCompletenessReduction.lean)
 [TerminalDescentProjection.lean](MapFolding/TerminalDescentProjection.lean)
 [TerminalRayRunProjection.lean](MapFolding/TerminalRayRunProjection.lean)
 [ValleyThreeProjection.lean](MapFolding/ValleyThreeProjection.lean)
