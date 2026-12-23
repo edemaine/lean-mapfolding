@@ -15,9 +15,9 @@ private theorem gap_span {w : List Junction} {x : WordPoint w → Nat} {h : RunI
   cases dir : goingRight w p.val <;>
     simp only [gapLeft, gapRight, dir, Bool.false_eq_true, ite_false, ite_true] at width ⊢ <;> omega
 
-/-- An exposed interior order for the clipped columns lifts their
-height-ordered overlaps and their exposed ports to the original word. -/
-theorem exists_interior_order_of_clipped_data
+/-- Transfer nesting from the clipped interior to the original columns.
+When the local order exposes its endpoints, this preserves exposure. -/
+theorem exists_transferred_interior_order
     {w short : List Junction} {full inside : List Run} (shape : TurnShortcutWords w short)
     (core : word inside = shape.excursion) (lo hi : Nat)
     (data : ∀ p : Gap (word inside),
@@ -26,17 +26,18 @@ theorem exists_interior_order_of_clipped_data
     {x : WordPoint w → Nat} {h : RunIndex w → Nat}
     (drawing : WordDrawingOrder x h) (drawn : drawWord x h = full)
     (ordered : inside.all Run.wellOrdered = true)
+    {capped : Bool}
     (orders : ∀ phase : Bool,
       ∃ (nonempty : inside ≠ []) (layout : TunnelWallOrder phase (word inside).get),
-        layout.InitialPageExposed ∧ layout.TerminalPageExposed ∧ RespectsTraversalNesting layout nonempty)
+        (capped = true → layout.InitialPageExposed ∧ layout.TerminalPageExposed) ∧ RespectsTraversalNesting layout nonempty)
     (first : Bool) :
     ∃ out : PartialWallOrder first w.get shape.interiorInterval.columns,
       (∀ p : Wall w.length, p.2 ∈ shape.interiorInterval.columns → out.coord p < 2 * (w.length + 1)) ∧
       (∀ p q : Gap w, p ∈ shape.interiorInterval.columns → q ∈ shape.interiorInterval.columns →
         h (gapRun w p) < h (gapRun w q) → GapOverlap x p q →
         InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord q)) ∧
-      ∀ tag : Bool, out.Exposed ((shape.before.length + 1) % 2) (tag, shape.leftPort) ∧
-        out.Exposed ((shape.before.length + 1) % 2) (tag, shape.rightPort) := by
+      (capped = true → ∀ tag : Bool, out.Exposed ((shape.before.length + 1) % 2) (tag, shape.leftPort) ∧
+        out.Exposed ((shape.before.length + 1) % 2) (tag, shape.rightPort)) := by
   let v := word inside
   have len : v.length = shape.excursion.length := congrArg List.length core
   let interval : JunctionInterval w.length v.length :=
@@ -59,7 +60,7 @@ theorem exists_interior_order_of_clipped_data
       List.getElem?_eq_getElem k.isLt, List.getElem?_eq_getElem j.isLt, Option.some.injEq] at read
     exact read
   let phase := tunnelPhase first w.get (interval.gap 0)
-  obtain ⟨nonempty, base, initial, terminal, nesting⟩ := orders phase
+  obtain ⟨nonempty, base, exposed, nesting⟩ := orders phase
   let localSeg := Segment.ofTraversal nonempty
   let clamp (u : Nat) := min hi (max lo u)
   have localData (p : Gap v) :
@@ -104,15 +105,15 @@ theorem exists_interior_order_of_clipped_data
     unfold GapOverlap at ov
     dsimp only [clamp] at firstWidth lastWidth ⊢
     omega
-  obtain ⟨layout, initial, terminal, localNest⟩ :
+  obtain ⟨layout, exposed, localNest⟩ :
       ∃ layout : TunnelWallOrder phase (interval.letters w.get),
-        layout.InitialPageExposed ∧ layout.TerminalPageExposed ∧
+        (capped = true → layout.InitialPageExposed ∧ layout.TerminalPageExposed) ∧
         ∀ p q : Gap v,
           h (gapRun w (interval.gap p)) < h (gapRun w (interval.gap q)) →
           GapOverlap x (interval.gap p) (interval.gap q) →
           InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank q) := by
     rw [letters]
-    exact ⟨base, initial, terminal, clippedNest⟩
+    exact ⟨base, exposed, clippedNest⟩
   let piece := PartialWallOrder.restrict layout Finset.univ
   obtain ⟨out, coords, free⟩ := interval.exists_transferred_partial_wall_order_for_side piece
   change ∃ out : PartialWallOrder first w.get shape.interiorInterval.columns, _
@@ -134,7 +135,8 @@ theorem exists_interior_order_of_clipped_data
       (out.coord (interval.wall (false, j)), out.coord (interval.wall (true, j)))
     simp only [coords _ (Finset.mem_univ _)]
     exact localNest i j lt ov
-  · intro tag
+  · intro cappedInterior tag
+    obtain ⟨initial, terminal⟩ := exposed cappedInterior
     have odd : v.length % 2 = 1 := len ▸ shape.oddLength
     have startFree : piece.Exposed (1 % 2) (tag, 0) := fun j _ page b => initial j page tag b
     have endFree : piece.Exposed (1 % 2) (tag, Fin.last v.length) :=
@@ -149,5 +151,34 @@ theorem exists_interior_order_of_clipped_data
     rw [left] at start
     rw [right] at finish
     exact ⟨start, finish⟩
+
+/-- An exposed interior order for the clipped columns lifts their
+height-ordered overlaps and their exposed ports to the original word. -/
+theorem exists_interior_order_of_clipped_data
+    {w short : List Junction} {full inside : List Run} (shape : TurnShortcutWords w short)
+    (core : word inside = shape.excursion) (lo hi : Nat)
+    (data : ∀ p : Gap (word inside),
+      (columnData inside)[p.val]? =
+        ((columnData full)[shape.before.length + p.val]?).map (clipColumnDatum lo hi))
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (drawing : WordDrawingOrder x h) (drawn : drawWord x h = full)
+    (ordered : inside.all Run.wellOrdered = true)
+    (orders : ∀ phase : Bool,
+      ∃ (nonempty : inside ≠ []) (layout : TunnelWallOrder phase (word inside).get),
+        layout.InitialPageExposed ∧ layout.TerminalPageExposed ∧ RespectsTraversalNesting layout nonempty)
+    (first : Bool) :
+    ∃ out : PartialWallOrder first w.get shape.interiorInterval.columns,
+      (∀ p : Wall w.length, p.2 ∈ shape.interiorInterval.columns → out.coord p < 2 * (w.length + 1)) ∧
+      (∀ p q : Gap w, p ∈ shape.interiorInterval.columns → q ∈ shape.interiorInterval.columns →
+        h (gapRun w p) < h (gapRun w q) → GapOverlap x p q →
+        InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord q)) ∧
+      ∀ tag : Bool, out.Exposed ((shape.before.length + 1) % 2) (tag, shape.leftPort) ∧
+        out.Exposed ((shape.before.length + 1) % 2) (tag, shape.rightPort) := by
+  obtain ⟨out, bounded, nested, exposed⟩ :=
+    shape.exists_transferred_interior_order core lo hi data drawing drawn ordered
+      (capped := true) (fun phase => by
+        obtain ⟨ne, ordered, initial, terminal, nesting⟩ := orders phase
+        exact ⟨ne, ordered, fun _ => ⟨initial, terminal⟩, nesting⟩) first
+  exact ⟨out, bounded, nested, exposed rfl⟩
 
 end MapFolding.RayDiagram.TurnShortcutWords

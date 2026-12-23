@@ -926,10 +926,11 @@ corresponding walls at the cut. When each exterior private gap reaches
 the upper ceiling by rising overlaps, the exterior order exposes both
 common walls on its required page. The interior order preserves its
 exposure and overlap nesting when transferred to the original columns.
-Together the orders assemble the full drawing. Traversal reversal
-preserves the cut, visibility, and exterior paths, so this construction
-covers both rising and falling excursions with a shorter exterior and a
-smaller capped interior.
+If every interior private gap reaches the lower ceiling by rising
+overlaps, the smaller uncapped interior order already exposes both
+ports. The exterior and interior orders assemble the full drawing.
+Traversal reversal preserves the cut, visibility, and rising paths, so
+both rising and falling excursions admit these constructions.
 For two nonadjacent ceilings, pruning an initial or final run gives the
 lower wall order by induction, including when the other ceiling is interior.
 Rising overlaps and link intervals in the drawing can certify the placements

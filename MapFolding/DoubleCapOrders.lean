@@ -961,12 +961,46 @@ end MapFolding.RayDiagram
 
 namespace MapFolding.RayDiagram
 
-open ComponentAssembly GluingCandidate
+open ComponentAssembly GluingCandidate RayFaceAccounting
 
-/-- A return path whose two endpoints coincide on the left has a
-layout exposing both ends, given a compatible layout of its staggered
-and capped word. The first run is the lower one at the return point. -/
-theorem exposed_orders_of_left_return
+/-- A compatible order for an indexed checked drawing respects the
+nesting of its traversal segments. -/
+theorem traversal_orders_of_checked {runs : List Run} (valid : check runs = true)
+    (orders : CompatibleDrawingOrders (word runs)) (first : Bool) :
+    ∃ (nonempty : runs ≠ []) (out : TunnelWallOrder first (word runs).get),
+      RespectsTraversalNesting out nonempty := by
+  obtain ⟨x, h, ord, inj, stations, drawn⟩ := exists_indexed_drawing_of_check valid
+  obtain ⟨out, nested⟩ := orders x h ord inj (fun {_ _} => stations) (drawn.symm ▸ valid) first
+  have nonempty : runs ≠ [] := fun empty => by simp [empty, check, simpleCenterline] at valid
+  have read (p : Gap (word runs)) :
+      cast (congrArg Segment drawn) (gapSegment ord inj p) = Segment.ofTraversal nonempty p := by
+    rw [CeilingCut.cast_gapSegment_eq_ofColumn ord inj valid drawn p]
+    change Segment.ofTraversal nonempty _ = _
+    rfl
+  have castHeight {left right : List Run} (eq : left = right) (p : Segment left) :
+      (cast (congrArg Segment eq) p).height = p.height := by
+    cases eq
+    rfl
+  have castOverlap {left right : List Run} (eq : left = right) (p q : Segment left) :
+      (cast (congrArg Segment eq) p).Overlaps (cast (congrArg Segment eq) q) ↔ p.Overlaps q := by
+    cases eq
+    rfl
+  refine ⟨nonempty, out, ?_⟩
+  dsimp only [RespectsTraversalNesting]
+  intro p q lt overlap
+  apply nested p q
+  · have sameHeight (i : Gap (word runs)) : h (gapRun (word runs) i) = (Segment.ofTraversal nonempty i).height := by
+      exact (gapSegment_height ord inj i).symm.trans
+        ((castHeight drawn (gapSegment ord inj i)).symm.trans (congrArg Segment.height (read i)))
+    rwa [sameHeight p, sameHeight q]
+  · change (gapSegment ord inj p).Overlaps (gapSegment ord inj q)
+    apply (castOverlap drawn _ _).mp
+    rwa [read, read]
+
+/-- Stagger the initial endpoint of a return path. A compatible order
+for the uncapped word preserves nesting, and a compatible capped order
+also exposes its ports. -/
+theorem orders_of_left_return
     {head last : Run} {middle : List Run} {line : Nat}
     (conditions : RunConditions (head :: (middle ++ [last])))
     (heading : head.forward = true) (ending : last.forward = false)
@@ -978,11 +1012,13 @@ theorem exposed_orders_of_left_return
       m.1 ∉ (head :: (middle ++ [last])).map Run.finish)
     (joinsCore : ∀ a b, (a,b) ∈ (head :: (middle ++ [last])).zip (middle ++ [last]) →
       joins (head :: (middle ++ [last])) a b = true)
-    (orders : CompatibleDrawingOrders (.east :: (word (head :: (middle ++ [last])) ++ [.west])))
+    (capped : Bool)
+    (orders : let core := word (head :: (middle ++ [last]))
+      CompatibleDrawingOrders (if capped then .east :: (core ++ [.west]) else core))
     (first : Bool) :
     let core := head :: (middle ++ [last])
     ∃ out : TunnelWallOrder first (word core).get,
-      out.InitialPageExposed ∧ out.TerminalPageExposed ∧ RespectsTraversalNesting out (List.cons_ne_nil _ _) := by
+      (capped = true → out.InitialPageExposed ∧ out.TerminalPageExposed) ∧ RespectsTraversalNesting out (List.cons_ne_nil _ _) := by
   obtain ⟨valid, reads⟩ :=
     check_staggered_left_return conditions heading ending starts finishes positive middleInside
       ends marksClear joinsCore
@@ -1047,9 +1083,19 @@ theorem exposed_orders_of_left_return
         · exact (middleInside s.run mid).le
         · rw [List.mem_singleton.mp final, finalLeft]
       exact le.trans_lt (lower.trans_lt width)
-  obtain ⟨layout, initial, terminal, nesting⟩ := exposed_orders_of_compatible_double_cap (bound := bound)
-    (level := level) valid startDir ending (by rw [startAt, finishes]; omega)
-    within low startClear finishClear pastEnds (by rwa [reads]) first
+  have coreOrders :
+      ∃ layout : TunnelWallOrder first (word staggered).get,
+        (capped = true → layout.InitialPageExposed ∧ layout.TerminalPageExposed) ∧
+        RespectsTraversalNesting layout (List.cons_ne_nil _ _) := by
+    cases cap : capped
+    · obtain ⟨_, layout, nesting⟩ := traversal_orders_of_checked valid
+        (by simpa only [cap, Bool.false_eq_true, ite_false, reads] using orders) first
+      exact ⟨layout, fun impossible => Bool.noConfusion impossible, nesting⟩
+    · obtain ⟨layout, initial, terminal, nesting⟩ := exposed_orders_of_compatible_double_cap (bound := bound)
+        (level := level) valid startDir ending (by rw [startAt, finishes]; omega)
+        within low startClear finishClear pastEnds (by simpa only [cap, ite_true, reads] using orders) first
+      exact ⟨layout, fun _ => ⟨initial, terminal⟩, nesting⟩
+  obtain ⟨layout, exposed, nesting⟩ := coreOrders
   let widened := {head with start := line - 1} :: (middle ++ [last])
   have widenedOrder : widened.all Run.wellOrdered = true := by
     have h := ordered_of_check valid
@@ -1058,11 +1104,11 @@ theorem exposed_orders_of_left_return
   let HasOrder (r : Run) :=
     let runs := r :: (middle ++ [last])
     ∃ out : TunnelWallOrder first (word runs).get,
-      out.InitialPageExposed ∧ out.TerminalPageExposed ∧ RespectsTraversalNesting out (List.cons_ne_nil _ _)
-  have beforeMove : HasOrder start := ⟨layout, initial, terminal, nesting⟩
+      (capped = true → out.InitialPageExposed ∧ out.TerminalPageExposed) ∧ RespectsTraversalNesting out (List.cons_ne_nil _ _)
+  have beforeMove : HasOrder start := ⟨layout, exposed, nesting⟩
   have transfer : HasOrder {head with start := line - 1} := moved ▸ beforeMove
-  obtain ⟨out, initial, terminal, contains⟩ := transfer
-  refine ⟨out, initial, terminal, ?_⟩
+  obtain ⟨out, exposed, contains⟩ := transfer
+  refine ⟨out, exposed, ?_⟩
   intro p q
   dsimp only
   intro lower overlaps
@@ -1072,5 +1118,29 @@ theorem exposed_orders_of_left_return
     (show line - 1 ≤ head.start by omega) q
   exact contains p q (by rwa [hp, hq])
     ⟨by rw [rq]; exact lp.trans_lt overlaps.1, by rw [rp]; exact lq.trans_lt overlaps.2⟩
+
+/-- A return path whose two endpoints coincide on the left has a
+layout exposing both ends, given a compatible layout of its staggered
+and capped word. The first run is the lower one at the return point. -/
+theorem exposed_orders_of_left_return
+    {head last : Run} {middle : List Run} {line : Nat}
+    (conditions : RunConditions (head :: (middle ++ [last])))
+    (heading : head.forward = true) (ending : last.forward = false)
+    (starts : head.start = line) (finishes : last.finish = line) (positive : 0 < line)
+    (middleInside : ∀ s ∈ middle, line < s.left)
+    (headLower : head.height < last.height)
+    (ends : ((head :: (middle ++ [last])).map Run.finish).Nodup)
+    (marksClear : ∀ s ∈ head :: (middle ++ [last]), ∀ m ∈ s.marks,
+      m.1 ∉ (head :: (middle ++ [last])).map Run.finish)
+    (joinsCore : ∀ a b, (a,b) ∈ (head :: (middle ++ [last])).zip (middle ++ [last]) →
+      joins (head :: (middle ++ [last])) a b = true)
+    (orders : CompatibleDrawingOrders (.east :: (word (head :: (middle ++ [last])) ++ [.west])))
+    (first : Bool) :
+    let core := head :: (middle ++ [last])
+    ∃ out : TunnelWallOrder first (word core).get,
+      out.InitialPageExposed ∧ out.TerminalPageExposed ∧ RespectsTraversalNesting out (List.cons_ne_nil _ _) := by
+  obtain ⟨out, exposed, nesting⟩ := orders_of_left_return conditions heading ending starts finishes positive
+    middleInside headLower ends marksClear joinsCore true orders first
+  exact ⟨out, (exposed rfl).1, (exposed rfl).2, nesting⟩
 
 end MapFolding.RayDiagram

@@ -11,15 +11,13 @@ open GluingCandidate RayDiagram RayFaceAccounting DiagramSeparator TunnelInserti
 variable {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
 variable {g q : Gap w}
 
-/-- A falling excursion with a shorter exterior and a smaller capped
-interior. Each exterior private gap reaches the upper ceiling. -/
+/-- A falling excursion with shorter exterior and interior words. Each exterior private gap reaches the upper ceiling. -/
 def HasFallingCoveringExcursion (cut : TwoCeilingCut x g q) (h : RunIndex w → Nat) : Prop :=
   let y (p : WordPoint w) := 2 * x p
   let line := 2 * cut.left + 1
   ∃ e : TwoRayExcursion (drawWord y h) line,
     e.leaving.height < e.entering.height ∧ e.middle ≠ [] ∧
-    (let exterior := e.pre ++ e.post
-     2 < exterior.length + 4 * (exterior.map (fun r => r.marks.length)).sum) ∧
+    cut.HasInteriorAssembly h e ∧
     ∀ p : Gap w, DiagramCut.HasGap y line (!e.entering.forward) p → p ≠ g → p ≠ q → Rising x h p g
 
 private theorem points_bounded_of_gap_spans {v : List Junction} {xs : WordPoint v → Nat}
@@ -43,7 +41,7 @@ theorem exists_layout_of_falling_covering_excursion (cut : TwoCeilingCut x g q)
     (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
     (fits : cut.HasFallingCoveringExcursion h) (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
-  obtain ⟨old, fall, nonemptyMiddle, sizeOutside, paths⟩ := fits
+  obtain ⟨old, fall, nonemptyMiddle, ⟨capped, sizeOutside, insidePaths⟩, paths⟩ := fits
   obtain ⟨head, tail, drawn⟩ := List.exists_cons_of_ne_nil (l := drawWord x h)
     (fun empty => by rw [empty] at checked; contradiction)
   obtain ⟨pre, last, bound, mirror, xs, hs, ord, inj', gaps, points, reversedCheck, reversedDraw,
@@ -118,7 +116,7 @@ theorem exists_layout_of_falling_covering_excursion (cut : TwoCeilingCut x g q)
       simp [enter, leave] at opposite ⊢
   have transported : ∃ e : TwoRayExcursion (drawWord ys hs) line',
       e.entering.height < e.leaving.height ∧ e.middle ≠ [] ∧
-      2 < (e.pre ++ e.post).length + 4 * ((e.pre ++ e.post).map (fun r => r.marks.length)).sum ∧
+      (if capped then 2 else 0) < (e.pre ++ e.post).length + 4 * ((e.pre ++ e.post).map (fun r => r.marks.length)).sum ∧
       e.entering.forward = (old.entering.forward ^^ mirror) := by
     rw [doubledDraw, ← lineRead]
     refine ⟨next, fall, ?_, ?_, forward⟩
@@ -140,8 +138,13 @@ theorem exists_layout_of_falling_covering_excursion (cut : TwoCeilingCut x g q)
   rw [exteriorSide] at reversedPaths
   rcases outcome with empty | ⟨_, _, _, exterior⟩
   · exact (middle' empty).elim
+  have interior : reversed.HasInteriorAssembly hs candidate := by
+    refine ⟨capped, enough', ?_⟩
+    intro bare
+    have reversedPaths := cut.rising_paths_reversed spans levels (insidePaths bare)
+    rwa [← heading'] at reversedPaths
   have rising : reversed.HasRisingCoveringShortcut hs :=
-    ⟨candidate, _, exterior, rise', enough', reversedPaths⟩
+    ⟨candidate, _, exterior, rise', interior, reversedPaths⟩
   obtain ⟨walls, nested⟩ := reversed.exists_layout_of_rising_covering_shortcut ord inj' reversedLow reversedBelow rising first
   exact exists_layout_of_reversed_nesting read gaps index levels
     (fun p r ov => (spans.overlap p r).mpr ov) walls nested first

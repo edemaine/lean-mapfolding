@@ -84,18 +84,18 @@ private theorem split_at_two_runs {runs : List Run} {a b : Run}
     · obtain ⟨middle, tail, rfl⟩ := List.append_of_mem after
       exact ⟨pre, middle, tail, Or.inl rfl⟩
 
-/-- The interior of a rising excursion exposes its two ports
-when adding the caps reduces the induction size. -/
+/-- A smaller rising interior inherits a compatible order. If it is
+small enough to add caps, the order also exposes both ports. -/
 def HasInsidePortOrders {runs : List Run} {line : Nat} (e : TwoRayExcursion runs line) (bound : Nat) : Prop :=
-  e.entering.height < e.leaving.height →
+  e.entering.height < e.leaving.height → ∀ capped : Bool,
   (let exterior := e.pre ++ e.post
-   2 < exterior.length + 4 * (exterior.map (fun r => r.marks.length)).sum) →
+   (if capped then 2 else 0) < exterior.length + 4 * (exterior.map (fun r => r.marks.length)).sum) →
   ∀ first : Bool,
     let lo := if e.entering.forward then line else 0
     let hi := if e.entering.forward then bound else line
     let inside := slice runs lo hi
     ∃ (nonempty : inside ≠ []) (order : TunnelWallOrder first (word inside).get),
-      order.InitialPageExposed ∧ order.TerminalPageExposed ∧ RespectsTraversalNesting order nonempty
+      (capped = true → order.InitialPageExposed ∧ order.TerminalPageExposed) ∧ RespectsTraversalNesting order nonempty
 
 /-- The shorter exterior drawing gives a compatible partial order
 on the original retained columns. -/
@@ -117,17 +117,17 @@ def HasExteriorWallOrder {runs : List Run} {line : Nat} (e : TwoRayExcursion run
       words.ClearsPortLinks out ∧ (∀ p : Wall w.length, out.coord p < 2 * (w.length + 1)) ∧ ∀ p q : Gap w, words.IsExteriorColumn p → words.IsExteriorColumn q →
         h (gapRun w p) < h (gapRun w q) → GapOverlap x p q →
         InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord q)) ∧
-    (e.entering.height < e.leaving.height →
+    (e.entering.height < e.leaving.height → ∀ capped : Bool,
       (let exterior := e.pre ++ e.post
-       2 < exterior.length + 4 * (exterior.map (fun r => r.marks.length)).sum) →
+       (if capped then 2 else 0) < exterior.length + 4 * (exterior.map (fun r => r.marks.length)).sum) →
       ∀ first : Bool, ∃ out : PartialWallOrder first w.get words.interiorInterval.columns,
         (∀ p : Wall w.length, p.2 ∈ words.interiorInterval.columns → out.coord p < 2 * (w.length + 1)) ∧
         (∀ p q : Gap w, p ∈ words.interiorInterval.columns → q ∈ words.interiorInterval.columns →
           h (gapRun w p) < h (gapRun w q) → GapOverlap x p q →
           InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord q)) ∧
-        ∀ tag : Bool,
+        (capped = true → ∀ tag : Bool,
           out.Exposed ((words.before.length + 1) % 2) (tag, words.leftPort) ∧
-            out.Exposed ((words.before.length + 1) % 2) (tag, words.rightPort))
+            out.Exposed ((words.before.length + 1) % 2) (tag, words.rightPort)))
 
 /-- A cut intersecting only the top two gaps gives a checked exterior
 shortcut. It decreases the induction size if any complete run is removed. -/
@@ -251,9 +251,9 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
       · exact aside s member nb na
     let e : TwoRayExcursion runs line := ⟨pre, middle, post, a, b, split, aCross, bCross, apart, fresh⟩
     have interior : HasInsidePortOrders e (2 * bound) := by
-      intro rise outside first
+      intro rise capped outside first
       change a.height < b.height at rise
-      change 2 < (pre ++ post).length + 4 * ((pre ++ post).map (fun r => r.marks.length)).sum at outside
+      change (if capped then 2 else 0) < (pre ++ post).length + 4 * ((pre ++ post).map (fun r => r.marks.length)).sum at outside
       have top : b = roof.run := by
         rcases pair with ⟨rfl, rfl⟩ | ⟨_, rfl⟩
         · exact (levels.not_gt rise).elim
@@ -264,9 +264,9 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
         smaller u (by
           have read : word runs = w := word_drawWord_of_order doubled
           rwa [← split, read] at less)
-      have ports := exposed_orders_of_shorter_two_high_excursion (split ▸ valid)
+      have ports := orders_of_shorter_two_high_excursion (split ▸ valid)
         (split ▸ bounded) aCross bCross apart (split ▸ fresh) rise
-        (by rw [← split, top]; exact balance) outside orders first
+        (by rw [← split, top]; exact balance) capped outside orders first
       rwa [← split] at ports
     refine ⟨e, ?_, interior, ?_, ?_⟩
     · rcases pair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
@@ -366,7 +366,7 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
             (by rw [excursionRead]; omega) lo hi data doubled split shortValid (smaller _ shortSize) first
           refine ⟨walls, clear, bound, fun p q hp hq lt ov => nested p q hp hq lt ?_⟩
           exact ⟨Nat.mul_lt_mul_of_pos_left ov.1 (by decide), Nat.mul_lt_mul_of_pos_left ov.2 (by decide)⟩
-        · intro rise enough first
+        · intro rise capped enough first
           let innerLo := if a.forward then line else 0
           let innerHi := if a.forward then 2 * bound else line
           have core : word (slice runs innerLo innerHi) = words.excursion := by
@@ -392,8 +392,8 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
             intro r rm
             obtain ⟨s, sm, positive, rfl⟩ := mem_slice.mp rm
             exact Run.clipped_ordered (List.all_eq_true.mp (ordered_of_check valid) s sm) positive
-          obtain ⟨walls, bounds, nested, exposed⟩ := words.exists_interior_order_of_clipped_data core
-            innerLo innerHi insideData doubled rfl insideOrdered (interior rise enough) first
+          obtain ⟨walls, bounds, nested, exposed⟩ := words.exists_transferred_interior_order core
+            innerLo innerHi insideData doubled rfl insideOrdered (interior rise capped enough) first
           refine ⟨walls, bounds, fun p q hp hq lt ov => nested p q hp hq lt ?_, exposed⟩
           exact ⟨Nat.mul_lt_mul_of_pos_left ov.1 (by decide), Nat.mul_lt_mul_of_pos_left ov.2 (by decide)⟩
       have sliceRead : slice runs lo hi = out := split.symm ▸ eqOut

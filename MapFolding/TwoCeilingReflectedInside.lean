@@ -120,7 +120,7 @@ private theorem stations_within {runs : List Run} {bound : Nat}
 
 /-- Reflecting the left slice puts the lower entering run on the
 left of the capped return used to obtain the exposed order. -/
-private theorem exposed_orders_of_mirrored_left_excursion
+private theorem orders_of_mirrored_left_excursion
     {pre middle post : List Run} {a b : Run} {line bound : Nat}
     (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
     (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
@@ -129,12 +129,13 @@ private theorem exposed_orders_of_mirrored_left_excursion
     (sliceValid : RunConditions (slice (pre ++ a :: (middle ++ b :: post)) 0 line))
     (fresh : line ∉ stationAbscissas (pre ++ a :: (middle ++ b :: post)))
     (goLeft : a.forward = false) (rise : a.height < b.height)
-    (orders : CompatibleDrawingOrders
-      (.east :: word (slice (pre ++ a :: (middle ++ b :: post)) 0 line) ++ [.west]))
+    (capped : Bool)
+    (orders : let core := word (slice (pre ++ a :: (middle ++ b :: post)) 0 line)
+      CompatibleDrawingOrders (if capped then .east :: (core ++ [.west]) else core))
     (first : Bool) :
     let inside := (slice (pre ++ a :: (middle ++ b :: post)) 0 line).map (mirror bound)
     ∃ (nonempty : inside ≠ []) (out : TunnelWallOrder first (word inside).get),
-      out.InitialPageExposed ∧ out.TerminalPageExposed ∧ RespectsTraversalNesting out nonempty := by
+      (capped = true → out.InitialPageExposed ∧ out.TerminalPageExposed) ∧ RespectsTraversalNesting out nonempty := by
   let full := pre ++ a :: (middle ++ b :: post)
   let reflected := full.map (mirror bound)
   let cut := bound - line
@@ -195,7 +196,8 @@ private theorem exposed_orders_of_mirrored_left_excursion
     obtain ⟨p, pm, read⟩ := List.mem_map.mp mem
     have pBound := stations_within within p pm
     exact fresh ((show p = line by unfold cut at read; omega) ▸ pm)
-  have capOrders : CompatibleDrawingOrders (.east :: word (slice reflected cut bound) ++ [.west]) := by
+  have capOrders : CompatibleDrawingOrders
+      (if capped then .east :: (word (slice reflected cut bound) ++ [.west]) else word (slice reflected cut bound)) := by
     rw [sliced, show word (left.map (mirror bound)) = word left from word_reflect_horizontal left bound]
     exact orders
   have insideValid : RunConditions (slice reflected cut bound) := by
@@ -204,35 +206,35 @@ private theorem exposed_orders_of_mirrored_left_excursion
   have reflectFull : reflected = pre.map (mirror bound) ++ mirror bound a ::
       (middle.map (mirror bound) ++ mirror bound b :: post.map (mirror bound)) := by
     simp [reflected, full]
-  have result := exposed_orders_of_right_excursion_of_connections (reflectFull ▸ path)
+  have result := orders_of_right_excursion_of_connections (reflectFull ▸ path)
     (reflectFull ▸ valid.ordered) (reflectFull ▸ outBounds) (reflectCross a aMem aCross)
     (reflectCross b bMem bCross) (reflectFull ▸ clips) midBound (reflectFull ▸ insideValid)
-    (reflectFull ▸ clear) goRight back rise (reflectFull ▸ capOrders) first
+    (reflectFull ▸ clear) goRight back rise capped (reflectFull ▸ capOrders) first
   rw [← reflectFull, sliced] at result
   exact result
 
 private theorem transfer_order {u v : List Junction} {first : Bool} (read : u = v)
-    (layout : TunnelWallOrder first u.get)
-    (initial : layout.InitialPageExposed) (terminal : layout.TerminalPageExposed) :
-    ∃ out : TunnelWallOrder first v.get, out.InitialPageExposed ∧ out.TerminalPageExposed ∧
+    (layout : TunnelWallOrder first u.get) {capped : Bool}
+    (exposed : capped = true → layout.InitialPageExposed ∧ layout.TerminalPageExposed) :
+    ∃ out : TunnelWallOrder first v.get, (capped = true → out.InitialPageExposed ∧ out.TerminalPageExposed) ∧
       ∀ tag (p : Gap v), (out.wallRank (tag, p)).val =
         (layout.wallRank (tag, p.cast (congrArg (fun w : List Junction => w.length + 1) read.symm))).val := by
   cases read
-  exact ⟨layout, initial, terminal, fun _ _ => rfl⟩
+  exact ⟨layout, exposed, fun _ _ => rfl⟩
 
-private theorem exposed_orders_of_mirror {inside : List Run} {bound : Nat} {first : Bool}
+private theorem orders_of_mirror {inside : List Run} {bound : Nat} {first capped : Bool}
     (valid : RunConditions inside) (within : ∀ r ∈ inside, ∀ p ∈ r.points, p ≤ bound)
     (orders : let reflected := inside.map (mirror bound)
       ∃ (nonempty : reflected ≠ []) (out : TunnelWallOrder first (word reflected).get),
-        out.InitialPageExposed ∧ out.TerminalPageExposed ∧ RespectsTraversalNesting out nonempty) :
+        (capped = true → out.InitialPageExposed ∧ out.TerminalPageExposed) ∧ RespectsTraversalNesting out nonempty) :
     ∃ (nonempty : inside ≠ []) (out : TunnelWallOrder first (word inside).get),
-      out.InitialPageExposed ∧ out.TerminalPageExposed ∧ RespectsTraversalNesting out nonempty := by
+      (capped = true → out.InitialPageExposed ∧ out.TerminalPageExposed) ∧ RespectsTraversalNesting out nonempty := by
   let reflected := inside.map (mirror bound)
-  obtain ⟨refNonempty, layout, initial, terminal, nested⟩ := orders
+  obtain ⟨refNonempty, layout, exposed, nested⟩ := orders
   have nonempty : inside ≠ [] := fun eq => refNonempty (by simp [eq])
   have read : word reflected = word inside := word_reflect_horizontal inside bound
   let index (p : Gap (word inside)) := p.cast (congrArg (fun w : List Junction => w.length + 1) read.symm)
-  obtain ⟨out, initial, terminal, ranks⟩ := transfer_order read layout initial terminal
+  obtain ⟨out, exposed, ranks⟩ := transfer_order read layout exposed
   have refValid : RunConditions reflected := valid.reflect_horizontal within
   let origSeg := Segment.ofTraversal nonempty
   let refSeg := Segment.ofTraversal refNonempty
@@ -260,7 +262,7 @@ private theorem exposed_orders_of_mirror {inside : List Run} {bound : Nat} {firs
   have rightBound (p : Gap (word inside)) : (origSeg p).right ≤ bound := by
     let s := origSeg p
     exact within s.run s.runMem s.right (s.run.segment_endpoints_mem s.segmentMem).2
-  refine ⟨nonempty, out, initial, terminal, ?_⟩
+  refine ⟨nonempty, out, exposed, ?_⟩
   dsimp only [RespectsTraversalNesting]
   intro p q lt overlap
   have level : (refSeg (index p)).height < (refSeg (index q)).height := by
@@ -282,6 +284,28 @@ private theorem exposed_orders_of_mirror {inside : List Run} {bound : Nat} {firs
 
 /-- The capped interior of a leftward rising excursion supplies a
 wall order exposing both ports of the original clipped drawing. -/
+theorem orders_of_left_excursion_of_conditions
+    {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ r ∈ pre ++ middle ++ post, r.right < line ∨ line < r.left)
+    (sliceValid : RunConditions (slice (pre ++ a :: (middle ++ b :: post)) 0 line))
+    (fresh : line ∉ stationAbscissas (pre ++ a :: (middle ++ b :: post)))
+    (goLeft : a.forward = false) (rise : a.height < b.height)
+    (capped : Bool)
+    (orders : let core := word (slice (pre ++ a :: (middle ++ b :: post)) 0 line)
+      CompatibleDrawingOrders (if capped then .east :: (core ++ [.west]) else core))
+    (first : Bool) :
+    let inside := slice (pre ++ a :: (middle ++ b :: post)) 0 line
+    ∃ (nonempty : inside ≠ []) (out : TunnelWallOrder first (word inside).get),
+      (capped = true → out.InitialPageExposed ∧ out.TerminalPageExposed) ∧ RespectsTraversalNesting out nonempty := by
+  have lineBound : line ≤ bound := aCross.2.le.trans (bounded a (List.mem_append_right _ List.mem_cons_self))
+  exact orders_of_mirror sliceValid (within_slice lineBound sliceValid.ordered)
+    (orders_of_mirrored_left_excursion checked bounded aCross bCross apart sliceValid fresh goLeft rise capped orders first)
+
+/-- The capped interior of a leftward rising excursion supplies a
+wall order exposing both ports of the original clipped drawing. -/
 theorem exposed_orders_of_left_excursion_of_conditions
     {pre middle post : List Run} {a b : Run} {line bound : Nat}
     (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
@@ -297,9 +321,65 @@ theorem exposed_orders_of_left_excursion_of_conditions
     let inside := slice (pre ++ a :: (middle ++ b :: post)) 0 line
     ∃ (nonempty : inside ≠ []) (out : TunnelWallOrder first (word inside).get),
       out.InitialPageExposed ∧ out.TerminalPageExposed ∧ RespectsTraversalNesting out nonempty := by
-  have lineBound : line ≤ bound := aCross.2.le.trans (bounded a (List.mem_append_right _ List.mem_cons_self))
-  exact exposed_orders_of_mirror sliceValid (within_slice lineBound sliceValid.ordered)
-    (exposed_orders_of_mirrored_left_excursion checked bounded aCross bCross apart sliceValid fresh goLeft rise orders first)
+  obtain ⟨ne, out, exposed, nested⟩ := orders_of_left_excursion_of_conditions checked bounded aCross bCross
+    apart sliceValid fresh goLeft rise true orders first
+  exact ⟨ne, out, (exposed rfl).1, (exposed rfl).2, nested⟩
+
+/-- A rising excursion is ordered by its shorter interior word.
+If the exterior also pays for the two caps, the order can expose both ports. -/
+theorem orders_of_shorter_two_high_excursion
+    {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ s ∈ pre ++ middle ++ post, s.right < line ∨ line < s.left)
+    (fresh : line ∉ stationAbscissas (pre ++ a :: (middle ++ b :: post)))
+    (rise : a.height < b.height)
+    (roofBalanced : ∀ l r, b.left ≤ l → r ≤ b.right →
+        visibleBalance (pre ++ a :: (middle ++ b :: post)) b l r = 0)
+    (capped : Bool)
+    (exterior : (if capped then 2 else 0) < (pre ++ post).length + 4 * ((pre ++ post).map (fun r => r.marks.length)).sum)
+    (smaller : ∀ u : List Junction,
+      drawingSize u < drawingSize (word (pre ++ a :: (middle ++ b :: post))) → CompatibleDrawingOrders u)
+    (first : Bool) :
+    let lo := if a.forward then line else 0
+    let hi := if a.forward then bound else line
+    let inside := slice (pre ++ a :: (middle ++ b :: post)) lo hi
+    ∃ (nonempty : inside ≠ []) (out : TunnelWallOrder first (word inside).get),
+      (capped = true → out.InitialPageExposed ∧ out.TerminalPageExposed) ∧ RespectsTraversalNesting out nonempty := by
+  let full := pre ++ a :: (middle ++ b :: post)
+  let lo := if a.forward then line else 0
+  let hi := if a.forward then bound else line
+  have others (s : Run) (sm : s ∈ full) (neB : s ≠ b) (neA : s ≠ a) :
+      s.right < line ∨ line < s.left := by
+    apply apart s
+    simp only [full, List.mem_append, List.mem_cons] at sm
+    simp only [List.mem_append]
+    aesop
+  have shape := slice_inside_excursion checked bounded aCross bCross apart
+  have orderInside : CompatibleDrawingOrders
+      (if capped then .east :: (word (slice full lo hi) ++ [.west]) else word (slice full lo hi)) :=
+    smaller _ (drawingSize_return_inside_lt shape capped exterior)
+  have valid : RunConditions (slice full lo hi) := by
+    cases dir : a.forward
+    · change RunConditions (slice full (if a.forward then line else 0) (if a.forward then bound else line))
+      rw [dir]
+      exact (RunConditions.of_check checked).slice_at_two_high_runs bounded rise others roofBalanced true
+    · change RunConditions (slice full (if a.forward then line else 0) (if a.forward then bound else line))
+      rw [dir]
+      exact (RunConditions.of_check checked).slice_at_two_high_runs bounded rise others roofBalanced false
+  dsimp only
+  cases dir : a.forward
+  · have bare : CompatibleDrawingOrders
+        (if capped then .east :: (word (slice full 0 line) ++ [.west]) else word (slice full 0 line)) := by
+      simpa only [lo, hi, dir, Bool.false_eq_true, ite_false] using orderInside
+    exact orders_of_left_excursion_of_conditions checked bounded aCross bCross apart
+      (by simpa only [lo, hi, dir, Bool.false_eq_true, ite_false] using valid) fresh dir rise capped bare first
+  · have bare : CompatibleDrawingOrders
+        (if capped then .east :: (word (slice full line bound) ++ [.west]) else word (slice full line bound)) := by
+      simpa only [lo, hi, dir, ite_true] using orderInside
+    exact orders_of_right_excursion_of_conditions checked bounded aCross bCross apart
+      (by simpa only [lo, hi, dir, ite_true] using valid) fresh dir rise capped bare first
 
 /-- A rising excursion in either direction exposes both ports
 when its capped interior is smaller than the original drawing. -/
@@ -322,23 +402,8 @@ theorem exposed_orders_of_shorter_two_high_excursion
     let inside := slice (pre ++ a :: (middle ++ b :: post)) lo hi
     ∃ (nonempty : inside ≠ []) (out : TunnelWallOrder first (word inside).get),
       out.InitialPageExposed ∧ out.TerminalPageExposed ∧ RespectsTraversalNesting out nonempty := by
-  dsimp only
-  cases dir : a.forward
-  ·
-    have others (s : Run) (sm : s ∈ pre ++ a :: (middle ++ b :: post)) (neB : s ≠ b) (neA : s ≠ a) :
-        s.right < line ∨ line < s.left := by
-      apply apart s
-      simp only [List.mem_append, List.mem_cons] at sm ⊢
-      aesop
-    have valid := (RunConditions.of_check checked).slice_at_two_high_runs bounded rise others roofBalanced true
-    apply exposed_orders_of_left_excursion_of_conditions checked bounded aCross bCross apart valid fresh dir rise _ first
-    apply smaller
-    have shape := slice_inside_excursion checked bounded aCross bCross apart
-    dsimp only at shape
-    rw [dir, ite_eq_right (by decide), ite_eq_right (by decide)] at shape
-    exact drawingSize_capped_inside_lt shape exterior
-  ·
-    exact exposed_orders_of_shorter_two_high_right_excursion checked bounded aCross bCross apart fresh
-      dir rise roofBalanced exterior smaller first
+  obtain ⟨ne, out, exposed, nested⟩ := orders_of_shorter_two_high_excursion checked bounded aCross bCross
+    apart fresh rise roofBalanced true exterior smaller first
+  exact ⟨ne, out, (exposed rfl).1, (exposed rfl).2, nested⟩
 
 end MapFolding.RayDiagram

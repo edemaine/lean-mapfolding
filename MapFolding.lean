@@ -238,6 +238,7 @@ import MapFolding.TwoCeilingExteriorData
 import MapFolding.TwoCeilingInteriorOrders
 import MapFolding.TwoCeilingShortcuts
 import MapFolding.TwoCeilingOuterExposure
+import MapFolding.TwoCeilingInteriorExposure
 import MapFolding.TwoCeilingRisingAssembly
 import MapFolding.TwoCeilingReversal
 import MapFolding.TwoCeilingFallingAssembly
