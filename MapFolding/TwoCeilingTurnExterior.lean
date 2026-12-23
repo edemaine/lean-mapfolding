@@ -3,7 +3,8 @@ import MapFolding.TurnSweepAssembly
 
 /-! A terminal upper ceiling has no links on the exterior side of a
 two-ceiling cut. When all exterior junctions are turns, a turn sweep
-can enclose the exterior in the lower ceiling. -/
+can enclose the exterior in the lower ceiling. With opposite port
+parities the sweep can include both exterior pieces. -/
 
 namespace MapFolding.ComponentAssembly.TwoCeilingCut
 
@@ -88,6 +89,76 @@ private theorem bounded_order_of_turn_containments {columns : Finset (Gap w)} {f
           fun outer inner => (nested ..).mpr
           (contains.sameSide kk jj ne.symm side.symm ((nested ..).mp outer) ((nested ..).mp inner))⟩ }
   exact ⟨out, fun p => (rank p).isLt, fun p q => (nested p q).mpr⟩
+
+/-- Opposite port parities give the two exterior turn chains the same
+phase. Their two ceilings can enclose all private gaps in a common order. -/
+theorem enclosed_exterior_order_of_two_turn_chains {a b inner outer : Gap w}
+    (cut : TwoCeilingCut x a b) (order : WordDrawingOrder x h)
+    (injective : Function.Injective h) (checked : check (drawWord x h) = true)
+    (before : a < b) (parity : a.val % 2 ≠ b.val % 2)
+    (ports : (inner = a ∧ outer = b) ∨ (inner = b ∧ outer = a))
+    (low : h (gapRun w inner) < h (gapRun w outer))
+    (below : ∀ p : Gap w, p ≠ outer → p ≠ inner → h (gapRun w p) < h (gapRun w inner))
+    (onlyTurns : ∀ j, RetainedCut (DiagramCut.pieceColumns (x := fun p => 2 * x p)
+      (cut := 2 * cut.left + 1) (!goingRight w a.val)) j → (w.get j).switchWalls = false)
+    (first : Bool) :
+    let exterior := DiagramCut.pieceColumns (x := fun p => 2 * x p)
+      (cut := 2 * cut.left + 1) (!goingRight w a.val)
+    ∃ out : PartialWallOrder first w.get exterior,
+      (∀ p : Wall w.length, out.coord p < 2 * (w.length + 1)) ∧
+      (∀ p q, p ∈ exterior → q ∈ exterior → h (gapRun w p) < h (gapRun w q) →
+        GapOverlap x p q → InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord q)) ∧
+      ∀ p ∈ exterior, p ≠ outer → p ≠ inner →
+        InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord inner) := by
+  let direction := !goingRight w a.val
+  let exterior := DiagramCut.pieceColumns (x := fun p => 2 * x p) (cut := 2 * cut.left + 1) direction
+  have outside (p : Gap w) : p ∈ exterior ↔ p.val ≤ a.val ∨ b.val ≤ p.val := by
+    have other : direction ≠ goingRight w a.val := by unfold direction; cases goingRight w a.val <;> decide
+    rw [DiagramCut.mem_pieceColumns, cut.doubled_hasGap_iff order before, ite_eq_right other]
+  have same : rightEndParity w a = rightEndParity w b := by
+    have opposite := cut.opposite_directions order
+    cases left : goingRight w a.val <;> cases right : goingRight w b.val <;>
+      simp [rightEndParity, left, right] at opposite ⊢ <;> omega
+  have phase (p : Gap w) (pm : p ∈ exterior) : rightEndParity w p = rightEndParity w a := by
+    rcases (outside p).mp pm with front | back
+    · exact phase_of_turn_interval front
+        (fun j _ hj => onlyTurns j ⟨(outside _).mpr (Or.inl (j.castSucc_le_succ.trans hj)),
+          (outside _).mpr (Or.inl hj)⟩)
+    · exact (phase_of_turn_interval back
+        (fun j hj _ => onlyTurns j ⟨(outside _).mpr (Or.inr hj),
+          (outside _).mpr (Or.inr (hj.trans j.castSucc_le_succ))⟩)).symm.trans same.symm
+  let ceilings : Finset (Gap w) := {inner, outer}
+  have isPrivate {p : Gap w} : p ∉ ceilings ↔ p ≠ outer ∧ p ≠ inner := by
+    simp [ceilings, and_comm]
+  have roofHeight (g : Gap w) (top : g ∈ ceilings) (p : Gap w) (_ : p ∈ exterior) (priv : p ∉ ceilings) :
+      h (gapRun w p) < h (gapRun w g) := by
+    have belowInner := below p (isPrivate.mp priv).1 (isPrivate.mp priv).2
+    rcases (show g = inner ∨ g = outer by simpa [ceilings] using top) with rfl | rfl
+    · exact belowInner
+    · exact belowInner.trans low
+  have roofOverlap : GapOverlap x inner outer := by
+    rcases ports with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · exact cut.overlap
+    · exact cut.overlap.symm
+  have roofsOverlap (p : Gap w) (hp : p ∈ ceilings) (q : Gap w) (hq : q ∈ ceilings) (ne : p ≠ q) :
+      GapOverlap x p q := by
+    simp only [ceilings, Finset.mem_insert, Finset.mem_singleton] at hp hq
+    rcases hp with rfl | rfl <;> rcases hq with rfl | rfl
+    · exact (ne rfl).elim
+    · exact roofOverlap
+    · exact roofOverlap.symm
+    · exact (ne rfl).elim
+  have innerMem : inner ∈ exterior := by
+    rcases ports with ⟨atA, _⟩ | ⟨atB, _⟩
+    · exact atA ▸ (outside a).mpr (Or.inl le_rfl)
+    · exact atB ▸ (outside b).mpr (Or.inr le_rfl)
+  have stations {s t} := drawWord_stations_separate_of_check order checked (s := s) (t := t)
+  obtain ⟨forest, contains, encloses⟩ := exists_turn_forest_with_ceilings_of_ports_clear_of_same_page_turns
+    (leaves := fun _ => False) order injective (fun {_ _} => stations) checked onlyTurns
+    (fun _ no => no.elim) phase ceilings roofHeight roofsOverlap (fun no => no.elim)
+  obtain ⟨out, bounded, realizes⟩ := bounded_order_of_turn_containments (first := first) contains onlyTurns
+  exact ⟨out, bounded, fun p q pm qm lt ov => realizes p q (contains.overlaps pm qm ov lt),
+    fun p pm po pi => realizes p inner (encloses (by simp [ceilings]) innerMem pm (isPrivate.mpr ⟨po, pi⟩))⟩
 
 /-- If the upper port is terminal and the exterior has only turns,
 its order can place every exterior private gap inside the lower port. -/

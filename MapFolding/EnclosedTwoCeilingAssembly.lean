@@ -101,4 +101,52 @@ theorem exists_layout_of_double_capped_interior_and_enclosed_exterior (cut : Two
     · rw [right, ← atPorts.2]
       exact (inExposed tag).2 rfl
 
+/-- When both exterior pieces consist of turns, their joint sweep
+supplies the enclosed order for a double capped interior. -/
+theorem exists_layout_of_double_capped_interior_and_exterior_turns (cut : TwoCeilingCut x g q)
+    (order : WordDrawingOrder x h) (injective : Function.Injective h) (checked : check (drawWord x h) = true)
+    (low : h (gapRun w q) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
+    {e : TwoRayExcursion (drawWord (fun p => 2 * x p) h) (2 * cut.left + 1)} {short : List Junction}
+    (fits : HasExteriorWallOrder e x h g q short) (rise : e.entering.height < e.leaving.height)
+    (budget : InteriorCapsFit e .both) (turns : ExteriorTurnsOnly g q) (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  apply cut.exists_layout_of_double_capped_interior_and_enclosed_exterior order injective low fits rise budget
+    (first := first)
+  obtain ⟨words, _, _, _, long, _, ports, parity, heightL, heightR, heading, _⟩ := fits
+  have atPorts : words.leftPort = q ∧ words.rightPort = g := by
+    rcases ports with ⟨left, right⟩ | ports
+    · rw [left] at heightL
+      rw [right] at heightR
+      exact ((heightL.trans_lt (rise.trans_eq heightR.symm)).trans low).false.elim
+    · exact ports
+  have gap : q.val + 1 < g.val := by
+    rw [← atPorts.1, ← atPorts.2]
+    change words.before.length + 1 < words.before.length + words.excursion.length
+    omega
+  have before : q < g := Nat.lt_of_succ_lt gap
+  have direction : goingRight w q.val = e.entering.forward := by rwa [atPorts.1] at heading
+  unfold HasEnclosedExteriorWallOrder
+  rw [← direction]
+  dsimp only
+  intro start
+  have retained (j : Fin w.length) (keep : RetainedCut (DiagramCut.pieceColumns
+      (x := fun p => 2 * x p) (cut := 2 * cut.left + 1) (!goingRight w q.val)) j) :
+      (w.get j).switchWalls = false := by
+    have outside (p : Gap w) (pm : p ∈ DiagramCut.pieceColumns (x := fun p => 2 * x p)
+        (cut := 2 * cut.left + 1) (!goingRight w q.val)) : p.val ≤ q.val ∨ g.val ≤ p.val := by
+      have other : (!goingRight w q.val) ≠ goingRight w q.val := by cases goingRight w q.val <;> decide
+      have mem := DiagramCut.mem_pieceColumns.mp pm
+      change DiagramCut.HasGap (fun p => 2 * x p) (2 * cut.swap.left + 1) (!goingRight w q.val) p at mem
+      rwa [cut.swap.doubled_hasGap_iff order before, ite_eq_right other] at mem
+    have left := outside j.castSucc keep.1
+    have right := outside j.succ keep.2
+    simp only [Fin.val_castSucc, Fin.val_succ] at left right
+    apply turns j
+    have le : q.val ≤ g.val := Nat.le_of_lt before
+    rw [min_eq_right le, max_eq_left le]
+    omega
+  exact cut.swap.enclosed_exterior_order_of_two_turn_chains order injective checked before parity.symm
+    (Or.inl ⟨rfl, rfl⟩) low below retained start
+
 end MapFolding.ComponentAssembly.TwoCeilingCut

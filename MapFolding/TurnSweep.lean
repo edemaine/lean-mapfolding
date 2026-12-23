@@ -22,7 +22,7 @@ private def Born (s : Finset α) (left : α → Nat) (cut : Nat) (a : α) : Prop
   a ∈ s ∧ left a < cut
 
 private structure Order (s : Finset α) (left right height : α → Nat) (closing : α → α → Prop)
-    (maximum : Option α) (cut : Nat) where
+    (ceilings : Finset α) (cut : Nat) where
   rank : α → Nat
   distinct : ∀ a b, Born s left cut a → Born s left cut b → rank a = rank b → a = b
   overlap : ∀ a b, Born s left cut a → Born s left cut b → Overlap left right a b →
@@ -31,8 +31,8 @@ private structure Order (s : Finset α) (left right height : α → Nat) (closin
     left p = left q → left a < left p → Outside rank p q a
   ends : ∀ p q a, Born s left cut p → Born s left cut q → Born s left cut a →
     closing p q → right p < right a → Outside rank p q a
-  maximal : ∀ {g}, maximum = some g → Born s left cut g →
-    ∀ {a}, Born s left cut a → a ≠ g → rank a < rank g
+  maximal : ∀ {g}, g ∈ ceilings → Born s left cut g →
+    ∀ {a}, Born s left cut a → a ∉ ceilings → rank a < rank g
 
 private theorem shift_lt (border width u v : Nat) :
     (if u < border then u else u + width) < (if v < border then v else v + width) ↔ u < v := by
@@ -40,16 +40,17 @@ private theorem shift_lt (border width u v : Nat) :
 
 variable (s : Finset α) (left right height : α → Nat) (closing : α → α → Prop)
 
-private theorem Order.insert_batch {maximum : Option α} (cut : Nat)
-    (old : Order s left right height closing maximum cut)
-    (maxHeight : ∀ {g}, maximum = some g → ∀ a ∈ s, a ≠ g → height a < height g)
+private theorem Order.insert_batch {ceilings : Finset α} (cut : Nat)
+    (old : Order s left right height closing ceilings cut)
+    (maxHeight : ∀ g ∈ ceilings, ∀ a ∈ s, a ∉ ceilings → height a < height g)
+    (ceilingsOverlap : ∀ a ∈ ceilings, ∀ b ∈ ceilings, a ≠ b → Overlap left right a b)
     (positive : ∀ a ∈ s, left a < right a)
     (distinctHeight : ∀ a ∈ s, ∀ b ∈ s, a ≠ b → Overlap left right a b → height a ≠ height b)
     (batchOrder : ∀ a ∈ s, ∀ b ∈ s, left a = left b →
       ∀ g ∈ s, left g < left a → left a < right g → (height g < height a ↔ height g < height b))
     (endsTogether : ∀ p q, closing p q → right p = right q)
     (closingClear : ∀ p q, closing p q → ∀ a ∈ s, left a < right p → right p < right a → Outside height p q a) :
-    Nonempty (Order s left right height closing maximum (cut + 1)) := by
+    Nonempty (Order s left right height closing ceilings (cut + 1)) := by
   classical
   let fresh := s.filter (fun a => left a = cut)
   have classify {a} (mem : Born s left (cut + 1) a) : Born s left cut a ∨ a ∈ fresh := by
@@ -69,15 +70,10 @@ private theorem Order.insert_batch {maximum : Option α} (cut : Nat)
   obtain ⟨sample, sMem⟩ := empty
   have fresh_iff {a} : a ∈ fresh ↔ a ∈ s ∧ left a = cut := Finset.mem_filter
   have sampleInfo := fresh_iff.mp sMem
-  let lower := s.filter (fun a => left a < cut ∧ cut < right a ∧ height a < height sample)
-  let born := s.filter (fun a => left a < cut)
-  let maximumFresh := ∃ g ∈ fresh, maximum = some g
-  let border := if maximumFresh then born.sup old.rank + 1
-    else if lower.Nonempty then lower.sup old.rank + 1 else 0
-  have before_maximum_batch {a} (freshMaximum : maximumFresh) (earlier : Born s left cut a) :
-      old.rank a < border := by
-    have mem : a ∈ born := Finset.mem_filter.mpr earlier
-    simpa [border, freshMaximum] using Nat.lt_succ_of_le (Finset.le_sup (f := old.rank) mem)
+  let ceilingFresh := ∃ g ∈ fresh, g ∈ ceilings
+  let lower := s.filter (fun a => left a < cut ∧
+    ((cut < right a ∧ height a < height sample) ∨ (ceilingFresh ∧ a ∉ ceilings)))
+  let border := if lower.Nonempty then lower.sup old.rank + 1 else 0
   let width := s.sup height + 1
   let shift (u : Nat) := if u < border then u else u + width
   let rank (a : α) := if a ∈ fresh then border + height a else shift (old.rank a)
@@ -105,35 +101,39 @@ private theorem Order.insert_batch {maximum : Option α} (cut : Nat)
     rcases lt_or_ge (old.rank a) border with lt | ge
     · exact ((old_fresh_order ha hb).mpr lt).ne
     · exact ((fresh_old_order hb ha).mpr ge).ne'
-  have lower_mem {a} : a ∈ lower ↔ Born s left cut a ∧ cut < right a ∧ height a < height sample := by
+  have lower_mem {a} : a ∈ lower ↔ Born s left cut a ∧
+      ((cut < right a ∧ height a < height sample) ∨ (ceilingFresh ∧ a ∉ ceilings)) := by
     simp [lower, Born, and_assoc]
   have border_of_lower {a} (atA : a ∈ lower) : old.rank a < border := by
-    by_cases selected : maximumFresh
-    · exact before_maximum_batch selected (lower_mem.mp atA).1
-    · have nonempty : lower.Nonempty := ⟨a, atA⟩
-      simpa [border, selected, nonempty] using Nat.lt_succ_of_le (Finset.le_sup (f := old.rank) atA)
-  have border_cases (selected : ¬ maximumFresh) :
-      border = 0 ∨ ∃ g ∈ lower, border = old.rank g + 1 := by
+    have nonempty : lower.Nonempty := ⟨a, atA⟩
+    simpa [border, nonempty] using Nat.lt_succ_of_le (Finset.le_sup (f := old.rank) atA)
+  have border_cases : border = 0 ∨ ∃ g ∈ lower, border = old.rank g + 1 := by
     by_cases nonempty : lower.Nonempty
     · obtain ⟨g, hg, maximum⟩ := Finset.exists_mem_eq_sup lower nonempty old.rank
-      exact Or.inr ⟨g, hg, by simp [border, selected, nonempty, maximum]⟩
-    · exact Or.inl (by simp [border, selected, nonempty])
+      exact Or.inr ⟨g, hg, by simp [border, nonempty, maximum]⟩
+    · exact Or.inl (by simp [border, nonempty])
+  have below_ceiling_batch {a} (ha : Born s left cut a) (live : cut < right a)
+      (selected : ceilingFresh) (privateGap : a ∉ ceilings) : height a < height sample := by
+    obtain ⟨g, gFresh, hg⟩ := selected
+    have gInfo := fresh_iff.mp gFresh
+    exact (batchOrder sample sampleInfo.1 g gInfo.1 (sampleInfo.2.trans gInfo.2.symm) a ha.1
+      (sampleInfo.2 ▸ ha.2) (sampleInfo.2 ▸ live)).mpr (maxHeight g hg a ha.1 privateGap)
   have border_at_active {a} (ha : Born s left cut a) (live : cut < right a) :
       old.rank a < border ↔ height a < height sample := by
-    refine ⟨?_, fun lt => border_of_lower (lower_mem.mpr ⟨ha, live, lt⟩)⟩
+    refine ⟨?_, fun lt => border_of_lower (lower_mem.mpr ⟨ha, Or.inl ⟨live, lt⟩⟩)⟩
     intro before
-    by_cases selected : maximumFresh
-    · obtain ⟨g, gFresh, marked⟩ := selected
-      have gInfo := fresh_iff.mp gFresh
-      have ne : a ≠ g := fun eq => ha.2.ne (eq.symm ▸ gInfo.2)
-      exact (batchOrder sample sampleInfo.1 g gInfo.1 (sampleInfo.2.trans gInfo.2.symm) a ha.1
-          (sampleInfo.2 ▸ ha.2) (sampleInfo.2 ▸ live)).mpr (maxHeight marked a ha.1 ne)
-    · by_contra! after
-      rcases border_cases selected with zero | ⟨p, hp, atP⟩
-      · omega
-      · have ⟨pOld, pLive, hlt⟩ := lower_mem.mp hp
-        have overlap : Overlap left right p a := ⟨pOld.2.trans live, ha.2.trans pLive⟩
+    by_contra! after
+    rcases border_cases with zero | ⟨p, hp, atP⟩
+    · omega
+    · obtain ⟨pOld, pReason⟩ := lower_mem.mp hp
+      rcases pReason with ⟨pLive, hlt⟩ | ⟨selected, pPrivate⟩
+      · have overlap : Overlap left right p a := ⟨pOld.2.trans live, ha.2.trans pLive⟩
         have ab := old.overlap _ _ pOld ha overlap (hlt.trans_le after)
+        omega
+      · have roof : a ∈ ceilings := by
+          by_contra privateGap
+          exact after.not_gt (below_ceiling_batch ha live selected privateGap)
+        have ab := old.maximal roof ha pOld pPrivate
         omega
   have advances {a b} (ha : Born s left (cut + 1) a) (hb : Born s left (cut + 1) b)
       (over : Overlap left right a b) (lt : height a < height b) : rank a < rank b := by
@@ -192,13 +192,24 @@ private theorem Order.insert_batch {maximum : Option α} (cut : Nat)
       rcases classify ha with aOld | aNew
       · simpa only [Outside, old_lt aOld pOld, old_lt aOld qOld, old_lt pOld aOld, old_lt qOld aOld]
           using old.ends p q a pOld qOld aOld pair later
-      · by_cases selected : maximumFresh
-        · exact Or.inr ⟨(old_fresh_order pOld aNew).mpr (before_maximum_batch selected pOld),
-            (old_fresh_order qOld aNew).mpr (before_maximum_batch selected qOld)⟩
-        · rcases border_cases selected with zero | ⟨g, gMem, atG⟩
+      · by_cases selected : ceilingFresh
+        · have private_if_finished {b : α} (hb : Born s left cut b) (ends : right b ≤ cut) :
+              b ∉ ceilings := by
+            intro bRoof
+            obtain ⟨g, gFresh, gRoof⟩ := selected
+            have birth := (fresh_iff.mp gFresh).2
+            have ne : b ≠ g := fun eq => hb.2.ne (eq.symm ▸ birth)
+            exact (ceilingsOverlap b bRoof g gRoof ne).2.not_ge (birth.symm ▸ ends)
+          exact Or.inr ⟨
+            (old_fresh_order pOld aNew).mpr (border_of_lower
+              (lower_mem.mpr ⟨pOld, Or.inr ⟨selected, private_if_finished pOld finished⟩⟩)),
+            (old_fresh_order qOld aNew).mpr (border_of_lower
+              (lower_mem.mpr ⟨qOld, Or.inr ⟨selected, private_if_finished qOld (death ▸ finished)⟩⟩))⟩
+        · rcases border_cases with zero | ⟨g, gMem, atG⟩
           · exact Or.inl ⟨(fresh_old_order aNew pOld).mpr (zero.symm ▸ Nat.zero_le _),
               (fresh_old_order aNew qOld).mpr (zero.symm ▸ Nat.zero_le _)⟩
-          · obtain ⟨gOld, gActive, _⟩ := lower_mem.mp gMem
+          · obtain ⟨gOld, reason⟩ := lower_mem.mp gMem
+            have gActive := (reason.resolve_right (fun h => selected h.1)).1
             rcases old.ends p q g pOld qOld gOld pair (finished.trans_lt gActive) with
                 ⟨beforeP, beforeQ⟩ | ⟨afterP, afterQ⟩
             · exact Or.inl ⟨(fresh_old_order aNew pOld).mpr (by omega), (fresh_old_order aNew qOld).mpr (by omega)⟩
@@ -210,31 +221,80 @@ private theorem Order.insert_batch {maximum : Option α} (cut : Nat)
       · exact Or.inl ⟨advances ha hp ap first, advances ha hq aq second⟩
       · exact Or.inr ⟨advances hp ha ⟨ap.2, ap.1⟩ first, advances hq ha ⟨aq.2, aq.1⟩ second⟩
 
-  · intro g marked hg a ha ne
+  · intro g marked hg a ha aPrivate
     rcases classify hg with gOld | gNew
     · rcases classify ha with aOld | aNew
-      · exact (old_lt aOld gOld).mpr (old.maximal marked gOld aOld ne)
-      · have absent : ¬ maximumFresh := by
-          rintro ⟨p, pNew, hp⟩
-          have eq := Option.some.inj (hp.symm.trans marked)
-          exact gOld.2.ne (eq ▸ (fresh_iff.mp pNew).2)
+      · exact (old_lt aOld gOld).mpr (old.maximal marked gOld aOld aPrivate)
+      · have sampleLow : height sample < height g := by
+          by_cases sampleCeiling : sample ∈ ceilings
+          · have ne : g ≠ sample := fun eq => gOld.2.ne (eq.symm ▸ sampleInfo.2)
+            have live := (ceilingsOverlap g marked sample sampleCeiling ne).2
+            have aBirth := (fresh_iff.mp aNew).2
+            have comparison := batchOrder sample sampleInfo.1 a ha.1 (sampleInfo.2.trans aBirth.symm)
+              g hg.1 (sampleInfo.2 ▸ gOld.2) live
+            have outside : ¬ height g < height sample :=
+              fun lt => (maxHeight g marked a ha.1 aPrivate).not_gt (comparison.mp lt)
+            exact lt_of_le_of_ne (Nat.le_of_not_gt outside)
+              (distinctHeight sample sampleInfo.1 g hg.1 ne.symm
+                (ceilingsOverlap sample sampleCeiling g marked ne.symm))
+          · exact maxHeight g marked sample sampleInfo.1 sampleCeiling
         apply (fresh_old_order aNew gOld).mpr
-        rcases border_cases absent with zero | ⟨p, pm, position⟩
+        rcases border_cases with zero | ⟨p, pm, position⟩
         · omega
-        · have ⟨pOld, _, pLow⟩ := lower_mem.mp pm
-          have different : p ≠ g := fun eq =>
-            pLow.not_ge (eq.symm ▸ (maxHeight marked sample sampleInfo.1
-              (fun atG => gOld.2.ne (atG ▸ sampleInfo.2))).le)
-          have lt := old.maximal marked gOld pOld different
+        · obtain ⟨pOld, reason⟩ := lower_mem.mp pm
+          have lt : old.rank p < old.rank g := by
+            by_cases pCeiling : p ∈ ceilings
+            · have pLow := (reason.resolve_right (fun h => h.2 pCeiling)).2.trans sampleLow
+              exact old.overlap p g pOld gOld (ceilingsOverlap p pCeiling g marked
+                (fun eq => pLow.ne (congrArg height eq))) pLow
+            · exact old.maximal marked gOld pOld pCeiling
           omega
     · rcases classify ha with aOld | aNew
-      · exact (old_fresh_order aOld gNew).mpr (before_maximum_batch ⟨g, gNew, marked⟩ aOld)
+      · exact (old_fresh_order aOld gNew).mpr (border_of_lower
+          (lower_mem.mpr ⟨aOld, Or.inr ⟨⟨g, gNew, marked⟩, aPrivate⟩⟩))
       · rw [rankFresh aNew, rankFresh gNew]
-        exact Nat.add_lt_add_left (maxHeight marked a ha.1 ne) border
+        exact Nat.add_lt_add_left (maxHeight g marked a ha.1 aPrivate) border
 
-/-- A horizontal sweep orders all intervals while preserving their height
-order on overlaps. Starting batches do not enclose any earlier interval.
-Closing pairs never enclose an interval that continues beyond them. -/
+/-- A horizontal sweep preserves height order on overlaps and places
+pairwise overlapping ceilings above every ordinary interval. Starting batches
+do not enclose earlier intervals. Closing pairs do not enclose later endings. -/
+theorem exists_rank_with_ceilings
+    (ceilings : Finset α)
+    (maxHeight : ∀ g ∈ ceilings, ∀ a ∈ s, a ∉ ceilings → height a < height g)
+    (ceilingsOverlap : ∀ a ∈ ceilings, ∀ b ∈ ceilings, a ≠ b → Overlap left right a b)
+    (positive : ∀ a ∈ s, left a < right a)
+    (distinctHeight : ∀ a ∈ s, ∀ b ∈ s, a ≠ b → Overlap left right a b → height a ≠ height b)
+    (batchOrder : ∀ a ∈ s, ∀ b ∈ s, left a = left b →
+      ∀ g ∈ s, left g < left a → left a < right g → (height g < height a ↔ height g < height b))
+    (endsTogether : ∀ p q, closing p q → right p = right q)
+    (closingClear : ∀ p q, closing p q → ∀ a ∈ s, left a < right p → right p < right a → Outside height p q a) :
+    ∃ rank : α → Nat,
+      (∀ a b, a ∈ s → b ∈ s → rank a = rank b → a = b) ∧
+      (∀ a b, a ∈ s → b ∈ s → Overlap left right a b → height a < height b → rank a < rank b) ∧
+      (∀ p q a, p ∈ s → q ∈ s → a ∈ s → left p = left q → left a < left p → Outside rank p q a) ∧
+      (∀ p q a, p ∈ s → q ∈ s → a ∈ s → closing p q → right p < right a → Outside rank p q a) ∧
+      ∀ {g}, g ∈ ceilings → g ∈ s → ∀ {a}, a ∈ s → a ∉ ceilings → rank a < rank g := by
+  have sweep (cut : Nat) : Nonempty (Order s left right height closing ceilings cut) := by
+    induction cut with
+    | zero =>
+      exact ⟨⟨fun _ => 0, fun _ _ ha => (Nat.not_lt_zero _ ha.2).elim,
+        fun _ _ ha => (Nat.not_lt_zero _ ha.2).elim, fun _ _ _ hp => (Nat.not_lt_zero _ hp.2).elim,
+        fun _ _ _ hp => (Nat.not_lt_zero _ hp.2).elim,
+        fun _ hg => (Nat.not_lt_zero _ hg.2).elim⟩⟩
+    | succ cut ih =>
+      obtain ⟨old⟩ := ih
+      exact Order.insert_batch s left right height closing cut old maxHeight ceilingsOverlap positive distinctHeight
+        batchOrder endsTogether closingClear
+  obtain ⟨done⟩ := sweep (s.sup left + 1)
+  have born {a} (ha : a ∈ s) : Born s left (s.sup left + 1) a :=
+    ⟨ha, Nat.lt_succ_of_le (Finset.le_sup ha)⟩
+  exact ⟨done.rank, fun a b ha hb => done.distinct a b (born ha) (born hb),
+    fun a b ha hb => done.overlap a b (born ha) (born hb),
+    fun p q a hp hq ha => done.starts p q a (born hp) (born hq) (born ha),
+    fun p q a hp hq ha => done.ends p q a (born hp) (born hq) (born ha),
+    fun {_} selected hg {_} ha ne => done.maximal selected (born hg) (born ha) ne⟩
+
+/-- A single designated maximum requires no overlap condition. -/
 theorem exists_rank_with_maximum
     (maximum : Option α)
     (maxHeight : ∀ {g}, maximum = some g → ∀ a ∈ s, a ≠ g → height a < height g)
@@ -250,24 +310,18 @@ theorem exists_rank_with_maximum
       (∀ p q a, p ∈ s → q ∈ s → a ∈ s → left p = left q → left a < left p → Outside rank p q a) ∧
       (∀ p q a, p ∈ s → q ∈ s → a ∈ s → closing p q → right p < right a → Outside rank p q a) ∧
       ∀ {g}, maximum = some g → g ∈ s → ∀ {a}, a ∈ s → a ≠ g → rank a < rank g := by
-  have sweep (cut : Nat) : Nonempty (Order s left right height closing maximum cut) := by
-    induction cut with
-    | zero =>
-      exact ⟨⟨fun _ => 0, fun _ _ ha => (Nat.not_lt_zero _ ha.2).elim,
-        fun _ _ ha => (Nat.not_lt_zero _ ha.2).elim, fun _ _ _ hp => (Nat.not_lt_zero _ hp.2).elim,
-        fun _ _ _ hp => (Nat.not_lt_zero _ hp.2).elim,
-        fun _ hg => (Nat.not_lt_zero _ hg.2).elim⟩⟩
-    | succ cut ih =>
-      obtain ⟨old⟩ := ih
-      exact Order.insert_batch s left right height closing cut old maxHeight positive distinctHeight batchOrder endsTogether closingClear
-  obtain ⟨done⟩ := sweep (s.sup left + 1)
-  have born {a} (ha : a ∈ s) : Born s left (s.sup left + 1) a :=
-    ⟨ha, Nat.lt_succ_of_le (Finset.le_sup ha)⟩
-  exact ⟨done.rank, fun a b ha hb => done.distinct a b (born ha) (born hb),
-    fun a b ha hb => done.overlap a b (born ha) (born hb),
-    fun p q a hp hq ha => done.starts p q a (born hp) (born hq) (born ha),
-    fun p q a hp hq ha => done.ends p q a (born hp) (born hq) (born ha),
-    fun {_} selected hg {_} ha ne => done.maximal selected (born hg) (born ha) ne⟩
+  let ceilings : Finset α := maximum.elim ∅ fun g => {g}
+  have mem {g : α} : g ∈ ceilings ↔ maximum = some g := by
+    cases maximum <;> simp [ceilings, eq_comm]
+  have private_iff {a g : α} (hg : maximum = some g) : a ∉ ceilings ↔ a ≠ g := by
+    rw [mem, hg, Option.some_inj, eq_comm]
+  obtain ⟨rank, distinct, overlap, starts, ends, above⟩ :=
+    exists_rank_with_ceilings s left right height closing ceilings
+      (fun _ hg a ha apart => maxHeight (mem.mp hg) a ha ((private_iff (mem.mp hg)).mp apart))
+      (fun _ ha _ hb ne => (ne (Option.some.inj ((mem.mp ha).symm.trans (mem.mp hb)))).elim)
+      positive distinctHeight batchOrder endsTogether closingClear
+  exact ⟨rank, distinct, overlap, starts, ends,
+    fun {_} hg gm {_} am ne => above (mem.mpr hg) gm am ((private_iff hg).mpr ne)⟩
 
 /-- Use the sweep when no maximum rank is prescribed. -/
 theorem exists_rank

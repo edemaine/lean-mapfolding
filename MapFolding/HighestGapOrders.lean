@@ -2148,7 +2148,8 @@ the lower wall order by induction. A terminal port that reaches the roof
 has a contact climbing to another retained local maximum. The same
 condition holds for a retained anchor that meets the roof and link tests.
 With room for two interior caps, the retained peak blocking a
-two-ceiling cut must belong to the exterior.
+two-ceiling cut must belong to the exterior. At least one exterior
+junction is a ray.
 Every locally highest run still has a lowest sublevel with incompatible
 forced enclosures after raising it. -/
 def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
@@ -2206,8 +2207,9 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
                   TwoCeilingCut.HasRootedExteriorAfterCeilings x h g q) ∧
                 (¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val) →
                   ¬ (min g.val q.val = 1 ∧ max g.val q.val + 1 = w.length) ∧
+                  ¬ TwoCeilingCut.ExteriorTurnsOnly g q ∧
                   ((g.val = 0 ∨ g.val = w.length) →
-                    max g.val q.val + 5 < w.length + min g.val q.val ∧ ¬ TwoCeilingCut.ExteriorTurnsOnly g q ∧
+                    max g.val q.val + 5 < w.length + min g.val q.val ∧
                       ¬ TwoCeilingCut.ExteriorSingleSeparatingRay x g q ∧
                       ¬ TwoCeilingCut.HasClippedExteriorPrefix x h g q ∧
                       ¬ TwoCeilingCut.HasSeparatingExteriorSuffix x h g q ∧
@@ -2441,15 +2443,27 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
             exact solved (cut.exists_layout_of_ceilings_with_exterior_room order injective checked low belowQ
               noVisible prior clipped (Or.inr interior) separated
               (cut.exterior_paths_of_one_turn_at_each_end order low belowQ ends) (Or.inl (Or.inr ends)) first)
-          refine ⟨noEndPair, ?_, ?_⟩
+          have excludesTerminalTurns (terminal : g.val = 0 ∨ g.val = w.length)
+              (turns : TwoCeilingCut.ExteriorTurnsOnly g q) : False :=
+            solved (cut.exists_layout_of_terminal_turn_exterior order injective checked low belowQ
+              noVisible prior clipped interior separated terminal turns first)
+          have noTurns : ¬ TwoCeilingCut.ExteriorTurnsOnly g q := by
+            intro turns
+            by_cases terminal : g.val = 0 ∨ g.val = w.length
+            · exact excludesTerminalTurns terminal turns
+            have topBound := g.isLt
+            have enough : TwoCeilingCut.RoomForTwoInteriorCaps g q := by
+              unfold TwoCeilingCut.RoomForTwoInteriorCaps
+              rcases interior with ⟨positive, beforeLast⟩
+              omega
+            exact solved (cut.exists_layout_of_exterior_turns_with_two_caps order injective checked low belowQ
+              noVisible prior clipped interior separated enough turns first)
+          refine ⟨noEndPair, noTurns, ?_, ?_⟩
           · intro terminal
             have excludes (paths : ∀ p : Gap w, p.val < min g.val q.val ∨ max g.val q.val < p.val →
                 Rising x h p q) : False :=
               solved (cut.exists_layout_of_terminal_enclosed_exterior order injective checked low belowQ
                 noVisible prior clipped interior separated terminal paths first)
-            have excludesTurns (turns : TwoCeilingCut.ExteriorTurnsOnly g q) : False :=
-              solved (cut.exists_layout_of_terminal_turn_exterior order injective checked low belowQ
-                noVisible prior clipped interior separated terminal turns first)
             have excludesRay (ray : TwoCeilingCut.ExteriorSingleSeparatingRay x g q) : False :=
               solved (cut.exists_layout_of_terminal_separating_ray_exterior order injective checked low belowQ
                 noVisible prior clipped interior separated terminal ray first)
@@ -2462,7 +2476,7 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
             have excludesRooted (shape : TwoCeilingCut.HasRootedExteriorPrefix x h g q) : False :=
               solved (cut.exists_layout_of_final_ceiling_with_rooted_exterior order injective low belowQ
                 clipped separated shape first)
-            refine ⟨lt_of_not_ge ?_, excludesTurns, excludesRay, excludesClipped, excludesSuffix, excludesRooted, ?_⟩
+            refine ⟨lt_of_not_ge ?_, excludesRay, excludesClipped, excludesSuffix, excludesRooted, ?_⟩
             · intro short
               by_cases oneCap : w.length + min g.val q.val ≤ max g.val q.val + 2
               · exact excludes (cut.exterior_paths_of_short_terminal_cut order belowQ terminal oneCap)
@@ -2478,7 +2492,7 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
                   (fun {_ _} => stations) low belowQ noCut terminal four)
               have five : w.length + min g.val q.val = max g.val q.val + 5 := by omega
               exact (cut.exterior_turns_or_paths_of_five_terminal_junctions order injective checked
-                (fun {_ _} => stations) low belowQ noCut noRays terminal five).elim excludesTurns excludesPaths
+                (fun {_ _} => stations) low belowQ noCut noRays terminal five).elim noTurns excludesPaths
             by_contra noPeak
             apply excludes
             intro p exterior
