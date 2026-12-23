@@ -2201,6 +2201,10 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
                 ¬ cut.HasAscendingExteriorPair h ∧
                 (¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val) →
                   ¬ (min g.val q.val = 1 ∧ max g.val q.val + 1 = w.length) ∧
+                  ((g.val = 0 ∨ g.val = w.length) →
+                    max g.val q.val + 2 < w.length + min g.val q.val ∧
+                      ∃ p : Gap w, RetainedGapLocalMaximum x h g q p ∧
+                        (p.val < min g.val q.val ∨ max g.val q.val < p.val) ∧ ¬ GapOverlap x p q) ∧
                   ∃ p : Gap w, RetainedGapLocalMaximum x h g q p ∧ ¬ GapOverlap x p g ∧ ¬ GapOverlap x p q ∧
                     (max g.val q.val + 3 ≤ w.length + min g.val q.val →
                       p.val < min g.val q.val ∨ max g.val q.val < p.val)))) ∨
@@ -2417,7 +2421,30 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
             exact solved (cut.exists_layout_of_ceilings_with_exterior_room order injective checked low belowQ
               noVisible prior clipped (Or.inr interior) separated
               (cut.exterior_paths_of_one_turn_at_each_end order low belowQ ends) (Or.inl (Or.inr ends)) first)
-          refine ⟨noEndPair, ?_⟩
+          refine ⟨noEndPair, ?_, ?_⟩
+          · intro terminal
+            have excludes (paths : ∀ p : Gap w, p.val < min g.val q.val ∨ max g.val q.val < p.val →
+                Rising x h p q) : False :=
+              solved (cut.exists_layout_of_terminal_enclosed_exterior order injective checked low belowQ
+                noVisible prior clipped interior separated terminal paths first)
+            refine ⟨lt_of_not_ge (fun short => excludes
+              (cut.exterior_paths_of_short_terminal_cut order belowQ terminal short)), ?_⟩
+            by_contra noPeak
+            apply excludes
+            intro p exterior
+            have pg : p ≠ g := fun eq => (eq ▸ exterior).elim
+              (Nat.not_lt_of_ge (min_le_left ..)) (Nat.not_lt_of_ge (le_max_left ..))
+            have pq : p ≠ q := fun eq => (eq ▸ exterior).elim
+              (Nat.not_lt_of_ge (min_le_right ..)) (Nat.not_lt_of_ge (le_max_right ..))
+            obtain ⟨r, peak, reaches⟩ := exists_rising_to_retained_local_maximum (x := x) (h := h) pg pq
+            have rBelow := belowQ r peak.1 peak.2.1
+            have outside := reaches.elim (fun eq => eq ▸ exterior)
+              (fun path => cut.exterior_of_rising_below order path exterior (rBelow.trans low) rBelow)
+            have meets : GapOverlap x r q := by
+              by_contra absent
+              exact noPeak ⟨r, peak, outside, absent⟩
+            have edge : Rising x h r q := .single ⟨meets, rBelow⟩
+            exact reaches.elim (fun eq => eq.symm ▸ edge) (fun walk => walk.trans edge)
           by_contra absent
           let exterior (p : Gap w) := p.val < min g.val q.val ∨ max g.val q.val < p.val
           have paths (p : Gap w) (pg : p ≠ g) (pq : p ≠ q)

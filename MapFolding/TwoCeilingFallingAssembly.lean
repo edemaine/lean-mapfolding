@@ -31,17 +31,22 @@ private theorem points_bounded_of_gap_spans {v : List Junction} {xs : WordPoint 
   simpa only [Fin.succ_last] using (ends (Fin.last w.length)).2
 
 set_option maxHeartbeats 800000 in
-/-- Reversing a falling excursion preserves the size bounds and
-exterior paths, so the rising-excursion construction applies. -/
-theorem exists_layout_of_falling_covering_excursion (cut : TwoCeilingCut x g q)
+private theorem exists_layout_of_falling_cut_orders (cut : TwoCeilingCut x g q)
     (order : WordDrawingOrder x h) (inj : Function.Injective h) (checked : check (drawWord x h) = true)
     (low : h (gapRun w q) < h (gapRun w g))
     (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
     (invisible : ∀ j : Fin w.length, ¬ VisibleToGap x h j g)
     (prior : ∀ u : List Junction, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u)
-    (fits : cut.HasFallingCoveringExcursion h) (first : Bool) :
-    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
-  obtain ⟨old, fall, nonemptyMiddle, ⟨caps, sizeOutside, insidePaths⟩, paths⟩ := fits
+    (old : TwoRayExcursion (drawWord (fun p => 2 * x p) h) (2 * cut.left + 1))
+    (fall : old.leaving.height < old.entering.height) (nonemptyMiddle : old.middle ≠ [])
+    {caps : ReturnCaps} (sizeOutside : InteriorCapsFit old caps)
+    (joins : let inside (p : Gap w) := DiagramCut.HasGap (fun t => 2 * x t) (2 * cut.left + 1) old.entering.forward p
+      let outside (p : Gap w) := DiagramCut.HasGap (fun t => 2 * x t) (2 * cut.left + 1) (!old.entering.forward) p
+      ((caps ≠ .both → ∀ p : Gap w, inside p → p ≠ g → p ≠ q → Rising x h p (if caps = .none then q else g)) ∧
+        (∀ p : Gap w, outside p → p ≠ g → p ≠ q → Rising x h p g)) ∨
+        (caps = .initial ∧ (g.val = 0 ∨ g.val = w.length) ∧
+          ∀ p : Gap w, outside p → p ≠ g → p ≠ q → Rising x h p q))
+    (first : Bool) : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
   obtain ⟨head, tail, drawn⟩ := List.exists_cons_of_ne_nil (l := drawWord x h)
     (fun empty => by rw [empty] at checked; contradiction)
   obtain ⟨pre, last, bound, mirror, xs, hs, ord, inj', gaps, points, reversedCheck, reversedDraw,
@@ -152,23 +157,49 @@ theorem exists_layout_of_falling_covering_excursion (cut : TwoCeilingCut x g q)
   have exteriorSide : (!old.entering.forward ^^ mirror) = !candidate.entering.forward := by
     rw [heading']
     cases old.entering.forward <;> cases mirror <;> decide
-  have reversedPaths := cut.rising_paths_reversed spans levels paths
-  rw [exteriorSide] at reversedPaths
   rcases outcome with empty | ⟨_, _, _, exterior⟩
   · exact (middle' empty.1).elim
-  have interior : reversed.HasInteriorAssembly hs candidate := by
-    refine ⟨caps, enough', ?_⟩
-    intro missing
-    have reversedPaths := cut.rising_paths_reversed spans levels (insidePaths missing)
-    rw [← heading'] at reversedPaths
-    by_cases bare : caps = .none
-    · simpa only [ite_eq_left bare] using reversedPaths
-    · simpa only [ite_eq_right bare] using reversedPaths
-  have rising : reversed.HasRisingCoveringShortcut hs :=
-    ⟨candidate, _, exterior, rise', interior, reversedPaths⟩
-  obtain ⟨walls, nested⟩ := reversed.exists_layout_of_rising_covering_shortcut ord inj' reversedLow reversedBelow rising first
-  exact exists_layout_of_reversed_nesting read gaps index levels
-    (fun p r ov => (spans.overlap p r).mpr ov) walls nested first
+  suffices ∃ walls : TunnelWallOrder first v.get, RespectsTunnelNesting walls xs hs by
+    obtain ⟨walls, nested⟩ := this
+    exact exists_layout_of_reversed_nesting read gaps index levels
+      (fun p r ov => (spans.overlap p r).mpr ov) walls nested first
+  rcases joins with ⟨insidePaths, paths⟩ | ⟨initial, terminal, paths⟩
+  · have reversedPaths := cut.rising_paths_reversed spans levels paths
+    rw [exteriorSide] at reversedPaths
+    have interior : reversed.HasInteriorAssembly hs candidate := by
+      refine ⟨caps, enough', ?_⟩
+      intro missing
+      have reversedPaths := cut.rising_paths_reversed spans levels (insidePaths missing)
+      rw [← heading'] at reversedPaths
+      by_cases bare : caps = .none
+      · simpa only [ite_eq_left bare] using reversedPaths
+      · simpa only [ite_eq_right bare] using reversedPaths
+    have rising : reversed.HasRisingCoveringShortcut hs :=
+      ⟨candidate, _, exterior, rise', interior, reversedPaths⟩
+    exact reversed.exists_layout_of_rising_covering_shortcut ord inj' reversedLow reversedBelow rising first
+  · have reversedPaths := cut.rising_paths_reversed spans levels paths
+    rw [exteriorSide] at reversedPaths
+    have reversedTerminal : (gaps g).val = 0 ∨ (gaps g).val = v.length := by
+      rw [index g, show v.length = w.length from (congrArg List.length read).trans (reverseWord_length w)]
+      rcases terminal with start | finish
+      · exact Or.inr (by simp [start])
+      · exact Or.inl (by simp [finish])
+    exact reversed.exists_layout_of_rising_enclosed_exterior ord inj' reversedLow reversedBelow exterior
+      rise' (initial ▸ enough') reversedTerminal reversedPaths first
+
+/-- Reversing a falling excursion preserves the size bounds and
+exterior paths, so the rising-excursion construction applies. -/
+theorem exists_layout_of_falling_covering_excursion (cut : TwoCeilingCut x g q)
+    (order : WordDrawingOrder x h) (inj : Function.Injective h) (checked : check (drawWord x h) = true)
+    (low : h (gapRun w q) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
+    (invisible : ∀ j : Fin w.length, ¬ VisibleToGap x h j g)
+    (prior : ∀ u : List Junction, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u)
+    (fits : cut.HasFallingCoveringExcursion h) (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  obtain ⟨e, fall, middle, ⟨caps, enough, insidePaths⟩, paths⟩ := fits
+  exact cut.exists_layout_of_falling_cut_orders order inj checked low below invisible prior
+    e fall middle enough (Or.inl ⟨insidePaths, paths⟩) first
 
 private theorem exterior_of_overlapping_exterior {a b : Gap w}
     (cut : TwoCeilingCut x a b) (order : WordDrawingOrder x h) (before : a < b)
@@ -205,6 +236,16 @@ theorem exterior_of_rising_below (cut : TwoCeilingCut x g q) (order : WordDrawin
   | single edge => exact advance exterior rg rq edge
   | tail _ edge ih => exact advance (ih (edge.2.trans rg) (edge.2.trans rq)) rg rq edge
 
+private theorem overlap_of_adjacent_distinct_heights (order : WordDrawingOrder x h)
+    {a b : Gap w} (adjacent : a.val + 1 = b.val)
+    (different : h (gapRun w a) ≠ h (gapRun w b)) : GapOverlap x a b := by
+  let j : Fin w.length := ⟨a.val, by have := b.isLt; omega⟩
+  have left : j.castSucc = a := rfl
+  have right : j.succ = b := Fin.ext adjacent
+  have turn : (w.get j).switchWalls = false := Bool.eq_false_iff.mpr fun ray =>
+    different (congrArg h (left ▸ right ▸ ray_same_run j ray))
+  exact left ▸ right ▸ RayStationStack.incident_gaps_overlap_of_turn order turn
+
 /-- Two caps fit if there are three exterior junctions, or if there
 is one exterior junction at each end to replace. -/
 def RoomForTwoInteriorCaps (g q : Gap w) : Prop :=
@@ -218,14 +259,6 @@ theorem exterior_paths_of_one_turn_at_each_end (cut : TwoCeilingCut x g q)
     (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
     (ends : min g.val q.val = 1 ∧ max g.val q.val + 1 = w.length)
     (p : Gap w) (exterior : p.val < min g.val q.val ∨ max g.val q.val < p.val) : Rising x h p g := by
-  have near {a b : Gap w} (adjacent : a.val + 1 = b.val) (different : h (gapRun w a) ≠ h (gapRun w b)) :
-      GapOverlap x a b := by
-    let j : Fin w.length := ⟨a.val, by have := b.isLt; omega⟩
-    have left : j.castSucc = a := rfl
-    have right : j.succ = b := Fin.ext adjacent
-    have turn : (w.get j).switchWalls = false := Bool.eq_false_iff.mpr fun ray =>
-      different (congrArg h (left ▸ right ▸ ray_same_run j ray))
-    exact left ▸ right ▸ RayStationStack.incident_gaps_overlap_of_turn order turn
   have pg : p ≠ g := fun eq => (eq ▸ exterior).elim
     (Nat.not_lt_of_ge (min_le_left ..)) (Nat.not_lt_of_ge (le_max_left ..))
   have pq : p ≠ q := fun eq => (eq ▸ exterior).elim
@@ -234,8 +267,9 @@ theorem exterior_paths_of_one_turn_at_each_end (cut : TwoCeilingCut x g q)
       (lowerA : h (gapRun w p) < h (gapRun w a)) (lowerB : h (gapRun w p) < h (gapRun w b))
       (outside : p.val < a.val ∨ b.val < p.val) : Rising x h p a ∨ Rising x h p b := by
     rcases outside with first | last
-    · exact Or.inl (.single ⟨near (by omega) lowerA.ne, lowerA⟩)
-    · exact Or.inr (.single ⟨(near (by have := p.isLt; omega) lowerB.ne.symm).symm, lowerB⟩)
+    · exact Or.inl (.single ⟨overlap_of_adjacent_distinct_heights order (by omega) lowerA.ne, lowerA⟩)
+    · exact Or.inr (.single ⟨(overlap_of_adjacent_distinct_heights order (by have := p.isLt; omega)
+        lowerB.ne.symm).symm, lowerB⟩)
   have both := below p pg pq
   have nearPort : Rising x h p g ∨ Rising x h p q := by
     rcases le_total g.val q.val with forward | backward
@@ -244,6 +278,65 @@ theorem exterior_paths_of_one_turn_at_each_end (cut : TwoCeilingCut x g q)
     · rw [min_eq_right backward, max_eq_left backward] at ends exterior
       exact (touches q g ends.1 ends.2 both (both.trans low) exterior).symm
   exact nearPort.elim id (fun path => .tail path ⟨cut.overlap.symm, low⟩)
+
+/-- When a terminal ceiling leaves at most two exterior junctions,
+every exterior gap overlaps the other ceiling. -/
+theorem exterior_paths_of_short_terminal_cut (cut : TwoCeilingCut x g q)
+    (order : WordDrawingOrder x h)
+    (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
+    (terminal : g.val = 0 ∨ g.val = w.length)
+    (short : w.length + min g.val q.val ≤ max g.val q.val + 2)
+    (p : Gap w) (exterior : p.val < min g.val q.val ∨ max g.val q.val < p.val) : Rising x h p q := by
+  have far {r : Gap w} (rg : r ≠ g) (rq : r ≠ q) (overlap : GapOverlap x r q)
+      {shared endPt : WordPoint w}
+      (ends : (shared = r.castSucc ∧ endPt = r.succ) ∨ (shared = r.succ ∧ endPt = r.castSucc))
+      (atCeiling : shared = q.castSucc ∨ shared = q.succ) : InGap x endPt q := by
+    have clipped := cut.excludes r rg rq
+    have crossing := cut.insideSecond
+    have width := order.gaps r
+    rcases ends with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+      rcases atCeiling with joined | joined <;>
+      have point := congrArg x joined <;>
+      cases dirR : goingRight w r.val <;> cases dirQ : goingRight w q.val <;>
+      simp only [InGap, GapOverlap, gapLeft, gapRight, dirR, dirQ, ite_false, ite_true,
+        Bool.false_eq_true] at clipped crossing width overlap ⊢ <;>
+      omega
+  have pg : p ≠ g := fun eq => (eq ▸ exterior).elim
+    (Nat.not_lt_of_ge (min_le_left ..)) (Nat.not_lt_of_ge (le_max_left ..))
+  have pq : p ≠ q := fun eq => (eq ▸ exterior).elim
+    (Nat.not_lt_of_ge (min_le_right ..)) (Nat.not_lt_of_ge (le_max_right ..))
+  apply Relation.TransGen.single
+  refine ⟨?_, below p pg pq⟩
+  rcases terminal with start | finish
+  · have gq : g.val ≤ q.val := by omega
+    rw [min_eq_left gq, max_eq_right gq] at short exterior
+    have qBefore : q.val < p.val := by omega
+    have endBound := p.isLt
+    by_cases nearEnd : q.val + 1 = p.val
+    · exact (overlap_of_adjacent_distinct_heights order nearEnd (below p pg pq).ne.symm).symm
+    let r : Gap w := ⟨q.val + 1, by omega⟩
+    have rVal : r.val = q.val + 1 := rfl
+    have rg : r ≠ g := fun eq => by rw [eq, start] at rVal; omega
+    have rq : r ≠ q := fun eq => by rw [eq] at rVal; omega
+    have relation : GapOverlap x r q := (overlap_of_adjacent_distinct_heights order rVal (below r rg rq).ne.symm).symm
+    have joined : r.castSucc = q.succ := Fin.ext rVal
+    have atP : r.succ = p.castSucc := Fin.ext (by change q.val + 1 + 1 = p.val; omega)
+    exact (gap_overlap_at_end (far rg rq relation (Or.inl ⟨rfl, rfl⟩) (Or.inr joined))
+      (order.gaps p) (Or.inl atP)).symm
+  · have qg : q.val ≤ g.val := by have := q.isLt; omega
+    rw [min_eq_right qg, max_eq_left qg] at short exterior
+    have pBefore : p.val < q.val := by have := p.isLt; omega
+    by_cases nearEnd : p.val + 1 = q.val
+    · exact overlap_of_adjacent_distinct_heights order nearEnd (below p pg pq).ne
+    let r : Gap w := ⟨p.val + 1, by have := q.isLt; omega⟩
+    have rVal : r.val + 1 = q.val := by change p.val + 1 + 1 = q.val; omega
+    have rg : r ≠ g := fun eq => by have := q.isLt; rw [eq, finish] at rVal; omega
+    have rq : r ≠ q := fun eq => by rw [eq] at rVal; omega
+    have relation : GapOverlap x r q := overlap_of_adjacent_distinct_heights order rVal (below r rg rq).ne
+    have joined : r.succ = q.castSucc := Fin.ext rVal
+    have atP : r.castSucc = p.succ := rfl
+    exact (gap_overlap_at_end (far rg rq relation (Or.inr ⟨rfl, rfl⟩) (Or.inl joined))
+      (order.gaps p) (Or.inr atP)).symm
 
 private theorem exists_layout_of_compatible_cut_pieces (cut : TwoCeilingCut x g q)
     (order : WordDrawingOrder x h) (inj : Function.Injective h) (checked : check (drawWord x h) = true)
@@ -409,10 +502,7 @@ theorem exists_layout_of_ascending_exterior_pair (cut : TwoCeilingCut x g q)
     · have start : p = i.succ := Fin.ext (by have := p.isLt; change p.val = words.rightPort.val + 1; omega)
       exact start.symm ▸ Relation.TransGen.single lastStep
 
-/-- One cap suffices when the interior gaps reach the upper ceiling.
-It can replace a lone exterior turn at the lower port. Two caps give
-exposure without interior paths. -/
-theorem exists_layout_of_ceilings_with_exterior_room (cut : TwoCeilingCut x g q)
+private theorem exists_layout_of_ceilings_using_caps (cut : TwoCeilingCut x g q)
     (order : WordDrawingOrder x h) (inj : Function.Injective h) (checked : check (drawWord x h) = true)
     (low : h (gapRun w q) < h (gapRun w g))
     (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
@@ -421,9 +511,12 @@ theorem exists_layout_of_ceilings_with_exterior_room (cut : TwoCeilingCut x g q)
     (clipped : cut.HasClippedOrders h)
     (room : max g.val q.val + 2 ≤ w.length + min g.val q.val ∨ 0 < q.val ∧ q.val < w.length)
     (separated : ¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val))
-    (outside : ∀ p : Gap w, p.val < min g.val q.val ∨ max g.val q.val < p.val → Rising x h p g)
-    (inside : RoomForTwoInteriorCaps g q ∨
-      ∀ p : Gap w, min g.val q.val < p.val → p.val < max g.val q.val → Rising x h p g)
+    (joins :
+      ((∀ p : Gap w, p.val < min g.val q.val ∨ max g.val q.val < p.val → Rising x h p g) ∧
+        (RoomForTwoInteriorCaps g q ∨
+          ∀ p : Gap w, min g.val q.val < p.val → p.val < max g.val q.val → Rising x h p g)) ∨
+      ((g.val = 0 ∨ g.val = w.length) ∧
+        ∀ p : Gap w, p.val < min g.val q.val ∨ max g.val q.val < p.val → Rising x h p q))
     (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
   obtain ⟨bound, e, _, _, levels, _, _, empty | ⟨valid, shape, orders, exterior⟩⟩ := clipped
@@ -503,9 +596,11 @@ theorem exists_layout_of_ceilings_with_exterior_room (cut : TwoCeilingCut x g q)
     obtain ⟨r, pre, blankR⟩ := singleRun (prefixRead.symm.trans (left.trans before))
     obtain ⟨s, post, blankS⟩ := singleRun (suffixRead.symm.trans (by omega))
     exact Or.inr (Or.inr ⟨rfl, Or.inl ⟨r, s, pre, post, blankR, blankS⟩⟩)
-  have outsidePaths (p : Gap w)
+  have outsidePaths {root : Gap w}
+      (outside : ∀ p : Gap w, p.val < min g.val q.val ∨ max g.val q.val < p.val → Rising x h p root)
+      (p : Gap w)
       (onSide : DiagramCut.HasGap (fun t => 2 * x t) (2 * cut.left + 1) (!e.entering.forward) p)
-      (pg : p ≠ g) (pq : p ≠ q) : Rising x h p g := by
+      (pg : p ≠ g) (pq : p ≠ q) : Rising x h p root := by
     have region := words.mem_exteriorColumns.mp (outCols.symm ▸ DiagramCut.mem_pieceColumns.mpr onSide)
     change p.val ≤ words.before.length ∨ words.before.length + words.excursion.length ≤ p.val at region
     have low : p.val ≠ (min g.val q.val) := by
@@ -517,19 +612,69 @@ theorem exists_layout_of_ceilings_with_exterior_room (cut : TwoCeilingCut x g q)
       intro eq
       exact ports.elim (fun pair => pq ((Fin.ext eq).trans pair.2)) (fun pair => pg ((Fin.ext eq).trans pair.2))
     exact outside p (by omega)
-  have fits : cut.HasInteriorAssembly h e := by
-    rcases inside with roomForBoth | paths
-    · exact ⟨.both, twoCaps roomForBoth, fun absent => (absent rfl).elim⟩
-    refine ⟨.initial, oneCap, fun _ p onSide pg pq => ?_⟩
-    have region := words.mem_interiorColumns.mp (inCols.symm ▸ DiagramCut.mem_pieceColumns.mpr onSide)
-    change words.before.length ≤ p.val ∧ p.val ≤ words.before.length + words.excursion.length at region
-    have low : p.val ≠ words.before.length := by
-      intro eq
-      exact ports.elim (fun pair => pg ((Fin.ext eq).trans pair.1)) (fun pair => pq ((Fin.ext eq).trans pair.1))
-    have high : p.val ≠ words.before.length + words.excursion.length := by
-      intro eq
-      exact ports.elim (fun pair => pq ((Fin.ext eq).trans pair.2)) (fun pair => pg ((Fin.ext eq).trans pair.2))
-    exact paths p (by omega) (by omega)
-  exact cut.exists_layout_of_compatible_cut_pieces order inj checked low below invisible prior exteriorKeep fits outsidePaths first
+  rcases joins with ⟨outside, inside⟩ | ⟨terminal, outside⟩
+  · have fits : cut.HasInteriorAssembly h e := by
+      rcases inside with roomForBoth | paths
+      · exact ⟨.both, twoCaps roomForBoth, fun absent => (absent rfl).elim⟩
+      refine ⟨.initial, oneCap, fun _ p onSide pg pq => ?_⟩
+      have region := words.mem_interiorColumns.mp (inCols.symm ▸ DiagramCut.mem_pieceColumns.mpr onSide)
+      change words.before.length ≤ p.val ∧ p.val ≤ words.before.length + words.excursion.length at region
+      have low : p.val ≠ words.before.length := by
+        intro eq
+        exact ports.elim (fun pair => pg ((Fin.ext eq).trans pair.1)) (fun pair => pq ((Fin.ext eq).trans pair.1))
+      have high : p.val ≠ words.before.length + words.excursion.length := by
+        intro eq
+        exact ports.elim (fun pair => pq ((Fin.ext eq).trans pair.2)) (fun pair => pg ((Fin.ext eq).trans pair.2))
+      exact paths p (by omega) (by omega)
+    exact cut.exists_layout_of_compatible_cut_pieces order inj checked low below invisible prior exteriorKeep fits (outsidePaths outside) first
+  · have middle : e.middle ≠ [] := by
+      intro empty
+      simp [empty] at excursionRead
+      omega
+    rcases levels with ⟨enter, leave⟩ | ⟨enter, leave⟩
+    · have fall : e.leaving.height < e.entering.height := by rwa [enter, leave]
+      exact cut.exists_layout_of_falling_cut_orders order inj checked low below invisible prior e fall middle
+        oneCap (Or.inr ⟨rfl, terminal, outsidePaths outside⟩) first
+    · have rise : e.entering.height < e.leaving.height := by rwa [enter, leave]
+      exact cut.exists_layout_of_rising_enclosed_exterior order inj low below exteriorKeep rise oneCap
+        terminal (outsidePaths outside) first
+
+/-- One cap suffices when the interior gaps reach the upper ceiling.
+It can replace a lone exterior turn at the lower port. Two caps give
+exposure without interior paths. -/
+theorem exists_layout_of_ceilings_with_exterior_room (cut : TwoCeilingCut x g q)
+    (order : WordDrawingOrder x h) (inj : Function.Injective h) (checked : check (drawWord x h) = true)
+    (low : h (gapRun w q) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
+    (invisible : ∀ j : Fin w.length, ¬ VisibleToGap x h j g)
+    (prior : ∀ u : List Junction, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u)
+    (clipped : cut.HasClippedOrders h)
+    (room : max g.val q.val + 2 ≤ w.length + min g.val q.val ∨ 0 < q.val ∧ q.val < w.length)
+    (separated : ¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val))
+    (outside : ∀ p : Gap w, p.val < min g.val q.val ∨ max g.val q.val < p.val → Rising x h p g)
+    (inside : RoomForTwoInteriorCaps g q ∨
+      ∀ p : Gap w, min g.val q.val < p.val → p.val < max g.val q.val → Rising x h p g)
+    (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  exact cut.exists_layout_of_ceilings_using_caps order inj checked low below invisible prior
+    clipped room separated (Or.inl ⟨outside, inside⟩) first
+
+/-- A terminal upper ceiling needs no interior exposure when all
+exterior private gaps reach the lower ceiling by rising overlaps. -/
+theorem exists_layout_of_terminal_enclosed_exterior (cut : TwoCeilingCut x g q)
+    (order : WordDrawingOrder x h) (inj : Function.Injective h) (checked : check (drawWord x h) = true)
+    (low : h (gapRun w q) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
+    (invisible : ∀ j : Fin w.length, ¬ VisibleToGap x h j g)
+    (prior : ∀ u : List Junction, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u)
+    (clipped : cut.HasClippedOrders h)
+    (inside : 0 < q.val ∧ q.val < w.length)
+    (separated : ¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val))
+    (terminal : g.val = 0 ∨ g.val = w.length)
+    (outside : ∀ p : Gap w, p.val < min g.val q.val ∨ max g.val q.val < p.val → Rising x h p q)
+    (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  exact cut.exists_layout_of_ceilings_using_caps order inj checked low below invisible prior
+    clipped (Or.inr inside) separated (Or.inr ⟨terminal, outside⟩) first
 
 end MapFolding.ComponentAssembly.TwoCeilingCut

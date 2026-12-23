@@ -857,6 +857,154 @@ theorem exists_layout_of_links_clear_common_walls
       (layout.wallRank p).val
     simpa only [TunnelWallOrder.BetweenWalls, ← Fin.lt_def, compare] using safe
 
+set_option maxHeartbeats 400000 in
+include ordered injective in
+/-- Join two pieces when the exterior links are confined to the innermost
+shared tunnel. On each page, either the exterior links have private endpoints,
+or the interior links have private endpoints and leave the shared walls exposed. -/
+theorem exists_layout_of_links_within_inner
+    (away : ∀ j : Fin word.length, x (markerPoint j) ≠ cut)
+    {inner : Fin (word.length + 1)} (innerShared : Straddles x cut inner)
+    (innermost : ∀ {k}, Straddles x cut k → inner ≠ k →
+      height (gapRun word inner) < height (gapRun word k))
+    (inside : Bool)
+    (confined : ∀ j : Fin word.length, junctionSide x cut j = !inside → ∀ b : Bool,
+      let e := link word.get j b
+      let rank := fun p => (orders.rank (!inside) p).val
+      (rank (false, inner) ≤ rank e.1 ∧ rank e.1 ≤ rank (true, inner)) ∧
+      (rank (false, inner) ≤ rank e.2 ∧ rank e.2 ≤ rank (true, inner)))
+    (separated : ∀ page : Nat,
+      (∀ j : Fin word.length, junctionSide x cut j = !inside → j.val % 2 = page →
+        j.castSucc ≠ inner ∧ j.succ ≠ inner) ∨
+      ((∀ j : Fin word.length, junctionSide x cut j = inside → j.val % 2 = page →
+          j.castSucc ≠ inner ∧ j.succ ≠ inner) ∧
+        ∀ b : Bool, orders.PageExposedInPiece inside page (b, inner))) :
+    ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height := by
+  let priority := orders.nestedPriority ordered injective inner
+  let c := (orders.amalgamation ordered injective).coordinate priority
+  have member (s : Bool) := straddles_has_gap innerShared s
+  have rankLt {s : Bool} {p q : Wall word.length}
+      (hp : HasGap x cut s p.2) (hq : HasGap x cut s q.2) :
+      c p < c q ↔ (orders.rank s p).val < (orders.rank s q).val :=
+    orders.compare ordered injective priority hp hq
+  have rankDistinct {s : Bool} {p q : Wall word.length}
+      (hp : HasGap x cut s p.2) (hq : HasGap x cut s q.2)
+      (eq : (orders.rank s p).val = (orders.rank s q).val) : p = q := by
+    apply (orders.amalgamation ordered injective).coordinate_injective priority
+    apply le_antisymm
+    · exact le_of_not_gt (fun lt => (Nat.ne_of_lt ((rankLt hq hp).mp lt)) eq.symm)
+    · exact le_of_not_gt (fun lt => (Nat.ne_of_lt ((rankLt hp hq).mp lt)) eq)
+  have width (s : Bool) : (orders.rank s (false, inner)).val < (orders.rank s (true, inner)).val :=
+    orders.ordered s inner (member s)
+  have sharedOutside {s : Bool} (p : Wall word.length) (shared : Straddles x cut p.2)
+      (different : p.2 ≠ inner) :
+      (orders.rank s p).val < (orders.rank s (false, inner)).val ∨
+        (orders.rank s (true, inner)).val < (orders.rank s p).val := by
+    have nesting := orders.contains s (member s) (straddles_has_gap shared s)
+      (innermost shared different.symm) (straddling_overlap innerShared shared)
+    obtain ⟨tag, i⟩ := p
+    cases tag
+    · exact Or.inl nesting.1
+    · exact Or.inr nesting.2
+  have interval {s : Bool} {p q t : Wall word.length}
+      (pm : HasGap x cut s p.2) (qm : HasGap x cut s q.2) (tm : HasGap x cut (!s) t.2)
+      (pInner : p.2 ≠ inner) (qInner : q.2 ≠ inner)
+      (pLow : (orders.rank s (false, inner)).val ≤ (orders.rank s p).val)
+      (pHigh : (orders.rank s p).val ≤ (orders.rank s (true, inner)).val)
+      (qLow : (orders.rank s (false, inner)).val ≤ (orders.rank s q).val)
+      (qHigh : (orders.rank s q).val ≤ (orders.rank s (true, inner)).val) :
+      ¬ TunnelWallOrder.BetweenWalls (c p) (c q) (c t) := by
+    apply orders.no_between_of_private_interval ordered injective priority pm qm tm
+    · intro shared
+      rcases sharedOutside (s := s) p shared pInner with low | high <;> omega
+    · intro shared
+      rcases sharedOutside (s := s) q shared qInner with low | high <;> omega
+    · intro r shared
+      by_cases eq : r.2 = inner
+      · obtain ⟨tag, i⟩ := r
+        change i = inner at eq
+        subst i
+        cases tag <;> unfold TunnelWallOrder.BetweenWalls <;> omega
+      · rcases sharedOutside (s := s) r shared eq with low | high <;>
+          unfold TunnelWallOrder.BetweenWalls <;> omega
+  have noCross {p q : Wall word.length × Wall word.length}
+      (one : ¬ TunnelWallOrder.BetweenWalls (c p.1) (c p.2) (c q.1))
+      (two : ¬ TunnelWallOrder.BetweenWalls (c p.1) (c p.2) (c q.2)) :
+      ¬ linkCrosses c p q := by
+    unfold TunnelWallOrder.BetweenWalls at one two
+    unfold linkCrosses Alternates
+    omega
+  have mix (j k : Fin word.length) (ji : junctionSide x cut j = inside)
+      (ko : junctionSide x cut k = !inside) (samePage : j.val % 2 = k.val % 2)
+      (b d : Bool) : ¬ linkCrosses c (link word.get j b) (link word.get k d) := by
+    let p := link word.get j b
+    let q := link word.get k d
+    obtain ⟨pm, pn⟩ := junction_gaps (away j) ordered
+    obtain ⟨qm, qn⟩ := junction_gaps (away k) ordered
+    rw [ji] at pm pn
+    rw [ko] at qm qn
+    obtain ⟨⟨qLow, qHigh⟩, ⟨rLow, rHigh⟩⟩ := confined k ko d
+    rcases separated (j.val % 2) with privateOut | ⟨privateIn, exposed⟩
+    · obtain ⟨qa, qb⟩ := privateOut k ko samePage.symm
+      have reverse (t : Wall word.length) (mem : HasGap x cut inside t.2) :=
+        interval qm qn (by simpa only [Bool.not_not] using mem : HasGap x cut (!(!inside)) t.2) qa qb qLow qHigh rLow rHigh
+      have no := noCross (p := q) (q := p) (reverse p.1 pm) (reverse p.2 pn)
+      unfold linkCrosses Alternates at no ⊢
+      exact (not_congr or_comm).mp no
+    · obtain ⟨pa, pb⟩ := privateIn j ji rfl
+      let rank (w : Wall word.length) := (orders.rank inside w).val
+      have lowFree : ¬ TunnelWallOrder.BetweenWalls (rank p.1) (rank p.2) (rank (false, inner)) :=
+        exposed false j ji rfl b
+      have highFree : ¬ TunnelWallOrder.BetweenWalls (rank p.1) (rank p.2) (rank (true, inner)) :=
+        exposed true j ji rfl b
+      have left : rank p.1 ≠ rank (false, inner) :=
+        fun eq => pa (congrArg Prod.snd (rankDistinct pm (member inside) eq))
+      have right : rank p.1 ≠ rank (true, inner) :=
+        fun eq => pa (congrArg Prod.snd (rankDistinct pm (member inside) eq))
+      have inCases : (rank p.1 < rank (false, inner) ∧ rank p.2 < rank (false, inner)) ∨
+          (rank (true, inner) < rank p.1 ∧ rank (true, inner) < rank p.2) ∨
+          (rank (false, inner) ≤ rank p.1 ∧ rank p.1 ≤ rank (true, inner) ∧
+           rank (false, inner) ≤ rank p.2 ∧ rank p.2 ≤ rank (true, inner)) := by
+        have good := width inside
+        change rank (false, inner) < rank (true, inner) at good
+        have differentLow : rank p.2 ≠ rank (false, inner) :=
+          fun eq => pb (congrArg Prod.snd (rankDistinct pn (member inside) eq))
+        have differentHigh : rank p.2 ≠ rank (true, inner) :=
+          fun eq => pb (congrArg Prod.snd (rankDistinct pn (member inside) eq))
+        unfold TunnelWallOrder.BetweenWalls at lowFree highFree
+        omega
+      rcases inCases with ⟨pLow, rLow'⟩ | ⟨pHigh, rHigh'⟩ | ⟨a, b, d, e⟩
+      · have a := (rankLt (p := p.1) (q := (false, inner)) pm (member inside)).mpr pLow
+        have b := (rankLt (p := p.2) (q := (false, inner)) pn (member inside)).mpr rLow'
+        have d : c (false, inner) ≤ c q.1 :=
+          le_of_not_gt fun lt => Nat.not_lt_of_ge qLow ((rankLt (p := q.1) (q := (false, inner)) qm (member (!inside))).mp lt)
+        have e : c (false, inner) ≤ c q.2 :=
+          le_of_not_gt fun lt => Nat.not_lt_of_ge rLow ((rankLt (p := q.2) (q := (false, inner)) qn (member (!inside))).mp lt)
+        apply noCross (p := p) (q := q) <;> unfold TunnelWallOrder.BetweenWalls <;> omega
+      · have a := (rankLt (p := (true, inner)) (q := p.1) (member inside) pm).mpr pHigh
+        have b := (rankLt (p := (true, inner)) (q := p.2) (member inside) pn).mpr rHigh'
+        have d : c q.1 ≤ c (true, inner) :=
+          le_of_not_gt fun lt => Nat.not_lt_of_ge qHigh ((rankLt (p := (true, inner)) (q := q.1) (member (!inside)) qm).mp lt)
+        have e : c q.2 ≤ c (true, inner) :=
+          le_of_not_gt fun lt => Nat.not_lt_of_ge rHigh ((rankLt (p := (true, inner)) (q := q.2) (member (!inside)) qn).mp lt)
+        apply noCross (p := p) (q := q) <;> unfold TunnelWallOrder.BetweenWalls <;> omega
+      · exact noCross (p := p) (q := q)
+          (interval pm pn qm pa pb a b d e) (interval pm pn qn pa pb a b d e)
+  obtain ⟨layout, nested, _⟩ := orders.exists_layout_of_nestedPriority ordered injective
+    away innerShared innermost (by
+      intro j k samePage opposite b d
+      by_cases ji : junctionSide x cut j = inside
+      · have ko : junctionSide x cut k = !inside := Bool.eq_not_iff.mpr (fun eq => opposite (ji.trans eq.symm))
+        exact mix j k ji ko samePage b d
+      · have jo := Bool.eq_not_iff.mpr ji
+        have ki : junctionSide x cut k = inside := by
+          by_contra ko
+          exact opposite (jo.trans (Bool.eq_not_iff.mpr ko).symm)
+        have no := mix k j ki jo samePage.symm d b
+        unfold linkCrosses Alternates at no ⊢
+        exact (not_congr or_comm).mp no)
+  exact ⟨layout, nested⟩
+
 end Orders
 
 /-- Every cut with a common tunnel has an innermost common tunnel, corresponding
