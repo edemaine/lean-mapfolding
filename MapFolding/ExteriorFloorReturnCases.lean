@@ -1,5 +1,5 @@
 import MapFolding.ExteriorFloorReturnReduction
-import MapFolding.UnmarkedAscentExteriorCompleteness
+import MapFolding.ExteriorOpeningCases
 
 /-! Record the matched prefix or shortcut at a stopping exterior floor. -/
 
@@ -15,8 +15,9 @@ def UnmarkedAscentExteriorFloorCases (w : List Junction) : Prop :=
     let outer := reverseRayRun d.intervals.tailRays d.intervals.tail
     let prior := reverseRayRun d.intervals.priorRays d.intervals.prior
     let border := d.terminal.junction d.departure.edge
-    ((∃ route : outer.RayProjection prior d.layout.reverse,
-        route.host 0 = Fin.last d.intervals.tailRays.reverse.length ∧ (∀ p, route.host p ≠ 0)) ∧
+    (∃ route : outer.RayProjection prior d.layout.reverse,
+      route.host 0 = Fin.last d.intervals.tailRays.reverse.length ∧ (∀ p, route.host p ≠ 0) ∧
+      ExteriorOpeningCases d route ∧
       ∃ kept rest, d.ending = kept ++ rest ∧ rest ≠ [] ∧
         MatchedTerminalDeparture
           (valleyLabels d.left ++ [Junction.east] ++ valleyLabels d.floor ++ [Junction.west,Junction.east] ++
@@ -54,7 +55,8 @@ theorem UnmarkedAscentExteriorStop.floorCases {w : List Junction}
   obtain ⟨d,stop⟩ := stop
   refine ⟨d,?_⟩
   rcases stop with ⟨route,start,short⟩ | ⟨j,route,start,short,finish,page,inside,opposite⟩
-  · exact Or.inl ⟨⟨route,start,short⟩,matched_prefix_of_exhausted_exterior_floor d.layout d.pos
+  · exact Or.inl ⟨route,start,short,d.openingCases smaller noMatch route start short,
+      matched_prefix_of_exhausted_exterior_floor d.layout d.pos
       d.suffix d.terminal d.finalKind d.outerEnd d.terminalStart d.terminalReads d.departure d.intervals
       route start short⟩
   · obtain ⟨r,weight,outcome⟩ := reduce_exterior_floor_return d.read d.markedOpening d.pos d.suffix d.terminal
