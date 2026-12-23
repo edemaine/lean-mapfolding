@@ -922,16 +922,14 @@ shows that the shortcut removes an even number of junctions. The exterior
 wall order transfers to the original retained columns with the same
 letters, pages, phases, and overlap nesting.
 The retained exterior links avoid crossing the two links that join the
-corresponding walls at the cut. The cut assembly applies when the exterior
-private columns lie inside the lower common tunnel and the interior
-exposes both common tunnels on the opposite page.
-The interior order preserves exposure and overlap nesting when transferred
-to the original columns. The two orders assemble for a rising excursion
-with a smaller capped interior when every exterior private gap
-reaches the lower ceiling by rising overlaps. Traversal reversal preserves
-the cut, visibility, and exterior paths, so the construction also applies
-to falling excursions with a shorter exterior and a smaller capped interior.
-These cases are excluded from the remaining soundness obligation.
+corresponding walls at the cut. When each exterior private gap reaches
+the upper ceiling by rising overlaps, the exterior order exposes both
+common walls on its required page. The interior order preserves its
+exposure and overlap nesting when transferred to the original columns.
+Together the orders assemble the full drawing. Traversal reversal
+preserves the cut, visibility, and exterior paths, so this construction
+covers both rising and falling excursions with a shorter exterior and a
+smaller capped interior.
 For two nonadjacent ceilings, pruning an initial or final run gives the
 lower wall order by induction, including when the other ceiling is interior.
 Rising overlaps and link intervals in the drawing can certify the placements

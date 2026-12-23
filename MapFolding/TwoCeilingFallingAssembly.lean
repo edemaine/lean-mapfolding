@@ -12,7 +12,7 @@ variable {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
 variable {g q : Gap w}
 
 /-- A falling excursion with a shorter exterior and a smaller capped
-interior. Each exterior private gap reaches the lower ceiling. -/
+interior. Each exterior private gap reaches the upper ceiling. -/
 def HasFallingCoveringExcursion (cut : TwoCeilingCut x g q) (h : RunIndex w → Nat) : Prop :=
   let y (p : WordPoint w) := 2 * x p
   let line := 2 * cut.left + 1
@@ -20,7 +20,7 @@ def HasFallingCoveringExcursion (cut : TwoCeilingCut x g q) (h : RunIndex w → 
     e.leaving.height < e.entering.height ∧ e.middle ≠ [] ∧
     (let exterior := e.pre ++ e.post
      2 < exterior.length + 4 * (exterior.map (fun r => r.marks.length)).sum) ∧
-    ∀ p : Gap w, DiagramCut.HasGap y line (!e.entering.forward) p → p ≠ g → p ≠ q → Rising x h p q
+    ∀ p : Gap w, DiagramCut.HasGap y line (!e.entering.forward) p → p ≠ g → p ≠ q → Rising x h p g
 
 private theorem points_bounded_of_gap_spans {v : List Junction} {xs : WordPoint v → Nat}
     {gaps : Gap w ≃ Gap v} {bound : Nat} {mirror : Bool} (spans : ReversedSpans x xs gaps bound mirror) :
@@ -142,7 +142,7 @@ theorem exists_layout_of_falling_covering_excursion (cut : TwoCeilingCut x g q)
   · exact (middle' empty).elim
   have rising : reversed.HasRisingCoveringShortcut hs :=
     ⟨candidate, _, exterior, rise', enough', reversedPaths⟩
-  obtain ⟨walls, nested⟩ := reversed.exists_layout_of_rising_covering_shortcut ord inj' reversedLow rising first
+  obtain ⟨walls, nested⟩ := reversed.exists_layout_of_rising_covering_shortcut ord inj' reversedLow reversedBelow rising first
   exact exists_layout_of_reversed_nesting read gaps index levels
     (fun p r ov => (spans.overlap p r).mpr ov) walls nested first
 

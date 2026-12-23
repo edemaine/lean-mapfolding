@@ -1,4 +1,4 @@
-import MapFolding.TwoCeilingShortcuts
+import MapFolding.TwoCeilingOuterExposure
 import MapFolding.RisingOverlap
 
 /-! Assembly at a two-ceiling cut with a rising interior excursion. -/
@@ -11,7 +11,7 @@ variable {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
 variable {g q : Gap w}
 
 /-- The rising excursion provides compatible orders on both sides of
-the cut. Every exterior private gap reaches the lower ceiling by rising overlaps. -/
+the cut. Every exterior private gap reaches the upper ceiling by rising overlaps. -/
 def HasRisingCoveringShortcut (cut : TwoCeilingCut x g q) (h : RunIndex w → Nat) : Prop :=
   let y (p : WordPoint w) := 2 * x p
   let line := 2 * cut.left + 1
@@ -20,7 +20,7 @@ def HasRisingCoveringShortcut (cut : TwoCeilingCut x g q) (h : RunIndex w → Na
     e.entering.height < e.leaving.height ∧
     (let exterior := e.pre ++ e.post
      2 < exterior.length + 4 * (exterior.map (fun r => r.marks.length)).sum) ∧
-    ∀ p : Gap w, DiagramCut.HasGap y line (!e.entering.forward) p → p ≠ g → p ≠ q → Rising x h p q
+    ∀ p : Gap w, DiagramCut.HasGap y line (!e.entering.forward) p → p ≠ g → p ≠ q → Rising x h p g
 
 private theorem coord_transport {first : Bool} {left right : Finset (Gap w)}
     (eq : left = right) (wall : PartialWallOrder first w.get left) (p : Wall w.length) :
@@ -36,39 +36,50 @@ private theorem exposed_transport {first : Bool} {left right : Finset (Gap w)}
   exact clear
 
 private theorem exterior_nested_of_rising (cut : TwoCeilingCut x g q) {side : Bool}
-    (low : h (gapRun w q) < h (gapRun w g)) {interval : Gap w → Nat × Nat}
+    {interval : Gap w → Nat × Nat}
+    (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
     (nested : ∀ p r : Gap w,
       DiagramCut.HasGap (fun t => 2 * x t) (2 * cut.left + 1) side p →
       DiagramCut.HasGap (fun t => 2 * x t) (2 * cut.left + 1) side r →
       h (gapRun w p) < h (gapRun w r) → GapOverlap x p r →
       InsideTunnel (interval p) (interval r))
-    {a : Gap w} (path : Rising x h a q)
+    {a : Gap w} (path : Rising x h a g)
     (am : DiagramCut.HasGap (fun t => 2 * x t) (2 * cut.left + 1) side a) :
-    InsideTunnel (interval a) (interval q) := by
+    InsideTunnel (interval a) (interval g) := by
   let y (p : WordPoint w) := 2 * x p
   let line := 2 * cut.left + 1
   let exterior := DiagramCut.HasGap y line side
-  have next {p r : Gap w} (pm : exterior p) (height : h (gapRun w p) < h (gapRun w q))
+  have next {p r : Gap w} (pm : exterior p) (height : h (gapRun w p) < h (gapRun w g))
       (edge : RisingOverlap x h p r) : exterior r := by
+    by_cases atCap : p = q
+    · have atRoof : r = g := by
+        by_contra privateRoof
+        have privateCap : r ≠ q := fun same => edge.2.ne (congrArg (h ∘ gapRun w) (atCap.trans same.symm))
+        exact ((atCap ▸ edge.2).trans (below r privateRoof privateCap)).false
+      subst r
+      have roof := (cut.doubled_straddles_iff g).mpr (Or.inl rfl)
+      cases side
+      · exact roof.1
+      · exact roof.2
     have privateGap : ¬ DiagramCut.Straddles y line p := by
       intro cross
       rcases (cut.doubled_straddles_iff p).mp cross with rfl | rfl
-      · exact (low.trans height).false
       · exact (lt_irrefl _) height
+      · exact atCap rfl
     cases side
     · have ends : y (gapRight w p) ≤ line := Nat.le_of_not_gt (fun cross => privateGap ⟨pm, cross⟩)
       exact (Nat.mul_lt_mul_of_pos_left edge.1.2 (by decide)).trans_le ends
     · have start : line ≤ y (gapLeft w p) := Nat.le_of_not_gt (fun cross => privateGap ⟨cross, pm⟩)
       exact start.trans_lt (Nat.mul_lt_mul_of_pos_left edge.1.1 (by decide))
   have stays {p r : Gap w} (walk : Rising x h p r) (pm : exterior p)
-      (height : h (gapRun w r) ≤ h (gapRun w q)) : exterior r := by
+      (height : h (gapRun w r) ≤ h (gapRun w g)) : exterior r := by
     induction walk with
     | single edge => exact next pm (edge.2.trans_le height) edge
     | tail _ edge ih =>
       have lower := edge.2.trans_le height
       exact next (ih lower.le) lower edge
   have join {p r : Gap w} (walk : Rising x h p r) (pm : exterior p)
-      (height : h (gapRun w r) ≤ h (gapRun w q)) : InsideTunnel (interval p) (interval r) := by
+      (height : h (gapRun w r) ≤ h (gapRun w g)) : InsideTunnel (interval p) (interval r) := by
     induction walk with
     | single edge => exact nested _ _ pm (next pm (edge.2.trans_le height) edge) edge.2 edge.1
     | tail walk edge ih =>
@@ -79,16 +90,17 @@ private theorem exterior_nested_of_rising (cut : TwoCeilingCut x g q) {side : Bo
       exact ⟨outer.1.trans inner.1, inner.2.trans outer.2⟩
   exact join path am le_rfl
 
-/-- Join the two clipped orders when the lower exterior ceiling encloses
-the rising paths of all exterior private gaps and the interior order exposes the common ports. -/
+/-- Join the two clipped orders when the exterior private gaps reach
+the upper ceiling and the interior order exposes the common ports. -/
 theorem exists_layout_of_rising_covering_shortcut (cut : TwoCeilingCut x g q)
     (order : WordDrawingOrder x h) (inj : Function.Injective h)
     (low : h (gapRun w q) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
     (fits : cut.HasRisingCoveringShortcut h) (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
-  obtain ⟨e, short, ⟨words, _, _, _, ports, opposite, heading, exterior, interior, outOrders, inOrders⟩,
+  obtain ⟨e, short, ⟨words, _, _, long, _, ports, opposite, heading, exterior, interior, outOrders, inOrders⟩,
     rise, enough, covers⟩ := fits
-  obtain ⟨out, _, outBound, outNested⟩ := outOrders first
+  obtain ⟨out, clear, outBound, outNested⟩ := outOrders first
   obtain ⟨inside, inBound, inNested, exposed⟩ := inOrders rise enough first
   have before : words.leftPort < words.rightPort := by
     change words.before.length < words.before.length + words.excursion.length
@@ -142,7 +154,7 @@ theorem exists_layout_of_rising_covering_shortcut (cut : TwoCeilingCut x g q)
   have inCoord (p : Wall w.length) : (halves inward).coord p = inside.coord p := by
     rw [atInside]
     exact coord_transport inCols inside p
-  apply oriented.exists_layout_of_exposed_partial_orders order inj before diff pair low halves
+  apply oriented.exists_layout_of_exposed_cut_orders order inj before diff pair low halves
   · intro side p member
     by_cases eq : side = inward
     · subst side
@@ -157,19 +169,24 @@ theorem exists_layout_of_rising_covering_shortcut (cut : TwoCeilingCut x g q)
       simpa only [coordinateInterval, inCoord] using inNested p r (inMem pm) (inMem rm) lt ov
     · rw [Bool.eq_not_iff.mpr eq] at pm rm ⊢
       simpa only [coordinateInterval, outCoord] using outNested p r (outMem pm) (outMem rm) lt ov
-  · rw [heading]
-    intro p member pl pr
-    have pg : p ≠ g := fun eq => pair.elim (fun links => pr (eq.trans links.2))
-      (fun links => pl (eq.trans links.2))
-    have pq : p ≠ q := fun eq => pair.elim (fun links => pl (eq.trans links.1))
-      (fun links => pr (eq.trans links.1))
-    have oldMember : DiagramCut.HasGap y (2 * cut.left + 1) (!inward) p := lineEq ▸ member
-    have nested := exterior_nested_of_rising cut low
-      (fun p r pm rm lt ov => outNested p r (outMem (lineEq.symm ▸ pm)) (outMem (lineEq.symm ▸ rm)) lt ov)
-      (covers p oldMember pg pq) oldMember
-    change InsideTunnel (coordinateInterval (halves (!inward)).coord p)
-      (coordinateInterval (halves (!inward)).coord q)
-    simpa only [coordinateInterval, outCoord] using nested
+  · apply Or.inr
+    have insideRoof (p : Gap w) (member : p ∈ words.exteriorColumns)
+        (pl : p ≠ words.leftPort) (pr : p ≠ words.rightPort) :
+        InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord g) := by
+      have pg : p ≠ g := fun eq => pair.elim (fun links => pr (eq.trans links.2))
+        (fun links => pl (eq.trans links.2))
+      have pq : p ≠ q := fun eq => pair.elim (fun links => pl (eq.trans links.1))
+        (fun links => pr (eq.trans links.1))
+      have oldMember := DiagramCut.mem_pieceColumns.mp (outCols ▸ member)
+      rw [lineEq] at oldMember
+      exact exterior_nested_of_rising cut below
+        (fun p r pm rm lt ov => outNested p r (outMem (lineEq.symm ▸ pm)) (outMem (lineEq.symm ▸ rm)) lt ov)
+        (covers p oldMember pg pq) oldMember
+    have exteriorPorts := words.exposes_ports_of_inside_outer long out clear
+      (pair.elim (fun eq => Or.inr eq.2) (fun eq => Or.inl eq.2)) insideRoof
+    rw [heading, atOutside]
+    intro p common
+    exact exposed_transport outCols out p _ (exteriorPorts p common)
   · rw [heading, atInside]
     rintro ⟨tag, p⟩ (rfl | rfl)
     · exact exposed_transport inCols inside _ _ (exposed tag).1

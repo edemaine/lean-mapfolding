@@ -104,6 +104,7 @@ def HasExteriorWallOrder {runs : List Run} {line : Nat} (e : TwoRayExcursion run
   ∃ words : TurnShortcutWords w short,
     words.before.length = (e.pre.map (fun r => r.marks.length + 1)).sum ∧
     words.excursion.length = (e.middle.map (fun r => r.marks.length + 1)).sum + 1 ∧
+    1 < words.excursion.length ∧
     words.excursion = word (e.entering :: (e.middle ++ [e.leaving])) ∧
     ((words.leftPort = g ∧ words.rightPort = q) ∨ (words.leftPort = q ∧ words.rightPort = g)) ∧
     g.val % 2 ≠ q.val % 2 ∧
@@ -358,7 +359,8 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
         rw [words.mem_interiorColumns, DiagramCut.mem_pieceColumns, side, ite_eq_left rfl]
         rfl
       have exterior : HasExteriorWallOrder e x h g q (word out) := by
-        refine ⟨words, prefixRead, excursionRead, excursionWord, ports, opposite, leftDirection, columns, interiorColumns, ?_, ?_⟩
+        refine ⟨words, prefixRead, excursionRead, (by rw [excursionRead]; omega), excursionWord, ports,
+          opposite, leftDirection, columns, interiorColumns, ?_, ?_⟩
         · intro first
           obtain ⟨walls, clear, bound, nested⟩ := words.exists_exterior_order_of_clipped_data
             (by rw [excursionRead]; omega) lo hi data doubled split shortValid (smaller _ shortSize) first

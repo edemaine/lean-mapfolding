@@ -2380,7 +2380,7 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
           exact Or.inl ⟨overlap, fun _ ends => (noTerminal ends).elim, fun _ _ =>
             Or.inr ⟨cut, cut.hasClippedOrders order injective checked low belowQ within owns noVisible smaller,
               fun fits => solved (fits.elim
-                (fun rise => cut.exists_layout_of_rising_covering_shortcut order injective low rise first)
+                (fun rise => cut.exists_layout_of_rising_covering_shortcut order injective low belowQ rise first)
                 (fun fall => cut.exists_layout_of_falling_covering_excursion order injective checked low
                   belowQ noVisible smaller fall first))⟩⟩
       · have noInterior (lo : 0 < q.val) (hi : q.val < w.length) : False := interior ⟨lo, hi⟩

@@ -85,18 +85,18 @@ theorem rising_paths_reversed (cut : TwoCeilingCut x g q)
     {h : RunIndex w → Nat} {hs : RunIndex v → Nat}
     {gaps : Gap w ≃ Gap v} {bound : Nat} {mirror : Bool} (spans : ReversedSpans x xs gaps bound mirror)
     (level : ∀ p, hs (gapRun v (gaps p)) = h (gapRun w p))
-    {side : Bool}
+    {side : Bool} {ceiling : Gap w}
     (paths : ∀ p : Gap w, DiagramCut.HasGap (fun t => 2 * x t) (2 * cut.left + 1) side p →
-      p ≠ g → p ≠ q → Rising x h p q) :
+      p ≠ g → p ≠ q → Rising x h p ceiling) :
     ∀ p : Gap v,
       DiagramCut.HasGap (fun t => 2 * xs t) (2 * (cut.reversed spans).left + 1) (side ^^ mirror) p →
-      p ≠ gaps g → p ≠ gaps q → Rising xs hs p (gaps q) := by
+      p ≠ gaps g → p ≠ gaps q → Rising xs hs p (gaps ceiling) := by
   intro p member pg pq
   obtain ⟨p, rfl⟩ := gaps.surjective p
   have source := paths p ((cut.hasGap_reversed_iff spans side p).mp member)
     (fun eq => pg (congrArg gaps eq)) (fun eq => pq (congrArg gaps eq))
   exact Relation.TransGen.lift gaps (fun a b edge =>
-    ⟨(spans.overlap a b).mpr edge.1, by rw [level a, level b]; exact edge.2⟩) p q source
+    ⟨(spans.overlap a b).mpr edge.1, by rw [level a, level b]; exact edge.2⟩) p ceiling source
 
 end MapFolding.ComponentAssembly.TwoCeilingCut
 
