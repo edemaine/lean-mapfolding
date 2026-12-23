@@ -1,0 +1,211 @@
+import MapFolding.TwoCeilingRisingAssembly
+import MapFolding.LowPrefixRayOrder
+
+/-! Use a shorter checked drawing for the part of a terminal exterior
+beyond its last separating ray. -/
+
+namespace MapFolding.ComponentAssembly.TwoCeilingCut
+
+open GluingCandidate RayDiagram RayFaceAccounting RayParity StackAssembly TunnelInsertion
+
+variable {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+variable {g q : Gap w}
+
+/-- Run data for clipping just beyond a ray in the doubled drawing.
+Below the lower ceiling, the earlier runs lie in the window and the
+later runs lie outside it. -/
+def HasLowPrefixClip (x : WordPoint w → Nat) (h : RunIndex w → Nat) (q : Gap w)
+    (j : Fin w.length) : Prop :=
+  let line := 2 * x (markerPoint j) + 1
+  let ceiling := h (gapRun w q)
+  ∃ (pre post : List Run) (r : Run) (lo bound : Nat),
+    drawWord (fun p => 2 * x p) h = pre ++ r :: post ∧
+    lo ≤ r.start ∧ r.start < line ∧ line < r.finish ∧
+    (∀ s ∈ pre, s.height < ceiling ∧ lo ≤ s.left ∧ s.right < line) ∧ r.height < ceiling ∧
+    (∀ s ∈ post, s.height < ceiling → s.right ≤ lo ∨ line < s.left) ∧
+    (∀ s ∈ pre ++ r :: post, s.right ≤ bound) ∧
+    IsSeparator (belowHeight (pre ++ r :: post) ceiling) lo ∧
+    (word (pre ++ [r.clipped lo line])).length = j.val + 1
+
+/-- The final upper ceiling has a separating exterior ray. Towards the
+lower ceiling there are only turns, and the farther block is the prefix
+of a clipped drawing. -/
+def HasClippedExteriorPrefix (x : WordPoint w → Nat) (h : RunIndex w → Nat) (g q : Gap w) : Prop :=
+  g.val = w.length ∧ ∃ j : Fin w.length,
+    j.val + 1 < q.val ∧ (w.get j).switchWalls = true ∧ goingRight w j.val = true ∧
+    (∀ k : Fin w.length, j < k → k.val < q.val → (w.get k).switchWalls = false) ∧
+    (∀ k : Fin w.length, k.val < q.val → k ≠ j → x (markerPoint k) ≠ x (markerPoint j)) ∧
+    (∀ p : Gap w, p.val < q.val → ¬ InGap x (markerPoint j) p) ∧
+    HasLowPrefixClip x h q j
+
+private theorem lowPrefixClip_order (order : WordDrawingOrder x h) (checked : check (drawWord x h) = true)
+    {j : Fin w.length} (ray : (w.get j).switchWalls = true) (clip : HasLowPrefixClip x h q j)
+    (left : ∀ p : Gap w, p ≤ j.castSucc → x (gapRight w p) ≤ x (markerPoint j))
+    (smaller : ∀ u : List Junction, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u)
+    (first : Bool) :
+    ∃ out : PartialWallOrder first w.get (Finset.Iic j.castSucc),
+      (∀ {p s : Gap w}, p ≤ j.castSucc → s ≤ j.castSucc →
+        GapOverlap x p s → h (gapRun w p) < h (gapRun w s) →
+        InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord s)) ∧
+      ∀ a, out.Exposed (j.val % 2) (a, j.castSucc) := by
+  obtain ⟨pre, post, r, lo, bound, drawn, rStart, begin, finish, before, rLow, after, within, separator, reads⟩ := clip
+  let y (p : WordPoint w) := 2 * x p
+  let line := 2 * x (markerPoint j) + 1
+  let runs := pre ++ r :: post
+  have ord : WordDrawingOrder y h := doubled_drawing_order order
+  change drawWord y h = runs at drawn
+  have valid : check runs = true := drawn ▸ doubled_drawing_checked checked
+  have fresh : line ∉ stationAbscissas runs := by
+    rw [← drawn, drawWord_stations]
+    rintro hm
+    obtain ⟨p, _, eq⟩ := List.mem_map.mp hm
+    change 2 * x p = 2 * x (markerPoint j) + 1 at eq
+    omega
+  have clear : ClearCut runs line := by
+    intro s mem m marked eq
+    obtain ⟨k, color, _, _, mark⟩ := drawWord_mark_origin_of_order ord (drawn.symm ▸ mem) marked
+    have coord := (congrArg Prod.fst mark).symm.trans eq
+    change 2 * x (markerPoint k) = 2 * x (markerPoint j) + 1 at coord
+    omega
+  obtain ⟨_, clipped⟩ := checked_low_prefix_window valid ⟨begin, finish⟩ before rLow rStart after within separator fresh clear
+  have rMem : r ∈ runs := List.mem_append_right _ List.mem_cons_self
+  have ordered := List.all_eq_true.mp (ordered_of_check valid) r rMem
+  have rLeft : lo ≤ r.left := by
+    simpa only [Run.left, min_eq_left (begin.trans finish).le] using rStart
+  obtain ⟨out, contains, exposed⟩ := exists_exposed_order_of_clipped_ray_prefix ord drawn ordered
+    ⟨begin, finish⟩ ⟨rLeft, within r rMem⟩ (clear r rMem) clipped reads ray (Nat.lt_succ_self _)
+    (fun p hp => Nat.mul_le_mul_left 2 (left p hp))
+    (fun _ hl => smaller _ (drawingInductionSize_lt_of_drawingSize_lt hl)) first
+  exact ⟨out, fun hp hs overlap lt => contains hp hs
+    ⟨Nat.mul_lt_mul_of_pos_left overlap.1 (by decide), Nat.mul_lt_mul_of_pos_left overlap.2 (by decide)⟩ lt, exposed⟩
+
+/-- The near exterior is swept under the lower ceiling. The farther
+exterior is recovered from the clipped prefix and joined at the ray. -/
+theorem enclosed_exterior_order_of_clipped_prefix (cut : TwoCeilingCut x q g)
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true) (separated : q.val + 1 < g.val)
+    (low : h (gapRun w q) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
+    (smaller : ∀ u : List Junction, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u)
+    (shape : HasClippedExteriorPrefix x h g q) (first : Bool) :
+    let exterior := DiagramCut.pieceColumns (x := fun p => 2 * x p)
+      (cut := 2 * cut.left + 1) (!goingRight w q.val)
+    ∃ out : PartialWallOrder first w.get exterior,
+      (∀ p : Wall w.length, out.coord p < 2 * (w.length + 1)) ∧
+      (∀ p s, p ∈ exterior → s ∈ exterior → h (gapRun w p) < h (gapRun w s) →
+        GapOverlap x p s → InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord s)) ∧
+      ∀ p ∈ exterior, p ≠ g → p ≠ q →
+        InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord q) := by
+  obtain ⟨terminal, j, before, ray, forward, near, distinct, noThrough, clip⟩ := shape
+  have endMin : min g.val q.val = q.val := min_eq_right (by omega)
+  have endMax : max g.val q.val = w.length := (max_eq_left (by omega)).trans terminal
+  have extJ : j.val < min g.val q.val ∨ max g.val q.val ≤ j.val := Or.inl (endMin.symm ▸ (Nat.lt_of_succ_lt before))
+  have noIncident : ¬ GapIncident q j := by
+    rintro (same | same)
+    · have eq : q.val = j.val := congrArg Fin.val same
+      omega
+    · have eq : q.val = j.val + 1 := congrArg Fin.val same
+      omega
+  have jBefore : ¬ q.val ≤ j.val := by omega
+  obtain ⟨split, atRay⟩ := cut.exists_exterior_ray_split_at order checked separated (Or.inl ⟨rfl, rfl⟩)
+    (Or.inr terminal) extJ ray noIncident
+    (fun k outside late => by
+      rw [endMin, endMax] at outside
+      exact near k (by simpa only [jBefore, ite_false] using late) (outside.resolve_right k.isLt.not_ge))
+    (fun k outside ne => by
+      rw [endMin, endMax] at outside
+      exact distinct k (outside.resolve_right k.isLt.not_ge) ne)
+    (fun p outside => by
+      rw [endMin, endMax] at outside
+      exact noThrough p (outside.resolve_right (Nat.not_lt_of_ge (Nat.le_of_lt_succ p.isLt))))
+  have memFar (p : Gap w) : p ∈ split.far ↔ p ≤ j.castSucc := by
+    change p ∈ split.far ↔ p.val ≤ j.val
+    simpa only [atRay, jBefore, ite_false] using split.farIndices p
+  have farIsPrefix : split.far = Finset.Iic j.castSucc := by ext p; rw [memFar, Finset.mem_Iic]
+  have left (p : Gap w) (before : p ≤ j.castSucc) :
+      x (gapRight w p) ≤ x (markerPoint j) := by
+    have side := split.farSide p ((memFar p).mpr before)
+    simpa only [atRay, jBefore, ite_false, forward, Bool.not_true, OnRaySide, Bool.false_eq_true, ↓reduceIte] using side
+  have farPort : split.farPort = j.castSucc := by
+    have p := (memFar _).mp split.farMem
+    rcases split.ports with ⟨_, far⟩ | ⟨far, _⟩
+    · rw [← far, atRay] at p
+      exact ((Nat.lt_succ_self _).not_ge p).elim
+    · exact far.symm.trans (congrArg Fin.castSucc atRay)
+  obtain ⟨outside, nests, free⟩ := lowPrefixClip_order order checked ray clip left smaller first
+  let far : PartialWallOrder first w.get split.far := farIsPrefix.symm ▸ outside
+  have coord : far.coord = outside.coord := by
+    generalize split.far = cols at farIsPrefix far
+    cases farIsPrefix
+    rfl
+  apply exists_enclosed_order_of_exterior_ray_split split order injective checked low below far
+  · intro p s hp hs ov ht
+    rw [coord]
+    exact nests ((memFar p).mp hp) ((memFar s).mp hs) ov ht
+  · intro a k kept page b
+    have prefixKept : RetainedCut (Finset.Iic j.castSucc) k := farIsPrefix ▸ kept
+    have pageEq : k.val % 2 = j.val % 2 := page.trans (congrArg (fun r : Fin w.length => r.val % 2) atRay)
+    change ¬ TunnelWallOrder.BetweenWalls (far.coord (link w.get k b).1)
+      (far.coord (link w.get k b).2) (far.coord (a, split.farPort))
+    rw [coord, farPort]
+    exact free a k prefixKept pageEq b
+
+/-- A final upper ceiling with a clipped exterior prefix can be
+assembled with a single cap on the rising interior. -/
+theorem exists_layout_of_final_ceiling_with_clipped_exterior (cut : TwoCeilingCut x g q)
+    (order : WordDrawingOrder x h) (injective : Function.Injective h)
+    (checked : check (drawWord x h) = true)
+    (low : h (gapRun w q) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
+    (smaller : ∀ u : List Junction, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u)
+    (clipped : cut.HasClippedOrders h)
+    (separated : ¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val))
+    (shape : HasClippedExteriorPrefix x h g q) (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  have terminal := shape.1
+  have enoughPrefix : 2 ≤ q.val := by
+    obtain ⟨j, before, _⟩ := shape.2
+    omega
+  have qb := q.isLt
+  have different : q.val ≠ g.val := Fin.val_injective.ne cut.different.symm
+  have space : q.val + 1 < g.val := by
+    have nonAdjacent := fun same => separated (Or.inr same)
+    omega
+  obtain ⟨bound, e, _, _, _, _, _, empty | ⟨valid, strip, orders, exterior⟩⟩ := clipped
+  · exact (separated empty.2).elim
+  have completeExterior := exterior
+  obtain ⟨words, beforeRead, _, _, long, _, ports, _, leftHeight, rightHeight, heading, _⟩ := exterior
+  have indices : words.leftPort.val < words.rightPort.val := by
+    change words.before.length < words.before.length + words.excursion.length
+    omega
+  have atPorts : words.leftPort = q ∧ words.rightPort = g := by
+    rcases ports with swapped | ordered
+    · rw [swapped.1, swapped.2] at indices
+      omega
+    · exact ordered
+  have rise : e.entering.height < e.leaving.height := by
+    rw [atPorts.1] at leftHeight
+    rw [atPorts.2] at rightHeight
+    rwa [← leftHeight, ← rightHeight]
+  have count : (e.pre.map (fun s : Run => s.marks.length + 1)).sum ≤
+      e.pre.length + 4 * (e.pre.map (fun s : Run => s.marks.length)).sum := by
+    induction e.pre with
+    | nil => simp
+    | cons r rs ih =>
+      simp only [List.map_cons, List.sum_cons, List.length_cons]
+      omega
+  have leftCount : words.before.length = q.val := congrArg Fin.val atPorts.1
+  have oneCap : InteriorCapsFit e .initial := Or.inl (by
+    simp only [ReturnCaps.cost, List.length_append, List.map_append, List.sum_append]
+    omega)
+  have cover : cut.HasEnclosedExteriorWallOrder h e := by
+    have dir : goingRight w q.val = e.entering.forward := by rwa [atPorts.1] at heading
+    unfold HasEnclosedExteriorWallOrder
+    dsimp only
+    rw [← dir]
+    exact fun first => cut.swap.enclosed_exterior_order_of_clipped_prefix order injective checked
+      space low below smaller shape first
+  exact cut.exists_layout_of_rising_exterior_order order injective low below completeExterior rise oneCap
+    (Or.inr terminal) cover first
+
+end MapFolding.ComponentAssembly.TwoCeilingCut

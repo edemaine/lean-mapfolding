@@ -9,13 +9,19 @@ open GluingCandidate RayDiagram RayFaceAccounting RayParity StackAssembly Tunnel
 
 variable {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
 
-private theorem exists_enclosed_order_of_exterior_ray_split {exterior : Finset (Gap w)} {inner outer : Gap w}
+/-- Join the sweep of the near columns to an exposed order of the
+farther columns, placing both inside the lower ceiling. -/
+theorem exists_enclosed_order_of_exterior_ray_split {exterior : Finset (Gap w)} {inner outer : Gap w}
     (split : ExteriorRaySplit x exterior inner outer)
     (order : WordDrawingOrder x h) (injective : Function.Injective h)
     (checked : check (drawWord x h) = true)
     (low : h (gapRun w inner) < h (gapRun w outer))
     (below : ∀ p : Gap w, p ≠ outer → p ≠ inner → h (gapRun w p) < h (gapRun w inner))
-    (first : Bool) :
+    {first : Bool} (farOrder : PartialWallOrder first w.get split.far)
+    (farNests : ∀ {p q}, p ∈ split.far → q ∈ split.far → GapOverlap x p q →
+      h (gapRun w p) < h (gapRun w q) →
+      InsideTunnel (coordinateInterval farOrder.coord p) (coordinateInterval farOrder.coord q))
+    (farFree : ∀ a, farOrder.Exposed (split.ray.val % 2) (a, split.farPort)) :
     ∃ out : PartialWallOrder first w.get exterior,
       (∀ p : Wall w.length, out.coord p < 2 * (w.length + 1)) ∧
       (∀ p q, p ∈ exterior → q ∈ exterior → h (gapRun w p) < h (gapRun w q) →
@@ -37,11 +43,6 @@ private theorem exists_enclosed_order_of_exterior_ray_split {exterior : Finset (
     rcases split.ports with ⟨left, right⟩ | ⟨left, right⟩
     · exact ((port.imp (·.trans left) (·.trans right))).resolve_right avoid
     · exact ((port.imp (·.trans left) (·.trans right))).resolve_left avoid
-  have farPort {p : Gap w} (hp : p ∈ split.far) (port : GapIncident p j) : p = split.farPort := by
-    have avoid : p ≠ split.nearPort := fun eq => Finset.disjoint_left.mp split.apart split.nearMem (eq ▸ hp)
-    rcases split.ports with ⟨left, right⟩ | ⟨left, right⟩
-    · exact ((port.imp (·.trans left) (·.trans right))).resolve_left avoid
-    · exact ((port.imp (·.trans left) (·.trans right))).resolve_right avoid
   have notOuter {p : Gap w} (port : GapIncident p j) : p ≠ outer := by
     have endpoints : p ∈ split.near ∪ split.far := by
       rcases split.ports with ⟨left, right⟩ | ⟨left, right⟩
@@ -112,34 +113,18 @@ private theorem exists_enclosed_order_of_exterior_ray_split {exterior : Finset (
         change k = j at eq
         subst k
         exact Bool.noConfusion (split.rayKind.symm.trans (split.nearTurns j (split.retainedNear j kept))))
-  obtain ⟨farForest, farContains, _⟩ := exists_turn_forest_of_ports_clear_of_same_page_turns
-    (leaves := leaves) order injective (fun {_ _} => stations) checked split.farTurns
-    (fun k eq kept => by subst k; exact Bool.noConfusion (split.rayKind.symm.trans (split.farTurns j kept)))
-    split.farPhase none (by intro g eq; contradiction)
-    (by
-      intro k p l eq hp port kept _
-      subst k
-      rw [farPort hp port]
-      exact split.farClear kept)
-  obtain ⟨farOrder, farNests, farFree⟩ := farContains.exists_wall_order (first := first) split.farTurns
-    (fun k eq kept => by
-      change k = j at eq
-      subst k
-      exact Bool.noConfusion (split.rayKind.symm.trans (split.farTurns j kept)))
   have nearIn : split.nearPort ∈ primary := Finset.mem_insert_of_mem split.nearMem
   have innerIn : inner ∈ primary := Finset.mem_insert_of_mem split.innerMem
   have outerIn : outer ∈ primary := Finset.mem_insert_self _ _
   have nearIncident : GapIncident split.nearPort j :=
     split.ports.elim (fun p => Or.inl p.1.symm) (fun p => Or.inr p.2.symm)
-  have farIncident : GapIncident split.farPort j :=
-    split.ports.elim (fun p => Or.inr p.2.symm) (fun p => Or.inl p.1.symm)
   have disjoint : Disjoint primary split.far := Finset.disjoint_left.mpr (fun _ hp hq =>
     (Finset.mem_insert.mp hp).elim (noFar hq) (fun hn => Finset.disjoint_left.mp split.apart hn hq))
   obtain ⟨joined, bounded, keepsBase, keepsFar, insideOfPort, _⟩ := exists_order_of_one_ray
     base farOrder disjoint nearIn split.farMem split.ports split.rayKind
     (fun k hm => (split.classify k (split.partition ▸ hm)).imp_right
       (fun hs => hs.imp (fun nk => ⟨Finset.mem_insert_of_mem nk.1, Finset.mem_insert_of_mem nk.2⟩) id))
-    (baseFree j rfl nearIncident nearIn) (farFree j rfl farIncident split.farMem)
+    (baseFree j rfl nearIncident nearIn) farFree
   have insideInner {p : Gap w} (pm : p ∈ primary ∪ split.far)
       (po : p ≠ outer) (pi : p ≠ inner) :
       InsideTunnel (coordinateInterval joined.coord p) (coordinateInterval joined.coord inner) := by
@@ -203,7 +188,34 @@ theorem enclosed_exterior_order_of_one_ray {a b inner outer : Gap w}
         GapOverlap x p q → InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord q)) ∧
       ∀ p ∈ exterior, p ≠ outer → p ≠ inner →
         InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord inner) := by
-  obtain ⟨split⟩ := cut.exists_exterior_ray_split order checked before ports terminal shape
-  exact exists_enclosed_order_of_exterior_ray_split split order injective checked low below first
+  obtain ⟨j, outside, ray, noIncident, onlyTurns, noThrough⟩ := shape
+  have stations {s t} := drawWord_stations_separate_of_check order checked (s := s) (t := t)
+  obtain ⟨split, splitRay⟩ := cut.exists_exterior_ray_split_at order checked before ports terminal outside ray noIncident
+    (fun k out idx => onlyTurns k out (fun eq => by subst k; split at idx <;> exact (lt_irrefl _) idx))
+    (fun k out ne => marker_ne_of_turn_ray (fun {_ _} => stations) (onlyTurns k out ne) ray) noThrough
+  have farTurns (k : Fin w.length) (kept : RetainedCut split.far k) : (w.get k).switchWalls = false :=
+    onlyTurns k (split.farRetained k kept).1 (splitRay ▸ (split.farRetained k kept).2)
+  let leaves (k : Fin w.length) := k = split.ray
+  have notRetained (k : Fin w.length) (eq : leaves k) (kept : RetainedCut split.far k) : False :=
+    (split.farRetained k kept).2 eq
+  have farPort {p : Gap w} (hp : p ∈ split.far) (port : GapIncident p split.ray) : p = split.farPort := by
+    have avoid : p ≠ split.nearPort := fun eq => Finset.disjoint_left.mp split.apart split.nearMem (eq ▸ hp)
+    rcases split.ports with ⟨left, right⟩ | ⟨left, right⟩
+    · exact (port.imp (·.trans left) (·.trans right)).resolve_left avoid
+    · exact (port.imp (·.trans left) (·.trans right)).resolve_right avoid
+  obtain ⟨forest, contains, _⟩ := exists_turn_forest_of_ports_clear_of_same_page_turns
+    (leaves := leaves) order injective (fun {_ _} => stations) checked farTurns notRetained
+    (split.farPhase farTurns) none (by intro g eq; contradiction)
+    (by
+      intro k p l eq hp port kept _
+      change k = split.ray at eq
+      subst k
+      rw [farPort hp port]
+      exact split.farClear kept)
+  obtain ⟨farOrder, farNests, farFree⟩ := contains.exists_wall_order (first := first) farTurns notRetained
+  have farIncident : GapIncident split.farPort split.ray :=
+    split.ports.elim (fun p => Or.inr p.2.symm) (fun p => Or.inl p.1.symm)
+  exact exists_enclosed_order_of_exterior_ray_split split order injective checked low below farOrder farNests
+    (farFree split.ray rfl farIncident split.farMem)
 
 end MapFolding.ComponentAssembly.TwoCeilingCut

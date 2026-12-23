@@ -91,28 +91,18 @@ theorem sides_at_exterior_ray {j : Fin w.length}
     simp only [OnRaySide, gapLeft, gapRight, Fin.val_castSucc, Fin.val_succ, go, ← same,
       Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte] <;> exact ⟨le_rfl, le_rfl⟩
 
-/-- A turn interval stays on one side of a ray if none of its columns
-passes through the ray. -/
-theorem onRaySide_iff_of_turn_interval (order : WordDrawingOrder x h)
-    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
-    {j : Fin w.length} (ray : (w.get j).switchWalls = true)
+/-- An interval stays on one side of a ray if its columns do not pass
+through the ray and its internal junctions have different abscissas. -/
+theorem onRaySide_iff_of_interval (order : WordDrawingOrder x h) {j : Fin w.length}
     {p q : Gap w} (le : p ≤ q) (right : Bool)
     (noThrough : ∀ a : Gap w, p ≤ a → a ≤ q → ¬ InGap x (markerPoint j) a)
-    (turns : ∀ k : Fin w.length, p ≤ k.castSucc → k.succ ≤ q →
-      (w.get k).switchWalls = false) :
+    (distinct : ∀ k : Fin w.length, p ≤ k.castSucc → k.succ ≤ q →
+      x (markerPoint k) ≠ x (markerPoint j)) :
     OnRaySide x (x (markerPoint j)) right p ↔ OnRaySide x (x (markerPoint j)) right q := by
-  have neighbors {k : Fin w.length} (turn : (w.get k).switchWalls = false)
+  have neighbors {k : Fin w.length} (different : x (markerPoint k) ≠ x (markerPoint j))
       (left : ¬ InGap x (markerPoint j) k.castSucc) (after : ¬ InGap x (markerPoint j) k.succ) :
       OnRaySide x (x (markerPoint j)) right k.castSucc ↔
         OnRaySide x (x (markerPoint j)) right k.succ := by
-    have atStation : IsStation w (markerPoint k) := by
-      have index : (markerPoint k).val - 1 = k.val := by simp [markerPoint]
-      rw [IsStation, index, List.getElem?_eq_getElem k.isLt]
-      change w[k.val].switchWalls = false at turn
-      cases tag : w[k.val] <;> simp [tag, Junction.switchWalls] at turn ⊢
-    have different : x (markerPoint k) ≠ x (markerPoint j) :=
-      fun eq => markerPoint_not_station ((switchWalls_eq_isRay j).symm.trans ray)
-        (stations atStation eq ▸ atStation)
     obtain ⟨a, ha⟩ := sides_of_no_through left
     obtain ⟨b, hb⟩ := sides_of_no_through after
     have decideSide {g : Gap w} (incident : GapIncident g k) {s : Bool}
@@ -142,8 +132,32 @@ theorem onRaySide_iff_of_turn_interval (order : WordDrawingOrder x h)
         change p.val ≠ k.val + 1 at ne
         exact show p.val ≤ k.val by omega
       exact (ih earlier (fun a ap aq => noThrough a ap (aq.trans k.castSucc_le_succ))
-        (fun l before after => turns l before (after.trans k.castSucc_le_succ))).trans
-        (neighbors (turns k earlier le_rfl) (noThrough _ earlier k.castSucc_le_succ) (noThrough _ le le_rfl))
+        (fun l before after => distinct l before (after.trans k.castSucc_le_succ))).trans
+        (neighbors (distinct k earlier le_rfl) (noThrough _ earlier k.castSucc_le_succ) (noThrough _ le le_rfl))
+
+theorem marker_ne_of_turn_ray (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    {j k : Fin w.length} (turn : (w.get k).switchWalls = false) (ray : (w.get j).switchWalls = true) :
+    x (markerPoint k) ≠ x (markerPoint j) := by
+  have atStation : IsStation w (markerPoint k) := by
+    have index : (markerPoint k).val - 1 = k.val := by simp [markerPoint]
+    rw [IsStation, index, List.getElem?_eq_getElem k.isLt]
+    change w[k.val].switchWalls = false at turn
+    cases tag : w[k.val] <;> simp [tag, Junction.switchWalls] at turn ⊢
+  exact fun eq => markerPoint_not_station ((switchWalls_eq_isRay j).symm.trans ray)
+    (stations atStation eq ▸ atStation)
+
+/-- A turn interval stays on one side of a ray if none of its columns
+passes through the ray. -/
+theorem onRaySide_iff_of_turn_interval (order : WordDrawingOrder x h)
+    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
+    {j : Fin w.length} (ray : (w.get j).switchWalls = true)
+    {p q : Gap w} (le : p ≤ q) (right : Bool)
+    (noThrough : ∀ a : Gap w, p ≤ a → a ≤ q → ¬ InGap x (markerPoint j) a)
+    (turns : ∀ k : Fin w.length, p ≤ k.castSucc → k.succ ≤ q →
+      (w.get k).switchWalls = false) :
+    OnRaySide x (x (markerPoint j)) right p ↔ OnRaySide x (x (markerPoint j)) right q :=
+  onRaySide_iff_of_interval order le right noThrough
+    (fun k lo hi => marker_ne_of_turn_ray (fun {_ _} => stations) (turns k lo hi) ray)
 
 /-- Two rays at distinct abscissas separating the same turn interval
 use opposite folded pages. -/

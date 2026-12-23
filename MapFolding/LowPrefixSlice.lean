@@ -20,20 +20,21 @@ private theorem left_mem_of_prefix_join {pre : List Run} {r u v : Run}
 /-- A fresh cut crosses just the last run of the retained prefix below
 the height bound. The front slice is connected and retains the ray
 conditions, even when excluded higher runs also cross the cut. -/
-theorem checked_low_prefix_slice {pre post : List Run} {r : Run} {line bound ceiling : Nat}
+theorem checked_low_prefix_window {pre post : List Run} {r : Run} {lo line bound ceiling : Nat}
     (checked : check (pre ++ r :: post) = true)
     (cross : r.start < line ∧ line < r.finish)
-    (before : ∀ s ∈ pre, s.height < ceiling ∧ s.right < line)
-    (rLow : r.height < ceiling)
-    (after : ∀ s ∈ post, s.height < ceiling → line < s.left)
+    (before : ∀ s ∈ pre, s.height < ceiling ∧ lo ≤ s.left ∧ s.right < line)
+    (rLow : r.height < ceiling) (rLeft : lo ≤ r.start)
+    (after : ∀ s ∈ post, s.height < ceiling → s.right ≤ lo ∨ line < s.left)
     (within : ∀ s ∈ pre ++ r :: post, s.right ≤ bound)
+    (lowerSeparator : IsSeparator (belowHeight (pre ++ r :: post) ceiling) lo)
     (fresh : line ∉ stationAbscissas (pre ++ r :: post))
     (clear : ClearCut (pre ++ r :: post) line) :
-    let retained := pre ++ [r.clipped 0 line]
-    slice (belowHeight (pre ++ r :: post) ceiling) 0 line = retained ∧ check retained = true := by
+    let retained := pre ++ [r.clipped lo line]
+    slice (belowHeight (pre ++ r :: post) ceiling) lo line = retained ∧ check retained = true := by
   let runs := pre ++ r :: post
   let low := belowHeight runs ceiling
-  let trimmed := r.clipped 0 line
+  let trimmed := r.clipped lo line
   let retained := pre ++ [trimmed]
   have original := RunConditions.of_check checked
   have path := RunConnections.of_check checked
@@ -41,37 +42,37 @@ theorem checked_low_prefix_slice {pre post : List Run} {r : Run} {line bound cei
   have rBounds : r.left = r.start ∧ r.right = r.finish := by
     have direction := cross.1.trans cross.2
     exact ⟨Nat.min_eq_left direction.le, Nat.max_eq_right direction.le⟩
-  have rPositive : max 0 r.left < min line r.right := by
-    simp [rBounds.1, rBounds.2, cross.1, cross.2.le]
+  have rPositive : max lo r.left < min line r.right := by
+    simp [rBounds.1, rBounds.2, max_eq_right rLeft, cross.1, cross.2.le]
   have trimStart : trimmed.start = r.start := by
     have dir : r.forward = true := decide_eq_true (cross.1.trans cross.2)
-    simp [trimmed, Run.clipped, dir, rBounds.1]
+    simp [trimmed, Run.clipped, dir, rBounds.1, max_eq_right rLeft]
   have trimFinish : trimmed.finish = line := by
     have dir : r.forward = true := decide_eq_true (cross.1.trans cross.2)
     simp [trimmed, Run.clipped, dir, rBounds.2, cross.2.le]
   have preMem (s : Run) (sm : s ∈ pre) : s ∈ runs := List.mem_append_left _ sm
-  have preBounds (s : Run) (sm : s ∈ pre) : 0 ≤ s.left ∧ s.right ≤ line :=
-    ⟨Nat.zero_le _, (before s sm).2.le⟩
+  have preBounds (s : Run) (sm : s ∈ pre) : lo ≤ s.left ∧ s.right ≤ line :=
+    ⟨(before s sm).2.1, (before s sm).2.2.le⟩
   have preOrdered (s : Run) (sm : s ∈ pre) : s.wellOrdered = true :=
     List.all_eq_true.mp original.ordered s (preMem s sm)
-  have prePositive (s : Run) (sm : s ∈ pre) : max 0 s.left < min line s.right := by
+  have prePositive (s : Run) (sm : s ∈ pre) : max lo s.left < min line s.right := by
     have width := s.start_ne_finish (preOrdered s sm)
     have atS := preBounds s sm
-    rw [Nat.zero_max, Nat.min_eq_right atS.2]
+    rw [Nat.max_eq_right atS.1, Nat.min_eq_right atS.2]
     unfold Run.left Run.right
     omega
-  have preMap : pre.map (fun s => s.clipped 0 line) = pre := by
+  have preMap : pre.map (fun s => s.clipped lo line) = pre := by
     calc
       _ = pre.map id := List.map_congr_left (fun s sm =>
         Run.clipped_eq_self_of_bounds (preOrdered s sm) (preBounds s sm))
       _ = pre := List.map_id _
-  have identifies : slice low 0 line = retained := by
+  have identifies : slice low lo line = retained := by
     have keep : (pre.filter (fun s : Run => s.height < ceiling)).filter
-        (fun s => max 0 s.left < min line s.right) = pre := by
+        (fun s => max lo s.left < min line s.right) = pre := by
       rw [List.filter_eq_self.mpr (fun s sm => decide_eq_true (before s sm).1)]
       exact List.filter_eq_self.mpr (fun s sm => decide_eq_true (prePositive s sm))
     have removed : (post.filter (fun s : Run => s.height < ceiling)).filter
-        (fun s => max 0 s.left < min line s.right) = [] := by
+        (fun s => max lo s.left < min line s.right) = [] := by
       apply List.filter_eq_nil_iff.mpr
       intro s mem
       have hs := List.mem_filter.mp mem
@@ -83,9 +84,6 @@ theorem checked_low_prefix_slice {pre post : List Run} {r : Run} {line bound cei
       decide_true, ↓reduceIte, keep, removed, List.map_append, List.map_cons, List.map_nil, preMap, retained, trimmed]
   have hi : line < bound := cross.2.trans_le (rBounds.2 ▸ within r rMem)
   have lowMem {s : Run} (sm : s ∈ low) : s ∈ runs ∧ s.height < ceiling := mem_belowHeight.mp sm
-  have noZero : IsSeparator low 0 := by
-    intro _ _ _ _ _ split
-    exact Nat.not_lt_zero _ split.1
   have noBound : IsSeparator low bound := by
     intro s sm a b seg split
     have order := List.all_eq_true.mp original.ordered s (lowMem sm).1
@@ -94,10 +92,11 @@ theorem checked_low_prefix_slice {pre post : List Run} {r : Run} {line bound cei
   have apart {s : Run} (sm : s ∈ low) (ne : s ≠ r) : s.right < line ∨ line < s.left := by
     obtain ⟨mem, height⟩ := lowMem sm
     rcases List.mem_append.mp mem with preS | postS
-    · exact Or.inl (before s preS).2
-    · exact Or.inr (after s ((List.mem_cons.mp postS).resolve_left ne) height)
+    · exact Or.inl (before s preS).2.2
+    · exact (after s ((List.mem_cons.mp postS).resolve_left ne) height).imp_left
+        (fun hs => hs.trans_lt (rLeft.trans_lt cross.1))
   have conditions : RunConditions retained := identifies ▸
-    ((original.belowHeight ceiling).slice_at_isolated_cut (Nat.zero_lt_of_lt cross.1) hi noZero noBound
+    ((original.belowHeight ceiling).slice_at_isolated_cut (rLeft.trans_lt cross.1) hi lowerSeparator noBound
       (by
         intro s sm a b seg lo hi t tm below
         have order := List.all_eq_true.mp original.ordered s (lowMem sm).1
@@ -111,7 +110,7 @@ theorem checked_low_prefix_slice {pre post : List Run} {r : Run} {line bound cei
           rw [tEq, eq] at below
           exact below.false
         rcases apart tm ne with right | left <;> omega)).1
-  have mapClipped : retained = (pre ++ [r]).map (fun s => s.clipped 0 line) := by
+  have mapClipped : retained = (pre ++ [r]).map (fun s => s.clipped lo line) := by
     simp [retained, preMap, trimmed]
   have stations : stationAbscissas retained = (stationAbscissas runs).take (pre.length + 1) ++ [line] := by
     cases pre <;> simp [stationAbscissas, retained, runs, trimStart, trimFinish]
@@ -123,7 +122,7 @@ theorem checked_low_prefix_slice {pre post : List Run} {r : Run} {line bound cei
     · intro a b pair
       rw [mapClipped, ← List.map_tail, List.zip_map] at pair
       obtain ⟨⟨u, v⟩, old, eq⟩ := List.mem_map.mp pair
-      change (u.clipped 0 line, v.clipped 0 line) = (a, b) at eq
+      change (u.clipped lo line, v.clipped lo line) = (a, b) at eq
       obtain ⟨ha, hb⟩ := Prod.mk.inj eq
       subst a
       subst b
@@ -133,17 +132,18 @@ theorem checked_low_prefix_slice {pre post : List Run} {r : Run} {line bound cei
       have uIn := left_mem_of_prefix_join old
       have vIn : v ∈ pre ∨ v = r :=
         (List.mem_append.mp (List.mem_of_mem_tail (List.of_mem_zip old).2)).imp_right List.mem_singleton.mp
+      have uLeft : lo ≤ u.finish := (preBounds u uIn).1.trans (min_le_right _ _)
       have uFinish : u.finish ≤ line := (Nat.le_max_right _ _).trans (preBounds u uIn).2
       rw [← identifies]
       have joinLow : joins low u v = true := by
         change joins (belowHeight runs ceiling) u v = true
         rw [joins_belowHeight (before u uIn).1 (vIn.elim (fun hv => (before v hv).1) (fun eq => eq ▸ rLow))]
         exact joins_of_check checked inRuns
-      apply joins_slice_of_join joinLow (Nat.zero_le _) uFinish (prePositive u uIn)
+      apply joins_slice_of_join joinLow uLeft uFinish (prePositive u uIn)
       exact vIn.elim (prePositive v) (fun eq => eq ▸ rPositive)
     · intro s sm m mm atStation
       obtain ⟨old, inLow, _, rfl⟩ := mem_slice.mp (identifies.symm ▸ sm)
-      have previous := List.mem_of_mem_filter ((Run.clipped_marks old 0 line) ▸ mm)
+      have previous := List.mem_of_mem_filter ((Run.clipped_marks old lo line) ▸ mm)
       rw [stations] at atStation
       rcases List.mem_append.mp atStation with earlier | ending
       · exact path.marks old (lowMem inLow).1 m previous (List.mem_of_mem_take earlier)
@@ -156,46 +156,100 @@ theorem checked_low_prefix_slice {pre post : List Run} {r : Run} {line bound cei
     simp only [simpleCenterline, Bool.and_eq_true] at dir
     simpa [retained] using dir.1.1.1.1.1.2
 
-private theorem splice_forward_clips {r : Run} {line bound : Nat}
+/-- The low-prefix window starting at zero. -/
+theorem checked_low_prefix_slice {pre post : List Run} {r : Run} {line bound ceiling : Nat}
+    (checked : check (pre ++ r :: post) = true)
+    (cross : r.start < line ∧ line < r.finish)
+    (before : ∀ s ∈ pre, s.height < ceiling ∧ s.right < line)
+    (rLow : r.height < ceiling)
+    (after : ∀ s ∈ post, s.height < ceiling → line < s.left)
+    (within : ∀ s ∈ pre ++ r :: post, s.right ≤ bound)
+    (fresh : line ∉ stationAbscissas (pre ++ r :: post))
+    (clear : ClearCut (pre ++ r :: post) line) :
+    let retained := pre ++ [r.clipped 0 line]
+    slice (belowHeight (pre ++ r :: post) ceiling) 0 line = retained ∧ check retained = true :=
+  checked_low_prefix_window checked cross
+    (fun s sm => ⟨(before s sm).1, Nat.zero_le _, (before s sm).2⟩) rLow (Nat.zero_le _)
+    (fun s sm low => Or.inr (after s sm low)) within
+    (fun _ _ _ _ _ pass => (Nat.not_lt_zero _) pass.1) fresh clear
+
+private theorem splice_forward_clips {r : Run} {lo line bound : Nat}
     (ordered : r.wellOrdered = true) (cross : r.start < line ∧ line < r.finish)
-    (bounded : r.right ≤ bound) (clear : ∀ m ∈ r.marks, m.1 ≠ line) :
-    (r.clipped 0 line).splice (r.clipped line bound) = r := by
+    (bounded : lo ≤ r.left ∧ r.right ≤ bound) (clear : ∀ m ∈ r.marks, m.1 ≠ line) :
+    (r.clipped lo line).splice (r.clipped line bound) = r := by
   have direction := cross.1.trans cross.2
   have atLine : r.left < line ∧ line < r.right := by
     simpa only [Run.left, Run.right, Nat.min_eq_left direction.le, Nat.max_eq_right direction.le] using cross
   simpa only [cross.1, ↓reduceIte] using
-    r.splice_clipped_in_traversal_order ordered atLine ⟨Nat.zero_le _, bounded⟩ clear
+    r.splice_clipped_in_traversal_order ordered atLine bounded clear
 
 /-- The words of the clipped prefix and the remainder recombine without
 inserting a junction at the cut. -/
-theorem word_clip_prefix {pre post : List Run} {r : Run} {line bound : Nat}
+theorem word_clip_prefix_window {pre post : List Run} {r : Run} {lo line bound : Nat}
     (ordered : r.wellOrdered = true) (cross : r.start < line ∧ line < r.finish)
-    (bounded : r.right ≤ bound) (clear : ∀ m ∈ r.marks, m.1 ≠ line) :
-    word (pre ++ r :: post) = word (pre ++ [r.clipped 0 line]) ++ word (r.clipped line bound :: post) := by
-  have heights : (r.clipped 0 line).height = (r.clipped line bound).height := by
+    (bounded : lo ≤ r.left ∧ r.right ≤ bound) (clear : ∀ m ∈ r.marks, m.1 ≠ line) :
+    word (pre ++ r :: post) = word (pre ++ [r.clipped lo line]) ++ word (r.clipped line bound :: post) := by
+  have heights : (r.clipped lo line).height = (r.clipped line bound).height := by
     simp only [Run.clipped_height]
   have words := word_splice pre post heights
   rwa [splice_forward_clips ordered cross bounded clear] at words
 
+theorem word_clip_prefix {pre post : List Run} {r : Run} {line bound : Nat}
+    (ordered : r.wellOrdered = true) (cross : r.start < line ∧ line < r.finish)
+    (bounded : r.right ≤ bound) (clear : ∀ m ∈ r.marks, m.1 ≠ line) :
+    word (pre ++ r :: post) = word (pre ++ [r.clipped 0 line]) ++ word (r.clipped line bound :: post) :=
+  word_clip_prefix_window ordered cross ⟨Nat.zero_le _, bounded⟩ clear
+
+private theorem junction_abscissas_splice (pre post : List Run) (a b : Run) :
+    junctionAbscissas (pre ++ a.splice b :: post) =
+      junctionAbscissas (pre ++ [a]) ++ junctionAbscissas (b :: post) := by
+  have cons (r : Run) {tail : List Run} (nonempty : tail ≠ []) :
+      junctionAbscissas (r :: tail) = r.marks.map Prod.fst ++ [r.finish] ++ junctionAbscissas tail := by
+    cases tail <;> simp_all [junctionAbscissas]
+  induction pre with
+  | nil => cases post <;> simp [junctionAbscissas, Run.splice, List.append_assoc]
+  | cons r pre ih =>
+    simp only [List.cons_append, cons r (by simp : pre ++ a.splice b :: post ≠ []),
+      cons r (by simp : pre ++ [a] ≠ []), ih, List.append_assoc]
+
+/-- The clipped prefix and the remainder retain the original junction
+abscissas in traversal order. -/
+theorem junction_abscissas_clip_prefix {pre post : List Run} {r : Run} {lo line bound : Nat}
+    (ordered : r.wellOrdered = true) (cross : r.start < line ∧ line < r.finish)
+    (bounded : lo ≤ r.left ∧ r.right ≤ bound) (clear : ∀ m ∈ r.marks, m.1 ≠ line) :
+    junctionAbscissas (pre ++ r :: post) =
+      junctionAbscissas (pre ++ [r.clipped lo line]) ++ junctionAbscissas (r.clipped line bound :: post) := by
+  have coordinates := junction_abscissas_splice pre post (r.clipped lo line) (r.clipped line bound)
+  rwa [splice_forward_clips ordered cross bounded clear] at coordinates
+
 /-- All complete gaps in the clipped prefix retain their original
 heights and endpoints. The final gap of the prefix ends at the cut. -/
+theorem traversal_data_clip_prefix_window {pre post : List Run} {r : Run} {lo line bound : Nat}
+    (ordered : r.wellOrdered = true) (cross : r.start < line ∧ line < r.finish)
+    (bounded : lo ≤ r.left ∧ r.right ≤ bound) (clear : ∀ m ∈ r.marks, m.1 ≠ line) :
+    let data := fun (runs : List Run) => (Segment.all runs).map (fun s => (s.run.height, s.traversalEndpoints))
+    ∃ (prefixData suffixData : List (Nat × Nat × Nat)) (start finish : Nat),
+      data (pre ++ r :: post) = prefixData ++ (r.height, start, finish) :: suffixData ∧
+      data (pre ++ [r.clipped lo line]) = prefixData ++ [(r.height, start, line)] := by
+  have direction : r.forward = true := decide_eq_true (cross.1.trans cross.2)
+  have left : r.left = r.start := Nat.min_eq_left (cross.1.trans cross.2).le
+  have right : r.right = r.finish := Nat.max_eq_right (cross.1.trans cross.2).le
+  have meet : (r.clipped lo line).finish = line ∧ (r.clipped line bound).start = line := by
+    simp [Run.clipped, direction, left, right, cross.1.le, cross.2.le]
+  have heights : (r.clipped lo line).height = (r.clipped line bound).height := by
+    simp only [Run.clipped_height]
+  obtain ⟨prefixData, suffixData, start, finish, original, trimmed, _⟩ := traversal_data_of_splice pre post heights meet
+  rw [splice_forward_clips ordered cross bounded clear] at original
+  exact ⟨prefixData, suffixData, start, finish, by simpa only [Run.clipped_height] using original,
+    by simpa only [Run.clipped_height] using trimmed⟩
+
 theorem traversal_data_clip_prefix {pre post : List Run} {r : Run} {line bound : Nat}
     (ordered : r.wellOrdered = true) (cross : r.start < line ∧ line < r.finish)
     (bounded : r.right ≤ bound) (clear : ∀ m ∈ r.marks, m.1 ≠ line) :
     let data := fun (runs : List Run) => (Segment.all runs).map (fun s => (s.run.height, s.traversalEndpoints))
     ∃ (prefixData suffixData : List (Nat × Nat × Nat)) (start finish : Nat),
       data (pre ++ r :: post) = prefixData ++ (r.height, start, finish) :: suffixData ∧
-      data (pre ++ [r.clipped 0 line]) = prefixData ++ [(r.height, start, line)] := by
-  have direction : r.forward = true := decide_eq_true (cross.1.trans cross.2)
-  have left : r.left = r.start := Nat.min_eq_left (cross.1.trans cross.2).le
-  have right : r.right = r.finish := Nat.max_eq_right (cross.1.trans cross.2).le
-  have meet : (r.clipped 0 line).finish = line ∧ (r.clipped line bound).start = line := by
-    simp [Run.clipped, direction, left, right, cross.1.le, cross.2.le]
-  have heights : (r.clipped 0 line).height = (r.clipped line bound).height := by
-    simp only [Run.clipped_height]
-  obtain ⟨prefixData, suffixData, start, finish, original, trimmed, _⟩ := traversal_data_of_splice pre post heights meet
-  rw [splice_forward_clips ordered cross bounded clear] at original
-  exact ⟨prefixData, suffixData, start, finish, by simpa only [Run.clipped_height] using original,
-    by simpa only [Run.clipped_height] using trimmed⟩
+      data (pre ++ [r.clipped 0 line]) = prefixData ++ [(r.height, start, line)] :=
+  traversal_data_clip_prefix_window ordered cross ⟨Nat.zero_le _, bounded⟩ clear
 
 end MapFolding.RayDiagram

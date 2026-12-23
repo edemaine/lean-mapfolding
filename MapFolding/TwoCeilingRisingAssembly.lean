@@ -25,6 +25,19 @@ def HasExteriorUnderLowerCeiling (cut : TwoCeilingCut x g q) (h : RunIndex w →
     p ≠ g → p ≠ q → Rising x h p q) ∨
     (check (drawWord x h) = true ∧ (ExteriorTurnsOnly g q ∨ ExteriorSingleSeparatingRay x g q))
 
+/-- An exterior order preserves the diagram's nesting and places every
+private gap within the lower ceiling. -/
+def HasEnclosedExteriorWallOrder (cut : TwoCeilingCut x g q) (h : RunIndex w → Nat)
+    (e : TwoRayExcursion (drawWord (fun p => 2 * x p) h) (2 * cut.left + 1)) : Prop :=
+  let exterior := DiagramCut.pieceColumns (x := fun p => 2 * x p)
+    (cut := 2 * cut.left + 1) (!e.entering.forward)
+  ∀ first : Bool, ∃ out : PartialWallOrder first w.get exterior,
+    (∀ p : Wall w.length, out.coord p < 2 * (w.length + 1)) ∧
+    (∀ p s, p ∈ exterior → s ∈ exterior → h (gapRun w p) < h (gapRun w s) →
+      GapOverlap x p s → InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord s)) ∧
+    ∀ p ∈ exterior, p ≠ g → p ≠ q →
+      InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord q)
+
 /-- The uncapped order uses paths to the lower ceiling for exposure.
 With one cap, the order only needs paths to the upper ceiling. -/
 def HasInteriorAssembly (cut : TwoCeilingCut x g q) (h : RunIndex w → Nat)
@@ -126,7 +139,8 @@ private theorem exists_layout_of_rising_cut_orders (cut : TwoCeilingCut x g q)
       let outside (p : Gap w) := DiagramCut.HasGap (fun t => 2 * x t) (2 * cut.left + 1) (!e.entering.forward) p
       ((caps ≠ .both → ∀ p : Gap w, inside p → p ≠ g → p ≠ q → Rising x h p (if caps = .none then q else g)) ∧
         (∀ p : Gap w, outside p → p ≠ g → p ≠ q → Rising x h p g)) ∨
-        (caps = .initial ∧ (g.val = 0 ∨ g.val = w.length) ∧ cut.HasExteriorUnderLowerCeiling h e))
+        (caps = .initial ∧ (g.val = 0 ∨ g.val = w.length) ∧
+          (cut.HasExteriorUnderLowerCeiling h e ∨ cut.HasEnclosedExteriorWallOrder h e)))
     (first : Bool) : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
   obtain ⟨words, _, _, _, long, _, ports, opposite, leftHeight, rightHeight, heading, exterior, interior, _, outOrders, inOrders⟩ := fits
   obtain ⟨inside, inBound, inNested, exposed⟩ := inOrders rise caps enough first
@@ -181,7 +195,7 @@ private theorem exists_layout_of_rising_cut_orders (cut : TwoCeilingCut x g q)
     rcases joins with ⟨interiorPaths, covers⟩ | ⟨initial, terminal, cover⟩
     · obtain ⟨out, clear, bounded, nested⟩ := outOrders first
       exact ⟨out, bounded, nested, Or.inl ⟨clear, interiorPaths, covers⟩⟩
-    · rcases cover with paths | ⟨checked, shape⟩
+    · rcases cover with (paths | ⟨checked, shape⟩) | constructed
       · obtain ⟨out, _, bounded, nested⟩ := outOrders first
         refine ⟨out, bounded, nested, Or.inr ⟨initial, terminal, ?_⟩⟩
         intro p pm pg pq
@@ -225,6 +239,15 @@ private theorem exists_layout_of_rising_cut_orders (cut : TwoCeilingCut x g q)
             nested p r (membership (words.mem_exteriorColumns.mpr pm)) (membership (words.mem_exteriorColumns.mpr rm)) lt ov
         · intro p pm pg pq
           simpa only [coordinateInterval, reads] using enclosed p (membership pm) pg pq
+      · obtain ⟨walls, bounded, nested, enclosed⟩ := constructed first
+        let out : PartialWallOrder first w.get words.exteriorColumns := exterior.symm ▸ walls
+        have reads (p : Wall w.length) : out.coord p = walls.coord p := coord_transport exterior.symm walls p
+        refine ⟨out, fun p => (reads p).symm ▸ bounded p, ?_, Or.inr ⟨initial, terminal, ?_⟩⟩
+        · intro p s pm sm lt ov
+          simpa only [coordinateInterval, reads] using nested p s
+            (exterior ▸ words.mem_exteriorColumns.mpr pm) (exterior ▸ words.mem_exteriorColumns.mpr sm) lt ov
+        · intro p pm pg pq
+          simpa only [coordinateInterval, reads] using enclosed p (exterior ▸ pm) pg pq
   let halves (s : Bool) : PartialWallOrder first w.get (piece s) :=
     if eq : s = inward then
       (inCols.trans (congrArg piece eq.symm)) ▸ inside
@@ -375,6 +398,22 @@ theorem exists_layout_of_rising_enclosed_exterior (cut : TwoCeilingCut x g q)
     (covers : cut.HasExteriorUnderLowerCeiling h e) (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h :=
   cut.exists_layout_of_rising_cut_orders order inj low below exterior rise enough
-    (Or.inr ⟨rfl, terminal, covers⟩) first
+    (Or.inr ⟨rfl, terminal, Or.inl covers⟩) first
+
+/-- Assemble the one-cap rising excursion from an exterior wall order
+already enclosed by the lower ceiling. -/
+theorem exists_layout_of_rising_exterior_order (cut : TwoCeilingCut x g q)
+    (order : WordDrawingOrder x h) (inj : Function.Injective h)
+    (low : h (gapRun w q) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
+    {e : TwoRayExcursion (drawWord (fun p => 2 * x p) h) (2 * cut.left + 1)} {short : List Junction}
+    (exterior : HasExteriorWallOrder e x h g q short)
+    (rise : e.entering.height < e.leaving.height)
+    (enough : InteriorCapsFit e .initial)
+    (terminal : g.val = 0 ∨ g.val = w.length)
+    (covers : cut.HasEnclosedExteriorWallOrder h e) (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h :=
+  cut.exists_layout_of_rising_cut_orders order inj low below exterior rise enough
+    (Or.inr ⟨rfl, terminal, Or.inr covers⟩) first
 
 end MapFolding.ComponentAssembly.TwoCeilingCut

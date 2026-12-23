@@ -28,9 +28,14 @@ structure ExteriorRaySplit (x : WordPoint w → Nat) (exterior : Finset (Gap w))
   retainedNear : ∀ k, RetainedCut (insert outer near) k → RetainedCut near k
   classify : ∀ k, RetainedCut exterior k → k = ray ∨ RetainedCut near k ∨ RetainedCut far k
   nearTurns : ∀ k, RetainedCut near k → (w.get k).switchWalls = false
-  farTurns : ∀ k, RetainedCut far k → (w.get k).switchWalls = false
+  farIndices : ∀ p : Gap w, p ∈ far ↔ if inner.val ≤ ray.val then ray.val < p.val else p.val ≤ ray.val
+  farRetained : ∀ k : Fin w.length, RetainedCut far k →
+    (k.val < min outer.val inner.val ∨ max outer.val inner.val ≤ k.val) ∧ k ≠ ray
   nearPhase : ∀ p ∈ near, rightEndParity w p = rightEndParity w nearPort
-  farPhase : ∀ p ∈ far, rightEndParity w p = rightEndParity w farPort
+  farPhase : (∀ k, RetainedCut far k → (w.get k).switchWalls = false) →
+    ∀ p ∈ far, rightEndParity w p = rightEndParity w farPort
+  farSide : ∀ p ∈ far, OnRaySide x (x (markerPoint ray))
+    (if inner.val ≤ ray.val then goingRight w ray.val else !goingRight w ray.val) p
   separated : ∀ {p q : Gap w}, p ∈ near → p ≠ inner → q ∈ far → ¬ GapOverlap x p q
   nearClear : ∀ {k}, RetainedCut near k →
     (gapLeft w nearPort = markerPoint ray → x (markerPoint ray) ≤ x (markerPoint k)) ∧
@@ -50,18 +55,17 @@ private theorem in_phase {columns : Finset (Gap w)} {p q : Gap w}
   exact (le_total p q).elim (along hp hq) (fun le => (along hq hp le).symm)
 
 private theorem side_in_interval {columns : Finset (Gap w)} (order : WordDrawingOrder x h)
-    (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
-    {j : Fin w.length} (ray : (w.get j).switchWalls = true)
+    {j : Fin w.length}
     (interval : ∀ {a b c : Gap w}, a ∈ columns → c ∈ columns → a ≤ b → b ≤ c → b ∈ columns)
-    (turns : ∀ k, RetainedCut columns k → (w.get k).switchWalls = false)
+    (distinct : ∀ k, RetainedCut columns k → x (markerPoint k) ≠ x (markerPoint j))
     (noThrough : ∀ a ∈ columns, ¬ InGap x (markerPoint j) a)
     {p q : Gap w} (hp : p ∈ columns) (hq : q ∈ columns) {right : Bool}
     (side : OnRaySide x (x (markerPoint j)) right p) :
     OnRaySide x (x (markerPoint j)) right q := by
   have along {a c : Gap w} (ha : a ∈ columns) (hc : c ∈ columns) (le : a ≤ c) :=
-    onRaySide_iff_of_turn_interval order (fun {_ _} => stations) ray le right
+    onRaySide_iff_of_interval order le right
       (fun m lo hi => noThrough m (interval ha hc lo hi))
-      (fun k lo hi => turns k
+      (fun k lo hi => distinct k
         ⟨interval ha hc lo (k.castSucc_le_succ.trans hi), interval ha hc (lo.trans k.castSucc_le_succ) hi⟩)
   exact (le_total p q).elim (fun le => (along hp hq le).mp side) (fun le => (along hq hp le).mpr side)
 
@@ -76,16 +80,22 @@ private theorem clear_of_side {j k : Fin w.length} {p q : Gap w} {right : Bool}
   exact ⟨fun eq => by simpa only [atEnds.1 eq, ↓reduceIte] using marker,
     fun eq => by simpa only [atEnds.2 eq, Bool.false_eq_true, ↓reduceIte] using marker⟩
 
-theorem exists_exterior_ray_split {a b inner outer : Gap w}
+theorem exists_exterior_ray_split_at {a b inner outer : Gap w}
     (cut : TwoCeilingCut x a b) (order : WordDrawingOrder x h) (checked : check (drawWord x h) = true)
     (before : a.val + 1 < b.val)
     (ports : (inner = a ∧ outer = b) ∨ (inner = b ∧ outer = a))
-    (terminal : outer.val = 0 ∨ outer.val = w.length)
-    (shape : ExteriorSingleSeparatingRay x outer inner) :
-    Nonempty (ExteriorRaySplit x (DiagramCut.pieceColumns (x := fun p => 2 * x p)
-      (cut := 2 * cut.left + 1) (!goingRight w a.val)) inner outer) := by
+    (terminal : outer.val = 0 ∨ outer.val = w.length) {j : Fin w.length}
+    (whereJ : j.val < min outer.val inner.val ∨ max outer.val inner.val ≤ j.val)
+    (ray : (w.get j).switchWalls = true) (noIncident : ¬ GapIncident inner j)
+    (onlyNear : ∀ k : Fin w.length, (k.val < min outer.val inner.val ∨ max outer.val inner.val ≤ k.val) →
+      (if inner.val ≤ j.val then k < j else j < k) → (w.get k).switchWalls = false)
+    (uniqueX : ∀ k : Fin w.length, (k.val < min outer.val inner.val ∨ max outer.val inner.val ≤ k.val) →
+      k ≠ j → x (markerPoint k) ≠ x (markerPoint j))
+    (noThrough : ∀ p : Gap w, (p.val < min outer.val inner.val ∨ max outer.val inner.val < p.val) →
+      ¬ InGap x (markerPoint j) p) :
+    ∃ split : ExteriorRaySplit x (DiagramCut.pieceColumns (x := fun p => 2 * x p)
+      (cut := 2 * cut.left + 1) (!goingRight w a.val)) inner outer, split.ray = j := by
   classical
-  obtain ⟨j, whereJ, ray, noIncident, onlyTurns, noThrough⟩ := shape
   let exterior := DiagramCut.pieceColumns (x := fun p => 2 * x p) (cut := 2 * cut.left + 1) (!goingRight w a.val)
   have outside (p : Gap w) : p ∈ exterior ↔ p.val ≤ a.val ∨ b.val ≤ p.val := by
     have other : (!goingRight w a.val) ≠ goingRight w a.val := by cases goingRight w a.val <;> decide
@@ -95,7 +105,7 @@ theorem exists_exterior_ray_split {a b inner outer : Gap w}
     rcases ports with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
     · exact ⟨min_eq_right (by omega), max_eq_left (by omega)⟩
     · exact ⟨min_eq_left (by omega), max_eq_right (by omega)⟩
-  rw [ends.1, ends.2] at whereJ onlyTurns noThrough
+  rw [ends.1, ends.2] at whereJ onlyNear noThrough
   let kept := exterior.erase outer
   let after := decide (inner.val ≤ j.val)
   have keptIff (p : Gap w) :
@@ -216,14 +226,16 @@ theorem exists_exterior_ray_split {a b inner outer : Gap w}
     rw [eq] at lo hi
     cases hs : after <;> simp only [hs, Bool.false_eq_true, ↓reduceIte] at hp hr <;> omega
   have nearTurns (k : Fin w.length) (mem : RetainedCut near k) : (w.get k).switchWalls = false := by
-    apply onlyTurns k (outsideCut ⟨(Finset.mem_filter.mp mem.1).1, (Finset.mem_filter.mp mem.2).1⟩)
-    rintro rfl
-    have no : farPort ∉ near := fun mem => Finset.disjoint_left.mp apart mem memFarPort
-    cases hs : after
-    · exact no (by simpa [farPort, hs] using mem.1)
-    · exact no (by simpa [farPort, hs] using mem.2)
-  have farTurns (k : Fin w.length) (mem : RetainedCut far k) : (w.get k).switchWalls = false := by
-    apply onlyTurns k (outsideCut ⟨(Finset.mem_filter.mp mem.1).1, (Finset.mem_filter.mp mem.2).1⟩)
+    apply onlyNear k (outsideCut ⟨(Finset.mem_filter.mp mem.1).1, (Finset.mem_filter.mp mem.2).1⟩)
+    have lo := (nearIff _).mp mem.1
+    have hi := (nearIff _).mp mem.2
+    change (if inner.val ≤ j.val then k.val < j.val else j.val < k.val)
+    by_cases earlier : inner.val ≤ j.val <;> simp [after, earlier] at lo hi ⊢ <;> omega
+  have farRetained (k : Fin w.length) (mem : RetainedCut far k) :
+      (k.val < min outer.val inner.val ∨ max outer.val inner.val ≤ k.val) ∧ k ≠ j := by
+    refine ⟨?_, ?_⟩
+    · rw [ends.1, ends.2]
+      exact outsideCut ⟨(Finset.mem_filter.mp mem.1).1, (Finset.mem_filter.mp mem.2).1⟩
     rintro rfl
     have no : nearPort ∉ far := Finset.disjoint_left.mp apart memNearPort
     cases hs : after
@@ -245,13 +257,15 @@ theorem exists_exterior_ray_split {a b inner outer : Gap w}
       obtain ⟨an, am⟩ := Finset.mem_erase.mp ha
       obtain ⟨cn, cm⟩ := Finset.mem_erase.mp hc
       exact Finset.mem_erase.mpr ⟨innerExtreme am cm an cn lo hi, nearConvex am cm lo hi⟩
-    exact side_in_interval order (fun {_ _} => stations) ray (fun {_ _ _} => conv)
-      (fun k kept => nearTurns k ⟨(Finset.mem_erase.mp kept.1).2, (Finset.mem_erase.mp kept.2).2⟩)
+    exact side_in_interval order (fun {_ _ _} => conv)
+      (fun k kept => marker_ne_of_turn_ray (fun {_ _} => stations)
+        (nearTurns k ⟨(Finset.mem_erase.mp kept.1).2, (Finset.mem_erase.mp kept.2).2⟩) ray)
       (fun _ hm => noThrough _ (onlyPrivate (Finset.mem_filter.mp (Finset.mem_erase.mp hm).2).1
         (Finset.mem_erase.mp hm).1))
       (Finset.mem_erase.mpr ⟨nearNotInner, memNearPort⟩) (Finset.mem_erase.mpr ⟨ne, mem⟩) sides.1
   have farSide {p : Gap w} (mem : p ∈ far) : OnRaySide x (x (markerPoint j)) (!right) p :=
-    side_in_interval order (fun {_ _} => stations) ray (fun {_ _ _} => farConvex) farTurns
+    side_in_interval order (fun {_ _ _} => farConvex)
+      (fun k kept => uniqueX k (farRetained k kept).1 (farRetained k kept).2)
       (fun _ hm => noThrough _ (onlyPrivate (Finset.mem_filter.mp hm).1
         (fun eq => Finset.disjoint_left.mp apart inNear (eq ▸ hm)))) memFarPort mem sides.2
   refine ⟨{
@@ -273,13 +287,18 @@ theorem exists_exterior_ray_split {a b inner outer : Gap w}
     retainedNear := ?_
     classify := fun _ => splitCuts
     nearTurns := nearTurns
-    farTurns := farTurns
+    farIndices := fun p => by simpa only [after, decide_eq_true_iff] using farIff p
+    farRetained := farRetained
     nearPhase := fun _ pm => in_phase (fun {_ _ _} => nearConvex) nearTurns pm memNearPort
-    farPhase := fun _ pm => in_phase (fun {_ _ _} => farConvex) farTurns pm memFarPort
+    farPhase := fun turns _ pm => in_phase (fun {_ _ _} => farConvex) turns pm memFarPort
+    farSide := fun p pm => by
+      have directions : (!right) = (if inner.val ≤ j.val then goingRight w j.val else !goingRight w j.val) := by
+        by_cases h : inner.val ≤ j.val <;> simp [right, after, h]
+      exact directions ▸ farSide pm
     separated := fun pn ne pf => (nearSide pn ne).no_overlap (farSide pf)
     nearClear := ?_
     farClear := fun hk => clear_of_side order (Or.inl rfl) sides.2 (farSide hk.1)
-  }⟩
+  }, rfl⟩
   · intro k hk
     have sub : insert outer near ⊆ exterior := fun _ hm => partition ▸ Finset.mem_union.mpr (Or.inl hm)
     obtain ⟨atL, atR⟩ := retainedKept ⟨sub hk.1, sub hk.2⟩
