@@ -93,7 +93,7 @@ theorem opening_return_shortens_of_alternating_ends
   rcases opening_return_shortens_or_has_crossing_ray read pos suffix terminal finalKind outerEnd terminalStart
     terminalReads departure intervals floorProjection start short j openingProjection joinHost finish exitPage
     leaves with reduced | ⟨k,retained,_,_,_,bridge,_,_,_⟩
-  · exact reduced
+  · exact ⟨reduced.1,reduced.2.1,reduced.2.2.1⟩
   let exit := (reverseRayRun left pos.a).junction j
   let cut := exit.rev
   let edge := terminal.junction departure.edge

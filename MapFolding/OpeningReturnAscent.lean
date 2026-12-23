@@ -164,7 +164,8 @@ theorem reduce_balanced_opening_return_of_outer_rays
     let reduced := w.take cut.val ++ Junction.east :: w.drop (suffix.entry.val+1)
     reduced.length < w.length ∧ FlatFoldable (Assignment.fromJunctions first reduced.get) ∧
       ((MatchedTerminalDeparture reduced ∨ DescentWithinFloorWindow reduced) →
-        MatchedTerminalDeparture w ∨ DescentWithinFloorWindow w) := by
+        MatchedTerminalDeparture w ∨ DescentWithinFloorWindow w) ∧
+      ∃ net, Arrangable 0 net (left.take cut.val).reverse suffix.rays := by
   let edge := terminal.junction departure.edge
   let exit := (reverseRayRun left pos.a).junction j
   let cut := exit.rev
@@ -192,7 +193,8 @@ theorem reduce_balanced_opening_return_of_outer_rays
     simp only [ContainsGap,atPort] at holds
     change InsideTunnel (t exit.castSucc.rev) (t edge.rev.castSucc.rev) at holds
     simpa only [cut,Fin.rev_castSucc,Fin.rev_rev] using holds
-  apply reduce_balanced_opening_return read pos suffix intervals later entryRay departureRay aligned
+  apply reduce_balanced_opening_return read pos suffix intervals later
+    (departure.before_inside_ascent pos.vKind pos.dBeg) entryRay departureRay aligned
     floorProjection start short j openingProjection joinHost finish exitPage leaves equal
   dsimp only
   intro k retained page bridge

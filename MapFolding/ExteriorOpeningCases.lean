@@ -40,7 +40,8 @@ def ExteriorOpeningCases {w : List Junction} (d : UnmarkedAscentExteriorData w)
       ((let reduced := w.take cut.val ++ (if equal then Junction.east else Junction.west) ::
           w.drop (d.suffix.entry.val+1)
         reduced.length < w.length ∧ solveWordCached reduced = true ∧
-          (equal → ¬ (MatchedTerminalDeparture reduced ∨ DescentWithinFloorWindow reduced))) ∨
+          (equal → ¬ (MatchedTerminalDeparture reduced ∨ DescentWithinFloorWindow reduced) ∧
+            ¬ Arrangable 0 0 (d.left.drop cut.val).reverse d.suffix.prefixRays)) ∨
       ∃ k : Fin w.length, (k.val+1 < cut.val ∨ border.val+1 < k.val) ∧
         k.val%2 = d.suffix.entry.val%2 ∧ (w.get k).switchWalls = true ∧
         d.layout.JoinsTunnelInteriors k large ∧ d.layout.JoinsTunnelInteriors k border ∧
@@ -56,7 +57,7 @@ theorem UnmarkedAscentExteriorData.openingCases
     {w : List Junction} (d : UnmarkedAscentExteriorData w)
     (smaller : ∀ v, v.length < w.length →
       FlatFoldable (Assignment.fromJunctions false v.get) → solveWordCached v = true)
-    (noMatch : ¬ (MatchedTerminalDeparture w ∨ DescentWithinFloorWindow w))
+    (noMatches : ¬ d.HasMatch)
     (floorProjection : (reverseRayRun d.intervals.tailRays d.intervals.tail).RayProjection
       (reverseRayRun d.intervals.priorRays d.intervals.prior) d.layout.reverse)
     (start : floorProjection.host 0 = Fin.last d.intervals.tailRays.reverse.length)
@@ -109,8 +110,8 @@ theorem UnmarkedAscentExteriorData.openingCases
             congrArg List.reverse d.intervals.prefixRead
         rw [d.intervals.continues,prefixRead,split,empty,List.append_nil]
         exact .matchRay (gap := []) rfl nearFit
-      exact noMatch (Or.inl (MatchedTerminalDeparture.of_matched_extension d.layout d.pos d.suffix
-        d.terminal d.finalKind d.outerEnd d.terminalStart d.terminalReads d.departure fits d.read))
+      exact noMatches (Or.inr (Or.inl (MatchedTerminalDeparture.of_matched_extension d.layout d.pos d.suffix
+        d.terminal d.finalKind d.outerEnd d.terminalStart d.terminalReads d.departure fits d.read)))
     exact Or.inl ⟨p.val,shortened,near,far,net,split,farMarked,nearFit,farFit⟩
   push Not at reached
   rcases result with rfl | ⟨j,rfl,exits⟩
@@ -124,10 +125,15 @@ theorem UnmarkedAscentExteriorData.openingCases
   rcases opening_return_shortens_or_has_crossing_ray d.read d.pos d.suffix d.terminal d.finalKind
       d.outerEnd d.terminalStart d.terminalReads d.departure d.intervals floorProjection start short
       j route joined.symm finish page leaves with shortened | crossing
-  · obtain ⟨len,folded,lift⟩ := shortened
-    refine Or.inl ⟨len,smaller _ len ?_,fun equal h => noMatch (lift equal h)⟩
-    exact (flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode _ _)).mpr
-      ((flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode _ _)).mp folded)
+  · obtain ⟨len,folded,lift,arranged⟩ := shortened
+    refine Or.inl ⟨len,smaller _ len ?_,fun equal => ⟨fun h => noMatches (Or.inr (lift equal h)),?_⟩⟩
+    · exact (flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode _ _)).mpr
+        ((flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode _ _)).mp folded)
+    · intro openingFit
+      obtain ⟨net,fit⟩ := arranged equal
+      have combined := openingFit.append (by simpa only [Int.neg_zero] using fit)
+      rw [← List.reverse_append,List.take_append_drop,d.suffix.split] at combined
+      exact noMatches (Or.inl ⟨net,combined⟩)
   · exact Or.inr crossing
 
 end MapFolding.GluingCandidate

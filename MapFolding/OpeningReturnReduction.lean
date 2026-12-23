@@ -1,6 +1,8 @@
 import MapFolding.OpeningReturnWord
 import MapFolding.OpeningReturnBalance
 import MapFolding.TerminalReturnExpansion
+import MapFolding.ShortcutOrderTransport
+import MapFolding.ShortenedFloorEntry
 
 /-! Apply a turn shortcut to the actual opening return of a four-turn valley. -/
 
@@ -8,18 +10,17 @@ namespace MapFolding.GluingCandidate
 
 open JunctionInterval TunnelWallOrder RayMatching RayProjection StackAssembly
 
-/-- Read the shortened word at the two cut indices and lift matches
-through the rays removed on either side of the opening turn. -/
-private theorem lift_opening_return_matches
+/-- Read the shortened word at the two cut indices. -/
+private theorem read_opening_return_shortcut
     {w : List Junction} (left floor right ending : List Ray)
     (lead suffix : List Ray) (split : lead ++ suffix = floor)
     (read : w = valleyLabels left ++ [Junction.east] ++ valleyLabels floor ++
       [Junction.west,Junction.east] ++ valleyLabels right ++ [Junction.east] ++ valleyLabels ending)
     (cut entry : Nat) (cutFits : cut ≤ left.length)
     (entryAt : entry+1 = left.length+1+lead.length) :
-    let reduced := w.take cut ++ Junction.east :: w.drop (entry+1)
-    (MatchedTerminalDeparture reduced ∨ DescentWithinFloorWindow reduced) →
-      MatchedTerminalDeparture w ∨ DescentWithinFloorWindow w := by
+    w.take cut ++ Junction.east :: w.drop (entry+1) =
+      valleyLabels (left.take cut) ++ [Junction.east] ++ valleyLabels suffix ++
+        [Junction.west,Junction.east] ++ valleyLabels right ++ [Junction.east] ++ valleyLabels ending := by
   have labelsAppend (a b : List Ray) : valleyLabels (a ++ b) = valleyLabels a ++ valleyLabels b := by
     simp only [valleyLabels,List.map_append]
   have tailRead : w =
@@ -43,17 +44,33 @@ private theorem lift_opening_return_matches
     rw [List.take_append_of_le_length (by simpa only [valleyLabels,List.length_map] using cutFits)]
     unfold valleyLabels
     exact List.map_take.symm
-  have reducedRead : w.take cut ++ Junction.east :: w.drop (entry+1) =
-      valleyLabels (left.take cut) ++ [Junction.east] ++ valleyLabels suffix ++
-      [Junction.west] ++ valleyLabels [] ++ [Junction.east] ++ valleyLabels right ++
-      [Junction.east] ++ valleyLabels ending := by
-    simp only [atCut,afterEntry,List.append_assoc,List.singleton_append,valleyLabels,List.map_nil]
-    rfl
+  simp only [atCut,afterEntry,List.append_assoc,List.cons_append,List.nil_append]
+
+/-- Read the shortened word at the two cut indices and lift matches
+through the rays removed on either side of the opening turn. -/
+private theorem lift_opening_return_matches
+    {w : List Junction} (left floor right ending : List Ray)
+    (lead suffix : List Ray) (split : lead ++ suffix = floor)
+    (read : w = valleyLabels left ++ [Junction.east] ++ valleyLabels floor ++
+      [Junction.west,Junction.east] ++ valleyLabels right ++ [Junction.east] ++ valleyLabels ending)
+    (cut entry : Nat) (cutFits : cut ≤ left.length)
+    (entryAt : entry+1 = left.length+1+lead.length) :
+    let reduced := w.take cut ++ Junction.east :: w.drop (entry+1)
+    (MatchedTerminalDeparture reduced ∨ DescentWithinFloorWindow reduced) →
+      MatchedTerminalDeparture w ∨ DescentWithinFloorWindow w := by
+  have reducedRead := read_opening_return_shortcut left floor right ending lead suffix split read
+    cut entry cutFits entryAt
   dsimp only
   intro matched
   change MatchedTerminalDeparture (w.take cut ++ Junction.east :: w.drop (entry+1)) ∨
     DescentWithinFloorWindow (w.take cut ++ Junction.east :: w.drop (entry+1)) at matched
-  rw [reducedRead] at matched
+  have emptyAscent :
+      valleyLabels (left.take cut) ++ [Junction.east] ++ valleyLabels suffix ++ [Junction.west] ++
+        valleyLabels [] ++ [Junction.east] ++ valleyLabels right ++ [Junction.east] ++ valleyLabels ending =
+      valleyLabels (left.take cut) ++ [Junction.east] ++ valleyLabels suffix ++ [Junction.west,Junction.east] ++
+        valleyLabels right ++ [Junction.east] ++ valleyLabels ending := by
+    simp only [valleyLabels,List.map_nil,List.append_assoc,List.singleton_append]
+  rw [reducedRead,← emptyAscent] at matched
   rw [read]
   rcases matched with terminal | window
   · apply Or.inl
@@ -78,6 +95,9 @@ theorem reduce_balanced_opening_return
     {terminal : JunctionInterval w.length ending.length} {edge : Fin ending.length}
     (intervals : TerminalExteriorIntervals (word := w.get) suffix.entry terminal edge suffix.prefixRays)
     (terminalLater : pos.e.val < terminal.start)
+    (departureInside : InsideTunnel
+      (wallInterval layout.wallRank (terminal.junction edge).castSucc)
+      (wallInterval layout.wallRank pos.v.castSucc))
     (entryRay : (w.get suffix.entry).switchWalls = true)
     (departureRay : (w.get (terminal.junction edge)).switchWalls = true)
     (aligned : TerminalDepartureAlignment layout suffix.entry (terminal.junction edge))
@@ -108,7 +128,8 @@ theorem reduce_balanced_opening_return
     let reduced := w.take cut.val ++ Junction.east :: w.drop (suffix.entry.val+1)
     reduced.length < w.length ∧ FlatFoldable (Assignment.fromJunctions first reduced.get) ∧
       ((MatchedTerminalDeparture reduced ∨ DescentWithinFloorWindow reduced) →
-        MatchedTerminalDeparture w ∨ DescentWithinFloorWindow w) := by
+        MatchedTerminalDeparture w ∨ DescentWithinFloorWindow w) ∧
+      ∃ net, Arrangable 0 net (left.take cut.val).reverse suffix.rays := by
   let outer := reverseRayRun intervals.tailRays intervals.tail
   let word := fun k : Fin w.length => (w.get k.rev).reverseTurn
   let entry := suffix.entry.rev
@@ -158,23 +179,22 @@ theorem reduce_balanced_opening_return
       (wallInterval layout.wallRank exit.castSucc.rev)
     simpa only [entry,exit,Fin.rev_succ,Fin.rev_castSucc,Fin.rev_rev] using nestedOfBalance.mp equal
   change w.get exit.rev = w.get (terminal.junction edge) at label
-  have folded := flatFoldable_of_opening_return_word layout.reverse entryBeforeExit entryPage exitPage
+  have keptOrder := exists_order_of_opening_return_word layout.reverse entryBeforeExit entryPage exitPage
     (by simpa only [word,border,Fin.rev_rev,Junction.switchWalls_reverseTurn] using departureRay)
     (by simpa only [word,entry,Fin.rev_rev,Junction.switchWalls_reverseTurn] using entryRay)
     (by simpa only [word,label,Junction.switchWalls_reverseTurn] using departureRay)
     outerEntry entryInner exitInner across westNested phaseRead clearBridge
-  rw [show List.ofFn word = reverseWord w from ofFn_reversed_letters w] at folded
-  have reflected := (flatFoldable_iff_reverseWord reversedFirst _).mp folded
-  have reverseShape :
-      reverseWord ((reverseWord w).take entry.val ++ Junction.west :: (reverseWord w).drop (exit.val+1)) =
-      w.take exit.rev.val ++ Junction.east :: w.drop (suffix.entry.val+1) := by
-    simpa only [entry,Fin.rev_rev,Junction.reverseTurn] using reverseWord_take_shortcut w exit.rev suffix.entry Junction.west
-  rw [reverseShape] at reflected
-  have shorter : (w.take exit.rev.val ++ Junction.east :: w.drop (suffix.entry.val+1)).length <
-      w.length := by
-    have cutOrdered : exit.rev.val < suffix.entry.val := by
-      change exit.rev < suffix.entry
-      simpa only [entry,Fin.rev_rev] using Fin.rev_lt_rev.mpr entryBeforeExit
+  dsimp only at keptOrder
+  rw [show List.ofFn word = reverseWord w from ofFn_reversed_letters w] at keptOrder
+  obtain ⟨backOrder,backCol,backLocation,backRank⟩ := keptOrder
+  have cutOrdered : exit.rev < suffix.entry := by
+    simpa only [entry,Fin.rev_rev] using Fin.rev_lt_rev.mpr entryBeforeExit
+  obtain ⟨shortFirst,shortOrder,col,location,compares⟩ :=
+    reverse_shortcut_order layout cutOrdered Junction.west
+      (by simp only [entry,Fin.rev_rev]) backOrder backCol
+      (by simpa only [entry,Fin.rev_rev] using backLocation) backRank
+  have shorter : (w.take exit.rev.val ++ Junction.east :: w.drop (suffix.entry.val+1)).length < w.length := by
+    have cutLt : exit.rev.val < suffix.entry.val := cutOrdered
     have inWord := suffix.entry.isLt
     simp only [List.length_append,List.length_cons,List.length_take,List.length_drop]
     omega
@@ -189,9 +209,20 @@ theorem reduce_balanced_opening_return
     omega
   have entryAt : suffix.entry.val+1 = left.length+1+suffix.prefixRays.length := by
     rw [← suffix.entryAt,suffix.offset,pos.bStart]
+  have reducedRead := read_opening_return_shortcut left floor (before ++ [last]) ending
+    suffix.prefixRays suffix.rays suffix.split read exit.rev.val suffix.entry.val cutFits entryAt
+  have cutInside : InsideTunnel (wallInterval layout.wallRank exit.rev.castSucc)
+      (wallInterval layout.wallRank pos.v.castSucc) := by
+    change InsideTunnel (wallInterval layout.wallRank exit.succ.rev)
+      (wallInterval layout.wallRank border.succ.rev) at across
+    simp only [border,Fin.rev_succ,Fin.rev_rev] at across
+    exact ⟨departureInside.1.trans across.1,across.2.trans departureInside.2⟩
   refine ⟨shorter,?_,lift_opening_return_matches left floor (before ++ [last]) ending
-    suffix.prefixRays suffix.rays suffix.split read exit.rev.val suffix.entry.val cutFits entryAt⟩
-  exact (flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode _ _)).mpr
-    ((flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode _ _)).mp reflected)
+    suffix.prefixRays suffix.rays suffix.split read exit.rev.val suffix.entry.val cutFits entryAt,?_⟩
+  · have folded := (flatFoldable_iff_tunnelWallOrder _ _).mpr ⟨shortOrder⟩
+    exact (flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode _ _)).mpr
+      ((flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode _ _)).mp folded)
+  · exact arrangable_of_retained_floor_suffix shortOrder pos suffix cutOrdered cutInside
+      (List.length_take_of_le cutFits) reducedRead col location compares
 
 end MapFolding.GluingCandidate

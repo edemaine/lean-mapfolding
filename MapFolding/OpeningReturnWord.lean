@@ -9,7 +9,7 @@ open StackAssembly
 
 /-- Replace a return with a west turn when the entry tunnels are nested
 inside the exit tunnels and the retained bridges clear the join. -/
-theorem flatFoldable_of_nested_return_word
+theorem exists_order_of_nested_return_word
     {n : Nat} {first : Bool} {word : Fin n → Junction}
     (layout : TunnelWallOrder first word) {entry exit : Fin n}
     (ordered : entry < exit) (page : entry.val%2 = exit.val%2)
@@ -26,9 +26,13 @@ theorem flatFoldable_of_nested_return_word
           InsideTunnel (wallInterval layout.wallRank j.succ) (wallInterval layout.wallRank exit.castSucc))) →
       InsideTunnel (wallInterval layout.wallRank j.castSucc) (wallInterval layout.wallRank entry.castSucc) ∨
         InsideTunnel (wallInterval layout.wallRank j.succ) (wallInterval layout.wallRank entry.castSucc)) :
-    FlatFoldable (Assignment.fromJunctions first
-      ((List.ofFn word).take entry.val ++ Junction.west :: (List.ofFn word).drop (exit.val+1)).get) := by
-  refine flatFoldable_of_indexed_shortcut layout ordered page Junction.west
+    let reduced := (List.ofFn word).take entry.val ++ Junction.west :: (List.ofFn word).drop (exit.val+1)
+    ∃ shorter : TunnelWallOrder first reduced.get,
+      ∃ col : Fin (reduced.length+1) → Fin (n+1),
+        (∀ p, (col p).val = if p.val ≤ entry.val then p.val else p.val + (exit.val-entry.val)) ∧
+        ∀ a b, shorter.wallRank a < shorter.wallRank b ↔
+          layout.wallRank (a.1,col a.2) < layout.wallRank (b.1,col b.2) := by
+  refine exists_order_of_indexed_shortcut layout ordered page Junction.west
     (by simpa only [Junction.switchWalls,Bool.xor_false] using endPhase) step ?_
   intro k kept onPage a b
   dsimp only
@@ -51,7 +55,7 @@ theorem flatFoldable_of_nested_return_word
 /-- A nested, unobstructed opening return can be shortened in the indexing
 of the input word. Only retained cuts on the return page that join the
 exit ray's two tunnels need a crossing check. -/
-theorem flatFoldable_of_opening_return_word
+theorem exists_order_of_opening_return_word
     {n : Nat} {first : Bool} {word : Fin n → Junction}
     (layout : TunnelWallOrder first word) {border entry exit : Fin n}
     (ordered : entry < exit)
@@ -76,11 +80,15 @@ theorem flatFoldable_of_opening_return_word
           InsideTunnel (wallInterval layout.wallRank j.succ) (wallInterval layout.wallRank exit.castSucc))) →
       InsideTunnel (wallInterval layout.wallRank j.castSucc) (wallInterval layout.wallRank entry.castSucc) ∨
         InsideTunnel (wallInterval layout.wallRank j.succ) (wallInterval layout.wallRank entry.castSucc)) :
-    FlatFoldable (Assignment.fromJunctions first
-      ((List.ofFn word).take entry.val ++ Junction.west :: (List.ofFn word).drop (exit.val+1)).get) := by
+    let reduced := (List.ofFn word).take entry.val ++ Junction.west :: (List.ofFn word).drop (exit.val+1)
+    ∃ shorter : TunnelWallOrder first reduced.get,
+      ∃ col : Fin (reduced.length+1) → Fin (n+1),
+        (∀ p, (col p).val = if p.val ≤ entry.val then p.val else p.val + (exit.val-entry.val)) ∧
+        ∀ a b, shorter.wallRank a < shorter.wallRank b ↔
+          layout.wallRank (a.1,col a.2) < layout.wallRank (b.1,col b.2) := by
   have page := entryPage.symm.trans exitPage
   have step := inside_across_return_rays layout ordered page
     borderRay entryRay exitRay before starts ends after nested
-  exact flatFoldable_of_nested_return_word layout ordered page entryRay exitRay nested step endPhase clearBridge
+  exact exists_order_of_nested_return_word layout ordered page entryRay exitRay nested step endPhase clearBridge
 
 end MapFolding.TunnelWallOrder

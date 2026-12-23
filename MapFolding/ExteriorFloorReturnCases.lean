@@ -49,7 +49,7 @@ private theorem exterior_floor_cases_of
     fun h => noMatches (Or.inr h)
   rcases stop with ⟨route,start,short⟩ | ⟨j,route,start,short,finish,page,inside,opposite⟩
   · refine ⟨w,List.Sublist.refl _,fun lt => (Nat.lt_irrefl _ lt).elim,d,noMatches,Or.inl ?_⟩
-    exact ⟨route,start,short,d.openingCases smaller noMatch route start short,
+    exact ⟨route,start,short,d.openingCases smaller noMatches route start short,
       matched_prefix_of_exhausted_exterior_floor d.layout d.pos
       d.suffix d.terminal d.finalKind d.outerEnd d.terminalStart d.terminalReads d.departure d.intervals
       route start short⟩

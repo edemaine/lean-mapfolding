@@ -82,7 +82,7 @@ theorem reduce_unbalanced_opening_return
     simp only [cut,Fin.val_rev]
     have origPage := aligned.page
     omega
-  have fold := flatFoldable_of_nested_return_word layout ordered page exits entryRay innerNested
+  have order := exists_order_of_nested_return_word layout ordered page exits entryRay innerNested
     step phase.symm clearBridge
   have cutLt : cut.val < suffix.entry.val := ordered
   have inWord := suffix.entry.isLt
@@ -90,6 +90,9 @@ theorem reduce_unbalanced_opening_return
   · change reduced.length < w.length
     simp only [reduced,List.length_append,List.length_cons,List.length_take,List.length_drop]
     omega
-  · rwa [show List.ofFn w.get = w from List.ofFn_get w] at fold
+  · dsimp only at order
+    rw [List.ofFn_get] at order
+    obtain ⟨shorter,_⟩ := order
+    exact (flatFoldable_iff_tunnelWallOrder _ _).mpr ⟨shorter⟩
 
 end MapFolding.GluingCandidate

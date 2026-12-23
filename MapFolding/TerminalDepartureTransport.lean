@@ -77,5 +77,23 @@ def TerminalDeparture.restrict
     rw [eastCol,← shortTerminal.gap_succ,terminalCols,terminal.gap_succ] at kept
     exact departure.outside kept
 
+/-- The gap immediately before a departure fits within the ascent's east turn. -/
+theorem TerminalDeparture.before_inside_ascent
+    {n : Nat} {first : Bool} {word : Fin n → Junction} {layout : TunnelWallOrder first word}
+    {right ending : List RayMatching.Ray} {outer : JunctionInterval n right.length}
+    {terminal : JunctionInterval n ending.length} {east : Fin n}
+    (departure : TerminalDeparture outer terminal layout east)
+    (eastKind : word east = .east) (outerAt : outer.start = east.val+1) :
+    InsideTunnel (wallInterval layout.wallRank (terminal.junction departure.edge).castSucc)
+      (wallInterval layout.wallRank east.castSucc) := by
+  have contained := departure.route.contains (Fin.last departure.edge.val)
+  have depAt : (terminal.takePrefix departure.edge.val departure.edge.isLt.le).gap
+      (Fin.last departure.edge.val) = (terminal.junction departure.edge).castSucc := Fin.ext rfl
+  have rightAt : outer.gap 0 = east.succ := Fin.ext outerAt
+  rw [ContainsGap,departure.finish,depAt,rightAt] at contained
+  have step := layout.step east
+  rw [eastKind] at step
+  exact ⟨step.1.trans contained.1,contained.2.trans step.2⟩
+
 end JunctionInterval
 end MapFolding

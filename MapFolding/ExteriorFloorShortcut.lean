@@ -1,5 +1,5 @@
 import MapFolding.UnmarkedAscentExteriorCompleteness
-import MapFolding.TerminalDepartureTransport
+import MapFolding.ShortenedFloorEntry
 
 /-! Reproject a terminal departure after shortening its exterior floor. -/
 
@@ -123,50 +123,10 @@ theorem earlier_exterior_stop_of_shortened_floor
   · exact Or.inr (Or.inl matched)
   refine Or.inr (Or.inr ⟨⟨left,shortFloor,before,ending,last,markedOpening,shorterFirst,shorter,newPos,newSuffix,
     newTerminal,newEast,finalKind,newOuterEnd,newTerminalStart,terminalReads,newDeparture,intervals,read⟩,rfl,rfl,?_,stops⟩)
-  have departureInside : InsideTunnel (wallInterval layout.wallRank (terminal.junction departure.edge).castSucc)
-      (wallInterval layout.wallRank pos.v.castSucc) := by
-    have contained := departure.route.contains (Fin.last departure.edge.val)
-    have depAt : (terminal.takePrefix departure.edge.val departure.edge.isLt.le).gap
-        (Fin.last departure.edge.val) = (terminal.junction departure.edge).castSucc := Fin.ext rfl
-    have rightAt : pos.d.gap 0 = pos.v.succ := Fin.ext pos.dBeg
-    rw [ContainsGap,departure.finish,depAt,rightAt] at contained
-    have step := layout.step pos.v
-    rw [pos.vKind] at step
-    exact ⟨step.1.trans contained.1,contained.2.trans step.2⟩
   change newSuffix.entry.val < cut.val
-  by_contra! later
-  have endNew := newSuffix.finish
-  have atNew := newSuffix.entryAt
-  have hi : newSuffix.entry.val ≤ newPos.u.val := by omega
-  have retainedInside : InsideTunnel (wallInterval layout.wallRank (col newSuffix.entry.castSucc))
-      (wallInterval layout.wallRank pos.v.castSucc) := by
-    rcases Nat.eq_or_lt_of_le later with same | after
-    · have seam : col newSuffix.entry.castSucc = cut.castSucc := Fin.ext (by
-        rw [location]
-        change (if newSuffix.entry.val ≤ cut.val then newSuffix.entry.val else newSuffix.entry.val+d) = cut.val
-        rw [ite_eq_left same.ge,same])
-      rw [seam]
-      exact ⟨departureInside.1.trans cutInside.1,cutInside.2.trans departureInside.2⟩
-    · let p : Fin (suffix.rays.length+1) := ⟨newSuffix.entry.val-cut.val-1, by
-        have := suffix.finish
-        have := suffix.entryAt
-        dsimp only [d] at westShift
-        omega⟩
-      have atSuffix : col newSuffix.entry.castSucc = suffix.floor.gap p := Fin.ext (by
-        rw [location,ite_eq_right (show ¬ newSuffix.entry.castSucc.val ≤ cut.val from after.not_ge)]
-        change newSuffix.entry.val+d = suffix.floor.start+(newSuffix.entry.val-cut.val-1)
-        have := suffix.entryAt
-        dsimp only [d]
-        omega)
-      rw [atSuffix]
-      exact suffix.inside p
-  have newInside : InsideTunnel (wallInterval shorter.wallRank newSuffix.entry.castSucc)
-      (wallInterval shorter.wallRank newPos.v.castSucc) :=
-    (inside_iff_of_retained_walls compares _ _).mpr (eastCol.symm ▸ retainedInside)
-  have exposed := newSuffix.outside
-  cases side : (reduced.get newSuffix.entry).switchWalls <;>
-    simp only [side,InsideTunnel,wallInterval] at exposed newInside <;>
-    have ordered := shorter.ordered newSuffix.entry.castSucc <;>
-    omega
+  have departureInside := departure.before_inside_ascent pos.vKind pos.dBeg
+  exact floor_entry_precedes_shortcut suffix newSuffix
+    ⟨departureInside.1.trans cutInside.1,cutInside.2.trans departureInside.2⟩
+    cutOrder westShift location eastCol compares
 
 end MapFolding.GluingCandidate

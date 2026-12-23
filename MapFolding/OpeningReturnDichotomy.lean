@@ -131,7 +131,8 @@ theorem opening_return_shortens_or_has_crossing_ray
     let small := if equal then suffix.entry.succ else cut.castSucc
     (reduced.length < w.length ∧ FlatFoldable (Assignment.fromJunctions first reduced.get) ∧
       (equal → (MatchedTerminalDeparture reduced ∨ DescentWithinFloorWindow reduced) →
-        MatchedTerminalDeparture w ∨ DescentWithinFloorWindow w)) ∨
+        MatchedTerminalDeparture w ∨ DescentWithinFloorWindow w) ∧
+      (equal → ∃ net, Arrangable 0 net (left.take cut.val).reverse suffix.rays)) ∨
     ∃ k : Fin w.length, (k.val+1 < cut.val ∨ (terminal.junction departure.edge).val+1 < k.val) ∧
       k.val%2 = suffix.entry.val%2 ∧ (w.get k).switchWalls = true ∧
       layout.JoinsTunnelInteriors k large ∧
@@ -244,10 +245,10 @@ theorem opening_return_shortens_or_has_crossing_ray
             InsideTunnel (t k.succ) (t suffix.entry.succ) := by
         by_contra! blocked
         exact obstruction ⟨k,external,page,bridge,blocked.1,blocked.2⟩
-      obtain ⟨shorter,folded,lift⟩ := reduce_balanced_opening_return_of_outer_rays read pos suffix
+      obtain ⟨shorter,folded,lift,fit⟩ := reduce_balanced_opening_return_of_outer_rays read pos suffix
         terminal finalKind outerEnd terminalStart terminalReads departure intervals floorProjection start short j
         openingProjection joinHost finish exitPage leaves equal clear
-      exact Or.inl ⟨shorter,folded,fun _ => lift⟩
+      exact Or.inl ⟨shorter,folded,fun _ => lift,fun _ => fit⟩
   · have shortWord :
         (w.take cut.val ++ (if balance intervals.priorRays = balance (left.reverse.take j.val)
           then Junction.east else Junction.west) :: w.drop (suffix.entry.val+1)) =
@@ -288,7 +289,7 @@ theorem opening_return_shortens_or_has_crossing_ray
         exact obstruction ⟨k,external,page.trans cutPage,bridge,blocked.1,blocked.2⟩
       obtain ⟨shorter,folded⟩ := reduce_unbalanced_opening_return pos suffix intervals later entryRay
         departureRay aligned floorProjection start short j openingProjection joinHost finish exitPage leaves equal clear
-      exact Or.inl ⟨shorter,folded,fun h => False.elim (equal h)⟩
+      exact Or.inl ⟨shorter,folded,fun h => (equal h).elim,fun h => (equal h).elim⟩
 
 end GluingCandidate
 end MapFolding
