@@ -197,7 +197,7 @@ theorem AlternatingRun.exists_empty_tunnel (run : AlternatingRun word start leng
         cases asc <;> simp only [Bool.false_eq_true, ↓reduceIte] at lo hi <;> omega
       · have same : (wall i).2 = col i := Fin.ext eq
         rw [same] at left right
-        cases side : (wall i).1 <;> simp [side] at left right <;> omega
+        cases side : (wall i).1 <;> simp [side] at left right
       · have localOrder := order _ _ (within i).1 gt withinWall.2
         have lo := before_rank layout localOrder false (wall i).1
         have hi := before_rank layout localOrder true (wall i).1
@@ -227,15 +227,6 @@ section Bands
 
 variable {n start length : Nat} {first : Bool} {word : Fin (n + 2) → Junction}
   (layout : TunnelWallOrder first word)
-
-private def candidate (run : AlternatingRun word start length) (i : Fin ((length - 1) / 2)) : Fin n :=
-  ⟨start + 2 * i.val, by have := run.fits; have := i.isLt; omega⟩
-
-private theorem candidate_fits (run : AlternatingRun word start length) (i : Fin ((length - 1) / 2)) :
-    start ≤ (candidate run i).val ∧ (candidate run i).val + 3 ≤ start + length := by
-  have := i.isLt
-  dsimp [candidate]
-  omega
 
 /-- Any three consecutive cuts inside an alternating run form an
 alternating block. -/
@@ -338,47 +329,176 @@ private theorem disjoint_bands {asc : Bool} (p q : Fin n)
     separated (le_trans (Nat.le_of_lt midQ) eq)
   cases asc <;> simp only [before, Bool.false_eq_true, ↓reduceIte] at p' q' sep <;> omega
 
+private theorem band_host {asc : Bool} {p : Fin n} {host : Fin (n + 3)} {x : Nat}
+    (range : start ≤ p.val ∧ p.val + 3 ≤ start + length)
+    (order : ∀ i j : Fin (n + 3), start ≤ i.val → i.val < j.val →
+      j.val ≤ start + length → before layout asc i j)
+    (fromStart : start ≤ host.val) (beforeEnd : host.val ≤ start + length)
+    (inside : rank layout host false < x ∧ x < rank layout host true) (hit : InBand layout p x) :
+    host = blockColumn p 1 ∨ host = blockColumn p 2 := by
+  let a := blockColumn p 1
+  let b := blockColumn p 2
+  have ⟨startA, ab, endB⟩ := middle_order range
+  have limits := (band_bounds layout (order a b startA ab endB)).mp hit
+  change (if asc then rank layout a false ≤ x ∧ x ≤ rank layout b true
+    else rank layout b false ≤ x ∧ x ≤ rank layout a true) at limits
+  by_contra! neither
+  have neA : host.val ≠ a.val := fun eq => neither.1 (Fin.ext eq)
+  have neB : host.val ≠ b.val := fun eq => neither.2 (Fin.ext eq)
+  have adjacent : b.val = a.val + 1 := rfl
+  have relative : host.val < a.val ∨ b.val < host.val := by omega
+  rcases relative with early | late
+  · have sep := order host a fromStart early (ab.le.trans endB)
+    cases asc <;> simp only [before, Bool.false_eq_true, ↓reduceIte] at sep limits <;> omega
+  · have sep := order b host (startA.trans ab.le) late beforeEnd
+    cases asc <;> simp only [before, Bool.false_eq_true, ↓reduceIte] at sep limits <;> omega
+
+private theorem wall_inside_of_tunnel_inside {i j : Fin (n + 3)} {tag : Bool}
+    (inside : InsideTunnel (wallInterval layout.wallRank i) (wallInterval layout.wallRank j)) :
+    rank layout j false < rank layout i tag ∧ rank layout i tag < rank layout j true := by
+  have ordered : rank layout i false < rank layout i true := layout.ordered i
+  change rank layout j false < rank layout i false ∧ rank layout i true < rank layout j true at inside
+  cases tag
+  · exact ⟨inside.1, ordered.trans inside.2⟩
+  · exact ⟨inside.1.trans ordered, inside.2⟩
+
+private theorem tunnel_inside_of_wall_inside {i j : Fin (n + 3)} {tag : Bool} (different : i ≠ j)
+    (inside : rank layout j false < rank layout i tag ∧ rank layout i tag < rank layout j true) :
+    InsideTunnel (wallInterval layout.wallRank i) (wallInterval layout.wallRank j) := by
+  have oi : rank layout i false < rank layout i true := layout.ordered i
+  have oj : rank layout j false < rank layout j true := layout.ordered j
+  rcases layout.laminar different with below | above | nested | around
+  · change rank layout i true < rank layout j false at below
+    cases tag <;> omega
+  · change rank layout j true < rank layout i false at above
+    cases tag <;> omega
+  · exact nested
+  · change rank layout i false < rank layout j false ∧ rank layout j true < rank layout i true at around
+    cases tag <;> omega
+
+/-- Among all adjacent pairs of inner tunnels, an exterior tunnel can
+block at most two bands. Its walls either occupy one run tunnel or lie
+in gaps between run tunnels. -/
+theorem exists_clear_band_of_exterior_tunnel_count (run : AlternatingRun word start length)
+    (many : 2 * (n + 2 - length) < length - 2) :
+    ∃ p : Fin n, start ≤ p.val ∧ p.val + 3 ≤ start + length ∧
+      IsAlternating word p ∧ BandClear layout p := by
+  classical
+  obtain ⟨asc, order⟩ := run_order layout run (by omega)
+  let site (i : Fin (length - 2)) : Fin n := ⟨start + i.val, by have := run.fits; have := i.isLt; omega⟩
+  have range (i : Fin (length - 2)) : start ≤ (site i).val ∧ (site i).val + 3 ≤ start + length := by
+    have := i.isLt
+    change start ≤ start + i.val ∧ start + i.val + 3 ≤ start + length
+    omega
+  have clear : ∃ i, BandClear layout (site i) := by
+    by_contra! blocked
+    have obstruction (i : Fin (length - 2)) :
+        ∃ p : Wall n, InBand layout (site i) (retainedRank layout (site i) p) := by
+      have missing := blocked i
+      simp only [BandClear, not_forall, not_or, not_lt] at missing
+      exact missing
+    choose wall hit using obstruction
+    let col (i : Fin (length - 2)) := keepColumn (site i) (wall i).2
+    let a (i : Fin (length - 2)) := blockColumn (site i) 1
+    let b (i : Fin (length - 2)) := blockColumn (site i) 2
+    let encloses (host inside : Fin (n + 3)) := InsideTunnel
+      (wallInterval layout.wallRank inside) (wallInterval layout.wallRank host)
+    let charge (i : Fin (length - 2)) : Wall (n + 2) :=
+      (if encloses (a i) (col i) then false else if encloses (b i) (col i) then true else (wall i).1, col i)
+    have outside (i : Fin (length - 2)) := inside_run layout (site i) (range i) order (wall i) (hit i)
+    have hostInBand {i : Fin (length - 2)} {host : Fin (n + 3)} (held : encloses host (col i))
+        (lower : start ≤ host.val) (upper : host.val ≤ start + length) : host = a i ∨ host = b i :=
+      band_host layout (range i) order lower upper (wall_inside_of_tunnel_inside layout held) (hit i)
+    have different {i : Fin (length - 2)} {host : Fin (n + 3)} (lower : start ≤ host.val)
+        (upper : host.val ≤ start + length) : col i ≠ host := by
+      intro eq
+      have away : (col i).val < start ∨ start + length < (col i).val := outside i
+      rw [eq] at away
+      exact away.elim (Nat.not_lt_of_ge lower) (Nat.not_lt_of_ge upper)
+    have injOrdered {i j : Fin (length - 2)} (beforeIJ : i.val < j.val) (eq : charge i = charge j) : False := by
+      have columns : col i = col j := congrArg Prod.snd eq
+      have tags := congrArg Prod.fst eq
+      have indexA (k : Fin (length - 2)) : (a k).val = start + k.val + 1 := rfl
+      have indexB (k : Fin (length - 2)) : (b k).val = start + k.val + 2 := rfl
+      obtain ⟨startAI, abI, endBI⟩ := middle_order (range i)
+      obtain ⟨startAJ, abJ, endBJ⟩ := middle_order (range j)
+      have firstI : ¬ encloses (a i) (col i) := by
+        intro enclosed
+        rcases hostInBand (columns ▸ enclosed) startAI (abI.le.trans endBI) with left | right
+        · have := congrArg Fin.val left
+          rw [indexA, indexA] at this
+          omega
+        · have := congrArg Fin.val right
+          rw [indexA, indexB] at this
+          omega
+      have secondI : ¬ encloses (b i) (col i) := by
+        intro enclosed
+        rcases hostInBand (columns ▸ enclosed) (startAI.trans abI.le) endBI with left | right
+        · have firstJ : encloses (a j) (col j) := left ▸ columns ▸ enclosed
+          simp [charge, firstI, enclosed, firstJ] at tags
+        · have := congrArg Fin.val right
+          rw [indexB, indexB] at this
+          omega
+      have neitherJ {host : Fin (n + 3)} (lower : start ≤ host.val) (upper : host.val ≤ start + length) :
+          ¬ encloses host (col j) := by
+        intro enclosed
+        have original : encloses host (col i) := columns.symm ▸ enclosed
+        exact (hostInBand original lower upper).elim (fun eq => firstI (eq ▸ original))
+          (fun eq => secondI (eq ▸ original))
+      have tag : (wall i).1 = (wall j).1 := by
+        have firstJ := neitherJ (host := a j) startAJ (abJ.le.trans endBJ)
+        have secondJ := neitherJ (host := b j) (startAJ.trans abJ.le) endBJ
+        simpa only [charge, ite_eq_right firstI, ite_eq_right secondI,
+          ite_eq_right firstJ, ite_eq_right secondJ] using tags
+      have sameRank : retainedRank layout (site i) (wall i) = retainedRank layout (site j) (wall j) :=
+        congrArg (fun p : Wall (n + 2) => (layout.wallRank p).val) (Prod.ext tag columns)
+      by_cases separated : (b i).val < (a j).val
+      · exact disjoint_bands layout (site i) (site j) (range i) (range j) separated order _ (hit i)
+          (sameRank.symm ▸ hit j)
+      have common : b i = a j := by
+        apply Fin.ext
+        rw [indexB, indexA] at separated ⊢
+        omega
+      have limitsI := (band_bounds layout (order (a i) (b i) startAI abI endBI)).mp (hit i)
+      have limitsJ := (band_bounds layout (order (a j) (b j) startAJ abJ endBJ)).mp (sameRank.symm ▸ hit j)
+      have differentCol := different (i := i) (startAI.trans abI.le) endBI
+      have notWall (side : Bool) : rank layout (col i) (wall i).1 ≠ rank layout (b i) side :=
+        fun eq => differentCol (congrArg Prod.snd (layout.distinct (Fin.ext eq)))
+      have contained : rank layout (b i) false < rank layout (col i) (wall i).1 ∧
+          rank layout (col i) (wall i).1 < rank layout (b i) true := by
+        change (if asc then rank layout (a i) false ≤ rank layout (col i) (wall i).1 ∧
+          rank layout (col i) (wall i).1 ≤ rank layout (b i) true else
+          rank layout (b i) false ≤ rank layout (col i) (wall i).1 ∧
+          rank layout (col i) (wall i).1 ≤ rank layout (a i) true) at limitsI
+        change (if asc then rank layout (a j) false ≤ rank layout (col i) (wall i).1 ∧
+          rank layout (col i) (wall i).1 ≤ rank layout (b j) true else
+          rank layout (b j) false ≤ rank layout (col i) (wall i).1 ∧
+          rank layout (col i) (wall i).1 ≤ rank layout (a j) true) at limitsJ
+        rw [← common] at limitsJ
+        have lo := notWall false
+        have hi := notWall true
+        cases asc <;> simp only [Bool.false_eq_true, ite_false, ite_true] at limitsI limitsJ <;> omega
+      exact secondI (tunnel_inside_of_wall_inside layout differentCol contained)
+    have injective : Function.Injective charge := by
+      intro i j eq
+      by_contra ne
+      rcases lt_or_gt_of_ne (mt Fin.ext ne : i.val ≠ j.val) with before | after
+      · exact injOrdered before eq
+      · exact injOrdered after eq.symm
+    have count := card_le_exterior_walls run.fits charge outside injective
+    rw [Fintype.card_fin] at count
+    omega
+  obtain ⟨i, clean⟩ := clear
+  exact ⟨site i, (range i).1, (range i).2, run.isAlternating _ (range i).1 (range i).2, clean⟩
+
 /-- An alternating run has a clear contraction site whenever there are
 more disjoint internal pairs than walls outside the run. The bound counts
 the columns before and after the run, excluding its two endpoint columns. -/
 theorem exists_clear_band (run : AlternatingRun word start length)
     (many : 2 * (n + 2 - length) < (length - 1) / 2) :
     ∃ p : Fin n, start ≤ p.val ∧ p.val + 3 ≤ start + length ∧
-      IsAlternating word p ∧ BandClear layout p := by
-  obtain ⟨asc, order⟩ := run_order layout run (by omega)
-  have clear : ∃ i : Fin ((length - 1) / 2), BandClear layout (candidate run i) := by
-    classical
-    by_contra! blocked
-    have witness (i : Fin ((length - 1) / 2)) :
-        ∃ w : Wall n, InBand layout (candidate run i) (retainedRank layout (candidate run i) w) := by
-      have missing := blocked i
-      simp only [BandClear, not_forall, not_or, not_lt] at missing
-      exact missing
-    choose wall hit using witness
-    let retained (i : Fin ((length - 1) / 2)) : Wall (n + 2) :=
-      ((wall i).1, keepColumn (candidate run i) (wall i).2)
-    have outside i := inside_run layout _ (candidate_fits run i) order _ (hit i)
-    have inj : Function.Injective retained := by
-      intro i j eq
-      by_contra ne
-      have sameRank :
-          retainedRank layout (candidate run i) (wall i) = retainedRank layout (candidate run j) (wall j) :=
-        congrArg (fun w : Wall (n + 2) => (layout.wallRank w).val) eq
-      have separated {a b : Fin ((length - 1) / 2)} (lt : a.val < b.val) :
-          (candidate run a).val + 2 < (candidate run b).val + 1 := by
-        dsimp [candidate]
-        omega
-      rcases lt_or_gt_of_ne (mt Fin.ext ne : i.val ≠ j.val) with lt | gt
-      · exact disjoint_bands layout _ _ (candidate_fits run i) (candidate_fits run j)
-          (separated lt) order _ (hit i) (sameRank.symm ▸ hit j)
-      · exact disjoint_bands layout _ _ (candidate_fits run j) (candidate_fits run i)
-          (separated gt) order _ (hit j) (sameRank ▸ hit i)
-    have count := card_le_exterior_walls run.fits retained outside inj
-    rw [Fintype.card_fin] at count
-    omega
-  obtain ⟨i, clear⟩ := clear
-  have ⟨lower, upper⟩ := candidate_fits run i
-  exact ⟨candidate run i, lower, upper, run.isAlternating _ lower upper, clear⟩
+      IsAlternating word p ∧ BandClear layout p :=
+  exists_clear_band_of_exterior_tunnel_count layout run (by omega)
 
 /-- A long alternating run can be contracted at any position in the word,
 since all its possible sites have the same result as a clear one. -/

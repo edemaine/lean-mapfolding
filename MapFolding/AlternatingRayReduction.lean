@@ -119,8 +119,8 @@ private theorem factor_contract (leading trailing : List Junction) (ray : Ray) (
 
 /-- A stack for a sufficiently long alternating factor yields a stack
 for the exact compass word obtained by removing its last two rays. -/
-theorem flatFoldable_shorten_alternating_rays (first : Bool) (leading trailing : List Junction)
-    (ray : Ray) (n : Nat) (many : 2 * (leading.length + trailing.length) < (n + 1) / 2)
+theorem flatFoldable_shorten_alternating_rays_of_exterior_count (first : Bool) (leading trailing : List Junction)
+    (ray : Ray) (n : Nat) (many : 2 * (leading.length + trailing.length) < n)
     (folded : FlatFoldable
       (Assignment.fromJunctions first (leading ++ alternatingRayWord ray (n + 2) ++ trailing).get)) :
     FlatFoldable (Assignment.fromJunctions first (leading ++ alternatingRayWord ray n ++ trailing).get) := by
@@ -130,9 +130,16 @@ theorem flatFoldable_shorten_alternating_rays (first : Bool) (leading trailing :
   have len : short.length + 2 = long.length := by simp [short, long]; omega
   obtain ⟨layout⟩ := layout_cast len long.get folded
   obtain ⟨site, lower, upper, alternating, clear⟩ :=
-    exists_clear_band layout (factor_run leading trailing ray (n + 2) len) (by omega)
+    exists_clear_band_of_exterior_tunnel_count layout (factor_run leading trailing ray (n + 2) len) (by omega)
   have shortFolded := flatFoldable_contract layout alternating clear
   rwa [factor_contract leading trailing ray n len site lower upper] at shortFolded
+
+theorem flatFoldable_shorten_alternating_rays (first : Bool) (leading trailing : List Junction)
+    (ray : Ray) (n : Nat) (many : 2 * (leading.length + trailing.length) < (n + 1) / 2)
+    (folded : FlatFoldable
+      (Assignment.fromJunctions first (leading ++ alternatingRayWord ray (n + 2) ++ trailing).get)) :
+    FlatFoldable (Assignment.fromJunctions first (leading ++ alternatingRayWord ray n ++ trailing).get) :=
+  flatFoldable_shorten_alternating_rays_of_exterior_count first leading trailing ray n (by omega) folded
 
 private theorem expand_at_tunnel {m : Nat} {first : Bool} {long : Fin (m + 2) → Junction}
     {short : Fin m → Junction} {p : Fin m} (same : contract long p = short)
@@ -255,11 +262,18 @@ theorem HasLongAlternatingRayRun.exists_shorter_equivalent {w : List Junction} (
     flatFoldable_shorten_alternating_rays first leading trailing ray n bound,
     flatFoldable_expand_alternating_rays first leading trailing ray n bound⟩
 
-/-- On a foldable word with ray endpoints, a long alternating factor
-provides a shorter foldable word. Acceptance of the shorter word
-implies acceptance of the original word. -/
-theorem HasLongAlternatingRayRun.exists_shorter {w : List Junction} {first : Bool}
-    (run : HasLongAlternatingRayRun w) (lastRay : w.getLast?.any Junction.switchWalls = true)
+/-- An alternating factor has more contraction bands than twice the
+number of exterior tunnels. This suffices for shortening a static fold
+and extending a checked diagram. -/
+def HasContractibleAlternatingRayRun (w : List Junction) : Prop :=
+  ∃ (leading trailing : List Junction) (ray : Ray) (length : Nat),
+    w = leading ++ alternatingRayWord ray (length + 2) ++ trailing ∧
+      2 * (leading.length + trailing.length) < length
+
+/-- Shorten a static fold at a clear alternating band. Acceptance of
+the shorter word implies acceptance of the original. -/
+theorem HasContractibleAlternatingRayRun.exists_shorter {w : List Junction} {first : Bool}
+    (run : HasContractibleAlternatingRayRun w) (lastRay : w.getLast?.any Junction.switchWalls = true)
     (folded : FlatFoldable (Assignment.fromJunctions first w.get)) :
     ∃ short : List Junction, short.length < w.length ∧ short.head? = w.head? ∧
       short.getLast?.any Junction.switchWalls = true ∧
@@ -289,7 +303,21 @@ theorem HasLongAlternatingRayRun.exists_shorter {w : List Junction} {first : Boo
   have head : short.head? = (leading ++ alternatingRayWord ray (n + 2) ++ trailing).head? := by
     cases leading <;> cases n <;> first | omega | rfl
   exact ⟨short, by simp [short], head, last,
-    flatFoldable_shorten_alternating_rays first leading trailing ray n bound folded,
+    flatFoldable_shorten_alternating_rays_of_exterior_count first leading trailing ray n bound folded,
     solveWordCached_extend_alternating_rays leading trailing ray n (by omega)⟩
+
+theorem HasLongAlternatingRayRun.contractible {w : List Junction} (run : HasLongAlternatingRayRun w) :
+    HasContractibleAlternatingRayRun w := by
+  obtain ⟨leading, trailing, ray, n, read, bound⟩ := run
+  exact ⟨leading, trailing, ray, n, read, by omega⟩
+
+theorem HasLongAlternatingRayRun.exists_shorter {w : List Junction} {first : Bool}
+    (run : HasLongAlternatingRayRun w) (lastRay : w.getLast?.any Junction.switchWalls = true)
+    (folded : FlatFoldable (Assignment.fromJunctions first w.get)) :
+    ∃ short : List Junction, short.length < w.length ∧ short.head? = w.head? ∧
+      short.getLast?.any Junction.switchWalls = true ∧
+      FlatFoldable (Assignment.fromJunctions first short.get) ∧
+      (GluingCandidate.solveWordCached short = true → GluingCandidate.solveWordCached w = true) :=
+  run.contractible.exists_shorter lastRay folded
 
 end MapFolding

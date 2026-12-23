@@ -540,7 +540,7 @@ def RemainingNorthCompletenessWith (conclusion : List Junction → Prop) : Prop 
       ¬ ArrangedValleyContinuation w → ¬ ArrangedValleySplice w → ¬ AlternatingThreeTurnValley w → ¬ ArrangedRightValleyPrefix w → ¬ ArrangedNestedValleyPrefix w →
       ¬ AcceptedPairExpansion w → ¬ UnarrangedTwoTurnValleyFactor w → ¬ RejectedAlternatingThreeTurnFactor w →
       ¬ ValleyRayCountObstruction w → ¬ ValleyAdjustedMatchObstruction w →
-      TurnContraction.NoEqualTurnPair w → ¬ HasLongAlternatingRayRun w → ¬ [.east, .west] <:+: w →
+      TurnContraction.NoEqualTurnPair w → ¬ HasContractibleAlternatingRayRun w → ¬ [.east, .west] <:+: w →
       ¬ HighestFinishSplice w →
       (∀ u : List Junction, u.length < w.length →
         FlatFoldable (Assignment.fromJunctions false u.get) → solveWordCached u = true) →
@@ -585,7 +585,7 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
           · exact (descent.solver_correct false).mpr folded
           · by_cases matching : ArrangedValleyContinuation w
             · exact (matching.accepted_and_folded false).1
-            · by_cases alternating : HasLongAlternatingRayRun w
+            · by_cases alternating : HasContractibleAlternatingRayRun w
               · obtain ⟨short, smaller, head, last, contracted, lift⟩ := alternating.exists_shorter lastRay folded
                 apply lift
                 by_cases valley : [.east, .west] <+ short
