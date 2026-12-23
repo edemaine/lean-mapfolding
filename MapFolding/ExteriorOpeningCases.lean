@@ -1,5 +1,6 @@
 import MapFolding.OpeningReturnDichotomy
 import MapFolding.OpeningTailMatch
+import MapFolding.UniformRayMatch
 import MapFolding.UnmarkedAscentExteriorCompleteness
 
 /-! Continue an exhausted exterior floor projection across the opening turn. -/
@@ -40,7 +41,8 @@ def ExteriorOpeningCases {w : List Junction} (d : UnmarkedAscentExteriorData w)
       ((let reduced := w.take cut.val ++ (if equal then Junction.east else Junction.west) ::
           w.drop (d.suffix.entry.val+1)
         reduced.length < w.length ∧ solveWordCached reduced = true ∧
-          (equal → ¬ (MatchedTerminalDeparture reduced ∨ DescentWithinFloorWindow reduced) ∧
+          (equal → Ray.north ∈ d.left.reverse.take j.val ∧ Ray.south ∈ d.left.reverse.take j.val ∧
+            ¬ (MatchedTerminalDeparture reduced ∨ DescentWithinFloorWindow reduced) ∧
             ¬ Arrangable 0 0 (d.left.drop cut.val).reverse d.suffix.prefixRays)) ∨
       ∃ k : Fin w.length, (k.val+1 < cut.val ∨ border.val+1 < k.val) ∧
         k.val%2 = d.suffix.entry.val%2 ∧ (w.get k).switchWalls = true ∧
@@ -126,14 +128,71 @@ theorem UnmarkedAscentExteriorData.openingCases
       d.outerEnd d.terminalStart d.terminalReads d.departure d.intervals floorProjection start short
       j route joined.symm finish page leaves with shortened | crossing
   · obtain ⟨len,folded,lift,arranged⟩ := shortened
-    refine Or.inl ⟨len,smaller _ len ?_,fun equal => ⟨fun h => noMatches (Or.inr (lift equal h)),?_⟩⟩
+    refine Or.inl ⟨len,smaller _ len ?_,?_⟩
     · exact (flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode _ _)).mpr
         ((flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode _ _)).mp folded)
-    · intro openingFit
+    · intro equal
+      let cut := (opening.junction j).rev
       obtain ⟨net,fit⟩ := arranged equal
-      have combined := openingFit.append (by simpa only [Int.neg_zero] using fit)
-      rw [← List.reverse_append,List.take_append_drop,d.suffix.split] at combined
-      exact noMatches (Or.inl ⟨net,combined⟩)
+      have noOpening : ¬ Arrangable 0 0 (d.left.drop cut.val).reverse d.suffix.prefixRays := by
+        intro openingFit
+        have combined := openingFit.append (by simpa only [Int.neg_zero] using fit)
+        rw [← List.reverse_append,List.take_append_drop,d.suffix.split] at combined
+        exact noMatches (Or.inl ⟨net,combined⟩)
+      have noUniform : ¬ ∃ r, ∀ b ∈ d.left.reverse.take j.val, b = r := by
+        rintro ⟨r,uniform⟩
+        have preFit := arrangable_of_uniform_rays r uniform equal.symm
+        have atLast : outer.ContainsGap d.layout.reverse (Fin.last d.intervals.tailRays.reverse.length)
+            (opening.junction j).castSucc := finish ▸ route.contains (Fin.last j.val)
+        have sameLabel := (opening_ray_matches_departure_of_return d.pos d.suffix d.intervals
+          later entryRay departureRay aligned j page atLast leaves).2
+        have readCut := reverseRayRun_read d.left d.pos.a d.pos.readA j
+        have label : (d.left.reverse.get j).junction = d.intervals.label.junction := by
+          have depart := List.drop_eq_getElem_cons d.departure.edge.isLt
+          rw [d.intervals.continues] at depart
+          have reads := d.terminalReads d.departure.edge
+          change (w.get cut).reverseTurn = (d.left.reverse.get j).junction at readCut
+          change w.get cut = w.get border at sameLabel
+          have readDeparture : d.intervals.label = d.ending.get d.departure.edge := (List.cons.inj depart).1
+          rw [sameLabel,show border = _ from rfl,reads,← readDeparture] at readCut
+          exact readCut.symm.trans (by cases d.intervals.label <;> rfl)
+        have sameRay : d.left.reverse.get j = d.intervals.label := by
+          generalize d.left.reverse.get j = a at label ⊢
+          generalize d.intervals.label = b at label ⊢
+          cases a <;> cases b <;> cases label <;> rfl
+        have cutAt : cut.val = d.left.length-(j.val+1) := by
+          change ((reverseRayRun d.left d.pos.a).junction j).rev.val = _
+          rw [reverseRayRun_junction,Fin.rev_rev]
+          change d.pos.a.start + ((j.cast List.length_reverse).rev).val = _
+          simp only [d.pos.aStart,Fin.val_rev,Fin.val_cast,Nat.zero_add]
+        have removed : (d.left.drop cut.val).reverse = d.left.reverse.take j.val ++ [d.intervals.label] := by
+          have size : d.left.length-cut.val = j.val+1 := by
+            rw [cutAt]
+            have length := j.isLt
+            simp only [List.length_reverse] at length
+            omega
+          rw [List.reverse_drop,size,List.take_succ_eq_append_getElem j.isLt,← sameRay]
+          rfl
+        have single : Arrangable (-0) 0 [d.intervals.label] [d.intervals.label] :=
+          .matchRay (gap := []) rfl (.done rfl)
+        have combined := preFit.append single
+        apply noOpening
+        rw [removed]
+        exact (congrArg (Arrangable 0 0 (d.left.reverse.take j.val ++ [d.intervals.label]))
+          d.intervals.prefixRead.symm).mp combined
+      refine ⟨?_,?_,fun h => noMatches (Or.inr (lift equal h)),noOpening⟩
+      · by_contra absent
+        apply noUniform
+        refine ⟨Ray.south,fun b mem => ?_⟩
+        cases b
+        · exact (absent mem).elim
+        · rfl
+      · by_contra absent
+        apply noUniform
+        refine ⟨Ray.north,fun b mem => ?_⟩
+        cases b
+        · rfl
+        · exact (absent mem).elim
   · exact Or.inr crossing
 
 end MapFolding.GluingCandidate
