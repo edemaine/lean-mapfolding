@@ -14,6 +14,31 @@ def NearTerminalReturn {w : List Junction} (d : UnmarkedAscentExteriorData w)
     (reentry anchor : Fin w.length) : Prop :=
   ∃ label : Ray, TerminalShortcutExpansion reentry anchor label ∧ NearTerminalShortcutOutcome d reentry anchor label
 
+/-- The shorter-word induction accepts an unobstructed terminal shortcut.
+Its balanced expansion is at one specified cut of the shorter word. -/
+theorem NearTerminalReturn.shorter_accepted_or_crossing
+    {w : List Junction} {d : UnmarkedAscentExteriorData w} {reentry anchor : Fin w.length}
+    (found : NearTerminalReturn d reentry anchor) (ordered : reentry < anchor)
+    (smaller : ∀ v : List Junction, v.length < w.length →
+      FlatFoldable (Assignment.fromJunctions false v.get) → solveWordCached v = true) :
+    ∃ label, TerminalShortcutExpansion reentry anchor label ∧
+      ((let reduced := w.take reentry.val ++ label.junction :: w.drop (anchor.val+1)
+        reduced.length < w.length ∧ solveWordCached reduced = true ∧ ClearsEarlierAscentReturns d reentry anchor) ∨
+        RetainedNearTerminalCrossing d reentry anchor) := by
+  obtain ⟨label,expands,⟨⟨layout,_⟩,clear⟩ | crosses⟩ := found
+  · let reduced := w.take reentry.val ++ label.junction :: w.drop (anchor.val+1)
+    have short : reduced.length < w.length := by
+      have enterBound := reentry.isLt
+      have leaveBound := anchor.isLt
+      have order : reentry.val < anchor.val := ordered
+      simp only [reduced,List.length_append,List.length_cons,List.length_take_of_le enterBound.le,List.length_drop]
+      omega
+    have folded := (flatFoldable_iff_tunnelWallOrder d.first reduced.get).mpr ⟨layout⟩
+    have foldedFalse := (flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode false reduced.get)).mpr
+      ((flatFoldable_iff_word _ _ (Assignment.fromJunctions_decode d.first reduced.get)).mp folded)
+    exact ⟨label,expands,Or.inl ⟨short,smaller reduced short foldedFalse,clear⟩⟩
+  · exact ⟨label,expands,Or.inr crosses⟩
+
 private theorem UnmarkedAscentExteriorData.terminal_shortcut_expansion
     {w : List Junction} (d : UnmarkedAscentExteriorData w) {anchor reentry : Fin w.length}
     (later : d.terminal.junction d.departure.edge < reentry) (before : reentry < anchor)

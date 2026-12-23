@@ -23,6 +23,21 @@ def ClearsEarlierAscentReturns {w : List Junction} (d : UnmarkedAscentExteriorDa
       (d.layout.wallRank (!a,anchor.succ)).val (d.layout.wallRank (b,entry.castSucc)).val
       (d.layout.wallRank (c,exit.succ)).val
 
+/-- A retained same-page link crosses the proposed terminal shortcut.
+A crossing ray must reach from the descent to the exterior of the ascent. -/
+def RetainedNearTerminalCrossing {w : List Junction} (d : UnmarkedAscentExteriorData w)
+    (reentry anchor : Fin w.length) : Prop :=
+  ∃ k : Fin w.length, (k < reentry ∨ anchor < k) ∧ k.val%2 = d.pos.v.val%2 ∧
+    let t := wallInterval d.layout.wallRank
+    ((InsideTunnel (t k.castSucc) (t d.pos.v.succ) ∧ ¬ InsideTunnel (t k.succ) (t d.pos.v.succ)) ∨
+      (¬ InsideTunnel (t k.castSucc) (t d.pos.v.succ) ∧ InsideTunnel (t k.succ) (t d.pos.v.succ))) ∧
+    ((w.get k).switchWalls = true →
+      (InsideTunnel (t k.castSucc) (t d.pos.v.succ) ∧ ¬ InsideTunnel (t k.succ) (t d.pos.v.castSucc)) ∨
+        (¬ InsideTunnel (t k.castSucc) (t d.pos.v.castSucc) ∧ InsideTunnel (t k.succ) (t d.pos.v.succ))) ∧
+    ∃ a b, let e := link w.get k a
+      Alternates (d.layout.wallRank e.1).val (d.layout.wallRank e.2).val
+        (d.layout.wallRank (b,reentry.castSucc)).val (d.layout.wallRank (!b,anchor.succ)).val
+
 /-- The near-end shortcut preserves the retained wall order, or some
 retained same-page link crosses it. Any crossing ray joins the first
 descent tunnel to the exterior of the ascent. -/
@@ -35,16 +50,7 @@ def NearTerminalShortcutOutcome {w : List Junction} (d : UnmarkedAscentExteriorD
        ∀ a b, shorter.wallRank a < shorter.wallRank b ↔
          d.layout.wallRank (a.1,col a.2) < d.layout.wallRank (b.1,col b.2)) ∧
       ClearsEarlierAscentReturns d reentry anchor ∨
-  ∃ k : Fin w.length, (k < reentry ∨ anchor < k) ∧ k.val%2 = d.pos.v.val%2 ∧
-    let t := wallInterval d.layout.wallRank
-    ((InsideTunnel (t k.castSucc) (t d.pos.v.succ) ∧ ¬ InsideTunnel (t k.succ) (t d.pos.v.succ)) ∨
-      (¬ InsideTunnel (t k.castSucc) (t d.pos.v.succ) ∧ InsideTunnel (t k.succ) (t d.pos.v.succ))) ∧
-    ((w.get k).switchWalls = true →
-      (InsideTunnel (t k.castSucc) (t d.pos.v.succ) ∧ ¬ InsideTunnel (t k.succ) (t d.pos.v.castSucc)) ∨
-        (¬ InsideTunnel (t k.castSucc) (t d.pos.v.castSucc) ∧ InsideTunnel (t k.succ) (t d.pos.v.succ))) ∧
-    ∃ a b, let e := link w.get k a
-      Alternates (d.layout.wallRank e.1).val (d.layout.wallRank e.2).val
-        (d.layout.wallRank (b,reentry.castSucc)).val (d.layout.wallRank (!b,anchor.succ)).val
+  RetainedNearTerminalCrossing d reentry anchor
 
 theorem UnmarkedAscentExteriorData.near_terminal_shortcut_or_crossing
     {w : List Junction} (d : UnmarkedAscentExteriorData w) {reentry anchor : Fin w.length}
