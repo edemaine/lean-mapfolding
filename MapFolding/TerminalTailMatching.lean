@@ -82,23 +82,28 @@ theorem arrangable_of_tail_projection_at_rays
     (by omega) phase start finish exposed
   simpa only [balance_reverse] using arrangable_of_equal_prefix_balances matchIndex labels balances
 
-/-- Read a projected terminal tail and the earlier floor in their
-outward directions. The phase equality and the inner nesting come from
-the paired floor entry and terminal departure rays. -/
-theorem arrangable_of_reversed_tail_projection
+/-- The paired entry and departure give the boundary conditions for
+matching the terminal tail and earlier floor in reverse traversal. -/
+theorem reversed_tail_boundary
     {n : Nat} {first : Bool} {word : Fin n → Junction} {tailRays priorRays : List Ray}
     (tail : JunctionInterval n tailRays.length) (prior : JunctionInterval n priorRays.length)
     (layout : TunnelWallOrder first word)
-    (tailReads : ∀ j, word (tail.junction j) = (tailRays.get j).junction)
-    (priorReads : ∀ j, word (prior.junction j) = (priorRays.get j).junction)
     {entry departure : Fin n}
     (tailAt : tail.start = departure.val+1) (priorAt : prior.start+priorRays.length = entry.val)
     (entryRay : (word entry).switchWalls = true) (departureRay : (word departure).switchWalls = true)
     (page : departure.val%2 = entry.val%2)
     (inner : InsideTunnel (wallInterval layout.wallRank entry.succ) (wallInterval layout.wallRank departure.castSucc))
-    (phase : tunnelPhase first word entry.succ = tunnelPhase first word departure.castSucc)
-    (reaches : (reverseRayRun tailRays tail).ReachesFarEnd (reverseRayRun priorRays prior) layout.reverse) :
-    Arrangable 0 (balance priorRays - balance tailRays) tailRays priorRays.reverse := by
+    (phase : tunnelPhase first word entry.succ = tunnelPhase first word departure.castSucc) :
+    let t := reverseRayRun tailRays tail
+    let p := reverseRayRun priorRays prior
+    t.start+tailRays.reverse.length = departure.rev.val ∧
+    p.start = entry.rev.val+1 ∧
+    departure.rev.val%2 = entry.rev.val%2 ∧
+    InsideTunnel (wallInterval layout.reverse.wallRank entry.rev.castSucc)
+      (wallInterval layout.reverse.wallRank departure.rev.succ) ∧
+    tunnelPhase (tunnelPhase first word (Fin.last n)) (fun j => (word j.rev).reverseTurn) (p.gap 0) =
+      tunnelPhase (tunnelPhase first word (Fin.last n)) (fun j => (word j.rev).reverseTurn)
+        (t.gap (Fin.last tailRays.reverse.length)) := by
   let t := reverseRayRun tailRays tail
   let p := reverseRayRun priorRays prior
   have facet : t.start+tailRays.reverse.length = departure.rev.val := by
@@ -136,13 +141,36 @@ theorem arrangable_of_reversed_tail_projection
   have insideReversed : InsideTunnel (wallInterval layout.reverse.wallRank entry.rev.castSucc)
       (wallInterval layout.reverse.wallRank departure.rev.succ) := by
     simpa only [wallInterval,TunnelWallOrder.reverse,Fin.rev_castSucc,Fin.rev_succ,Fin.rev_rev] using inner
-  have reversedRay : ((word departure.rev.rev).reverseTurn).switchWalls = true := by
-    simpa only [Fin.rev_rev,Junction.switchWalls_reverseTurn] using departureRay
   have reversePage : departure.rev.val%2 = entry.rev.val%2 := by
     have := departure.isLt
     have := entry.isLt
     simp only [Fin.val_rev]
     omega
+  exact ⟨facet,begins,reversePage,insideReversed,reversalPhase⟩
+
+/-- Read a projected terminal tail and the earlier floor in their
+outward directions. The phase equality and the inner nesting come from
+the paired floor entry and terminal departure rays. -/
+theorem arrangable_of_reversed_tail_projection
+    {n : Nat} {first : Bool} {word : Fin n → Junction} {tailRays priorRays : List Ray}
+    (tail : JunctionInterval n tailRays.length) (prior : JunctionInterval n priorRays.length)
+    (layout : TunnelWallOrder first word)
+    (tailReads : ∀ j, word (tail.junction j) = (tailRays.get j).junction)
+    (priorReads : ∀ j, word (prior.junction j) = (priorRays.get j).junction)
+    {entry departure : Fin n}
+    (tailAt : tail.start = departure.val+1) (priorAt : prior.start+priorRays.length = entry.val)
+    (entryRay : (word entry).switchWalls = true) (departureRay : (word departure).switchWalls = true)
+    (page : departure.val%2 = entry.val%2)
+    (inner : InsideTunnel (wallInterval layout.wallRank entry.succ) (wallInterval layout.wallRank departure.castSucc))
+    (phase : tunnelPhase first word entry.succ = tunnelPhase first word departure.castSucc)
+    (reaches : (reverseRayRun tailRays tail).ReachesFarEnd (reverseRayRun priorRays prior) layout.reverse) :
+    Arrangable 0 (balance priorRays - balance tailRays) tailRays priorRays.reverse := by
+  obtain ⟨facet,begins,reversePage,insideReversed,reversalPhase⟩ :=
+    reversed_tail_boundary tail prior layout tailAt priorAt entryRay departureRay page inner phase
+  have reversedRay : ((word departure.rev.rev).reverseTurn).switchWalls = true := by
+    simpa only [Fin.rev_rev,Junction.switchWalls_reverseTurn] using departureRay
+  let t := reverseRayRun tailRays tail
+  let p := reverseRayRun priorRays prior
   have fit := arrangable_of_tail_projection_at_rays t p layout.reverse
     (reverseRayRun_read tailRays tail tailReads) (reverseRayRun_read priorRays prior priorReads)
     facet reversedRay begins reversePage insideReversed reversalPhase reaches

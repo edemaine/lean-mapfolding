@@ -1519,6 +1519,11 @@ contraction. One boundary ray is retained and the other rays form a
 balanced insertion in the floor, preserving the existing matches.
 [TerminalReturnExpansion.lean](MapFolding/TerminalReturnExpansion.lean)
 
+When the exterior floor runs out first, the visited terminal tunnels
+certify a matched terminal departure for a proper prefix of the terminal
+run. The remaining terminal rays lie beyond that prefix.
+[ExhaustedExteriorFloor.lean](MapFolding/ExhaustedExteriorFloor.lean)
+
 For the two-middle-ray case, there is also a separate certificate proof.
 A contiguous factor caps each outer run at three rays. Lean checks
 the symbolic wall-order constraints and verifies each refutation with
