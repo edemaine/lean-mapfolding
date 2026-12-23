@@ -1,4 +1,4 @@
-import MapFolding.ExteriorCrossingRuns
+import MapFolding.TerminalReentryMatch
 
 /-! Follow a later visit to the descent back to its re-entry ray. -/
 
@@ -8,7 +8,7 @@ open JunctionInterval RayMatching TunnelWallOrder StackAssembly
 
 /-- Somewhere after departure and before this gap, the terminal run
 enters one of the two exposed ends of the descent. Entry at the last
-descent tunnel needs room to traverse all its rays. -/
+descent tunnel matches the entire descent against the intervening rays. -/
 def TerminalDescentReentryBefore {w : List Junction} (d : UnmarkedAscentExteriorData w)
     (target : Fin (w.length+1)) : Prop :=
     ∃ reentry : Fin w.length,
@@ -20,25 +20,34 @@ def TerminalDescentReentryBefore {w : List Junction} (d : UnmarkedAscentExterior
           reentry.val%2 = d.finalEast.val%2 ∧
           d.pos.d.ContainsGap d.layout (Fin.last (d.before ++ [d.last]).length) reentry.succ ∧
           ¬ InsideTunnel (wallInterval d.layout.wallRank reentry.castSucc)
-            (wallInterval d.layout.wallRank d.finalEast.castSucc)))
+            (wallInterval d.layout.wallRank d.finalEast.castSucc) ∧
+          ∃ endCut : Fin w.length, endCut.val ≤ target.val ∧ reentry < endCut ∧
+            let slice := ((d.ending.take (endCut.val-d.terminal.start)).drop
+              (reentry.val+1-d.terminal.start)).reverse
+            ∃ net, Arrangable 0 net (d.before ++ [d.last]) slice))
 
 theorem TerminalDescentReentryBefore.mono {w : List Junction} {d : UnmarkedAscentExteriorData w}
     {before after : Fin (w.length+1)} (moves : before ≤ after)
     (entry : TerminalDescentReentryBefore d before) :
     TerminalDescentReentryBefore d after := by
-  obtain ⟨ray,afterDeparture,lt,near | ⟨count,far⟩⟩ := entry
+  obtain ⟨ray,afterDeparture,lt,near | ⟨count,page,inside,outside,endCut,endAt,ordered,matchSlice⟩⟩ := entry
   · exact ⟨ray,afterDeparture,lt.trans_le moves,Or.inl near⟩
   · have grows : before.val-1-ray.val ≤ after.val-1-ray.val :=
       Nat.sub_le_sub_right (Nat.sub_le_sub_right moves 1) ray.val
-    exact ⟨ray,afterDeparture,lt.trans_le moves,Or.inr ⟨count.trans grows,far⟩⟩
+    exact ⟨ray,afterDeparture,lt.trans_le moves,
+      Or.inr ⟨count.trans grows,page,inside,outside,endCut,endAt.trans moves,ordered,matchSlice⟩⟩
 
 /-- A terminal gap that revisits the first descent tunnel after departure
 can be traced back to a re-entry at one of the two descent endpoints. -/
 theorem UnmarkedAscentExteriorData.descent_reentry_before {w : List Junction}
-    (d : UnmarkedAscentExteriorData w) {target : Fin (w.length+1)}
-    (later : (d.terminal.junction d.departure.edge).val+1 < target.val)
-    (under : d.pos.d.ContainsGap d.layout 0 target) :
-    TerminalDescentReentryBefore d target := by
+    (d : UnmarkedAscentExteriorData w) {anchor : Fin w.length}
+    (later : (d.terminal.junction d.departure.edge).val+1 < anchor.val)
+    (anchorPage : anchor.val%2 = d.pos.v.val%2)
+    (outsideAscent : ¬ InsideTunnel (wallInterval d.layout.wallRank anchor.succ)
+      (wallInterval d.layout.wallRank d.pos.v.castSucc))
+    (under : d.pos.d.ContainsGap d.layout 0 anchor.castSucc) :
+    TerminalDescentReentryBefore d anchor.castSucc := by
+  let target := anchor.castSucc
   let border := d.terminal.junction d.departure.edge
   let a := (d.before ++ [d.last]).length
   let size := target.val-(border.val+1)
@@ -80,10 +89,11 @@ theorem UnmarkedAscentExteriorData.descent_reentry_before {w : List Junction}
     have inside := target.isLt
     simp only [Fin.val_rev,JunctionInterval.gap,middle,Fin.val_zero,Nat.add_zero]
     omega)
+  have laterSize : border.val+1 < target.val := later
   have terminalGap : (middle.gap (Fin.last size)).rev = border.succ := Fin.ext (by
     have bound := target.isLt
     simp only [Fin.val_rev,JunctionInterval.gap,middle,Fin.val_last,Fin.val_succ]
-    dsimp only [size,border]
+    dsimp only [size]
     omega)
   have nearGap : (outer.gap (Fin.last (d.before ++ [d.last]).reverse.length)).rev = d.pos.v.succ := by
     rw [reverseRayRun_gap,Fin.rev_rev,Fin.cast_last,Fin.rev_last]
@@ -176,7 +186,34 @@ theorem UnmarkedAscentExteriorData.descent_reentry_before {w : List Junction}
       change exit.val < target.val-(border.val+1) at exitFits
       rw [List.length_reverse] at count
       omega
-    refine Or.inr ⟨long,side,?_,leaves⟩
+    have ordered : r < anchor := strictlyBefore
+    have span : anchor.val-r.val-1 = exit.val := by
+      have fits := exit.isLt
+      change exit.val < target.val-(border.val+1) at fits
+      change r.val = anchor.val-1-exit.val at rAt
+      change border.val+1 < anchor.val at later
+      change exit.val < anchor.val-(border.val+1) at fits
+      omega
+    let matchedPart : JunctionInterval w.length (anchor.val-r.val-1) := ⟨middle.start,by
+      rw [span]
+      exact (middle.takePrefix exit.val within).fits⟩
+    let matchedRoute : outer.RayProjection matchedPart d.layout.reverse :=
+      route.reindex rfl span.symm rfl rfl
+    have hostRead (i : Fin (anchor.val-r.val-1+1)) :
+        (matchedRoute.host i).val = (route.host (i.cast (congrArg (·+1) span))).val :=
+      route.reindex_host_val rfl span.symm rfl rfl i
+    have startMatch : matchedRoute.host 0 = Fin.last (d.before ++ [d.last]).reverse.length :=
+      Fin.ext (by rw [hostRead,Fin.cast_zero,start])
+    have endMatch : matchedRoute.host (Fin.last (anchor.val-r.val-1)) = 0 :=
+      Fin.ext (by rw [hostRead,Fin.cast_last,finish])
+    have matchedStart : matchedPart.start = anchor.rev.val+1 := by
+      have := anchor.isLt
+      change w.length-anchor.val = _
+      simp only [Fin.val_rev]
+      omega
+    refine Or.inr ⟨long,side,?_,leaves,anchor,le_rfl,ordered,
+      d.match_of_far_descent_reentry before ordered anchorPage outsideAscent matchedPart matchedStart
+        matchedRoute startMatch endMatch⟩
     change InsideTunnel (wallInterval d.layout.wallRank r.succ) (wallInterval d.layout.wallRank (d.pos.d.gap (Fin.last a)))
     rwa [endsAt]
   · rw [outerEnd] at page
@@ -229,27 +266,31 @@ theorem UnmarkedAscentExteriorData.reentry_by_terminal_bridge {w : List Junction
     have atBorder : (d.terminal.takePrefix d.departure.edge.val d.departure.edge.isLt.le).gap
         (Fin.last d.departure.edge.val) = border.castSucc := Fin.ext rfl
     rwa [d.departure.finish,atBorder] at held
+  have beforeDeparture := d.departure.before_inside_ascent d.pos.vKind d.pos.dBeg
+  have depRay : (w.get border).switchWalls = true := by
+    rw [show border = d.terminal.junction d.departure.edge from rfl,d.terminalReads]
+    cases d.ending.get d.departure.edge <;> rfl
+  have away := disjoint_of_leaving_host d.layout beforeDeparture d.departure.outside
+    (ray_tunnels_disjoint d.layout depRay)
+  have outsideAscent {p : Fin (w.length+1)} (held : InsideTunnel (wallInterval d.layout.wallRank p)
+      (wallInterval d.layout.wallRank border.succ)) :
+      ¬ InsideTunnel (wallInterval d.layout.wallRank p) (wallInterval d.layout.wallRank d.pos.v.castSucc) := by
+    intro inside
+    have width := d.layout.ordered p
+    change BelowTunnel (wallInterval d.layout.wallRank border.succ) (wallInterval d.layout.wallRank d.pos.v.castSucc) ∨
+      BelowTunnel (wallInterval d.layout.wallRank d.pos.v.castSucc) (wallInterval d.layout.wallRank border.succ) at away
+    rcases away with lo | hi <;>
+      simp only [InsideTunnel,BelowTunnel,wallInterval,Fin.lt_def] at * <;> omega
+  have side : k.val%2 = d.pos.v.val%2 := page.symm.trans d.departure.page
   rcases bridge with outward | inward
   · have bound := d.terminal_bridge_at_least_four_later later page (Or.inl outward)
-    have after : border.val+1 < k.castSucc.val := by
+    have after : border.val+1 < k.val := by
       change border.val+3 < k.val at bound
       exact (Nat.lt_add_of_pos_right (by decide : 0 < 2)).trans bound
     have hosted : d.pos.d.ContainsGap d.layout 0 k.castSucc :=
       ⟨borderInFirst.1.trans outward.1.1,outward.1.2.trans borderInFirst.2⟩
-    exact (d.descent_reentry_before after hosted).mono k.castSucc_le_succ
-  · have beforeDeparture := d.departure.before_inside_ascent d.pos.vKind d.pos.dBeg
-    have depRay : (w.get border).switchWalls = true := by
-      rw [show border = d.terminal.junction d.departure.edge from rfl,d.terminalReads]
-      cases d.ending.get d.departure.edge <;> rfl
-    have away := disjoint_of_leaving_host d.layout beforeDeparture d.departure.outside
-      (ray_tunnels_disjoint d.layout depRay)
-    have side : k.val%2 = d.pos.v.val%2 := page.symm.trans d.departure.page
-    refine ⟨k,later,Nat.lt_succ_self _,Or.inl ⟨side,
-      ⟨borderInFirst.1.trans inward.2.1,inward.2.2.trans borderInFirst.2⟩,?_⟩⟩
-    intro inside
-    have width := d.layout.ordered k.castSucc
-    have holds := inward.1
-    rcases away with lo | hi <;>
-      simp only [InsideTunnel,BelowTunnel,wallInterval,Fin.lt_def] at * <;> omega
+    exact (d.descent_reentry_before after side (outsideAscent outward.2) hosted).mono k.castSucc_le_succ
+  · exact ⟨k,later,Nat.lt_succ_self _,Or.inl ⟨side,
+      ⟨borderInFirst.1.trans inward.2.1,inward.2.2.trans borderInFirst.2⟩,outsideAscent inward.1⟩⟩
 
 end MapFolding.GluingCandidate
