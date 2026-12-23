@@ -6,7 +6,7 @@ namespace MapFolding.GluingCandidate
 
 open JunctionInterval RayMatching TunnelWallOrder RayProjection StackAssembly
 
-private theorem phase_at_terminal_cut_on_ascent_page {w : List Junction}
+theorem UnmarkedAscentExteriorData.phase_at_terminal_cut_on_ascent_page {w : List Junction}
     (d : UnmarkedAscentExteriorData w) {anchor : Fin w.length}
     (inTerminal : d.terminal.start ≤ anchor.val) (page : anchor.val%2 = d.pos.v.val%2) :
     tunnelPhase d.first w.get anchor.castSucc = tunnelPhase d.first w.get d.pos.v.succ := by
@@ -40,6 +40,91 @@ private theorem phase_at_terminal_cut_on_ascent_page {w : List Junction}
     omega
   simp only [same,Bool.xor_assoc,Bool.xor_self,Bool.xor_false]
 
+
+/-- The intervening terminal rays, read back from the later cut. -/
+def UnmarkedAscentExteriorData.backwardTerminalSlice {w : List Junction}
+    (d : UnmarkedAscentExteriorData w) (anchor reentry : Fin w.length) : List Ray :=
+  ((d.ending.take (anchor.val-d.terminal.start)).drop (reentry.val+1-d.terminal.start)).reverse
+
+theorem UnmarkedAscentExteriorData.backwardTerminalSlice_length {w : List Junction}
+    (d : UnmarkedAscentExteriorData w) {anchor reentry : Fin w.length}
+    (later : d.terminal.junction d.departure.edge < reentry) (before : reentry < anchor) :
+    (d.backwardTerminalSlice anchor reentry).length = anchor.val-reentry.val-1 := by
+  unfold backwardTerminalSlice
+  have depAt : (d.terminal.junction d.departure.edge).val = d.terminal.start+d.departure.edge.val := rfl
+  have past : d.terminal.start ≤ reentry.val := (Nat.le_add_right _ _).trans later.le
+  have order : reentry.val < anchor.val := before
+  have terminalBound := d.terminal_finishes_word
+  have fit : anchor.val-d.terminal.start ≤ d.ending.length := by have := anchor.isLt; omega
+  simp only [List.length_reverse,List.length_drop,List.length_take_of_le fit]
+  omega
+
+theorem UnmarkedAscentExteriorData.backwardTerminalSlice_reads {w : List Junction}
+    (d : UnmarkedAscentExteriorData w) {anchor reentry : Fin w.length}
+    (later : d.terminal.junction d.departure.edge < reentry) (before : reentry < anchor)
+    (middle : JunctionInterval w.length (d.backwardTerminalSlice anchor reentry).length)
+    (starts : middle.start = anchor.rev.val+1) (i : Fin (d.backwardTerminalSlice anchor reentry).length) :
+    (w.get (middle.junction i).rev).reverseTurn =
+      ((d.backwardTerminalSlice anchor reentry).get i).junction := by
+  let slice := d.backwardTerminalSlice anchor reentry
+  have len := d.backwardTerminalSlice_length later before
+  have past : d.terminal.start ≤ reentry.val := (Nat.le_add_right _ _).trans later.le
+  have order : reentry.val < anchor.val := before
+  have terminalBound := d.terminal_finishes_word
+  have fit : anchor.val-d.terminal.start ≤ d.ending.length := by have := anchor.isLt; omega
+  have iFits := i.isLt
+  have anchorFits := anchor.isLt
+  let j : Fin d.ending.length := ⟨anchor.val-1-i.val-d.terminal.start,by omega⟩
+  have atJ : (middle.junction i).rev = d.terminal.junction j := Fin.ext (by
+    change (middle.junction i).rev.val = d.terminal.start+(anchor.val-1-i.val-d.terminal.start)
+    simp only [Fin.val_rev,JunctionInterval.junction,starts]
+    omega)
+  change (w.get (middle.junction i).rev).reverseTurn = (slice.get i).junction
+  rw [atJ,d.terminalReads]
+  have letters : slice.get i = d.ending.get j := by
+    have atIndex : i.val < ((d.ending.take (anchor.val-d.terminal.start)).drop
+        (reentry.val+1-d.terminal.start)).reverse.length := i.isLt
+    change ((d.ending.take (anchor.val-d.terminal.start)).drop
+      (reentry.val+1-d.terminal.start)).reverse[i.val]'atIndex = d.ending[j.val]'j.isLt
+    simp only [List.getElem_reverse,List.getElem_drop,List.getElem_take,
+      List.length_drop,List.length_take_of_le fit,j]
+    congr 1
+    omega
+  rw [letters]
+  cases d.ending.get j <;> rfl
+
+/-- The reverse terminal slice consists of exactly the cut's intervening
+junctions, with their forward order restored. -/
+theorem UnmarkedAscentExteriorData.backwardTerminalSlice_word {w : List Junction}
+    (d : UnmarkedAscentExteriorData w) {anchor reentry : Fin w.length}
+    (later : d.terminal.junction d.departure.edge < reentry) (before : reentry < anchor) :
+    valleyLabels (d.backwardTerminalSlice anchor reentry).reverse =
+      (w.take anchor.val).drop (reentry.val+1) := by
+  have lower : d.terminal.start ≤ reentry.val := (Nat.le_add_right _ _).trans later.le
+  have order : reentry.val < anchor.val := before
+  have bound := anchor.isLt
+  have finished := d.terminal_finishes_word
+  have fit : anchor.val-d.terminal.start ≤ d.ending.length := by omega
+  let slice := (d.ending.take (anchor.val-d.terminal.start)).drop (reentry.val+1-d.terminal.start)
+  change valleyLabels slice.reverse.reverse = _
+  rw [List.reverse_reverse]
+  have len : slice.length = anchor.val-reentry.val-1 := by
+    simpa only [backwardTerminalSlice,List.length_reverse] using d.backwardTerminalSlice_length later before
+  apply List.ext_getElem
+  · simp only [valleyLabels,List.length_map,len,List.length_drop,List.length_take_of_le bound.le]
+    omega
+  · intro i hi hj
+    let k : Fin d.ending.length := ⟨reentry.val+1-d.terminal.start+i,by
+      simp only [valleyLabels,List.length_map,len] at hi
+      omega⟩
+    have atWord : (d.terminal.junction k).val = reentry.val+1+i := by
+      change d.terminal.start+(reentry.val+1-d.terminal.start+i) = _
+      omega
+    have read := d.terminalReads k
+    simp only [valleyLabels,List.getElem_map,slice,List.getElem_drop,List.getElem_take]
+    simp only [List.get_eq_getElem,atWord] at read
+    simpa only [k,Ray.junction] using read.symm
+
 /-- When a backward terminal projection traverses the entire earlier
 descent, the traversed terminal slice matches that descent. -/
 theorem UnmarkedAscentExteriorData.match_of_far_descent_reentry
@@ -62,14 +147,8 @@ theorem UnmarkedAscentExteriorData.match_of_far_descent_reentry
     (reentry.val+1-d.terminal.start)).reverse
   let reversed := fun j : Fin w.length => (w.get j.rev).reverseTurn
   let backFirst := tunnelPhase d.first w.get (Fin.last w.length)
-  have depAt : (d.terminal.junction d.departure.edge).val = d.terminal.start+d.departure.edge.val := rfl
   have past : d.terminal.start ≤ reentry.val := (Nat.le_add_right _ _).trans later.le
-  have order : reentry.val < anchor.val := before
-  have terminalBound := d.terminal_finishes_word
-  have fit : anchor.val-d.terminal.start ≤ d.ending.length := by have := anchor.isLt; omega
-  have len : slice.length = anchor.val-reentry.val-1 := by
-    simp only [slice,List.length_reverse,List.length_drop,List.length_take_of_le fit]
-    omega
+  have len : slice.length = anchor.val-reentry.val-1 := d.backwardTerminalSlice_length later before
   let clipped : JunctionInterval w.length slice.length := ⟨middle.start,by rw [len]; exact middle.fits⟩
   let projected : outer.RayProjection (clipped.takePrefix slice.length le_rfl) d.layout.reverse :=
     route.reindex rfl len.symm rfl rfl
@@ -83,24 +162,8 @@ theorem UnmarkedAscentExteriorData.match_of_far_descent_reentry
   have readOuter (i : Fin right.reverse.length) :
       reversed (outer.junction i) = (right.reverse.get i).junction :=
     reverseRayRun_read right d.pos.d d.pos.readD i
-  have readSlice (i : Fin slice.length) : reversed (clipped.junction i) = (slice.get i).junction := by
-    have iFits := i.isLt
-    have anchorFits := anchor.isLt
-    let j : Fin d.ending.length := ⟨anchor.val-1-i.val-d.terminal.start,by omega⟩
-    have atJ : (clipped.junction i).rev = d.terminal.junction j := Fin.ext (by
-      change (clipped.junction i).rev.val = d.terminal.start+(anchor.val-1-i.val-d.terminal.start)
-      simp only [Fin.val_rev,JunctionInterval.junction,clipped,
-        starts]
-      omega)
-    change (w.get (clipped.junction i).rev).reverseTurn = (slice.get i).junction
-    rw [atJ,d.terminalReads]
-    have letters : slice.get i = d.ending.get j := by
-      simp only [slice,List.get_eq_getElem,List.getElem_reverse,List.getElem_drop,List.getElem_take,
-        List.length_drop,List.length_take_of_le fit,j]
-      congr 1
-      omega
-    rw [letters]
-    cases d.ending.get j <;> rfl
+  have readSlice (i : Fin slice.length) : reversed (clipped.junction i) = (slice.get i).junction :=
+    d.backwardTerminalSlice_reads later before clipped starts i
   have initial : clipped.gap 0 = anchor.rev.succ := Fin.ext starts
   have outerEnd : outer.start+right.reverse.length = d.pos.v.rev.val := by
     have fits : d.pos.d.start+right.length ≤ w.length := d.pos.d.fits
@@ -126,7 +189,7 @@ theorem UnmarkedAscentExteriorData.match_of_far_descent_reentry
       tunnelPhase (tunnelPhase d.first w.get (Fin.last w.length))
         (fun j => (w.get j.rev).reverseTurn) d.pos.v.rev.castSucc
     rw [phase_reverse,phase_reverse,Fin.rev_succ,Fin.rev_castSucc,Fin.rev_rev,Fin.rev_rev]
-    exact phase_at_terminal_cut_on_ascent_page d (past.trans before.le) page
+    exact d.phase_at_terminal_cut_on_ascent_page (past.trans before.le) page
   have otherColumn : anchor.succ ≠ d.pos.v.succ := by
     intro same
     have vals := congrArg Fin.val same

@@ -1,0 +1,187 @@
+import MapFolding.NearTerminalShortcut
+import MapFolding.TerminalShortcutExpansion
+import MapFolding.TerminalExcursionStep
+
+/-! Extract a signed ray shortcut at the near endpoint of the descent. -/
+
+namespace MapFolding.GluingCandidate
+
+open JunctionInterval RayMatching TunnelWallOrder StackAssembly
+
+/-- A near terminal return supplies a shorter word and a balanced
+expansion. The retained walls either fit its shortcut or obstruct it. -/
+def NearTerminalReturn {w : List Junction} (d : UnmarkedAscentExteriorData w)
+    (reentry anchor : Fin w.length) : Prop :=
+  ∃ label : Ray, TerminalShortcutExpansion reentry anchor label ∧ NearTerminalShortcutOutcome d reentry anchor label
+
+private theorem UnmarkedAscentExteriorData.terminal_shortcut_expansion
+    {w : List Junction} (d : UnmarkedAscentExteriorData w) {anchor reentry : Fin w.length}
+    (later : d.terminal.junction d.departure.edge < reentry) (before : reentry < anchor)
+    {enterRay leaveRay label : Ray} (enterKind : w.get reentry = enterRay.junction)
+    (leaveKind : w.get anchor = leaveRay.junction)
+    (balanced : let block := d.backwardTerminalSlice anchor reentry
+      (enterRay = label ∧ balance (leaveRay :: block) = 0) ∨
+        (leaveRay = label ∧ balance (block ++ [enterRay]) = 0)) :
+    TerminalShortcutExpansion reentry anchor label := by
+  let block := d.backwardTerminalSlice anchor reentry
+  have segment : valleyLabels block.reverse = (w.take anchor.val).drop (reentry.val+1) :=
+    d.backwardTerminalSlice_word later before
+  have split : w = w.take reentry.val ++ [enterRay.junction] ++ valleyLabels block.reverse ++
+      [leaveRay.junction] ++ w.drop (anchor.val+1) := by
+    have prefixRead : w.take anchor.val = w.take reentry.val ++ [enterRay.junction] ++ valleyLabels block.reverse := by
+      have cut := (List.take_append_drop (reentry.val+1) (w.take anchor.val)).symm
+      have takeCut : (w.take anchor.val).take (reentry.val+1) = w.take (reentry.val+1) := by
+        rw [List.take_take,Nat.min_eq_left (Nat.succ_le_of_lt before)]
+      rwa [takeCut,List.take_succ_eq_append_getElem reentry.isLt,← List.get_eq_getElem,enterKind,← segment] at cut
+    have splitAt := (List.take_append_drop (anchor.val+1) w).symm
+    rwa [List.take_succ_eq_append_getElem anchor.isLt,← List.get_eq_getElem,leaveKind,prefixRead] at splitAt
+  dsimp only at balanced
+  change (enterRay = label ∧ balance (leaveRay :: block) = 0) ∨
+    (leaveRay = label ∧ balance (block ++ [enterRay]) = 0) at balanced
+  rcases balanced with ⟨rfl,zero⟩ | ⟨rfl,zero⟩
+  · refine ⟨w.take reentry.val ++ [enterRay.junction],w.drop (anchor.val+1),
+      block.reverse ++ [leaveRay],by simp,?_,?_,by simp only [List.append_assoc,List.singleton_append]⟩
+    · simpa only [List.reverse_cons,balance_reverse] using (balance_reverse (leaveRay :: block)).trans zero
+    · simpa only [valleyLabels,List.map_append,List.map_cons,List.map_nil,Ray.junction,List.append_assoc,
+        List.singleton_append,List.cons_append,List.nil_append] using split
+  · refine ⟨w.take reentry.val,leaveRay.junction :: w.drop (anchor.val+1),
+      enterRay :: block.reverse,List.cons_ne_nil _ _,?_,?_,rfl⟩
+    · simpa only [List.reverse_append,List.reverse_singleton,List.singleton_append] using
+        (balance_reverse (block ++ [enterRay])).trans zero
+    · simpa only [valleyLabels,List.map_append,List.map_cons,List.map_nil,Ray.junction,List.append_assoc,
+        List.singleton_append,List.cons_append,List.nil_append] using split
+
+theorem UnmarkedAscentExteriorData.shortcut_of_near_descent_reentry
+    {w : List Junction} (d : UnmarkedAscentExteriorData w) {anchor reentry : Fin w.length}
+    (later : d.terminal.junction d.departure.edge < reentry) (before : reentry < anchor)
+    (anchorPage : anchor.val%2 = d.pos.v.val%2) (reentryPage : reentry.val%2 = d.pos.v.val%2)
+    (outsideAnchor : ¬ InsideTunnel (wallInterval d.layout.wallRank anchor.succ)
+      (wallInterval d.layout.wallRank d.pos.v.castSucc))
+    (outsideReentry : ¬ InsideTunnel (wallInterval d.layout.wallRank reentry.castSucc)
+      (wallInterval d.layout.wallRank d.pos.v.castSucc))
+    (middle : JunctionInterval w.length (anchor.val-reentry.val-1))
+    (starts : middle.start = anchor.rev.val+1)
+    (route : (reverseRayRun (d.before ++ [d.last]) d.pos.d).RayProjection middle d.layout.reverse)
+    (start : route.host 0 = Fin.last (d.before ++ [d.last]).reverse.length)
+    (finish : route.host (Fin.last (anchor.val-reentry.val-1)) =
+      Fin.last (d.before ++ [d.last]).reverse.length) :
+    NearTerminalReturn d reentry anchor := by
+  let right := d.before ++ [d.last]
+  let outer := reverseRayRun right d.pos.d
+  let block := d.backwardTerminalSlice anchor reentry
+  let word := fun j : Fin w.length => (w.get j.rev).reverseTurn
+  let first := tunnelPhase d.first w.get (Fin.last w.length)
+  have len : block.length = anchor.val-reentry.val-1 := d.backwardTerminalSlice_length later before
+  let part : JunctionInterval w.length block.length := ⟨middle.start,by rw [len]; exact middle.fits⟩
+  let trace : outer.RayProjection part d.layout.reverse := route.reindex rfl len.symm rfl rfl
+  have hostRead (i : Fin (block.length+1)) :
+      (trace.host i).val = (route.host (i.cast (congrArg (·+1) len))).val :=
+    route.reindex_host_val rfl len.symm rfl rfl i
+  have startHere : trace.host 0 = Fin.last right.reverse.length :=
+    Fin.ext (by rw [hostRead,Fin.cast_zero,start])
+  have finishHere : trace.host (Fin.last block.length) = Fin.last right.reverse.length :=
+    Fin.ext (by rw [hostRead,Fin.cast_last,finish])
+  have lastAt : part.start+block.length = reentry.rev.val := by
+    change middle.start+block.length = _
+    have := anchor.isLt
+    have := reentry.isLt
+    have order : reentry.val < anchor.val := before
+    rw [starts,len]
+    simp only [Fin.val_rev]
+    omega
+  have gapStart : part.gap 0 = anchor.rev.succ := Fin.ext starts
+  have gapEnd : part.gap (Fin.last block.length) = reentry.rev.castSucc := Fin.ext lastAt
+  have outerEnd : outer.start+right.reverse.length = d.pos.v.rev.val := by
+    have fits := d.pos.d.fits
+    change d.pos.d.start+right.length ≤ w.length at fits
+    have beginAt := d.pos.dBeg
+    have eastFits := d.pos.v.isLt
+    change w.length-(d.pos.d.start+right.length)+right.reverse.length = _
+    simp only [List.length_reverse,Fin.val_rev]
+    change d.pos.d.start = d.pos.v.val+1 at beginAt
+    omega
+  have hostAt : outer.gap (Fin.last right.reverse.length) = d.pos.v.rev.castSucc := Fin.ext outerEnd
+  have inTerminal : d.terminal.start ≤ reentry.val := (Nat.le_add_right _ _).trans later.le
+  have readAt (j : Fin w.length) (past : d.terminal.start ≤ j.val) : ∃ r : Ray, w.get j = r.junction := by
+    let k : Fin d.ending.length := ⟨j.val-d.terminal.start,by
+      have endAt := d.terminal_finishes_word
+      have := j.isLt
+      omega⟩
+    have atJ : d.terminal.junction k = j := Fin.ext (by
+      change d.terminal.start+(j.val-d.terminal.start) = j.val
+      omega)
+    exact ⟨d.ending.get k,atJ ▸ d.terminalReads k⟩
+  obtain ⟨enterRay,enterKind⟩ := readAt reentry inTerminal
+  obtain ⟨leaveRay,leaveKind⟩ := readAt anchor (inTerminal.trans before.le)
+  have enterMark : (w.get reentry).switchWalls = true := by rw [enterKind]; cases enterRay <;> rfl
+  have leaveMark : (w.get anchor).switchWalls = true := by rw [leaveKind]; cases leaveRay <;> rfl
+  have revKind {j : Fin w.length} {r : Ray} (kind : w.get j = r.junction) :
+      word j.rev = r.junction := by
+    change (w.get j.rev.rev).reverseTurn = _
+    rw [Fin.rev_rev,kind]
+    cases r <;> rfl
+  have revPage {j : Fin w.length} (page : j.val%2 = d.pos.v.val%2) :
+      (outer.start+right.reverse.length)%2 = j.rev.val%2 := by
+    rw [outerEnd]
+    have := j.isLt
+    have := d.pos.v.isLt
+    simp only [Fin.val_rev]
+    omega
+  have anchorPhase := d.phase_at_terminal_cut_on_ascent_page (inTerminal.trans before.le) anchorPage
+  have enterPhase := d.phase_at_terminal_cut_on_ascent_page inTerminal reentryPage
+  have startPhase : tunnelPhase first word (part.gap 0) =
+      tunnelPhase first word (outer.gap (Fin.last right.reverse.length)) := by
+    simpa only [first,word,gapStart,hostAt,phase_reverse,Fin.rev_succ,Fin.rev_castSucc,Fin.rev_rev]
+      using anchorPhase
+  have inNear {p : Fin (w.length+1)}
+      (held : InsideTunnel (wallInterval d.layout.wallRank p)
+        (wallInterval d.layout.wallRank d.pos.v.succ)) :
+      InsideTunnel (wallInterval d.layout.wallRank p) (wallInterval d.layout.wallRank d.pos.v.castSucc) := by
+    have east := d.layout.step d.pos.v
+    rw [d.pos.vKind] at east
+    exact ⟨east.1.trans held.1,held.2.trans east.2⟩
+  have atAnchor := trace.contains 0
+  rw [startHere,gapStart,ContainsGap,hostAt] at atAnchor
+  have anchorInNear : InsideTunnel (wallInterval d.layout.wallRank anchor.castSucc)
+      (wallInterval d.layout.wallRank d.pos.v.succ) := by
+    simpa only [wallInterval,reverse,Fin.rev_succ,Fin.rev_castSucc,Fin.rev_rev] using atAnchor
+  have atReentry := trace.contains (Fin.last block.length)
+  rw [finishHere,gapEnd,ContainsGap,hostAt] at atReentry
+  have reentryInNear : InsideTunnel (wallInterval d.layout.wallRank reentry.succ)
+      (wallInterval d.layout.wallRank d.pos.v.succ) := by
+    simpa only [wallInterval,reverse,Fin.rev_castSucc,Fin.rev_rev] using atReentry
+  have frontApart := disjoint_of_leaving_host d.layout anchorInNear (fun h => outsideAnchor (inNear h))
+    (ray_tunnels_disjoint d.layout leaveMark)
+  have backApart := disjoint_of_leaving_host d.layout reentryInNear (fun h => outsideReentry (inNear h))
+    ((ray_tunnels_disjoint d.layout enterMark).symm)
+  have front : BelowTunnel (wallInterval d.layout.reverse.wallRank anchor.rev.castSucc)
+        (wallInterval d.layout.reverse.wallRank (outer.gap (Fin.last right.reverse.length))) ∨
+      BelowTunnel (wallInterval d.layout.reverse.wallRank (outer.gap (Fin.last right.reverse.length)))
+        (wallInterval d.layout.reverse.wallRank anchor.rev.castSucc) := by
+    simpa only [hostAt,wallInterval,reverse,Fin.rev_castSucc,Fin.rev_rev] using frontApart
+  have back : BelowTunnel (wallInterval d.layout.reverse.wallRank reentry.rev.succ)
+        (wallInterval d.layout.reverse.wallRank (outer.gap (Fin.last right.reverse.length))) ∨
+      BelowTunnel (wallInterval d.layout.reverse.wallRank (outer.gap (Fin.last right.reverse.length)))
+        (wallInterval d.layout.reverse.wallRank reentry.rev.succ) := by
+    simpa only [hostAt,wallInterval,reverse,Fin.rev_succ,Fin.rev_castSucc,Fin.rev_rev] using backApart
+  obtain ⟨label,balanced,step⟩ := ray_block_step_of_exterior_return outer part d.layout.reverse
+    (reverseRayRun_read right d.pos.d d.pos.readD) (d.backwardTerminalSlice_reads later before part starts)
+    starts lastAt (revPage anchorPage) (revPage reentryPage) (revKind leaveKind) (revKind enterKind)
+    startPhase trace startHere finishHere front back
+  have turnPhase : tunnelPhase first word anchor.rev.castSucc =
+      !(tunnelPhase d.first w.get reentry.castSucc) := by
+    simp only [first,word,phase_reverse,Fin.rev_castSucc,Fin.rev_rev,tunnelPhase_succ,leaveMark,
+      Bool.xor_true,anchorPhase,enterPhase]
+  rw [turnPhase] at step
+  change TunnelStep label.junction (!(tunnelPhase d.first w.get reentry.castSucc))
+    (wallInterval d.layout.wallRank anchor.rev.castSucc.rev)
+    (wallInterval d.layout.wallRank reentry.rev.succ.rev) at step
+  rw [Fin.rev_castSucc,Fin.rev_succ,Fin.rev_rev,Fin.rev_rev] at step
+  have forward : TunnelStep label.junction (tunnelPhase d.first w.get reentry.castSucc)
+      (wallInterval d.layout.wallRank reentry.castSucc) (wallInterval d.layout.wallRank anchor.succ) := by
+    cases label <;> cases side : tunnelPhase d.first w.get reentry.castSucc <;> rw [side] at step <;> exact step
+  exact ⟨label,d.terminal_shortcut_expansion later before enterKind leaveKind balanced.symm,
+    d.near_terminal_shortcut_or_crossing before reentryPage anchorPage enterMark leaveMark
+      (enterPhase.trans anchorPhase.symm) reentryInNear anchorInNear outsideReentry outsideAnchor forward⟩
+
+end MapFolding.GluingCandidate

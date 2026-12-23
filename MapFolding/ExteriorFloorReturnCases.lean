@@ -34,7 +34,7 @@ def UnmarkedAscentExteriorFloorCases (w : List Junction) : Prop :=
             ∃ k : Fin v.length,
               ((k < cut ∧ (k.val < d.pos.e.val ∨ HasEqualRayPairBetween v.get k cut)) ∨
                 (border.val+3 < k.val ∧ HasEqualRayPairBetween v.get border k ∧
-                  TerminalDescentReentryBefore d k.succ)) ∧
+                  TerminalDescentReentryAtBridge d k)) ∧
               k.val%2 = d.suffix.entry.val%2 ∧
               d.layout.JoinsTunnelInteriors k border ∧
               ∃ a b, let e := link v.get k a

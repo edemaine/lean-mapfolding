@@ -47,7 +47,7 @@ def ExteriorOpeningCases {w : List Junction} (d : UnmarkedAscentExteriorData w)
       ∃ k : Fin w.length,
         ((k.val+1 < cut.val ∧ HasEqualRayPairBetween w.get k cut) ∨
           (border.val+3 < k.val ∧ HasEqualRayPairBetween w.get border k ∧
-            TerminalDescentReentryBefore d k.succ)) ∧
+            TerminalDescentReentryAtBridge d k)) ∧
         k.val%2 = d.suffix.entry.val%2 ∧ (w.get k).switchWalls = true ∧
         d.layout.JoinsTunnelInteriors k large ∧ d.layout.JoinsTunnelInteriors k border ∧
         ¬ InsideTunnel (wallInterval d.layout.wallRank k.castSucc) (wallInterval d.layout.wallRank small) ∧
