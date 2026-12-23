@@ -725,7 +725,7 @@ theorem CeilingCut.doubled_slice_connectedBelow_iff (cut : CeilingCut x g)
     (RunConditions.of_check (doubled_drawing_checked checked)) limits cross separate onLeft h
   cases onLeft <;> exact equiv
 
-private theorem doubled_connectedBelow_iff
+theorem doubled_connectedBelow_iff
     (order : WordDrawingOrder x height) (injective : Function.Injective height)
     (a b : Gap word) (h : Nat) :
     (gapSegment (doubled_drawing_order order) injective a).ConnectedBelow h

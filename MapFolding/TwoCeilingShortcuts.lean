@@ -1,6 +1,5 @@
-import MapFolding.TwoCeilingCuts
+import MapFolding.TwoCeilingComponents
 import MapFolding.TwoCeilingSlices
-import MapFolding.CeilingCutRestriction
 
 /-! The indexed cut yields a checked exterior shortcut by doubling
 coordinates and cutting strictly between all word points. -/
@@ -205,6 +204,7 @@ def HasExteriorShortcutOrder (cut : TwoCeilingCut x g q) (h : RunIndex w → Nat
   let runs := drawWord (fun p => 2 * x p) h
   let line := 2 * cut.left + 1
   ∃ (bound : Nat) (e : TwoRayExcursion runs line), (∀ p, x p ≤ bound) ∧
+    (∀ onLeft, cut.SliceRoots h bound onLeft) ∧
     (e.entering.height = h (gapRun w g) ∧ e.leaving.height = h (gapRun w q) ∨
       e.entering.height = h (gapRun w q) ∧ e.leaving.height = h (gapRun w g)) ∧
     (e.middle = [] ∨
@@ -218,14 +218,17 @@ theorem hasExteriorShortcutOrder (cut : TwoCeilingCut x g q)
     (order : WordDrawingOrder x h) (inj : Function.Injective h) (checked : check (drawWord x h) = true)
     (low : h (gapRun w q) < h (gapRun w g))
     (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
+    (withinRoof : ∀ p : Gap w, (gapSegment order inj p).Within (gapSegment order inj g))
+    (withinCap : ∀ p : Gap w, p ≠ g → (gapSegment order inj p).Within (gapSegment order inj q))
     (invisible : ∀ j : Fin w.length, ¬ VisibleToGap x h j g)
     (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) :
     cut.HasExteriorShortcutOrder h := by
   let bound := Finset.univ.sup x
   have within (p : WordPoint w) : x p ≤ bound := Finset.le_sup (Finset.mem_univ p)
+  have roots (onLeft : Bool) := cut.exists_slice_roots order inj checked withinRoof withinCap within onLeft
   obtain ⟨e, levels, empty | ⟨valid, shape, less⟩⟩ :=
     cut.exists_doubled_shortcut order inj checked low below invisible within
-  · exact ⟨bound, e, within, levels, Or.inl empty⟩
-  · exact ⟨bound, e, within, levels, Or.inr ⟨valid, shape, smaller _ less⟩⟩
+  · exact ⟨bound, e, within, roots, levels, Or.inl empty⟩
+  · exact ⟨bound, e, within, roots, levels, Or.inr ⟨valid, shape, smaller _ less⟩⟩
 
 end MapFolding.ComponentAssembly.TwoCeilingCut

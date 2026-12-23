@@ -2377,7 +2377,7 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
               fun apart => (apart overlap).elim⟩
         · obtain ⟨cut⟩ := cut
           exact Or.inl ⟨overlap, fun _ ends => (noTerminal ends).elim, fun _ _ =>
-            Or.inr ⟨cut, cut.hasExteriorShortcutOrder order injective checked low belowQ noVisible smaller⟩⟩
+            Or.inr ⟨cut, cut.hasExteriorShortcutOrder order injective checked low belowQ within owns noVisible smaller⟩⟩
       · have noInterior (lo : 0 < q.val) (hi : q.val < w.length) : False := interior ⟨lo, hi⟩
         by_cases terminal : 1 < w.length ∧
             ((g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length))

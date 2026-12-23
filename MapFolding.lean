@@ -225,6 +225,8 @@ import MapFolding.AnchorGeometry
 import MapFolding.HighestGapOrders
 import MapFolding.TwoCeilingCuts
 import MapFolding.TwoCeilingSlices
+import MapFolding.WindowConnectivity
+import MapFolding.TwoCeilingComponents
 import MapFolding.TwoCeilingShortcuts
 import MapFolding.CoveredCeilingSlices
 import MapFolding.CoveredCeilingSideCaps

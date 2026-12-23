@@ -913,6 +913,8 @@ base, or a cut crossed by exactly the two ceilings. The crossing runs
 go in opposite directions, so the intervening traversal is an excursion.
 Replacing that excursion by a turn gives a smaller checked exterior
 drawing whenever it removes a whole run.
+Each clipped drawing preserves the overlap components of its retained
+segments. The two ceilings still enclose their respective components.
 For two nonadjacent ceilings, pruning an initial or final run gives the
 lower wall order by induction, including when the other ceiling is interior.
 Rising overlaps and link intervals in the drawing can certify the placements
