@@ -1,0 +1,213 @@
+import MapFolding.TwoCeilingShortcutWords
+
+/-! Match the retained columns of the original drawing to the clipped
+columns of the shorter exterior drawing. -/
+
+namespace MapFolding.RayDiagram
+
+open ComponentAssembly GluingCandidate DiagramSeparator
+
+private def runData (r : Run) : List (Nat × Nat × Nat) :=
+  (r.points.zip r.points.tail).map (r.height, ·)
+
+private theorem columnData_eq (runs : List Run) : columnData runs = runs.flatMap runData :=
+  Segment.all_traversalData runs
+
+private theorem length_data (rs : List Run) :
+    (rs.flatMap runData).length = (rs.map fun r => r.marks.length + 1).sum := by
+  simp [List.length_flatMap, runData, Run.points, List.length_zip, Nat.add_assoc]
+
+private theorem blank_column {r : Run} (blank : r.marks = []) :
+    runData r = [(r.height, r.start, r.finish)] := by
+  simp [runData, Run.points, blank]
+
+/-- The part of a retained column inside the horizontal window. -/
+def clipColumnDatum (lo hi : Nat) (d : Nat × Nat × Nat) : Nat × Nat × Nat :=
+  (d.1, min hi (max lo d.2.1), min hi (max lo d.2.2))
+
+private theorem clip_blank_column {r : Run} {lo hi : Nat} (blank : r.marks = [])
+    (positive : max lo r.left < min hi r.right) :
+    runData (r.clipped lo hi) = (runData r).map (clipColumnDatum lo hi) := by
+  have clipBlank : (r.clipped lo hi).marks = [] := by simp [blank]
+  rw [blank_column blank, blank_column clipBlank]
+  unfold Run.left Run.right at positive
+  by_cases dir : r.start < r.finish
+  · simp [Run.clipped, Run.forward, dir, Run.left, Run.right, min_eq_left dir.le, max_eq_right dir.le,
+      clipColumnDatum]
+    omega
+  · have reverse := Nat.le_of_not_gt dir
+    simp [Run.clipped, Run.forward, dir, Run.left, Run.right, min_eq_right reverse, max_eq_left reverse,
+      clipColumnDatum]
+    omega
+
+private theorem map_unchanged_columns {rs : List Run} {lo hi : Nat}
+    (ordered : ∀ r ∈ rs, r.wellOrdered = true)
+    (limits : ∀ r ∈ rs, lo ≤ r.left ∧ r.right ≤ hi) :
+    (rs.flatMap runData).map (clipColumnDatum lo hi) = rs.flatMap runData := by
+  conv_rhs => rw [← List.map_id (rs.flatMap runData)]
+  apply List.map_congr_left
+  intro d dm
+  obtain ⟨r, rm, inRun⟩ := List.mem_flatMap.mp dm
+  obtain ⟨p, pm, rfl⟩ := List.mem_map.mp inRun
+  have ⟨pLeft, pRight⟩ := List.of_mem_zip pm
+  have left := r.point_between_edges (ordered r rm) pLeft
+  have right := r.point_between_edges (ordered r rm) (List.mem_of_mem_tail pRight)
+  obtain ⟨lower, upper⟩ := limits r rm
+  simp [clipColumnDatum, max_eq_right (lower.trans left.1), max_eq_right (lower.trans right.1),
+    min_eq_right (left.2.trans upper), min_eq_right (right.2.trans upper)]
+
+/-- Every exterior column corresponds to its clipped copy in the
+shortcut. Their original traversal order fixes the correspondence. -/
+theorem exteriorColumnData_of_unmarked_crossings
+    {w : List Junction} {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ s ∈ pre ++ middle ++ post, s.right < line ∨ line < s.left)
+    (aBlank : a.marks = []) (bBlank : b.marks = [])
+    (shape : TurnShortcutWords w
+      (word (pre ++ a.clipped (if a.forward then 0 else line) (if a.forward then line else bound) ::
+        b.clipped (if a.forward then 0 else line) (if a.forward then line else bound) :: post)))
+    (prefixSize : shape.before.length = (pre.map (fun r => r.marks.length + 1)).sum)
+    (excursionSize : shape.excursion.length = (middle.map (fun r => r.marks.length + 1)).sum + 1) :
+    let lo := if a.forward then 0 else line
+    let hi := if a.forward then line else bound
+    let full := pre ++ a :: (middle ++ b :: post)
+    let short := pre ++ a.clipped lo hi :: b.clipped lo hi :: post
+    ∀ p : Gap w, shape.IsExteriorColumn p →
+      (columnData short)[(shape.exteriorColumn p).val]? =
+        ((columnData full)[p.val]?).map (clipColumnDatum lo hi) := by
+  let lo := if a.forward then 0 else line
+  let hi := if a.forward then line else bound
+  let full := pre ++ a :: (middle ++ b :: post)
+  let a' := a.clipped lo hi
+  let b' := b.clipped lo hi
+  let short := pre ++ a' :: b' :: post
+  have ⟨_, outside, _⟩ := runs_on_sides_of_two_crossings checked aCross bCross apart
+  have fullMem (s : Run) (sm : s ∈ pre ++ post) : s ∈ full := by
+    simp only [full, List.mem_append, List.mem_cons] at sm ⊢
+    aesop
+  have limits (s : Run) (sm : s ∈ pre ++ post) : lo ≤ s.left ∧ s.right ≤ hi := by
+    have side := outside s sm
+    have limit := bounded s (fullMem s sm)
+    cases dir : a.forward <;> simp [dir, lo, hi] at side ⊢ <;> omega
+  have ordered (s : Run) (sm : s ∈ pre ++ post) : s.wellOrdered = true :=
+    List.all_eq_true.mp (ordered_of_check checked) s (fullMem s sm)
+  have stays (s : Run) (sm : s ∈ full) (cross : s.left < line ∧ line < s.right) :
+      max lo s.left < min hi s.right := by
+    have limit := bounded s sm
+    cases dir : a.forward <;> simp [lo, hi, dir] <;> omega
+  have clipA := clip_blank_column aBlank (stays a (by simp [full]) aCross)
+  have clipB := clip_blank_column bBlank (stays b (by simp [full]) bCross)
+  let lead := pre.flatMap runData ++ runData a
+  let tail := runData b ++ post.flatMap runData
+  let mid := middle.flatMap runData
+  have aLen : (runData a).length = 1 := by simp [blank_column aBlank]
+  have leadLen : lead.length = shape.before.length + 1 := by
+    simp only [lead, List.length_append, aLen, length_data, prefixSize]
+  have midLen : mid.length = shape.shift := by
+    simp only [mid, length_data, TurnShortcutWords.shift, excursionSize, Nat.add_sub_cancel]
+  have dataFull : columnData full = lead ++ mid ++ tail := by
+    simp [columnData_eq, full, lead, mid, tail, List.flatMap_append, List.append_assoc]
+  have dataShort : columnData short = (lead ++ tail).map (clipColumnDatum lo hi) := by
+    have preMap := map_unchanged_columns (fun s sm => ordered s (List.mem_append_left _ sm))
+      (fun s sm => limits s (List.mem_append_left _ sm))
+    have postMap := map_unchanged_columns (fun s sm => ordered s (List.mem_append_right _ sm))
+      (fun s sm => limits s (List.mem_append_right _ sm))
+    simp only [columnData_eq, short, List.flatMap_append, List.flatMap_cons, lead, tail,
+      List.map_append, preMap, postMap, clipA, clipB, a', b', List.append_assoc]
+  change ∀ p : Gap w, shape.IsExteriorColumn p →
+    (columnData short)[(shape.exteriorColumn p).val]? =
+      ((columnData full)[p.val]?).map (clipColumnDatum lo hi)
+  intro p exterior
+  rw [dataFull, dataShort, List.getElem?_map]
+  rcases exterior with early | late
+  · have image : (shape.exteriorColumn p).val = p.val := by simp [TurnShortcutWords.exteriorColumn, early]
+    have leadAt : p.val < lead.length := by rw [leadLen]; omega
+    have shortAt : (lead ++ tail)[p.val]? = lead[p.val]? := List.getElem?_append_left leadAt
+    have oldAt : (lead ++ mid ++ tail)[p.val]? = lead[p.val]? := by
+      rw [List.append_assoc]
+      exact List.getElem?_append_left leadAt
+    rw [image, shortAt, oldAt]
+  · have odd := shape.oddLength
+    have notEarly : ¬ p.val ≤ shape.before.length := by omega
+    have image : (shape.exteriorColumn p).val = p.val - shape.shift := by
+      simp [TurnShortcutWords.exteriorColumn, notEarly]
+    have imageBound : lead.length ≤ (shape.exteriorColumn p).val := by
+      rw [leadLen, image, TurnShortcutWords.shift]
+      omega
+    have atTail : (lead ++ mid).length ≤ p.val := by
+      rw [List.length_append, leadLen, midLen, TurnShortcutWords.shift]
+      omega
+    have offsets : (shape.exteriorColumn p).val - lead.length = p.val - (lead ++ mid).length := by
+      simp only [image, List.length_append, midLen, leadLen]
+      omega
+    rw [List.getElem?_append_right imageBound, List.getElem?_append_right atTail, offsets]
+
+namespace TurnShortcutWords
+
+open TunnelInsertion StackAssembly
+
+private theorem gap_span {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (p : Gap w) :
+    min (x p.castSucc) (x p.succ) = x (gapLeft w p) ∧
+      max (x p.castSucc) (x p.succ) = x (gapRight w p) := by
+  have width := order.gaps p
+  cases dir : goingRight w p.val <;>
+    simp only [gapLeft, gapRight, dir, Bool.false_eq_true, ite_false, ite_true] at width ⊢ <;> omega
+
+/-- A compatible wall order of the exterior drawing lifts to the
+original retained columns. Clipping preserves their overlap and heights. -/
+theorem exists_exterior_order_of_clipped_data
+    {w : List Junction} {full short : List Run} (shape : TurnShortcutWords w (word short))
+    (long : 1 < shape.excursion.length) (lo hi : Nat)
+    (data : ∀ p : Gap w, shape.IsExteriorColumn p →
+      (columnData short)[(shape.exteriorColumn p).val]? = ((columnData full)[p.val]?).map (clipColumnDatum lo hi))
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (drawing : WordDrawingOrder x h) (drawn : drawWord x h = full)
+    (valid : check short = true) (compatible : CompatibleDrawingOrders (word short)) (first : Bool) :
+    ∃ out : PartialWallOrder first w.get shape.exteriorColumns,
+      ∀ p q : Gap w, shape.IsExteriorColumn p → shape.IsExteriorColumn q →
+        h (gapRun w p) < h (gapRun w q) → GapOverlap x p q →
+        InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord q) := by
+  obtain ⟨y, k, order, injective, stations, shortDrawn⟩ := exists_indexed_drawing_of_check valid
+  obtain ⟨layout, nesting⟩ := compatible y k order injective (fun {_ _} => stations) (shortDrawn.symm ▸ valid) first
+  refine ⟨shape.exteriorOrder long layout, ?_⟩
+  let clamp (u : Nat) := min hi (max lo u)
+  have datum (p : Gap w) (kept : shape.IsExteriorColumn p) :
+      k (gapRun (word short) (shape.exteriorColumn p)) = h (gapRun w p) ∧
+      y (shape.exteriorColumn p).castSucc = clamp (x p.castSucc) ∧
+      y (shape.exteriorColumn p).succ = clamp (x p.succ) := by
+    have matched := data p kept
+    have old := congrArg (fun rs => (columnData rs)[p.val]?) drawn
+    have new := congrArg (fun rs => (columnData rs)[(shape.exteriorColumn p).val]?) shortDrawn
+    rw [← new, ← old, columnDataAtGap order, columnDataAtGap drawing] at matched
+    simpa only [Option.map_some, Option.some.injEq, Prod.mk.injEq, clipColumnDatum, clamp] using matched
+  have span (p : Gap w) (kept : shape.IsExteriorColumn p) :
+      y (gapLeft (word short) (shape.exteriorColumn p)) = clamp (x (gapLeft w p)) ∧
+      y (gapRight (word short) (shape.exteriorColumn p)) = clamp (x (gapRight w p)) := by
+    obtain ⟨oldLeft, oldRight⟩ := gap_span drawing p
+    obtain ⟨newLeft, newRight⟩ := gap_span order (shape.exteriorColumn p)
+    obtain ⟨_, left, right⟩ := datum p kept
+    rw [← oldLeft, ← oldRight, ← newLeft, ← newRight, left, right]
+    unfold clamp
+    constructor <;> omega
+  intro p q hp hq low overlap
+  have heights : k (gapRun _ (shape.exteriorColumn p)) < k (gapRun _ (shape.exteriorColumn q)) := by
+    rwa [(datum p hp).1, (datum q hq).1]
+  have pSpan := span p hp
+  have qSpan := span q hq
+  have pWidth := order.gaps (shape.exteriorColumn p)
+  have qWidth := order.gaps (shape.exteriorColumn q)
+  rw [pSpan.1, pSpan.2] at pWidth
+  rw [qSpan.1, qSpan.2] at qWidth
+  have clipped : GapOverlap y (shape.exteriorColumn p) (shape.exteriorColumn q) := by
+    unfold GapOverlap at overlap ⊢
+    rw [pSpan.1, pSpan.2, qSpan.1, qSpan.2]
+    dsimp only [clamp] at pWidth qWidth ⊢
+    omega
+  simpa only [coordinateInterval, exteriorOrder_coord, wallInterval] using
+    nesting (shape.exteriorColumn p) (shape.exteriorColumn q) heights clipped
+
+end TurnShortcutWords
+end MapFolding.RayDiagram

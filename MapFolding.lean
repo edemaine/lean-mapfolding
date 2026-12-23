@@ -228,6 +228,10 @@ import MapFolding.TwoCeilingSlices
 import MapFolding.WindowConnectivity
 import MapFolding.TwoCeilingComponents
 import MapFolding.TwoCeilingInsideOrders
+import MapFolding.TwoCeilingMarking
+import MapFolding.TwoCeilingParity
+import MapFolding.TwoCeilingShortcutWords
+import MapFolding.TwoCeilingExteriorData
 import MapFolding.TwoCeilingShortcuts
 import MapFolding.CoveredCeilingSlices
 import MapFolding.CoveredCeilingSideCaps

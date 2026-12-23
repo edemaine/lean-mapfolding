@@ -157,6 +157,14 @@ private theorem phase_eq_prefix_ray_count (first : Bool) (w : List Junction)
       simp only [ite_true, toggled]
       cases first <;> cases decide (((w.take j.val).countP Junction.switchWalls) % 2 = 1) <;> decide
 
+/-- Equal parity of the preceding ray counts gives equal wall phases. -/
+theorem phase_eq_of_prefix_ray_parity {first : Bool} {w v : List Junction}
+    {a : Fin (w.length + 1)} {b : Fin (v.length + 1)}
+    (same : ((w.take a.val).countP Junction.switchWalls) % 2 =
+      ((v.take b.val).countP Junction.switchWalls) % 2) :
+    tunnelPhase first w.get a = tunnelPhase first v.get b := by
+  rw [phase_eq_prefix_ray_count, phase_eq_prefix_ray_count, same]
+
 /-- The phase of a column depends only on the letters before it. -/
 theorem phase_eq_of_take_eq {first : Bool} {w v : List Junction}
     {a : Fin (w.length+1)} {b : Fin (v.length+1)}

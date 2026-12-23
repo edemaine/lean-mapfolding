@@ -917,6 +917,10 @@ Each clipped drawing preserves the overlap components of its retained
 segments. The two ceilings still enclose their respective components.
 For a rightward rising excursion, adding two caps also gives an interior
 order with both ports exposed when the capped word has smaller induction size.
+Inserting two matching test markers at the cut preserves validity and
+shows that the shortcut removes an even number of junctions. The exterior
+wall order transfers to the original retained columns with the same
+letters, pages, phases, and overlap nesting.
 For two nonadjacent ceilings, pruning an initial or final run gives the
 lower wall order by induction, including when the other ceiling is interior.
 Rising overlaps and link intervals in the drawing can certify the placements
