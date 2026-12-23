@@ -431,6 +431,41 @@ theorem HasBalancedSuffixAtUncoveredFinish.accepted_either_direction {w : List J
   · rw [← solveWordCached_reverseWord w]
     exact backward.accepted
 
+open RayDiagram in
+/-- An exposed factor can rise to join a west cone. Only the factor read
+backwards needs a terminal exposure certificate. -/
+theorem HasClearFinishSplice.of_west_cone_and_exposed_factor {leading back : List Junction}
+    (noEast : .east ∉ leading) (shape : TerminalExposureTurnPattern back)
+    (exposed : ∃ (first : Bool) (layout : TunnelWallOrder first back.get), layout.TerminalPageExposed) :
+    HasClearFinishSplice (leading ++ .east :: reverseWord back) := by
+  obtain ⟨left, first, readLeft, validLeft, high⟩ := exists_of_no_east_with_highest_finish leading noEast
+  obtain ⟨pre, last, valid, read, outside⟩ := shape.extreme_finish exposed
+  obtain ⟨right, final, validRight, readRight, extreme⟩ :=
+    check_append_no_east_of_extreme_finish valid outside [.west] (by simp)
+  refine ⟨leading, back ++ [.west], ?_, ⟨left, first, validLeft, readLeft, .of_highest high⟩,
+    ⟨right, final, validRight, readRight.trans (by rw [read]), .of_strict_extreme extreme⟩⟩
+  rw [reverseWord_append]
+  rfl
+
+/-- A west turn enclosing the factor read backwards supplies the exposure
+for the splice with a west cone. -/
+theorem HasClearFinishSplice.of_west_cone_and_enclosing_turn {leading back : List Junction}
+    (noEast : .east ∉ leading) (shape : TerminalExposureTurnPattern back) {first : Bool}
+    (layout : TunnelWallOrder first (back ++ .west :: reverseWord leading).get)
+    (encloses : ∀ (q : Fin ((back ++ .west :: reverseWord leading).length + 1)), q.val ≤ back.length →
+      InsideTunnel (wallInterval layout.wallRank q)
+        (wallInterval layout.wallRank ⟨back.length + 1, by simp⟩)) :
+    HasClearFinishSplice (leading ++ .east :: reverseWord back) := by
+  obtain ⟨factor, exposed⟩ := layout.exists_prefix_with_terminal_page encloses
+  exact HasClearFinishSplice.of_west_cone_and_exposed_factor noEast shape ⟨first, factor, exposed⟩
+
+/-- Four alternating W-E-W-E turns with rays on the outer and inner arms. -/
+def WestEastWestEastWithMarkedArms (w : List Junction) : Prop :=
+  ∃ left down floor up right : List RayMatching.Ray,
+    left ≠ [] ∧ down ≠ [] ∧ up ≠ [] ∧ right ≠ [] ∧
+    w = valleyLabels left ++ [.west] ++ valleyLabels down ++ [.east] ++ valleyLabels floor ++
+      [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right
+
 /-- The north-opening cases left after the finite certificates, the
 alternating valley constructions, and the finish splices. -/
 def RemainingNorthCompletenessAfterExposedSplits : Prop :=
@@ -441,6 +476,7 @@ def RemainingNorthCompletenessAfterExposedSplits : Prop :=
     6 < (w.filter Junction.switchWalls).length →
     ¬ (DoubleDescentAscentDescent w ∨ DoubleDescentAscentDescent (reverseWord w)) →
     ¬ AlternatingFourTurnValley w →
+    ¬ WestEastWestEastWithMarkedArms w →
     ¬ (MatchedTripleDescentValley w ∨ MatchedTripleDescentValley (reverseWord w)) →
     ¬ (CombinedTripleDescentFloor w ∨ CombinedTripleDescentFloor (reverseWord w)) →
     ¬ (ReflectedTurnSuffix w ∨ ReflectedTurnSuffix (reverseWord w)) →
@@ -475,6 +511,10 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
     · exact DoubleDescentAscentDescent.complete_either_direction leading reduced false folded
     by_cases alternating : AlternatingFourTurnValley w
     · exact alternating.complete false folded
+    by_cases markedArms : WestEastWestEastWithMarkedArms w
+    · obtain ⟨left, down, floor, up, lastArm, leftMarked, downMarked, upMarked, rightMarked, rfl⟩ := markedArms
+      exact solveWordCached_complete_of_west_east_west_east false left down floor up lastArm
+        leftMarked downMarked upMarked rightMarked folded
     by_cases triple : MatchedTripleDescentValley w ∨ MatchedTripleDescentValley (reverseWord w)
     · exact MatchedTripleDescentValley.complete_either_direction triple false folded
     by_cases combined : CombinedTripleDescentFloor w ∨ CombinedTripleDescentFloor (reverseWord w)
@@ -499,7 +539,8 @@ theorem solveAssignment_complete_iff_remaining_north_cases_after_exposed_splits 
       ((flatFoldable_iff_reverseWord false w).mp folded) rejectedBack
     exact rejectedWord (complete w len obs chains turns cont splice alt right nested pairs unarranged rejected
       count adjusted reduced long separated highest smaller head last valley double pattern many larger leading
-      alternating triple combined reflected balancedReflect nestedFloor balancedInsertion split opening openingBack folded)
+      alternating markedArms triple combined reflected balancedReflect nestedFloor balancedInsertion split
+      opening openingBack folded)
 
 /-- Both residual obligations suffice for correctness of the cached solver. -/
 theorem solveAssignment_correct_of_remaining_ceiling_and_exposed_split_cases

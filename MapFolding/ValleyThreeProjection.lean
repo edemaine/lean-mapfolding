@@ -108,33 +108,38 @@ theorem external_wall_of_ray_entry
     simp only [InsideTunnel,BelowTunnel] at wraps entry disjoint
     rcases disjoint with low | high <;> omega
 
-/-- If the floor does not reach the left arm, its reverse projection
-reaches the far end of the ascent. At that end the matching floor gap
-enters the final descent on the page of its attaching east turn. -/
-theorem three_turn_valley_nested_entry
-    (left : JunctionInterval n leftLength) (floor : JunctionInterval n floorLength)
-    (ascent : JunctionInterval n ascentLength) (layout : TunnelWallOrder first word)
+/-- A projection of the floor under the last east turn of a three-turn valley. -/
+abbrev NestedValleyEntry (floor : JunctionInterval n floorLength) (ascent : JunctionInterval n ascentLength)
+    (layout : TunnelWallOrder first word) (finalEast : Fin n) : Prop :=
+  ∃ k, ∃ within : k ≤ floorLength,
+    ∃ route : ascent.RayProjection (floor.takeSuffix k within) layout,
+      route.host 0 = Fin.last ascentLength ∧ route.host (Fin.last k) = 0 ∧
+      ∃ entry : Fin n,
+        (floor.takeSuffix k within).start = entry.val+1 ∧ entry.val%2 = finalEast.val%2 ∧
+        InsideTunnel (wallInterval layout.wallRank entry.succ)
+          (wallInterval layout.wallRank finalEast.succ) ∧
+        ((layout.wallRank ((word entry).switchWalls,entry.castSucc)).val <
+            (wallInterval layout.wallRank finalEast.castSucc).1 ∨
+          (wallInterval layout.wallRank finalEast.castSucc).2 <
+            (layout.wallRank ((word entry).switchWalls,entry.castSucc)).val)
+
+/-- The ascent either gives a nested entry immediately or projects over the
+whole floor. In the latter case containment at the opening east turn
+also gives a nested entry. -/
+theorem nested_entry_or_full_ascent_projection
+    (floor : JunctionInterval n floorLength) (ascent : JunctionInterval n ascentLength)
+    (layout : TunnelWallOrder first word)
     (marked : 0 < ascentLength)
-    (leftRays : ∀ j, (word (left.junction j)).switchWalls = true)
     (floorRays : ∀ j, (word (floor.junction j)).switchWalls = true)
     (ascentRays : ∀ j, (word (ascent.junction j)).switchWalls = true)
     {east west finalEast : Fin n} (eastKind : word east = .east) (westKind : word west = .west)
     (lastKind : word finalEast = .east)
-    (leftEnd : left.start+leftLength = east.val) (floorStart : floor.start = east.val+1)
-    (floorEnd : floor.start+floorLength = west.val) (ascentStart : ascent.start = west.val+1)
-    (ascentEnd : ascent.start+ascentLength = finalEast.val) :
-    left.ReachesFarEnd floor layout ∨
-      ∃ k, ∃ within : k ≤ floorLength,
-        ∃ route : ascent.RayProjection (floor.takeSuffix k within) layout,
-          route.host 0 = Fin.last ascentLength ∧ route.host (Fin.last k) = 0 ∧
-          ∃ entry : Fin n,
-            (floor.takeSuffix k within).start = entry.val+1 ∧ entry.val%2 = finalEast.val%2 ∧
-            InsideTunnel (wallInterval layout.wallRank entry.succ)
-              (wallInterval layout.wallRank finalEast.succ) ∧
-            ((layout.wallRank ((word entry).switchWalls,entry.castSucc)).val <
-                (wallInterval layout.wallRank finalEast.castSucc).1 ∨
-              (wallInterval layout.wallRank finalEast.castSucc).2 <
-                (layout.wallRank ((word entry).switchWalls,entry.castSucc)).val) := by
+    (floorStart : floor.start = east.val+1) (floorEnd : floor.start+floorLength = west.val)
+    (ascentStart : ascent.start = west.val+1) (ascentEnd : ascent.start+ascentLength = finalEast.val) :
+    NestedValleyEntry floor ascent layout finalEast ∨
+      ∃ route : ascent.RayProjection floor layout, route.host (Fin.last floorLength) = 0 ∧
+        (InsideTunnel (wallInterval layout.wallRank (ascent.gap (route.host 0)))
+          (wallInterval layout.wallRank east.castSucc) → NestedValleyEntry floor ascent layout finalEast) := by
   let rw := fun j : Fin n => (word j.rev).reverseTurn
   have revEast : rw west.rev = .east := by simp [rw,westKind,Junction.reverseTurn]
   have revWest : rw east.rev = .west := by simp [rw,eastKind,Junction.reverseTurn]
@@ -159,51 +164,24 @@ theorem three_turn_valley_nested_entry
   have lastTurn : (word finalEast).switchWalls = false := by rw [lastKind]; rfl
   have eastBefore : east.val < finalEast.val := by omega
   have eNe : east ≠ finalEast := fun eq => eastBefore.ne (congrArg Fin.val eq)
-  rcases valley_reaches_far_end left floor ascent layout leftRays floorRays ascentRays eastKind westKind
-    leftEnd floorStart floorEnd ascentStart with found | rightRoute
-  · exact Or.inl found
   obtain ⟨k,within,route,starts,ends⟩ := exists_maximal_projection_from_east ascent.reversed
     floor.reversed layout.reverse marked cRays bRays revEast ascentRevEnd floorRevStart
   rcases ends with full | ⟨exit,when,atFar,page,outside⟩
   · subst k
     change ascent.reversed.RayProjection floor.reversed layout.reverse at route
     let restored := route.unreverse
-    obtain ⟨m,hm,other,otherStart,otherFinish⟩ := left.exists_prefix_projection_from_east floor layout
-      leftRays floorRays eastKind leftEnd floorStart
-    by_cases far : other.host (Fin.last m) = 0
-    · exact Or.inl ⟨m,hm,other,otherStart,far⟩
-    have all := otherFinish.resolve_left far
-    subst m
-    change left.RayProjection floor layout at other
-    have gapNe (p : Fin (leftLength+1)) (q : Fin (ascentLength+1)) : left.gap p ≠ ascent.gap q := by
-      intro eq
-      have val := congrArg Fin.val eq
-      change left.start+p.val = ascent.start+q.val at val
-      have := p.isLt
-      omega
-    have cutNe (p : Fin leftLength) (q : Fin ascentLength) : left.junction p ≠ ascent.junction q := by
-      intro eq
-      exact gapNe p.castSucc q.castSucc (by simp only [gap_castSucc,eq])
-    have choices := LaminarTunnels.containers_comparable (layout.laminar (gapNe (other.host 0) (restored.host 0)))
-      (layout.ordered (floor.gap 0)).le (other.contains 0) (restored.contains 0)
-    have ascentInside := choices.resolve_left (fun leftInside => by
-      have track := other.nesting_of_start restored leftRays ascentRays cutNe gapNe leftInside (Fin.last floorLength)
-      have atWest : restored.host (Fin.last floorLength) = 0 := by
-        change (route.host (Fin.last floorLength).rev).rev = 0
-        rw [Fin.rev_last,starts,Fin.rev_last]
-      have westGap : ascent.gap 0 = west.succ := Fin.ext (by
-        change ascent.start+0 = west.val+1
-        simpa only [Nat.add_zero] using ascentStart)
-      exact other.cannot_finish_inside_west_outer leftRays floorRays leftEnd floorStart floorEnd eastKind westKind
-        otherStart far (by simpa only [ContainsGap,atWest,westGap] using track))
-    have eastGap : left.gap (Fin.last leftLength) = east.castSucc := Fin.ext leftEnd
+    have atWest : restored.host (Fin.last floorLength) = 0 := by
+      change (route.host (Fin.last floorLength).rev).rev = 0
+      rw [Fin.rev_last,starts,Fin.rev_last]
+    refine Or.inr ⟨restored, atWest, ?_⟩
+    intro ascentInside
     have revNested : InsideTunnel
         (wallInterval layout.reverse.wallRank (ascent.reversed.gap (route.host (Fin.last floorLength))))
         (wallInterval layout.reverse.wallRank east.rev.succ) := by
       have restoredStart : restored.host 0 = (route.host (Fin.last floorLength)).rev := by
         change (route.host (0 : Fin (floorLength+1)).rev).rev = _
         rw [Fin.rev_zero]
-      simpa only [wallInterval,TunnelWallOrder.reverse,reversed_gap,Fin.rev_rev,Fin.rev_succ,otherStart,eastGap,
+      simpa only [wallInterval,TunnelWallOrder.reverse,reversed_gap,Fin.rev_rev,Fin.rev_succ,
         restoredStart] using ascentInside
     have reached : route.host (Fin.last floorLength) = 0 := by
       by_contra unfinished
@@ -214,7 +192,7 @@ theorem three_turn_valley_nested_entry
       rw [Fin.rev_zero,reached,Fin.rev_zero]
     have aContains : InsideTunnel (wallInterval layout.wallRank finalEast.castSucc)
         (wallInterval layout.wallRank east.castSucc) := by
-      simpa only [restoredLast,otherStart,finalOuter,eastGap] using ascentInside
+      simpa only [restoredLast,finalOuter] using ascentInside
     have floorFirst : floor.gap 0 = east.succ := Fin.ext (by simpa only [gap,Fin.val_zero,Nat.add_zero,Fin.val_succ] using floorStart)
     have bInC : InsideTunnel (wallInterval layout.wallRank east.succ)
         (wallInterval layout.wallRank finalEast.castSucc) := by
@@ -241,14 +219,11 @@ theorem three_turn_valley_nested_entry
     have whole : floor.takeSuffix floorLength le_rfl = floor := by
       cases floor
       simp [takeSuffix]
-    have atWest : restored.host (Fin.last floorLength) = 0 := by
-      change (route.host (Fin.last floorLength).rev).rev = 0
-      rw [Fin.rev_last,starts,Fin.rev_last]
     have outerWall : (layout.wallRank ((word east).switchWalls,east.castSucc)).val <
         (wallInterval layout.wallRank finalEast.castSucc).1 := by
       rw [eastTurn]
       exact aContains.1
-    refine Or.inr ⟨floorLength,le_rfl,?_⟩
+    refine ⟨floorLength,le_rfl,?_⟩
     rw [whole]
     exact ⟨restored,restoredLast,atWest,east,floorStart,page,together aContains bInC,Or.inl outerWall⟩
   · let p : Fin (floorLength+1) := ⟨floorLength-k,by omega⟩
@@ -314,8 +289,137 @@ theorem three_turn_valley_nested_entry
       rw [forwardHosts,Fin.rev_last,starts,Fin.rev_last]
     have value := congrArg Fin.val firstP
     change floor.start+(floorLength-k) = j.val+1 at value
-    refine Or.inr ⟨k,within,restored,startsAtEnd,endsAtStart,j,value,side.symm,enters,?_⟩
+    refine Or.inl ⟨k,within,restored,startsAtEnd,endsAtStart,j,value,side.symm,enters,?_⟩
     exact external_wall_of_ray_entry layout j ray (firstP ▸ inC) outC _
+
+/-- If the floor does not reach the left arm, its reverse projection
+reaches the far end of the ascent. At that end the matching floor gap
+enters the final descent on the page of its attaching east turn. -/
+theorem three_turn_valley_nested_entry
+    (left : JunctionInterval n leftLength) (floor : JunctionInterval n floorLength)
+    (ascent : JunctionInterval n ascentLength) (layout : TunnelWallOrder first word)
+    (marked : 0 < ascentLength)
+    (leftRays : ∀ j, (word (left.junction j)).switchWalls = true)
+    (floorRays : ∀ j, (word (floor.junction j)).switchWalls = true)
+    (ascentRays : ∀ j, (word (ascent.junction j)).switchWalls = true)
+    {east west finalEast : Fin n} (eastKind : word east = .east) (westKind : word west = .west)
+    (lastKind : word finalEast = .east)
+    (leftEnd : left.start+leftLength = east.val) (floorStart : floor.start = east.val+1)
+    (floorEnd : floor.start+floorLength = west.val) (ascentStart : ascent.start = west.val+1)
+    (ascentEnd : ascent.start+ascentLength = finalEast.val) :
+    left.ReachesFarEnd floor layout ∨
+      NestedValleyEntry floor ascent layout finalEast := by
+  rcases valley_reaches_far_end left floor ascent layout leftRays floorRays ascentRays eastKind westKind
+    leftEnd floorStart floorEnd ascentStart with found | rightRoute
+  · exact Or.inl found
+  rcases nested_entry_or_full_ascent_projection floor ascent layout marked floorRays ascentRays
+    eastKind westKind lastKind floorStart floorEnd ascentStart ascentEnd with nested | ⟨restored, atWest, nested⟩
+  · exact Or.inr nested
+  obtain ⟨m,hm,other,otherStart,otherFinish⟩ := left.exists_prefix_projection_from_east floor layout
+    leftRays floorRays eastKind leftEnd floorStart
+  by_cases far : other.host (Fin.last m) = 0
+  · exact Or.inl ⟨m,hm,other,otherStart,far⟩
+  have all := otherFinish.resolve_left far
+  subst m
+  change left.RayProjection floor layout at other
+  have gapNe (p : Fin (leftLength+1)) (q : Fin (ascentLength+1)) : left.gap p ≠ ascent.gap q := by
+    intro eq
+    have val := congrArg Fin.val eq
+    change left.start+p.val = ascent.start+q.val at val
+    have := p.isLt
+    omega
+  have cutNe (p : Fin leftLength) (q : Fin ascentLength) : left.junction p ≠ ascent.junction q := by
+    intro eq
+    exact gapNe p.castSucc q.castSucc (by simp only [gap_castSucc,eq])
+  have choices := LaminarTunnels.containers_comparable (layout.laminar (gapNe (other.host 0) (restored.host 0)))
+    (layout.ordered (floor.gap 0)).le (other.contains 0) (restored.contains 0)
+  have ascentInside := choices.resolve_left (fun leftInside => by
+    have track := other.nesting_of_start restored leftRays ascentRays cutNe gapNe leftInside (Fin.last floorLength)
+    have westGap : ascent.gap 0 = west.succ := Fin.ext (by
+      change ascent.start+0 = west.val+1
+      simpa only [Nat.add_zero] using ascentStart)
+    exact other.cannot_finish_inside_west_outer leftRays floorRays leftEnd floorStart floorEnd eastKind westKind
+      otherStart far (by simpa only [ContainsGap,atWest,westGap] using track))
+  have eastGap : left.gap (Fin.last leftLength) = east.castSucc := Fin.ext leftEnd
+  exact Or.inr (nested (by simpa only [ContainsGap,otherStart,eastGap] using ascentInside))
+
+/-- With rays on both inner arms, a valley between an opening west and
+a final east has a nested entry in one reading direction. If both
+projections cover the whole floor, the inner one gives the entry. -/
+theorem nested_entry_of_alternating_four_turns
+    (left : JunctionInterval n leftLength) (floor : JunctionInterval n floorLength)
+    (ascent : JunctionInterval n ascentLength) (layout : TunnelWallOrder first word)
+    (leftMarked : 0 < leftLength) (ascentMarked : 0 < ascentLength)
+    (leftRays : ∀ j, (word (left.junction j)).switchWalls = true)
+    (floorRays : ∀ j, (word (floor.junction j)).switchWalls = true)
+    (ascentRays : ∀ j, (word (ascent.junction j)).switchWalls = true)
+    {initialWest east west finalEast : Fin n}
+    (initialKind : word initialWest = .west) (eastKind : word east = .east)
+    (westKind : word west = .west) (finalKind : word finalEast = .east)
+    (leftStart : left.start = initialWest.val+1) (leftEnd : left.start+leftLength = east.val)
+    (floorStart : floor.start = east.val+1) (floorEnd : floor.start+floorLength = west.val)
+    (ascentStart : ascent.start = west.val+1) (ascentEnd : ascent.start+ascentLength = finalEast.val) :
+    NestedValleyEntry floor ascent layout finalEast ∨
+      NestedValleyEntry floor.reversed left.reversed layout.reverse initialWest.rev := by
+  rcases nested_entry_or_full_ascent_projection floor ascent layout ascentMarked floorRays ascentRays
+    eastKind westKind finalKind floorStart floorEnd ascentStart ascentEnd with nested | ⟨right, rightEnd, toRight⟩
+  · exact Or.inl nested
+  let rw := fun j : Fin n => (word j.rev).reverseTurn
+  have leftRaysRev (j : Fin leftLength) : (rw (left.reversed.junction j)).switchWalls = true := by
+    simpa only [rw,reversed_junction,Fin.rev_rev,Junction.switchWalls_reverseTurn] using leftRays j.rev
+  have floorRaysRev (j : Fin floorLength) : (rw (floor.reversed.junction j)).switchWalls = true := by
+    simpa only [rw,reversed_junction,Fin.rev_rev,Junction.switchWalls_reverseTurn] using floorRays j.rev
+  have revEast : rw west.rev = .east := by simp [rw,westKind,Junction.reverseTurn]
+  have revWest : rw east.rev = .west := by simp [rw,eastKind,Junction.reverseTurn]
+  have revFinal : rw initialWest.rev = .east := by simp [rw,initialKind,Junction.reverseTurn]
+  have revFloorStart : floor.reversed.start = west.rev.val + 1 := by
+    simp only [reversed,Fin.val_rev]
+    have := west.isLt
+    omega
+  have revFloorEnd : floor.reversed.start + floorLength = east.rev.val := by
+    simp only [reversed,Fin.val_rev]
+    have := east.isLt
+    omega
+  have revLeftStart : left.reversed.start = east.rev.val + 1 := by
+    simp only [reversed,Fin.val_rev]
+    have := east.isLt
+    omega
+  have revLeftEnd : left.reversed.start + leftLength = initialWest.rev.val := by
+    simp only [reversed,Fin.val_rev]
+    have := initialWest.isLt
+    omega
+  rcases nested_entry_or_full_ascent_projection floor.reversed left.reversed layout.reverse leftMarked
+    floorRaysRev leftRaysRev revEast revWest revFinal revFloorStart revFloorEnd revLeftStart revLeftEnd with
+    nested | ⟨back, backEnd, toLeft⟩
+  · exact Or.inr nested
+  let front := back.unreverse
+  have frontStart : front.host 0 = Fin.last leftLength := by
+    change (back.host (0 : Fin (floorLength + 1)).rev).rev = _
+    rw [Fin.rev_zero, backEnd, Fin.rev_zero]
+  have distinct (i : Fin (leftLength + 1)) (j : Fin (ascentLength + 1)) : left.gap i ≠ ascent.gap j := by
+    intro eq
+    have value := congrArg Fin.val eq
+    change left.start + i.val = ascent.start + j.val at value
+    have := i.isLt
+    omega
+  have differentCuts (i : Fin leftLength) (j : Fin ascentLength) : left.junction i ≠ ascent.junction j := by
+    intro eq
+    exact distinct i.castSucc j.castSucc (by simp only [gap_castSucc, eq])
+  have options := LaminarTunnels.containers_comparable
+    (layout.laminar (distinct (front.host 0) (right.host 0)))
+    (layout.ordered (floor.gap 0)).le (front.contains 0) (right.contains 0)
+  rcases options with leftInside | rightInside
+  · have atEnd := front.nesting_of_start right leftRays ascentRays differentCuts distinct leftInside
+        (Fin.last floorLength)
+    have westGap : ascent.gap 0 = west.succ := Fin.ext (by simpa [gap] using ascentStart)
+    have backStart : front.host (Fin.last floorLength) = (back.host 0).rev := by
+      change (back.host (Fin.last floorLength).rev).rev = _
+      rw [Fin.rev_last]
+    exact Or.inr (toLeft (by
+      simpa only [ContainsGap, rightEnd, westGap, backStart, wallInterval, TunnelWallOrder.reverse,
+        reversed_gap, Fin.rev_rev, Fin.rev_succ, Fin.rev_castSucc] using atEnd))
+  · have eastGap : left.gap (Fin.last leftLength) = east.castSucc := Fin.ext leftEnd
+    exact Or.inl (toRight (by simpa only [frontStart, eastGap] using rightInside))
 
 /-- When the lower projection revisits a host, its containing projection
 revisits the same host as well. A return crosses the last departure edge
@@ -1641,6 +1745,53 @@ theorem NestedValleyCrossings.arrangable
   obtain ⟨j, atCut⟩ := first_crossing_of_composed_projection data.descentHosts floorHosts data.within
     data.throughDescent data.atStart data.atEnd ascentRays (data.descentBegins.trans starts.symm) cut fits
   exact ⟨j, (data.descentCuts j).trans (atCut.trans (data.ascentCuts i).symm)⟩
+
+
+/-- Keep the ray matches of a nested entry, including the unmatched
+prefix of the floor. -/
+theorem NestedValleyEntry.arrangable
+    {descentLength : Nat} {floorLetters ascentLetters descentLetters : List RayMatching.Ray}
+    {floor : JunctionInterval n floorLength} {ascent : JunctionInterval n ascentLength}
+    {descent : JunctionInterval n descentLength} {layout : TunnelWallOrder first word}
+    {west east : Fin n} (nested : NestedValleyEntry floor ascent layout east)
+    (floorSize : floorLetters.length = floorLength) (ascentSize : ascentLetters.length = ascentLength)
+    (descentSize : descentLetters.length = descentLength)
+    (readFloor : ∀ j, word (floor.junction j) = (floorLetters.get (j.cast floorSize.symm)).junction)
+    (readAscent : ∀ j, word (ascent.junction j) = (ascentLetters.get (j.cast ascentSize.symm)).junction)
+    (readDescent : ∀ j, word (descent.junction j) = (descentLetters.get (j.cast descentSize.symm)).junction)
+    (ascentMarked : 0 < ascentLength) (descentMarked : 0 < descentLength)
+    (westKind : word west = .west) (eastKind : word east = .east)
+    (floorEnd : floor.start + floorLength = west.val)
+    (ascentStart : ascent.start = west.val + 1) (ascentEnd : ascent.start + ascentLength = east.val)
+    (descentStart : descent.start = east.val + 1) :
+    ∃ pre under beyond, floorLetters = pre ++ (under ++ beyond) ∧
+      RayMatching.Arrangable 0 0 descentLetters under ∧
+      RayMatching.Arrangable 0 0 ascentLetters.reverse (descentLetters ++ beyond) := by
+  subst floorLength ascentLength descentLength
+  obtain ⟨k, within, route, starts, finishes, entry, atEntry, side, inside, outside⟩ := nested
+  let skip := floorLetters.length - k
+  have suffixSize : (floorLetters.drop skip).length = k := by rw [List.length_drop]; omega
+  generalize tailEq : floorLetters.drop skip = tail at suffixSize
+  subst k
+  let suffix := floor.takeSuffix tail.length within
+  have readSuffix (i : Fin tail.length) : word (suffix.junction i) = (tail.get i).junction := by
+    let j : Fin floorLetters.length := ⟨skip + i.val, by have := i.isLt; omega⟩
+    have same : suffix.junction i = floor.junction j := Fin.ext (Nat.add_assoc _ _ _)
+    rw [same, readFloor]
+    simp only [j, Fin.cast_eq_self, List.get_eq_getElem, List.getElem_of_eq tailEq.symm, List.getElem_drop]
+  have suffixEnd : suffix.start + tail.length = west.val := by
+    change floor.start + (floorLetters.length - tail.length) + tail.length = west.val
+    omega
+  obtain ⟨crossings⟩ := nested_valley_crossings_of_projection layout ascent descent suffix
+    (by simpa only [Fin.cast_eq_self] using readAscent) (by simpa only [Fin.cast_eq_self] using readDescent)
+    readSuffix ascentMarked westKind eastKind atEntry suffixEnd ascentStart ascentEnd descentStart
+    side outside route starts finishes inside
+  have rays (j : Fin ascentLetters.length) : (word (ascent.junction j)).switchWalls = true := by
+    rw [readAscent]
+    cases ascentLetters.get (j.cast rfl) <;> rfl
+  obtain ⟨under, beyond, read, fitDescent, fitAscent⟩ := crossings.arrangable rays descentMarked
+  refine ⟨floorLetters.take skip, under, beyond, ?_, fitDescent, fitAscent⟩
+  rw [← read, ← tailEq, List.take_append_drop]
 
 /-- The nested routes give the two balanced matches that the solver
 checks at the asymmetrical pair of turns. -/
