@@ -210,4 +210,55 @@ theorem exists_exterior_order_of_clipped_data
     nesting (shape.exteriorColumn p) (shape.exteriorColumn q) heights clipped
 
 end TurnShortcutWords
+/-- Identify the two exterior ports in the original drawing using
+the positions of the unmarked crossing runs. -/
+theorem height_at_shortcut_ports
+    {w short : List Junction} {pre middle post : List Run} {a b : Run}
+    {x : WordPoint w → Nat} {h : RunIndex w → Nat}
+    (order : WordDrawingOrder x h) (drawn : drawWord x h = pre ++ a :: (middle ++ b :: post))
+    (shape : TurnShortcutWords w short) (aBlank : a.marks = []) (bBlank : b.marks = [])
+    (prefixSize : shape.before.length = (pre.map (fun r => r.marks.length + 1)).sum)
+    (excursionSize : shape.excursion.length = (middle.map (fun r => r.marks.length + 1)).sum + 1) :
+    h (gapRun w shape.leftPort) = a.height ∧ h (gapRun w shape.rightPort) = b.height ∧
+      goingRight w shape.leftPort.val = a.forward ∧ goingRight w shape.rightPort.val = b.forward := by
+  let lead := pre.flatMap runData
+  let mid := middle.flatMap runData
+  let tail := post.flatMap runData
+  have data : columnData (drawWord x h) = lead ++ [(a.height, a.start, a.finish)] ++ mid ++
+      [(b.height, b.start, b.finish)] ++ tail := by
+    rw [drawn, columnData_eq]
+    simp only [List.flatMap_append, List.flatMap_cons, blank_column aBlank, blank_column bBlank,
+      lead, mid, tail, List.append_assoc]
+  have start : shape.leftPort.val = lead.length := by
+    simp only [TurnShortcutWords.leftPort, lead, length_data, prefixSize]
+  have finish : shape.rightPort.val =
+      (lead ++ [(a.height, a.start, a.finish)] ++ mid).length := by
+    simp only [TurnShortcutWords.rightPort, lead, mid, List.length_append, List.length_singleton, length_data,
+      prefixSize, excursionSize]
+    omega
+  have firstDatum := columnDataAtGap order shape.leftPort
+  have lastDatum := columnDataAtGap order shape.rightPort
+  have firstAt : (columnData (drawWord x h))[shape.leftPort.val]? = some (a.height, a.start, a.finish) := by
+    rw [data, start, List.append_assoc, List.append_assoc, List.append_assoc,
+      List.getElem?_append_right le_rfl, Nat.sub_self]
+    rfl
+  have lastAt : (columnData (drawWord x h))[shape.rightPort.val]? = some (b.height, b.start, b.finish) := by
+    rw [data, finish]
+    rw [List.append_assoc (lead ++ [(a.height, a.start, a.finish)] ++ mid),
+      List.getElem?_append_right le_rfl, Nat.sub_self]
+    rfl
+  have direction (p : Gap w) (r : Run)
+      (read : (h (gapRun w p), x p.castSucc, x p.succ) = (r.height, r.start, r.finish)) :
+      goingRight w p.val = r.forward := by
+    have bounds := order.gaps p
+    have start := (Prod.mk.inj (Prod.mk.inj read).2).1
+    have finish := (Prod.mk.inj (Prod.mk.inj read).2).2
+    cases dir : goingRight w p.val <;>
+      simp only [gapLeft, gapRight, dir, Bool.false_eq_true, ite_false, ite_true, start, finish] at bounds
+    · exact (decide_eq_false bounds.not_gt).symm
+    · exact (decide_eq_true bounds).symm
+  have oldFirst := Option.some.inj (firstDatum.symm.trans firstAt)
+  have oldLast := Option.some.inj (lastDatum.symm.trans lastAt)
+  exact ⟨congrArg Prod.fst oldFirst, congrArg Prod.fst oldLast, direction _ _ oldFirst, direction _ _ oldLast⟩
+
 end MapFolding.RayDiagram

@@ -46,6 +46,25 @@ theorem doubled_junction_side (cut : TwoCeilingCut x a b) (order : WordDrawingOr
   · exact decide_eq_true (by omega)
   · exact decide_eq_false (by omega)
 
+/-- After doubling, the interior piece retains exactly the interval
+of gaps from the entering ceiling through the leaving ceiling. The
+exterior retains its prefix and suffix, including both ceiling gaps. -/
+theorem doubled_hasGap_iff (cut : TwoCeilingCut x a b) (order : WordDrawingOrder x h)
+    (before : a < b) (side : Bool) (p : Gap w) :
+    DiagramCut.HasGap (fun s => 2 * x s) (2 * cut.left + 1) side p ↔
+      if side = goingRight w a.val then a.val ≤ p.val ∧ p.val ≤ b.val
+      else p.val ≤ a.val ∨ b.val ≤ p.val := by
+  have earlier := cut.word_point_le_iff order before p.castSucc
+  have later := cut.word_point_le_iff order before p.succ
+  change x p.castSucc ≤ cut.left ↔ _ at earlier
+  change x p.succ ≤ cut.left ↔ _ at later
+  have ordered := order.gaps p
+  have ab : a.val < b.val := before
+  cases side <;> cases entry : goingRight w a.val <;> cases point : goingRight w p.val <;>
+    simp only [DiagramCut.HasGap, gapLeft, gapRight, entry, point, Bool.false_eq_true,
+      Bool.true_eq_false, ite_false, ite_true, Fin.val_castSucc, Fin.val_succ] at earlier later ordered ⊢ <;>
+    omega
+
 /-- The two pieces fit together if the exterior private columns lie
 inside the lower common tunnel and the interior exposes the common
 walls on the page opposite its incident links. -/
