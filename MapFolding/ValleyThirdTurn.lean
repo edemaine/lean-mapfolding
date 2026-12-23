@@ -997,7 +997,7 @@ private theorem exists_positioned_three_turn_rays
       (tight = false →
         entry = floor + 3 * (underLast ++ beyondLast).length + 2 ∧
         far = floor + 3 * (underLast ++ beyondLast).length + 3 * pre.length + 3 ∧
-        last.map Prod.snd = right) := by
+        last.map Prod.snd = right ∧ foot = floor + 3 * beyondLast.length + 1) := by
   let floor := left.length + 2
   let base := floor + 3 * beyondLast.length
   let covered := base + 3 * underLast.length
@@ -1154,8 +1154,8 @@ private theorem exists_positioned_three_turn_rays
   have window (enabled : tight = false) :
       entry = floor + 3 * (underLast ++ beyondLast).length + 2 ∧
       far = floor + 3 * (underLast ++ beyondLast).length + 3 * pre.length + 3 ∧
-      lastUp.reverse.map Prod.snd = right := by
-    simp [entry,far,covered,base,enabled,List.length_append,lastReads]
+      lastUp.reverse.map Prod.snd = right ∧ foot = floor + 3 * beyondLast.length + 1 := by
+    simp [entry,far,foot,covered,base,enabled,List.length_append,lastReads]
     omega
   refine ⟨floor,foot,entry,far,middle,lastUp.reverse,checked,?_,middleRead,subLower,rfl,floorPos,floorFoot,footEntry,entryFar,?_,window⟩
   swap
@@ -1211,7 +1211,30 @@ theorem exists_positioned_three_turn_rays_of_nested_match_with_floor_window
   obtain ⟨floor,foot,entry,far,middle,last,checked,reads,_,_,loc,fp,ff,fe,ef,_,window⟩ :=
     exists_positioned_three_turn_rays left pre underLast beyondLast ascent right fitLast fitAscent false
       (by simp)
-  exact ⟨floor,foot,entry,far,middle,last,checked,reads,loc,fp,ff,fe,ef,window rfl⟩
+  obtain ⟨entryAt, farAt, labels, _⟩ := window rfl
+  exact ⟨floor,foot,entry,far,middle,last,checked,reads,loc,fp,ff,fe,ef,entryAt,farAt,labels⟩
+
+/-- The foot of the descent separates its floor window from the floor
+rays that are visible directly to the ascent. -/
+theorem exists_positioned_three_turn_rays_at_floor_cut
+    (left pre underLast beyondLast ascent right : List Ray)
+    (fitLast : Arrangable 0 0 right underLast)
+    (fitAscent : Arrangable 0 0 ascent.reverse (right ++ beyondLast)) :
+    ∃ (floor foot entry far : Nat) (middle last : List Mark),
+      let upper := GluingCandidate.ascendingValleyMarks 1 left
+      let lower := floorMarks floor (pre ++ (underLast ++ beyondLast))
+      let runs := [⟨0,far,3,upper⟩,⟨far,floor,0,lower⟩,⟨floor,entry,2,middle⟩,⟨entry,foot,1,last⟩]
+      check runs = true ∧
+      word runs = GluingCandidate.valleyLabels left ++ [.east] ++
+        GluingCandidate.valleyLabels (pre ++ (underLast ++ beyondLast)) ++ [.west] ++
+        GluingCandidate.valleyLabels ascent ++ [.east] ++ GluingCandidate.valleyLabels right ∧
+      floor = left.length + 2 ∧ 0 < floor ∧ floor < foot ∧ foot < entry ∧ entry < far ∧
+      foot = floor + 3 * beyondLast.length + 1 ∧ middle.map Prod.snd = ascent ∧ last.map Prod.snd = right := by
+  obtain ⟨floor, foot, entry, far, middle, last, checked, reads, middleRead, _, loc, fp, ff, fe, ef, _, window⟩ :=
+    exists_positioned_three_turn_rays left pre underLast beyondLast ascent right fitLast fitAscent false
+      (by simp)
+  obtain ⟨_, _, lastRead, footAt⟩ := window rfl
+  exact ⟨floor, foot, entry, far, middle, last, checked, reads, loc, fp, ff, fe, ef, footAt, middleRead, lastRead⟩
 
 /-- Four runs of a checked centerline alternate directions, starting rightward. -/
 theorem four_run_directions_of_check {a b c d : Run} (checked : check [a,b,c,d] = true) :

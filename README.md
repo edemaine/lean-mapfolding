@@ -1439,6 +1439,11 @@ after removing a terminal turn. Any alternating three-turn word
 rejected by the solver is therefore an obstruction as a contiguous
 factor. A nested match also certifies both models when east turns and rays
 precede the valley.
+For an E-W-E-E word, a match into a balanced floor block can supply
+the last descent before it reaches any ray of the preceding descent.
+The construction preserves the visible balance in every gap of the
+preceding descent and applies in either reading direction.
+[NestedFloorDescent.lean](MapFolding/NestedFloorDescent.lean)
 [ValleyThreeProjection.lean](MapFolding/ValleyThreeProjection.lean)
 [ValleyThirdTurnStack.lean](MapFolding/ValleyThirdTurnStack.lean)
 [ValleyThirdTurnStatic.lean](MapFolding/ValleyThirdTurnStatic.lean)
