@@ -1,7 +1,7 @@
 import MapFolding.TwoCeilingOuterExposure
 import MapFolding.TwoCeilingInteriorExposure
 import MapFolding.RisingOverlap
-import MapFolding.TwoCeilingTurnExterior
+import MapFolding.TwoCeilingRayExterior
 
 /-! Assembly at a two-ceiling cut with a rising interior excursion. -/
 
@@ -22,7 +22,8 @@ within the lower ceiling. -/
 def HasExteriorUnderLowerCeiling (cut : TwoCeilingCut x g q) (h : RunIndex w → Nat)
     (e : TwoRayExcursion (drawWord (fun p => 2 * x p) h) (2 * cut.left + 1)) : Prop :=
   (∀ p : Gap w, DiagramCut.HasGap (fun t => 2 * x t) (2 * cut.left + 1) (!e.entering.forward) p →
-    p ≠ g → p ≠ q → Rising x h p q) ∨ (check (drawWord x h) = true ∧ ExteriorTurnsOnly g q)
+    p ≠ g → p ≠ q → Rising x h p q) ∨
+    (check (drawWord x h) = true ∧ (ExteriorTurnsOnly g q ∨ ExteriorSingleSeparatingRay x g q))
 
 /-- The uncapped order uses paths to the lower ceiling for exposure.
 With one cap, the order only needs paths to the upper ceiling. -/
@@ -180,7 +181,7 @@ private theorem exists_layout_of_rising_cut_orders (cut : TwoCeilingCut x g q)
     rcases joins with ⟨interiorPaths, covers⟩ | ⟨initial, terminal, cover⟩
     · obtain ⟨out, clear, bounded, nested⟩ := outOrders first
       exact ⟨out, bounded, nested, Or.inl ⟨clear, interiorPaths, covers⟩⟩
-    · rcases cover with paths | ⟨checked, turns⟩
+    · rcases cover with paths | ⟨checked, shape⟩
       · obtain ⟨out, _, bounded, nested⟩ := outOrders first
         refine ⟨out, bounded, nested, Or.inr ⟨initial, terminal, ?_⟩⟩
         intro p pm pg pq
@@ -189,23 +190,25 @@ private theorem exists_layout_of_rising_cut_orders (cut : TwoCeilingCut x g q)
         exact nested_of_rising_in_piece cut low.le below
           (fun p r pm rm lt ov => nested p r (outMem (lineEq.symm ▸ pm)) (outMem (lineEq.symm ▸ rm)) lt ov)
           (paths p oldMember pg pq) oldMember
-      · have leftPort : words.leftPort.val = min g.val q.val ∧ words.rightPort.val = max g.val q.val := by
-          rcases ports with ⟨left, right⟩ | ⟨left, right⟩
-          · have ordered : g.val ≤ q.val := by rw [← left, ← right]; exact before.le
-            simp [left, right, min_eq_left ordered, max_eq_right ordered]
-          · have ordered : q.val ≤ g.val := by rw [← left, ← right]; exact before.le
-            simp [left, right, min_eq_right ordered, max_eq_left ordered]
-        have outsideTurns (j : Fin w.length) (kept : RetainedCut (piece (!inward)) j) :
-            (w.get j).switchWalls = false := by
-          apply turns
-          rw [← leftPort.1, ← leftPort.2]
-          exact words.retainedCut_outside long (outCols.symm ▸ kept)
-        have separated : words.leftPort.val + 1 < words.rightPort.val := by
+      · have separated : words.leftPort.val + 1 < words.rightPort.val := by
           change words.before.length + 1 < words.before.length + words.excursion.length
           omega
-        obtain ⟨walls, bounded, nested, enclosed⟩ :=
-          oriented.enclosed_exterior_order_of_turns order inj checked separated pair terminal low below
-            (by rw [heading]; exact outsideTurns) first
+        have localOrder := shape.elim
+          (fun turns => oriented.enclosed_exterior_order_of_turns order inj checked separated pair terminal low below
+            (by
+              have leftPort : words.leftPort.val = min g.val q.val ∧ words.rightPort.val = max g.val q.val := by
+                rcases ports with ⟨left, right⟩ | ⟨left, right⟩
+                · have ordered : g.val ≤ q.val := by rw [← left, ← right]; exact before.le
+                  simp [left, right, min_eq_left ordered, max_eq_right ordered]
+                · have ordered : q.val ≤ g.val := by rw [← left, ← right]; exact before.le
+                  simp [left, right, min_eq_right ordered, max_eq_left ordered]
+              intro j kept
+              apply turns
+              rw [← leftPort.1, ← leftPort.2]
+              rw [heading] at kept
+              exact words.retainedCut_outside long (outCols.symm ▸ kept)) first)
+          (fun ray => oriented.enclosed_exterior_order_of_one_ray order inj checked separated pair terminal low below ray first)
+        obtain ⟨walls, bounded, nested, enclosed⟩ := localOrder
         have sideEq : piece (!goingRight w words.leftPort.val) = piece (!inward) :=
           congrArg piece (congrArg Bool.not heading)
         let native : PartialWallOrder first w.get (piece (!inward)) := sideEq ▸ walls

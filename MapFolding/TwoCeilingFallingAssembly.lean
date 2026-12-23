@@ -1,5 +1,5 @@
 import MapFolding.TwoCeilingRisingAssembly
-import MapFolding.TwoCeilingReversal
+import MapFolding.ExteriorRayReversal
 import MapFolding.SeparatorInduction
 
 /-! Apply rising-excursion assembly after reversing a falling excursion. -/
@@ -183,11 +183,11 @@ private theorem exists_layout_of_falling_cut_orders (cut : TwoCeilingCut x g q)
       · exact Or.inr (by simp [start])
       · exact Or.inl (by simp [finish])
     have reversedCover : reversed.HasExteriorUnderLowerCeiling hs candidate := by
-      rcases cover with paths | ⟨_, turns⟩
+      rcases cover with paths | ⟨_, turns | ray⟩
       · have reversedPaths := cut.rising_paths_reversed spans levels paths
         rw [exteriorSide] at reversedPaths
         exact Or.inl reversedPaths
-      · refine Or.inr ⟨reversedCheck, ?_⟩
+      · refine Or.inr ⟨reversedCheck, Or.inl ?_⟩
         intro k outside
         obtain ⟨j, rfl⟩ := (reverseIndex len).surjective k
         have bound := j.isLt
@@ -204,6 +204,7 @@ private theorem exists_layout_of_falling_cut_orders (cut : TwoCeilingCut x g q)
         have gb := g.isLt
         have qb := q.isLt
         omega
+      · exact Or.inr ⟨reversedCheck, Or.inr (ray.reversed read index points pointData spans)⟩
     exact reversed.exists_layout_of_rising_enclosed_exterior ord inj' reversedLow reversedBelow exterior
       rise' (initial ▸ enough') reversedTerminal reversedCover first
 
@@ -543,7 +544,7 @@ private theorem exists_layout_of_ceilings_using_caps (cut : TwoCeilingCut x g q)
           ∀ p : Gap w, min g.val q.val < p.val → p.val < max g.val q.val → Rising x h p g)) ∨
       ((g.val = 0 ∨ g.val = w.length) ∧
         ((∀ p : Gap w, p.val < min g.val q.val ∨ max g.val q.val < p.val → Rising x h p q) ∨
-          ExteriorTurnsOnly g q)))
+          (ExteriorTurnsOnly g q ∨ ExteriorSingleSeparatingRay x g q))))
     (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
   obtain ⟨bound, e, _, _, levels, _, _, empty | ⟨valid, shape, orders, exterior⟩⟩ := clipped
@@ -721,6 +722,23 @@ theorem exists_layout_of_terminal_turn_exterior (cut : TwoCeilingCut x g q)
     (turns : ExteriorTurnsOnly g q) (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
   exact cut.exists_layout_of_ceilings_using_caps order inj checked low below invisible prior
-    clipped (Or.inr inside) separated (Or.inr ⟨terminal, Or.inr turns⟩) first
+    clipped (Or.inr inside) separated (Or.inr ⟨terminal, Or.inr (Or.inl turns)⟩) first
+
+/-- A terminal exterior with one separating ray fits under the lower
+ceiling and joins the one-cap interior order. -/
+theorem exists_layout_of_terminal_separating_ray_exterior (cut : TwoCeilingCut x g q)
+    (order : WordDrawingOrder x h) (inj : Function.Injective h) (checked : check (drawWord x h) = true)
+    (low : h (gapRun w q) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
+    (invisible : ∀ j : Fin w.length, ¬ VisibleToGap x h j g)
+    (prior : ∀ u : List Junction, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u)
+    (clipped : cut.HasClippedOrders h)
+    (inside : 0 < q.val ∧ q.val < w.length)
+    (separated : ¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val))
+    (terminal : g.val = 0 ∨ g.val = w.length)
+    (ray : ExteriorSingleSeparatingRay x g q) (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  exact cut.exists_layout_of_ceilings_using_caps order inj checked low below invisible prior
+    clipped (Or.inr inside) separated (Or.inr ⟨terminal, Or.inr (Or.inr ray)⟩) first
 
 end MapFolding.ComponentAssembly.TwoCeilingCut

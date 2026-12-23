@@ -11,7 +11,8 @@ open GluingCandidate RayDiagram RayFaceAccounting RayParity StackAssembly Tunnel
 
 variable {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
 
-private theorem phase_of_turn_interval {p q : Gap w} (before : p ≤ q)
+/-- The parity at the right end of a tunnel is constant through turns. -/
+theorem phase_of_turn_interval {p q : Gap w} (before : p ≤ q)
     (turns : ∀ j : Fin w.length, p ≤ j.castSucc → j.succ ≤ q →
       (w.get j).switchWalls = false) :
     rightEndParity w p = rightEndParity w q := by
@@ -28,7 +29,8 @@ private theorem phase_of_turn_interval {p q : Gap w} (before : p ≤ q)
       exact (ih earlier (fun k lo hi => turns k lo (hi.trans (Fin.castSucc_le_succ j)))).trans
         (rightEndParity_eq_of_turn (turns j earlier le_rfl))
 
-private def add_outer_tunnel (old : TunnelForest (Gap w)) (outer : Gap w) : TunnelForest (Gap w) where
+/-- Make the designated tunnel enclose all other tunnels. -/
+def add_outer_tunnel (old : TunnelForest (Gap w)) (outer : Gap w) : TunnelForest (Gap w) where
   inside a b := a ≠ outer ∧ (b = outer ∨ old.inside a b)
   irrefl a := fun ⟨different, loc⟩ => loc.elim different (old.irrefl a)
   trans := by

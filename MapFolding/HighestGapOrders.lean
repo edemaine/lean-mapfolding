@@ -2203,6 +2203,7 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
                   ¬ (min g.val q.val = 1 ∧ max g.val q.val + 1 = w.length) ∧
                   ((g.val = 0 ∨ g.val = w.length) →
                     max g.val q.val + 5 < w.length + min g.val q.val ∧ ¬ TwoCeilingCut.ExteriorTurnsOnly g q ∧
+                      ¬ TwoCeilingCut.ExteriorSingleSeparatingRay x g q ∧
                       ∃ p : Gap w, RetainedGapLocalMaximum x h g q p ∧
                         (p.val < min g.val q.val ∨ max g.val q.val < p.val) ∧ ¬ GapOverlap x p q) ∧
                   ∃ p : Gap w, RetainedGapLocalMaximum x h g q p ∧ ¬ GapOverlap x p g ∧ ¬ GapOverlap x p q ∧
@@ -2432,7 +2433,10 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
             have excludesTurns (turns : TwoCeilingCut.ExteriorTurnsOnly g q) : False :=
               solved (cut.exists_layout_of_terminal_turn_exterior order injective checked low belowQ
                 noVisible prior clipped interior separated terminal turns first)
-            refine ⟨lt_of_not_ge ?_, excludesTurns, ?_⟩
+            have excludesRay (ray : TwoCeilingCut.ExteriorSingleSeparatingRay x g q) : False :=
+              solved (cut.exists_layout_of_terminal_separating_ray_exterior order injective checked low belowQ
+                noVisible prior clipped interior separated terminal ray first)
+            refine ⟨lt_of_not_ge ?_, excludesTurns, excludesRay, ?_⟩
             · intro short
               by_cases oneCap : w.length + min g.val q.val ≤ max g.val q.val + 2
               · exact excludes (cut.exterior_paths_of_short_terminal_cut order belowQ terminal oneCap)
