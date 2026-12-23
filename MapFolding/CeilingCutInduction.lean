@@ -774,15 +774,26 @@ def _root_.MapFolding.ComponentAssembly.ExtremeEndpointOrders (u : List Junction
       ∃ layout : TunnelWallOrder phase u.get, RespectsTunnelNesting layout xs hs ∧
         if terminal then layout.TerminalPageExposed else layout.InitialPageExposed
 
+/-- Only the endpoint at the cut needs an exposed order on each half. -/
+def _root_.MapFolding.ComponentAssembly.ExtremeEndpointOrdersAt (u : List Junction) (terminal : Bool) : Prop :=
+  ∀ (xs : WordPoint u → Nat) (hs : RunIndex u → Nat),
+    WordDrawingOrder xs hs → Function.Injective hs →
+    (∀ {s t}, IsStation u s → xs s = xs t → s = t) →
+    check (drawWord xs hs) = true →
+    ∀ phase : Bool,
+      let endpoint : WordPoint u := if terminal then Fin.last (u.length + 1) else 0
+      ((∀ p, p ≠ endpoint → xs p < xs endpoint) ∨ (∀ p, p ≠ endpoint → xs endpoint < xs p)) →
+      ∃ layout : TunnelWallOrder phase u.get, RespectsTunnelNesting layout xs hs ∧
+        if terminal then layout.TerminalPageExposed else layout.InitialPageExposed
+
 omit cut in
-/-- A clean interior cut reduces compatibility with the original
-drawing to exposed orders of strictly shorter drawings, with a
-strictly extreme endpoint at the exposed page. -/
-theorem exists_layout_of_extreme_orders_for_subwords {first : Bool}
+/-- Assemble a cut from a terminal exposure of the prefix and an
+initial exposure of the suffix. -/
+theorem exists_layout_of_extreme_orders_for_halves {first : Bool}
     (cut : CeilingCut x g) (order : WordDrawingOrder x height) (injective : Function.Injective height)
-    (checked : check (drawWord x height) = true) (prefixNonempty : 0 < g.val)
-    (suffixNonempty : g.val < word.length)
-    (smaller : ∀ u : List Junction, u.length < word.length → u.Sublist word → ExtremeEndpointOrders u) :
+    (checked : check (drawWord x height) = true)
+    (halves : ∀ terminal, ExtremeEndpointOrdersAt
+      (if terminal then word.take g.val else word.drop g.val) terminal) :
     ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height := by
   classical
   let bound := Finset.univ.sup x
@@ -794,24 +805,37 @@ theorem exists_layout_of_extreme_orders_for_subwords {first : Bool}
   obtain ⟨xs, hs, ord, inj, stations, valid, _, overlap, levels, forward, ends⟩ :=
     cut.exists_normalizedSlice_geometry_with_endpoints order injective checked within b
   have extreme := cut.normalizedSlice_cut_endpoint_extreme order injective checked within b xs forward ends
-  have shortLen : short.length < word.length := by
-    change (RayDiagram.word (cut.normalizedSlice height bound b)).length < word.length
+  have exposedOrders : ExtremeEndpointOrdersAt short (b == goingRight word g.val) := by
+    dsimp only [short]
     rw [cut.word_normalizedSlice order injective checked within b]
-    split
-    · simp [List.length_take, min_lt_iff, suffixNonempty]
-    · simp only [List.length_drop]
-      omega
-  have subword : short.Sublist word := by
-    change (RayDiagram.word (cut.normalizedSlice height bound b)).Sublist word
-    rw [cut.word_normalizedSlice order injective checked within b]
-    split
-    · exact List.take_sublist _ _
-    · exact List.drop_sublist _ _
-  obtain ⟨layout, nesting, exposed⟩ := smaller short shortLen subword xs hs ord inj
-    (fun {_ _} => stations) valid (b == goingRight word g.val) (tunnelPhase first word.get (interval.gap 0)) extreme
+    exact halves _
+  obtain ⟨layout, nesting, exposed⟩ := exposedOrders xs hs ord inj
+    (fun {_ _} => stations) valid (tunnelPhase first word.get (interval.gap 0)) extreme
   refine ⟨layout, ?_, exposed⟩
   intro p q low ov
   exact nesting p q (by rw [levels p, levels q]; exact low) ((overlap p q).mpr ov)
+
+omit cut in
+/-- A clean interior cut reduces compatibility with the original
+drawing to exposed orders of strictly shorter drawings. -/
+theorem exists_layout_of_extreme_orders_for_subwords {first : Bool}
+    (cut : CeilingCut x g) (order : WordDrawingOrder x height) (injective : Function.Injective height)
+    (checked : check (drawWord x height) = true) (prefixNonempty : 0 < g.val)
+    (suffixNonempty : g.val < word.length)
+    (smaller : ∀ u : List Junction, u.length < word.length → u.Sublist word → ExtremeEndpointOrders u) :
+    ∃ layout : TunnelWallOrder first word.get, RespectsTunnelNesting layout x height := by
+  apply cut.exists_layout_of_extreme_orders_for_halves order injective checked
+  intro terminal
+  have shortLen : (if terminal then word.take g.val else word.drop g.val).length < word.length := by
+    cases terminal <;> simp only [Bool.false_eq_true, ite_false, ite_true, List.length_take, List.length_drop] <;> omega
+  have subword : (if terminal then word.take g.val else word.drop g.val).Sublist word := by
+    cases terminal
+    · exact List.drop_sublist _ _
+    · exact List.take_sublist _ _
+  intro xs hs ord inj stations valid phase
+  dsimp only
+  intro extreme
+  exact smaller _ shortLen subword xs hs ord inj (fun {_ _} => stations) valid terminal phase extreme
 
 omit cut in
 /-- A clean interior cut reduces compatibility with the original

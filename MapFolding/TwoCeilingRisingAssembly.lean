@@ -16,8 +16,7 @@ With one cap, the order only needs paths to the upper ceiling. -/
 def HasInteriorAssembly (cut : TwoCeilingCut x g q) (h : RunIndex w → Nat)
     (e : TwoRayExcursion (drawWord (fun p => 2 * x p) h) (2 * cut.left + 1)) : Prop :=
   ∃ caps : ReturnCaps,
-    (caps.cost < (e.pre ++ e.post).length +
-      4 * ((e.pre ++ e.post).map (fun r => r.marks.length)).sum) ∧
+    InteriorCapsFit e caps ∧
     (caps ≠ .both → ∀ p : Gap w,
       DiagramCut.HasGap (fun t => 2 * x t) (2 * cut.left + 1) e.entering.forward p →
       p ≠ g → p ≠ q → Rising x h p (if caps = .none then q else g))

@@ -710,21 +710,29 @@ def RemainingCutFreeDrawingOrders (w : List Junction) : Prop :=
     (∀ line, DiagramSeparator x line → (raysAt x line).card ≠ 2) →
     ∀ first, ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h
 
+theorem compatibleDrawingOrders_of_refined_remaining_cut_free_induction
+    (step : ∀ (w : List Junction),
+      (∀ u : List Junction, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u) →
+      RemainingCutFreeDrawingOrders w) :
+    ∀ w, CompatibleDrawingOrders w := by
+  apply compatibleDrawingOrders_of_refined_cut_free_induction
+  intro w smaller x h order injective stations checked noCut first
+  classical
+  have ih (u : List Junction) (less : drawingSize u < drawingSize w) : CompatibleDrawingOrders u :=
+    smaller u (drawingInductionSize_lt_of_drawingSize_lt less)
+  by_cases separator : ∃ line, DiagramSeparator x line ∧ (raysAt x line).card = 2
+  · obtain ⟨_, cut, rays⟩ := separator
+    exact exists_layout_of_two_ray_separator cut rays order injective (fun {_ _} => stations) checked ih first
+  · exact step w smaller x h order injective (fun {_ _} => stations) checked noCut
+      (fun line cut rays => separator ⟨line, cut, rays⟩) first
+
 theorem compatibleDrawingOrders_of_remaining_cut_free_induction
     (step : ∀ (w : List Junction),
       (∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) →
       RemainingCutFreeDrawingOrders w) :
-    ∀ w, CompatibleDrawingOrders w := by
-  apply compatibleDrawingOrders_of_cut_free_size_induction
-  intro n smaller w fits x h order injective stations checked noCut first
-  classical
-  have ih (u : List Junction) (less : drawingSize u < drawingSize w) : CompatibleDrawingOrders u :=
-    smaller u (less.trans_le fits)
-  by_cases separator : ∃ line, DiagramSeparator x line ∧ (raysAt x line).card = 2
-  · obtain ⟨_, cut, rays⟩ := separator
-    exact exists_layout_of_two_ray_separator cut rays order injective (fun {_ _} => stations) checked ih first
-  · exact step w ih x h order injective (fun {_ _} => stations) checked noCut
-      (fun line cut rays => separator ⟨line, cut, rays⟩) first
+    ∀ w, CompatibleDrawingOrders w :=
+  compatibleDrawingOrders_of_refined_remaining_cut_free_induction
+    (fun w prior => step w (fun u lt => prior u (drawingInductionSize_lt_of_drawingSize_lt lt)))
 
 theorem solveAssignment_sound_of_remaining_cut_free_induction
     (step : ∀ (w : List Junction),

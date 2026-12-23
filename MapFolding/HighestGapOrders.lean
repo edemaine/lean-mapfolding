@@ -540,13 +540,9 @@ private theorem Blocks.hasLocalOrderWithOppositeInterfaces_of_highest_reduction
   · exact blocks.hasLocalOrderWithOppositeInterfaces_of_leftmost_cap_and_turn_only_children chain
       (fun {_ _} => stations) checked top single gm highest covered unmarked smaller turns
 
-/-- The drawing-size induction reaches its remaining step at the
-unique highest gap of a cut-free drawing. Covered highest gaps over
-turn-only children or a capped first child, endpoint gaps with a
-visible ray, and certified recursive ceiling decompositions supply orders. -/
-theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_left_cap
-    (remaining : ∀ (w : List Junction),
-      (∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) →
+/-- The highest-gap obligation after trying the leftmost cap, visible
+endpoint rays, and existing ceiling decompositions. -/
+def RemainingHighestGapsAfterLeftCap (w : List Junction) : Prop :=
       ∀ (first : Bool) (x : WordPoint w → Nat) (h : RunIndex w → Nat),
       ∀ (order : WordDrawingOrder x h) (injective : Function.Injective h),
       (∀ {s t}, IsStation w s → x s = x t → s = t) →
@@ -563,11 +559,17 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_left_cap
       (∀ m (chain : CoveredCeilingChain order injective g m), GapCovered x h g →
         ∃ t j, chain.Owns t j.castSucc ∧ chain.Owns t j.succ ∧ (w.get j).switchWalls = true ∧
           ¬ (t = 0 ∧ 0 < m ∧ x (gapLeft w g) ≤ (chain.component 0).val.val.spanLeft)) →
-      ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h) :
+      ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h
+
+theorem compatibleDrawingOrders_of_refined_remaining_highest_gaps_after_left_cap
+    (remaining : ∀ w, (∀ u, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u) →
+      RemainingHighestGapsAfterLeftCap w) :
     ∀ w, CompatibleDrawingOrders w := by
   classical
-  apply compatibleDrawingOrders_of_unseparated_components
-  intro w smaller first x h order injective stations checked noCut noRays blocks top i large _ _ coveredAtInterior
+  apply compatibleDrawingOrders_of_refined_unseparated_components
+  intro w prior first x h order injective stations checked noCut noRays blocks top i large _ _ coveredAtInterior
+  have smaller (u : List Junction) (lt : drawingSize u < drawingSize w) :=
+    prior u (drawingInductionSize_lt_of_drawingSize_lt lt)
   have noSeparator (j : Fin w.length) (ray : (w.get j).switchWalls = true) :
       ¬ DiagramSeparator x (x (markerPoint j)) := by
     intro sep
@@ -594,7 +596,7 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_left_cap
           highest within smaller first
       · exact exists_layout_of_final_gap_with_visible_ray order injective checked visible
           highest marks smaller first
-    refine remaining w smaller first x h order injective (fun {_ _} => stations) checked
+    refine remaining w prior first x h order injective (fun {_ _} => stations) checked
       noCut noRays g within highest marks coveredRoot (fun a shape => reduction (Or.inl ⟨a, shape⟩)) ?_ ?_
     · intro atEnd j visible
       exact endpoint ⟨atEnd, j, visible⟩
@@ -608,6 +610,13 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_left_cap
   exact ⟨⟨⟨PartialWallOrder.restrict layout _, fun _ _ overlap low => nested _ _ low overlap,
     fun {j} cross {_} _ _ _ => (cross (same j.castSucc j.succ)).elim⟩⟩,
     fun cross => (cross (same _ _)).elim⟩
+
+theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_left_cap
+    (remaining : ∀ w, (∀ u, drawingSize u < drawingSize w → CompatibleDrawingOrders u) →
+      RemainingHighestGapsAfterLeftCap w) :
+    ∀ w, CompatibleDrawingOrders w :=
+  compatibleDrawingOrders_of_refined_remaining_highest_gaps_after_left_cap
+    (fun w prior => remaining w (fun u lt => prior u (drawingInductionSize_lt_of_drawingSize_lt lt)))
 
 open DiagramSeparator RayParity
 
@@ -2188,7 +2197,8 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
             (GapCovered x h q ∧ ∃ j : Fin w.length, VisibleToGap x h j q) ∨
               ∃ cut : TwoCeilingCut x g q, cut.HasClippedOrders h ∧
                 ¬ (cut.HasRisingCoveringShortcut h ∨ cut.HasFallingCoveringExcursion h) ∧
-                (max g.val q.val + 2 ≤ w.length + min g.val q.val → ¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val) →
+                (¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val) →
+                  ¬ (min g.val q.val = 1 ∧ max g.val q.val + 1 = w.length) ∧
                   ∃ p : Gap w, RetainedGapLocalMaximum x h g q p ∧ ¬ GapOverlap x p g ∧ ¬ GapOverlap x p q ∧
                     (max g.val q.val + 3 ≤ w.length + min g.val q.val →
                       p.val < min g.val q.val ∨ max g.val q.val < p.val)))) ∨
@@ -2211,9 +2221,11 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
     (remaining : RemainingHighestGapOrdersAfterPairedCaps) :
     ∀ w, CompatibleDrawingOrders w := by
   classical
-  apply compatibleDrawingOrders_of_remaining_highest_gaps_after_left_cap
-  intro w smaller first x h order injective stations checked noCut noRays g within highest marks covered
+  apply compatibleDrawingOrders_of_refined_remaining_highest_gaps_after_left_cap
+  intro w prior first x h order injective stations checked noCut noRays g within highest marks covered
     noDecomposition noEndpoint noChildren
+  have smaller (u : List Junction) (lt : drawingSize u < drawingSize w) :=
+    prior u (drawingInductionSize_lt_of_drawingSize_lt lt)
   by_cases promote : HasAttachableLocalMaximum x h
   · exact exists_layout_of_attachable_local_maximum order injective (fun {_ _} => stations)
       checked noCut noRays promote smaller first
@@ -2383,15 +2395,21 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
             exact Or.inr ⟨base, baseLow, connected, noBaseCap base baseLow connected,
               fun apart => (apart overlap).elim⟩
         · obtain ⟨cut⟩ := cut
-          have clipped := cut.hasClippedOrders order injective checked low belowQ within owns noVisible smaller
+          have clipped := cut.hasClippedOrders order injective checked low belowQ within owns noVisible prior
           have unjoined : ¬ (cut.HasRisingCoveringShortcut h ∨ cut.HasFallingCoveringExcursion h) :=
             fun fits => solved (fits.elim
               (fun rise => cut.exists_layout_of_rising_covering_shortcut order injective low belowQ rise first)
               (fun fall => cut.exists_layout_of_falling_covering_excursion order injective checked low
-                belowQ noVisible smaller fall first))
+                belowQ noVisible prior fall first))
           refine Or.inl ⟨overlap, fun _ ends => (noTerminal ends).elim, fun _ _ =>
             Or.inr ⟨cut, clipped, unjoined, ?_⟩⟩
-          intro exteriorRoom separated
+          intro separated
+          have noEndPair : ¬ (min g.val q.val = 1 ∧ max g.val q.val + 1 = w.length) := by
+            intro ends
+            exact solved (cut.exists_layout_of_ceilings_with_exterior_room order injective checked low belowQ
+              noVisible prior clipped (Or.inr interior) separated
+              (cut.exterior_paths_of_one_turn_at_each_end order low belowQ ends) (Or.inl (Or.inr ends)) first)
+          refine ⟨noEndPair, ?_⟩
           by_contra absent
           let exterior (p : Gap w) := p.val < min g.val q.val ∨ max g.val q.val < p.val
           have paths (p : Gap w) (pg : p ≠ g) (pq : p ≠ q)
@@ -2409,7 +2427,7 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
                   (fun path => cut.exterior_of_rising_below order path (outside budget) (rBelow.trans low) rBelow)
             exact reaches.elim (fun eq => eq.symm ▸ rise) (fun walk => walk.trans rise)
           apply solved (cut.exists_layout_of_ceilings_with_exterior_room order injective checked low belowQ
-            noVisible smaller clipped exteriorRoom separated ?_ ?_ first)
+            noVisible prior clipped (Or.inr interior) separated ?_ ?_ first)
           · intro p outside
             apply paths p _ _ (fun _ => outside)
             · intro eq
@@ -2419,7 +2437,7 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
               subst p
               exact outside.elim (Nat.not_lt_of_ge (min_le_right ..)) (Nat.not_lt_of_ge (le_max_right ..))
           · by_cases budget : max g.val q.val + 3 ≤ w.length + min g.val q.val
-            · exact Or.inl budget
+            · exact Or.inl (Or.inl budget)
             refine Or.inr (fun p left right => paths p ?_ ?_ (fun enough => (budget enough).elim))
             · intro eq
               subst p

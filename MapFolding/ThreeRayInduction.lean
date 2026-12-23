@@ -641,19 +641,27 @@ def RemainingThreeRayCutFreeDrawingOrders (w : List Junction) : Prop :=
     (∀ line, DiagramSeparator x line → (raysAt x line).card ≠ 3) →
     ∀ first, ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h
 
-theorem compatibleDrawingOrders_of_remaining_three_ray_cut_free_induction
+theorem compatibleDrawingOrders_of_refined_remaining_three_ray_cut_free_induction
     (step : ∀ (w : List Junction),
-      (∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) →
+      (∀ u : List Junction, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u) →
       RemainingThreeRayCutFreeDrawingOrders w) :
     ∀ w, CompatibleDrawingOrders w := by
-  apply compatibleDrawingOrders_of_remaining_cut_free_induction
+  apply compatibleDrawingOrders_of_refined_remaining_cut_free_induction
   intro w smaller x h order injective stations checked noCut noTwo first
   by_cases hasThree : ∃ line, DiagramSeparator x line ∧ (raysAt x line).card = 3
   · obtain ⟨_, separator, three⟩ := hasThree
     exact exists_layout_of_three_ray_separator separator three order injective
-      (fun {_ _} => stations) checked smaller first
+      (fun {_ _} => stations) checked (fun u lt => smaller u (drawingInductionSize_lt_of_drawingSize_lt lt)) first
   · exact step w smaller x h order injective (fun {_ _} => stations) checked noCut noTwo
       (fun line cut rays => hasThree ⟨line, cut, rays⟩) first
+
+theorem compatibleDrawingOrders_of_remaining_three_ray_cut_free_induction
+    (step : ∀ (w : List Junction),
+      (∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) →
+      RemainingThreeRayCutFreeDrawingOrders w) :
+    ∀ w, CompatibleDrawingOrders w :=
+  compatibleDrawingOrders_of_refined_remaining_three_ray_cut_free_induction
+    (fun w prior => step w (fun u lt => prior u (drawingInductionSize_lt_of_drawingSize_lt lt)))
 
 theorem solveAssignment_sound_of_remaining_three_ray_cut_free_induction
     (step : ∀ (w : List Junction),

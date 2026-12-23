@@ -395,6 +395,46 @@ strict when a separator needs an auxiliary ray and turn. -/
 def drawingSize (w : List Junction) : Nat :=
   w.length + 3 * w.countP Junction.switchWalls
 
+private theorem drawingSize_reverseWord (w : List Junction) : drawingSize (reverseWord w) = drawingSize w := by
+  simp [drawingSize, reverseWord, List.countP_map, Function.comp_def]
+
+/-- The secondary measure counts a west turn at the start and an east
+turn at the finish. Replacing either by an enclosing end cap decreases
+this measure even when the drawing size stays the same. -/
+def drawingInductionSize (w : List Junction) : Nat :=
+  3 * drawingSize w + (if w.head? = some .west then 1 else 0) +
+    (if w.getLast? = some .east then 1 else 0)
+
+theorem drawingInductionSize_lt_of_drawingSize_lt {v w : List Junction}
+    (less : drawingSize v < drawingSize w) : drawingInductionSize v < drawingInductionSize w := by
+  unfold drawingInductionSize
+  split <;> split <;> split <;> split <;> omega
+
+@[simp] theorem drawingInductionSize_reverseWord (w : List Junction) :
+    drawingInductionSize (reverseWord w) = drawingInductionSize w := by
+  have left (j : Option Junction) : j.map Junction.reverseTurn = some .west ↔ j = some .east := by
+    cases j with
+    | none => simp
+    | some j => cases j <;> decide
+  have right (j : Option Junction) : j.map Junction.reverseTurn = some .east ↔ j = some .west := by
+    cases j with
+    | none => simp
+    | some j => cases j <;> decide
+  unfold drawingInductionSize
+  rw [drawingSize_reverseWord]
+  simp only [reverseWord, List.head?_map, List.head?_reverse, List.getLast?_map, List.getLast?_reverse, left, right]
+  omega
+
+theorem drawingInductionSize_initial_cap (core : List Junction) (nonempty : core ≠ []) :
+    drawingInductionSize (.east :: core) < drawingInductionSize (.west :: core) := by
+  obtain ⟨j, rest, rfl⟩ := List.exists_cons_of_ne_nil nonempty
+  simp [drawingInductionSize, drawingSize, Junction.switchWalls, List.getLast?_cons]
+
+theorem drawingInductionSize_two_caps (core : List Junction) :
+    drawingInductionSize (.east :: core ++ [.west]) < drawingInductionSize (.west :: core ++ [.east]) := by
+  simp [drawingInductionSize, drawingSize, Junction.switchWalls, List.countP_append,
+    List.cons_append, List.getLast?_cons]
+
 private theorem capped_drawingSize_le {u w : List Junction} (shorter : u.length < w.length)
     (subword : u.Sublist w) :
     drawingSize (u ++ [.west]) ≤ drawingSize w ∧
@@ -406,6 +446,65 @@ private theorem capped_drawingSize_le {u w : List Junction} (shorter : u.length 
     List.countP_cons, Junction.switchWalls, Bool.false_eq_true, ite_false, List.countP_nil,
     Nat.add_zero, reverseWord_length, reversed]
   omega
+
+private theorem capped_prefix_inductionSize_le {w : List Junction} {k : Nat}
+    (positive : 0 < k) (interior : k < w.length) :
+    drawingInductionSize (w.take k ++ [.west]) ≤ drawingInductionSize w := by
+  have short : (w.take k).length < w.length := by simp [List.length_take, min_eq_left interior.le, interior]
+  have size := (capped_drawingSize_le short (List.take_sublist k w)).1
+  have nonempty : w.head? ≠ none := by cases w <;> simp_all
+  cases read : w.head? with
+  | none => exact (nonempty read).elim
+  | some j =>
+    cases j <;> by_cases last : w.getLast? = some .east <;>
+      simp [drawingInductionSize, List.head?_take, positive.ne', read, last] <;> omega
+
+private theorem capped_suffix_inductionSize_le {w : List Junction} {k : Nat}
+    (positive : 0 < k) (interior : k < w.length) :
+    drawingInductionSize (reverseWord (w.drop k) ++ [.west]) ≤ drawingInductionSize w := by
+  have short : (w.drop k).length < w.length := by simp only [List.length_drop]; omega
+  have size := (capped_drawingSize_le short (List.drop_sublist k w)).2
+  have nonempty : w.getLast? ≠ none := by cases w <;> simp_all
+  have firstHead : (reverseWord (w.drop k)).head? = w.getLast?.map Junction.reverseTurn := by
+    simp [reverseWord, List.getLast?_drop, interior.not_ge]
+  have head (j : Option Junction) : (j.map Junction.reverseTurn).or (some .west) = some .west ↔
+      j = some .east ∨ j = none := by
+    cases j with
+    | none => simp
+    | some j => cases j <;> decide
+  unfold drawingInductionSize
+  simp only [List.head?_append, firstHead, List.head?_cons, head, nonempty, or_false,
+    List.getLast?_append, List.getLast?_singleton, Option.some_or]
+  by_cases start : w.head? = some .west <;> by_cases last : w.getLast? = some .east <;>
+    simp [start, last] <;> omega
+
+/-- Induct on drawing size followed by the endpoint turns. A single-gap
+cut only uses the capped prefix and the capped reversed suffix. Each is
+at most the original size in both parts of the induction measure. -/
+theorem compatibleDrawingOrders_of_refined_cut_free_induction
+    (step : ∀ w, (∀ u, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u) →
+      CutFreeDrawingOrders w) :
+    ∀ w, CompatibleDrawingOrders w := by
+  intro w
+  induction w using (measure drawingInductionSize).wf.induction with
+  | h w ih =>
+    have localOrders (u : List Junction) (le : drawingInductionSize u ≤ drawingInductionSize w) :
+        CutFreeDrawingOrders u := step u (fun v lt => ih v (lt.trans_le le))
+    intro x h order injective stations checked first
+    classical
+    by_cases split : ∃ p : Gap w, 0 < p.val ∧ p.val < w.length ∧ Nonempty (CeilingCut x p)
+    · obtain ⟨_, before, after, ⟨cut⟩⟩ := split
+      apply cut.exists_layout_of_extreme_orders_for_halves order injective checked
+      intro terminal
+      cases terminal
+      · intro xs hs ord inj _ valid phase
+        exact initial_order_of_cut_free_cap (localOrders _ (capped_suffix_inductionSize_le before after))
+          ord inj valid phase
+      · intro xs hs ord inj _ valid phase
+        exact terminal_order_of_cut_free_cap (localOrders _ (capped_prefix_inductionSize_le before after))
+          ord inj valid phase
+    · exact localOrders w le_rfl x h order injective (fun {_ _} => stations) checked
+        (fun p before after cut => split ⟨p, before, after, cut⟩) first
 
 /-- It suffices to construct cut-free orders at the current induction size.
 A single-gap cut produces two subwords whose spanning caps stay within

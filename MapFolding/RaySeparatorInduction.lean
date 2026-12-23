@@ -454,9 +454,7 @@ open GluingCandidate RayDiagram RayDiagram.Segment RayFaceAccounting StackAssemb
 
 /-- Once arbitrary ray separators are handled, the remaining
 component construction only concerns drawings without such a cut. -/
-theorem compatibleDrawingOrders_of_unseparated_components
-    (remaining : ∀ (w : List Junction),
-      (∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) →
+def UnseparatedComponentOrders (w : List Junction) : Prop :=
       ∀ (first : Bool) (x : WordPoint w → Nat) (h : RunIndex w → Nat),
       ∀ (order : WordDrawingOrder x h) (injective : Function.Injective h),
       (∀ {s t}, IsStation w s → x s = x t → s = t) →
@@ -472,10 +470,15 @@ theorem compatibleDrawingOrders_of_unseparated_components
         (∀ g ∈ blocks.columns i,
           (∀ p ∈ blocks.columns i, p ≠ g → h (gapRun w p) < h (gapRun w g)) →
           0 < g.val → g.val < w.length → GapCovered x h g) →
-        blocks.HasLocalOrderWithOppositeInterfaces h i) :
+        blocks.HasLocalOrderWithOppositeInterfaces h i
+
+theorem compatibleDrawingOrders_of_refined_unseparated_components
+    (remaining : ∀ (w : List Junction),
+      (∀ u : List Junction, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u) →
+      UnseparatedComponentOrders w) :
     ∀ w, CompatibleDrawingOrders w := by
   classical
-  apply compatibleDrawingOrders_of_remaining_three_ray_cut_free_induction
+  apply compatibleDrawingOrders_of_refined_remaining_three_ray_cut_free_induction
   intro w smaller x h order injective stations checked noCut _ _ first
   by_cases many : 1 < w.length
   · by_cases split : ∃ line, DiagramSeparator x line ∧ (raysAt x line).Nonempty
@@ -484,7 +487,8 @@ theorem compatibleDrawingOrders_of_unseparated_components
       have located : DiagramSeparator x (x (markerPoint j)) := atLine.symm ▸ sep
       have count := located.two_le_rays_of_no_interior_cut (fun {_ _} => stations) ray many noCut
       rw [atLine] at count
-      exact exists_layout_of_ray_separator sep count order injective (fun {_ _} => stations) checked smaller first
+      exact exists_layout_of_ray_separator sep count order injective (fun {_ _} => stations) checked
+        (fun u lt => smaller u (drawingInductionSize_lt_of_drawingSize_lt lt)) first
     · have noRays (line : Nat) (sep : DiagramSeparator x line) : raysAt x line = ∅ :=
         Finset.not_nonempty_iff_eq_empty.mp (fun nonempty => split ⟨line,sep,nonempty⟩)
       exact exists_layout_of_large_uncut_component_orders first order injective (fun {_ _} => stations) checked noCut
@@ -494,5 +498,13 @@ theorem compatibleDrawingOrders_of_unseparated_components
     have card := Finset.card_le_univ (blocks.columns i)
     rw [Fintype.card_fin] at card
     omega
+
+theorem compatibleDrawingOrders_of_unseparated_components
+    (remaining : ∀ (w : List Junction),
+      (∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) →
+      UnseparatedComponentOrders w) :
+    ∀ w, CompatibleDrawingOrders w :=
+  compatibleDrawingOrders_of_refined_unseparated_components
+    (fun w prior => remaining w (fun u lt => prior u (drawingInductionSize_lt_of_drawingSize_lt lt)))
 
 end MapFolding.ComponentAssembly

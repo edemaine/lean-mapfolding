@@ -325,9 +325,9 @@ theorem exposed_orders_of_left_excursion_of_conditions
     apart sliceValid fresh goLeft rise .both orders first
   exact ⟨ne, out, exposed.1 (by decide), exposed.2 rfl, nested⟩
 
-/-- A rising excursion is ordered by its shorter interior word.
-If the exterior also pays for the two caps, the order can expose both ports. -/
-theorem orders_of_shorter_two_high_excursion
+/-- A compatible order of the normalized interior, with optional caps,
+preserves the overlap nesting of the clipped excursion. -/
+theorem orders_of_two_high_excursion
     {pre middle post : List Run} {a b : Run} {line bound : Nat}
     (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
     (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
@@ -338,9 +338,8 @@ theorem orders_of_shorter_two_high_excursion
     (roofBalanced : ∀ l r, b.left ≤ l → r ≤ b.right →
         visibleBalance (pre ++ a :: (middle ++ b :: post)) b l r = 0)
     (caps : ReturnCaps)
-    (exterior : caps.cost < (pre ++ post).length + 4 * ((pre ++ post).map (fun r => r.marks.length)).sum)
-    (smaller : ∀ u : List Junction,
-      drawingSize u < drawingSize (word (pre ++ a :: (middle ++ b :: post))) → CompatibleDrawingOrders u)
+    (orderInside : CompatibleDrawingOrders (caps.word (word (slice (pre ++ a :: (middle ++ b :: post))
+      (if a.forward then line else 0) (if a.forward then bound else line)))))
     (first : Bool) :
     let lo := if a.forward then line else 0
     let hi := if a.forward then bound else line
@@ -356,10 +355,6 @@ theorem orders_of_shorter_two_high_excursion
     simp only [full, List.mem_append, List.mem_cons] at sm
     simp only [List.mem_append]
     aesop
-  have shape := slice_inside_excursion checked bounded aCross bCross apart
-  have orderInside : CompatibleDrawingOrders
-      (caps.word (word (slice full lo hi))) :=
-    smaller _ (drawingSize_return_inside_lt shape caps exterior)
   have valid : RunConditions (slice full lo hi) := by
     cases dir : a.forward
     · change RunConditions (slice full (if a.forward then line else 0) (if a.forward then bound else line))
@@ -380,6 +375,32 @@ theorem orders_of_shorter_two_high_excursion
       simpa only [lo, hi, dir, ite_true] using orderInside
     exact orders_of_right_excursion_of_conditions checked bounded aCross bCross apart
       (by simpa only [lo, hi, dir, ite_true] using valid) fresh dir rise caps bare first
+
+/-- A rising excursion is ordered by its shorter interior word.
+Exterior runs and markers pay for any caps used for port exposure. -/
+theorem orders_of_shorter_two_high_excursion
+    {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ s ∈ pre ++ middle ++ post, s.right < line ∨ line < s.left)
+    (fresh : line ∉ stationAbscissas (pre ++ a :: (middle ++ b :: post)))
+    (rise : a.height < b.height)
+    (roofBalanced : ∀ l r, b.left ≤ l → r ≤ b.right →
+        visibleBalance (pre ++ a :: (middle ++ b :: post)) b l r = 0)
+    (caps : ReturnCaps)
+    (exterior : caps.cost < (pre ++ post).length + 4 * ((pre ++ post).map (fun r => r.marks.length)).sum)
+    (smaller : ∀ u : List Junction,
+      drawingSize u < drawingSize (word (pre ++ a :: (middle ++ b :: post))) → CompatibleDrawingOrders u)
+    (first : Bool) :
+    let lo := if a.forward then line else 0
+    let hi := if a.forward then bound else line
+    let inside := slice (pre ++ a :: (middle ++ b :: post)) lo hi
+    ∃ (nonempty : inside ≠ []) (out : TunnelWallOrder first (word inside).get),
+      caps.Exposes out ∧ RespectsTraversalNesting out nonempty :=
+  orders_of_two_high_excursion checked bounded aCross bCross apart fresh rise roofBalanced caps
+    (smaller _ (drawingSize_return_inside_lt (slice_inside_excursion checked bounded aCross bCross apart)
+      caps exterior)) first
 
 /-- A rising excursion in either direction exposes both ports
 when its capped interior is smaller than the original drawing. -/

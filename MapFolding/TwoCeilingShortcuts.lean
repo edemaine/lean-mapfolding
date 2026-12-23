@@ -84,12 +84,21 @@ private theorem split_at_two_runs {runs : List Run} {a b : Run}
     · obtain ⟨middle, tail, rfl⟩ := List.append_of_mem after
       exact ⟨pre, middle, tail, Or.inl rfl⟩
 
-/-- A smaller rising interior inherits a compatible order. If it is
-small enough to add caps, the order also exposes both ports. -/
+/-- Exterior runs and markers can pay for the caps in drawing size.
+A single unmarked run at the lower port can be replaced by the initial
+cap, and one unmarked run at each port can be replaced by two caps. -/
+def InteriorCapsFit {runs : List Run} {line : Nat} (e : TwoRayExcursion runs line) (caps : ReturnCaps) : Prop :=
+  caps.cost < (e.pre ++ e.post).length + 4 * ((e.pre ++ e.post).map (fun r => r.marks.length)).sum ∨
+  (caps = .initial ∧
+    ((∃ r, e.pre = [r] ∧ r.marks = [] ∧ e.post = [] ∧ e.entering.height < e.leaving.height) ∨
+      ∃ r, e.post = [r] ∧ r.marks = [] ∧ e.pre = [] ∧ e.leaving.height < e.entering.height)) ∨
+  caps = .both ∧ ∃ r s, e.pre = [r] ∧ e.post = [s] ∧ r.marks = [] ∧ s.marks = []
+
+/-- A smaller rising interior inherits a compatible order, with the
+exposure supplied by the selected caps. -/
 def HasInsidePortOrders {runs : List Run} {line : Nat} (e : TwoRayExcursion runs line) (bound : Nat) : Prop :=
   e.entering.height < e.leaving.height → ∀ caps : ReturnCaps,
-  (let exterior := e.pre ++ e.post
-   caps.cost < exterior.length + 4 * (exterior.map (fun r => r.marks.length)).sum) →
+  InteriorCapsFit e caps →
   ∀ first : Bool,
     let lo := if e.entering.forward then line else 0
     let hi := if e.entering.forward then bound else line
@@ -120,9 +129,7 @@ def HasExteriorWallOrder {runs : List Run} {line : Nat} (e : TwoRayExcursion run
       words.ClearsPortLinks out ∧ (∀ p : Wall w.length, out.coord p < 2 * (w.length + 1)) ∧ ∀ p q : Gap w, words.IsExteriorColumn p → words.IsExteriorColumn q →
         h (gapRun w p) < h (gapRun w q) → GapOverlap x p q →
         InsideTunnel (coordinateInterval out.coord p) (coordinateInterval out.coord q)) ∧
-    (e.entering.height < e.leaving.height → ∀ caps : ReturnCaps,
-      (let exterior := e.pre ++ e.post
-       caps.cost < exterior.length + 4 * (exterior.map (fun r => r.marks.length)).sum) →
+    (e.entering.height < e.leaving.height → ∀ caps : ReturnCaps, InteriorCapsFit e caps →
       ∀ first : Bool, ∃ out : PartialWallOrder first w.get words.interiorInterval.columns,
         (∀ p : Wall w.length, p.2 ∈ words.interiorInterval.columns → out.coord p < 2 * (w.length + 1)) ∧
         (∀ p q : Gap w, p ∈ words.interiorInterval.columns → q ∈ words.interiorInterval.columns →
@@ -137,7 +144,7 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
     (low : h (gapRun w q) < h (gapRun w g))
     (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
     (invisible : ∀ j : Fin w.length, ¬ VisibleToGap x h j g)
-    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (prior : ∀ u : List Junction, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u)
     {bound : Nat} (within : ∀ p, x p ≤ bound) :
     let runs := drawWord (fun p => 2 * x p) h
     let line := 2 * cut.left + 1
@@ -153,6 +160,8 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
         check out = true ∧ out = e.pre ++ e.entering.clipped lo hi :: e.leaving.clipped lo hi :: e.post ∧
           drawingSize (word out) < drawingSize w ∧ HasExteriorWallOrder e x h g q (word out)) := by
   classical
+  have smaller (u : List Junction) (lt : drawingSize u < drawingSize w) :=
+    prior u (drawingInductionSize_lt_of_drawingSize_lt lt)
   let y (p : WordPoint w) := 2 * x p
   let doubled : WordDrawingOrder y h := doubled_drawing_order order
   let runs := drawWord y h
@@ -223,7 +232,8 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
           let out := slice runs lo hi
           check out = true ∧ out = e.pre ++ e.entering.clipped lo hi :: e.leaving.clipped lo hi :: e.post ∧
             drawingSize (word out) < drawingSize w ∧ HasExteriorWallOrder e x h g q (word out)) := by
-    have apart (s : Run) (sm : s ∈ pre ++ middle ++ post) : s.right < line ∨ line < s.left := by
+    have retained (s : Run) (sm : s ∈ pre ++ middle ++ post) :
+        s.height < cap.run.height ∧ (s.right < line ∨ line < s.left) := by
       have member : s ∈ runs := by
         rw [split]
         simp only [List.mem_append, List.mem_cons] at sm ⊢
@@ -248,26 +258,73 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
         · exact nd.2.1.2.2.2 _ mid _ List.mem_cons_self rfl
         · exact nd.2.1.2.2.1.1 tail
       rcases pair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · exact aside s member na nb
-      · exact aside s member nb na
+      · exact marking.others s member na nb
+      · exact marking.others s member nb na
+    have apart (s : Run) (sm : s ∈ pre ++ middle ++ post) := (retained s sm).2
     let e : TwoRayExcursion runs line := ⟨pre, middle, post, a, b, split, aCross, bCross, apart, fresh⟩
+    have read : word (pre ++ a :: (middle ++ b :: post)) = w :=
+      split ▸ word_drawWord_of_order doubled
+    have aBlank : a.marks = [] := pair.elim (fun eq => eq.1 ▸ marking.roofBlank) (fun eq => eq.1 ▸ marking.capBlank)
+    have bBlank : b.marks = [] := pair.elim (fun eq => eq.2 ▸ marking.capBlank) (fun eq => eq.2 ▸ marking.roofBlank)
     have interior : HasInsidePortOrders e (2 * bound) := by
       intro rise caps outside first
       change a.height < b.height at rise
-      change caps.cost < (pre ++ post).length + 4 * ((pre ++ post).map (fun r => r.marks.length)).sum at outside
-      have top : b = roof.run := by
-        rcases pair with ⟨rfl, rfl⟩ | ⟨_, rfl⟩
+      have orderedPair : a = cap.run ∧ b = roof.run := by
+        rcases pair with ⟨rfl, rfl⟩ | order
         · exact (levels.not_gt rise).elim
-        · rfl
-      have orders (u : List Junction)
-          (less : drawingSize u < drawingSize (word (pre ++ a :: (middle ++ b :: post)))) :
-          CompatibleDrawingOrders u :=
-        smaller u (by
-          have read : word runs = w := word_drawWord_of_order doubled
-          rwa [← split, read] at less)
-      have ports := orders_of_shorter_two_high_excursion (split ▸ valid)
+        · exact order
+      let innerLo := if a.forward then line else 0
+      let innerHi := if a.forward then 2 * bound else line
+      let core := word (a :: (middle ++ [b]))
+      have sliceRead : word (slice (pre ++ a :: (middle ++ b :: post)) innerLo innerHi) = core :=
+        word_inside_of_unmarked_excursion (split ▸ valid) (split ▸ bounded)
+          aCross bCross apart aBlank bBlank
+      have firstTurn {r : Run} (single : pre = [r]) (blank : r.marks = []) :
+          w = .west :: word (a :: (middle ++ b :: post)) := by
+        have lower : r.height < a.height := by
+          rw [orderedPair.1]
+          exact (retained r (by simp [single])).1
+        calc
+          w = word (r :: a :: (middle ++ b :: post)) := by rw [← read, single]; rfl
+          _ = _ := by rw [word]; simp only [blank, List.map_nil, List.nil_append, lower.not_gt, ite_false,
+            List.singleton_append]
+      have orders : CompatibleDrawingOrders (caps.word (word (slice
+          (pre ++ a :: (middle ++ b :: post)) innerLo innerHi))) := by
+        rcases outside with smallerSize | ⟨rfl, single | wrongWay⟩ | ⟨rfl, r, s, firstRun, lastRun, blankR, blankS⟩
+        · apply smaller
+          rw [← read]
+          exact drawingSize_return_inside_lt
+            (slice_inside_excursion (split ▸ valid) (split ▸ bounded) aCross bCross apart) caps smallerSize
+        · obtain ⟨r, single, blank, nothing, _⟩ := single
+          change post = [] at nothing
+          have whole : w = .west :: core := by
+            rw [firstTurn single blank, nothing]
+          have nonempty : core ≠ [] := by
+            cases middle with
+            | nil => simp [core, word, aBlank, bBlank]
+            | cons m rest => simp [core, word, aBlank]
+          rw [sliceRead]
+          apply prior
+          rw [whole]
+          exact drawingInductionSize_initial_cap core nonempty
+        · obtain ⟨_, _, _, _, fall⟩ := wrongWay
+          exact (rise.not_gt fall).elim
+        · change post = [s] at lastRun
+          have lower : s.height < b.height := ((retained s (by simp [lastRun])).1.trans levels).trans_eq
+            (congrArg Run.height orderedPair.2).symm
+          have finalTurn : word (a :: (middle ++ b :: post)) = core ++ [.east] := by
+            rw [lastRun]
+            simpa only [List.cons_append, List.append_assoc, List.nil_append, core, lower, ite_true] using
+              word_snoc_unmarked (a :: middle) b s blankS
+          have whole : w = .west :: core ++ [.east] := by
+            rw [firstTurn firstRun blankR, finalTurn, List.cons_append]
+          rw [sliceRead]
+          apply prior
+          rw [whole]
+          exact drawingInductionSize_two_caps core
+      have ports := orders_of_two_high_excursion (split ▸ valid)
         (split ▸ bounded) aCross bCross apart (split ▸ fresh) rise
-        (by rw [← split, top]; exact balance) caps outside orders first
+        (by rw [← split, orderedPair.2]; exact balance) caps orders first
       rwa [← split] at ports
     refine ⟨e, ?_, interior, ?_, ?_⟩
     · rcases pair with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
@@ -277,10 +334,6 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
     · let lo := if a.forward then 0 else line
       let hi := if a.forward then line else 2 * bound
       let out := pre ++ a.clipped lo hi :: b.clipped lo hi :: post
-      have read : word (pre ++ a :: (middle ++ b :: post)) = w :=
-        split ▸ word_drawWord_of_order doubled
-      have aBlank : a.marks = [] := pair.elim (fun eq => eq.1 ▸ marking.roofBlank) (fun eq => eq.1 ▸ marking.capBlank)
-      have bBlank : b.marks = [] := pair.elim (fun eq => eq.2 ▸ marking.capBlank) (fun eq => eq.2 ▸ marking.roofBlank)
       obtain ⟨raw, prefixSize, excursionSize, excursionWord⟩ := turnShortcutWords_of_unmarked_crossings
         (split ▸ valid) aCross bCross apart aBlank bBlank (by simp [aBlank]) (by simp [bBlank])
         (Run.clipped_height ..) (Run.clipped_height ..) (marking.even_excursion_length valid split pair balance)
@@ -444,14 +497,15 @@ theorem hasClippedOrders (cut : TwoCeilingCut x g q)
     (withinRoof : ∀ p : Gap w, (gapSegment order inj p).Within (gapSegment order inj g))
     (withinCap : ∀ p : Gap w, p ≠ g → (gapSegment order inj p).Within (gapSegment order inj q))
     (invisible : ∀ j : Fin w.length, ¬ VisibleToGap x h j g)
-    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u) :
+    (prior : ∀ u : List Junction, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u) :
     cut.HasClippedOrders h := by
   let bound := Finset.univ.sup x
   have within (p : WordPoint w) : x p ≤ bound := Finset.le_sup (Finset.mem_univ p)
   have roots (onLeft : Bool) := cut.exists_slice_roots order inj checked withinRoof withinCap within onLeft
   obtain ⟨e, levels, ports, even, empty | ⟨valid, shape, less, exterior⟩⟩ :=
-    cut.exists_doubled_shortcut order inj checked low below invisible smaller within
+    cut.exists_doubled_shortcut order inj checked low below invisible prior within
   · exact ⟨bound, e, within, roots, levels, ports, even, Or.inl empty⟩
-  · exact ⟨bound, e, within, roots, levels, ports, even, Or.inr ⟨valid, shape, smaller _ less, exterior⟩⟩
+  · exact ⟨bound, e, within, roots, levels, ports, even,
+      Or.inr ⟨valid, shape, prior _ (drawingInductionSize_lt_of_drawingSize_lt less), exterior⟩⟩
 
 end MapFolding.ComponentAssembly.TwoCeilingCut

@@ -38,7 +38,7 @@ theorem exists_layout_of_falling_covering_excursion (cut : TwoCeilingCut x g q)
     (low : h (gapRun w q) < h (gapRun w g))
     (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
     (invisible : ∀ j : Fin w.length, ¬ VisibleToGap x h j g)
-    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (prior : ∀ u : List Junction, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u)
     (fits : cut.HasFallingCoveringExcursion h) (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
   obtain ⟨old, fall, nonemptyMiddle, ⟨caps, sizeOutside, insidePaths⟩, paths⟩ := fits
@@ -67,11 +67,11 @@ theorem exists_layout_of_falling_covering_excursion (cut : TwoCeilingCut x g q)
     obtain ⟨k, rfl⟩ := (reverseIndex ((congrArg List.length read).trans (reverseWord_length w))).surjective j
     exact fun seen => invisible k
       ((visible_reversed_iff order inj ord inj' checked draw read gaps points index pointData levels spans within k g).mp seen)
-  have reversedSize : drawingSize v = drawingSize w := by
-    change drawingSize (word (pre ++ [last])) = _
-    simp [read, drawingSize, reverseWord, List.countP_map, Function.comp_def]
-  have reversedSmaller (u : List Junction) (less : drawingSize u < drawingSize v) : CompatibleDrawingOrders u :=
-    smaller u (reversedSize ▸ less)
+  have reversedSize : drawingInductionSize v = drawingInductionSize w := by
+    change drawingInductionSize (word (pre ++ [last])) = _
+    simp [read]
+  have reversedSmaller (u : List Junction) (less : drawingInductionSize u < drawingInductionSize v) :
+      CompatibleDrawingOrders u := prior u (reversedSize ▸ less)
   let bound' := Finset.univ.sup xs
   have within' (p : WordPoint v) : xs p ≤ bound' := Finset.le_sup (Finset.mem_univ p)
   obtain ⟨candidate, _, _, _, outcome⟩ := reversed.exists_doubled_shortcut ord inj' reversedCheck
@@ -116,15 +116,27 @@ theorem exists_layout_of_falling_covering_excursion (cut : TwoCeilingCut x g q)
       simp [enter, leave] at opposite ⊢
   have transported : ∃ e : TwoRayExcursion (drawWord ys hs) line',
       e.entering.height < e.leaving.height ∧ e.middle ≠ [] ∧
-      caps.cost < (e.pre ++ e.post).length + 4 * ((e.pre ++ e.post).map (fun r => r.marks.length)).sum ∧
+      InteriorCapsFit e caps ∧
       e.entering.forward = (old.entering.forward ^^ mirror) := by
     rw [doubledDraw, ← lineRead]
     refine ⟨next, fall, ?_, ?_, forward⟩
     · simpa [next, TwoRayExcursion.ofReversedTraversal] using nonemptyMiddle
-    · have eq := old.reversed_exterior_size bounded ordered fresh
-      change (next.pre ++ next.post).length + 4 * ((next.pre ++ next.post).map (fun r => r.marks.length)).sum =
-        (old.pre ++ old.post).length + 4 * ((old.pre ++ old.post).map (fun r => r.marks.length)).sum at eq
-      rwa [eq]
+    · rcases sizeOutside with budget | ⟨rfl, wrongWay | ⟨r, single, blank, nothing, _⟩⟩ |
+        ⟨rfl, r, s, before, after, blankR, blankS⟩
+      · left
+        have eq := old.reversed_exterior_size bounded ordered fresh
+        change (next.pre ++ next.post).length + 4 * ((next.pre ++ next.post).map (fun r => r.marks.length)).sum =
+          (old.pre ++ old.post).length + 4 * ((old.pre ++ old.post).map (fun r => r.marks.length)).sum at eq
+        rwa [eq]
+      · obtain ⟨_, _, _, _, rise⟩ := wrongWay
+        exact (rise.not_gt fall).elim
+      · exact Or.inr (Or.inl ⟨rfl, Or.inl ⟨reverseRun (2 * bound) mirror r,
+          by simp [next, TwoRayExcursion.ofReversedTraversal, single],
+          by simp [reverseRun, blank], by simp [next, TwoRayExcursion.ofReversedTraversal, nothing], fall⟩⟩)
+      · exact Or.inr (Or.inr ⟨rfl, reverseRun (2 * bound) mirror s, reverseRun (2 * bound) mirror r,
+          by simp [next, TwoRayExcursion.ofReversedTraversal, after],
+          by simp [next, TwoRayExcursion.ofReversedTraversal, before],
+          by simp [reverseRun, blankS], by simp [reverseRun, blankR]⟩)
   obtain ⟨e, rise, middle, enough, heading⟩ := transported
   have same : candidate = e := TwoRayExcursion.eq_of_crossings candidate e
   have enough' := same.symm ▸ enough
@@ -187,27 +199,67 @@ theorem exterior_of_rising_below (cut : TwoCeilingCut x g q) (order : WordDrawin
   | single edge => exact advance exterior rg rq edge
   | tail _ edge ih => exact advance (ih (edge.2.trans rg) (edge.2.trans rq)) rg rq edge
 
-/-- If at least two junctions remain outside the excursion, use one cap
-when the interior gaps reach the upper ceiling. With at least three
-exterior junctions, two caps give exposure without interior paths. -/
+/-- Two caps fit if there are three exterior junctions, or if there
+is one exterior junction at each end to replace. -/
+def RoomForTwoInteriorCaps (g q : Gap w) : Prop :=
+  max g.val q.val + 3 ≤ w.length + min g.val q.val ∨
+    min g.val q.val = 1 ∧ max g.val q.val + 1 = w.length
+
+/-- With one exterior gap at each end, each overlaps its adjacent
+ceiling at a turn and reaches the upper ceiling. -/
+theorem exterior_paths_of_one_turn_at_each_end (cut : TwoCeilingCut x g q)
+    (order : WordDrawingOrder x h) (low : h (gapRun w q) < h (gapRun w g))
+    (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
+    (ends : min g.val q.val = 1 ∧ max g.val q.val + 1 = w.length)
+    (p : Gap w) (exterior : p.val < min g.val q.val ∨ max g.val q.val < p.val) : Rising x h p g := by
+  have near {a b : Gap w} (adjacent : a.val + 1 = b.val) (different : h (gapRun w a) ≠ h (gapRun w b)) :
+      GapOverlap x a b := by
+    let j : Fin w.length := ⟨a.val, by have := b.isLt; omega⟩
+    have left : j.castSucc = a := rfl
+    have right : j.succ = b := Fin.ext adjacent
+    have turn : (w.get j).switchWalls = false := Bool.eq_false_iff.mpr fun ray =>
+      different (congrArg h (left ▸ right ▸ ray_same_run j ray))
+    exact left ▸ right ▸ RayStationStack.incident_gaps_overlap_of_turn order turn
+  have pg : p ≠ g := fun eq => (eq ▸ exterior).elim
+    (Nat.not_lt_of_ge (min_le_left ..)) (Nat.not_lt_of_ge (le_max_left ..))
+  have pq : p ≠ q := fun eq => (eq ▸ exterior).elim
+    (Nat.not_lt_of_ge (min_le_right ..)) (Nat.not_lt_of_ge (le_max_right ..))
+  have touches (a b : Gap w) (left : a.val = 1) (right : b.val + 1 = w.length)
+      (lowerA : h (gapRun w p) < h (gapRun w a)) (lowerB : h (gapRun w p) < h (gapRun w b))
+      (outside : p.val < a.val ∨ b.val < p.val) : Rising x h p a ∨ Rising x h p b := by
+    rcases outside with first | last
+    · exact Or.inl (.single ⟨near (by omega) lowerA.ne, lowerA⟩)
+    · exact Or.inr (.single ⟨(near (by have := p.isLt; omega) lowerB.ne.symm).symm, lowerB⟩)
+  have both := below p pg pq
+  have nearPort : Rising x h p g ∨ Rising x h p q := by
+    rcases le_total g.val q.val with forward | backward
+    · rw [min_eq_left forward, max_eq_right forward] at ends exterior
+      exact touches g q ends.1 ends.2 (both.trans low) both exterior
+    · rw [min_eq_right backward, max_eq_left backward] at ends exterior
+      exact (touches q g ends.1 ends.2 both (both.trans low) exterior).symm
+  exact nearPort.elim id (fun path => .tail path ⟨cut.overlap.symm, low⟩)
+
+/-- One cap suffices when the interior gaps reach the upper ceiling.
+It can replace a lone exterior turn at the lower port. Two caps give
+exposure without interior paths. -/
 theorem exists_layout_of_ceilings_with_exterior_room (cut : TwoCeilingCut x g q)
     (order : WordDrawingOrder x h) (inj : Function.Injective h) (checked : check (drawWord x h) = true)
     (low : h (gapRun w q) < h (gapRun w g))
     (below : ∀ p : Gap w, p ≠ g → p ≠ q → h (gapRun w p) < h (gapRun w q))
     (invisible : ∀ j : Fin w.length, ¬ VisibleToGap x h j g)
-    (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
+    (prior : ∀ u : List Junction, drawingInductionSize u < drawingInductionSize w → CompatibleDrawingOrders u)
     (clipped : cut.HasClippedOrders h)
-    (room : max g.val q.val + 2 ≤ w.length + min g.val q.val)
+    (room : max g.val q.val + 2 ≤ w.length + min g.val q.val ∨ 0 < q.val ∧ q.val < w.length)
     (separated : ¬ (g.val + 1 = q.val ∨ q.val + 1 = g.val))
     (outside : ∀ p : Gap w, p.val < min g.val q.val ∨ max g.val q.val < p.val → Rising x h p g)
-    (inside : max g.val q.val + 3 ≤ w.length + min g.val q.val ∨
+    (inside : RoomForTwoInteriorCaps g q ∨
       ∀ p : Gap w, min g.val q.val < p.val → p.val < max g.val q.val → Rising x h p g)
     (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
   obtain ⟨bound, e, _, _, levels, _, _, empty | ⟨valid, shape, orders, exterior⟩⟩ := clipped
   · exact (separated empty.2).elim
   have exteriorKeep := exterior
-  obtain ⟨words, prefixRead, suffixRead, excursionRead, long, _, ports, _, _, _, _, outCols, inCols, _⟩ := exterior
+  obtain ⟨words, prefixRead, suffixRead, excursionRead, long, _, ports, _, leftHeight, _, _, outCols, inCols, _⟩ := exterior
   have portOrder : words.leftPort.val ≤ words.rightPort.val := by
     change words.before.length ≤ words.before.length + words.excursion.length
     omega
@@ -237,6 +289,50 @@ theorem exists_layout_of_ceilings_with_exterior_room (cut : TwoCeilingCut x g q)
     rw [prefixRead, suffixRead, counts, counts] at enough
     rw [List.length_append, List.map_append, List.sum_append]
     omega
+  have singleRun {runs : List Run} (one : (runs.map (fun r => r.marks.length + 1)).sum = 1) :
+      ∃ r, runs = [r] ∧ r.marks = [] := by
+    rw [counts] at one
+    cases runs with
+    | nil => simp at one
+    | cons r rest =>
+      simp only [List.map_cons, List.sum_cons, List.length_cons] at one
+      have restEmpty : rest = [] := List.length_eq_zero_iff.mp (by omega)
+      have blank : r.marks = [] := List.length_eq_zero_iff.mp (by omega)
+      exact ⟨r, by rw [restEmpty], blank⟩
+  have oneCap : InteriorCapsFit e .initial := by
+    by_cases enough : max g.val q.val + 2 ≤ w.length + min g.val q.val
+    · exact Or.inl (budget 1 enough)
+    have interiorQ := room.resolve_left enough
+    have atMostOne : words.before.length + words.after.length ≤ 1 := by omega
+    refine Or.inr (Or.inl ⟨rfl, ?_⟩)
+    rcases levels with ⟨enter, leave⟩ | ⟨enter, leave⟩
+    · have atRight : words.rightPort = q := by
+        rcases ports with ⟨_, atRight⟩ | ⟨atLeft, _⟩
+        · exact atRight
+        · exact (low.ne (atLeft ▸ (leftHeight.trans enter))).elim
+      have rightLength : q.val = words.before.length + words.excursion.length :=
+        congrArg Fin.val atRight.symm
+      have one : words.after.length = 1 := by have := interiorQ.2; omega
+      have none : words.before.length = 0 := by omega
+      obtain ⟨r, run, blank⟩ := singleRun (suffixRead.symm.trans one)
+      exact Or.inr ⟨r, run, blank, List.length_eq_zero_iff.mp (by rw [prefixRead, counts] at none; omega),
+        by rwa [enter, leave]⟩
+    · have atLeft : words.leftPort = q := by
+        rcases ports with ⟨atLeft, _⟩ | ⟨atLeft, _⟩
+        · exact (low.ne (atLeft ▸ (leftHeight.trans enter)).symm).elim
+        · exact atLeft
+      have leftLength : q.val = words.before.length := congrArg Fin.val atLeft.symm
+      have one : words.before.length = 1 := by have := interiorQ.1; omega
+      have none : words.after.length = 0 := by omega
+      obtain ⟨r, run, blank⟩ := singleRun (prefixRead.symm.trans one)
+      exact Or.inl ⟨r, run, blank, List.length_eq_zero_iff.mp (by rw [suffixRead, counts] at none; omega),
+        by rwa [enter, leave]⟩
+  have twoCaps (room : RoomForTwoInteriorCaps g q) : InteriorCapsFit e .both := by
+    rcases room with enough | ⟨before, after⟩
+    · exact Or.inl (budget 2 enough)
+    obtain ⟨r, pre, blankR⟩ := singleRun (prefixRead.symm.trans (left.trans before))
+    obtain ⟨s, post, blankS⟩ := singleRun (suffixRead.symm.trans (by omega))
+    exact Or.inr (Or.inr ⟨rfl, r, s, pre, post, blankR, blankS⟩)
   have outsidePaths (p : Gap w)
       (onSide : DiagramCut.HasGap (fun t => 2 * x t) (2 * cut.left + 1) (!e.entering.forward) p)
       (pg : p ≠ g) (pq : p ≠ q) : Rising x h p g := by
@@ -253,8 +349,8 @@ theorem exists_layout_of_ceilings_with_exterior_room (cut : TwoCeilingCut x g q)
     exact outside p (by omega)
   have fits : cut.HasInteriorAssembly h e := by
     rcases inside with roomForBoth | paths
-    · exact ⟨.both, budget 2 roomForBoth, fun absent => (absent rfl).elim⟩
-    refine ⟨.initial, budget 1 room, fun _ p onSide pg pq => ?_⟩
+    · exact ⟨.both, twoCaps roomForBoth, fun absent => (absent rfl).elim⟩
+    refine ⟨.initial, oneCap, fun _ p onSide pg pq => ?_⟩
     have region := words.mem_interiorColumns.mp (inCols.symm ▸ DiagramCut.mem_pieceColumns.mpr onSide)
     change words.before.length ≤ p.val ∧ p.val ≤ words.before.length + words.excursion.length at region
     have low : p.val ≠ words.before.length := by
@@ -269,7 +365,7 @@ theorem exists_layout_of_ceilings_with_exterior_room (cut : TwoCeilingCut x g q)
       intro empty
       rw [excursionRead, empty] at long
       exact (lt_irrefl _) long
-    exact cut.exists_layout_of_falling_covering_excursion order inj checked low below invisible smaller
+    exact cut.exists_layout_of_falling_covering_excursion order inj checked low below invisible prior
       ⟨e, by rwa [enter, leave], nonempty, fits, outsidePaths⟩ first
   · exact cut.exists_layout_of_rising_covering_shortcut order inj low below
       ⟨e, _, exteriorKeep, by rwa [enter, leave], fits, outsidePaths⟩ first
