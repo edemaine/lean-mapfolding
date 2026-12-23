@@ -205,14 +205,12 @@ theorem check_insert_visible_marks {past future : List Run} {r : Run}
     · simpa only [update,eq,ite_false] using List.all_eq_true.mp (ordered_of_check checked) s sm
   · simpa only [List.map_map,Function.comp_def,height] using heights_nodup_of_check checked
 
-private theorem Run.segment_of_adjacent_points
-    {r : Run} (ordered : r.wellOrdered = true) {a b : Nat}
-    (aMem : a ∈ r.points) (bMem : b ∈ r.points) (ab : a < b)
-    (clear : ∀ p ∈ r.points, ¬ (a < p ∧ p < b)) : (a,b) ∈ r.segments := by
-  let xs := r.pointsLeftToRight
-  have sorted := r.pointsLeftToRight_increasing ordered
-  obtain ⟨i,hi,atA⟩ := List.mem_iff_getElem.mp (Run.mem_pointsLeftToRight.mpr aMem)
-  obtain ⟨j,hj,atB⟩ := List.mem_iff_getElem.mp (Run.mem_pointsLeftToRight.mpr bMem)
+/-- Adjacent entries of a strictly increasing coordinate list. -/
+theorem adjacent_coordinates_zip_tail {xs : List Nat} (sorted : xs.Pairwise (· < ·))
+    {a b : Nat} (aMem : a ∈ xs) (bMem : b ∈ xs) (ab : a < b)
+    (clear : ∀ p ∈ xs, ¬ (a < p ∧ p < b)) : (a,b) ∈ xs.zip xs.tail := by
+  obtain ⟨i,hi,atA⟩ := List.mem_iff_getElem.mp aMem
+  obtain ⟨j,hj,atB⟩ := List.mem_iff_getElem.mp bMem
   have order : i < j := by
     rcases lt_trichotomy i j with lt | rfl | gt
     · exact lt
@@ -228,14 +226,21 @@ private theorem Run.segment_of_adjacent_points
     have beforeB := List.pairwise_iff_getElem.mp sorted (i+1) j fits hj mid
     rw [atA] at afterA
     rw [atB] at beforeB
-    exact clear xs[i+1] (Run.mem_pointsLeftToRight.mp (List.getElem_mem fits)) ⟨afterA,beforeB⟩
-  change (a,b) ∈ xs.zip xs.tail
+    exact clear xs[i+1] (List.getElem_mem fits) ⟨afterA,beforeB⟩
   apply List.mem_iff_getElem.mpr
   have iFits : i < xs.length := hi
   have jFits : j < xs.length := hj
   refine ⟨i,by rw [List.length_zip,List.length_tail]; omega,?_⟩
   simp only [List.getElem_zip,List.getElem_tail,next]
   exact Prod.ext atA atB
+
+private theorem Run.segment_of_adjacent_points
+    {r : Run} (ordered : r.wellOrdered = true) {a b : Nat}
+    (aMem : a ∈ r.points) (bMem : b ∈ r.points) (ab : a < b)
+    (clear : ∀ p ∈ r.points, ¬ (a < p ∧ p < b)) : (a,b) ∈ r.segments :=
+  adjacent_coordinates_zip_tail (r.pointsLeftToRight_increasing ordered)
+    (Run.mem_pointsLeftToRight.mpr aMem) (Run.mem_pointsLeftToRight.mpr bMem) ab
+    (fun p hp => clear p (Run.mem_pointsLeftToRight.mp hp))
 
 /-- A split of the marker list identifies an old segment. Inserting
 strictly ordered coordinates in its interior preserves traversal order. -/
@@ -360,63 +365,38 @@ private theorem Run.covers_at_segment {r : Run} (ordered : r.wellOrdered = true)
   simp only [Run.covers,Bool.and_eq_true,decide_eq_true_eq]
   exact ⟨a.1.trans left,right.trans b.2⟩
 
-/-- If one gap is subdivided by all the rays it sees, the new gaps
-have no visible rays in their interiors. The insertion preserves the
-diagram if the block is balanced and no higher run starts or ends in
-the original gap. -/
-theorem check_promote_all_visible_marks_in_gap {past future : List Run} {r : Run}
+/-- Promote chosen visible rays in a single gap. At higher runs,
+the inserted rays are seen together or unseen together when no
+higher endpoint lies inside the gap. -/
+theorem check_promote_visible_marks_in_gap {past future : List Run} {r : Run}
     (checked : check (past ++ r :: future) = true)
     (pre added post : List Mark) (read : r.marks = pre ++ post)
     (newOrdered : ({r with marks := pre ++ added ++ post} : Run).wellOrdered = true)
     {lo hi : Nat} (gap : (lo,hi) ∈ r.segments)
     (addedInGap : ∀ m ∈ added, lo < m.1 ∧ m.1 < hi)
-    (allVisible : ∀ m, m ∈ added ↔
+    (visibleSource : ∀ m ∈ added,
       ∃ s ∈ past ++ r :: future, m ∈ s.marks ∧ lo < m.1 ∧ m.1 < hi ∧
         visible (past ++ r :: future) s r m.1 = true)
+    (split : let extended := {r with marks := pre ++ added ++ post}
+      ∀ a b, (a,b) ∈ extended.segments → lo ≤ a → b ≤ hi →
+        constrained (past ++ r :: future) r a b = true → visibleBalance (past ++ r :: future) r a b = 0)
     (balanced : balance (added.map Prod.snd) = 0)
     (upperEnds : ∀ s ∈ past ++ r :: future, r.height < s.height →
       ¬ (lo < s.start ∧ s.start < hi) ∧ ¬ (lo < s.finish ∧ s.finish < hi)) :
     check (past ++ {r with marks := pre ++ added ++ post} :: future) = true := by
   let runs := past ++ r :: future
-  let extended := {r with marks := pre ++ added ++ post}
   have rMem : r ∈ runs := List.mem_append_right _ List.mem_cons_self
   have oldOrdered := List.all_eq_true.mp (ordered_of_check checked) r rMem
   refine check_insert_visible_marks checked pre added post read newOrdered ?_ ?_ ?_
   · intro m mem
-    obtain ⟨s,sm,mark,_,_,sees⟩ := (allVisible m).mp mem
+    obtain ⟨s,sm,mark,_,_,sees⟩ := visibleSource m mem
     exact ⟨s,sm,mark,sees⟩
   · dsimp only
     intro a b segment covered
     rcases r.segments_of_insert_in_gap pre added post read oldOrdered gap addedInGap newOrdered segment with
       old | ⟨left,right⟩
     · exact balance_of_check checked rMem old covered
-    · have none (s : Run) (sm : s ∈ runs) (m : Mark) (mem : m ∈ s.marks)
-          (aLt : a < m.1) (bGt : m.1 < b) : visible runs s r m.1 = false := by
-        apply Bool.eq_false_iff.mpr
-        intro sees
-        have chosen := (allVisible m).mpr ⟨s,sm,mem,left.trans_lt aLt,bGt.trans_le right,sees⟩
-        have point : m.1 ∈ extended.points := by
-          unfold extended Run.points
-          apply List.mem_append_left
-          apply List.mem_cons_of_mem
-          exact List.mem_map_of_mem (List.mem_append_left _ (List.mem_append_right _ chosen))
-        exact extended.no_point_inside_segment newOrdered segment point ⟨aLt,bGt⟩
-      unfold visibleBalance
-      have weights : (runs.map fun s =>
-          balanceWhere (fun m => a < m.1 && m.1 < b && visible runs s r m.1) s.marks) =
-          runs.map (fun _ => (0 : Int)) := by
-        apply List.map_congr_left
-        intro s sm
-        have empty : s.marks.filter (fun m => a < m.1 && m.1 < b && visible runs s r m.1) = [] := by
-          apply List.filter_eq_nil_iff.mpr
-          intro m hm
-          simp only [Bool.and_eq_true,decide_eq_true_eq]
-          rintro ⟨⟨lo,hi⟩,sees⟩
-          exact Bool.false_ne_true ((none s sm m hm lo hi).symm.trans sees)
-        simp only [balanceWhere,empty,List.map_nil,balance]
-      change (runs.map _).sum = 0
-      rw [weights]
-      simp
+    · exact split a b segment left right covered
   · intro s sm _ a b segment _
     by_cases above : r.height < s.height
     · have outside (x : Nat) (point : x ∈ s.points) : ¬ (lo < x ∧ x < hi) := by
@@ -469,5 +449,56 @@ theorem check_promote_all_visible_marks_in_gap {past future : List Run} {r : Run
           fun yes => someSelected ⟨m,hm,yes⟩
         simp only [balanceWhere,noneSelected,List.map_nil,balance]
     · simp [balanceWhere,visible,above,balance]
+
+/-- If one gap is subdivided by all the rays it sees, the new gaps
+have no visible rays in their interiors. The insertion preserves the
+diagram if the block is balanced and no higher run starts or ends in
+the original gap. -/
+theorem check_promote_all_visible_marks_in_gap {past future : List Run} {r : Run}
+    (checked : check (past ++ r :: future) = true)
+    (pre added post : List Mark) (read : r.marks = pre ++ post)
+    (newOrdered : ({r with marks := pre ++ added ++ post} : Run).wellOrdered = true)
+    {lo hi : Nat} (gap : (lo,hi) ∈ r.segments)
+    (addedInGap : ∀ m ∈ added, lo < m.1 ∧ m.1 < hi)
+    (allVisible : ∀ m, m ∈ added ↔
+      ∃ s ∈ past ++ r :: future, m ∈ s.marks ∧ lo < m.1 ∧ m.1 < hi ∧
+        visible (past ++ r :: future) s r m.1 = true)
+    (balanced : balance (added.map Prod.snd) = 0)
+    (upperEnds : ∀ s ∈ past ++ r :: future, r.height < s.height →
+      ¬ (lo < s.start ∧ s.start < hi) ∧ ¬ (lo < s.finish ∧ s.finish < hi)) :
+    check (past ++ {r with marks := pre ++ added ++ post} :: future) = true := by
+  let runs := past ++ r :: future
+  let extended := {r with marks := pre ++ added ++ post}
+  refine check_promote_visible_marks_in_gap checked pre added post read newOrdered gap addedInGap
+    (fun m mem => (allVisible m).mp mem) ?_ balanced upperEnds
+  dsimp only
+  intro a b segment left right _
+  have none (s : Run) (sm : s ∈ runs) (m : Mark) (mem : m ∈ s.marks)
+      (aLt : a < m.1) (bGt : m.1 < b) : visible runs s r m.1 = false := by
+    apply Bool.eq_false_iff.mpr
+    intro sees
+    have chosen := (allVisible m).mpr ⟨s,sm,mem,left.trans_lt aLt,bGt.trans_le right,sees⟩
+    have point : m.1 ∈ extended.points := by
+      unfold extended Run.points
+      apply List.mem_append_left
+      apply List.mem_cons_of_mem
+      exact List.mem_map_of_mem (List.mem_append_left _ (List.mem_append_right _ chosen))
+    exact extended.no_point_inside_segment newOrdered segment point ⟨aLt,bGt⟩
+  unfold visibleBalance
+  have weights : (runs.map fun s =>
+      balanceWhere (fun m => a < m.1 && m.1 < b && visible runs s r m.1) s.marks) =
+      runs.map (fun _ => (0 : Int)) := by
+    apply List.map_congr_left
+    intro s sm
+    have empty : s.marks.filter (fun m => a < m.1 && m.1 < b && visible runs s r m.1) = [] := by
+      apply List.filter_eq_nil_iff.mpr
+      intro m hm
+      simp only [Bool.and_eq_true,decide_eq_true_eq]
+      rintro ⟨⟨lo,hi⟩,sees⟩
+      exact Bool.false_ne_true ((none s sm m hm lo hi).symm.trans sees)
+    simp only [balanceWhere,empty,List.map_nil,balance]
+  change (runs.map _).sum = 0
+  rw [weights]
+  simp
 
 end MapFolding.RayDiagram

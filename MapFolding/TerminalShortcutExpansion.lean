@@ -1,5 +1,5 @@
 import MapFolding.FiveRayCompleteness
-import MapFolding.VisibleRaySequence
+import MapFolding.MatchedVisiblePromotion
 
 /-! Expand a terminal ray shortcut at its cut in a checked drawing. -/
 
@@ -7,23 +7,37 @@ namespace MapFolding.GluingCandidate
 
 open RayMatching RayDiagram IsolatedRayPair
 
-/-- A covered gap of a shorter checked drawing can absorb the sequence
-of all its visible lower rays when no higher run begins or ends inside it. -/
+/-- A balanced ray block can be matched against the rays visible in
+a covered gap of a shorter drawing with no higher endpoint inside. -/
 def HasInsertionOfVisibleRays (w : List Junction) : Prop :=
-  ∃ (past future : List Run) (r : Run) (pre post : List Mark),
+  ∃ (past future : List Run) (r : Run) (pre post : List Mark) (rays : List Ray),
     let base := past ++ r :: future
     let g := r.gapBetweenMarks pre post
-    let added := visibleInTraversalOrder base r g.1 g.2
-    w = word (past ++ {r with marks := pre ++ added ++ post} :: future) ∧
-    check base = true ∧ r.marks = pre ++ post ∧ constrained base r g.1 g.2 = true ∧ added ≠ [] ∧
+    let lower := visibleInTraversalOrder base r g.1 g.2
+    w = (word (past ++ [{r with marks := []}]) ++ markWord pre) ++ valleyLabels rays ++
+      (markWord post ++ nextTurn r future ++ word future) ∧
+    check base = true ∧ r.marks = pre ++ post ∧ constrained base r g.1 g.2 = true ∧ rays ≠ [] ∧
+    Arrangable 0 0 rays (lower.map Prod.snd) ∧
     ∀ s ∈ base, r.height < s.height →
       ¬ (g.1 < s.start ∧ s.start < g.2) ∧ ¬ (g.1 < s.finish ∧ s.finish < g.2)
 
 theorem HasInsertionOfVisibleRays.accepted {w : List Junction} (shape : HasInsertionOfVisibleRays w) :
     solveWordCached w = true := by
-  obtain ⟨past,future,r,pre,post,rfl,checked,read,covered,_,ends⟩ := shape
-  exact (AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨_,rfl,
-    check_promote_visible_sequence checked pre post read covered ends⟩
+  obtain ⟨past,future,r,pre,post,rays,read,checked,readMarks,covered,nonempty,fit,ends⟩ := shape
+  obtain ⟨added,labels,valid⟩ := exists_check_promote_matching_visible_sequence
+    checked pre post readMarks rays nonempty covered fit ends
+  apply (AcceptedGap.solveWordCached_iff_diagram _).mpr
+  refine ⟨_,?_,valid⟩
+  let extended := {r with marks := pre ++ added ++ post}
+  change word (past ++ extended :: future) = w
+  have markerRead : markWord added = valleyLabels rays := by
+    rw [← labels]
+    simp only [markWord,valleyLabels,List.map_map,Function.comp_def]
+  have emptyEq : {extended with marks := []} = {r with marks := []} := rfl
+  have turnEq : nextTurn extended future = nextTurn r future := by cases future <;> rfl
+  rw [word_through_run,emptyEq,turnEq,read]
+  simp only [extended,markWord,List.map_append,List.append_assoc] at markerRead ⊢
+  rw [markerRead]
 
 theorem HasInsertionOfVisibleRays.accepted_either_direction {w : List Junction}
     (shape : HasInsertionOfVisibleRays w ∨ HasInsertionOfVisibleRays (reverseWord w)) :
@@ -64,8 +78,8 @@ theorem TerminalShortcutExpansion.constrained_cut_of_rejected
     ⟨past,future,r,pre,post,gap,by rwa [readLeft,readRight] at read,nonempty,balanced,checked,marks,wrong⟩)
 
 /-- On a rejected word, every drawing at the cut of a clear terminal
-shortcut either shows different visible ray labels or has a higher run
-beginning or ending in that gap. -/
+shortcut either lacks the required match among its visible rays or has a
+higher run beginning or ending in that gap. -/
 theorem TerminalShortcutExpansion.blocked_visible_cut_of_rejected
     {w : List Junction} {reentry anchor : Fin w.length} {label : Ray}
     (expands : TerminalShortcutExpansion reentry anchor label) (rejected : solveWordCached w ≠ true) :
@@ -79,7 +93,7 @@ theorem TerminalShortcutExpansion.blocked_visible_cut_of_rejected
         let base := past ++ r :: future
         let g := r.gapBetweenMarks pre post
         constrained base r g.1 g.2 = true ∧
-        ((visibleInTraversalOrder base r g.1 g.2).map Prod.snd ≠ gap ∨
+        (¬ Arrangable 0 0 gap ((visibleInTraversalOrder base r g.1 g.2).map Prod.snd) ∨
           ∃ s ∈ base, r.height < s.height ∧
             ((g.1 < s.start ∧ s.start < g.2) ∨ (g.1 < s.finish ∧ s.finish < g.2))) := by
   classical
@@ -92,29 +106,16 @@ theorem TerminalShortcutExpansion.blocked_visible_cut_of_rejected
   refine ⟨isCovered,?_⟩
   let base := past ++ r :: future
   let g := r.gapBetweenMarks pre post
-  let added := visibleInTraversalOrder base r g.1 g.2
-  by_cases labels : added.map Prod.snd = gap
-  · have hasMarks : added ≠ [] := fun empty => nonempty (by simpa only [empty,List.map_nil] using labels.symm)
-    right
+  by_cases fit : Arrangable 0 0 gap ((visibleInTraversalOrder base r g.1 g.2).map Prod.snd)
+  · right
     by_contra! clear
     have endpoints (s : Run) (sm : s ∈ base) (above : r.height < s.height) :
         ¬ (g.1 < s.start ∧ s.start < g.2) ∧ ¬ (g.1 < s.finish ∧ s.finish < g.2) := by
       exact ⟨fun left => ((clear s sm above).1 left.1).not_gt left.2,
         fun right => ((clear s sm above).2 right.1).not_gt right.2⟩
-    apply rejected
-    apply HasInsertionOfVisibleRays.accepted
-    refine ⟨past,future,r,pre,post,?_,checked,readMarks,isCovered,hasMarks,endpoints⟩
-    let extended := {r with marks := pre ++ added ++ post}
-    change w = word (past ++ extended :: future)
-    have markerRead : markWord added = valleyLabels gap := by
-      rw [← labels]
-      simp only [markWord,valleyLabels,List.map_map,Function.comp_def]
-    rw [read,readLeft,readRight]
-    have emptyEq : {extended with marks := []} = {r with marks := []} := rfl
-    have turnEq : nextTurn extended future = nextTurn r future := by cases future <;> rfl
-    conv_rhs => rw [word_through_run,emptyEq,turnEq]
-    simp only [extended,markWord,List.map_append,List.append_assoc] at markerRead ⊢
-    rw [markerRead]
-  · exact Or.inl labels
+    exact rejected (HasInsertionOfVisibleRays.accepted
+      ⟨past,future,r,pre,post,gap,by rwa [readLeft,readRight] at read,
+        checked,readMarks,isCovered,nonempty,fit,endpoints⟩)
+  · exact Or.inl fit
 
 end MapFolding.GluingCandidate

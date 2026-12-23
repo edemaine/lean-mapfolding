@@ -50,7 +50,7 @@ theorem mem_visibleInTraversalOrder {runs : List Run} {r : Run} {lo hi : Nat} {m
   simp only [visibleInTraversalOrder,List.mem_mergeSort,visibleMarks,List.mem_flatMap,
     List.mem_filter,Bool.and_eq_true,decide_eq_true_eq,and_assoc]
 
-private theorem sorted_visibleInTraversalOrder {runs : List Run} (checked : check runs = true)
+theorem sorted_visibleInTraversalOrder {runs : List Run} (checked : check runs = true)
     (r : Run) (lo hi : Nat) :
     (visibleInTraversalOrder runs r lo hi).Pairwise
       (fun a b => if r.forward then a.1 < b.1 else b.1 < a.1) := by
