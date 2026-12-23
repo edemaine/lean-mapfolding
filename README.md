@@ -915,6 +915,8 @@ Replacing that excursion by a turn gives a smaller checked exterior
 drawing whenever it removes a whole run.
 Each clipped drawing preserves the overlap components of its retained
 segments. The two ceilings still enclose their respective components.
+For a rightward rising excursion, adding two caps also gives an interior
+order with both ports exposed when the capped word has smaller induction size.
 For two nonadjacent ceilings, pruning an initial or final run gives the
 lower wall order by induction, including when the other ceiling is interior.
 Rising overlaps and link intervals in the drawing can certify the placements

@@ -2184,7 +2184,7 @@ def RemainingHighestGapOrdersAfterPairedCaps : Prop :=
               ∀ p : Gap w, p ≠ g → p ≠ q → ¬ InGap x (markerPoint j) p) ∧
           (0 < q.val → q.val < w.length →
             (GapCovered x h q ∧ ∃ j : Fin w.length, VisibleToGap x h j q) ∨
-              ∃ cut : TwoCeilingCut x g q, cut.HasExteriorShortcutOrder h)) ∨
+              ∃ cut : TwoCeilingCut x g q, cut.HasClippedOrders h)) ∨
           ∃ base : Gap w,
             (gapSegment order injective base).height < (gapSegment order injective q).height ∧
             (∀ p : Gap w, p ≠ g → p ≠ q → (gapSegment order injective p).Within (gapSegment order injective base)) ∧
@@ -2377,7 +2377,7 @@ theorem compatibleDrawingOrders_of_remaining_highest_gaps_after_paired_caps
               fun apart => (apart overlap).elim⟩
         · obtain ⟨cut⟩ := cut
           exact Or.inl ⟨overlap, fun _ ends => (noTerminal ends).elim, fun _ _ =>
-            Or.inr ⟨cut, cut.hasExteriorShortcutOrder order injective checked low belowQ within owns noVisible smaller⟩⟩
+            Or.inr ⟨cut, cut.hasClippedOrders order injective checked low belowQ within owns noVisible smaller⟩⟩
       · have noInterior (lo : 0 < q.val) (hi : q.val < w.length) : False := interior ⟨lo, hi⟩
         by_cases terminal : 1 < w.length ∧
             ((g = 0 ∧ q = Fin.last w.length) ∨ (q = 0 ∧ g = Fin.last w.length))

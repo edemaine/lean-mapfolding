@@ -57,12 +57,12 @@ open ComponentAssembly GluingCandidate RayMatching
 /-- Clipping an excursion on the right and staggering its lower
 initial endpoint preserves the word and yields both exposed ports
 from a compatible order on its capped word. -/
-theorem exposed_orders_of_right_excursion {pre middle post : List Run} {a b : Run} {line bound : Nat}
+theorem exposed_orders_of_right_excursion_of_conditions {pre middle post : List Run} {a b : Run} {line bound : Nat}
     (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
     (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
     (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
     (apart : ∀ r ∈ pre ++ middle ++ post, r.right < line ∨ line < r.left)
-    (separate : IsSeparator (pre ++ a :: (middle ++ b :: post)) line)
+    (sliceValid : RunConditions (slice (pre ++ a :: (middle ++ b :: post)) line bound))
     (fresh : line ∉ stationAbscissas (pre ++ a :: (middle ++ b :: post)))
     (goRight : a.forward = true) (rise : a.height < b.height)
     (orders : CompatibleDrawingOrders
@@ -81,12 +81,7 @@ theorem exposed_orders_of_right_excursion {pre middle post : List Run} {a b : Ru
   have bMem : b ∈ full := by simp [full]
   have midMem (r : Run) (mem : r ∈ middle) : r ∈ full := by simp [full, mem]
   have ordered := ordered_of_check checked
-  have atBound : IsSeparator full bound := by
-    intro r mem l h segment split
-    have right := (r.point_between_edges (List.all_eq_true.mp ordered r mem)
-      (r.segment_endpoints_mem segment).2).2
-    exact split.2.not_ge (right.trans (bounded r mem))
-  have conditions : RunConditions clipped := clip ▸ (RunConditions.of_check checked).slice separate atBound
+  have conditions : RunConditions clipped := clip ▸ sliceValid
   have oldPath := RunConnections.of_check checked
   obtain ⟨opp, _, inside⟩ := runs_on_sides_of_two_crossings checked aCross bCross apart
   have returnLeft : b.forward = false := by
@@ -186,6 +181,28 @@ theorem exposed_orders_of_right_excursion {pre middle post : List Run} {a b : Ru
   refine ⟨List.cons_ne_nil _ _, ?_⟩
   exact exposed_orders_of_left_return conditions hDir lDir (congrArg Run.start stagedHead)
     (congrArg Run.finish stagedLast) pos midRight (by simpa only [head, last, Run.clipped_height] using rise) ends clear edges orders first
+
+theorem exposed_orders_of_right_excursion {pre middle post : List Run} {a b : Run} {line bound : Nat}
+    (checked : check (pre ++ a :: (middle ++ b :: post)) = true)
+    (bounded : ∀ r ∈ pre ++ a :: (middle ++ b :: post), r.right ≤ bound)
+    (aCross : a.left < line ∧ line < a.right) (bCross : b.left < line ∧ line < b.right)
+    (apart : ∀ r ∈ pre ++ middle ++ post, r.right < line ∨ line < r.left)
+    (separate : IsSeparator (pre ++ a :: (middle ++ b :: post)) line)
+    (fresh : line ∉ stationAbscissas (pre ++ a :: (middle ++ b :: post)))
+    (goRight : a.forward = true) (rise : a.height < b.height)
+    (orders : CompatibleDrawingOrders
+      (.east :: word (slice (pre ++ a :: (middle ++ b :: post)) line bound) ++ [.west]))
+    (first : Bool) :
+    let inside := slice (pre ++ a :: (middle ++ b :: post)) line bound
+    ∃ (nonempty : inside ≠ []) (out : TunnelWallOrder first (word inside).get),
+      out.InitialPageExposed ∧ out.TerminalPageExposed ∧ RespectsTraversalNesting out nonempty := by
+  have atBound : IsSeparator (pre ++ a :: (middle ++ b :: post)) bound := by
+    intro r mem l h segment split
+    have right := (r.point_between_edges (List.all_eq_true.mp (ordered_of_check checked) r mem)
+      (r.segment_endpoints_mem segment).2).2
+    exact split.2.not_ge (right.trans (bounded r mem))
+  exact exposed_orders_of_right_excursion_of_conditions checked bounded aCross bCross apart
+    ((RunConditions.of_check checked).slice separate atBound) fresh goRight rise orders first
 
 /-- In length induction, the inside of a rightward rising excursion
 with a whole run outside it has a wall order exposing both ports. -/

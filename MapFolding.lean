@@ -227,6 +227,7 @@ import MapFolding.TwoCeilingCuts
 import MapFolding.TwoCeilingSlices
 import MapFolding.WindowConnectivity
 import MapFolding.TwoCeilingComponents
+import MapFolding.TwoCeilingInsideOrders
 import MapFolding.TwoCeilingShortcuts
 import MapFolding.CoveredCeilingSlices
 import MapFolding.CoveredCeilingSideCaps
