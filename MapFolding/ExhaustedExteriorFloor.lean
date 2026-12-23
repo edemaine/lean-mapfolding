@@ -7,6 +7,63 @@ namespace MapFolding.GluingCandidate
 
 open JunctionInterval RayMatching TunnelWallOrder
 
+/-- The opening turn and the terminal host at the end of the floor
+enclose the same floor tunnel, so one contains the other. -/
+theorem opening_tunnel_at_exhausted_exterior_floor
+    {w : List Junction} {first : Bool} {left floor before ending : List Ray} {last : Ray}
+    {layout : TunnelWallOrder first w.get}
+    (pos : ThreeTurnRayPositions w left floor [] (before ++ [last]))
+    (suffix : UnmarkedFloorSuffix pos.b pos.d layout pos.e pos.u pos.v)
+    {terminal : JunctionInterval w.length ending.length}
+    (departure : TerminalDeparture pos.d terminal layout pos.v)
+    (terminalLater : pos.e.val < terminal.start)
+    (intervals : TerminalExteriorIntervals (word := w.get) suffix.entry terminal departure.edge suffix.prefixRays)
+    (route : (reverseRayRun intervals.tailRays intervals.tail).RayProjection
+      (reverseRayRun intervals.priorRays intervals.prior) layout.reverse) :
+    let host := ((reverseRayRun intervals.tailRays intervals.tail).gap
+      (route.host (Fin.last intervals.priorRays.reverse.length))).rev
+    InsideTunnel (wallInterval layout.wallRank pos.e.castSucc) (wallInterval layout.wallRank host) ∨
+      InsideTunnel (wallInterval layout.wallRank host) (wallInterval layout.wallRank pos.e.castSucc) := by
+  let outer := reverseRayRun intervals.tailRays intervals.tail
+  let middle := reverseRayRun intervals.priorRays intervals.prior
+  let host := (outer.gap (route.host (Fin.last intervals.priorRays.reverse.length))).rev
+  have floorStart : intervals.prior.start = pos.e.val+1 := by
+    have location := intervals.priorAt
+    have begins := suffix.entryAt
+    have offset := suffix.offset
+    have floorBeg := pos.bBeg
+    rw [intervals.prefixRead,List.length_append,List.length_singleton] at offset
+    omega
+  have endGap : (middle.gap (Fin.last intervals.priorRays.reverse.length)).rev = pos.e.succ := by
+    rw [show middle.gap (Fin.last intervals.priorRays.reverse.length) = _ from
+      reverseRayRun_gap intervals.priorRays intervals.prior _,Fin.rev_rev]
+    have zero : ((Fin.last intervals.priorRays.reverse.length).cast
+        (congrArg (·+1) List.length_reverse)).rev = 0 := Fin.ext (by simp)
+    rw [zero]
+    exact Fin.ext (by simpa [JunctionInterval.gap] using floorStart)
+  have inTerminal := route.contains (Fin.last intervals.priorRays.reverse.length)
+  change InsideTunnel (wallInterval layout.wallRank (middle.gap (Fin.last intervals.priorRays.reverse.length)).rev)
+    (wallInterval layout.wallRank host) at inTerminal
+  rw [endGap] at inTerminal
+  have inOpening := layout.step pos.e
+  rw [pos.eKind] at inOpening
+  have distinct : pos.e.castSucc ≠ host := by
+    intro same
+    have start := intervals.tailAt
+    have departureGe : pos.e.val < (terminal.junction departure.edge).val := by
+      change pos.e.val < terminal.start + departure.edge.val
+      omega
+    let i := route.host (Fin.last intervals.priorRays.reverse.length)
+    have old := congrArg Fin.val same
+    have hostAt : host = intervals.tail.gap
+        ((i.cast (congrArg (·+1) List.length_reverse)).rev) := by
+      dsimp only [host,outer,i]
+      rw [reverseRayRun_gap,Fin.rev_rev]
+    rw [hostAt] at old
+    change pos.e.val = intervals.tail.start + _ at old
+    omega
+  exact LaminarTunnels.containers_comparable (layout.laminar distinct) (layout.ordered pos.e.succ).le inOpening inTerminal
+
 /-- If the projection uses the whole floor before reaching the end of the
 terminal run, the part through the last visited host has a matched
 terminal departure. At least one terminal ray lies beyond that prefix. -/
