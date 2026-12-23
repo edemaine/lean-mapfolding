@@ -7,7 +7,7 @@ namespace MapFolding.JunctionInterval
 
 open RayMatching StackAssembly
 
-private theorem ray_tunnels_disjoint {n : Nat} {first : Bool} {word : Fin n → Junction}
+theorem ray_tunnels_disjoint {n : Nat} {first : Bool} {word : Fin n → Junction}
     (layout : TunnelWallOrder first word) {j : Fin n} (ray : (word j).switchWalls = true) :
     let t := wallInterval layout.wallRank
     BelowTunnel (t j.castSucc) (t j.succ) ∨ BelowTunnel (t j.succ) (t j.castSucc) := by
@@ -16,7 +16,7 @@ private theorem ray_tunnels_disjoint {n : Nat} {first : Bool} {word : Fin n → 
   generalize tunnelPhase first word j.castSucc = phase at step
   cases kind <;> cases phase <;> simp_all [Junction.switchWalls, TunnelStep]
 
-private theorem disjoint_of_leaving_host {n : Nat} {first : Bool} {word : Fin n → Junction}
+theorem disjoint_of_leaving_host {n : Nat} {first : Bool} {word : Fin n → Junction}
     (layout : TunnelWallOrder first word) {p q host : Fin (n+1)}
     (inside : InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank host))
     (outside : ¬ InsideTunnel (wallInterval layout.wallRank q) (wallInterval layout.wallRank host))

@@ -1990,9 +1990,7 @@ theorem backward_projection_match {outerLetters middleLetters : List Ray}
     rw [List.take_reverse,balance_reverse]
     simpa only [cutAt] using actual.symm
 
-/-- A complete backward projection with exposed ends preserves the
-total signed balance of the ray run. -/
-theorem balance_of_backward_projection {outerLetters middleLetters : List Ray}
+private theorem balance_of_backward_projection_of_flattened_exposure {outerLetters middleLetters : List Ray}
     (outer : JunctionInterval n outerLetters.length) (middle : JunctionInterval n middleLetters.length)
     (layout : TunnelWallOrder first word)
     (outerReads : ∀ j, word (outer.junction j) = (outerLetters.get j).junction)
@@ -2004,7 +2002,10 @@ theorem balance_of_backward_projection {outerLetters middleLetters : List Ray}
     (sameLengthParity : middleLetters.length%2 = outerLetters.length%2)
     (route : outer.RayProjection middle layout)
     (start : route.host 0 = Fin.last outerLetters.length) (finish : route.host (Fin.last middleLetters.length) = 0)
-    (exposed : route.StartWallExposedAt (Fin.last outerLetters.length))
+    (startFree : ∀ (j : Fin middleLetters.length), j.val%2 = 1 → ∀ b,
+      let e := link (middle.letters word) j b
+      ¬ BetweenWalls (route.flattenedCoord e.1) (route.flattenedCoord e.2)
+        (route.flattenedCoord (false,0)))
     (endFree : ∀ (j : Fin middleLetters.length), j.val%2 = middleLetters.length%2 → ∀ b,
       let e := link (middle.letters word) j b
       ¬ BetweenWalls (route.flattenedCoord e.1) (route.flattenedCoord e.2)
@@ -2017,7 +2018,7 @@ theorem balance_of_backward_projection {outerLetters middleLetters : List Ray}
   let face := tunnelPhase first word (middle.gap 0)
   let labels := List.ofFn fun j : Fin middleLetters.length => route.pathRay face j
   obtain ⟨order,compares⟩ := route.repacked_ray_prefix_order (Fin.last middleLetters.length) outerRays face
-    (fun j _ page b => route.flattened_backward_start_free startSide start exposed j page b)
+    (fun j _ page b => startFree j page b)
     (fun j _ page b => endFree j page b)
   change RayChain.Order middleLetters.length (RayChain.direction face labels) at order
   have flatBalance : balance labels = packedSuffix outerLetters.length face 0 := by
@@ -2070,11 +2071,36 @@ theorem balance_of_backward_projection {outerLetters middleLetters : List Ray}
       exact correction
   omega
 
-/-- The west turn exposes the finish of a backward projection onto the
-first tunnel of the rising arm. -/
-theorem flattened_finish_free_at_west
-    {west : Fin n} (kind : word west = .west)
-    (middleEnd : middle.start+middleLength = west.val) (outerStart : outer.start = west.val+1)
+/-- A complete backward projection with exposed ends preserves the
+total signed balance of the ray run. -/
+theorem balance_of_backward_projection {outerLetters middleLetters : List Ray}
+    (outer : JunctionInterval n outerLetters.length) (middle : JunctionInterval n middleLetters.length)
+    (layout : TunnelWallOrder first word)
+    (outerReads : ∀ j, word (outer.junction j) = (outerLetters.get j).junction)
+    (middleReads : ∀ j, word (middle.junction j) = (middleLetters.get j).junction)
+    (marked : 0 < outerLetters.length)
+    (startSide : middle.start%2 = (outer.start+outerLetters.length+1)%2)
+    (startPhase : tunnelPhase first word (middle.gap 0) =
+      tunnelPhase first word (outer.gap (Fin.last outerLetters.length)))
+    (sameLengthParity : middleLetters.length%2 = outerLetters.length%2)
+    (route : outer.RayProjection middle layout)
+    (start : route.host 0 = Fin.last outerLetters.length) (finish : route.host (Fin.last middleLetters.length) = 0)
+    (exposed : route.StartWallExposedAt (Fin.last outerLetters.length))
+    (endFree : ∀ (j : Fin middleLetters.length), j.val%2 = middleLetters.length%2 → ∀ b,
+      let e := link (middle.letters word) j b
+      ¬ BetweenWalls (route.flattenedCoord e.1) (route.flattenedCoord e.2)
+        (route.pathRank (Fin.last middleLetters.length))) :
+    balance middleLetters = balance outerLetters :=
+  balance_of_backward_projection_of_flattened_exposure outer middle layout outerReads middleReads
+    marked startSide startPhase sameLengthParity route start finish
+    (fun j page b => route.flattened_backward_start_free startSide start exposed j page b) endFree
+
+private theorem flattened_finish_free_at_backward_exit
+    {exit : Fin n} (middleEnd : middle.start+middleLength = exit.val)
+    (exitPage : outer.start%2 ≠ exit.val%2)
+    (outside : ∀ a, (layout.wallRank (a,exit.succ)).val ≤
+        (wallInterval layout.wallRank (outer.gap 0)).1 ∨
+      (wallInterval layout.wallRank (outer.gap 0)).2 ≤ (layout.wallRank (a,exit.succ)).val)
     (finish : proj.host (Fin.last middleLength) = 0)
     (j : Fin middleLength) (page : j.val%2 = middleLength%2) (b : Bool) :
     let e := link (middle.letters word) j b
@@ -2083,7 +2109,7 @@ theorem flattened_finish_free_at_west
   let p := pathWall middle word (Fin.last middleLength)
   let e := link (middle.letters word) j b
   let cut := middle.junction j
-  have sameSide : cut.val%2 = west.val%2 := by change (middle.start+j.val)%2 = _; omega
+  have sameSide : cut.val%2 = exit.val%2 := by change (middle.start+j.val)%2 = _; omega
   have together : proj.host j.castSucc = 0 ↔ proj.host j.succ = 0 := by
     rcases proj.follows j with same | ⟨i,side,ends | ends⟩
     · exact same ▸ Iff.rfl
@@ -2107,20 +2133,18 @@ theorem flattened_finish_free_at_west
       proj.flattenedCoord_lt_iff_of_same_host (a := p) (b := e.2) right.symm]
     change ¬ BetweenWalls (layout.wallRank (middle.wall e.1)).val
       (layout.wallRank (middle.wall e.2)).val (layout.wallRank (middle.wall p)).val
-    have differs : cut ≠ west := by
+    have differs : cut ≠ exit := by
       intro eq
       have same := congrArg Fin.val eq
-      change middle.start+j.val = west.val at same
+      change middle.start+j.val = exit.val at same
       have := j.isLt
       omega
     have clear := layout.same_side_link_between differs sameSide b p.1
-    have pathGap : middle.gap (Fin.last middleLength) = west.castSucc := Fin.ext middleEnd
-    have hostGap : outer.gap 0 = west.succ := Fin.ext (by simpa [gap] using outerStart)
-    have turn : (word west).switchWalls = false := by rw [kind]; rfl
+    have pathGap : middle.gap (Fin.last middleLength) = exit.castSucc := Fin.ext middleEnd
     have wallLeft : middle.wall e.1 = (b,cut.castSucc) := by simp [e,link,wall,cut,middle.gap_castSucc]
     have wallRight : middle.wall e.2 = (b ^^ (word cut).switchWalls,cut.succ) := by
       simp [e,link,wall,cut,middle.gap_succ,letters]
-    have pathEnd : middle.wall p = (p.1,west.castSucc) := congrArg (Prod.mk p.1) pathGap
+    have pathEnd : middle.wall p = (p.1,exit.castSucc) := congrArg (Prod.mk p.1) pathGap
     have lo := proj.wall_in_host e.1
     have hi := proj.wall_in_host e.2
     change (layout.wallRank (false,outer.gap (proj.host j.castSucc))).val <
@@ -2129,13 +2153,14 @@ theorem flattened_finish_free_at_west
     change (layout.wallRank (false,outer.gap (proj.host j.succ))).val <
         (layout.wallRank (middle.wall e.2)).val ∧
       (layout.wallRank (middle.wall e.2)).val < (layout.wallRank (true,outer.gap (proj.host j.succ))).val at hi
-    rw [atZero,hostGap,wallLeft] at lo
-    rw [next,hostGap,wallRight] at hi
+    rw [atZero,wallLeft] at lo
+    rw [next,wallRight] at hi
     rw [wallLeft,wallRight,pathEnd]
-    simp only [link,turn,Bool.xor_false] at clear
+    simp only [link] at clear
     apply mt clear.mp
-    generalize p.1 = a at clear ⊢
-    cases a <;> simp only [BetweenWalls] at lo hi ⊢ <;> omega
+    simp only [wallInterval] at outside
+    rcases outside (p.1 ^^ (word exit).switchWalls) with below | above <;>
+      unfold BetweenWalls <;> omega
   · have left : proj.host p.2 < proj.host e.1.2 := by
       change proj.host (Fin.last middleLength) < proj.host j.castSucc
       rw [finish]
@@ -2150,5 +2175,46 @@ theorem flattened_finish_free_at_west
     rintro (⟨bad,_⟩ | ⟨bad,_⟩)
     · exact lo.not_gt bad
     · exact hi.not_gt bad
+
+/-- The west turn exposes the finish of a backward projection onto the
+first tunnel of the rising arm. -/
+theorem flattened_finish_free_at_west
+    {west : Fin n} (_kind : word west = .west)
+    (middleEnd : middle.start+middleLength = west.val) (outerStart : outer.start = west.val+1)
+    (finish : proj.host (Fin.last middleLength) = 0)
+    (j : Fin middleLength) (page : j.val%2 = middleLength%2) (b : Bool) :
+    let e := link (middle.letters word) j b
+    ¬ BetweenWalls (proj.flattenedCoord e.1) (proj.flattenedCoord e.2)
+      (proj.pathRank (Fin.last middleLength)) := by
+  apply proj.flattened_finish_free_at_backward_exit middleEnd (by omega) ?_ finish j page b
+  intro a
+  have port : outer.gap 0 = west.succ := Fin.ext (by simpa [gap] using outerStart)
+  rw [port]
+  cases a
+  · exact Or.inl le_rfl
+  · exact Or.inr le_rfl
+
+/-- The rays traversed between an east turn and the first exterior exit
+have the same signed balance as the full host run. -/
+theorem balance_of_backward_projection_from_east_at_exit {outerLetters middleLetters : List Ray}
+    (outer : JunctionInterval n outerLetters.length) (middle : JunctionInterval n middleLetters.length)
+    (layout : TunnelWallOrder first word)
+    (outerReads : ∀ j, word (outer.junction j) = (outerLetters.get j).junction)
+    (middleReads : ∀ j, word (middle.junction j) = (middleLetters.get j).junction)
+    (marked : 0 < outerLetters.length)
+    {east exit : Fin n} (eastKind : word east = .east)
+    (outerEnd : outer.start+outerLetters.length = east.val) (starts : middle.start = east.val+1)
+    (middleEnd : middle.start+middleLetters.length = exit.val)
+    (exitPage : outer.start%2 ≠ exit.val%2)
+    (outside : ∀ a, (layout.wallRank (a,exit.succ)).val ≤
+        (wallInterval layout.wallRank (outer.gap 0)).1 ∨
+      (wallInterval layout.wallRank (outer.gap 0)).2 ≤ (layout.wallRank (a,exit.succ)).val)
+    (route : outer.RayProjection middle layout)
+    (start : route.host 0 = Fin.last outerLetters.length) (finish : route.host (Fin.last middleLetters.length) = 0) :
+    balance middleLetters = balance outerLetters :=
+  balance_of_backward_projection_of_flattened_exposure outer middle layout outerReads middleReads
+    marked (by omega) (phase_after_east outerEnd starts eastKind) (by omega) route start finish
+    (fun j page b => route.flattened_start_free outerEnd starts eastKind start j page false b)
+    (route.flattened_finish_free_at_backward_exit middleEnd exitPage outside finish)
 
 end MapFolding.JunctionInterval.RayProjection

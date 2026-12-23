@@ -1478,6 +1478,10 @@ the first descent and visits earlier tunnels. Composing the floor and terminal
 projections identifies the first crossings in the reversed floor. The matching
 splits there with opposite balances at the cut.
 [ProjectedTerminalCompleteness.lean](MapFolding/ProjectedTerminalCompleteness.lean)
+If the terminal run leaves the preceding descent, its prefix through the
+last enclosed gap matches the entire preceding descent in reverse with zero
+boundary balances. The departing ray then leaves the ascent's outer tunnel.
+[UnmarkedAscentDeparture.lean](MapFolding/UnmarkedAscentDeparture.lean)
 [NorthCompletenessReduction.lean](MapFolding/NorthCompletenessReduction.lean)
 [TerminalDescentProjection.lean](MapFolding/TerminalDescentProjection.lean)
 [TerminalRayRunProjection.lean](MapFolding/TerminalRayRunProjection.lean)
