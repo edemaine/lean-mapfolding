@@ -3,6 +3,7 @@
 from itertools import combinations
 from unittest import TestCase
 
+from placement import minimum_stacks, nesting, placement
 from sweep import sweep
 
 
@@ -56,3 +57,17 @@ class SweepTest(TestCase):
     def test_single_run(self):
         self.check_stack([(0, 1, 0, [])], "")
         self.check_stack([(0, 4, 0, [(1, "N"), (2, "N"), (3, "N")])], "NNN")
+
+    def test_minimum_nesting_tie(self):
+        # The two examples and their common minimum are proved in Lean.
+        word = "NWNENWN"
+        bad = ((1, 2), (13, 14), (8, 15), (0, 7), (4, 5), (10, 11), (9, 12), (3, 6))
+        good = ((11, 12), (13, 14), (10, 15), (0, 9), (2, 3), (6, 7), (5, 8), (1, 4))
+        candidates = minimum_stacks(word)
+        self.assertIn(bad, candidates)
+        self.assertIn(good, candidates)
+        self.assertEqual(nesting(bad), 8)
+        self.assertIsNone(placement(word, bad))
+        self.assertEqual(placement(word, good), (5, 6, 7, 4, 0, 2, 3, 2, 1))
+        self.assertEqual(len(candidates), 7)
+        self.assertEqual(sum(placement(word, s) is not None for s in candidates), 5)

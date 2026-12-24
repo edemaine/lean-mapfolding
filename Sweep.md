@@ -277,3 +277,31 @@ gap lengths and those disjointness constraints give
 although their tunnels are disjoint. For the second stack the word
 points can be placed at `5,6,7,4,0,2,3,2,1`. Lean checks the minimum,
 the obstruction, and this placement.
+
+### Searching for a minimum stack that works
+
+Run `python -B placement.py NWNENWN` to enumerate the stacks for this
+word with the initial seam fixed. Of the seven minimum stacks, five
+admit placements. All six stacks with twelve nested pairs do too.
+These enumeration counts are experimental.
+
+[The search](placement.py) inserts the next pair of walls into the
+current order, testing the new seam and the two links on the current
+page. Deleting that pair recovers the unique preceding order. For
+each stack the placement search remembers the set of word points
+already passed. This determines the live gaps and their order. Each
+step takes either one ready station or a nonempty subset of ready rays.
+A point is ready when all gaps ending there have started. Test the
+disappearing gaps on the old slab and the appearing gaps on the new
+slab. Coordinates are just event numbers, since removing unused
+coordinates preserves all five conditions.
+
+The open conjecture is that **some** minimum stack admits a placement
+for each foldable word. To test words obtained by inserting one to four
+letters in NWNENWN, run `python -B placement.py --extensions`. This keeps
+the initial N, requires a final ray and excludes EE, WW and EW. Each
+row gives the length, number of distinct words, and number with a stack.
+The search stops on the first foldable word that has no placeable
+minimum stack. In the experiment, 2,903 of 5,914 words had a stack,
+and every one of those 2,903 had a placeable minimum stack. This
+conjecture is stronger than the existence statement needed for completeness.
