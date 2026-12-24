@@ -1,6 +1,6 @@
-"""Finite experiments for Sweep.md. Run with a word, --extensions or --leaves."""
+"""Finite experiments for Sweep.md. Run with a word, --extensions, --leaves or --cuts."""
 
-from collections import Counter
+from collections import Counter, deque
 from functools import cache
 from itertools import combinations
 import sys
@@ -154,6 +154,134 @@ def split_pairs(word, tunnels):
                        for k in (0, 1)))
 
 
+def exchange(tunnels, cuts):
+    """Swap [a,b) with [b,c), as in StackExchange.lean."""
+    a, b, c = cuts
+
+    def move(x):
+        return x + (c - b if a <= x < b else a - b if b <= x < c else 0)
+
+    return tuple((move(x), move(y)) for x, y in tunnels)
+
+
+def cut_moves(word, tunnels):
+    """Yield (cuts, guaranteed split decrease) for reorders and ray bundles."""
+    size = 2 * len(tunnels)
+    # The face of a slot is the bit set of links enclosing it. Equal faces
+    # at both ends mean that the intervening block is closed on that page.
+    pages = [[], [], list(tunnels)]
+    rays = []
+    for i, letter in enumerate(word):
+        ray = letter in "NS"
+        if ray:
+            rays.append(i)
+        other = tunnels[i + 1][::-1] if ray else tunnels[i + 1]
+        pages[i % 2].extend(zip(tunnels[i], other))
+    faces = []
+    for links in pages:
+        slots = [0] * (size + 1)
+        for k, (x, y) in enumerate(links):
+            for p in range(min(x, y) + 1, max(x, y) + 1):
+                slots[p] |= 1 << k
+        faces.append(slots)
+
+    seam = faces[2]
+    groups = {}
+    for i, face in enumerate(seam):
+        groups.setdefault(face, []).append(i)
+    for a, b in combinations(range(size + 1), 2):
+        changed = seam[a] ^ seam[b]
+        if not changed:
+            continue
+        # Pair the lost containers with the gained ones. Each pair must
+        # be the ends of a ray, and all these rays must use the same page.
+        first = (changed & -changed).bit_length() - 1
+        page = first % 2
+        if faces[page][a] != faces[page][b]:
+            continue
+        count = 0
+        while changed:
+            j = (changed & -changed).bit_length() - 1
+            pair = 3 << j
+            if (j % 2 != page or j not in rays or changed & pair != pair
+                    or (seam[a] & pair).bit_count() != 1):
+                break
+            count += 1
+            changed ^= pair
+        if changed:
+            continue
+        opposite = faces[1 - page]
+        for anchor in (a, b):
+            for p in groups[seam[anchor]]:
+                if a <= p <= b or opposite[p] != opposite[anchor]:
+                    continue
+                left, right = sorted((p, anchor))
+                gain = 0
+                for i in rays:
+                    x, y = tunnels[i][0], tunnels[i + 1][0]
+                    if (left <= x < right) != (left <= y < right):
+                        # Bundle.uniform proves that the first ray suffices.
+                        crosses = inside(tunnels, i, first) != inside(tunnels, i + 1, first)
+                        gain += count if crosses else -count
+                yield tuple(sorted((a, b, p))), gain
+
+    # A reorder can expose a new cut without changing any containment.
+    for group in groups.values():
+        for a, b, c in combinations(group, 3):
+            if all(f[a] == f[b] or f[b] == f[c] for f in faces[:2]):
+                yield (a, b, c), 0
+
+
+def improving_path(word, tunnels):
+    """Look for a strict cut after zero or more neutral moves."""
+    queue = deque([(tunnels, ())])
+    seen = {tunnels}
+    while queue:
+        current, path = queue.popleft()
+        for cuts, gain in cut_moves(word, current):
+            if gain > 0:
+                return path + (cuts,)
+            if gain == 0:
+                moved = exchange(current, cuts)
+                if moved not in seen:
+                    seen.add(moved)
+                    queue.append((moved, path + (cuts,)))
+    return None
+
+
+def profile_obstruction(word, tunnels):
+    """Return a failed test from Packed.spans_iff_cuts, or None on success."""
+    from sweep import levels
+    values = list(levels(word))
+    leaves = [i for i, (lo, hi) in enumerate(tunnels) if hi == lo + 1]
+    bits = [0]
+    left, right = [], []
+    forward = True
+    for i, c in enumerate(word + "*"):
+        mask = sum(1 << j for j in leaves if j == i or inside(tunnels, j, i))
+        bits.append(bits[-1] ^ mask)
+        left.append(i if forward else i + 1)
+        right.append(i + 1 if forward else i)
+        if c in "EW":
+            forward = not forward
+    # Normalize each bit to zero at the left end of its own leaf.
+    base = sum(bits[left[j]] & (1 << j) for j in leaves)
+    cuts = [v ^ base for v in bits]
+    for g, (l, r) in enumerate(zip(left, right)):
+        if cuts[l] & ~cuts[r]:
+            return "direction", g
+    for p, q in combinations(range(len(cuts)), 2):
+        if cuts[p] & ~cuts[q] and cuts[q] & ~cuts[p]:
+            return "incomparable", p, q
+    for i in range(len(word)):
+        for a, b in ((i, i + 1), (i + 1, i)):
+            for g in range(len(tunnels)):
+                if (inside(tunnels, a, g) and not inside(tunnels, b, g)
+                        and values[a] != values[g]):
+                    return "level", a, b, g
+    return None
+
+
 def leaf_spans(word, tunnels):
     """Return canonical spans if all five conditions in PackedSpans hold."""
     from sweep import levels
@@ -195,7 +323,7 @@ def leaf_spans(word, tunnels):
     return tuple(v - base for v in x)
 
 
-def extensions(check_leaves=False):
+def extensions(check_leaves=False, check_cuts=False):
     words = {"NWNENWN"}
     for _ in range(4):
         words = {w[:i] + c + w[i:] for w in words
@@ -203,11 +331,22 @@ def extensions(check_leaves=False):
         words = {w for w in words if w[-1] in "NS"
                  and all(pair not in w for pair in ("EE", "WW", "EW"))}
         foldable = 0
+        paths = Counter()
         for word in sorted(words):
             candidates = minimum_stacks(word)
             if candidates:
                 foldable += 1
-                if check_leaves:
+                if check_cuts:
+                    for s in candidates:
+                        failure = profile_obstruction(word, s)
+                        if (failure is None) != (leaf_spans(word, s) is not None):
+                            raise SystemExit(f"Profile disagreement for {word} with {s}")
+                        if failure is not None:
+                            path = improving_path(word, s)
+                            if path is None:
+                                raise SystemExit(f"No improving cut for {word} with {s}")
+                            paths[len(path)] += 1
+                elif check_leaves:
                     scores = [(split_pairs(word, s), s) for s in candidates]
                     best = min(score for score, _ in scores)
                     for score, s in scores:
@@ -215,7 +354,10 @@ def extensions(check_leaves=False):
                             raise SystemExit(f"Leaf spans failed for {word} with {s}")
                 elif not any(placement(word, s) for s in candidates):
                     raise SystemExit(f"No minimum stack admits a placement for {word}")
-        print(len(word), len(words), foldable, flush=True)
+        summary = [len(word), len(words), foldable]
+        if check_cuts:
+            summary.append(dict(paths))
+        print(*summary, flush=True)
 
 
 if __name__ == "__main__":
@@ -223,6 +365,8 @@ if __name__ == "__main__":
         extensions()
     elif sys.argv[1:] == ["--leaves"]:
         extensions(check_leaves=True)
+    elif sys.argv[1:] == ["--cuts"]:
+        extensions(check_cuts=True)
     else:
         word = "NWNENWN" if len(sys.argv) == 1 else sys.argv[1].upper()
         if set(word) - set("NSEW"):

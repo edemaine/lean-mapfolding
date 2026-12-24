@@ -36,8 +36,16 @@ these widths satisfying five conditions yields solver acceptance.
 [PackedChoice.lean](MapFolding/PackedChoice.lean) reduces completeness
 to the conjecture that a stack minimizing nesting and then split ray
 pairs passes these tests. [PackedExample.lean](MapFolding/PackedExample.lean)
-verifies the choice for NWNENWN. See [Sweep.md](Sweep.md) for the argument
-and the bounded search.
+verifies the choice for NWNENWN.
+[PackedProfiles.lean](MapFolding/PackedProfiles.lean) gives an equivalent
+test using inclusion of sets of leaves and a local level condition.
+
+[PackedCut.lean](MapFolding/PackedCut.lean) gives a sufficient repair
+criterion for the conjecture. [PackedForest.lean](MapFolding/PackedForest.lean)
+bounds the sizes of two branches of a split fork by counting rays leaving
+a movable block. [PackedBundleExample.lean](MapFolding/PackedBundleExample.lean)
+uses this bound and repairs a stack by moving past two enclosing rays.
+See [Sweep.md](Sweep.md) for the open step and the bounded search.
 
 ## Checked results
 

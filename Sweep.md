@@ -394,3 +394,83 @@ explicit. A single successful stack per foldable word would suffice.
 The experiment `python -B placement.py --leaves` checked every tied
 optimum on the same 5,914-word family as above. All passed for the
 2,903 words with at least one stack.
+
+### Testing the conjecture without coordinates
+
+[PackedProfiles.lean](MapFolding/PackedProfiles.lean) proves
+`spans_iff_cuts`. For each leaf, start with a bit that toggles whenever
+the traversal crosses the leaf itself or any of its ancestors. Complement
+the bit if needed to make it zero at the geometric left end of that leaf.
+Write `P(p)` for the set of bits on at word point `p`. The five span
+conditions for the leaf walk are equivalent to three tests.
+
+1. For every gap, its left set is a subset of its right set.
+2. Any two word points have comparable sets under inclusion.
+3. For every consecutive pair of tunnels with exactly one strictly
+   inside a tunnel `g`, the inside tunnel has the level of `g`.
+
+In a drawing, a bit records whether its leaf begins strictly to the left
+of the current point. Conversely, assign coordinate `|P(p)|`. The set
+difference across a gap is precisely its descendant leaves. Comparability
+therefore gives horizontal nesting, and any overlapping gaps share a
+leaf. [PackedLevels.lean](MapFolding/PackedLevels.lean) proves the third
+test handles both turns and rays. For example, NSWENS with intervals
+`[1,6] [8,9] [10,11] [0,13] [2,3] [4,5] [7,12]` passes the first two
+tests. Gap 1 lies inside 6 and gap 0 lies outside, but the levels of 1
+and 6 differ. This stack does not minimize nesting.
+
+### Improving a stack by exchanging blocks
+
+[StackExchange.lean](MapFolding/StackExchange.lean) proves that two
+adjacent blocks of ranks may trade places if, on each of the three
+pages, at least one block is closed under the links on that page.
+The choice of block may depend on the page. When both blocks consist of
+whole tunnels, this preserves all containments.
+
+Consider moving a block of whole tunnels across the facing walls of
+one or more rays on the same page. For each ray the block leaves one
+container and enters its partner. The block of facing walls can also
+include whole tunnels. Require that block to be closed on the rays'
+page and the moving block to be closed on the other row page.
+[PackedSlide.lean](MapFolding/PackedSlide.lean) and
+[PackedBoundary.lean](MapFolding/PackedBoundary.lean) give rank tests
+for the move and prove that nesting cannot increase.
+
+An *exit* is a ray with exactly one incident tunnel in the moving block.
+Let there be `e` exits and `k` enclosing rays crossed by the move. An exit
+splits across either all of these rays or none of them, by noncrossing
+and the separation of the old and new containers
+([PackedUniform.lean](MapFolding/PackedUniform.lean)). If `c` exits
+split, the exchange removes `kc` split pairs and creates at most
+`k(e − c)`. Thus at an optimum `2c ≤ e`. Equality allows a further
+move from the resulting optimal stack.
+
+[PackedForest.lean](MapFolding/PackedForest.lean) proves that split
+pairs form a forest, with the outer ray above the inner ray. If the
+block touches a ray splitting across an enclosing ray, every descendant
+of that inner ray contributes an exit too. For two incomparable branches
+of sizes `m` and `n` touched by the move, an optimum requires at least
+`2(m + n)` exits.
+
+* [PackedRepair.lean](MapFolding/PackedRepair.lean) repairs NWNENWN
+  with two slides and a neutral reorder. The split counts are 4, 2, 2,
+  and 1, all at nesting count 8.
+* [PackedBundleExample.lean](MapFolding/PackedBundleExample.lean)
+  exhibits two branches of size two but only four exits for
+  NESNNENSSESSNSSNWSSS. Moving past rays 0 and 4 together takes the
+  split count from 12 to 4, keeping nesting at 41. Lean verifies that
+  the original stack admits no nested spans and the new one does.
+
+**Remaining step.** It would suffice to show that any minimum-nesting
+stack failing one of the three tests admits a strictly improving move,
+possibly after neutral moves. This is a stronger requirement than the
+original extremal conjecture. [PackedCut.lean](MapFolding/PackedCut.lean)
+proves the conditional result `solveAssignment_complete_of_cuts`.
+The two questions are whether a failure forces a fork or another
+obstruction, and how to expose a movable block with enough split exits.
+
+Run `python -B placement.py --cuts` to compare the three tests with
+the leaf walk and search for improvements in the 5,914-word family.
+All 1,806 failing minimum-nesting stacks admitted an immediate move.
+The longer word NESNNNNSSSSNWSESNSNS in [test_sweep.py](test_sweep.py)
+has a stack where the search needs a neutral move first.

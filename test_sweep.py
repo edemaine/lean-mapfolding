@@ -3,7 +3,8 @@
 from itertools import combinations
 from unittest import TestCase
 
-from placement import leaf_spans, minimum_stacks, nesting, placement, split_pairs
+from placement import (cut_moves, exchange, improving_path, leaf_spans, minimum_stacks,
+                       nesting, placement, profile_obstruction, split_pairs, stacks)
 from sweep import sweep
 
 
@@ -75,6 +76,66 @@ class SweepTest(TestCase):
         self.assertEqual(split_pairs(word, good), 1)
         self.assertIsNone(leaf_spans(word, bad))
         self.assertEqual(leaf_spans(word, good), (2, 3, 4, 2, 0, 1, 2, 1, 0))
+        current = bad
+        for cuts, gain in [((7, 9, 13), 2), ((1, 3, 11), 0), ((9, 11, 13), 1)]:
+            self.assertIn((cuts, gain), list(cut_moves(word, current)))
+            current = exchange(current, cuts)
+        self.assertEqual(current, good)
+
+    def test_cut_costs(self):
+        # Check the local test against independent enumeration and a full recount.
+        for word in ("", "S", "EW", "SWSES", "NWNENWN", "NENSWENES", "NSNWNSESNWN"):
+            orders = set(stacks(word))
+            for stack in orders:
+                for cuts, gain in cut_moves(word, stack):
+                    new = exchange(stack, cuts)
+                    self.assertIn(new, orders)
+                    self.assertEqual(nesting(stack), nesting(new))
+                    self.assertEqual(split_pairs(word, stack) - split_pairs(word, new), gain)
+
+    def test_profile_obstructions(self):
+        failures = set()
+        for word in ("", "NNN", "NWNENWN", "NSWENS", "NNSWSEN", "NENSWENES"):
+            for stack in stacks(word):
+                failure = profile_obstruction(word, stack)
+                self.assertEqual(failure is None, leaf_spans(word, stack) is not None)
+                if failure:
+                    failures.add(failure[0])
+        self.assertEqual(failures, {"direction", "incomparable", "level"})
+        stack = ((1, 6), (8, 9), (10, 11), (0, 13), (2, 3), (4, 5), (7, 12))
+        self.assertEqual(profile_obstruction("NSWENS", stack), ("level", 1, 0, 6))
+
+    def test_simultaneous_transfer(self):
+        word = "NESNNENSSESSNSSNWSSS"
+        stack = ((3, 14), (15, 30), (16, 17), (18, 19), (20, 29), (4, 13), (9, 12),
+                 (21, 24), (25, 28), (5, 8), (6, 7), (26, 27), (22, 23), (10, 11),
+                 (1, 2), (31, 32), (33, 34), (0, 35), (40, 41), (36, 37), (38, 39))
+        orders = minimum_stacks(word)
+        self.assertEqual(len(orders), 36)
+        self.assertIn(stack, orders)
+        self.assertIsNone(leaf_spans(word, stack))
+        self.assertIn(((13, 21, 29), 8), list(cut_moves(word, stack)))
+        repaired = exchange(stack, (13, 21, 29))
+        self.assertIn(repaired, orders)
+        self.assertEqual(split_pairs(word, repaired), 4)
+        self.assertIsNotNone(leaf_spans(word, repaired))
+        for order in orders:
+            if leaf_spans(word, order) is None:
+                self.assertIsNotNone(improving_path(word, order))
+
+    def test_neutral_first(self):
+        word = "NESNNNNSSSSNWSESNSNS"
+        stack = ((17, 20), (21, 28), (22, 23), (24, 25), (26, 27), (18, 19), (37, 38),
+                 (35, 36), (33, 34), (39, 40), (1, 2), (5, 6), (7, 8), (0, 13),
+                 (14, 41), (31, 32), (29, 30), (15, 16), (11, 12), (9, 10), (3, 4))
+        self.assertIsNone(leaf_spans(word, stack))
+        self.assertEqual(max(g for _, g in cut_moves(word, stack)), 0)
+        path = improving_path(word, stack)
+        self.assertEqual(len(path), 2)
+        for cuts in path:
+            stack = exchange(stack, cuts)
+        self.assertEqual((nesting(stack), split_pairs(word, stack)), (23, 2))
+        self.assertIsNotNone(leaf_spans(word, stack))
 
     def test_leaf_spans(self):
         for word in ("", "S", "EW", "SWSES", "NNWNENS", "NENSWENES", "NENWNNSESNNSWSSWN"):

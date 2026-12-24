@@ -19,6 +19,17 @@ import MapFolding.PackedLeaves
 import MapFolding.PackedChoice
 import MapFolding.PackedAlignment
 import MapFolding.PackedExample
+import MapFolding.StackExchange
+import MapFolding.PackedTransfer
+import MapFolding.PackedSlide
+import MapFolding.PackedBoundary
+import MapFolding.PackedLevels
+import MapFolding.PackedProfiles
+import MapFolding.PackedCut
+import MapFolding.PackedUniform
+import MapFolding.PackedForest
+import MapFolding.PackedRepair
+import MapFolding.PackedBundleExample
 import MapFolding.DiagramSlice
 import MapFolding.RayNormalization
 import MapFolding.WordReversal
