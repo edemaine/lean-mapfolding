@@ -146,12 +146,19 @@ def inside(tunnels, i, j):
     return low < a < b < high
 
 
-def split_pairs(word, tunnels):
-    """Count same-page ray pairs straddling both tunnels of the outer ray."""
+def splits(word, tunnels):
+    """Yield same-page ray pairs straddling both tunnels of the outer ray."""
     rays = [i for i, c in enumerate(word) if c in "NS"]
-    return sum(1 for i in rays for j in rays if i % 2 == j % 2
-               and any(inside(tunnels, i, j + k) and inside(tunnels, i + 1, j + 1 - k)
-                       for k in (0, 1)))
+    for i in rays:
+        for j in rays:
+            if i % 2 == j % 2 and any(
+                    inside(tunnels, i, j + k) and inside(tunnels, i + 1, j + 1 - k)
+                    for k in (0, 1)):
+                yield i, j
+
+
+def split_pairs(word, tunnels):
+    return sum(1 for _ in splits(word, tunnels))
 
 
 def exchange(tunnels, cuts):
@@ -309,17 +316,23 @@ def residual_obstruction(word, tunnels):
 
 def split_fork(word, tunnels):
     """Find two incomparable rays split across the same enclosing ray."""
-    rays = [i for i, c in enumerate(word) if c in "NS"]
-
-    def split(i, j):
-        return i % 2 == j % 2 and any(
-            inside(tunnels, i, j + k) and inside(tunnels, i + 1, j + 1 - k)
-            for k in (0, 1))
-
-    for j in rays:
-        for i, k in combinations((i for i in rays if split(i, j)), 2):
-            if not split(i, k) and not split(k, i):
+    pairs = set(splits(word, tunnels))
+    for j in sorted({j for _, j in pairs}):
+        for i, k in combinations(sorted(i for i, r in pairs if r == j), 2):
+            if (i, k) not in pairs and (k, i) not in pairs:
                 return i, k, j
+    return None
+
+
+def split_level_obstruction(word, tunnels):
+    """Return a split pair and the nested columns with unequal levels."""
+    from sweep import levels
+    values = list(levels(word))
+    for i, j in splits(word, tunnels):
+        for a in (i, i + 1):
+            for g in (j, j + 1):
+                if inside(tunnels, a, g) and values[a] != values[g]:
+                    return i, j, a, g
     return None
 
 
@@ -385,6 +398,8 @@ def extensions(check_leaves=False, check_cuts=False):
                             raise SystemExit(f"Residual failure {residual} for {word} with {s}")
                         if (failure is None) != (split_fork(word, s) is None):
                             raise SystemExit(f"Fork disagreement for {word} with {s}")
+                        if failure is None and split_level_obstruction(word, s) is not None:
+                            raise SystemExit(f"Split level disagreement for {word} with {s}")
                         if (failure is None) != (leaf_spans(word, s) is not None):
                             raise SystemExit(f"Profile disagreement for {word} with {s}")
                         if failure is not None:

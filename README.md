@@ -47,6 +47,15 @@ sufficient to assemble a placement. [PackedForks.lean](MapFolding/PackedForks.le
 separates the remaining conjecture into local tests for minimum nesting
 and a repair problem for split forks.
 
+[PackedSplitLevels.lean](MapFolding/PackedSplitLevels.lean) reduces
+the converse to finding one minimum-nesting stack with no split fork
+and equal levels at corresponding endpoints of split pairs. For words
+with rays at both ends and no consecutive EW, these conditions are
+equivalent to the five span tests at minimum nesting.
+[PackedSqueeze.lean](MapFolding/PackedSqueeze.lean) and
+[PackedChildren.lean](MapFolding/PackedChildren.lean) prove the
+key exchange and the resulting restriction on child tunnels.
+
 [PackedCut.lean](MapFolding/PackedCut.lean) gives a sufficient repair
 criterion for the conjecture. [PackedForest.lean](MapFolding/PackedForest.lean)
 bounds the sizes of two branches of a split fork by counting rays leaving

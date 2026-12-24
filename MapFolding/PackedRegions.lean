@@ -105,7 +105,7 @@ theorem Join.bridge (h : Join s d x y) (lev : BoundaryLevels s) :
 
 /-- A ray starting inside the smaller tunnel of a turn cannot end
 in either of the two bands between its walls and the larger tunnel. -/
-private theorem turn_band (e : Ends i a b) (k : Ends j u v)
+theorem turn_band (e : Ends i a b) (k : Ends j u v)
     (page : i.val % 2 = j.val % 2) (ray : (w.get i).switchWalls = true)
     (turn : (w.get j).switchWalls = false) (au : Under s a u) (uv : Inner s u v)
     (bv : Inner s b v) (sep : Separate s u b) : False := by

@@ -485,6 +485,51 @@ The distinction matters even on NNN. In the stack with intervals
 with no fork. Column 2 exits column 0 on page 0 with level 2 instead
 of 0. This stack has two nested pairs and the minimum is zero.
 
+### Reducing the tests to split pairs
+
+[PackedSplitLevels.lean](MapFolding/PackedSplitLevels.lean) proves a
+sharper result for the words needed for completeness. Assume both
+end junctions are rays and there is no consecutive EW. In any stack
+minimizing nesting, `spans_iff_splits` says that the leaf walk works
+if and only if
+
+1. no two incomparable rays split across a common ray, and
+2. for each split pair, each inner column has the level of the outer
+   column containing it.
+
+Here is how minimality enters. Call a page *loose* at a tunnel if its
+junction there turns outwards or is absent. At least one page at each
+tunnel is not loose. Two outward turns would be an EW, and the
+endpoint columns each meet a ray.
+
+[PackedSqueeze.lean](MapFolding/PackedSqueeze.lean) proves that on
+the opposite page from a loose page, every nonempty prefix or suffix
+of the children in rank order has a link leaving it. Otherwise swap
+this block of whole subtrees past the adjacent wall. At an outward
+turn include the entire band up to and including the corresponding
+wall of the partner. This band is closed on the loose page by
+noncrossing. The moving block is closed on the other two pages.
+It loses its parent and gains no new container, contradicting minimality.
+
+Now exclude split forks and induct from the leaves up.
+[PackedChildren.lean](MapFolding/PackedChildren.lean) proves the chain
+test on both pages. On a page with a ray this follows from the fork
+test. At an inward turn all exits pass through the inner tunnel, so
+its chain test suffices. On a loose page, suppose the parent has any
+children. Applying the preceding exchange argument to all children
+gives an exit on the opposite page. Let `c` be the child carrying it.
+No sibling can lie on either side of `c`. Otherwise the siblings on
+that side would have to send a link somewhere on the opposite page.
+They cannot leave the parent by the chain test there. They cannot
+cross over `c` by noncrossing with the exit. Finally, they cannot link
+into `c` by the chain test inside `c` and noncrossing. Thus `c` is
+the only child, and the loose page inherits its chain test.
+
+The same induction transfers levels. At a ray use condition 2, and
+at an inward turn use equality of the two incident levels. The unique
+child at a loose page has the parent's level because the opposite
+page's exit has both levels. This proves the full boundary level test.
+
 ### Improving a stack by exchanging blocks
 
 [StackExchange.lean](MapFolding/StackExchange.lean) proves that two
@@ -527,17 +572,19 @@ of sizes `m` and `n` touched by the move, an optimum requires at least
   split count from 12 to 4, keeping nesting at 41. Lean verifies that
   the original stack admits no nested spans and the new one does.
 
-**Remaining step.** `solveAssignment_complete_of_forks` separates two
-open claims about minimum-nesting stacks. First, prove the two
-`Residual` tests using only minimum nesting. Second, show that a split
-fork admits a strictly improving exchange, possibly after neutral
-exchanges. These sufficient claims are stronger than the original
-extremal conjecture. The latter only requires the residual tests
-and absence of forks at a minimum of both counts.
+**Remaining step.** `solveAssignment_complete_of_splits` uses the
+existing reduction to words beginning with N, ending with a ray and
+having no EW. For each such foldable word it suffices to find one
+minimum-nesting stack with no split fork and matching levels along
+split pairs. One possible route is to prove that forks admit improving
+exchanges, possibly after neutral moves, and that a fork-free
+minimum-nesting stack has matching levels along every split pair.
 
 Run `python -B placement.py --cuts` to check the residual tests,
-compare fork detection and leaf profiles with the walk, and search
-for improvements in the 5,914-word family.
-All 1,806 failing minimum-nesting stacks admitted an immediate move.
+compare fork detection and leaf profiles with the walk, check split
+levels on passing stacks and search for improvements in the 5,914-word
+family. Every minimum-nesting stack passed the residual tests.
+All 1,806 failing minimum-nesting stacks had a fork and admitted an
+immediate improving move.
 The longer word NESNNNNSSSSNWSESNSNS in [test_sweep.py](test_sweep.py)
 has a stack where the search needs a neutral move first.

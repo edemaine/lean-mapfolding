@@ -32,6 +32,9 @@ import MapFolding.PackedBridges
 import MapFolding.PackedRegions
 import MapFolding.PackedTiles
 import MapFolding.PackedForks
+import MapFolding.PackedSqueeze
+import MapFolding.PackedChildren
+import MapFolding.PackedSplitLevels
 import MapFolding.PackedCut
 import MapFolding.PackedUniform
 import MapFolding.PackedForest

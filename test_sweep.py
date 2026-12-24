@@ -5,7 +5,7 @@ from unittest import TestCase
 
 from placement import (cut_moves, exchange, improving_path, leaf_spans, minimum_stacks,
                        nesting, placement, profile_obstruction, residual_obstruction,
-                       split_fork, split_pairs, stacks)
+                       split_fork, split_level_obstruction, split_pairs, stacks)
 from sweep import sweep
 
 
@@ -121,7 +121,12 @@ class SweepTest(TestCase):
                     self.assertGreater(nesting(stack), best)
                 if fork:
                     failures.add("fork")
+                if nesting(stack) == best and fork is None:
+                    self.assertIsNone(split_level_obstruction(word, stack))
         self.assertEqual(failures, {"unpaired", "level", "fork"})
+        wrapped = ((0, 3), (4, 7), (1, 2), (5, 6))
+        self.assertIsNone(split_fork("NNN", wrapped))
+        self.assertEqual(split_level_obstruction("NNN", wrapped), (2, 0, 2, 0))
 
     def test_simultaneous_transfer(self):
         word = "NESNNENSSESSNSSNWSSS"
