@@ -4,7 +4,8 @@ from itertools import combinations
 from unittest import TestCase
 
 from placement import (cut_moves, exchange, improving_path, leaf_spans, minimum_stacks,
-                       nesting, placement, profile_obstruction, split_pairs, stacks)
+                       nesting, placement, profile_obstruction, residual_obstruction,
+                       split_fork, split_pairs, stacks)
 from sweep import sweep
 
 
@@ -104,6 +105,23 @@ class SweepTest(TestCase):
         self.assertEqual(failures, {"direction", "incomparable", "level"})
         stack = ((1, 6), (8, 9), (10, 11), (0, 13), (2, 3), (4, 5), (7, 12))
         self.assertEqual(profile_obstruction("NSWENS", stack), ("level", 1, 0, 6))
+
+    def test_outlets_and_forks(self):
+        failures = set()
+        for word in ("", "NNN", "NWNENWN", "NSWENS", "NNSWSS", "NENSWENES"):
+            orders = list(stacks(word))
+            best = min(map(nesting, orders))
+            for stack in orders:
+                residual = residual_obstruction(word, stack)
+                fork = split_fork(word, stack)
+                self.assertEqual(leaf_spans(word, stack) is not None,
+                                 residual is None and fork is None)
+                if residual:
+                    failures.add(residual[0])
+                    self.assertGreater(nesting(stack), best)
+                if fork:
+                    failures.add("fork")
+        self.assertEqual(failures, {"unpaired", "level", "fork"})
 
     def test_simultaneous_transfer(self):
         word = "NESNNENSSESSNSSNWSSS"

@@ -282,6 +282,47 @@ def profile_obstruction(word, tunnels):
     return None
 
 
+def residual_obstruction(word, tunnels):
+    """Return a witness against Packed.Residual, independently of the walk."""
+    from sweep import levels
+    values = list(levels(word))
+    for g in range(len(tunnels)):
+        for page in (0, 1):
+            j = g if g % 2 == page else g - 1
+            paired = 0 <= j < len(word) and word[j] in "NS"
+            outlets = []
+            for i in range(page, len(word), 2):
+                left, right = inside(tunnels, i, g), inside(tunnels, i + 1, g)
+                if left != right:
+                    outlets.append(i if left else i + 1)
+            for a in outlets:
+                for b in outlets:
+                    if a != b and not inside(tunnels, a, b) and not inside(tunnels, b, a):
+                        if not paired:
+                            return "unpaired", g, page, a, b
+                        break
+                else:
+                    if values[a] != values[g]:
+                        return "level", g, page, a
+    return None
+
+
+def split_fork(word, tunnels):
+    """Find two incomparable rays split across the same enclosing ray."""
+    rays = [i for i, c in enumerate(word) if c in "NS"]
+
+    def split(i, j):
+        return i % 2 == j % 2 and any(
+            inside(tunnels, i, j + k) and inside(tunnels, i + 1, j + 1 - k)
+            for k in (0, 1))
+
+    for j in rays:
+        for i, k in combinations((i for i in rays if split(i, j)), 2):
+            if not split(i, k) and not split(k, i):
+                return i, k, j
+    return None
+
+
 def leaf_spans(word, tunnels):
     """Return canonical spans if all five conditions in PackedSpans hold."""
     from sweep import levels
@@ -339,6 +380,11 @@ def extensions(check_leaves=False, check_cuts=False):
                 if check_cuts:
                     for s in candidates:
                         failure = profile_obstruction(word, s)
+                        residual = residual_obstruction(word, s)
+                        if residual is not None:
+                            raise SystemExit(f"Residual failure {residual} for {word} with {s}")
+                        if (failure is None) != (split_fork(word, s) is None):
+                            raise SystemExit(f"Fork disagreement for {word} with {s}")
                         if (failure is None) != (leaf_spans(word, s) is not None):
                             raise SystemExit(f"Profile disagreement for {word} with {s}")
                         if failure is not None:

@@ -419,6 +419,72 @@ test handles both turns and rays. For example, NSWENS with intervals
 tests. Gap 1 lies inside 6 and gap 0 lies outside, but the levels of 1
 and 6 differ. This stack does not minimize nesting.
 
+### A local characterization by exits
+
+Fix a stack in the normalized phase (`first = false`). A junction
+between columns `a` and `b` is an exit from the strict interior of
+`g` if `a` lies strictly inside `g` and `b` does not. In particular
+`b` may be `g` itself. Record the exit at the geometric end of `a`
+where the junction occurs. [PackedTiles.lean](MapFolding/PackedTiles.lean)
+proves `spans_iff_ports`. The canonical walk works exactly when both
+of the following hold, with no minimality assumption.
+
+1. At each end of each `g`, the inside columns of the exits form a
+   chain under containment.
+2. Each such inside column has the level of `g`.
+
+For necessity, the inside column must touch the corresponding end
+of the enclosing span. Two positive spans touching that end from
+inside overlap, hence are nested. See [PackedPorts.lean](MapFolding/PackedPorts.lean).
+
+For sufficiency, build the placement recursively. Project links between
+distinct maximal subtrees to links between their roots. Each page
+gives a partial matching. Indeed, two links leaving the same branch on
+the same page leave through the same end by the level test. Their
+sources are nested, so noncrossing forces their targets to be nested
+too. The projected matching is still noncrossing in lower-wall order.
+
+A cycle of projected links would give two noncrossing perfect matchings
+on its vertices. Going from lower to higher rank raises the level by one
+on one page and drops it by one on the other. This is impossible.
+[SweepMeander.lean](MapFolding/SweepMeander.lean) contracts an arc
+between consecutive vertices, splicing the two arcs on the other page.
+Noncrossing and the signed level rule survive. The last two vertices
+would require opposite changes of level along the same edge.
+[PackedBridges.lean](MapFolding/PackedBridges.lean) applies this argument
+even when the original ray endpoints lie deep inside their branches.
+
+An exit from the entire region pins its branch to the corresponding
+boundary. [PackedRegions.lean](MapFolding/PackedRegions.lean) proves
+that a pinned end cannot also require a neighbour and that every
+proper nonempty subfamily has a pin or a link to its complement.
+The latter follows by taking a step of the word leaving that subfamily.
+[SweepPacking.lean](MapFolding/SweepPacking.lean) places a pinned
+branch first, or uses a free end if there are no pins. Its neighbour
+inherits the pin in the smaller problem. Wrap the parent around the
+result, using width one for a leaf. Shared junctions now agree on
+coordinates. Applying `Spans.canonical` gives the leaf walk.
+
+### Separating the split forks
+
+Group the exits of a tunnel by page (junction index modulo two).
+Once levels agree, this grouping is equivalent to grouping by end.
+If `g` itself meets a ray on the page, every exit on that page must
+split across this ray. Two incomparable exits therefore give a fork.
+[PackedForks.lean](MapFolding/PackedForks.lean) proves `spans_iff_forks`.
+The walk works exactly when there is no split fork and both remaining
+tests (`Residual`) pass.
+
+* On a page where `g` meets a turn or has no incident junction, the
+  inside columns of its exits form a chain.
+* An inside column comparable with every other inside column on its
+  page has the level of `g`.
+
+The distinction matters even on NNN. In the stack with intervals
+`[0,3] [4,7] [1,2] [5,6]`, the last ray splits across the first,
+with no fork. Column 2 exits column 0 on page 0 with level 2 instead
+of 0. This stack has two nested pairs and the minimum is zero.
+
 ### Improving a stack by exchanging blocks
 
 [StackExchange.lean](MapFolding/StackExchange.lean) proves that two
@@ -461,16 +527,17 @@ of sizes `m` and `n` touched by the move, an optimum requires at least
   split count from 12 to 4, keeping nesting at 41. Lean verifies that
   the original stack admits no nested spans and the new one does.
 
-**Remaining step.** It would suffice to show that any minimum-nesting
-stack failing one of the three tests admits a strictly improving move,
-possibly after neutral moves. This is a stronger requirement than the
-original extremal conjecture. [PackedCut.lean](MapFolding/PackedCut.lean)
-proves the conditional result `solveAssignment_complete_of_cuts`.
-The two questions are whether a failure forces a fork or another
-obstruction, and how to expose a movable block with enough split exits.
+**Remaining step.** `solveAssignment_complete_of_forks` separates two
+open claims about minimum-nesting stacks. First, prove the two
+`Residual` tests using only minimum nesting. Second, show that a split
+fork admits a strictly improving exchange, possibly after neutral
+exchanges. These sufficient claims are stronger than the original
+extremal conjecture. The latter only requires the residual tests
+and absence of forks at a minimum of both counts.
 
-Run `python -B placement.py --cuts` to compare the three tests with
-the leaf walk and search for improvements in the 5,914-word family.
+Run `python -B placement.py --cuts` to check the residual tests,
+compare fork detection and leaf profiles with the walk, and search
+for improvements in the 5,914-word family.
 All 1,806 failing minimum-nesting stacks admitted an immediate move.
 The longer word NESNNNNSSSSNWSESNSNS in [test_sweep.py](test_sweep.py)
 has a stack where the search needs a neutral move first.

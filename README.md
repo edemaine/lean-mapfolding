@@ -40,6 +40,13 @@ verifies the choice for NWNENWN.
 [PackedProfiles.lean](MapFolding/PackedProfiles.lean) gives an equivalent
 test using inclusion of sets of leaves and a local level condition.
 
+[PackedTiles.lean](MapFolding/PackedTiles.lean) proves a local equivalence
+for the normalized phase. On each end of each tunnel, the exits must be
+nested and their inside columns must have the tunnel's level. This is
+sufficient to assemble a placement. [PackedForks.lean](MapFolding/PackedForks.lean)
+separates the remaining conjecture into local tests for minimum nesting
+and a repair problem for split forks.
+
 [PackedCut.lean](MapFolding/PackedCut.lean) gives a sufficient repair
 criterion for the conjecture. [PackedForest.lean](MapFolding/PackedForest.lean)
 bounds the sizes of two branches of a split fork by counting rays leaving

@@ -25,6 +25,13 @@ import MapFolding.PackedSlide
 import MapFolding.PackedBoundary
 import MapFolding.PackedLevels
 import MapFolding.PackedProfiles
+import MapFolding.SweepMeander
+import MapFolding.SweepPacking
+import MapFolding.PackedPorts
+import MapFolding.PackedBridges
+import MapFolding.PackedRegions
+import MapFolding.PackedTiles
+import MapFolding.PackedForks
 import MapFolding.PackedCut
 import MapFolding.PackedUniform
 import MapFolding.PackedForest
