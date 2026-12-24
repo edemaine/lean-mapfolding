@@ -1,0 +1,214 @@
+# Constructing a stack by sweeping a ray diagram
+
+**Claim.** Every diagram passing `RayDiagram.check` has a static stack for
+its word. In fact, whenever two gaps overlap in a positive horizontal
+interval, the higher gap's tunnel contains the lower one's tunnel.
+
+This is a mathematical argument for the soundness direction. The companion
+[`sweep.py`](sweep.py) constructs the order. The general argument below has
+yet to be checked in Lean. The checked parts are the
+[counter criterion](MapFolding/SweepReservations.lean) and the
+[local page lemmas](MapFolding/SweepFaces.lean).
+
+## Events and counters
+
+Sweep from left to right. A gap is the stretch of one run between consecutive
+word points, including the two ends of the path among the points. Keep the
+gaps meeting the current open slab in decreasing height order, outermost
+first. Simplicity and matching give just three events.
+
+* A path endpoint inserts or removes one gap.
+* A vertical turn inserts or removes two consecutive gaps. No other run
+  crosses its connector.
+* A ray column replaces a nonempty suffix of the list by gaps at the same
+  heights. Indeed every lower run is marked, all with the same letter,
+  and stations never coincide with markers.
+
+Give each gap a counter, initially zero. Add a permanent outer frame above
+everything, also with a counter. A ray column increments the counter of
+the last **unchanged** gap, or the outer frame if none, by +1 for N and
+−1 for S. Only the top marker in the column can contribute to a visible
+balance, and it is visible precisely to this gap if there is one.
+
+If a gap is ever innermost, reset its counter during the **last** such
+slab to the negative of its remaining contributions. This is permitted
+precisely for uncovered gaps. All coordinates are integers, and a slab
+with no lower gap contains an uncovered unit interval. Conversely an
+uncovered unit interval lies in such a slab, since the sweep includes
+all the run endpoints. Thus at its right end every real gap has counter
+zero, by the reset or by the balance condition. This applies also to
+every member of a suffix about to move. The permanent frame never ends.
+
+## A book with three pages
+
+The spine is the ordered list of wall positions. The seam page joins the
+two walls of each real gap. The other two pages, numbered 0 and 1, carry
+the two row links of each junction. On one page two positions not incident
+to any chord on that page are in the same face if each chord contains
+both positions strictly between its ends or neither. Joining positions in
+the same face crosses no old chord on that page. A position immediately
+next to a free position has the same face as that position.
+
+Represent each live gap and the permanent frame by two positions. After
+each place a stack of virtual frames, one for each unit of its counter,
+all with the sign of that counter. Here “after” refers to the list from
+outermost to innermost. Each virtual frame also has two spine positions,
+but no seam or row links. All frames in the list nest strictly. An inactive
+real gap keeps its positions and all its chords forever.
+
+Each frame has a page, called its outgoing page. Start the permanent frame
+on page 0. A real child inherits the parent's page. A virtual child has
+the opposite page. For a sign and a page define the **side** by
+
+| outgoing page | N | S |
+| --- | --- | --- |
+| 0 | high | low |
+| 1 | low | high |
+
+The protected end of a virtual frame is the side for its sign and its
+**parent's** page. Negating the sign and switching pages preserves the side.
+
+Maintain the following invariants in addition to noncrossing on each page.
+
+1. The two positions of each live frame are free and in the same face on
+   its outgoing page. In that face one can also reach both ends of its
+   direct child if real, or the protected end of that child if virtual.
+2. The two slots immediately inside each frame, one next to each of its
+   positions, are in the same seam face. For a real frame this follows
+   from noncrossing with its seam. For a virtual or permanent frame no
+   seam separates its two positions.
+
+Initially there are just the two permanent positions. Use fresh positions
+in the indicated slots, retaining the relative order of all old positions.
+Fresh slots can hold any finite number of positions.
+
+## Updates
+
+**Birth.** Insert a real frame or pair of nested real frames just inside
+the parent, surrounding the old interior. When inserting below a gap use
+the innermost of its virtual frames as parent if it has any. The two slots
+agree on the seam page and on the parent's outgoing page, so the seams
+can be drawn and the new frames inherit that outgoing face, including
+access to the old child. For a pair, join low to low and high to high on
+the other page. Each link joins consecutive new positions on its flank,
+so it separates no old positions.
+
+**Death.** The disappearing frames are real and have no virtual frames
+of their own because their counters are zero. For a pair their common
+outgoing face allows low to low and high to high links. These disjoint
+links lie in the bands between the disappearing frames. Every surviving
+live position is outside both bands. The parent has access to the next
+child by transitivity through the disappearing frames. A single endpoint
+needs no links.
+
+**Reset.** There are no real descendants. Forget the old virtual frames
+below the gap and make the required new ones, each nestled in a single
+fresh slot immediately inside its parent. Both ends of each new frame
+therefore agree on every page. No chord is added.
+
+**Ray.** All moving frames are real with zero counters, so they have one
+outgoing page \(p\) and all their walls are in one face on \(p\), including
+the positions of their immediate parent \(P\). Let \(s\) be the side for the
+letter and \(p\). Replace the suffix by a fresh nested copy in one slot on
+side \(s\), using one of the following two rules.
+
+* **Push.** If \(P\) is real, permanent, or virtual with the same sign as the
+  letter, use the slot immediately inside \(P\) at side \(s\). Surround the
+  new copy with a fresh virtual frame in that same slot. Its protected end
+  is on side \(s\), beyond the whole new copy.
+* **Pop.** Otherwise \(P\) is virtual with opposite sign. Its protected end
+  is on side \(s\) by the table. Use the slot immediately **outside** that
+  end, still inside its parent. Remove \(P\) from the live list.
+
+In both cases every new wall is beyond all moving old walls on side \(s\),
+and is in their face on \(p\). Connect old to corresponding new walls in
+reverse spine order on \(p\). These links are nested and cross no old link.
+Reversal pairs the same heights and exchanges low and high walls. The
+new seams are nested in one fresh slot.
+
+The new copy has outgoing page \(1-p\). Its positions agree there since
+they occupy one old slot and all new links use \(p\). On a push, the new
+virtual frame agrees with the copy on \(1-p\), and its protected end is
+outside all the new links on \(p\), still accessible from \(P\). On a pop,
+the new copy inherits access on \(1-p\) from the protected end of \(P\)
+to its parent. All surviving ancestors enclose every new link, so no
+other required access changes. This proves the invariants. In particular
+the sizes of the moving suffixes at a push and its pop need not agree.
+
+For example, in [the NENSWENES drawing](MapFolding/SweepExamples.lean)
+the ceiling at height 4 spans [0,8]. At x = 1 a single S on height 2
+opens a reservation. The S at x = 3 is hidden from that ceiling by
+height 2. At x = 6 three N markers on heights 3, 2, and 1 move together,
+using the reservation. Only the one at height 3 counts toward that
+ceiling's balance. The two moves therefore cancel even though they
+produce different numbers of links. Run `python -B -m unittest test_sweep`
+to reproduce the ranks checked in Lean.
+
+## Reading the stack
+
+At a real gap the page on its geometric left is opposite its outgoing
+page on the right. This is explicit at a birth, and a ray switches the
+outgoing page. Thus the pages of junctions alternate in traversal order,
+regardless of traversal direction. If necessary exchange page names and
+reflect the spine together so junction zero uses page 0. This preserves
+the side table. For the empty word just use the unique tunnel.
+
+The gaps alive together are nested in decreasing height order, so turns
+have exactly the E and W containments. At a ray the side table gives
+precisely `RayStationStack.leftBelow false` after normalization. Turns
+preserve wall identities and rays exchange them. Assigning the initial
+upper wall to row zero and following these links therefore realizes the
+two rows of `Assignment.fromJunctions false`. Delete virtual and permanent
+positions and compress the real ones to ranks. No comparison changes.
+The three pages are noncrossing, which proves the claim by the tunnel
+wall characterization.
+
+## A local criterion for the converse
+
+Here is an equivalent way to test balance. It leaves a scheduling problem
+for the converse. Give the first gap level 0. Traverse the word, keeping
+the level at turns. At a ray add the sign of the letter (+1 for N, −1 for
+S) if traveling right, and subtract it if traveling left. These levels are
+fixed by the word. They are independent of the heights in the drawing.
+
+For any simple centerline with matching rays, balance on covered gaps is
+equivalent to both of these local conditions.
+
+* At a ray column, all old gaps in the moving suffix have the same level.
+  Consequently the new gaps also have a common level.
+* At a birth or death, the gaps entering or leaving have the same level
+  as the first unaffected gap immediately below them, if one exists.
+  Include path endpoints in this test.
+
+For necessity, use the counters above. Label each active gap by the sum
+of the counters **strictly above** it, including the permanent frame.
+The label is constant throughout its life. A reset takes place with
+nothing below. A birth inserts zero counters, a death removes zeros, and
+a ray changes a counter only above the suffix being replaced. The labels
+of a pair at a turn agree, and along a run from left to right the label
+changes by the ray sign. The path is connected, so these labels are the
+word levels plus one common constant. At the two types of events the
+required equalities follow from the zero counters.
+
+For sufficiency fix a covered gap. Follow the level of its immediate lower
+neighbor from left to right. It starts and ends at the level of the gap
+by the two local tests, including when the gap itself starts or ends at
+a ray column. An interior birth or death preserves the tracked level.
+An interior ray column changes it exactly when its top marker is visible
+to the gap, and then by the sign of the letter. Telescoping gives balance.
+
+So the missing step is to deduce a legal schedule of these events from
+the existence of a static order, with the two local tests and the usual
+order of the gaps at a turn. Such a schedule already yields coordinates.
+Number the events from left to right. When a run begins, insert it in
+a total height order of all runs seen so far between its live neighbors.
+The live order never swaps two runs, so these choices remain valid.
+
+A successful sweep may choose a different stack from a given witness,
+as the SWSES example in
+[`StackRayCoordinates.lean`](MapFolding/StackRayCoordinates.lean) illustrates.
+Even a pair of same-page ray links nested at both incident tunnels need
+not have matching levels. For NNN take the four intervals [1,2], [5,6],
+[0,3], [4,7]. The first ray sits inside the last at both ends, but their
+level pairs are (0,1) and (2,3). The single horizontal run is valid and
+has no aligned pair.

@@ -4,6 +4,19 @@ This Lake project develops Tom Morgan's algorithm for static flat foldability of
 mountain–valley-labeled two-row maps. Run `lake build` from this directory.
 [Map Folding, §§1–4 and Appendix A](https://erikdemaine.org/theses/tmorgan.pdf)
 
+## A sweep from diagrams to stacks
+
+[Sweep.md](Sweep.md) gives a constructive argument for soundness and a
+local formulation of the remaining converse. [sweep.py](sweep.py) is a
+standalone prototype for generating ranks from checked diagrams.
+[SweepReservations.lean](MapFolding/SweepReservations.lean) proves that the
+reservation stacks can finish empty exactly under the diagram's balance
+condition. [SweepFaces.lean](MapFolding/SweepFaces.lean) verifies the local
+noncrossing and access arguments for the ray and turn updates, given the
+required slots. [SweepExamples.lean](MapFolding/SweepExamples.lean) verifies a
+resulting stack where one ray moves a single tunnel and its partner moves
+three. The general wall-order construction still needs verification in Lean.
+
 ## Checked results
 
 - [Stack.lean](MapFolding/Stack.lean) specifies valid stacks by distinct layer ranks,

@@ -6,6 +6,9 @@ import MapFolding.HiddenTree
 import MapFolding.HiddenTreeWitness
 import MapFolding.HiddenTreeTour
 import MapFolding.RayDiagram
+import MapFolding.SweepReservations
+import MapFolding.SweepFaces
+import MapFolding.SweepExamples
 import MapFolding.DiagramSlice
 import MapFolding.RayNormalization
 import MapFolding.WordReversal
