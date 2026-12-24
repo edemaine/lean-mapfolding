@@ -17,6 +17,17 @@ required slots. [SweepExamples.lean](MapFolding/SweepExamples.lean) verifies a
 resulting stack where one ray moves a single tunnel and its partner moves
 three. The general wall-order construction still needs verification in Lean.
 
+For the converse, [SweepLevels.lean](MapFolding/SweepLevels.lean) proves
+that comparing neighboring levels at the two ends of each gap suffices
+for balance. [SweepStack.lean](MapFolding/SweepStack.lean) defines a
+horizontal placement of a stack and derives the page parity of aligned rays.
+[SweepRunOrder.lean](MapFolding/SweepRunOrder.lean) derives consistent heights
+and proves that a placement implies cached acceptance. The remaining step
+is to show that some stack of each foldable word admits a placement.
+[SweepPlacementExample.lean](MapFolding/SweepPlacementExample.lean) proves
+that two stacks minimizing nesting for NWNENWN give different answers
+to the placement problem.
+
 ## Checked results
 
 - [Stack.lean](MapFolding/Stack.lean) specifies valid stacks by distinct layer ranks,

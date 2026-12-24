@@ -212,3 +212,68 @@ not have matching levels. For NNN take the four intervals [1,2], [5,6],
 [0,3], [4,7]. The first ray sits inside the last at both ends, but their
 level pairs are (0,1) and (2,3). The single horizontal run is valid and
 has no aligned pair.
+
+## A sufficient condition on a static stack
+
+[Placement](MapFolding/SweepStack.lean) takes a static stack and one
+integer coordinate per word point. A gap is live in a unit interval if
+it spans that interval. There are five requirements.
+
+1. The gap endpoints occur in strict order according to their directions.
+2. Each station has its own coordinate, shared with no other word point.
+3. The live tunnels form a chain under containment in each unit interval.
+4. At a turn, no gap strictly between the incident tunnels continues
+   through the turn coordinate.
+5. In the first and last unit interval of each gap, its immediate inner
+   live neighbor, if present, has the same word level.
+
+These conditions suffice for acceptance. Here are the main steps of the
+Lean proof.
+
+* At a ray, the old and new tunnels are disjoint. A live tunnel inside
+  the old one cannot persist through the ray, since it would be disjoint
+  from the new tunnel. Thus every live descendant ends there too. Applying
+  condition 5 down the chain gives equal levels. Their parity is precisely
+  the page at the geometric right of each ending gap.
+* The relative order of two runs cannot reverse across adjacent unit
+  intervals. If only one changes gaps, reversal would nest its two disjoint
+  tunnels. If both change, their links use the same page. Noncrossing
+  forces the inner run to remain in the union of the two outer tunnels.
+  A reversal would contradict disjointness of these outer tunnels.
+* Consequently comparisons agree throughout the intersection of any
+  two run spans. [The interval order argument](MapFolding/SlabOrder.lean)
+  gives global heights. The stack then supplies matching and clearance.
+  [The level argument](MapFolding/SweepLevels.lean) above supplies balance.
+
+[Placement.solve](MapFolding/SweepRunOrder.lean) proves cached acceptance
+without any additional assumptions. For the full converse,
+`solveAssignment_complete_of_placements` leaves the existence of a
+placement for some stack of each foldable word with ray endpoints and
+both kinds of turn. The existence claim is open.
+
+### A tie at minimum nesting
+
+For [NWNENWN](MapFolding/SweepPlacementExample.lean), number the gaps
+0 through 7. Count each strictly nested pair once. Both of the following
+stacks minimize the count at eight.
+
+| Stack | Tunnel intervals in word order |
+| --- | --- |
+| Impossible to place | [1,2] [13,14] [8,15] [0,7] [4,5] [10,11] [9,12] [3,6] |
+| Placeable | [11,12] [13,14] [10,15] [0,9] [2,3] [6,7] [5,8] [1,4] |
+
+To see the lower bound, group tunnels by the four north rays into
+A = (0,1), B = (2,3), C = (4,5), D = (6,7). The turns put 1 in 2,
+4 in 3, and 5 in 6. On the common page of the north rays, if one
+member of a group is inside either tunnel of another group, its partner
+is also inside one of the two. Thus A lies in B, C lies in B, and
+C lies in D. The B and D tunnels containing 5 are comparable, giving
+one more group containment. Each of the four contributes two pairs.
+
+In the first stack disjointness of (0,2), (5,7), (1,4), and (3,5)
+forces the first three ray coordinates to coincide. The positive
+gap lengths and those disjointness constraints give
+`x₁ ≤ x₃ ≤ x₅ ≤ x₁` and `x₇ ≤ x₅`. Then gaps 1 and 6 must overlap,
+although their tunnels are disjoint. For the second stack the word
+points can be placed at `5,6,7,4,0,2,3,2,1`. Lean checks the minimum,
+the obstruction, and this placement.

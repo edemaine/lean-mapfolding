@@ -9,6 +9,10 @@ import MapFolding.RayDiagram
 import MapFolding.SweepReservations
 import MapFolding.SweepFaces
 import MapFolding.SweepExamples
+import MapFolding.SweepLevels
+import MapFolding.SweepStack
+import MapFolding.SweepRunOrder
+import MapFolding.SweepPlacementExample
 import MapFolding.DiagramSlice
 import MapFolding.RayNormalization
 import MapFolding.WordReversal
