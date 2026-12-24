@@ -28,6 +28,17 @@ is to show that some stack of each foldable word admits a placement.
 that two stacks minimizing nesting for NWNENWN give different answers
 to the placement problem.
 
+[PackedLeaves.lean](MapFolding/PackedLeaves.lean) removes the coordinate
+search for a stronger condition. Give each gap width equal to the number
+of innermost tunnels it contains, counting itself if innermost.
+[PackedSpans.lean](MapFolding/PackedSpans.lean) proves that a walk with
+these widths satisfying five conditions yields solver acceptance.
+[PackedChoice.lean](MapFolding/PackedChoice.lean) reduces completeness
+to the conjecture that a stack minimizing nesting and then split ray
+pairs passes these tests. [PackedExample.lean](MapFolding/PackedExample.lean)
+verifies the choice for NWNENWN. See [Sweep.md](Sweep.md) for the argument
+and the bounded search.
+
 ## Checked results
 
 - [Stack.lean](MapFolding/Stack.lean) specifies valid stacks by distinct layer ranks,

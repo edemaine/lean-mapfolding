@@ -1,4 +1,4 @@
-"""Finite experiments for Sweep.md. Run with a word, or --extensions."""
+"""Finite experiments for Sweep.md. Run with a word, --extensions or --leaves."""
 
 from collections import Counter
 from functools import cache
@@ -140,7 +140,62 @@ def minimum_stacks(word):
     return candidates
 
 
-def extensions():
+def inside(tunnels, i, j):
+    a, b = tunnels[i]
+    low, high = tunnels[j]
+    return low < a < b < high
+
+
+def split_pairs(word, tunnels):
+    """Count same-page ray pairs straddling both tunnels of the outer ray."""
+    rays = [i for i, c in enumerate(word) if c in "NS"]
+    return sum(1 for i in rays for j in rays if i % 2 == j % 2
+               and any(inside(tunnels, i, j + k) and inside(tunnels, i + 1, j + 1 - k)
+                       for k in (0, 1)))
+
+
+def leaf_spans(word, tunnels):
+    """Return canonical spans if all five conditions in PackedSpans hold."""
+    from sweep import levels
+    values = list(levels(word))
+    leaves = [i for i, (a, b) in enumerate(tunnels) if b == a + 1]
+    x = [0]
+    left, right = [], []
+    direction = 1
+    for i, c in enumerate(word + "*"):
+        width = sum(i == j or inside(tunnels, j, i) for j in leaves)
+        x.append(x[-1] + direction * width)
+        left.append(i + (direction < 0))
+        right.append(i + (direction > 0))
+        if c in "EW":
+            direction *= -1
+
+    points = "*" + word + "*"
+    for i, j in combinations(range(len(tunnels)), 2):
+        if inside(tunnels, j, i):
+            i, j = j, i
+        if inside(tunnels, i, j):
+            if not x[left[j]] <= x[left[i]] < x[right[i]] <= x[right[j]]:
+                return None
+            for side in (left, right):
+                if (points[side[i]] in "NS" and x[side[i]] == x[side[j]]
+                        and values[i] != values[j]):
+                    return None
+        elif x[left[i]] < x[right[j]] and x[left[j]] < x[right[i]]:
+            return None
+
+    for i, c in enumerate(word):
+        if c in "EW":
+            inner, outer = (i, i + 1) if c == "W" else (i + 1, i)
+            for j in range(len(tunnels)):
+                if (inside(tunnels, inner, j) and inside(tunnels, j, outer)
+                        and values[i] != values[j]):
+                    return None
+    base = min(x)
+    return tuple(v - base for v in x)
+
+
+def extensions(check_leaves=False):
     words = {"NWNENWN"}
     for _ in range(4):
         words = {w[:i] + c + w[i:] for w in words
@@ -152,7 +207,13 @@ def extensions():
             candidates = minimum_stacks(word)
             if candidates:
                 foldable += 1
-                if not any(placement(word, s) for s in candidates):
+                if check_leaves:
+                    scores = [(split_pairs(word, s), s) for s in candidates]
+                    best = min(score for score, _ in scores)
+                    for score, s in scores:
+                        if score == best and leaf_spans(word, s) is None:
+                            raise SystemExit(f"Leaf spans failed for {word} with {s}")
+                elif not any(placement(word, s) for s in candidates):
                     raise SystemExit(f"No minimum stack admits a placement for {word}")
         print(len(word), len(words), foldable, flush=True)
 
@@ -160,6 +221,8 @@ def extensions():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--extensions"]:
         extensions()
+    elif sys.argv[1:] == ["--leaves"]:
+        extensions(check_leaves=True)
     else:
         word = "NWNENWN" if len(sys.argv) == 1 else sys.argv[1].upper()
         if set(word) - set("NSEW"):

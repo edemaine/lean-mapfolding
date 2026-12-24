@@ -3,7 +3,7 @@
 from itertools import combinations
 from unittest import TestCase
 
-from placement import minimum_stacks, nesting, placement
+from placement import leaf_spans, minimum_stacks, nesting, placement, split_pairs
 from sweep import sweep
 
 
@@ -71,3 +71,17 @@ class SweepTest(TestCase):
         self.assertEqual(placement(word, good), (5, 6, 7, 4, 0, 2, 3, 2, 1))
         self.assertEqual(len(candidates), 7)
         self.assertEqual(sum(placement(word, s) is not None for s in candidates), 5)
+        self.assertEqual(split_pairs(word, bad), 4)
+        self.assertEqual(split_pairs(word, good), 1)
+        self.assertIsNone(leaf_spans(word, bad))
+        self.assertEqual(leaf_spans(word, good), (2, 3, 4, 2, 0, 1, 2, 1, 0))
+
+    def test_leaf_spans(self):
+        for word in ("", "S", "EW", "SWSES", "NNWNENS", "NENSWENES", "NENWNNSESNNSWSSWN"):
+            with self.subTest(word=word):
+                candidates = minimum_stacks(word)
+                best = min(split_pairs(word, s) for s in candidates)
+                for s in candidates:
+                    if split_pairs(word, s) == best:
+                        self.assertIsNotNone(leaf_spans(word, s))
+                        self.assertIsNotNone(placement(word, s))

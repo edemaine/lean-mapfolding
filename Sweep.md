@@ -305,3 +305,92 @@ The search stops on the first foldable word that has no placeable
 minimum stack. In the experiment, 2,903 of 5,914 words had a stack,
 and every one of those 2,903 had a placeable minimum stack. This
 conjecture is stronger than the existence statement needed for completeness.
+
+## Computing spans directly from a stack
+
+There is a stronger sufficient condition for which the horizontal
+coordinates are determined by the stack. Call a tunnel a *leaf* if it
+contains no other tunnel. Count the leaves in each tunnel, including
+the tunnel itself if it is a leaf. Walk the word, taking a horizontal
+step of this length for each gap, starting rightward and reversing at
+each turn. The result gives a span for each gap. For a word of length
+n the Lean walk starts at n+1 to allow leftward steps. The Python
+experiment uses signed coordinates and translates the minimum to zero.
+
+[Spans](MapFolding/PackedSpans.lean) allows coincident stations and
+requires five properties of the coarse coordinates.
+
+1. Every gap has positive length in the prescribed direction.
+2. Gaps with overlapping interiors have nested tunnels.
+3. Containment of tunnels implies containment of their spans.
+4. At a turn, all tunnels strictly between the two incident tunnels
+   have the level of the turn.
+5. When two nested spans share a left or right endpoint and the inner
+   gap has a ray there, their levels agree.
+
+### Why counting leaves suffices
+
+Suppose any coordinates satisfy these properties. Replace each coordinate
+by the number of leaf spans beginning strictly to its left. The difference
+between the new endpoints of a gap counts exactly its leaves. Indeed a
+leaf starting in its half-open span overlaps it, hence lies inside it or
+equals it. Conversely, every descendant leaf starts in that span.
+
+Compression preserves the first four properties. For the fifth, a ray
+strictly inside a span stays strictly inside. Both its incident gaps
+overlap that span, and neither can contain it since both terminate at
+the interior point. Each therefore contributes at least one leaf on
+its own side. This rules out new endpoint coincidences involving rays
+inside a containing gap. The compressed coordinates agree with the walk
+up to translation by induction along the word.
+[PackedLeaves.lean](MapFolding/PackedLeaves.lean) proves this equivalence
+for a fixed stack. It concerns nested spans, a stronger requirement than
+the original placement test.
+
+### Separating the stations
+
+At a shared coordinate, keep the rays in the center. Put stations where
+gaps end to the left, and stations where gaps begin to the right. On each
+side, order stations from the center outward by increasing lower-wall
+rank of their outermost incident tunnel. This only shrinks spans, and a
+large enough scale preserves every strict inequality.
+
+For a turn, every intermediate tunnel reaches the same coarse endpoint
+by containment. Condition 4 puts its endpoint on the same page. The
+noncrossing links then force its partner, if present, to be intermediate
+too, and the junction to be a turn. Its station moves farther from the
+center, clearing the connector. At a refined endpoint any live descendant
+must reach the same coarse endpoint. A ray there gives equal levels by
+condition 5. A descendant station reaching that far must have an outer
+partner at least as high as the gap in the containment order, giving equal
+levels by condition 4 or by the turn itself.
+[PackedStations.lean](MapFolding/PackedStations.lean) and
+[PackedSpans.lean](MapFolding/PackedSpans.lean) prove the refinement and
+cached acceptance.
+
+### Which stack to choose
+
+Count a *split pair* when two rays are on the same page and the two
+tunnels of one lie one apiece inside those of the other. For nested spans,
+these are exactly the pairs of distinct rays sharing a coordinate.
+Consequently two distinct rays splitting across the same outer pair
+must form a split pair themselves. [PackedAlignment.lean](MapFolding/PackedAlignment.lean)
+proves both claims. In the impossible NWNENWN stack, rays 0 and 4 split
+across ray 2 but fail this last test.
+
+Minimize the number of nested pairs first, then minimize split pairs
+among the ties. [PackedChoice.lean](MapFolding/PackedChoice.lean) proves
+that every ray–E–ray–W–ray factor forces its middle ray to split across
+at least one flanking ray. This lower bound proves that the good
+NWNENWN stack is optimal with counts (8,1). The bad stack has counts
+(8,4). The good stack gives the walk `8,9,10,8,6,7,8,7,6`.
+[PackedExample.lean](MapFolding/PackedExample.lean) verifies acceptance
+from that walk.
+
+**Open conjecture.** Every stack minimizing both counts in this order
+satisfies the five span properties under the leaf walk. The theorem
+`solveAssignment_complete_of_best` makes the remaining hypothesis
+explicit. A single successful stack per foldable word would suffice.
+The experiment `python -B placement.py --leaves` checked every tied
+optimum on the same 5,914-word family as above. All passed for the
+2,903 words with at least one stack.

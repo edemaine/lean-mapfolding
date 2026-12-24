@@ -13,6 +13,12 @@ import MapFolding.SweepLevels
 import MapFolding.SweepStack
 import MapFolding.SweepRunOrder
 import MapFolding.SweepPlacementExample
+import MapFolding.PackedStations
+import MapFolding.PackedSpans
+import MapFolding.PackedLeaves
+import MapFolding.PackedChoice
+import MapFolding.PackedAlignment
+import MapFolding.PackedExample
 import MapFolding.DiagramSlice
 import MapFolding.RayNormalization
 import MapFolding.WordReversal
