@@ -488,9 +488,11 @@ See [Sweep.md](Sweep.md) for the general proof and the bounded search.
   Repeated subdivisions of accepted words of length at most six give
   certified positive instances of arbitrary length.
 - [TurnContraction.lean](MapFolding/TurnContraction.lean) removes two
-  consecutive east or west turns in any static folding. It exchanges
-  the intervening wall bands and reconnects the entering crease while
-  preserving laminarity and noncrossing.
+  consecutive east or west turns in any static folding.
+  [TurnBands.lean](MapFolding/TurnBands.lean) proves the order properties
+  of the wall exchange. [EastContraction.lean](MapFolding/EastContraction.lean)
+  uses it to reconnect the entering crease while preserving laminarity
+  and noncrossing. Reversal gives the west case.
 - [RayTurnBalance.lean](MapFolding/RayTurnBalance.lean) contracts any triple
   of equal turns in a checked ray diagram, preserving all three checks.
   [RayTurnSubdivision.lean](MapFolding/RayTurnSubdivision.lean) derives
@@ -723,12 +725,14 @@ See [Sweep.md](Sweep.md) for the general proof and the bounded search.
   must fit inside the first descent's tunnel. The first place it could
   enter the containment chain forces crossing links. In a ray diagram,
   connector clearance forces a bounding ray to reach an unmarked run.
-- [AlternatingValleys.lean](MapFolding/AlternatingValleys.lean) rules out
-  one or more consecutive E W pairs bounded by rays, with an optional W
+- [AlternatingValleyObstruction.lean](MapFolding/AlternatingValleyObstruction.lean)
+  rules out one or more consecutive E W pairs bounded by rays, with an optional W
   before the pairs or E after them. The first peak must exceed its neighbor
   and the final peak must exceed its neighbor. In both models an interior
   minimum is impossible. The stack proof uses same-side turns, and the
   diagram proof uses connector clearance.
+  [AlternatingValleys.lean](MapFolding/AlternatingValleys.lean) finds such
+  a block around any E W between rays after equal turns are cancelled.
 - [MarkedValley.lean](MapFolding/MarkedValley.lean) treats a ray, an E
   turn, an arbitrary sequence of rays, a W turn, and another ray.
   At least one bounding ray must agree with a middle ray in both label

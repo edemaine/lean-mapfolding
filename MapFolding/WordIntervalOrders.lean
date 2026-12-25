@@ -1,6 +1,5 @@
 import MapFolding.TunnelInsertion
 import MapFolding.WordReversal
-import Mathlib.Tactic
 
 /-! A fold of a contiguous subword defines a partial wall order on the
 original word. The starting phase and the cut parities are transported
