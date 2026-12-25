@@ -1,4 +1,3 @@
-import MapFolding.BoundaryFiniteCaps
 import MapFolding.SearchCost
 
 /-! Map-level word-RAM cost accounting for `solveAssignment`, closing the
@@ -23,6 +22,11 @@ bound of `4000000020 * (n + 1) ^ 9`. -/
 namespace MapFolding.GluingCandidate
 
 open Cslib.Algorithms.Lean
+
+/-- Read the local junction labels of a two-row map and run the cached
+gluing search if every junction is odd. -/
+def solveAssignment {n : Nat} (mv : Assignment (n + 1)) : Bool :=
+  (mv.junctions.map solveWordCached).getD false
 
 /-- Read the four crease labels incident to interior vertex `j`:
 1 unit each for the four crease accesses plus 1 unit for the `j.succ` index

@@ -730,18 +730,49 @@ private def scheduleOpWork (sep : Separation vertices ports) {α : Type} (q : Sc
     | .separate _ _ => 72
     | .compare _ _ => 8⟩
 
+private def runFreeMAcc {Q : Type → Type} {α : Type}
+    (run : {β : Type} → Q β → Work β) : Cslib.FreeM Q α → Nat → Work α
+  | .pure a, n => ⟨a, n⟩
+  | .liftBind op cont, n =>
+    let r := run op
+    runFreeMAcc run (cont r.ret) (n + r.time)
+
+private def runFreeM {Q : Type → Type} {α : Type}
+    (run : {β : Type} → Q β → Work β) (program : Cslib.FreeM Q α) : Work α :=
+  runFreeMAcc run program 0
+
+private theorem runFreeMAcc_eq {Q : Type → Type} {α : Type}
+    (run : {β : Type} → Q β → Work β) (program : Cslib.FreeM Q α) (n : Nat) :
+    runFreeMAcc run program n =
+      ⟨(program.liftM run).ret, n + (program.liftM run).time⟩ := by
+  induction program generalizing n with
+  | pure a =>
+    exact TimeM.ext rfl (Nat.add_zero n).symm
+  | lift_bind op cont ih =>
+    change runFreeMAcc run (cont (run op).ret) (n + (run op).time) =
+      ⟨(run op >>= fun x => (cont x).liftM run).ret,
+        n + (run op >>= fun x => (cont x).liftM run).time⟩
+    rw [ih, TimeM.ret_bind, TimeM.time_bind]
+    exact TimeM.ext rfl (Nat.add_assoc n (run op).time _)
+
+private theorem runFreeM_eq {Q : Type → Type} {α : Type}
+    (run : {β : Type} → Q β → Work β) (program : Cslib.FreeM Q α) :
+    runFreeM run program = program.liftM run := by
+  rw [runFreeM, runFreeMAcc_eq]
+  exact TimeM.ext rfl (Nat.zero_add _)
+
 /-- Rank the table entries and sort the ranks. In addition to the
 queries, charge state-list creation, rank records, and the merge-sort
 splits. The comparator charge includes the merge step. -/
 def scheduleWork (sep : Separation vertices ports) : Work (List (State vertices ports)) := do
   TimeM.tick (8 * (vertices * ports) + 4 * vertices + 4 * splitVisits (vertices * ports))
-  (scheduleQueries vertices ports).liftM (scheduleOpWork sep)
+  runFreeM (scheduleOpWork sep) (scheduleQueries vertices ports)
 
 theorem scheduleWork_ret (sep : Separation vertices ports)
     (active : Fin vertices → Fin ports → Bool) (leaf openEdge : Fin vertices → Fin vertices → Bool)
     (root : Fin vertices → Bool) :
     (scheduleWork sep).ret = schedule (Oracles.ofSeparation sep active leaf openEdge root) := by
-  simp only [scheduleWork, TimeM.ret_bind, queryWork_ret (fun {_} q => scheduleOpWork sep q)
+  simp only [scheduleWork, TimeM.ret_bind, runFreeM_eq, queryWork_ret (fun {_} q => scheduleOpWork sep q)
     (ScheduleQuery.answer sep) (fun _ => rfl), eval_scheduleQueries sep active leaf openEdge root]
 
 theorem scheduleWork_bound (sep : Separation vertices ports) :
@@ -759,7 +790,7 @@ theorem scheduleWork_bound (sep : Separation vertices ports) :
     cost.trans calls
   have splitting := splitVisits_bound (vertices * ports)
   have comparisons := Cslib.Query.mergeSortCountBound_le_mul_clog (vertices * ports)
-  simp only [scheduleWork, TimeM.time_bind, TimeM.time_tick]
+  simp only [scheduleWork, TimeM.time_bind, TimeM.time_tick, runFreeM_eq]
   omega
 
 end MapFolding.HiddenTree

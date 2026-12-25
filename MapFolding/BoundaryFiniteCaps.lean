@@ -1,6 +1,6 @@
 import MapFolding.BoundaryCaps
 import MapFolding.AcceptedBalance
-import MapFolding.SearchCost
+import MapFolding.AssignmentCost
 
 /-! The two finite walls of an inactive trace segment. -/
 
@@ -449,11 +449,6 @@ theorem solveWordCached_iff_indexed_diagram (w : List Junction) :
 end MapFolding.GluingCandidate.AcceptedGap
 
 namespace MapFolding.GluingCandidate
-
-/-- Read the local junction labels of a two-row map and run the cached
-gluing search if every junction is odd. -/
-def solveAssignment {n : Nat} (mv : Assignment (n + 1)) : Bool :=
-  (mv.junctions.map solveWordCached).getD false
 
 theorem solveAssignment_iff_diagram {n : Nat} (mv : Assignment (n + 1)) :
     solveAssignment mv = true ↔
