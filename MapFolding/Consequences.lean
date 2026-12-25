@@ -1,6 +1,5 @@
-import MapFolding.Correctness
 import MapFolding.CeilingCapOrders
-import MapFolding.Exact
+import MapFolding.ExactAgreement
 import MapFolding.NorthForkReduction
 
 /-! Consequences that connect the decision theorem and the sweep
@@ -23,15 +22,6 @@ namespace GluingCandidate
 
 theorem remainingNorthAfterForks : RemainingNorthAfterForks :=
   solveAssignment_complete_iff_remaining_north_after_forks.mp solveAssignment_complete
-
-variable {n : Nat}
-
-/-- The gluing solver and the separate SAT reference agree on every
-fully labelled nonempty map. -/
-theorem solveAssignment_eq_exact (mv : Assignment (n + 1)) :
-    solveAssignment mv = Exact.solve mv := by
-  have h := (solveAssignment_correct mv).trans (Exact.solve_iff mv).symm
-  cases a : solveAssignment mv <;> cases b : Exact.solve mv <;> simp_all
 
 end GluingCandidate
 

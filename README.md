@@ -68,10 +68,13 @@ the [cached search bound](MapFolding/SearchCost.lean).
 The word version is `solveWordCached_iff_flatFoldable`.
 `flatFoldable_iff_diagram` proves equivalence with the existence of
 a checked ray diagram for either initial seam.
-[Consequences.lean](MapFolding/Consequences.lean) also proves
-`solveAssignment_eq_exact`, agreement with the separate SAT reference
-on every nonempty map, and `remainingNorthAfterForks`, the last
-case of the earlier reduction.
+[ExactAgreement.lean](MapFolding/ExactAgreement.lean) proves that both
+algorithms agree with the separate SAT reference on every nonempty map.
+The theorems are `solveAssignment_eq_exact` and
+`solveAssignmentFast_eq_exact`. To check them independently of the
+earlier reductions, build `+MapFolding.ExactAgreement:olean`.
+[Consequences.lean](MapFolding/Consequences.lean) re-exports both and
+proves `remainingNorthAfterForks`, the last case of the earlier reduction.
 
 ## Rechecking with a memory limit
 
