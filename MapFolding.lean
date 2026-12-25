@@ -61,6 +61,13 @@ import MapFolding.PackedRayCount
 import MapFolding.PackedGuarded
 import MapFolding.PackedGuardedExample
 import MapFolding.PackedPeakCut
+import MapFolding.PackedStrictFan
+import MapFolding.PackedZones
+import MapFolding.PackedZoneDescent
+import MapFolding.PackedZoneCompact
+import MapFolding.PackedFanEscape
+import MapFolding.PackedFan
+import MapFolding.PackedFanImprove
 import MapFolding.PackedRootReturns
 import MapFolding.PackedExposedPeak
 import MapFolding.PackedRootGraph

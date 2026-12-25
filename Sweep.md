@@ -1001,6 +1001,48 @@ splits occur, or three guarded rays lie within a single visit.
 Excluding one return direction and separating every such triple
 by a crossing suffices for acceptance with ray endpoints.
 
+### Moving a family of nested rays
+
+Fix a ray `j` with endpoints `x` and `y`. A set of moving columns lies
+entirely on the side of `x` facing `y`. Preserve the wall order within the
+set and within its complement. There are two ways to insert the set as
+one block.
+
+* If its boundary consists of `j` and all rays splitting across `j`, with
+  the `y` ends moving, place the block immediately outside `x`. Any new
+  container of a moving column also encloses `x`. Both ends of any step
+  touching that column then lie inside the container. This creates no
+  split and removes every split with `j` as the inner ray.
+  [PackedFan.lean](MapFolding/PackedFan.lean) and
+  [PackedFanImprove.lean](MapFolding/PackedFanImprove.lean) prove this.
+  [PackedFanEscape.lean](MapFolding/PackedFanEscape.lean) deduces a
+  necessary exit from any proposed moving region when `j` has an ancestor.
+* If the boundary consists of all strict descendants of `j` and both
+  ends of `j` stay fixed, insert the block immediately inside `x` instead.
+  Now `x` itself can be a new container. Both ends of every descendant
+  lie inside it, so every split across `j` disappears. This contradicts
+  minimum split count whenever there is a descendant.
+  [PackedStrictFan.lean](MapFolding/PackedStrictFan.lean)
+
+Partition the wall order into consecutive intervals called zones, keeping
+both walls of each column in one zone. The exposure argument above still
+works, and split pairs always cross the same zones.
+[PackedZones.lean](MapFolding/PackedZones.lean) and
+[PackedZoneCompact.lean](MapFolding/PackedZoneCompact.lean) show how to
+update the partition after the first insertion. Assign the moving block
+to the zone of `x`. This deletes the crossings of `j` and its descendants
+and leaves every other crossing unchanged.
+
+[PackedZoneDescent.lean](MapFolding/PackedZoneDescent.lean) proves that it
+suffices to make this deletion when a nonterminal crossing is next to a
+terminal one in the crossing sequence. Indeed, take a terminal descendant
+of any nonterminal crossing. It is spanned, so the prefix and suffix
+arguments give nonterminal crossings on both sides of it. Take the
+closest one on either side. Each is next to a terminal crossing. At
+least one of these two subtrees omits the other nonterminal crossing.
+Deleting that subtree leaves a nonterminal crossing in a strictly
+shorter sequence, contradicting induction.
+
 **Remaining step.** `solveAssignment_complete_of_no_forks` uses the
 existing reduction to words beginning with N, ending with a ray and
 having no EW. For each such foldable word it suffices to find one
