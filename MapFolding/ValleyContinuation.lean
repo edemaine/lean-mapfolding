@@ -13,11 +13,11 @@ theorem accepted_and_folded_of_arranged_valley_continuation (first : Bool)
     {left middle : List Ray} {v : Int} (hasLeft : left ≠ [])
     (fit : Arrangable 0 v left.reverse middle) (suffix : List Junction)
     (noValley : ¬ [.east, .west] <+ suffix) :
-    let w := (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west]) ++ suffix
+    let w := (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west]) ++ suffix
     solveWordCached w = true ∧ FlatFoldable (Assignment.fromJunctions first w.get) := by
-  let core := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west]
+  let core := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west]
   let Witness (u : List Junction) :=
-    (∃ pre last, word (pre ++ [last]) = u ∧ check (pre ++ [last]) = true ∧
+    (∃ (pre : List Run) (last : Run), word (pre ++ [last]) = u ∧ check (pre ++ [last]) = true ∧
       ∀ s ∈ pre, s.height < last.height) ∧
     ∀ first, ∃ layout : TunnelWallOrder first u.get,
       ([] : List Ray) = [] → ∀ i ≠ Fin.last u.length, InsideTunnel (wallInterval layout.wallRank i)
@@ -41,9 +41,9 @@ theorem solveWordCached_iff_flatFoldable_of_valley_continuation (first : Bool)
     (left middle right : List Ray) (suffix : List Junction)
     (hasLeft : left ≠ []) (hasRight : right ≠ [])
     (noValley : ¬ [.east, .west] <+ suffix) (noRight : ¬ ∃ v, Arrangable 0 v right middle.reverse) :
-    let w := (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right) ++ suffix
+    let w := (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels right) ++ suffix
     solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) := by
-  let valley := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right
+  let valley := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels right
   let w := valley ++ suffix
   change solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get)
   by_cases matched : ∃ v, Arrangable 0 v left.reverse middle
@@ -61,7 +61,7 @@ theorem solveWordCached_iff_flatFoldable_of_valley_continuation (first : Bool)
       (valleyLabels right ++ suffix) (continued right)
     let good (u : List Junction) := solveWordCached u = true ∧ FlatFoldable (Assignment.fromJunctions first u.get)
     have result : good w := by
-      rw [show w = (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west]) ++
+      rw [show w = (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west]) ++
         (valleyLabels right ++ suffix) by simp [w,valley,List.append_assoc]]
       exact ⟨accepted, folded⟩
     exact ⟨fun _ => result.2, fun _ => result.1⟩
@@ -76,7 +76,7 @@ turns before its east turns, in either traversal direction. -/
 def ArrangedValleyContinuation (w : List Junction) : Prop :=
   ∃ (left middle : List Ray) (suffix : List Junction) (v : Int),
     left ≠ [] ∧ Arrangable 0 v left.reverse middle ∧ (¬ [.east, .west] <+ suffix) ∧
-    let shape := (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west]) ++ suffix
+    let shape := (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west]) ++ suffix
     w = shape ∨ reverseWord w = shape
 
 theorem ArrangedValleyContinuation.accepted_and_folded {w : List Junction}

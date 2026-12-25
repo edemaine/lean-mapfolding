@@ -49,7 +49,7 @@ private theorem solveWordCached_iff_foldable_of_valley_or_terminal (first : Bool
     (leading trailing : List Junction) (left middle right : List Ray)
     (leadingTurns : ∀ j ∈ leading, j = .east ∨ j = .west)
     (trailingTurns : ∀ j ∈ trailing, j = .east ∨ j = .west) :
-    let core := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right
+    let core := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels right
     let w := leading ++ (core ++ trailing)
     solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) := by
   let correct (w : List Junction) :=
@@ -57,30 +57,30 @@ private theorem solveWordCached_iff_foldable_of_valley_or_terminal (first : Bool
   change correct _
   by_cases hasLeft : left = []
   · subst left
-    let core := valleyLabels middle ++ [.west] ++ valleyLabels right
+    let core := valleyLabels middle ++ [Junction.west] ++ valleyLabels right
     have noEast : .east ∉ core := by
       simp only [core, List.mem_append, List.mem_singleton]
       rintro ((inMiddle | wrong) | inRight)
       · exact no_turn_in_ray_labels rfl inMiddle
       · cases wrong
       · exact no_turn_in_ray_labels rfl inRight
-    have shape : leading ++ ((valleyLabels [] ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right) ++ trailing) =
-        (leading ++ [.east]) ++ (core ++ trailing) := by simp [core, valleyLabels, List.append_assoc]
+    have shape : leading ++ ((valleyLabels [] ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels right) ++ trailing) =
+        (leading ++ [Junction.east]) ++ (core ++ trailing) := by simp [core, valleyLabels, List.append_assoc]
     have turns (j : Junction) (mem : j ∈ leading ++ [.east]) : j = .east ∨ j = .west :=
       (List.mem_append.mp mem).elim (leadingTurns j) (fun h => Or.inl (List.mem_singleton.mp h))
     rw [shape]
     exact solveWordCached_iff_flatFoldable_of_cone_core first _ core trailing turns trailingTurns (Or.inl noEast)
   by_cases hasRight : right = []
   · subst right
-    let core := valleyLabels left ++ [.east] ++ valleyLabels middle
+    let core := valleyLabels left ++ [Junction.east] ++ valleyLabels middle
     have noWest : .west ∉ core := by
       simp only [core, List.mem_append, List.mem_singleton]
       rintro ((inLeft | wrong) | inMiddle)
       · exact no_turn_in_ray_labels rfl inLeft
       · cases wrong
       · exact no_turn_in_ray_labels rfl inMiddle
-    have shape : leading ++ ((valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels []) ++ trailing) =
-        leading ++ (core ++ ([.west] ++ trailing)) := by simp [core, valleyLabels, List.append_assoc]
+    have shape : leading ++ ((valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels []) ++ trailing) =
+        leading ++ (core ++ ([Junction.west] ++ trailing)) := by simp [core, valleyLabels, List.append_assoc]
     have turns (j : Junction) (mem : j ∈ [.west] ++ trailing) : j = .east ∨ j = .west :=
       (List.mem_append.mp mem).elim (fun h => Or.inr (List.mem_singleton.mp h)) (trailingTurns j)
     rw [shape]
@@ -91,7 +91,7 @@ private theorem solveWordCached_iff_foldable_of_valley_or_terminal (first : Bool
 /-- A word with one east turn and no other turn consists of two ray runs. -/
 theorem exists_east_labels_of_at_most_one_turn (w : List Junction)
     (few : (w.filter (fun j => !j.switchWalls)).length ≤ 1) (east : .east ∈ w) :
-    ∃ left right : List Ray, w = valleyLabels left ++ [.east] ++ valleyLabels right := by
+    ∃ left right : List Ray, w = valleyLabels left ++ [Junction.east] ++ valleyLabels right := by
   have eastIn : .east ∈ w.filter (fun j => !j.switchWalls) := List.mem_filter.mpr ⟨east,rfl⟩
   have same : w.filter (fun j => !j.switchWalls) = [.east] :=
     ((List.singleton_sublist.mpr eastIn).eq_of_length_le few).symm
@@ -140,7 +140,7 @@ has three ray runs separated by those two turns. -/
 theorem exists_valley_labels_of_at_most_two_turns (w : List Junction)
     (few : (w.filter (fun j => !j.switchWalls)).length ≤ 2) (valley : [.east,.west] <+ w) :
     ∃ left middle right : List Ray,
-      w = valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right := by
+      w = valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels right := by
   have filtered : [.east,.west] <+ w.filter (fun j => !j.switchWalls) := by
     simpa [Junction.switchWalls] using valley.filter (fun j => !j.switchWalls)
   have read : w.filter (fun j => !j.switchWalls) = [.east,.west] :=
@@ -152,7 +152,7 @@ west-east peak between three ray runs. -/
 theorem exists_peak_labels_of_at_most_two_turns (w : List Junction)
     (few : (w.filter (fun j => !j.switchWalls)).length ≤ 2) (peak : [.west,.east] <+ w) :
     ∃ left middle right : List Ray,
-      w = valleyLabels left ++ [.west] ++ valleyLabels middle ++ [.east] ++ valleyLabels right := by
+      w = valleyLabels left ++ [Junction.west] ++ valleyLabels middle ++ [Junction.east] ++ valleyLabels right := by
   have filtered : [.west,.east] <+ w.filter (fun j => !j.switchWalls) := by
     simpa [Junction.switchWalls] using peak.filter (fun j => !j.switchWalls)
   exact exists_ray_runs_of_two_turns ((filtered.eq_of_length_le (by simpa using few)).symm)

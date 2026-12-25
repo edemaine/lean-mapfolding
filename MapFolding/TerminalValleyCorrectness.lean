@@ -240,10 +240,10 @@ theorem solveWordCached_iff_flatFoldable_of_valley_core (first : Bool) (leading 
     (left middle right : List Ray) (nonemptyLeft : left ≠ []) (nonemptyRight : right ≠ [])
     (leadingTurns : ∀ j ∈ leading, j = .east ∨ j = .west)
     (trailingTurns : ∀ j ∈ trailing, j = .east ∨ j = .west) :
-    let core := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right
+    let core := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels right
     let w := leading ++ (core ++ trailing)
     solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) := by
-  let core := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right
+  let core := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels right
   let w := leading ++ (core ++ trailing)
   change solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get)
   rw [flatFoldable_iff_prepend_terminal_turns first leading (core ++ trailing) leadingTurns,
@@ -277,7 +277,7 @@ has an anchored arrangement on one of its outer runs. -/
 theorem arranged_valley_factor_of_solveWordCached {w : List Junction}
     {left middle right : List Ray} (accepted : solveWordCached w = true)
     (nonemptyLeft : left ≠ []) (nonemptyRight : right ≠ [])
-    (factor : (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right) <:+: w) :
+    (factor : (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels right) <:+: w) :
     (∃ v, Arrangable 0 v left.reverse middle) ∨ (∃ v, Arrangable 0 v right middle.reverse) := by
   obtain ⟨leading, trailing, eq⟩ := factor
   obtain ⟨runs, reads, checked⟩ := (AcceptedGap.solveWordCached_iff_diagram w).mp accepted
@@ -306,8 +306,8 @@ theorem arranged_valley_factor_of_solveWordCached {w : List Junction}
 of any accepted word. -/
 theorem solveWordCached_valley_factor {w : List Junction} {left middle right : List Ray}
     (accepted : solveWordCached w = true) (nonemptyLeft : left ≠ []) (nonemptyRight : right ≠ [])
-    (factor : (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right) <:+: w) :
-    solveWordCached (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right) = true :=
+    (factor : (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels right) <:+: w) :
+    solveWordCached (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels right) = true :=
   (solveWordCached_iff_arrangable_valley left middle right nonemptyLeft nonemptyRight).mpr
     (arranged_valley_factor_of_solveWordCached accepted nonemptyLeft nonemptyRight factor)
 
