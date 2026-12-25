@@ -51,6 +51,25 @@ a checked ray diagram for either initial seam.
 on every nonempty map, and `remainingNorthAfterForks`, the last
 case of the earlier reduction.
 
+## Rechecking with a memory limit
+
+For a serial build, [checks/build.py](checks/build.py) sets
+`LEAN_NUM_THREADS=1` and gives each project module the Lean options
+`-j1 -M2048`. It uses a temporary Lake configuration. With no target
+it builds the full library. To build and independently replay just
+the two algorithms and their correctness proofs, run
+
+```sh
+python -B checks/build.py +MapFolding.FastCorrectness:olean
+lake env lean -j1 -M2048 --run checks/Replay.lean
+```
+
+[Replay.lean](checks/Replay.lean) reads the compiled import graph,
+checks for project axioms and unresolved proofs, and replays project
+declarations in Lean's kernel starting from the external imports.
+Lean's replay routine skips unsafe and partial implementation declarations.
+Other roots may be supplied as module names after the script name.
+
 ## Running the solver
 
 Use [FastSearch.lean](MapFolding/FastSearch.lean) for execution.
