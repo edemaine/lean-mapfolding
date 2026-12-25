@@ -68,6 +68,12 @@ the [cached search bound](MapFolding/SearchCost.lean).
 The word version is `solveWordCached_iff_flatFoldable`.
 `flatFoldable_iff_diagram` proves equivalence with the existence of
 a checked ray diagram for either initial seam.
+`flatFoldable_iff_decoded_diagram` states the geometric criterion
+directly on crease labels. A map folds exactly when some checked
+drawing spells the word decoded from the map. After a successful
+decode, [`flatFoldable_iff_core_diagram`](MapFolding/FastCorrectness.lean)
+lets the drawing spell the reduced word instead.
+
 [ExactAgreement.lean](MapFolding/ExactAgreement.lean) proves that both
 algorithms agree with the separate SAT reference on every nonempty map.
 The theorems are `solveAssignment_eq_exact` and

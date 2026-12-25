@@ -50,6 +50,19 @@ theorem solveAssignment_correct (mv : Assignment (n + 1)) :
     solveAssignment mv = true ↔ FlatFoldable mv :=
   ⟨solveAssignment_sound mv, solveAssignment_complete mv⟩
 
+/-- The diagram criterion directly on crease labels. Decoding in the
+first conjunct also rules out any vertex with even mountain parity. -/
+theorem flatFoldable_iff_decoded_diagram (mv : Assignment (n + 1)) :
+    FlatFoldable mv ↔ ∃ runs, mv.junctions = some (RayDiagram.word runs) ∧
+      RayDiagram.check runs = true := by
+  rw [← solveAssignment_correct, solveAssignment]
+  cases mv.junctions with
+  | none => simp
+  | some w =>
+    change solveWordCached w = true ↔ _
+    rw [AcceptedGap.solveWordCached_iff_diagram]
+    simp only [Option.some.injEq, eq_comm (a := w)]
+
 theorem solveAssignment_eq_false_iff (mv : Assignment (n + 1)) :
     solveAssignment mv = false ↔ ¬ FlatFoldable mv := by
   rw [← solveAssignment_correct mv, Bool.not_eq_true]

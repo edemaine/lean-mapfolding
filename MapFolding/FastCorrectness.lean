@@ -48,6 +48,16 @@ theorem solveWordFast_iff_flatFoldable (first : Bool) (w : List Junction) :
 
 variable {n : Nat}
 
+/-- After a successful decode, a drawing for the reduced word suffices
+and exists precisely when the original assignment has a valid stack. -/
+theorem flatFoldable_iff_core_diagram {mv : Assignment (n + 1)} {w : List Junction}
+    (decoded : mv.junctions = some w) :
+    FlatFoldable mv ↔ ∃ runs, RayDiagram.word runs = Preprocess.core w ∧
+      RayDiagram.check runs = true := by
+  rw [← solveAssignment_correct, solveAssignment, decoded,
+    ← AcceptedGap.solveWordCached_iff_diagram, Preprocess.core_eq]
+  rfl
+
 theorem solveAssignmentFast_eq (mv : Assignment (n+1)) :
     solveAssignmentFast mv = solveAssignment mv := by
   rw [solveAssignmentFast, funext solveWordFast_eq, solveAssignment]
