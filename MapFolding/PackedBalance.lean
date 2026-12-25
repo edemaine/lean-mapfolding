@@ -145,9 +145,9 @@ decreasing_by
   have := depth_lt (R.mem ‹x ∈ S›)
   omega
 
-/-- On a minimum-nesting stack, nesting the exits page by page
+/-- At minimum nesting within the fork-free class or globally, nesting the exits page by page
 already forces agreement of all boundary levels. -/
-theorem Chains.levels (chain : Chains s) (minim : Shallow s) : BoundaryLevels s := by
+theorem Chains.levels_of_reduced (chain : Chains s) (minim : ReducedNesting s) : BoundaryLevels s := by
   obtain ⟨S,R⟩ := roots_exist s (fun _ => True)
   obtain ⟨h,t⟩ := R.balance (.inl rfl) chain (R.top_open chain minim) (fun x _ => chain.branch x)
   have fixed (a : Column w) : h a - level w a = h 0 - level w 0 := by
@@ -161,6 +161,15 @@ theorem Chains.levels (chain : Chains s) (minim : Shallow s) : BoundaryLevels s 
   have := fixed a
   have := fixed g
   omega
+
+theorem Chains.levels (chain : Chains s) (minim : Shallow s) : BoundaryLevels s :=
+  chain.levels_of_reduced minim.reduced
+
+theorem ReducedNesting.spans (minim : ReducedNesting s) (free : ForkFree s)
+    (supp : Supported s) : Spans s (walk s) := by
+  have chain : Chains s := minim.chains free supp
+  have lev := chain.levels_of_reduced minim
+  exact (spans_iff_ports s).mpr ⟨ChainAt.linear lev chain,lev⟩
 
 theorem spans_iff_chains (minim : Shallow s) : Spans s (walk s) ↔ Chains s := by
   refine ⟨fun h => h.chainAt,fun chain => ?_⟩
@@ -191,5 +200,35 @@ theorem solveAssignment_complete_of_forkFree
   obtain ⟨s,minim,free⟩ := choose w head tail noEW old
   have supp := supported_of_no_EW s (by rw [head]; rfl) tail noEW
   exact ⟨s,minim,free,free.splitLevels minim supp⟩
+
+open List in
+/-- Existence of a fork-free stack is enough. Its nesting, levels
+and canonical walk need not satisfy any further hypotheses. -/
+theorem exists_spans_iff_exists_forkFree
+    (head : w.head?.any Junction.switchWalls = true)
+    (tail : w.getLast?.any Junction.switchWalls = true) (noEW : ¬ [.east,.west] <:+: w) :
+    (∃ s : TunnelWallOrder false w.get, Spans s (walk s)) ↔
+    (∃ s : TunnelWallOrder false w.get, ForkFree s) := by
+  constructor
+  · rintro ⟨s,h⟩
+    exact ⟨s,fun _ _ _ => h.no_fork⟩
+  · rintro ⟨s,free⟩
+    obtain ⟨t,h,minim⟩ := free.reduce
+    exact ⟨t,minim.spans h (supported_of_no_EW t head tail noEW)⟩
+
+open List in
+theorem solveAssignment_complete_of_no_forks
+    (choose : ∀ w : List Junction, w.head? = some .north →
+      w.getLast?.any Junction.switchWalls = true → ¬ [.east,.west] <:+: w →
+      TunnelWallOrder false w.get →
+      ∃ s : TunnelWallOrder false w.get, ForkFree s)
+    {n : Nat} (mv : Assignment (n+1)) (folded : FlatFoldable mv) :
+    solveAssignment mv = true := by
+  refine solveAssignment_complete_iff_no_long_alternating_runs.mpr ?_ mv folded
+  intro w _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ noEW _ _ head tail _ flat
+  obtain ⟨old⟩ := (flatFoldable_iff_tunnelWallOrder false w.get).mp flat
+  obtain ⟨s,span⟩ := (exists_spans_iff_exists_forkFree (by rw [head]; rfl) tail noEW).mpr
+    (choose w head tail noEW old)
+  exact span.solve
 
 end MapFolding.RayDiagram.Sweep.Packed

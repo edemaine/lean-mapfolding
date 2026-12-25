@@ -57,10 +57,10 @@ private theorem agree (minim : Shallow s) (free : ForkFree s) (supp : Supported 
       obtain ⟨i,b,m,_⟩ := ox.link
       omega
     have tight := supp.tight l hp
-    obtain ⟨a,o⟩ := l.opposite hp minim ox.inner
+    obtain ⟨a,o⟩ := l.opposite hp minim.reduced ox.inner
     obtain ⟨c,cg,ac⟩ := child_above o.inner
     have chain := minim.chains free supp
-    have xc := l.only_child hp minim (chain g _) (chain c _) cg o ac ox.inner
+    have xc := l.only_child hp minim.reduced (chain g _) (chain c _) cg o ac ox.inner
     exact (inside_level xc cg.1 ox ih).trans
       ((inside_level ac cg.1 o ih).symm.trans (tight_level levels tight ih o))
   · exact tight_level levels l ih

@@ -169,12 +169,41 @@ local instance (s : TunnelWallOrder first w.get) (a b : Column w) : Decidable (I
   unfold Inner InsideTunnel
   infer_instance
 
+/-- A refinement by copy indices cannot introduce a fork. Under a
+common surviving parent, each side still has the parent's index. -/
+theorem ForkFree.refine_copies {z : TunnelWallOrder first w.get} {idx : Column w → Int}
+    (free : ForkFree s) (sub : ∀ a b, Inner z a b ↔ Inner s a b ∧ idx a = idx b) :
+    ForkFree z := by
+  intro i k j ij kj ne
+  have old ⦃x y⦄ (h : Inner z x y) := ((sub _ _).mp h).1
+  have ends : Ends j j.castSucc j.succ := .inl ⟨rfl,rfl⟩
+  have sep := ends.ray_apart ij.2.1 s
+  have retain {x y} (xy : Inner s x y)
+      (l : Inner z x j.castSucc ∨ Inner z x j.succ)
+      (r : Inner z y j.castSucc ∨ Inner z y j.succ) : Inner z x y := by
+    refine (sub _ _).mpr ⟨xy,?_⟩
+    rcases l with a | a <;> rcases r with b | b
+    · exact ((sub _ _).mp a).2.trans ((sub _ _).mp b).2.symm
+    · exact (sep.out (.inr (old a)) (.inr (xy.trans (old b)))).elim
+    · exact (sep.out (.inr (xy.trans (old b))) (.inr (old a))).elim
+    · exact ((sub _ _).mp a).2.trans ((sub _ _).mp b).2.symm
+  have lift {i k} (l : Split z i j) (r : Split z k j) (ik : Split s i k) : Split z i k := by
+    have a : Inner z i.castSucc j.castSucc ∨ Inner z i.castSucc j.succ :=
+      l.2.2.2.imp And.left And.left
+    by_contra no
+    rcases ik.2.2.2 with ⟨h,_⟩ | ⟨h,_⟩
+    · exact l.separate r no (.inl ⟨rfl,rfl⟩)
+        (.inl (retain h a (r.2.2.2.imp And.left And.left)))
+    · exact l.separate r no (.inr ⟨rfl,rfl⟩)
+        (.inl (retain h a (r.2.2.2.symm.imp And.right And.right)))
+  exact (free (ij.mono old) (kj.mono old) ne).imp (lift ij kj) (lift kj ij)
+
 theorem Forest.constant (F : Forest s r) (chain : ∀ x p, ChainAt s x p)
-    (minim : Shallow s) (a : Column w) : tag r a = tag r (r a) := by
+    (minim : ReducedNesting s) (a : Column w) : tag r a = tag r (r a) := by
   by_contra diff
   obtain ⟨z,sub⟩ := F.unroll chain
   have lost := (F.under a).resolve_left (fun e => diff (congrArg _ e))
-  apply (minim z).not_gt
+  apply (minim z (fun h => h.refine_copies sub)).not_gt
   unfold nesting
   apply Finset.card_lt_card
   refine ⟨fun m h => Finset.mem_filter.mpr ⟨Finset.mem_univ _,
@@ -184,7 +213,7 @@ theorem Forest.constant (F : Forest s r) (chain : ∀ x p, ChainAt s x p)
     (h (x := (a,r a)) (Finset.mem_filter.mpr ⟨Finset.mem_univ _,lost⟩))).2).2
 
 theorem Forest.reflect (F : Forest s r) (chain : ∀ x p, ChainAt s x p)
-    (minim : Shallow s) (e : Ends i a b) (ne : r a ≠ r b) :
+    (minim : ReducedNesting s) (e : Ends i a b) (ne : r a ≠ r b) :
     tag r (r a) + tag r (r b) = ((i.val % 2 : Nat) : Int) := by
   rw [← F.constant chain minim a,← F.constant chain minim b]
   rcases e with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩

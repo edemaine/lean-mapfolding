@@ -199,7 +199,7 @@ private theorem ChildOf.slice (cg : ChildOf s c g) (d f : Bool) (x : Column w) :
     apply xg
     apply wall_inner (d := f) <;> cases d <;> simp [Slice,sideCut] at h <;> omega
 
-theorem Loose.opposite (l : Loose s g p) (hp : p < 2) (minim : Shallow s)
+theorem Loose.opposite (l : Loose s g p) (hp : p < 2) (minim : ReducedNesting s)
     (ag : Inner s a g) : ∃ x, Outlet s g (1-p) x := by
   have interior (x : Column w) (f : Bool) :
       Slice s g false (wallAt s true g) (wallAt s f x) ↔ Inner s x g := by
@@ -212,7 +212,7 @@ theorem Loose.opposite (l : Loose s g p) (hp : p < 2) (minim : Shallow s)
 /-- A sibling on either side would force a link across that side of
 the child. The link can neither pass over the outlet, enter the child,
 nor leave the parent independently of the outlet. -/
-theorem Loose.only_child (l : Loose s g p) (hp : p < 2) (minim : Shallow s)
+theorem Loose.only_child (l : Loose s g p) (hp : p < 2) (minim : ReducedNesting s)
     (top : ChainAt s g (1-p)) (below : ChainAt s c (1-p))
     (cg : ChildOf s c g) (o : Outlet s g (1-p) a) (ac : Under s a c)
     (ug : Inner s u g) : Under s u c := by
@@ -273,7 +273,7 @@ theorem Supported.tight (supp : Supported s) (l : Loose s g p) (hp : p < 2) : ¬
   have ne : i.val % 2 ≠ p := fun eq => out (l e eq)
   exact fun h => out (h e (by omega))
 
-theorem Shallow.chains (minim : Shallow s) (free : ForkFree s) (supp : Supported s)
+theorem ReducedNesting.chains (minim : ReducedNesting s) (free : ForkFree s) (supp : Supported s)
     (g : Column w) (p : Nat) : ChainAt s g p := by
   have ih : ∀ c, Inner s c g → ∀ q, ChainAt s c q :=
     fun c _ q => minim.chains free supp c q
@@ -294,6 +294,10 @@ decreasing_by
   have := bounded s c
   have := depth_lt ‹Inner s c g›
   omega
+
+theorem Shallow.chains (minim : Shallow s) (free : ForkFree s) (supp : Supported s)
+    (g : Column w) (p : Nat) : ChainAt s g p :=
+  minim.reduced.chains free supp g p
 
 theorem spans_iff_supported {s : TunnelWallOrder false w.get}
     (minim : Shallow s) (supp : Supported s) :

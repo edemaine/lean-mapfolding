@@ -592,6 +592,28 @@ because the endpoint offsets below the separating link are zero.
 The word is a path, so these levels equal the word levels up to a
 single additive constant.
 
+### Removing the minimum-nesting hypothesis
+
+For words with rays at both ends and no EW,
+`exists_spans_iff_exists_forkFree` proves that a stack passing all five
+span tests exists exactly when a fork-free stack exists. The two stacks
+can differ. Starting from any fork-free stack, minimize nesting **among
+fork-free stacks**. Both operations used in the proof preserve fork
+freedom.
+
+* In the loose-page exchange, every lost containment has its outer
+  tunnel cut by the wall block. All such tunnels contain or equal the
+  parent. If one containment of a split survives, noncrossing forces
+  the other to survive too. Otherwise both inner columns would lie
+  on one side, impossible since the move creates no containment.
+  Losing both is impossible because the two outer tunnels are disjoint.
+  Thus the split relation is unchanged.
+* Unrolling can erase splits. Suppose two rays still split across
+  the same outer ray. If they were comparable before, take a nested
+  pair of their columns. Both must lie on the same side of the outer
+  ray, so both have that side's copy index. The nesting survives,
+  hence so does comparability.
+
 ### Improving a stack by exchanging blocks
 
 [StackExchange.lean](MapFolding/StackExchange.lean) proves that two
@@ -634,13 +656,12 @@ of sizes `m` and `n` touched by the move, an optimum requires at least
   split count from 12 to 4, keeping nesting at 41. Lean verifies that
   the original stack admits no nested spans and the new one does.
 
-**Remaining step.** `solveAssignment_complete_of_forkFree` uses the
+**Remaining step.** `solveAssignment_complete_of_no_forks` uses the
 existing reduction to words beginning with N, ending with a ray and
 having no EW. For each such foldable word it suffices to find one
-minimum-nesting stack with no split fork. One possible route is to
-prove that forks admit improving exchanges, possibly after neutral
-moves. This would also settle the stronger claim for every minimizer
-of the two counts on these words.
+stack with no split fork. A repair can increase nesting arbitrarily.
+One possible route is to minimize the number of split pairs alone and
+prove that forks admit improving exchanges, possibly after neutral moves.
 
 Run `python -B placement.py --cuts` to check the residual tests,
 compare fork detection and leaf profiles with the walk, check split

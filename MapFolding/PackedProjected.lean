@@ -38,7 +38,7 @@ theorem Roots.fixed (roots : Roots s (fun _ => True) S) {r} (F : Forest s r)
   exact (F.same ax).trans (depth_inj s (le_antisymm (F.under x).low ru.low))
 
 theorem Roots.top_open (roots : Roots s (fun _ => True) S) (chain : Chains s)
-    (minim : Shallow s) : OpenSides s S := by
+    (minim : ReducedNesting s) : OpenSides s S := by
   obtain ⟨r,F⟩ := forest_exists s
   have reflect {x y p} (mx : x ∈ S) (my : y ∈ S) (b : Bridge s p x y) :
       tag r x + tag r y = (p : Int) := by

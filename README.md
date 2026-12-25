@@ -58,9 +58,11 @@ key exchange and the resulting restriction on child tunnels.
 
 [PackedBalance.lean](MapFolding/PackedBalance.lean) proves that
 the level condition follows from the absence of split forks at
-minimum nesting for these words. The remaining existence claim in
-`solveAssignment_complete_of_forkFree` is to find one minimum-nesting
-stack with no split fork for each foldable word in the reduced family.
+minimum nesting for these words. It also proves that any fork-free
+stack can be replaced by one passing all five span tests. The remaining
+claim in `solveAssignment_complete_of_no_forks` is to find one fork-free
+stack for each foldable word in the reduced family, with no restriction
+on nesting.
 
 [PackedCut.lean](MapFolding/PackedCut.lean) gives a sufficient repair
 criterion for the conjecture. [PackedForest.lean](MapFolding/PackedForest.lean)

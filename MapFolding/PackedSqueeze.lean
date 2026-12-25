@@ -15,6 +15,25 @@ variable {w : List Junction} {first : Bool} {s : TunnelWallOrder first w.get}
 def Shallow (s : TunnelWallOrder first w.get) :=
   ∀ t : TunnelWallOrder first w.get, nesting s ≤ nesting t
 
+/-- Minimize nesting subject to keeping fork freedom if it holds. -/
+def ReducedNesting (s : TunnelWallOrder first w.get) :=
+  ∀ t : TunnelWallOrder first w.get, (ForkFree s → ForkFree t) → nesting s ≤ nesting t
+
+theorem Shallow.reduced (h : Shallow s) : ReducedNesting s := fun t _ => h t
+
+theorem ForkFree.reduce (free : ForkFree s) :
+    ∃ t : TunnelWallOrder first w.get, ForkFree t ∧ ReducedNesting t := by
+  classical
+  have ex : ∃ n, ∃ t : TunnelWallOrder first w.get, ForkFree t ∧ nesting t = n :=
+    ⟨_,s,free,rfl⟩
+  obtain ⟨t,ft,eq⟩ := Nat.find_spec ex
+  exact ⟨t,ft,fun z h => eq.trans_le (Nat.find_min' ex ⟨z,h ft,rfl⟩)⟩
+
+theorem Split.mono {z : TunnelWallOrder first w.get} (sp : Split z i j)
+    (sub : ∀ ⦃x y⦄, Inner z x y → Inner s x y) : Split s i j := by
+  refine ⟨sp.1,sp.2.1,sp.2.2.1,?_⟩
+  exact sp.2.2.2.imp (And.imp (fun h => sub h) (fun h => sub h)) (And.imp (fun h => sub h) (fun h => sub h))
+
 def Loose (s : TunnelWallOrder first w.get) (g : Column w) (p : Nat) :=
   ∀ ⦃i u⦄, Ends i g u → i.val % 2 = p → Inner s g u
 
@@ -102,13 +121,60 @@ local instance (s : TunnelWallOrder first w.get) (a b : Column w) : Decidable (I
   unfold Inner InsideTunnel
   infer_instance
 
-private theorem cannot_shrink (minim : Shallow s) (ok : e.Allowed s.toRank)
+/-- A lost nesting must have its outer tunnel cut by the wall block. -/
+private theorem cut_of_loss (ok : e.Allowed s.toRank) (full : ∀ a, whole s e (!d) a)
+    (ab : Inner s a b) (lost : ¬ Inner (exchanged s e ok) a b) : ¬ whole s e d b := by
+  intro wh
+  by_cases mb : member s e (!d) b
+  · exact lost ((unchanged ok (full a) (full b)
+      (iff_of_true (block_downward full ab mb) mb)).mpr ab)
+  by_cases ma : member s e (!d) a
+  · have dis (r) (h : e.block (!d) r) : ¬ e.block d r := by
+      cases d <;> simp [Exchange.block] at h ⊢ <;> omega
+    have low := dis _ ma
+    have high := dis _ ((full a).mp ma)
+    have mid : ¬ member s e d b := by
+      intro yes
+      have top := wh.mp yes
+      have ord := s.ordered a
+      cases d <;> simp only [member,Exchange.block,Bool.false_eq_true,↓reduceIte,
+        Inner,InsideTunnel,wallInterval,Fin.lt_def] at yes top ord ab low <;> omega
+    exact lost ((unchanged ok (iff_of_false low high) wh (iff_of_false low mid)).mpr ab)
+  exact lost ((unchanged ok (full a) (full b) (iff_of_false ma mb)).mpr ab)
+
+/-- Shrinking cannot destroy a split. Losing one containment forces
+the loss of the other, but a single branch cannot meet both sides. -/
+private theorem squeeze_split (ok : e.Allowed s.toRank) (full : ∀ a, whole s e (!d) a)
+    (keep : ∀ b, ¬ whole s e d b → Under s g b)
+    (sub : ∀ ⦃x y⦄, Inner (exchanged s e ok) x y → Inner s x y)
+    (sp : Split s i j) : Split (exchanged s e ok) i j := by
+  by_contra no
+  have cut {x u v} (endpt : x = i.castSucc ∨ x = i.succ) (ends : Ends j u v)
+      (old : Inner s x u) : Under s g u := by
+    apply keep
+    apply cut_of_loss ok full old
+    intro hit
+    have either : Inner (exchanged s e ok) i.castSucc u ∨
+        Inner (exchanged s e ok) i.succ u := by rcases endpt with rfl | rfl <;> tauto
+    obtain ⟨l,r⟩ := (split_or_same ends sp.1 sp.2.1 sp.2.2.1 either).resolve_left no
+    exact sp.not_both (ends.imp And.left And.left) (sub l) (sub r)
+  have l : Ends j j.castSucc j.succ := .inl ⟨rfl,rfl⟩
+  have r : Ends j j.succ j.castSucc := .inr ⟨rfl,rfl⟩
+  apply (l.ray_apart sp.2.1 s).out (u := g)
+  · rcases sp.2.2.2 with ⟨a,_⟩ | ⟨_,a⟩
+    · exact cut (.inl rfl) l a
+    · exact cut (.inr rfl) l a
+  · rcases sp.2.2.2 with ⟨_,a⟩ | ⟨a,_⟩
+    · exact cut (.inr rfl) r a
+    · exact cut (.inl rfl) r a
+
+private theorem cannot_shrink (minim : ReducedNesting s) (ok : e.Allowed s.toRank)
     (full : ∀ a, whole s e (!d) a) (keep : ∀ b, ¬ whole s e d b → Under s g b)
     (within : ∀ a, member s e (!d) a → Inner s a g)
     (hit : e.block d (wallAt s d g)) (ma : member s e (!d) a) : False := by
   classical
   let z := exchanged s e ok
-  have sub {x y} (l : Inner z x y) : Inner s x y := by
+  have sub ⦃x y⦄ (l : Inner z x y) : Inner s x y := by
     rcases new_container ok full l with old | ⟨mx,k⟩
     · exact old
     rw [Bool.not_not] at k
@@ -119,7 +185,11 @@ private theorem cannot_shrink (minim : Shallow s) (ok : e.Allowed s.toRank)
     cases d
     · exact fun h => (e.reverse_blocks hit ma).not_ge h.1.le
     · exact fun h => (e.reverse_blocks hi hit).not_ge h.2.le
-  apply (minim z).not_gt
+  have preserve : ForkFree s → ForkFree z := by
+    intro free i k j ij kj ne
+    exact (free (ij.mono sub) (kj.mono sub) ne).imp
+      (squeeze_split ok full keep sub) (squeeze_split ok full keep sub)
+  apply (minim z preserve).not_gt
   unfold nesting
   apply Finset.card_lt_card
   refine ⟨fun _ m => Finset.mem_filter.mpr ⟨Finset.mem_univ _,sub (Finset.mem_filter.mp m).2⟩,?_⟩
@@ -150,7 +220,7 @@ private theorem band_partial (gv : Under s g v)
 def Slice (s : TunnelWallOrder first w.get) (g : Column w) (d : Bool) (t r : Nat) :=
   if d then t ≤ r ∧ r < wallAt s true g else wallAt s false g < r ∧ r < t
 
-theorem Loose.escape (l : Loose s g p) (hp : p < 2) (minim : Shallow s)
+theorem Loose.escape (l : Loose s g p) (hp : p < 2) (minim : ReducedNesting s)
     (lt : wallAt s false g < t) (le : t ≤ wallAt s true g)
     (full : ∀ x, Slice s g d t (wallAt s false x) ↔ Slice s g d t (wallAt s true x))
     (ma : Slice s g d t (wallAt s false a)) :
