@@ -81,6 +81,17 @@ to finding a stack with fewer splits in that case.
 and finds an innermost branching tunnel with a cut separating two groups.
 Each group has exits on both pages and no internal link crosses the cut.
 
+[PackedFacingPassages.lean](MapFolding/PackedFacingPassages.lean)
+matches the extreme passages across a fork.
+[PackedEndpointEscape.lean](MapFolding/PackedEndpointEscape.lean) gives
+a decidable necessary condition on the word, `ForkPattern`.
+[PackedRayCount.lean](MapFolding/PackedRayCount.lean) proves existence of
+a fork-free stack for foldable words with ray endpoints, no EE, WW or
+EW and at most five rays.
+[NorthForkReduction.lean](MapFolding/NorthForkReduction.lean) combines
+the stack argument with the earlier word reductions. The remaining
+converse is `RemainingNorthAfterForks`.
+
 [PackedCut.lean](MapFolding/PackedCut.lean) gives a sufficient repair
 criterion for the conjecture. [PackedForest.lean](MapFolding/PackedForest.lean)
 bounds the sizes of two branches of a split fork by counting rays leaving

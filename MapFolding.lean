@@ -50,6 +50,8 @@ import MapFolding.PackedFlanks
 import MapFolding.PackedDeepFork
 import MapFolding.PackedBranch
 import MapFolding.PackedFacingPassages
+import MapFolding.PackedEndpointEscape
+import MapFolding.PackedRayCount
 import MapFolding.PackedCut
 import MapFolding.PackedUniform
 import MapFolding.PackedForest
@@ -325,6 +327,7 @@ import MapFolding.FloorPromotionGeometry
 import MapFolding.NearTerminalComposition
 import MapFolding.ExteriorFloorTerminalComposition
 import MapFolding.NorthExteriorFloorReduction
+import MapFolding.NorthForkReduction
 import MapFolding.UnmarkedAscentDeparture
 import MapFolding.CopiedTerminalDeparture
 import MapFolding.ProjectedTerminalContinuation

@@ -799,6 +799,43 @@ contributes twice. In particular, a witness with at most as many
 splits as the shortest nonempty ray run suffices for fork freedom
 in a minimizer (`exists_free_of_run_bound`).
 
+### Where terminal rays can occur
+
+[PackedEndpointEscape.lean](MapFolding/PackedEndpointEscape.lean)
+applies the packet exchange to a complete subtree, including its two
+outer walls. At an outlet across a ray, any link on the ray page
+leaving this subtree goes into the opposite tunnel. Thus some link on
+the opposite page must leave the subtree, or it could move as a packet.
+
+If a terminal ray splits across another ray, neither of its columns
+can be a word endpoint. Such a column would have a loose page. If it
+were a nonleaf, the loose-page exchange would force a split below the
+terminal ray. If it were a leaf, there could be no opposite departure.
+
+A terminal descendant of a deepest fork must be at least four
+junctions away from it. The two ray indices have the same parity.
+At distance two the intervening step cannot be a ray, since the
+entire terminal run has no splits below it. A turn would put the
+terminal column inside the fork column and make it a leaf by the
+loose-page argument. All opposite exits of the fork column would then
+lie under this one leaf, contradicting the two disjoint passages.
+
+The decidable predicate `ForkPattern w` looks for a ray and two
+distinct interior rays on its page, each at least four positions
+away and outside its run. If this test fails, any foldable word with
+ray endpoints and no EW is accepted (`solveWordCached_of_no_pattern`).
+For example, NNNNWNWENWN fails this test despite having seven rays.
+
+[PackedRayCount.lean](MapFolding/PackedRayCount.lean) counts the
+additional rays forced by the three indices. In a word with no EE,
+WW or EW every three consecutive junctions include a ray. If the
+two terminal rays are just two positions apart, the intervening step
+is also a ray, since their columns are disjoint. Thus there is another
+ray in each gap between the three indices in word order. With ray
+endpoints this gives at least six rays, or seven when the deepest fork
+is internal. This proves fork-free stack existence through five rays
+without using finite classification.
+
 **Remaining step.** `solveAssignment_complete_of_no_forks` uses the
 existing reduction to words beginning with N, ending with a ray and
 having no EW. For each such foldable word it suffices to find one
@@ -816,6 +853,12 @@ any. `solveAssignment_complete_of_aligned` supplies the matching of
 both extreme branches as well. The NNNNNSNWES example has aligned
 passages, so the existence of this configuration alone does not give
 a contradiction.
+
+[NorthForkReduction.lean](MapFolding/NorthForkReduction.lean) combines
+these restrictions with the earlier induction on shorter words and
+reductions by word shape. `solveAssignment_complete_iff_remaining_north_after_forks`
+proves that the full converse is equivalent to `RemainingNorthAfterForks`.
+That proposition is still open.
 
 Build [check_forks.cpp](check_forks.cpp) with
 `g++ -std=c++17 -O3 check_forks.cpp -o /tmp/check_forks` and run

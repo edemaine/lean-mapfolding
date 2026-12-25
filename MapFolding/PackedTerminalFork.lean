@@ -20,7 +20,7 @@ local instance (s : TunnelWallOrder first w.get) (i j : Fin w.length) : Decidabl
   unfold Split Inner InsideTunnel
   infer_instance
 
-private theorem terminal_below (ij : Split s i j) :
+theorem terminal_below (ij : Split s i j) :
     ∃ k ∈ subtree s i, Split s k j ∧ TerminalRay s k := by
   have nonempty : (subtree s i).Nonempty :=
     ⟨i,Finset.mem_filter.mpr ⟨Finset.mem_univ _,.inl rfl⟩⟩
