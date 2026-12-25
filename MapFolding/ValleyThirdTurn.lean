@@ -281,7 +281,7 @@ theorem nested_three_turn_spans {a b c d : Run}
     (east : b.height < a.height) (west : b.height < c.height) (lastEast : d.height < c.height)
     (firstHigh : c.height < a.height) :
     NestedThreeTurnSpans b c d := by
-  let runs := [a,b,c,d]
+  let runs : List Run := [a,b,c,d]
   have ab := joins_of_check checked (by simp [runs] : (a,b) ∈ runs.zip runs.tail)
   have bc := joins_of_check checked (by simp [runs] : (b,c) ∈ runs.zip runs.tail)
   have cd := joins_of_check checked (by simp [runs] : (c,d) ∈ runs.zip runs.tail)
@@ -337,7 +337,7 @@ private theorem visibleBalance_nested {a b c d : Run} {lo hi : Nat}
     (low : c.left ≤ lo) (high : hi ≤ c.right) :
     visibleBalance [a,b,c,d] c lo hi =
       gapBalance lo hi ((b.marks.filter (fun m => m.1 < d.left)) ++ d.marks) := by
-  let runs := [a,b,c,d]
+  let runs : List Run := [a,b,c,d]
   have visibleFloor (x : Nat) : visible runs b c x = (c.covers x && !d.covers x) := by
     simp [visible,runs,west,armHeight,lastEast,firstHigh.not_gt]
   have visibleArm (x : Nat) : visible runs d c x = c.covers x := by
@@ -388,7 +388,7 @@ theorem nested_three_turn_visible_match {a b c d : Run}
     (firstHigh : c.height < a.height) :
     Arrangable 0 0 (c.marks.map Prod.snd).reverse
       ((d.marks ++ b.marks.filter (fun m => m.1 < d.left)).map Prod.snd) := by
-  let runs := [a,b,c,d]
+  let runs : List Run := [a,b,c,d]
   have spans := nested_three_turn_spans checked east west lastEast firstHigh
   have ordering (r : Run) (mem : r ∈ runs) := List.all_eq_true.mp (ordered_of_check checked) r mem
   have bMem : b ∈ runs := by simp [runs]
@@ -475,7 +475,7 @@ theorem nested_three_turn_matches {a b c d : Run}
       Arrangable 0 0 (c.marks.map Prod.snd) (underLast ++ beyondLast).reverse ∧
       Arrangable 0 0 (d.marks.map Prod.snd) underLast ∧
       Arrangable 0 0 (c.marks.map Prod.snd).reverse ((d.marks.map Prod.snd) ++ beyondLast) := by
-  let runs := [a,b,c,d]
+  let runs : List Run := [a,b,c,d]
   have spans := nested_three_turn_spans checked east west lastEast firstHigh
   have ordered (r : Run) (mem : r ∈ runs) : r.wellOrdered = true :=
     List.all_eq_true.mp (ordered_of_check checked) r mem
@@ -614,7 +614,7 @@ private theorem check_positioned_three_turn_rays {floor foot entry far : Nat}
   let b : Run := ⟨far,floor,0,bottom⟩
   let c : Run := ⟨floor,entry,2,ascent⟩
   let d : Run := ⟨entry,foot,1,last⟩
-  let runs := [a,b,c,d]
+  let runs : List Run := [a,b,c,d]
   have strictFloor : floor < far := floorFoot.trans (footEntry.trans entryFar)
   have strictEntry : floor < entry := floorFoot.trans footEntry
   have strictFar : 0 < far := floorPos.trans strictFloor
@@ -993,11 +993,11 @@ private theorem exists_positioned_three_turn_rays_with
     ∃ (floor foot entry far : Nat) (middle last : List Mark),
       let upper := GluingCandidate.ascendingValleyMarks 1 left
       let lower := floorMarks floor (pre ++ (underLast ++ beyondLast))
-      let runs := [⟨0,far,3,upper⟩,⟨far,floor,0,lower⟩,⟨floor,entry,2,middle⟩,⟨entry,foot,1,last⟩]
+      let runs : List Run := [⟨0,far,3,upper⟩,⟨far,floor,0,lower⟩,⟨floor,entry,2,middle⟩,⟨entry,foot,1,last⟩]
       check runs = true ∧
-      word runs = GluingCandidate.valleyLabels left ++ [.east] ++
-        GluingCandidate.valleyLabels (pre ++ (underLast ++ beyondLast)) ++ [.west] ++
-        GluingCandidate.valleyLabels ascent ++ [.east] ++ GluingCandidate.valleyLabels right ∧
+      word runs = GluingCandidate.valleyLabels left ++ [Junction.east] ++
+        GluingCandidate.valleyLabels (pre ++ (underLast ++ beyondLast)) ++ [Junction.west] ++
+        GluingCandidate.valleyLabels ascent ++ [Junction.east] ++ GluingCandidate.valleyLabels right ∧
       middle.map Prod.snd = ascent ∧ last.Sublist lower ∧ floor = left.length+2 ∧
       0 < floor ∧ floor < foot ∧ foot < entry ∧ entry < far ∧
       (tight = true → ∃ head tail, last.head? = some head ∧ last.getLast? = some tail ∧
@@ -1210,11 +1210,11 @@ theorem exists_positioned_three_turn_rays_of_nested_match
     ∃ (floor foot entry far : Nat) (middle last : List Mark),
       let upper := GluingCandidate.ascendingValleyMarks 1 left
       let lower := floorMarks floor (pre ++ (underLast ++ beyondLast))
-      let runs := [⟨0,far,3,upper⟩,⟨far,floor,0,lower⟩,⟨floor,entry,2,middle⟩,⟨entry,foot,1,last⟩]
+      let runs : List Run := [⟨0,far,3,upper⟩,⟨far,floor,0,lower⟩,⟨floor,entry,2,middle⟩,⟨entry,foot,1,last⟩]
       check runs = true ∧
-      word runs = GluingCandidate.valleyLabels left ++ [.east] ++
-        GluingCandidate.valleyLabels (pre ++ (underLast ++ beyondLast)) ++ [.west] ++
-        GluingCandidate.valleyLabels ascent ++ [.east] ++ GluingCandidate.valleyLabels right ∧
+      word runs = GluingCandidate.valleyLabels left ++ [Junction.east] ++
+        GluingCandidate.valleyLabels (pre ++ (underLast ++ beyondLast)) ++ [Junction.west] ++
+        GluingCandidate.valleyLabels ascent ++ [Junction.east] ++ GluingCandidate.valleyLabels right ∧
       0 < floor ∧ floor < foot ∧ foot < entry ∧ entry < far := by
   obtain ⟨floor,foot,entry,far,middle,last,checked,reads,_,_,_,fp,ff,fe,ef,_,_,_⟩ :=
     exists_positioned_three_turn_rays_with left pre underLast beyondLast ascent right fitAscent false
@@ -1230,11 +1230,11 @@ theorem exists_positioned_three_turn_rays_of_nested_match_with_floor_window
     ∃ (floor foot entry far : Nat) (middle last : List Mark),
       let upper := GluingCandidate.ascendingValleyMarks 1 left
       let lower := floorMarks floor (pre ++ (underLast ++ beyondLast))
-      let runs := [⟨0,far,3,upper⟩,⟨far,floor,0,lower⟩,⟨floor,entry,2,middle⟩,⟨entry,foot,1,last⟩]
+      let runs : List Run := [⟨0,far,3,upper⟩,⟨far,floor,0,lower⟩,⟨floor,entry,2,middle⟩,⟨entry,foot,1,last⟩]
       check runs = true ∧
-      word runs = GluingCandidate.valleyLabels left ++ [.east] ++
-        GluingCandidate.valleyLabels (pre ++ (underLast ++ beyondLast)) ++ [.west] ++
-        GluingCandidate.valleyLabels ascent ++ [.east] ++ GluingCandidate.valleyLabels right ∧
+      word runs = GluingCandidate.valleyLabels left ++ [Junction.east] ++
+        GluingCandidate.valleyLabels (pre ++ (underLast ++ beyondLast)) ++ [Junction.west] ++
+        GluingCandidate.valleyLabels ascent ++ [Junction.east] ++ GluingCandidate.valleyLabels right ∧
       floor = left.length + 2 ∧ 0 < floor ∧ floor < foot ∧ foot < entry ∧ entry < far ∧
       entry = floor + 3 * (underLast ++ beyondLast).length + 2 ∧
       far = floor + 3 * (underLast ++ beyondLast).length + 3 * pre.length + 3 ∧
@@ -1291,11 +1291,11 @@ theorem exists_positioned_three_turn_rays_at_floor_cut
     ∃ (floor foot entry far : Nat) (middle last : List Mark),
       let upper := GluingCandidate.ascendingValleyMarks 1 left
       let lower := floorMarks floor (pre ++ (underLast ++ beyondLast))
-      let runs := [⟨0,far,3,upper⟩,⟨far,floor,0,lower⟩,⟨floor,entry,2,middle⟩,⟨entry,foot,1,last⟩]
+      let runs : List Run := [⟨0,far,3,upper⟩,⟨far,floor,0,lower⟩,⟨floor,entry,2,middle⟩,⟨entry,foot,1,last⟩]
       check runs = true ∧
-      word runs = GluingCandidate.valleyLabels left ++ [.east] ++
-        GluingCandidate.valleyLabels (pre ++ (underLast ++ beyondLast)) ++ [.west] ++
-        GluingCandidate.valleyLabels ascent ++ [.east] ++ GluingCandidate.valleyLabels right ∧
+      word runs = GluingCandidate.valleyLabels left ++ [Junction.east] ++
+        GluingCandidate.valleyLabels (pre ++ (underLast ++ beyondLast)) ++ [Junction.west] ++
+        GluingCandidate.valleyLabels ascent ++ [Junction.east] ++ GluingCandidate.valleyLabels right ∧
       floor = left.length + 2 ∧ 0 < floor ∧ floor < foot ∧ foot < entry ∧ entry < far ∧
       foot = floor + 3 * beyondLast.length + 1 ∧ middle.map Prod.snd = ascent ∧ last.map Prod.snd = right := by
   obtain ⟨floor, foot, entry, far, middle, last, checked, reads, middleRead, _, loc, fp, ff, fe, ef, _, window, _⟩ :=
@@ -1330,7 +1330,7 @@ theorem east_west_east_extreme_finish_heights {a b c d : Run}
     (lastEast : d.height < c.height)
     (extreme : ∀ s ∈ [a,b,c], if d.forward then s.right < d.finish else d.finish < s.left) :
     d.height < b.height ∧ a.height < c.height ∧ b.start < c.finish ∧ b.finish < a.start := by
-  let runs := [a,b,c,d]
+  let runs : List Run := [a,b,c,d]
   have path := RunConnections.of_check checked
   have joinAB := path.connectors a b (by simp)
   have joinBC := path.connectors b c (by simp)
@@ -1391,7 +1391,7 @@ private theorem visibleBalance_east_west_east_ascent {a b c d : Run} {lo hi : Na
     visibleBalance [a,b,c,d] c lo hi = gapBalance lo hi
       ((b.marksLeftToRight.filter (fun m => m.1 < a.left)) ++ a.marksLeftToRight ++
         (d.marksLeftToRight.filter (fun m => b.right < m.1))) := by
-  let runs := [a,b,c,d]
+  let runs : List Run := [a,b,c,d]
   let left := b.marksLeftToRight.filter (fun m => m.1 < a.left)
   let right := d.marksLeftToRight.filter (fun m => b.right < m.1)
   let seen := left ++ a.marksLeftToRight ++ right
@@ -1480,7 +1480,7 @@ theorem east_west_east_extreme_finish_visible_match {a b c d : Run}
     Arrangable 0 0 (c.marksLeftToRight.map Prod.snd)
       (((b.marksLeftToRight.filter (fun m => m.1 < a.left)) ++ a.marksLeftToRight ++
         (d.marksLeftToRight.filter (fun m => b.right < m.1))).map Prod.snd) := by
-  let runs := [a,b,c,d]
+  let runs : List Run := [a,b,c,d]
   obtain ⟨low,high,wide,contained⟩ := east_west_east_extreme_finish_heights checked firstEast west lastEast extreme
   have path := RunConnections.of_check checked
   have ab := path.connectors a b (by simp)
@@ -1613,7 +1613,7 @@ theorem east_west_east_extreme_finish_compatible_matches {a b c d : Run}
       Arrangable 0 0 (a.marksLeftToRight.map Prod.snd) underA ∧
       Arrangable 0 0 (b.marksLeftToRight.map Prod.snd) underB ∧
       Arrangable 0 0 (c.marksLeftToRight.map Prod.snd) (beforeB ++ a.marksLeftToRight.map Prod.snd ++ beyondD) := by
-  let runs := [a,b,c,d]
+  let runs : List Run := [a,b,c,d]
   obtain ⟨low,high,wide,contained⟩ := east_west_east_extreme_finish_heights checked firstEast west lastEast extreme
   have path := RunConnections.of_check checked
   have ab := path.connectors a b (by simp)
@@ -1717,7 +1717,7 @@ private theorem check_positioned_east_west_east {base start turn far : Nat}
   let b : Run := ⟨turn,base,1,descent⟩
   let c : Run := ⟨base,far,3,ascent⟩
   let d : Run := ⟨far,0,0,floor⟩
-  let runs := [a,b,c,d]
+  let runs : List Run := [a,b,c,d]
   change check runs = true
   have baseTurn := baseStart.trans startTurn
   have baseFar := baseTurn.trans turnFar
@@ -1890,10 +1890,10 @@ theorem exists_east_west_east_extreme_finish_of_compatible_matches
     (matchA : Arrangable 0 0 opening underA)
     (matchB : Arrangable 0 0 (beforeB ++ underA) underB)
     (matchC : Arrangable 0 0 ascent (beforeB ++ opening ++ beyondD)) :
-    ∃ before last, check (before ++ [last]) = true ∧
-      word (before ++ [last]) = GluingCandidate.valleyLabels opening ++ [.east] ++
-        GluingCandidate.valleyLabels (beforeB ++ underA).reverse ++ [.west] ++
-        GluingCandidate.valleyLabels ascent ++ [.east] ++
+    ∃ (before : List Run) (last : Run), check (before ++ [last]) = true ∧
+      word (before ++ [last]) = GluingCandidate.valleyLabels opening ++ [Junction.east] ++
+        GluingCandidate.valleyLabels (beforeB ++ underA).reverse ++ [Junction.west] ++
+        GluingCandidate.valleyLabels ascent ++ [Junction.east] ++
         GluingCandidate.valleyLabels (beforeD ++ (underB ++ beyondD)).reverse ∧
       ∀ s ∈ before, if last.forward then s.right < last.finish else last.finish < s.left := by
   let offset := 3 * beforeD.length
@@ -2185,10 +2185,10 @@ theorem east_west_east_matches_iff_of_shortest_opening
 with a marked opening have a checked drawing ending at an extreme. -/
 theorem east_west_east_extreme_finish_iff_matches
     (opening descent ascent finish : List Ray) (marked : opening ≠ []) :
-    (∃ before last, check (before ++ [last]) = true ∧
-      word (before ++ [last]) = GluingCandidate.valleyLabels opening ++ [.east] ++
-        GluingCandidate.valleyLabels descent ++ [.west] ++ GluingCandidate.valleyLabels ascent ++
-        [.east] ++ GluingCandidate.valleyLabels finish ∧
+    (∃ (before : List Run) (last : Run), check (before ++ [last]) = true ∧
+      word (before ++ [last]) = GluingCandidate.valleyLabels opening ++ [Junction.east] ++
+        GluingCandidate.valleyLabels descent ++ [Junction.west] ++ GluingCandidate.valleyLabels ascent ++
+        [Junction.east] ++ GluingCandidate.valleyLabels finish ∧
       ∀ s ∈ before, if last.forward then s.right < last.finish else last.finish < s.left) ↔
     EastWestEastMatches opening descent ascent finish := by
   constructor
@@ -2218,9 +2218,9 @@ theorem exists_extreme_finish_of_unmarked_ascent_matches
     (firstMatch : Arrangable 0 net left.reverse descent.reverse)
     (underMatch : Arrangable 0 0 descent under)
     (upperMatch : Arrangable 0 0 ([] : List Ray) (descent ++ beyond)) :
-    ∃ before last, check (before ++ [last]) = true ∧
-      word (before ++ [last]) = GluingCandidate.valleyLabels left ++ [.east] ++
-        GluingCandidate.valleyLabels descent.reverse ++ [.west,.east] ++
+    ∃ (before : List Run) (last : Run), check (before ++ [last]) = true ∧
+      word (before ++ [last]) = GluingCandidate.valleyLabels left ++ [Junction.east] ++
+        GluingCandidate.valleyLabels descent.reverse ++ [Junction.west,Junction.east] ++
         GluingCandidate.valleyLabels (pre ++ (under ++ beyond)).reverse ∧
       ∀ s ∈ before, if last.forward then s.right < last.finish else last.finish < s.left := by
   obtain ⟨before,ray,after,parts,prefixFit⟩ :=
@@ -2250,11 +2250,11 @@ theorem exists_tight_three_turn_drawing
     ∃ (floor foot entry far : Nat) (middle last : List Mark),
       let upper := GluingCandidate.ascendingValleyMarks 1 left
       let lower := floorMarks floor (pre ++ (underLast ++ beyondLast))
-      let runs := [⟨0,far,3,upper⟩,⟨far,floor,0,lower⟩,⟨floor,entry,2,middle⟩,⟨entry,foot,1,last⟩]
+      let runs : List Run := [⟨0,far,3,upper⟩,⟨far,floor,0,lower⟩,⟨floor,entry,2,middle⟩,⟨entry,foot,1,last⟩]
       check runs = true ∧
-      word runs = GluingCandidate.valleyLabels left ++ [.east] ++
-        GluingCandidate.valleyLabels (pre ++ (underLast ++ beyondLast)) ++ [.west] ++
-        GluingCandidate.valleyLabels ascent ++ [.east] ++ GluingCandidate.valleyLabels right ∧
+      word runs = GluingCandidate.valleyLabels left ++ [Junction.east] ++
+        GluingCandidate.valleyLabels (pre ++ (underLast ++ beyondLast)) ++ [Junction.west] ++
+        GluingCandidate.valleyLabels ascent ++ [Junction.east] ++ GluingCandidate.valleyLabels right ∧
       floor = left.length+2 ∧ 0 < floor ∧ floor < foot ∧ foot < entry ∧ entry < far ∧
       ∃ head tail, last.head? = some head ∧ last.getLast? = some tail ∧
         head.1 + 1 = entry ∧ foot + 1 = tail.1 := by
@@ -2278,10 +2278,10 @@ theorem exists_positioned_three_turn_valley_at_floor (left pre suffix right : Li
     ∃ (floor foot entry far : Nat) (last : List Mark),
       let upper := GluingCandidate.ascendingValleyMarks 1 left
       let bottom := floorMarks floor (pre ++ suffix)
-      let runs := [⟨0,far,3,upper⟩,⟨far,floor,0,bottom⟩,⟨floor,entry,2,[]⟩,⟨entry,foot,1,last⟩]
+      let runs : List Run := [⟨0,far,3,upper⟩,⟨far,floor,0,bottom⟩,⟨floor,entry,2,[]⟩,⟨entry,foot,1,last⟩]
       check runs = true ∧
-      word runs = GluingCandidate.valleyLabels left ++ [.east] ++ GluingCandidate.valleyLabels (pre ++ suffix) ++
-        [.west,.east] ++ GluingCandidate.valleyLabels right ∧
+      word runs = GluingCandidate.valleyLabels left ++ [Junction.east] ++ GluingCandidate.valleyLabels (pre ++ suffix) ++
+        [Junction.west,Junction.east] ++ GluingCandidate.valleyLabels right ∧
       floor = left.length+2 ∧ 0 < floor ∧ floor < foot ∧ foot < entry ∧ entry < far ∧
       (∃ m, last.head? = some m ∧ m.1 + 1 = entry ∧ m ∈ bottom) ∧
       (∃ m, last.getLast? = some m ∧ foot + 1 = m.1 ∧ m ∈ bottom) := by
@@ -2311,10 +2311,10 @@ theorem exists_positioned_three_turn_valley_of_balanced_suffix (left pre suffix 
     ∃ (floor foot entry far : Nat) (last : List Mark),
       let upper := GluingCandidate.ascendingValleyMarks 1 left
       let bottom := floorMarks floor (pre ++ suffix)
-      let runs := [⟨0,far,3,upper⟩,⟨far,floor,0,bottom⟩,⟨floor,entry,2,[]⟩,⟨entry,foot,1,last⟩]
+      let runs : List Run := [⟨0,far,3,upper⟩,⟨far,floor,0,bottom⟩,⟨floor,entry,2,[]⟩,⟨entry,foot,1,last⟩]
       check runs = true ∧
-      word runs = GluingCandidate.valleyLabels left ++ [.east] ++ GluingCandidate.valleyLabels (pre ++ suffix) ++
-        [.west,.east] ++ GluingCandidate.valleyLabels right ∧
+      word runs = GluingCandidate.valleyLabels left ++ [Junction.east] ++ GluingCandidate.valleyLabels (pre ++ suffix) ++
+        [Junction.west,Junction.east] ++ GluingCandidate.valleyLabels right ∧
       0 < floor ∧ floor < foot ∧ foot < entry ∧ entry < far ∧
       (∃ m, last.head? = some m ∧ m.1 + 1 = entry ∧ m ∈ bottom) ∧
       (∃ m, last.getLast? = some m ∧ foot + 1 = m.1 ∧ m ∈ bottom) := by
@@ -2327,8 +2327,8 @@ four-run drawing with the first arm above the unmarked third run. -/
 theorem exists_check_three_turn_valley_of_balanced_suffix (left pre suffix right : List Ray)
     (marked : right ≠ []) (zero : balance suffix = 0) {v : Int} (fits : Arrangable 0 v right suffix) :
     ∃ runs, check runs = true ∧
-      word runs = GluingCandidate.valleyLabels left ++ [.east] ++ GluingCandidate.valleyLabels (pre ++ suffix) ++
-        [.west,.east] ++ GluingCandidate.valleyLabels right := by
+      word runs = GluingCandidate.valleyLabels left ++ [Junction.east] ++ GluingCandidate.valleyLabels (pre ++ suffix) ++
+        [Junction.west,Junction.east] ++ GluingCandidate.valleyLabels right := by
   obtain ⟨floor,foot,entry,far,last,checked,reads,_⟩ :=
     exists_positioned_three_turn_valley_of_balanced_suffix left pre suffix right marked zero fits
   exact ⟨_,checked,reads⟩
@@ -2343,8 +2343,8 @@ open RayDiagram RayMatching List
 both later arms match the same floor with zero boundary balances. -/
 theorem three_turn_rays_matches_of_solveWordCached (left middle ascent right : List Ray)
     (nonempty : left ≠ [])
-    (accepted : solveWordCached (valleyLabels left ++ [.east] ++ valleyLabels middle ++
-      [.west] ++ valleyLabels ascent ++ [.east] ++ valleyLabels right) = true) :
+    (accepted : solveWordCached (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++
+      [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right) = true) :
     (∃ v, Arrangable 0 v left.reverse middle) ∨
       ∃ (pre underLast beyondLast : List Ray), middle = pre ++ (underLast ++ beyondLast) ∧
         Arrangable 0 0 right underLast ∧ Arrangable 0 0 ascent.reverse (right ++ beyondLast) := by
@@ -2355,7 +2355,7 @@ theorem three_turn_rays_matches_of_solveWordCached (left middle ascent right : L
     have uniq := (List.nodup_cons.mp (heights_nodup_of_check checked)).1
     exact fun eq => uniq (by simp [eq])
   rcases lt_or_gt_of_ne distinct with lower | higher
-  · let runs := [a,b,c,d]
+  · let runs : List Run := [a,b,c,d]
     have ab := joins_of_check checked (by simp [runs] : (a,b) ∈ runs.zip runs.tail)
     have bc := joins_of_check checked (by simp [runs] : (b,c) ∈ runs.zip runs.tail)
     simp only [joins,Bool.and_eq_true,bne_iff_ne,beq_iff_eq,List.all_eq_true] at ab bc
@@ -2379,8 +2379,8 @@ two turns, the left run must be anchored in the floor, or the final
 run must be anchored in a balanced suffix of the floor. -/
 theorem three_turn_valley_matches_of_solveWordCached (left middle right : List Ray)
     (nonempty : left ≠ [])
-    (accepted : solveWordCached (valleyLabels left ++ [.east] ++ valleyLabels middle ++
-      [.west,.east] ++ valleyLabels right) = true) :
+    (accepted : solveWordCached (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++
+      [Junction.west,Junction.east] ++ valleyLabels right) = true) :
     (∃ v, Arrangable 0 v left.reverse middle) ∨
       ∃ suffix : List Ray, suffix <:+ middle ∧ balance suffix = 0 ∧
         ∃ v, Arrangable 0 v right suffix := by
@@ -2408,32 +2408,32 @@ provided the only subsequent turn is east. -/
 theorem accepted_and_folded_of_three_turn_rays_left_match (first : Bool)
     (left middle ascent right : List Ray) (nonempty : left ≠ []) {v : Int}
     (fit : Arrangable 0 v left.reverse middle) :
-    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
-      valleyLabels ascent ++ [.east] ++ valleyLabels right
+    let w := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+      valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
     solveWordCached w = true ∧ FlatFoldable (Assignment.fromJunctions first w.get) := by
   have noWest (rays : List Ray) : Junction.west ∉ valleyLabels rays := by
     intro mem
     obtain ⟨ray,_,eq⟩ := List.mem_map.mp mem
     cases ray <;> cases eq
-  have noValley : ¬ [.east,.west] <+ valleyLabels ascent ++ [.east] ++ valleyLabels right := by
+  have noValley : ¬ [Junction.east,Junction.west] <+ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right := by
     intro sub
-    have mem := sub.subset (by simp : Junction.west ∈ [.east,.west])
+    have mem := sub.subset (by simp : Junction.west ∈ [Junction.east,Junction.west])
     simp [List.mem_append,noWest] at mem
-  let target := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
-    valleyLabels ascent ++ [.east] ++ valleyLabels right
+  let target := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+    valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
   change solveWordCached target = true ∧ FlatFoldable (Assignment.fromJunctions first target.get)
-  rw [show target = (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west]) ++
-    (valleyLabels ascent ++ [.east] ++ valleyLabels right) by simp [target,List.append_assoc]]
+  rw [show target = (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west]) ++
+    (valleyLabels ascent ++ [Junction.east] ++ valleyLabels right) by simp [target,List.append_assoc]]
   exact accepted_and_folded_of_arranged_valley_continuation first nonempty fit
-    (valleyLabels ascent ++ [.east] ++ valleyLabels right) noValley
+    (valleyLabels ascent ++ [Junction.east] ++ valleyLabels right) noValley
 
 /-- The solver accepts a three-turn valley exactly when the first arm
 has its anchored floor match, or the last two arms admit the nested
 match against the visible sequences below them. -/
 theorem solveWordCached_iff_three_turn_rays_matches (left middle ascent right : List Ray)
     (nonempty : left ≠ []) :
-    solveWordCached (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
-      valleyLabels ascent ++ [.east] ++ valleyLabels right) = true ↔
+    solveWordCached (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+      valleyLabels ascent ++ [Junction.east] ++ valleyLabels right) = true ↔
       (∃ v, Arrangable 0 v left.reverse middle) ∨
       ∃ (pre underLast beyondLast : List Ray), middle = pre ++ (underLast ++ beyondLast) ∧
         Arrangable 0 0 right underLast ∧ Arrangable 0 0 ascent.reverse (right ++ beyondLast) := by
@@ -2448,19 +2448,19 @@ theorem solveWordCached_iff_three_turn_rays_matches (left middle ascent right : 
 theorem accepted_and_folded_of_three_turn_valley_left_match (first : Bool)
     (left middle right : List Ray) (nonempty : left ≠ []) {v : Int}
     (fit : Arrangable 0 v left.reverse middle) :
-    let w : List Junction := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west,.east] ++ valleyLabels right
+    let w : List Junction := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west,Junction.east] ++ valleyLabels right
     solveWordCached w = true ∧ FlatFoldable (Assignment.fromJunctions first w.get) := by
-  let target : List Junction := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west,.east] ++ valleyLabels right
+  let target : List Junction := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west,Junction.east] ++ valleyLabels right
   change solveWordCached target = true ∧ FlatFoldable (Assignment.fromJunctions first target.get)
-  rw [show target = valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
-    valleyLabels [] ++ [.east] ++ valleyLabels right by simp [target,valleyLabels,List.append_assoc]]
+  rw [show target = valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+    valleyLabels [] ++ [Junction.east] ++ valleyLabels right by simp [target,valleyLabels,List.append_assoc]]
   exact accepted_and_folded_of_three_turn_rays_left_match first left middle [] right nonempty fit
 
 /-- A marked three-turn valley with an unmarked run between the
 last two turns admits a checked drawing exactly in the two matching cases. -/
 theorem solveWordCached_iff_three_turn_valley_matches (left middle right : List Ray)
     (nonempty : left ≠ []) (lastMarked : right ≠ []) :
-    solveWordCached (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west,.east] ++
+    solveWordCached (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west,Junction.east] ++
       valleyLabels right) = true ↔
       (∃ v, Arrangable 0 v left.reverse middle) ∨
         ∃ suffix : List Ray, suffix <:+ middle ∧ balance suffix = 0 ∧
@@ -2478,7 +2478,7 @@ run is possible exactly when the left run matches the floor. -/
 theorem solveWordCached_iff_left_match_of_unbalanced_three_turn_valley (left middle right : List Ray)
     (nonempty : left ≠ []) (lastMarked : right ≠ [])
     (unbalanced : ∀ suffix : List Ray, suffix <:+ middle → suffix ≠ [] → balance suffix ≠ 0) :
-    solveWordCached (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west,.east] ++
+    solveWordCached (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west,Junction.east] ++
       valleyLabels right) = true ↔ ∃ v, Arrangable 0 v left.reverse middle := by
   constructor
   · intro accepts
@@ -2500,7 +2500,7 @@ balanced suffix, a marked last run is impossible. -/
 theorem solveWordCached_eq_false_of_unbalanced_three_turn_valley (left middle right : List Ray)
     (long : middle.length < left.length) (lastMarked : right ≠ [])
     (unbalanced : ∀ suffix : List Ray, suffix <:+ middle → suffix ≠ [] → balance suffix ≠ 0) :
-    solveWordCached (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west,.east] ++
+    solveWordCached (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west,Junction.east] ++
       valleyLabels right) = false := by
   apply Bool.eq_false_iff.mpr
   intro accepts
