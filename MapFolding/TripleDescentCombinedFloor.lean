@@ -418,8 +418,8 @@ private theorem exists_check_append_over_two_floors {b c d : Run}
     {rays suffix : List Ray}
     (part : suffix <:+ (b.marks ++ d.marks.filter (fun m => !b.covers m.1)).map Prod.snd)
     (fit : Arrangable 0 0 rays suffix) :
-    ∃ added, check ([b,c,d] ++ [added]) = true ∧
-      word ([b,c,d] ++ [added]) = word [b,c,d] ++ [.west] ++
+    ∃ added : Run, check ([b,c,d] ++ [added]) = true ∧
+      word ([b,c,d] ++ [added]) = word [b,c,d] ++ [Junction.west] ++
         rays.reverse.map (fun r => if r = .north then Junction.north else .south) ∧
       b.start < added.left := by
   let visibleBottom := d.marks.filter (fun m => !b.covers m.1)
@@ -508,7 +508,7 @@ private structure ThreeRunFloor (earlier middle lower tail : List Ray) where
   bottomFinishesBeyond : b.right < d.finish
   grid : ∀ s ∈ [b,c,d], ∀ x ∈ s.points, x % 3 = 0
   combined : (b.marks ++ d.marks.filter (fun m => !b.covers m.1)).map Prod.snd = earlier ++ tail
-  read : word [b,c,d] = valleyLabels earlier ++ [.east] ++ valleyLabels middle ++ [.east] ++
+  read : word [b,c,d] = valleyLabels earlier ++ [Junction.east] ++ valleyLabels middle ++ [Junction.east] ++
     valleyLabels (lower ++ tail)
 
 private theorem exists_checked_three_run_floor (earlier middle lower tail : List Ray)
@@ -589,15 +589,15 @@ private theorem exists_checked_three_run_floor (earlier middle lower tail : List
     change (lowerMarks ++ tailMarks).map Prod.snd = _
     rw [List.map_append, lowerRead, tailRead]
   have old : word [b,c,d] =
-      valleyLabels earlier ++ [.east] ++ valleyLabels middle ++ [.east] ++ valleyLabels (lower ++ tail) := by
+      valleyLabels earlier ++ [Junction.east] ++ valleyLabels middle ++ [Junction.east] ++ valleyLabels (lower ++ tail) := by
     let spelling := fun m : Mark => if m.2 = Ray.north then Junction.north else Junction.south
     change earlierMarks.map spelling ++ [Junction.east] ++
       (c.marks.map spelling ++ [Junction.east] ++ (d.marks.map spelling ++ [] ++ [])) = _
     simp only [List.append_nil]
     simpa only [spelling, valleyLabels, List.map_map, Function.comp_def, List.append_assoc] using
-      congrArg₂ (fun l r => l ++ [.east] ++ r)
+      congrArg₂ (fun l r => l ++ [Junction.east] ++ r)
         (congrArg (List.map (fun m => if m = Ray.north then Junction.north else .south)) earlierRead)
-        (congrArg₂ (fun l r => l ++ [.east] ++ r)
+        (congrArg₂ (fun l r => l ++ [Junction.east] ++ r)
           (congrArg (List.map (fun m => if m = Ray.north then Junction.north else .south)) cRead)
           (congrArg (List.map (fun m => if m = Ray.north then Junction.north else .south)) dRead))
   exact ⟨⟨b, c, d, checked, by change 0 < (1 : Nat) ∧ 1 < 2; decide, decide_eq_true bt, decide_eq_true dt,
@@ -610,9 +610,9 @@ private theorem exists_checked_two_floor_valley
     (centerMatch : Arrangable 0 0 middle.reverse lower)
     {kept : List Ray} (part : kept <:+ earlier ++ tail)
     (endMatch : Arrangable 0 0 final.reverse kept) :
-    ∃ head rest, check (head :: rest) = true ∧
-      word (head :: rest) = valleyLabels earlier ++ [.east] ++ valleyLabels middle ++ [.east] ++
-        valleyLabels (lower ++ tail) ++ [.west] ++ valleyLabels final ∧
+    ∃ (head : Run) (rest : List Run), check (head :: rest) = true ∧
+      word (head :: rest) = valleyLabels earlier ++ [Junction.east] ++ valleyLabels middle ++ [Junction.east] ++
+        valleyLabels (lower ++ tail) ++ [Junction.west] ++ valleyLabels final ∧
       ∀ s ∈ rest, head.start < s.left := by
   obtain ⟨floor⟩ := exists_checked_three_run_floor earlier middle lower tail centerMatch
   obtain ⟨b, c, d, checked, levels, forwardB, forwardD, middleInside, bottomStartsLater,
@@ -704,9 +704,9 @@ private theorem exists_checked_three_descents_with_matched_opening
     (centerMatch : Arrangable 0 0 middle.reverse lower)
     {retained : List Ray} (part : retained <+: earlier ++ tail)
     (opening : Arrangable 0 0 left.reverse retained) :
-    ∃ before last, check (before ++ [last]) = true ∧
-      word (before ++ [last]) = valleyLabels left ++ [.east] ++ valleyLabels earlier ++ [.east] ++
-        valleyLabels middle ++ [.east] ++ valleyLabels (lower ++ tail) ∧
+    ∃ (before : List Run) (last : Run), check (before ++ [last]) = true ∧
+      word (before ++ [last]) = valleyLabels left ++ [Junction.east] ++ valleyLabels earlier ++ [Junction.east] ++
+        valleyLabels middle ++ [Junction.east] ++ valleyLabels (lower ++ tail) ∧
       ∀ s ∈ before, if last.forward then s.right < last.finish else last.finish < s.left := by
   obtain ⟨floor⟩ := exists_checked_three_run_floor earlier middle lower tail centerMatch
   obtain ⟨b, c, d, checked, levels, forwardB, forwardD, middleInside, bottomStartsLater,
@@ -776,7 +776,7 @@ private theorem exists_checked_three_descents_with_matched_opening
       have lbl : added.marks.map Prod.snd = left := by simpa only [List.reverse_reverse] using labels
       simpa only [valleyLabels, List.map_map, Function.comp_def] using
         congrArg (List.map (fun (r : Ray) => if r = .north then Junction.north else .south)) lbl
-    change added.marks.map _ ++ [if b.height < added.height then .east else .west] ++ word [b,c,d] = _
+    change added.marks.map _ ++ [if b.height < added.height then Junction.east else .west] ++ word [b,c,d] = _
     simp only [tag, show b.height < added.height from Nat.lt_succ_self b.height, ↓reduceIte, read, List.append_assoc]
   · have back : (reflect d).forward = false := by
       change decide (d.finish - d.start < d.finish - d.finish) = false
@@ -807,11 +807,11 @@ theorem solveWordCached_of_combined_triple_descent_floor
     (left earlier middle lower tail final : List Ray)
     (centerMatch : Arrangable 0 0 middle.reverse lower)
     {net : Int} (endMatch : Arrangable 0 net final (tail.reverse ++ earlier.reverse)) :
-    solveWordCached (valleyLabels left ++ [.east] ++ valleyLabels earlier ++ [.east] ++
-      valleyLabels middle ++ [.east] ++ valleyLabels (lower ++ tail) ++ [.west] ++ valleyLabels final) = true := by
-  let suffix := valleyLabels earlier ++ [.east] ++ valleyLabels middle ++ [.east] ++
-    valleyLabels (lower ++ tail) ++ [.west] ++ valleyLabels final
-  let target := (valleyLabels left ++ [.east]) ++ suffix
+    solveWordCached (valleyLabels left ++ [Junction.east] ++ valleyLabels earlier ++ [Junction.east] ++
+      valleyLabels middle ++ [Junction.east] ++ valleyLabels (lower ++ tail) ++ [Junction.west] ++ valleyLabels final) = true := by
+  let suffix := valleyLabels earlier ++ [Junction.east] ++ valleyLabels middle ++ [Junction.east] ++
+    valleyLabels (lower ++ tail) ++ [Junction.west] ++ valleyLabels final
+  let target := (valleyLabels left ++ [Junction.east]) ++ suffix
   suffices solveWordCached target = true by
     simpa only [target,suffix,List.append_assoc] using this
   obtain ⟨kept, reversePart, bounded⟩ := endMatch.reverse_matches_suffix
@@ -827,7 +827,7 @@ theorem solveWordCached_of_combined_triple_descent_floor
   obtain ⟨pre, tip, valid, read, outside⟩ :=
     exists_check_reverseWord_of_extreme_start (RunConnections.of_check checked)
       (RunConditions.of_check checked) (by simpa only [heading, ↓reduceIte] using leftmost)
-  let continuation := [.west] ++ valleyLabels left.reverse
+  let continuation := [Junction.west] ++ valleyLabels left.reverse
   have noEast : .east ∉ continuation := by
     intro mem
     rcases List.mem_cons.mp mem with eq | atRay
@@ -839,7 +839,7 @@ theorem solveWordCached_of_combined_triple_descent_floor
   have finalRead : word (past ++ [stop]) = reverseWord target := by
     rw [read', read, shape]
     simp only [target, continuation, reverseWord_append, reverseWord_valleyLabels,
-      show reverseWord [.east] = [.west] from rfl, List.append_assoc]
+      show reverseWord [Junction.east] = [Junction.west] from rfl, List.append_assoc]
   rw [← solveWordCached_reverseWord target]
   exact (AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨past ++ [stop], finalRead, good⟩
 
@@ -850,8 +850,8 @@ theorem solveWordCached_of_combined_triple_descent_opening
     (left earlier middle lower tail final : List Ray)
     (centerMatch : Arrangable 0 0 middle.reverse lower)
     {net : Int} (opening : Arrangable 0 net left.reverse (earlier ++ tail)) :
-    solveWordCached (valleyLabels left ++ [.east] ++ valleyLabels earlier ++ [.east] ++
-      valleyLabels middle ++ [.east] ++ valleyLabels (lower ++ tail) ++ [.west] ++ valleyLabels final) = true := by
+    solveWordCached (valleyLabels left ++ [Junction.east] ++ valleyLabels earlier ++ [Junction.east] ++
+      valleyLabels middle ++ [Junction.east] ++ valleyLabels (lower ++ tail) ++ [Junction.west] ++ valleyLabels final) = true := by
   have cut : ∃ retained, retained <+: earlier ++ tail ∧ Arrangable 0 0 left.reverse retained := by
     by_cases empty : left = []
     · exact ⟨[], ⟨earlier ++ tail, by simp⟩, by simp [empty]; exact .done rfl⟩
@@ -860,13 +860,13 @@ theorem solveWordCached_of_combined_triple_descent_opening
   obtain ⟨retained, part, fit⟩ := cut
   obtain ⟨pre, last, checked, read, outside⟩ :=
     exists_checked_three_descents_with_matched_opening left earlier middle lower tail centerMatch part fit
-  have noEast : .east ∉ [.west] ++ valleyLabels final := by
+  have noEast : .east ∉ [Junction.west] ++ valleyLabels final := by
     simp only [List.singleton_append, List.mem_cons, reduceCtorEq, false_or, valleyLabels]
     rintro mem
     obtain ⟨r, _, eq⟩ := List.mem_map.mp mem
     cases r <;> cases eq
   obtain ⟨before, ending, good, wordRead, _⟩ :=
-    check_append_no_east_of_extreme_finish checked outside ([.west] ++ valleyLabels final) noEast
+    check_append_no_east_of_extreme_finish checked outside ([Junction.west] ++ valleyLabels final) noEast
   exact (AcceptedGap.solveWordCached_iff_diagram _).mpr
     ⟨before ++ [ending], by simpa only [read, List.append_assoc] using wordRead, good⟩
 
@@ -875,8 +875,8 @@ exposed rays of the first and third runs of the valley. The middle run
 matches the prefix of the third run. -/
 def CombinedTripleDescentFloor (w : List Junction) : Prop :=
   ∃ left earlier middle lower tail final : List Ray,
-    w = valleyLabels left ++ [.east] ++ valleyLabels earlier ++ [.east] ++
-      valleyLabels middle ++ [.east] ++ valleyLabels (lower ++ tail) ++ [.west] ++ valleyLabels final ∧
+    w = valleyLabels left ++ [Junction.east] ++ valleyLabels earlier ++ [Junction.east] ++
+      valleyLabels middle ++ [Junction.east] ++ valleyLabels (lower ++ tail) ++ [Junction.west] ++ valleyLabels final ∧
     Arrangable 0 0 middle.reverse lower ∧
     ((∃ net, Arrangable 0 net left.reverse (earlier ++ tail)) ∨
       ∃ net, Arrangable 0 net final (tail.reverse ++ earlier.reverse))
@@ -896,8 +896,8 @@ theorem solveWordCached_of_contracted_triple_descent_valley (first : Bool)
     (folded : FlatFoldable (Assignment.fromJunctions first
       (valleyLabels left ++ [Junction.east] ++ valleyLabels (earlier ++ tail) ++
         [Junction.west] ++ valleyLabels final).get)) :
-    solveWordCached (valleyLabels left ++ [.east] ++ valleyLabels earlier ++ [.east] ++
-      valleyLabels middle ++ [.east] ++ valleyLabels (lower ++ tail) ++ [.west] ++ valleyLabels final) = true := by
+    solveWordCached (valleyLabels left ++ [Junction.east] ++ valleyLabels earlier ++ [Junction.east] ++
+      valleyLabels middle ++ [Junction.east] ++ valleyLabels (lower ++ tail) ++ [Junction.west] ++ valleyLabels final) = true := by
   have accepted := solveWordCached_complete_of_valley first left (earlier ++ tail) final hasLeft hasFinal folded
   rcases (solveWordCached_iff_arrangable_valley left (earlier ++ tail) final hasLeft hasFinal).mp accepted with
     ⟨_, opening⟩ | ⟨_, closing⟩
