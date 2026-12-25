@@ -60,8 +60,8 @@ inductive TurnPairExpansion (seed : List Junction) : List Junction → Prop wher
   | refl : TurnPairExpansion seed seed
   | insert {leading trailing : List Junction} (east : Bool) :
       TurnPairExpansion seed (leading ++ trailing) →
-      TurnPairExpansion seed (leading ++ (if east then .east else .west) ::
-        (if east then .east else .west) :: trailing)
+      TurnPairExpansion seed (leading ++ (if east then Junction.east else .west) ::
+        (if east then Junction.east else .west) :: trailing)
 
 theorem TurnPairExpansion.accepted_and_folded {seed w : List Junction}
     (expansion : TurnPairExpansion seed w) (first : Bool)
@@ -148,7 +148,7 @@ rays on both outer sides. -/
 def SingleRayValley (w : List Junction) : Prop :=
   ∃ (left : List RayMatching.Ray) (middle : RayMatching.Ray) (right : List RayMatching.Ray),
     left ≠ [] ∧ right ≠ [] ∧
-    w = left.map valleyRayLabel ++ [.east, valleyRayLabel middle, .west] ++ right.map valleyRayLabel
+    w = left.map valleyRayLabel ++ [Junction.east, valleyRayLabel middle, .west] ++ right.map valleyRayLabel
 
 private theorem reverseWord_ray_labels (labels : List RayMatching.Ray) :
     reverseWord (labels.map valleyRayLabel) = labels.reverse.map valleyRayLabel := by
@@ -192,14 +192,14 @@ theorem solveWordCached_complete_of_single_ray_valley {w : List Junction}
           ⟨first, middle, next :: right, rfl⟩ folded
       by_cases rightSingle : right = []
       · subst right
-        let original := (first :: left).map valleyRayLabel ++ [.east, valleyRayLabel middle, .west] ++
+        let original := (first :: left).map valleyRayLabel ++ [Junction.east, valleyRayLabel middle, .west] ++
           [next].map valleyRayLabel
         have reversed : SingleRayValleyWithRaySuffix (reverseWord original) := by
           refine ⟨next, middle, (first :: left).reverse, ?_⟩
           unfold original
           rw [reverseWord_append, reverseWord_append, reverseWord_ray_labels, reverseWord_ray_labels]
-          have turn : reverseWord [.east, valleyRayLabel middle, .west] =
-              [.east, valleyRayLabel middle, .west] := by cases middle <;> rfl
+          have turn : reverseWord [Junction.east, valleyRayLabel middle, .west] =
+              [Junction.east, valleyRayLabel middle, .west] := by cases middle <;> rfl
           rw [turn]
           rfl
         have accepted := solveWordCached_complete_of_single_ray_valley_suffix reversed
@@ -210,7 +210,7 @@ theorem solveWordCached_complete_of_single_ray_valley {w : List Junction}
         obtain ⟨second, later, rfl⟩ := List.exists_cons_of_ne_nil rightSingle
         have factor : [valleyRayLabel before, valleyRayLabel last, .east, valleyRayLabel middle,
             .west, valleyRayLabel next, valleyRayLabel second] <:+:
-            (first :: left).map valleyRayLabel ++ [.east, valleyRayLabel middle, .west] ++
+            (first :: left).map valleyRayLabel ++ [Junction.east, valleyRayLabel middle, .west] ++
               (next :: second :: later).map valleyRayLabel := by
           rw [read, List.map_append]
           simpa [List.append_assoc] using List.infix_append' (earlier.map valleyRayLabel)
@@ -227,7 +227,7 @@ def BalancedValleyMatch (w : List Junction) : Prop :=
   ∃ (label : RayMatching.Ray) (lead middle suffix : List RayMatching.Ray),
     RayMatching.balance lead = 0 ∧
     let shape := [valleyRayLabel label, .east] ++ lead.map valleyRayLabel ++
-      [valleyRayLabel label] ++ middle.map valleyRayLabel ++ [.west] ++ suffix.map valleyRayLabel
+      [valleyRayLabel label] ++ middle.map valleyRayLabel ++ [Junction.west] ++ suffix.map valleyRayLabel
     w = shape ∨ reverseWord w = shape
 
 theorem BalancedValleyMatch.accepted {w : List Junction} (shape : BalancedValleyMatch w) :
@@ -243,8 +243,8 @@ middle run, with balanced gaps from their shared turn. -/
 def ArrangedValley (w : List Junction) : Prop :=
   ∃ (left middle suffix : List RayMatching.Ray) (tailBalance : Int),
     left ≠ [] ∧ RayMatching.Arrangable 0 tailBalance left.reverse middle ∧
-    let shape := left.map valleyRayLabel ++ [.east] ++ middle.map valleyRayLabel ++
-      [.west] ++ suffix.map valleyRayLabel
+    let shape := left.map valleyRayLabel ++ [Junction.east] ++ middle.map valleyRayLabel ++
+      [Junction.west] ++ suffix.map valleyRayLabel
     w = shape ∨ reverseWord w = shape
 
 theorem ArrangedValley.accepted {w : List Junction} (shape : ArrangedValley w) :
@@ -267,7 +267,7 @@ theorem ArrangedValley.folded {w : List Junction} (shape : ArrangedValley w) (fi
 /-- Exactly two turns, east then west, with rays on both outer runs. -/
 def TwoTurnValley (w : List Junction) : Prop :=
   ∃ left middle right : List RayMatching.Ray, left ≠ [] ∧ right ≠ [] ∧
-    w = valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right
+    w = valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels right
 
 theorem TwoTurnValley.sound {w : List Junction} (shape : TwoTurnValley w)
     (accepted : solveWordCached w = true) : FlatFoldable (Assignment.fromJunctions false w.get) := by
@@ -282,7 +282,7 @@ theorem TwoTurnValley.complete {w : List Junction} (shape : TwoTurnValley w)
 /-- A ray-bounded two-turn factor that fails the matching test on both sides. -/
 def UnarrangedTwoTurnValleyFactor (w : List Junction) : Prop :=
   ∃ left middle right : List RayMatching.Ray, left ≠ [] ∧ right ≠ [] ∧
-    (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels right) <:+: w ∧
+    (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels right) <:+: w ∧
     (¬ ∃ v, RayMatching.Arrangable 0 v left.reverse middle) ∧
     (¬ ∃ v, RayMatching.Arrangable 0 v right middle.reverse)
 
@@ -302,7 +302,7 @@ theorem UnarrangedTwoTurnValleyFactor.solveWordCached_eq_false {w : List Junctio
 /-- A valley with exactly one ray on each outer run. -/
 def SingletonOuterValley (w : List Junction) : Prop :=
   ∃ (left right : RayMatching.Ray) (middle : List RayMatching.Ray),
-    w = [valleyRayLabel left, .east] ++ middle.map valleyRayLabel ++ [.west, valleyRayLabel right]
+    w = [valleyRayLabel left, .east] ++ middle.map valleyRayLabel ++ [Junction.west, valleyRayLabel right]
 
 theorem SingletonOuterValley.complete {w : List Junction} (shape : SingletonOuterValley w)
     (folded : FlatFoldable (Assignment.fromJunctions false w.get)) :
@@ -313,7 +313,7 @@ theorem SingletonOuterValley.complete {w : List Junction} (shape : SingletonOute
 /-- A two-turn factor with singleton outer runs that fails both anchored matches. -/
 def UnarrangedSingletonValleyFactor (w : List Junction) : Prop :=
   ∃ (left right : RayMatching.Ray) (middle : List RayMatching.Ray),
-    ([valleyRayLabel left, .east] ++ middle.map valleyRayLabel ++ [.west, valleyRayLabel right]) <:+: w ∧
+    ([valleyRayLabel left, .east] ++ middle.map valleyRayLabel ++ [Junction.west, valleyRayLabel right]) <:+: w ∧
     (¬ ∃ v, RayMatching.Arrangable 0 v [left] middle) ∧
     (¬ ∃ v, RayMatching.Arrangable 0 v [right] middle.reverse)
 
@@ -326,7 +326,7 @@ theorem UnarrangedSingletonValleyFactor.not_flatFoldable {w : List Junction}
 /-- A two-turn valley with exactly two rays between its turns. -/
 def TwoMiddleRayValley (w : List Junction) : Prop :=
   ∃ (left right : List RayMatching.Ray) (a b : RayMatching.Ray), left ≠ [] ∧ right ≠ [] ∧
-    w = valleyLabels left ++ [.east] ++ valleyLabels [a,b] ++ [.west] ++ valleyLabels right
+    w = valleyLabels left ++ [Junction.east] ++ valleyLabels [a,b] ++ [Junction.west] ++ valleyLabels right
 
 theorem TwoMiddleRayValley.complete {w : List Junction} (shape : TwoMiddleRayValley w)
     (folded : FlatFoldable (Assignment.fromJunctions false w.get)) : solveWordCached w = true := by
@@ -336,7 +336,7 @@ theorem TwoMiddleRayValley.complete {w : List Junction} (shape : TwoMiddleRayVal
 /-- A valley factor with two middle rays that fails both anchored matches. -/
 def UnarrangedTwoMiddleValleyFactor (w : List Junction) : Prop :=
   ∃ (left right : List RayMatching.Ray) (a b : RayMatching.Ray), left ≠ [] ∧ right ≠ [] ∧
-    (valleyLabels left ++ [.east] ++ valleyLabels [a,b] ++ [.west] ++ valleyLabels right) <:+: w ∧
+    (valleyLabels left ++ [Junction.east] ++ valleyLabels [a,b] ++ [Junction.west] ++ valleyLabels right) <:+: w ∧
     (¬ ∃ v, RayMatching.Arrangable 0 v left.reverse [a,b]) ∧
     (¬ ∃ v, RayMatching.Arrangable 0 v right [b,a])
 
@@ -352,7 +352,7 @@ west turns followed by east turns, in either traversal direction. -/
 def HighestFinishContinuation (w : List Junction) : Prop :=
   ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run) (suffix : List Junction),
     RayDiagram.check (pre ++ [last]) = true ∧ (∀ s ∈ pre, s.height < last.height) ∧
-    (¬ [.east, .west] <+ suffix) ∧
+    (¬ [Junction.east, Junction.west] <+ suffix) ∧
     let reads := RayDiagram.word (pre ++ [last]) ++ suffix
     w = reads ∨ reverseWord w = reads
 
@@ -363,7 +363,7 @@ def HighestFinishSplice (w : List Junction) : Prop :=
   ∃ (pre post : List RayDiagram.Run) (left right : RayDiagram.Run) (middle : List Junction),
     RayDiagram.check (pre ++ [left]) = true ∧ RayDiagram.check (post ++ [right]) = true ∧
     (∀ s ∈ pre, s.height < left.height) ∧ (∀ s ∈ post, s.height < right.height) ∧
-    (¬ [.east, .west] <+ middle) ∧
+    (¬ [Junction.east, Junction.west] <+ middle) ∧
     let reads := RayDiagram.word (pre ++ [left]) ++ middle ++ reverseWord (RayDiagram.word (post ++ [right]))
     w = reads ∨ reverseWord w = reads
 
@@ -381,13 +381,13 @@ theorem HighestFinishSplice.accepted {w : List Junction} (shape : HighestFinishS
 give clear endpoints, provided the intervening turns go up before down. -/
 theorem HighestFinishSplice.of_enclosing_turns {u middle v : List Junction} {first : Bool}
     (clearLeft : (∃ layout : TunnelWallOrder first u.get, layout.TerminalPageExposed) →
-      ∃ pre last, RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = u ∧
+      ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run), RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = u ∧
         ∀ s ∈ pre, last.height < s.height → s.covers last.finish = false)
     (clearRight : ∀ phase, (∃ layout : TunnelWallOrder phase v.get, layout.TerminalPageExposed) →
-      ∃ pre last, RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = v ∧
+      ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run), RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = v ∧
         ∀ s ∈ pre, last.height < s.height → s.covers last.finish = false)
-    (noValley : ¬ [.east, .west] <+ middle) :
-    let w := u ++ .west :: (middle ++ .east :: reverseWord v)
+    (noValley : ¬ [Junction.east, Junction.west] <+ middle) :
+    let w := u ++ Junction.west :: (middle ++ Junction.east :: reverseWord v)
     ∀ layout : TunnelWallOrder first w.get,
       (∀ q : Fin (w.length + 1), q.val ≤ u.length →
         InsideTunnel (wallInterval layout.wallRank q)
@@ -413,10 +413,10 @@ a splice certificate across the intervening peak word. -/
 theorem HighestFinishSplice.of_enclosing_turns_between_descents (first : Bool)
     (outerLeft floorLeft outerRight floorRight : List RayMatching.Ray)
     (hasLeft : outerLeft ≠ []) (hasRight : outerRight ≠ [])
-    (middle : List Junction) (noValley : ¬ [.east, .west] <+ middle) :
-    let u := valleyLabels outerLeft ++ [.east] ++ valleyLabels floorLeft
-    let v := valleyLabels outerRight ++ [.east] ++ valleyLabels floorRight
-    let w := u ++ .west :: (middle ++ .east :: reverseWord v)
+    (middle : List Junction) (noValley : ¬ [Junction.east, Junction.west] <+ middle) :
+    let u := valleyLabels outerLeft ++ [Junction.east] ++ valleyLabels floorLeft
+    let v := valleyLabels outerRight ++ [Junction.east] ++ valleyLabels floorRight
+    let w := u ++ Junction.west :: (middle ++ Junction.east :: reverseWord v)
     ∀ layout : TunnelWallOrder first w.get,
       (∀ q : Fin (w.length + 1), q.val ≤ u.length →
         InsideTunnel (wallInterval layout.wallRank q)
@@ -435,16 +435,16 @@ theorem HighestFinishSplice.of_enclosing_turns_between_descents (first : Bool)
 give clear endpoints in checked drawings. -/
 theorem HighestFinishSplice.of_enclosing_peak {u v : List Junction} {first : Bool}
     (clearLeft : (∃ layout : TunnelWallOrder first u.get, layout.TerminalPageExposed) →
-      ∃ pre last, RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = u ∧
+      ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run), RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = u ∧
         ∀ s ∈ pre, last.height < s.height → s.covers last.finish = false)
     (clearRight : ∀ phase, (∃ layout : TunnelWallOrder phase v.get, layout.TerminalPageExposed) →
-      ∃ pre last, RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = v ∧
+      ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run), RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = v ∧
         ∀ s ∈ pre, last.height < s.height → s.covers last.finish = false)
-    (layout : TunnelWallOrder first (u ++ .west :: .east :: reverseWord v).get)
-    (encloses : ∀ q ≠ (⟨u.length + 1, by simp⟩ : Fin ((u ++ .west :: .east :: reverseWord v).length + 1)),
+    (layout : TunnelWallOrder first (u ++ Junction.west :: .east :: reverseWord v).get)
+    (encloses : ∀ q ≠ (⟨u.length + 1, by simp⟩ : Fin ((u ++ Junction.west :: .east :: reverseWord v).length + 1)),
       InsideTunnel (wallInterval layout.wallRank q)
         (wallInterval layout.wallRank ⟨u.length + 1, by simp⟩)) :
-    HighestFinishSplice (u ++ .west :: .east :: reverseWord v) := by
+    HighestFinishSplice (u ++ Junction.west :: .east :: reverseWord v) := by
   apply HighestFinishSplice.of_enclosing_turns (middle := []) clearLeft clearRight (by decide) layout
   · intro q bound
     apply encloses q
@@ -452,7 +452,7 @@ theorem HighestFinishSplice.of_enclosing_peak {u v : List Junction} {first : Boo
     have same : q.val = u.length + 1 := congrArg Fin.val eq
     omega
   · intro q bound
-    have different : q ≠ (⟨u.length + 1, by simp⟩ : Fin ((u ++ .west :: .east :: reverseWord v).length + 1)) := by
+    have different : q ≠ (⟨u.length + 1, by simp⟩ : Fin ((u ++ Junction.west :: .east :: reverseWord v).length + 1)) := by
       intro eq
       have same : q.val = u.length + 1 := congrArg Fin.val eq
       simp only [List.length_nil, Nat.add_zero] at bound
@@ -464,9 +464,9 @@ the splice certificate, including when neither factor finishes highest. -/
 theorem HighestFinishSplice.of_enclosing_peak_between_descents (first : Bool)
     (outerLeft floorLeft outerRight floorRight : List RayMatching.Ray)
     (hasLeft : outerLeft ≠ []) (hasRight : outerRight ≠ []) :
-    let u := valleyLabels outerLeft ++ [.east] ++ valleyLabels floorLeft
-    let v := valleyLabels outerRight ++ [.east] ++ valleyLabels floorRight
-    let w := u ++ .west :: .east :: reverseWord v
+    let u := valleyLabels outerLeft ++ [Junction.east] ++ valleyLabels floorLeft
+    let v := valleyLabels outerRight ++ [Junction.east] ++ valleyLabels floorRight
+    let w := u ++ Junction.west :: .east :: reverseWord v
     ∀ layout : TunnelWallOrder first w.get,
       (∀ q ≠ (⟨u.length + 1, by simp [w]⟩ : Fin (w.length + 1)),
         InsideTunnel (wallInterval layout.wallRank q)
@@ -483,9 +483,9 @@ ray-bounded valleys supplies a splice certificate for completeness. -/
 theorem HighestFinishSplice.of_enclosing_valleys (first : Bool)
     (outerLeft floorLeft innerLeft outerRight floorRight innerRight : List RayMatching.Ray)
     (hasLeft : outerLeft ≠ []) (hasRight : outerRight ≠ []) :
-    let u := valleyLabels outerLeft ++ [.east] ++ valleyLabels floorLeft ++ [.west] ++ valleyLabels innerLeft
-    let v := valleyLabels outerRight ++ [.east] ++ valleyLabels floorRight ++ [.west] ++ valleyLabels innerRight
-    let w := u ++ .west :: .east :: reverseWord v
+    let u := valleyLabels outerLeft ++ [Junction.east] ++ valleyLabels floorLeft ++ [Junction.west] ++ valleyLabels innerLeft
+    let v := valleyLabels outerRight ++ [Junction.east] ++ valleyLabels floorRight ++ [Junction.west] ++ valleyLabels innerRight
+    let w := u ++ Junction.west :: .east :: reverseWord v
     ∀ layout : TunnelWallOrder first w.get,
       (∀ q ≠ (⟨u.length + 1, by simp [w]⟩ : Fin (w.length + 1)),
         InsideTunnel (wallInterval layout.wallRank q)
@@ -495,7 +495,7 @@ theorem HighestFinishSplice.of_enclosing_valleys (first : Bool)
   obtain ⟨⟨pre,left,checkLeft,readLeft,highLeft⟩,⟨post,right,checkRight,readRight,highRight⟩⟩ :=
     highest_finishes_of_enclosing_valleys first outerLeft floorLeft innerLeft outerRight floorRight innerRight
       hasLeft hasRight layout encloses
-  refine ⟨pre,post,left,right,[.west,.east],checkLeft,checkRight,highLeft,highRight,by decide,Or.inl ?_⟩
+  refine ⟨pre,post,left,right,[Junction.west,Junction.east],checkLeft,checkRight,highLeft,highRight,by decide,Or.inl ?_⟩
   rw [readLeft, readRight]
   simp only [w,u,v,List.append_assoc,List.cons_append,List.nil_append]
 
@@ -515,7 +515,7 @@ theorem HighestFinishContinuation.accepted {w : List Junction} (shape : HighestF
 require an earlier run above its final run. -/
 theorem nesws_has_no_highest_finish :
     solveWordCached [.north, .east, .south, .west, .south] = true ∧
-      ¬ ∃ pre last, RayDiagram.word (pre ++ [last]) = [.north, .east, .south, .west, .south] ∧
+      ¬ ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run), RayDiagram.word (pre ++ [last]) = [.north, .east, .south, .west, .south] ∧
         RayDiagram.check (pre ++ [last]) = true ∧ ∀ s ∈ pre, s.height < last.height := by
   refine ⟨(AcceptedGap.solveWordCached_iff_diagram _).mpr ⟨
     [⟨0, 5, 2, [(1, .north)]⟩, ⟨5, 2, 0, [(3, .south)]⟩, ⟨2, 4, 1, [(3, .south)]⟩],
@@ -540,12 +540,12 @@ def RemainingNorthCompletenessWith (conclusion : List Junction → Prop) : Prop 
       ¬ ArrangedValleyContinuation w → ¬ ArrangedValleySplice w → ¬ AlternatingThreeTurnValley w → ¬ ArrangedRightValleyPrefix w → ¬ ArrangedNestedValleyPrefix w →
       ¬ AcceptedPairExpansion w → ¬ UnarrangedTwoTurnValleyFactor w → ¬ RejectedAlternatingThreeTurnFactor w →
       ¬ ValleyRayCountObstruction w → ¬ ValleyAdjustedMatchObstruction w →
-      TurnContraction.NoEqualTurnPair w → ¬ HasContractibleAlternatingRayRun w → ¬ [.east, .west] <:+: w →
+      TurnContraction.NoEqualTurnPair w → ¬ HasContractibleAlternatingRayRun w → ¬ [Junction.east, Junction.west] <:+: w →
       ¬ HighestFinishSplice w →
       (∀ u : List Junction, u.length < w.length →
         FlatFoldable (Assignment.fromJunctions false u.get) → solveWordCached u = true) →
       w.head? = some .north →
-      w.getLast?.any Junction.switchWalls = true → [.east, .west] <+ w →
+      w.getLast?.any Junction.switchWalls = true → [Junction.east, Junction.west] <+ w →
       conclusion w)
 
 /-- The residual north cases with the usual static-to-cached conclusion. -/
@@ -588,7 +588,7 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
             · by_cases alternating : HasContractibleAlternatingRayRun w
               · obtain ⟨short, smaller, head, last, contracted, lift⟩ := alternating.exists_shorter lastRay folded
                 apply lift
-                by_cases valley : [.east, .west] <+ short
+                by_cases valley : [Junction.east, Junction.west] <+ short
                 · exact ih short smaller (head.trans firstNorth) last valley contracted
                 · exact solveWordCached_of_no_east_before_west valley
               · have separated := RayBoundedAlternatingValleys.not_infix_east_west
@@ -610,7 +610,7 @@ theorem solveAssignment_complete_iff_no_long_alternating_runs :
         have contracted : FlatFoldable (Assignment.fromJunctions false short.get) :=
           TurnContraction.flatFoldable_contract_turn_pair false leading trailing east folded
         have shortAccepted : solveWordCached short = true := by
-          by_cases valley : [.east, .west] <+ short
+          by_cases valley : [Junction.east, Junction.west] <+ short
           · have shorter : short.length < (leading ++ turn :: turn :: trailing).length := by simp [short]
             have head : short.head? = some .north := by
               cases leading with
@@ -630,7 +630,7 @@ theorem solveAssignment_complete_iff_remaining_north_cases :
     (∀ {n : Nat} (mv : Assignment (n + 1)), FlatFoldable mv → solveAssignment mv = true) ↔
     (∀ w : List Junction, 7 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
       TurnContraction.IsReduced w → w.head? = some .north →
-      w.getLast?.any Junction.switchWalls = true → [.east, .west] <+ w →
+      w.getLast?.any Junction.switchWalls = true → [Junction.east, Junction.west] <+ w →
       FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true) := by
   constructor
   · intro complete w _ _ _ _
@@ -648,11 +648,11 @@ def RemainingComponentSoundnessAt (w : List Junction) : Prop :=
       ¬ UnarrangedTwoTurnValleyFactor w → ¬ PrunableTerminalTurn w →
       (∀ leading core trailing : List Junction, w = leading ++ (core ++ trailing) →
         (∀ j ∈ leading, j = .east ∨ j = .west) → (∀ j ∈ trailing, j = .east ∨ j = .west) →
-        6 < core.length ∧ [.east, .west] <+ core ∧ ¬ RayBoundedTurnChains core ∧
+        6 < core.length ∧ [Junction.east, Junction.west] <+ core ∧ ¬ RayBoundedTurnChains core ∧
           ¬ AcceptedPairExpansion core ∧ ¬ ArrangedValleyContinuation core ∧ ¬ ArrangedValleySplice core ∧
           ¬ ArrangedRightValleyPrefix core ∧ 2 < (core.filter (fun j => !j.switchWalls)).length ∧
           (core.head?.any Junction.switchWalls = true → core.getLast?.any Junction.switchWalls = true →
-            ¬ [.east, .west] <:+: core)) →
+            ¬ [Junction.east, Junction.west] <:+: core)) →
       ∀ (x : WordPoint w → Nat) (height : RunIndex w → Nat)
         (order : RayDiagram.WordDrawingOrder x height) (injective : Function.Injective height),
         ∀ (stations : ∀ {s t}, IsStation w s → x s = x t → s = t)
@@ -716,7 +716,7 @@ theorem solveAssignment_sound_iff_no_long_alternating_runs :
         intro x height order injective stations checked blocks top unresolved
         by_cases simple : ∃ leading core trailing : List Junction, w = leading ++ (core ++ trailing) ∧
             (∀ j ∈ leading, j = .east ∨ j = .west) ∧ (∀ j ∈ trailing, j = .east ∨ j = .west) ∧
-            (core.length ≤ 6 ∨ (¬ [.east, .west] <+ core) ∨ RayBoundedTurnChains core ∨
+            (core.length ≤ 6 ∨ (¬ [Junction.east, Junction.west] <+ core) ∨ RayBoundedTurnChains core ∨
               AcceptedPairExpansion core ∨ ArrangedValleyContinuation core ∨ ArrangedValleySplice core ∨
               ArrangedRightValleyPrefix core ∨ (core.filter (fun j => !j.switchWalls)).length ≤ 2)
         · obtain ⟨leading, core, trailing, rfl, leftTurns, rightTurns, length | peak | descent | expanded | arranged | spliced | rightMatch | few⟩ := simple
@@ -809,7 +809,7 @@ theorem solveAssignment_correct_iff_remaining_cases :
     (∀ w : List Junction, 7 < w.length → ¬ KnownValleyObstruction w → ¬ RayBoundedTurnChains w →
       TurnContraction.IsReduced w → w.head?.any Junction.switchWalls = true →
       w.getLast?.any Junction.switchWalls = true →
-      [.east, .west] <+ w → FlatFoldable (Assignment.fromJunctions false w.get) →
+      [Junction.east, Junction.west] <+ w → FlatFoldable (Assignment.fromJunctions false w.get) →
       solveWordCached w = true) := by
   constructor
   · intro correct
@@ -869,9 +869,9 @@ theorem solveAssignment_correct_iff_reduced_and_isolation :
 
 private theorem longest_reverse_suffix_after_west (fits : List Junction → Prop)
     (empty : fits [])
-    (extend : ∀ u j, j ≠ .east → fits u → fits (u ++ [j])) (w : List Junction) :
+    (extend : ∀ (u : List Junction) (j : Junction), j ≠ Junction.east → fits u → fits (u ++ [j])) (w : List Junction) :
     fits (reverseWord w) ∨
-      ∃ u v : List Junction, w = u ++ .west :: v ∧ fits (reverseWord v) ∧
+      ∃ u v : List Junction, w = u ++ Junction.west :: v ∧ fits (reverseWord v) ∧
         ∀ i ≤ u.length, ¬ fits (reverseWord (w.drop i)) := by
   classical
   have someSuffix : ∃ i, fits (reverseWord (w.drop i)) :=
@@ -902,7 +902,7 @@ private theorem longest_reverse_suffix_after_west (fits : List Junction → Prop
         rw [← Junction.reverseTurn_reverseTurn j, h]
         rfl
       exact earlier i (by omega) (backwards ▸ extend (reverseWord v) j.reverseTurn notEast result)
-    have read : w = u ++ .west :: v := by
+    have read : w = u ++ Junction.west :: v := by
       rw [← west, ← tail]
       exact (List.take_append_drop i w).symm
     refine Or.inr ⟨u,v,read,result,fun p hp => earlier p ?_⟩
@@ -914,7 +914,7 @@ private theorem longest_reverse_suffix_after_west (fits : List Junction → Prop
 walls when read backwards starts at the beginning or just after a west turn. -/
 theorem longest_terminally_exposed_suffix_after_west (w : List Junction) (first : Bool) :
     (∃ order : TunnelWallOrder first (reverseWord w).get, order.TerminalPageExposed) ∨
-      ∃ u v : List Junction, w = u ++ .west :: v ∧
+      ∃ u v : List Junction, w = u ++ Junction.west :: v ∧
         (∃ order : TunnelWallOrder first (reverseWord v).get, order.TerminalPageExposed) ∧
         ∀ i ≤ u.length, ¬ ∃ order : TunnelWallOrder first (reverseWord (w.drop i)).get, order.TerminalPageExposed := by
   apply longest_reverse_suffix_after_west (fun z => ∃ order : TunnelWallOrder first z.get, order.TerminalPageExposed)
@@ -933,13 +933,13 @@ theorem longest_extreme_finish_suffix_after_west (w : List Junction) :
       RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = z ∧
         ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left
     finishes (reverseWord w) ∨
-      ∃ u v : List Junction, w = u ++ .west :: v ∧ finishes (reverseWord v) ∧
+      ∃ u v : List Junction, w = u ++ Junction.west :: v ∧ finishes (reverseWord v) ∧
         ∀ i ≤ u.length, ¬ finishes (reverseWord (w.drop i)) := by
   intro finishes
   apply longest_reverse_suffix_after_west finishes
   · exact ⟨[],⟨0,1,0,[]⟩,by decide,by decide,by simp⟩
   · rintro u j ne ⟨pre,last,checked,read,extreme⟩
-    have avoids : .east ∉ [j] := by simpa only [List.mem_singleton] using Ne.symm ne
+    have avoids : Junction.east ∉ [j] := by simpa only [List.mem_singleton] using Ne.symm ne
     obtain ⟨earlier,ending,valid,label,outside⟩ :=
       RayDiagram.check_append_no_east_of_extreme_finish checked extreme [j] avoids
     exact ⟨earlier,ending,valid,label.trans (congrArg (· ++ [j]) read),outside⟩
@@ -1024,7 +1024,7 @@ theorem _root_.MapFolding.ComponentAssembly.CeilingCut.flatFoldable_of_shorter_c
         ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left) :
       ∃ layout : TunnelWallOrder first u.get, layout.TerminalPageExposed := by
     obtain ⟨pre,last,valid,read,extreme⟩ := drawing
-    have cap := smaller (RayDiagram.word (pre ++ [last]) ++ [.west]) (by simpa [read] using small)
+    have cap := smaller (RayDiagram.word (pre ++ [last]) ++ [Junction.west]) (by simpa [read] using small)
     exact read ▸ ComponentAssembly.terminal_page_exposed_of_extreme_finish first valid extreme cap
   have sizeLeft : (w.take g.val).length + 1 < w.length := by rw [List.length_take]; omega
   have sizeRight : (reverseWord (w.drop g.val)).length + 1 < w.length := by
@@ -1170,8 +1170,8 @@ theorem terminalExposure_prepend_turn {w : List Junction} {j : Junction}
     ∃ (first : Bool) (layout : TunnelWallOrder first (j :: w).get), layout.TerminalPageExposed := by
   have doubled (east : Bool) := (terminalExposure_turn_pair_iff [] w east).mpr exposed
   cases j with
-  | east => exact terminalExposure_of_suffix (u := [.east]) (doubled true)
-  | west => exact terminalExposure_of_suffix (u := [.west]) (doubled false)
+  | east => exact terminalExposure_of_suffix (u := [Junction.east]) (doubled true)
+  | west => exact terminalExposure_of_suffix (u := [Junction.west]) (doubled false)
   | north | south => simp [Junction.switchWalls] at turn
 
 theorem HasTerminalExposureSplit.prepend_turn {w : List Junction} {j : Junction}
@@ -1205,7 +1205,7 @@ private theorem empty_hasTerminalExposureSplit : HasTerminalExposureSplit [] :=
 /-- In a word with all west turns before all east turns, the longest
 exposed reversed suffix leaves a prefix with no east turns. -/
 theorem HasTerminalExposureSplit.of_no_east_before_west {w : List Junction}
-    (noValley : ¬ [.east,.west] <+ w) : HasTerminalExposureSplit w := by
+    (noValley : ¬ [Junction.east,Junction.west] <+ w) : HasTerminalExposureSplit w := by
   rcases longest_terminally_exposed_suffix_after_west w false with start | ⟨u,v,rfl,right,_⟩
   · exact ⟨[],reverseWord w,false,false,by simp,empty_terminalExposure,start⟩
   · have noEast : .east ∉ u ++ [Junction.west] := by
@@ -1216,8 +1216,8 @@ theorem HasTerminalExposureSplit.of_no_east_before_west {w : List Junction}
       exact noValley (one.append two)
     obtain ⟨layout,free⟩ := empty_terminalExposure
     have left := layout.exists_layout_append_no_east_of_terminal_page free
-      (suffix := u ++ [.west]) noEast
-    exact ⟨u ++ [.west],reverseWord v,false,false,by simp [List.append_assoc],
+      (suffix := u ++ [Junction.west]) noEast
+    exact ⟨u ++ [Junction.west],reverseWord v,false,false,by simp [List.append_assoc],
       by simpa only [List.nil_append] using left,right⟩
 
 private theorem HasTerminalExposureSplit.reverse {w : List Junction} (split : HasTerminalExposureSplit w) :
@@ -1258,7 +1258,7 @@ theorem HasTerminalExposureSplit.of_exposed_peak {u middle v : List Junction}
     {leftPhase rightPhase : Bool}
     (left : ∃ layout : TunnelWallOrder leftPhase u.get, layout.TerminalPageExposed)
     (right : ∃ layout : TunnelWallOrder rightPhase v.get, layout.TerminalPageExposed)
-    (noValley : ¬ [.east,.west] <+ middle) :
+    (noValley : ¬ [Junction.east,Junction.west] <+ middle) :
     HasTerminalExposureSplit ((u ++ middle) ++ reverseWord v) := by
   obtain ⟨up,down,rfl,noEast,noWest⟩ := split_west_then_east noValley
   obtain ⟨left,freeLeft⟩ := left
@@ -1346,7 +1346,7 @@ private theorem HasTerminalExposureSplit.of_few_turns_and_ray_ends {w : List Jun
     (few : (w.filter (fun j => !j.switchWalls)).length ≤ 2)
     (firstRay : w.head?.any Junction.switchWalls = true)
     (lastRay : w.getLast?.any Junction.switchWalls = true)
-    (valley : [.east,.west] <+ w)
+    (valley : [Junction.east,Junction.west] <+ w)
     (folded : FlatFoldable (Assignment.fromJunctions false w.get)) : HasTerminalExposureSplit w := by
   obtain ⟨left,middle,right,rfl⟩ := exists_valley_labels_of_at_most_two_turns w few valley
   have starts : left ≠ [] := by
@@ -1371,9 +1371,9 @@ theorem HasTerminalExposureSplit.of_three_alternating_turns
       valleyLabels ascent ++ [Junction.east] ++ valleyLabels right) := by
   rcases three_turn_rays_matches_of_flatFoldable false left middle ascent right starts ends folded with
     ⟨_,leftFit⟩ | ⟨pre,underLast,beyondLast,rfl,fitLast,fitAscent⟩
-  · have noValley : ¬ [.east,.west] <+ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right := by
+  · have noValley : ¬ [Junction.east,Junction.west] <+ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right := by
       intro bad
-      have mem := bad.subset (by simp : Junction.west ∈ [.east,.west])
+      have mem := bad.subset (by simp : Junction.west ∈ [Junction.east,Junction.west])
       simp [List.mem_append,no_west_in_ray_labels] at mem
     exact ArrangedValleyContinuation.hasTerminalExposureSplit
       ⟨left,middle,_,_,starts,leftFit,noValley,Or.inl (by simp only [List.append_assoc])⟩
@@ -1471,7 +1471,7 @@ theorem flatFoldable_hasTerminalExposureSplit_iff_reduced_valleys :
     (∀ w : List Junction, FlatFoldable (Assignment.fromJunctions false w.get) → HasTerminalExposureSplit w) ↔
     (∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
       w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
-      [.east,.west] <+ w → ¬ [.east,.west] <:+: w →
+      [Junction.east,Junction.west] <+ w → ¬ [Junction.east,Junction.west] <:+: w →
       2 < (w.filter (fun j => !j.switchWalls)).length → ¬ HasLongAlternatingRayRun w →
       ¬ (ArrangedValleyContinuation w ∨ ArrangedValleySplice w ∨ ArrangedNestedValleyPrefix w ∨
         ArrangedRightValleyPrefix w ∨ AlternatingThreeTurnValley w) →
@@ -1492,7 +1492,7 @@ theorem flatFoldable_hasTerminalExposureSplit_iff_reduced_valleys :
         phase leading trailing ray n many ⟨order,p,free⟩
       exact HasTerminalExposureSplit.of_exposed_column layout atSplit exposed
     by_cases reduced : TurnContraction.NoEqualTurnPair w
-    · by_cases valley : [.east,.west] <+ w
+    · by_cases valley : [Junction.east,Junction.west] <+ w
       swap
       · exact HasTerminalExposureSplit.of_no_east_before_west valley
       cases w with
@@ -1590,11 +1590,11 @@ theorem terminalExposure_not_infix_east_west {w : List Junction}
     (reduced : TurnContraction.NoEqualTurnPair w)
     (head : w.head?.any Junction.switchWalls = true)
     (exposed : ∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) :
-    ¬ [.east,.west] <:+: w := by
+    ¬ [Junction.east,Junction.west] <:+: w := by
   obtain ⟨first,layout,free⟩ := exposed
   have carried := layout.flatFoldable_append_no_east_of_terminal_page free
-    (suffix := [.north]) (by decide)
-  have noValley : ¬ RayBoundedAlternatingValleys (w ++ [.north]) :=
+    (suffix := [Junction.north]) (by decide)
+  have noValley : ¬ RayBoundedAlternatingValleys (w ++ [Junction.north]) :=
     fun impossible => impossible.not_flatFoldable first carried
   have lastRay : (w ++ [Junction.north]).getLast?.any Junction.switchWalls = true := by
     rw [List.getLast?_append_of_ne_nil _ (by simp)]
@@ -1627,7 +1627,7 @@ private theorem append_rays_to_highest_forward_run {before : List Run} {last : R
     (valid : check (before ++ [last]) = true)
     (highest : ∀ s ∈ before, s.height < last.height)
     (heading : last.forward = true) (rays : List Ray) :
-    ∃ ending, check (before ++ [ending]) = true ∧
+    ∃ (ending : RayDiagram.Run), check (before ++ [ending]) = true ∧
       word (before ++ [ending]) = word (before ++ [last]) ++ valleyLabels rays ∧
       ending.left = last.left ∧ ending.forward = true ∧
       (∀ s ∈ before, s.height < ending.height) ∧
@@ -1729,7 +1729,7 @@ private theorem filter_diagram_marks_turns (marks : List RayMatching.Mark) :
 open RayDiagram in
 private theorem diagram_word_turns_cons (a b : Run) (rest : List Run) :
     (word (a :: b :: rest)).filter (fun j => !j.switchWalls) =
-      (if a.height > b.height then .east else .west) ::
+      (if a.height > b.height then Junction.east else .west) ::
         (word (b :: rest)).filter (fun j => !j.switchWalls) := by
   change ((a.marks.map (fun m : RayMatching.Mark => if m.2 = RayMatching.Ray.north then
     Junction.north else .south)) ++ [if a.height > b.height then Junction.east else .west] ++
@@ -1756,13 +1756,13 @@ above both earlier runs. Rays added to it can stay beyond all earlier
 spans and retain an extreme initial endpoint. -/
 private theorem append_rays_to_two_ascents {first : Run} {tail : List Run}
     (valid : check (first :: tail) = true)
-    (turns : (word (first :: tail)).filter (fun j => !j.switchWalls) = [.west,.west])
+    (turns : (word (first :: tail)).filter (fun j => !j.switchWalls) = [Junction.west,Junction.west])
     (start : ∀ s ∈ tail, if first.forward then first.start < s.left else s.right < first.start)
     (rays : List Ray) :
-    ∃ after, check (first :: after) = true ∧
+    ∃ (after : List Run), check (first :: after) = true ∧
       word (first :: after) = word (first :: tail) ++ valleyLabels rays ∧
       (∀ s ∈ after, first.start < s.left) ∧
-      ∃ pre ending, first :: after = pre ++ [ending] ∧ ending.forward = true ∧
+      ∃ (pre : List Run) (ending : Run), first :: after = pre ++ [ending] ∧ ending.forward = true ∧
         (∀ s ∈ pre, s.height < ending.height) ∧ (∀ s ∈ pre, s.right < ending.finish) := by
   have size : tail.length = 2 := by
     simpa only [turns,List.length_cons,List.length_nil,Nat.add_sub_cancel] using
@@ -1816,13 +1816,13 @@ private theorem append_rays_to_two_ascents {first : Run} {tail : List Run}
 open RayDiagram RayMatching in
 private theorem two_east_reversed_extreme_start_and_highest_finish
     (left middle right : List Ray) (marked : middle ≠ []) :
-    let suffix := valleyLabels middle ++ [.east] ++ valleyLabels right
-    let w := (valleyLabels left ++ [.east]) ++ (valleyLabels middle ++ [.east] ++ valleyLabels right)
+    let suffix := valleyLabels middle ++ [Junction.east] ++ valleyLabels right
+    let w := (valleyLabels left ++ [Junction.east]) ++ (valleyLabels middle ++ [Junction.east] ++ valleyLabels right)
     (∃ (first : Bool) (layout : TunnelWallOrder first suffix.get), layout.TerminalPageExposed) →
-    ∃ pre ending, check (pre ++ [ending]) = true ∧ word (pre ++ [ending]) = reverseWord w ∧
+    ∃ (pre : List RayDiagram.Run) (ending : RayDiagram.Run), check (pre ++ [ending]) = true ∧ word (pre ++ [ending]) = reverseWord w ∧
       ending.forward = true ∧ (∀ s ∈ pre, s.height < ending.height) ∧
       (∀ s ∈ pre, s.right < ending.finish) ∧
-      ∃ head tail, pre ++ [ending] = head :: tail ∧ ∀ s ∈ tail, head.start < s.left := by
+      ∃ (head : Run) (tail : List Run), pre ++ [ending] = head :: tail ∧ ∀ s ∈ tail, head.start < s.left := by
   intro suffix w exposed
   obtain ⟨phase,order,free⟩ := exposed
   obtain ⟨before,last,checked,read,weak⟩ :=
@@ -1832,9 +1832,9 @@ private theorem two_east_reversed_extreme_start_and_highest_finish
   obtain ⟨first,rest,valid,turned,start⟩ := exists_check_append_turn_of_extreme_start revChecked false extreme
   have labels (rays : List Ray) : reverseWord (valleyLabels rays) =
       valleyLabels rays.reverse := reverseWord_ray_labels rays
-  have turn : reverseWord [Junction.east] = [.west] := rfl
-  change word (first :: rest) = word (head :: tail) ++ [.west] at turned
-  have twoAscents : (word (first :: rest)).filter (fun j => !j.switchWalls) = [.west,.west] := by
+  have turn : reverseWord [Junction.east] = [Junction.west] := rfl
+  change word (first :: rest) = word (head :: tail) ++ [Junction.west] at turned
+  have twoAscents : (word (first :: rest)).filter (fun j => !j.switchWalls) = [Junction.west,Junction.west] := by
     rw [turned,revRead,read]
     simp only [reverseWord_append,labels,turn,List.filter_append,filter_valleyLabels_turns,List.nil_append]
     rfl
@@ -1853,7 +1853,7 @@ theorem double_descent_hasExtremeBridge (left middle right : List Ray) (marked :
     (exposed : ∃ (first : Bool)
       (layout : TunnelWallOrder first (valleyLabels middle ++ [Junction.east] ++ valleyLabels right).get),
       layout.TerminalPageExposed) :
-    HasExtremeBridge ((valleyLabels left ++ [.east]) ++ (valleyLabels middle ++ [.east] ++ valleyLabels right)) := by
+    HasExtremeBridge ((valleyLabels left ++ [Junction.east]) ++ (valleyLabels middle ++ [Junction.east] ++ valleyLabels right)) := by
   obtain ⟨pre, ending, checked, read, forward, _, finish, head, tail, eq, start⟩ :=
     two_east_reversed_extreme_start_and_highest_finish left middle right marked exposed
   exact ⟨head, ending, tail, pre, eq.symm, eq ▸ checked, eq ▸ read, forward, start, finish⟩
@@ -1861,7 +1861,7 @@ theorem double_descent_hasExtremeBridge (left middle right : List Ray) (marked :
 open RayDiagram RayMatching in
 theorem double_descent_hasExtremeBridge_of_match (left middle right : List Ray) (marked : middle ≠ [])
     {net : Int} (fit : Arrangable 0 net middle.reverse right) :
-    HasExtremeBridge ((valleyLabels left ++ [.east]) ++ (valleyLabels middle ++ [.east] ++ valleyLabels right)) := by
+    HasExtremeBridge ((valleyLabels left ++ [Junction.east]) ++ (valleyLabels middle ++ [Junction.east] ++ valleyLabels right)) := by
   apply double_descent_hasExtremeBridge left middle right marked
   apply (terminalExposure_append_west_iff _).mp
   exact ⟨false, terminalExposure_of_matched_valley_at_west marked fit⟩
@@ -1872,7 +1872,7 @@ one-east suffix gives an extreme start. The additional west turn and
 the remaining rays extend the drawing on its right. -/
 theorem two_east_extreme_finish_of_terminal_exposure
     (left middle right : List Ray) (marked : middle ≠ []) :
-    let w := (valleyLabels left ++ [.east]) ++ (valleyLabels middle ++ [.east] ++ valleyLabels right)
+    let w := (valleyLabels left ++ [Junction.east]) ++ (valleyLabels middle ++ [Junction.east] ++ valleyLabels right)
     (∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) →
     ∃ (pre : List Run) (last : Run),
       check (pre ++ [last]) = true ∧ word (pre ++ [last]) = w ∧
@@ -1880,8 +1880,8 @@ theorem two_east_extreme_finish_of_terminal_exposure
   intro w exposed
   obtain ⟨pre, ending, checked, read, _, _, _, head, tail, atStart, separated⟩ :=
     two_east_reversed_extreme_start_and_highest_finish left middle right marked
-      (terminalExposure_of_suffix (u := valleyLabels left ++ [.east])
-        (v := valleyLabels middle ++ [.east] ++ valleyLabels right) exposed)
+      (terminalExposure_of_suffix (u := valleyLabels left ++ [Junction.east])
+        (v := valleyLabels middle ++ [Junction.east] ++ valleyLabels right) exposed)
   rw [atStart] at checked read
   have heading : head.forward = true := by
     have simple := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).1
@@ -1901,7 +1901,7 @@ private theorem ray_match_length_le {a b : Int} {top bottom : List RayMatching.R
 
 private theorem peak_nested_match_of_terminal_exposure (first : Bool)
     (left middle right : List RayMatching.Ray) (starts : left ≠ []) :
-    let w := valleyLabels left ++ [.west] ++ valleyLabels middle ++ [.east] ++ valleyLabels right
+    let w := valleyLabels left ++ [Junction.west] ++ valleyLabels middle ++ [Junction.east] ++ valleyLabels right
     (∃ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed) →
     ∃ pre under beyond : List RayMatching.Ray,
       right.reverse = pre ++ (under ++ beyond) ∧
@@ -1914,20 +1914,20 @@ private theorem peak_nested_match_of_terminal_exposure (first : Bool)
   have leftMarked : left.reverse ≠ [] := by simpa using starts
   have labels (rays : List RayMatching.Ray) :
       reverseWord (valleyLabels rays) = valleyLabels rays.reverse := reverseWord_ray_labels rays
-  have eastTurn : reverseWord [Junction.east] = [.west] := rfl
-  have westTurn : reverseWord [Junction.west] = [.east] := rfl
-  have noEast : .east ∉ .west :: valleyLabels long := by
+  have eastTurn : reverseWord [Junction.east] = [Junction.west] := rfl
+  have westTurn : reverseWord [Junction.west] = [Junction.east] := rfl
+  have noEast : .east ∉ Junction.west :: valleyLabels long := by
     rintro mem
     rcases List.mem_cons.mp mem with eq | mem
     · cases eq
     · exact no_east_in_reverseWord (no_west_in_ray_labels long.reverse)
         (by rwa [labels,List.reverse_reverse])
   have extended := layout.flatFoldable_append_no_east_of_terminal_page free noEast
-  have reverse := (flatFoldable_iff_reverseWord first (w ++ .west :: valleyLabels long)).mp extended
-  have backwards : reverseWord (w ++ .west :: valleyLabels long) =
-      valleyLabels long.reverse ++ [.east] ++ valleyLabels right.reverse ++ [.west] ++
-        valleyLabels middle.reverse ++ [.east] ++ valleyLabels left.reverse := by
-    rw [show .west :: valleyLabels long = [Junction.west] ++ valleyLabels long from rfl]
+  have reverse := (flatFoldable_iff_reverseWord first (w ++ Junction.west :: valleyLabels long)).mp extended
+  have backwards : reverseWord (w ++ Junction.west :: valleyLabels long) =
+      valleyLabels long.reverse ++ [Junction.east] ++ valleyLabels right.reverse ++ [Junction.west] ++
+        valleyLabels middle.reverse ++ [Junction.east] ++ valleyLabels left.reverse := by
+    rw [show Junction.west :: valleyLabels long = [Junction.west] ++ valleyLabels long from rfl]
     simp only [w,reverseWord_append,labels,List.append_assoc,eastTurn,westTurn]
   rw [backwards] at reverse
   rcases three_turn_rays_matches_of_flatFoldable first _ _ _ _ marked leftMarked reverse with
@@ -1940,7 +1940,7 @@ private theorem peak_nested_match_of_terminal_exposure (first : Bool)
 /-- A terminally exposed peak admits a checked diagram with an extreme finish. -/
 theorem peak_extreme_finish_of_terminal_exposure (first : Bool)
     (left middle right : List RayMatching.Ray) (starts : left ≠ []) :
-    let w := valleyLabels left ++ [.west] ++ valleyLabels middle ++ [.east] ++ valleyLabels right
+    let w := valleyLabels left ++ [Junction.west] ++ valleyLabels middle ++ [Junction.east] ++ valleyLabels right
     (∃ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed) →
     ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
       RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = w ∧
@@ -1950,8 +1950,8 @@ theorem peak_extreme_finish_of_terminal_exposure (first : Bool)
     peak_nested_match_of_terminal_exposure first left middle right starts exposed
   have labels (rays : List RayMatching.Ray) :
       reverseWord (valleyLabels rays) = valleyLabels rays.reverse := reverseWord_ray_labels rays
-  have eastTurn : reverseWord [Junction.east] = [.west] := rfl
-  have westTurn : reverseWord [Junction.west] = [.east] := rfl
+  have eastTurn : reverseWord [Junction.east] = [Junction.west] := rfl
+  have westTurn : reverseWord [Junction.west] = [Junction.east] := rfl
   obtain ⟨floor,foot,entry,far,up,low,checked,read,_,floorFoot,footEntry,entryFar⟩ :=
     RayDiagram.exists_positioned_three_turn_rays_of_nested_match [] pre under beyond
       middle.reverse left.reverse fitLast (by simpa only [List.reverse_reverse] using fitAscent)
@@ -1973,8 +1973,8 @@ theorem peak_extreme_finish_of_terminal_exposure (first : Bool)
   have wordTail : RayDiagram.word (head :: tail) = reverseWord w := by
     have short : RayDiagram.word (cap :: head :: tail) =
         Junction.east :: RayDiagram.word (head :: tail) := rfl
-    have target : reverseWord w = valleyLabels right.reverse ++ [.west] ++
-        valleyLabels middle.reverse ++ [.east] ++ valleyLabels left.reverse := by
+    have target : reverseWord w = valleyLabels right.reverse ++ [Junction.west] ++
+        valleyLabels middle.reverse ++ [Junction.east] ++ valleyLabels left.reverse := by
       simp only [w,reverseWord_append,labels,List.append_assoc,eastTurn,westTurn]
     rw [target,parts]
     simpa only [short,show valleyLabels [] = [] from rfl,List.nil_append,List.append_assoc,
@@ -1997,8 +1997,8 @@ in reverse. A sufficiently long ray extension eliminates the outer
 match, and the nested placement starts strictly beyond the other runs. -/
 theorem west_east_west_extreme_finish_of_terminal_exposure (first : Bool)
     (left ascent floor right : List RayMatching.Ray) (starts : left ≠ []) :
-    let w := valleyLabels left ++ [.west] ++ valleyLabels ascent ++ [.east] ++
-      valleyLabels floor ++ [.west] ++ valleyLabels right
+    let w := valleyLabels left ++ [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++
+      valleyLabels floor ++ [Junction.west] ++ valleyLabels right
     (∃ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed) →
     ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
       RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = w ∧
@@ -2016,14 +2016,14 @@ theorem west_east_west_extreme_finish_of_terminal_exposure (first : Bool)
       (by rwa [reverseLabels,List.reverse_reverse])
   have extended := layout.flatFoldable_append_no_east_of_terminal_page free clear
   have reflected := (flatFoldable_iff_reverseWord first (w ++ valleyLabels long)).mp extended
-  have eastTurn : reverseWord [Junction.east] = [.west] := rfl
-  have westTurn : reverseWord [Junction.west] = [.east] := rfl
-  have backwards : reverseWord w = valleyLabels right.reverse ++ [.east] ++
-      valleyLabels floor.reverse ++ [.west] ++ valleyLabels ascent.reverse ++ [.east] ++
+  have eastTurn : reverseWord [Junction.east] = [Junction.west] := rfl
+  have westTurn : reverseWord [Junction.west] = [Junction.east] := rfl
+  have backwards : reverseWord w = valleyLabels right.reverse ++ [Junction.east] ++
+      valleyLabels floor.reverse ++ [Junction.west] ++ valleyLabels ascent.reverse ++ [Junction.east] ++
       valleyLabels left.reverse := by
     simp only [w,reverseWord_append,reverseLabels,eastTurn,westTurn,List.append_assoc]
   have longer : reverseWord (w ++ valleyLabels long) = valleyLabels (right ++ long).reverse ++
-      [.east] ++ valleyLabels floor.reverse ++ [.west] ++ valleyLabels ascent.reverse ++ [.east] ++
+      [Junction.east] ++ valleyLabels floor.reverse ++ [Junction.west] ++ valleyLabels ascent.reverse ++ [Junction.east] ++
       valleyLabels left.reverse := by
     rw [reverseWord_append,reverseLabels,backwards,List.reverse_append]
     simp only [valleyLabels,List.map_append,List.append_assoc]
@@ -2061,8 +2061,8 @@ theorem west_east_west_extreme_finish_of_terminal_exposure (first : Bool)
 wall order. The auxiliary ray extension only rules out the other route. -/
 theorem east_west_east_opening_projects_of_terminal_exposure (first : Bool)
     (left middle ascent right : List RayMatching.Ray) (marked : 0 < ascent.length) :
-    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
-      valleyLabels ascent ++ [.east] ++ valleyLabels right
+    let w := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+      valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
     ∀ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed →
       ∃ (a : JunctionInterval w.length left.length) (b : JunctionInterval w.length middle.length),
         a.start = 0 ∧ b.start = left.length + 1 ∧ a.ReachesFarEnd b layout := by
@@ -2077,8 +2077,8 @@ theorem east_west_east_opening_projects_of_terminal_exposure (first : Bool)
       simpa only [List.reverse_reverse] using rev
     exact no_east_in_reverseWord (no_west_in_ray_labels extra.reverse) (read.symm ▸ mem)
   obtain ⟨phase, extended, compares⟩ := layout.extend_preserving free noEast
-  have shape : w ++ suffix = valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
-      valleyLabels ascent ++ [.east] ++ valleyLabels (right ++ extra) := by
+  have shape : w ++ suffix = valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+      valleyLabels ascent ++ [Junction.east] ++ valleyLabels (right ++ extra) := by
     simp [w, suffix, valleyLabels, List.map_append, List.append_assoc]
   have rightMarked : right ++ extra ≠ [] := by simp [extra]
   rcases three_turn_rays_projection_or_nested_match (trailing := []) extended left middle ascent
@@ -2110,15 +2110,15 @@ hosts the entire first descent. Its near end hosts the last descent gap. -/
 theorem east_west_east_ascent_hosts_descent_of_terminal_exposure (first : Bool)
     (left middle ascent right : List RayMatching.Ray) (marked : 0 < ascent.length)
     (hasMiddle : middle ≠ []) :
-    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
-      valleyLabels ascent ++ [.east] ++ valleyLabels right
+    let w := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+      valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
     ∀ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed →
       ∃ (c : JunctionInterval w.length ascent.length) (b : JunctionInterval w.length middle.length),
         c.start = left.length + middle.length + 2 ∧ b.start = left.length + 1 ∧
         ∃ route : c.RayProjection b layout, route.host (Fin.last middle.length) = 0 := by
   intro w layout free
   let extra := List.replicate (right.length + 1) RayMatching.Ray.north
-  let suffix := .west :: valleyLabels extra
+  let suffix := Junction.west :: valleyLabels extra
   have noEast : .east ∉ suffix := by
     intro mem
     rcases List.mem_cons.mp mem with eq | mem
@@ -2131,14 +2131,14 @@ theorem east_west_east_ascent_hosts_descent_of_terminal_exposure (first : Bool)
   obtain ⟨phase, extended, _, compares⟩ := layout.reverse_extension_preserving free noEast
   have rayLabels (rays : List RayMatching.Ray) :
       reverseWord (valleyLabels rays) = valleyLabels rays.reverse := reverseWord_ray_labels rays
-  have east : reverseWord [Junction.east] = [.west] := rfl
-  have west : reverseWord [Junction.west] = [.east] := rfl
-  have front : reverseWord suffix = valleyLabels extra.reverse ++ [.east] := by
+  have east : reverseWord [Junction.east] = [Junction.west] := rfl
+  have west : reverseWord [Junction.west] = [Junction.east] := rfl
+  have front : reverseWord suffix = valleyLabels extra.reverse ++ [Junction.east] := by
     rw [show suffix = [Junction.west] ++ valleyLabels extra from rfl, reverseWord_append, rayLabels, west]
   have shape : reverseWord suffix ++ reverseWord w =
-      valleyLabels extra.reverse ++ [.east] ++ valleyLabels right.reverse ++ [.west] ++
-        valleyLabels ascent.reverse ++ [.east] ++ (valleyLabels middle.reverse ++
-          ([.west] ++ valleyLabels left.reverse)) := by
+      valleyLabels extra.reverse ++ [Junction.east] ++ valleyLabels right.reverse ++ [Junction.west] ++
+        valleyLabels ascent.reverse ++ [Junction.east] ++ (valleyLabels middle.reverse ++
+          ([Junction.west] ++ valleyLabels left.reverse)) := by
     simp only [front, w, reverseWord_append, rayLabels, east, west, List.append_assoc]
   rcases three_turn_rays_projection_or_nested_match extended extra.reverse right.reverse
     ascent.reverse middle.reverse shape (by simpa using marked) (by simpa using hasMiddle) with
@@ -2214,8 +2214,8 @@ theorem east_west_east_ascent_hosts_descent_of_terminal_exposure (first : Bool)
 outside of that turn in the original terminally exposed stack. -/
 theorem east_west_east_ascent_hosts_opening_of_terminal_exposure (first : Bool)
     (left middle ascent right : List RayMatching.Ray) (marked : 0 < ascent.length) :
-    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
-      valleyLabels ascent ++ [.east] ++ valleyLabels right
+    let w := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+      valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
     ∀ (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed →
       ∀ (c : JunctionInterval w.length ascent.length) (b : JunctionInterval w.length middle.length),
         c.start = left.length + middle.length + 2 → b.start = left.length + 1 →
@@ -2232,23 +2232,23 @@ theorem east_west_east_ascent_hosts_opening_of_terminal_exposure (first : Bool)
     exact no_east_in_reverseWord (no_west_in_ray_labels extra.reverse) (read.symm ▸ mem)
   obtain ⟨phase, extended, compares⟩ := layout.extend_preserving free noEast
   let big := w ++ suffix
-  let preB := valleyLabels left ++ [.east]
-  let preC := preB ++ valleyLabels middle ++ [.west]
-  let preD := preC ++ valleyLabels ascent ++ [.east]
+  let preB := valleyLabels left ++ [Junction.east]
+  let preC := preB ++ valleyLabels middle ++ [Junction.west]
+  let preD := preC ++ valleyLabels ascent ++ [Junction.east]
   obtain ⟨e, eAt, eKind⟩ := turn_at_append (w := big) (pre := valleyLabels left) (turn := .east)
-    (post := valleyLabels middle ++ [.west] ++ valleyLabels ascent ++ [.east] ++ valleyLabels (right ++ extra))
+    (post := valleyLabels middle ++ [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels (right ++ extra))
     (by simp [big, w, suffix, valleyLabels, List.append_assoc])
   obtain ⟨u, uAt, uKind⟩ := turn_at_append (w := big) (pre := preB ++ valleyLabels middle) (turn := .west)
-    (post := valleyLabels ascent ++ [.east] ++ valleyLabels (right ++ extra))
+    (post := valleyLabels ascent ++ [Junction.east] ++ valleyLabels (right ++ extra))
     (by simp [big, w, suffix, preB, valleyLabels, List.append_assoc])
   obtain ⟨v, vAt, vKind⟩ := turn_at_append (w := big) (pre := preC ++ valleyLabels ascent) (turn := .east)
     (post := valleyLabels (right ++ extra))
     (by simp [big, w, suffix, preB, preC, valleyLabels, List.append_assoc])
   obtain ⟨b', bAt, readB⟩ := ray_interval_of_append (w := big) (pre := preB) (rays := middle)
-    (post := [.west] ++ valleyLabels ascent ++ [.east] ++ valleyLabels (right ++ extra))
+    (post := [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels (right ++ extra))
     (by simp [big, w, suffix, preB, valleyLabels, List.append_assoc])
   obtain ⟨c', cAt, readC⟩ := ray_interval_of_append (w := big) (pre := preC) (rays := ascent)
-    (post := [.east] ++ valleyLabels (right ++ extra))
+    (post := [Junction.east] ++ valleyLabels (right ++ extra))
     (by simp [big, w, suffix, preB, preC, valleyLabels, List.append_assoc])
   obtain ⟨d', dAt, readD⟩ := ray_interval_of_append (w := big) (pre := preD) (rays := right ++ extra)
     (post := [])
@@ -2305,8 +2305,8 @@ opening ray run into the first descent. Extending the last descent beyond
 the length of the first rules out the nested alternative. -/
 theorem east_west_east_left_match_of_terminal_exposure (first : Bool)
     (left floor ascent right : List RayMatching.Ray) (starts : left ≠ []) :
-    let w := valleyLabels left ++ [.east] ++ valleyLabels floor ++ [.west] ++
-      valleyLabels ascent ++ [.east] ++ valleyLabels right
+    let w := valleyLabels left ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++
+      valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
     (∃ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed) →
     ∃ net, RayMatching.Arrangable 0 net left.reverse floor := by
   intro w exposed
@@ -2319,8 +2319,8 @@ theorem east_west_east_left_match_of_terminal_exposure (first : Bool)
     cases ray <;> contradiction
   have extended := layout.flatFoldable_append_no_east_of_terminal_page free clear
   have read : w ++ valleyLabels long =
-      valleyLabels left ++ [.east] ++ valleyLabels floor ++ [.west] ++
-        valleyLabels ascent ++ [.east] ++ valleyLabels (right ++ long) := by
+      valleyLabels left ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++
+        valleyLabels ascent ++ [Junction.east] ++ valleyLabels (right ++ long) := by
     simp [w,valleyLabels,List.append_assoc]
   rw [read] at extended
   rcases three_turn_rays_matches_of_flatFoldable first _ _ _ _ starts marked extended with
@@ -2336,22 +2336,22 @@ when the middle ascent carries no rays. Exposure forces the opening
 match and the nested matches in the peak suffix. -/
 theorem east_west_east_unmarked_extreme_finish_of_terminal_exposure (first : Bool)
     (left middle right : List RayMatching.Ray) (starts : left ≠ []) (hasMiddle : middle ≠ []) :
-    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west,.east] ++ valleyLabels right
+    let w := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west,Junction.east] ++ valleyLabels right
     (∃ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed) →
     ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
       RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = w ∧
         ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left := by
   intro w exposed
-  let suffix := valleyLabels middle ++ [.west] ++ valleyLabels [] ++ [.east] ++ valleyLabels right
-  have parts : w = (valleyLabels left ++ [.east]) ++ suffix := by
+  let suffix := valleyLabels middle ++ [Junction.west] ++ valleyLabels [] ++ [Junction.east] ++ valleyLabels right
+  have parts : w = (valleyLabels left ++ [Junction.east]) ++ suffix := by
     simp [w,suffix,valleyLabels,List.append_assoc]
-  have noAscent : w = valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
-      valleyLabels [] ++ [.east] ++ valleyLabels right := by
+  have noAscent : w = valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+      valleyLabels [] ++ [Junction.east] ++ valleyLabels right := by
     simp [w,valleyLabels,List.append_assoc]
   obtain ⟨v,leftFit⟩ := east_west_east_left_match_of_terminal_exposure first left middle [] right starts
     (noAscent ▸ exposed)
   obtain ⟨phase,suffixLayout,suffixFree⟩ := terminalExposure_of_suffix
-    (u := valleyLabels left ++ [.east]) (v := suffix) ⟨first, parts ▸ exposed⟩
+    (u := valleyLabels left ++ [Junction.east]) (v := suffix) ⟨first, parts ▸ exposed⟩
   obtain ⟨before,under,beyond,split,nested,upper⟩ := peak_nested_match_of_terminal_exposure
     phase middle [] right hasMiddle ⟨suffixLayout,suffixFree⟩
   obtain ⟨pre,last,valid,read,extreme⟩ := RayDiagram.exists_extreme_finish_of_unmarked_ascent_matches
@@ -2393,15 +2393,15 @@ order, inserting it leaves the ray word seen by the ascent unchanged. -/
 theorem east_west_east_matches_of_terminal_exposure_of_opening_suffix (first : Bool)
     (left middle ascent right : List RayMatching.Ray) (hasMiddle : middle ≠ [])
     (opening : left <:+ middle.reverse) :
-    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
-      valleyLabels ascent ++ [.east] ++ valleyLabels right
+    let w := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+      valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
     (∃ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed) →
     RayDiagram.EastWestEastMatches left middle ascent right := by
   intro w exposed
-  let suffix := valleyLabels middle ++ [.west] ++ valleyLabels ascent ++ [.east] ++ valleyLabels right
-  have parts : w = (valleyLabels left ++ [.east]) ++ suffix := by simp [w,suffix,List.append_assoc]
+  let suffix := valleyLabels middle ++ [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
+  have parts : w = (valleyLabels left ++ [Junction.east]) ++ suffix := by simp [w,suffix,List.append_assoc]
   obtain ⟨phase,layout,free⟩ := terminalExposure_of_suffix
-    (u := valleyLabels left ++ [.east]) (v := suffix) ⟨first,parts ▸ exposed⟩
+    (u := valleyLabels left ++ [Junction.east]) (v := suffix) ⟨first,parts ▸ exposed⟩
   obtain ⟨before,under,beyond,split,nested,upper⟩ := peak_nested_match_of_terminal_exposure
     phase middle ascent right hasMiddle ⟨layout,free⟩
   obtain ⟨beforeB,readB⟩ := List.suffix_iff_exists_eq_append.mp opening
@@ -2445,8 +2445,8 @@ three compatible matches, even if the middle ascent has rays. -/
 theorem east_west_east_matches_of_terminal_exposure_of_constant_descent (first : Bool)
     (left middle ascent right : List RayMatching.Ray) (starts : left ≠ []) (hasMiddle : middle ≠ [])
     (ray : RayMatching.Ray) (uniform : ∀ j ∈ middle, j = ray) :
-    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
-      valleyLabels ascent ++ [.east] ++ valleyLabels right
+    let w := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+      valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
     (∃ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed) →
     RayDiagram.EastWestEastMatches left middle ascent right := by
   intro w exposed
@@ -2488,8 +2488,8 @@ of the first descent in horizontal order. -/
 theorem east_west_east_matches_of_terminal_exposure_of_nearly_equal_lengths (first : Bool)
     (left middle ascent right : List RayMatching.Ray) (starts : left ≠ []) (hasMiddle : middle ≠ [])
     (near : middle.length ≤ left.length + 1) :
-    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
-      valleyLabels ascent ++ [.east] ++ valleyLabels right
+    let w := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+      valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
     (∃ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed) →
     RayDiagram.EastWestEastMatches left middle ascent right := by
   intro w exposed
@@ -2506,8 +2506,8 @@ matches required for an extreme finish. -/
 theorem east_west_east_matches_of_terminal_exposure (first : Bool)
     (left middle ascent right : List RayMatching.Ray) (starts : left ≠ []) (hasMiddle : middle ≠ [])
     (marked : ascent ≠ []) :
-    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
-      valleyLabels ascent ++ [.east] ++ valleyLabels right
+    let w := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+      valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
     (∃ layout : TunnelWallOrder first w.get, layout.TerminalPageExposed) →
       RayDiagram.EastWestEastMatches left middle ascent right := by
   intro w exposed
@@ -2519,7 +2519,7 @@ theorem east_west_east_matches_of_terminal_exposure (first : Bool)
   have originalInside := east_west_east_ascent_hosts_opening_of_terminal_exposure first left middle
     ascent right ascentMarked layout free c b cStart bStart high highEnd
   let extra := List.replicate (right.length + 1) RayMatching.Ray.north
-  let suffix := .west :: valleyLabels extra
+  let suffix := Junction.west :: valleyLabels extra
   have noEast : .east ∉ suffix := by
     intro mem
     rcases List.mem_cons.mp mem with eq | mem
@@ -2531,15 +2531,15 @@ theorem east_west_east_matches_of_terminal_exposure (first : Bool)
   obtain ⟨phase, extended, _, compares⟩ := layout.reverse_extension_preserving free noEast
   let big := reverseWord suffix ++ reverseWord w
   let interval : JunctionInterval big.length w.length := ⟨(reverseWord suffix).length, by simp [big]⟩
-  let arms := valleyLabels extra.reverse ++ [.east] ++ valleyLabels right.reverse ++ [.west] ++
-    valleyLabels ascent.reverse ++ [.east] ++ valleyLabels middle.reverse
+  let arms := valleyLabels extra.reverse ++ [Junction.east] ++ valleyLabels right.reverse ++ [Junction.west] ++
+    valleyLabels ascent.reverse ++ [Junction.east] ++ valleyLabels middle.reverse
   have rayLabels (rays : List RayMatching.Ray) :
       reverseWord (valleyLabels rays) = valleyLabels rays.reverse := reverseWord_ray_labels rays
-  have east : reverseWord [Junction.east] = [.west] := rfl
-  have west : reverseWord [Junction.west] = [.east] := rfl
-  have front : reverseWord suffix = valleyLabels extra.reverse ++ [.east] := by
+  have east : reverseWord [Junction.east] = [Junction.west] := rfl
+  have west : reverseWord [Junction.west] = [Junction.east] := rfl
+  have front : reverseWord suffix = valleyLabels extra.reverse ++ [Junction.east] := by
     rw [show suffix = [Junction.west] ++ valleyLabels extra from rfl, reverseWord_append, rayLabels, west]
-  have shape : big = arms ++ ([.west] ++ valleyLabels left.reverse) := by
+  have shape : big = arms ++ ([Junction.west] ++ valleyLabels left.reverse) := by
     simp only [big, front, arms, w, reverseWord_append, rayLabels, east, west, List.append_assoc]
   obtain ⟨pos⟩ := three_turn_ray_positions extra.reverse right.reverse ascent.reverse middle.reverse
     (by simpa only [arms, List.append_assoc] using shape)
@@ -2553,7 +2553,7 @@ theorem east_west_east_matches_of_terminal_exposure (first : Bool)
   obtain ⟨lastWest, westAt, westKind⟩ := turn_at_append (w := big) (pre := arms)
     (turn := .west) (post := valleyLabels left.reverse) shape
   obtain ⟨opening, openingAt, readOpening⟩ := ray_interval_of_append
-    (w := big) (pre := arms ++ [.west]) (rays := left.reverse) (post := [])
+    (w := big) (pre := arms ++ [Junction.west]) (rays := left.reverse) (post := [])
     (by simpa only [List.append_nil, List.append_assoc] using shape)
   have lastWestPos : lastWest.val = extra.length + right.length + ascent.length + middle.length + 3 := by
     simp only [westAt, arms, valleyLabels, List.length_append, List.length_map, List.length_reverse,
@@ -2657,7 +2657,7 @@ open RayDiagram RayMatching in
 private theorem two_east_with_leading_west_extreme_finish_of_exposed_suffix
     (leading : List Junction) (noEast : .east ∉ leading)
     (left middle right : List Ray) (marked : middle ≠ []) :
-    let suffix := (valleyLabels left ++ [.east]) ++ (valleyLabels middle ++ [.east] ++ valleyLabels right)
+    let suffix := (valleyLabels left ++ [Junction.east]) ++ (valleyLabels middle ++ [Junction.east] ++ valleyLabels right)
     let w := leading ++ suffix
     (∃ (first : Bool) (layout : TunnelWallOrder first (valleyLabels middle ++ [Junction.east] ++ valleyLabels right).get), layout.TerminalPageExposed) →
     ∃ (pre : List Run) (last : Run),
@@ -2689,27 +2689,27 @@ of the two ascents, leaving their initial endpoint extreme. -/
 theorem two_east_with_leading_west_extreme_finish_of_terminal_exposure
     (leading : List Junction) (noEast : .east ∉ leading)
     (left middle right : List Ray) (marked : middle ≠ []) :
-    let suffix := (valleyLabels left ++ [.east]) ++ (valleyLabels middle ++ [.east] ++ valleyLabels right)
+    let suffix := (valleyLabels left ++ [Junction.east]) ++ (valleyLabels middle ++ [Junction.east] ++ valleyLabels right)
     let w := leading ++ suffix
     (∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) →
     ∃ (pre : List Run) (last : Run),
       check (pre ++ [last]) = true ∧ word (pre ++ [last]) = w ∧
         ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left := by
   intro suffix w exposed
-  have split : w = (leading ++ (valleyLabels left ++ [.east])) ++
-      (valleyLabels middle ++ [.east] ++ valleyLabels right) := by
+  have split : w = (leading ++ (valleyLabels left ++ [Junction.east])) ++
+      (valleyLabels middle ++ [Junction.east] ++ valleyLabels right) := by
     simp only [w, suffix, List.append_assoc]
   rw [split] at exposed
   exact two_east_with_leading_west_extreme_finish_of_exposed_suffix leading noEast left middle right marked
-    (terminalExposure_of_suffix (u := leading ++ (valleyLabels left ++ [.east]))
-      (v := valleyLabels middle ++ [.east] ++ valleyLabels right) exposed)
+    (terminalExposure_of_suffix (u := leading ++ (valleyLabels left ++ [Junction.east]))
+      (v := valleyLabels middle ++ [Junction.east] ++ valleyLabels right) exposed)
 
 open RayDiagram RayMatching in
 private theorem double_descent_extreme_finish_of_left_match
     (leading : List Junction) (noEast : .east ∉ leading)
     (left middle floor : List Ray) (marked : middle ≠ []) :
-    let descent := valleyLabels middle ++ [.east] ++ valleyLabels floor
-    let w := (leading ++ (valleyLabels left ++ [.east])) ++ descent
+    let descent := valleyLabels middle ++ [Junction.east] ++ valleyLabels floor
+    let w := (leading ++ (valleyLabels left ++ [Junction.east])) ++ descent
     ∀ {net : Int}, Arrangable 0 net middle.reverse floor →
     ∃ (pre : List Run) (last : Run),
       check (pre ++ [last]) = true ∧ word (pre ++ [last]) = w ∧
@@ -2757,7 +2757,7 @@ theorem final_rays_of_word_suffix {pre : List Run} {last : Run}
       rw [show word ([] ++ [last]) = valleyLabels (last.marks.map Prod.snd) by
         simpa only [List.nil_append, word, List.append_nil] using readMarks]
       simpa only [leadingRays, valleyLabels, ← List.map_reverse] using keep (last.marks.map Prod.snd).reverse
-    · obtain ⟨past, former, rfl⟩ : ∃ past former, pre = past ++ [former] :=
+    · obtain ⟨past, former, rfl⟩ : ∃ (past : List Run) (former : Run), pre = past ++ [former] :=
         ⟨pre.dropLast, pre.getLast empty, (List.dropLast_append_getLast empty).symm⟩
       rw [word_snoc_run, readMarks]
       exact readsSuffix _ _ (by split <;> rfl) _
@@ -2780,29 +2780,29 @@ theorem three_east_extreme_finish_of_anchored_matches (left middle inner floor :
     (opening : Arrangable 0 openingNet left.reverse middle)
     (closing : Arrangable 0 net inner.reverse floor) :
     ∃ (pre : List Run) (last : Run), check (pre ++ [last]) = true ∧
-      word (pre ++ [last]) = valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.east] ++
-        valleyLabels inner ++ [.east] ++ valleyLabels floor ∧
+      word (pre ++ [last]) = valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.east] ++
+        valleyLabels inner ++ [Junction.east] ++ valleyLabels floor ∧
       ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left := by
-  let descent := (valleyLabels middle ++ [.east]) ++ (valleyLabels inner ++ [.east] ++ valleyLabels floor)
-  let whole := valleyLabels left ++ [.east] ++ descent
-  have exposed := (terminalExposure_append_west_iff (valleyLabels inner ++ [.east] ++ valleyLabels floor)).mp
+  let descent := (valleyLabels middle ++ [Junction.east]) ++ (valleyLabels inner ++ [Junction.east] ++ valleyLabels floor)
+  let whole := valleyLabels left ++ [Junction.east] ++ descent
+  have exposed := (terminalExposure_append_west_iff (valleyLabels inner ++ [Junction.east] ++ valleyLabels floor)).mp
     ⟨false, terminalExposure_of_matched_valley_at_west marked closing⟩
   obtain ⟨pre, last, valid, read, forward, high, _, extreme⟩ :=
     two_east_reversed_extreme_start_and_highest_finish middle inner floor marked exposed
-  have readLast : word (pre ++ [last]) = (valleyLabels floor.reverse ++ [.west] ++ valleyLabels inner.reverse) ++
-      [.west] ++ valleyLabels middle.reverse := by
+  have readLast : word (pre ++ [last]) = (valleyLabels floor.reverse ++ [Junction.west] ++ valleyLabels inner.reverse) ++
+      [Junction.west] ++ valleyLabels middle.reverse := by
     rw [read]
     simp only [reverseWord_append, reverseWord_valleyLabels,
-      show reverseWord [.east] = [.west] from rfl, List.append_assoc]
+      show reverseWord [Junction.east] = [Junction.west] from rfl, List.append_assoc]
   have marks := final_rays_of_word_suffix (turn := .west) rfl readLast
   obtain ⟨suffix, part, fits⟩ := opening.reverse_matches_suffix
   obtain ⟨head, tail, checked, tag, start⟩ := exists_check_append_matched_suffix_west_of_highest_forward
     valid high forward extreme (marks.symm ▸ part) (by simpa only [List.reverse_reverse] using fits)
   have reversed : word (head :: tail) = reverseWord whole := by
     rw [tag, show word (pre ++ [last]) = reverseWord descent from read]
-    change reverseWord descent ++ [.west] ++ valleyLabels left.reverse = reverseWord whole
+    change reverseWord descent ++ [Junction.west] ++ valleyLabels left.reverse = reverseWord whole
     simp only [whole, reverseWord_append, reverseWord_valleyLabels,
-      show reverseWord [.east] = [.west] from rfl, List.append_assoc]
+      show reverseWord [Junction.east] = [Junction.west] from rfl, List.append_assoc]
   have layout := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).1
   simp only [simpleCenterline, Bool.and_eq_true, List.head?_cons, Option.map_some, Option.getD_some] at layout
   have heading : head.forward = true := layout.1.1.1.1.1.2
@@ -2818,8 +2818,8 @@ theorem three_east_extreme_finish_of_matches (left middle inner floor : List Ray
     {net : Int} (opening : Arrangable 0 0 left middle.reverse)
     (closing : Arrangable 0 net inner.reverse floor) :
     ∃ (pre : List Run) (last : Run), check (pre ++ [last]) = true ∧
-      word (pre ++ [last]) = valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.east] ++
-        valleyLabels inner ++ [.east] ++ valleyLabels floor ∧
+      word (pre ++ [last]) = valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.east] ++
+        valleyLabels inner ++ [Junction.east] ++ valleyLabels floor ∧
       ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left :=
   three_east_extreme_finish_of_anchored_matches left middle inner floor marked
     (by simpa only [List.reverse_reverse] using opening.reverse) closing
@@ -2828,8 +2828,8 @@ open RayDiagram RayMatching in
 private theorem two_east_then_west_extreme_finish_of_left_match
     (leading : List Junction) (noEast : .east ∉ leading)
     (left middle floor right : List Ray) (marked : middle ≠ []) :
-    let descent := valleyLabels middle ++ [.east] ++ valleyLabels floor
-    let w := (leading ++ (valleyLabels left ++ [.east])) ++ (descent ++ ([.west] ++ valleyLabels right))
+    let descent := valleyLabels middle ++ [Junction.east] ++ valleyLabels floor
+    let w := (leading ++ (valleyLabels left ++ [Junction.east])) ++ (descent ++ ([Junction.west] ++ valleyLabels right))
     ∀ {net : Int}, Arrangable 0 net middle.reverse floor →
     ∃ (pre : List Run) (last : Run),
       check (pre ++ [last]) = true ∧ word (pre ++ [last]) = w ∧
@@ -2838,7 +2838,7 @@ private theorem two_east_then_west_extreme_finish_of_left_match
   obtain ⟨before, ending, valid, reads, extreme⟩ :=
     double_descent_extreme_finish_of_left_match leading noEast left middle floor marked fit
   obtain ⟨before, ending, good, wordEq, outside⟩ :=
-    check_append_no_east_of_extreme_finish valid extreme ([.west] ++ valleyLabels right) (by
+    check_append_no_east_of_extreme_finish valid extreme ([Junction.west] ++ valleyLabels right) (by
       intro mem
       rcases List.mem_cons.mp mem with eq | mem
       · cases eq
@@ -2853,15 +2853,15 @@ an extreme finish, append the final west turn and rays there. -/
 theorem two_east_then_west_extreme_finish_of_terminal_exposure
     (leading : List Junction) (noEast : .east ∉ leading)
     (left middle floor right : List Ray) (marked : middle ≠ []) :
-    let descent := valleyLabels middle ++ [.east] ++ valleyLabels floor
-    let w := (leading ++ (valleyLabels left ++ [.east])) ++ (descent ++ ([.west] ++ valleyLabels right))
+    let descent := valleyLabels middle ++ [Junction.east] ++ valleyLabels floor
+    let w := (leading ++ (valleyLabels left ++ [Junction.east])) ++ (descent ++ ([Junction.west] ++ valleyLabels right))
     (∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) →
     ∃ (pre : List Run) (last : Run),
       check (pre ++ [last]) = true ∧ word (pre ++ [last]) = w ∧
         ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left := by
   intro descent w exposed
-  let valley := valleyLabels middle ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right
-  have split : w = (leading ++ (valleyLabels left ++ [.east])) ++ valley := by
+  let valley := valleyLabels middle ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels right
+  have split : w = (leading ++ (valleyLabels left ++ [Junction.east])) ++ valley := by
     simp only [w, descent, valley, List.append_assoc]
   have exposedValley : ∃ (first : Bool) (layout : TunnelWallOrder first
       ((leading ++ (valleyLabels left ++ [Junction.east])) ++ valley).get), layout.TerminalPageExposed :=
@@ -2877,42 +2877,42 @@ open RayMatching in
 private theorem double_descent_valley_cases
     (leading : List Junction) (noEast : .east ∉ leading)
     (left middle floor right : List Ray) (ends : right ≠ []) :
-    let w := (leading ++ (valleyLabels left ++ [.east])) ++
-      (valleyLabels middle ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right)
+    let w := (leading ++ (valleyLabels left ++ [Junction.east])) ++
+      (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels right)
     ((∃ net, Arrangable 0 net middle.reverse floor) ∨ (∃ net, Arrangable 0 net right floor.reverse)) →
     (∃ net, Arrangable 0 net middle.reverse floor) ∨ ArrangedValleyContinuation w := by
   intro w fit
   rcases fit with
     ⟨net, fit⟩ | ⟨net, fit⟩
   · exact Or.inl ⟨net,fit⟩
-  · let suffix := valleyLabels middle.reverse ++ [.west] ++ valleyLabels left.reverse ++ reverseWord leading
+  · let suffix := valleyLabels middle.reverse ++ [Junction.west] ++ valleyLabels left.reverse ++ reverseWord leading
     have noWest : .west ∉ reverseWord leading := by
       intro mem
       obtain ⟨j, hj, eq⟩ := List.mem_map.mp mem
       have east : j = .east := by cases j <;> simp_all [Junction.reverseTurn]
       exact noEast (east ▸ List.mem_reverse.mp hj)
-    have ordered : ¬ [.east, .west] <+ suffix := by
+    have ordered : ¬ [Junction.east, Junction.west] <+ suffix := by
       have raysNoEast (rays : List Ray) : .east ∉ valleyLabels rays := by
         intro mem
         obtain ⟨r, _, eq⟩ := List.mem_map.mp mem
         cases r <;> cases eq
-      have noEast' : .east ∉ valleyLabels middle.reverse ++ [.west] ++ valleyLabels left.reverse := by
+      have noEast' : .east ∉ valleyLabels middle.reverse ++ [Junction.west] ++ valleyLabels left.reverse := by
         simp [List.mem_append, raysNoEast]
       intro bad
       obtain ⟨as, bs, split, alignA, alignB⟩ := List.sublist_append_iff.mp bad
       cases as with
       | nil =>
         have same : [Junction.east, Junction.west] = bs := split
-        exact noWest (alignB.subset (same ▸ (by simp : Junction.west ∈ [.east, .west])))
+        exact noWest (alignB.subset (same ▸ (by simp : Junction.west ∈ [Junction.east, Junction.west])))
       | cons a tail =>
         have eq : a = Junction.east := by simpa using (congrArg List.head? split.symm)
         exact noEast' (eq ▸ alignA.subset (by simp))
-    have turnE : reverseWord [Junction.east] = [.west] := rfl
-    have turnW : reverseWord [Junction.west] = [.east] := rfl
+    have turnE : reverseWord [Junction.east] = [Junction.west] := rfl
+    have turnW : reverseWord [Junction.west] = [Junction.east] := rfl
     have labels (rays : List Ray) : reverseWord (valleyLabels rays) = valleyLabels rays.reverse :=
       reverseWord_ray_labels rays
     have backwards : reverseWord w =
-        (valleyLabels right.reverse ++ [.east] ++ valleyLabels floor.reverse ++ [.west]) ++ suffix := by
+        (valleyLabels right.reverse ++ [Junction.east] ++ valleyLabels floor.reverse ++ [Junction.west]) ++ suffix := by
       simp only [w, suffix, reverseWord_append, labels, turnE, turnW, List.append_assoc]
     exact Or.inr ⟨right.reverse, floor.reverse, suffix, net, by simpa using ends, by simpa using fit,
       ordered, Or.inr backwards⟩
@@ -2921,15 +2921,15 @@ open RayMatching in
 private theorem double_descent_valley_matches_of_flatFoldable (first : Bool)
     (leading : List Junction) (noEast : .east ∉ leading)
     (left middle floor right : List Ray) (marked : middle ≠ []) (ends : right ≠ []) :
-    let w := (leading ++ (valleyLabels left ++ [.east])) ++
-      (valleyLabels middle ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right)
+    let w := (leading ++ (valleyLabels left ++ [Junction.east])) ++
+      (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels right)
     FlatFoldable (Assignment.fromJunctions first w.get) →
     (∃ net, Arrangable 0 net middle.reverse floor) ∨ ArrangedValleyContinuation w := by
   intro w folded
-  let valley := valleyLabels middle ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right
-  have factor : w = (leading ++ (valleyLabels left ++ [.east])) ++ (valley ++ []) :=
+  let valley := valleyLabels middle ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels right
+  have factor : w = (leading ++ (valleyLabels left ++ [Junction.east])) ++ (valley ++ []) :=
     congrArg ((leading ++ (valleyLabels left ++ [Junction.east])) ++ ·) (List.append_nil valley).symm
-  have foldedValley := flatFoldable_of_factor first (leading ++ (valleyLabels left ++ [.east])) valley []
+  have foldedValley := flatFoldable_of_factor first (leading ++ (valleyLabels left ++ [Junction.east])) valley []
     (factor ▸ folded)
   have accepted := solveWordCached_complete_of_valley first middle floor right marked ends foldedValley
   exact double_descent_valley_cases leading noEast left middle floor right ends
@@ -2942,8 +2942,8 @@ followed by a cone in the opposite traversal direction. -/
 theorem solveWordCached_complete_of_double_descent_valley (first : Bool)
     (leading : List Junction) (noEast : .east ∉ leading)
     (left middle floor right : List Ray) (marked : middle ≠ []) (ends : right ≠ []) :
-    let w := (leading ++ (valleyLabels left ++ [.east])) ++
-      (valleyLabels middle ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right)
+    let w := (leading ++ (valleyLabels left ++ [Junction.east])) ++
+      (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels right)
     FlatFoldable (Assignment.fromJunctions first w.get) → solveWordCached w = true := by
   intro w folded
   rcases double_descent_valley_matches_of_flatFoldable first leading noEast left middle floor right marked ends folded
@@ -2961,14 +2961,14 @@ private theorem highest_finish_cap_of_double_descent_match
     (leading : List Junction) (noEast : .east ∉ leading)
     (left middle floor : List Ray) (marked : middle ≠ [])
     {net : Int} (fit : Arrangable 0 net middle.reverse floor) :
-    ∃ pre last, check (pre ++ [last]) = true ∧
-      word (pre ++ [last]) = ((leading ++ (valleyLabels left ++ [.east])) ++
-        (valleyLabels middle ++ [.east] ++ valleyLabels floor)) ++ [.west] ∧
+    ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run), check (pre ++ [last]) = true ∧
+      word (pre ++ [last]) = ((leading ++ (valleyLabels left ++ [Junction.east])) ++
+        (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor)) ++ [Junction.west] ∧
       ∀ s ∈ pre, s.height < last.height := by
   obtain ⟨pre,last,checked,read,extreme⟩ :=
     double_descent_extreme_finish_of_left_match leading noEast left middle floor marked fit
-  let descent := (leading ++ (valleyLabels left ++ [.east])) ++
-    (valleyLabels middle ++ [.east] ++ valleyLabels floor)
+  let descent := (leading ++ (valleyLabels left ++ [Junction.east])) ++
+    (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor)
   change word (pre ++ [last]) = descent at read
   have clear : ∀ s ∈ pre, last.height < s.height → s.covers last.finish = false := by
     intro s mem _
@@ -2988,7 +2988,7 @@ private theorem no_valley_append_of_no_east_of_no_west
   cases left with
   | nil =>
     have same : [Junction.east,Junction.west] = right := eq
-    exact noWest (after.subset (same ▸ (by simp : Junction.west ∈ [.east,.west])))
+    exact noWest (after.subset (same ▸ (by simp : Junction.west ∈ [Junction.east,Junction.west])))
   | cons a rest =>
     have same : a = Junction.east := by simpa using congrArg List.head? eq.symm
     exact noEast (same ▸ before.subset (List.mem_cons_self : a ∈ a :: rest))
@@ -3000,12 +3000,12 @@ or the first three turns draw an extreme finish before the last ascent. -/
 theorem solveWordCached_complete_of_anchored_three_descents_and_ascent (first : Bool)
     (left middle inner floor right : List Ray) (marked : inner ≠ []) (ends : right ≠ [])
     {openingNet : Int} (opening : Arrangable 0 openingNet left.reverse middle) :
-    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.east] ++
-      valleyLabels inner ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right
+    let w := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.east] ++
+      valleyLabels inner ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels right
     FlatFoldable (Assignment.fromJunctions first w.get) → solveWordCached w = true := by
   intro w folded
-  let front := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.east]
-  let valley := valleyLabels inner ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right
+  let front := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.east]
+  let valley := valleyLabels inner ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels right
   have split : w = front ++ (valley ++ []) := by simp only [w, front, valley, List.append_nil, List.append_assoc]
   have small := flatFoldable_of_factor first front valley [] (split ▸ folded)
   have alternatives := (solveWordCached_iff_arrangable_valley inner floor right marked ends).mp
@@ -3017,18 +3017,18 @@ theorem solveWordCached_complete_of_anchored_three_descents_and_ascent (first : 
   rcases alternatives with ⟨net, closing⟩ | ⟨net, closing⟩
   · obtain ⟨pre, last, valid, read, outside⟩ :=
       three_east_extreme_finish_of_anchored_matches left middle inner floor marked opening closing
-    have noEast : .east ∉ [.west] ++ valleyLabels right := by simp [raysNoEast]
+    have noEast : .east ∉ [Junction.west] ++ valleyLabels right := by simp [raysNoEast]
     obtain ⟨before, ending, checked, read', _⟩ :=
-      check_append_no_east_of_extreme_finish valid outside ([.west] ++ valleyLabels right) noEast
+      check_append_no_east_of_extreme_finish valid outside ([Junction.west] ++ valleyLabels right) noEast
     exact (AcceptedGap.solveWordCached_iff_diagram w).mpr
       ⟨before ++ [ending], by simpa only [read, w, List.append_assoc] using read', checked⟩
-  · let suffix := valleyLabels inner.reverse ++ [.west] ++ valleyLabels middle.reverse ++
-      [.west] ++ valleyLabels left.reverse
+  · let suffix := valleyLabels inner.reverse ++ [Junction.west] ++ valleyLabels middle.reverse ++
+      [Junction.west] ++ valleyLabels left.reverse
     have noEast : .east ∉ suffix := by simp [suffix, raysNoEast]
     have read : reverseWord w =
-        (valleyLabels right.reverse ++ [.east] ++ valleyLabels floor.reverse ++ [.west]) ++ suffix := by
+        (valleyLabels right.reverse ++ [Junction.east] ++ valleyLabels floor.reverse ++ [Junction.west]) ++ suffix := by
       simp only [w, suffix, reverseWord_append, reverseWord_valleyLabels,
-        show reverseWord [.east] = [.west] from rfl, show reverseWord [.west] = [.east] from rfl,
+        show reverseWord [Junction.east] = [Junction.west] from rfl, show reverseWord [Junction.west] = [Junction.east] from rfl,
         List.append_assoc]
     have accepted := accepted_and_folded_of_arranged_valley_continuation first
       (left := right.reverse) (middle := floor.reverse) (by simpa using ends)
@@ -3042,8 +3042,8 @@ open RayMatching in
 theorem solveWordCached_complete_of_three_descents_and_ascent (first : Bool)
     (left middle inner floor right : List Ray) (marked : inner ≠ []) (ends : right ≠ [])
     (opening : Arrangable 0 0 left middle.reverse) :
-    let w := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.east] ++
-      valleyLabels inner ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right
+    let w := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.east] ++
+      valleyLabels inner ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels right
     FlatFoldable (Assignment.fromJunctions first w.get) → solveWordCached w = true :=
   solveWordCached_complete_of_anchored_three_descents_and_ascent first left middle inner floor right marked ends
     (by simpa only [List.reverse_reverse] using opening.reverse)
@@ -3053,8 +3053,8 @@ open RayMatching in
 def MatchedTripleDescentValley (w : List Junction) : Prop :=
   ∃ left middle inner floor right : List Ray, inner ≠ [] ∧ right ≠ [] ∧
     (∃ net, Arrangable 0 net left.reverse middle) ∧
-    w = valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.east] ++
-      valleyLabels inner ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right
+    w = valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.east] ++
+      valleyLabels inner ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels right
 
 theorem MatchedTripleDescentValley.complete_either_direction {w : List Junction}
     (shape : MatchedTripleDescentValley w ∨ MatchedTripleDescentValley (reverseWord w))
@@ -3077,14 +3077,14 @@ turns after the ascent. -/
 theorem highestFinishSplice_of_double_descent_double_ascent (first : Bool)
     (leading trailing : List Junction) (noEast : .east ∉ leading) (noWest : .west ∉ trailing)
     (left down floor up right : List Ray) (hasDown : down ≠ []) (hasUp : up ≠ []) :
-    let w := (leading ++ valleyLabels left ++ [.east]) ++
-      (valleyLabels down ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels up) ++
-      ([.west] ++ valleyLabels right ++ trailing)
+    let w := (leading ++ valleyLabels left ++ [Junction.east]) ++
+      (valleyLabels down ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels up) ++
+      ([Junction.west] ++ valleyLabels right ++ trailing)
     FlatFoldable (Assignment.fromJunctions first w.get) → HighestFinishSplice w := by
   intro w folded
-  let valley := valleyLabels down ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels up
+  let valley := valleyLabels down ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels up
   let start := leading ++ valleyLabels left ++ [Junction.east]
-  let finish := [.west] ++ valleyLabels right ++ trailing
+  let finish := [Junction.west] ++ valleyLabels right ++ trailing
   have wRead : w = start ++ (valley ++ finish) := by simp only [w,start,valley,finish,List.append_assoc]
   have small := flatFoldable_of_factor first start valley finish (wRead ▸ folded)
   have accepted := solveWordCached_complete_of_valley first down floor up hasDown hasUp small
@@ -3100,18 +3100,18 @@ theorem highestFinishSplice_of_double_descent_double_ascent (first : Bool)
     have east : j = .east := by cases j <;> simp_all [Junction.reverseTurn]
     exact noEast (east ▸ List.mem_reverse.mp hj)
   rcases fits with ⟨net,fit⟩ | ⟨net,fit⟩
-  · have restNoEast : .east ∉ valleyLabels up ++ [.west] ++ valleyLabels right := by simp [raysNoEast]
+  · have restNoEast : .east ∉ valleyLabels up ++ [Junction.west] ++ valleyLabels right := by simp [raysNoEast]
     have tail : ¬ [Junction.east,Junction.west] <+
-        ((valleyLabels up ++ [.west] ++ valleyLabels right) ++ trailing) :=
+        ((valleyLabels up ++ [Junction.west] ++ valleyLabels right) ++ trailing) :=
       no_valley_append_of_no_east_of_no_west restNoEast noWest
     obtain ⟨pre,last,valid,read,highest⟩ :=
       highest_finish_cap_of_double_descent_match leading noEast left down floor hasDown fit
     exact (show HighestFinishContinuation w from
       ⟨pre,last,_,valid,highest,tail,Or.inl (by simp only [w,read,List.append_assoc])⟩).splice
-  · have restNoEast : .east ∉ valleyLabels down.reverse ++ [.west] ++ valleyLabels left.reverse := by
+  · have restNoEast : .east ∉ valleyLabels down.reverse ++ [Junction.west] ++ valleyLabels left.reverse := by
       simp [raysNoEast]
     have tail : ¬ [Junction.east,Junction.west] <+
-        ((valleyLabels down.reverse ++ [.west] ++ valleyLabels left.reverse) ++ reverseWord leading) :=
+        ((valleyLabels down.reverse ++ [Junction.west] ++ valleyLabels left.reverse) ++ reverseWord leading) :=
       no_valley_append_of_no_east_of_no_west restNoEast reverseNoWest
     obtain ⟨pre,last,valid,read,highest⟩ :=
       highest_finish_cap_of_double_descent_match (reverseWord trailing) reverseNoEast
@@ -3120,9 +3120,9 @@ theorem highestFinishSplice_of_double_descent_double_ascent (first : Bool)
     have labels (rays : List Ray) : reverseWord (valleyLabels rays) = valleyLabels rays.reverse :=
       reverseWord_ray_labels rays
     have backwards : reverseWord w = RayDiagram.word (pre ++ [last]) ++
-        ((valleyLabels down.reverse ++ [.west] ++ valleyLabels left.reverse) ++ reverseWord leading) := by
+        ((valleyLabels down.reverse ++ [Junction.west] ++ valleyLabels left.reverse) ++ reverseWord leading) := by
       simp only [w,read,reverseWord_append,labels,
-        show reverseWord [.east] = [.west] from rfl, show reverseWord [.west] = [.east] from rfl,
+        show reverseWord [Junction.east] = [Junction.west] from rfl, show reverseWord [Junction.west] = [Junction.east] from rfl,
         List.append_assoc]
     exact (show HighestFinishContinuation w from
       ⟨pre,last,_,valid,highest,tail,Or.inr backwards⟩).splice
@@ -3131,9 +3131,9 @@ open RayMatching in
 theorem solveWordCached_complete_of_double_descent_double_ascent (first : Bool)
     (leading trailing : List Junction) (noEast : .east ∉ leading) (noWest : .west ∉ trailing)
     (left down floor up right : List Ray) (hasDown : down ≠ []) (hasUp : up ≠ []) :
-    let w := (leading ++ valleyLabels left ++ [.east]) ++
-      (valleyLabels down ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels up) ++
-      ([.west] ++ valleyLabels right ++ trailing)
+    let w := (leading ++ valleyLabels left ++ [Junction.east]) ++
+      (valleyLabels down ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels up) ++
+      ([Junction.west] ++ valleyLabels right ++ trailing)
     FlatFoldable (Assignment.fromJunctions first w.get) → solveWordCached w = true := by
   intro w folded
   exact (highestFinishSplice_of_double_descent_double_ascent first leading trailing noEast noWest
@@ -3142,8 +3142,8 @@ theorem solveWordCached_complete_of_double_descent_double_ascent (first : Bool)
 open RayMatching in
 private theorem double_descent_valley_split_of_exposed_descent
     (leading : List Junction) (left middle floor right : List Ray) :
-    let descent := (leading ++ (valleyLabels left ++ [.east])) ++ (valleyLabels middle ++ [.east] ++ valleyLabels floor)
-    let w := descent ++ ([.west] ++ valleyLabels right)
+    let descent := (leading ++ (valleyLabels left ++ [Junction.east])) ++ (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor)
+    let w := descent ++ ([Junction.west] ++ valleyLabels right)
     ((∃ net, Arrangable 0 net middle.reverse floor) ∨ ArrangedValleyContinuation w) →
     ((∃ net, Arrangable 0 net middle.reverse floor) →
       ∃ (phase : Bool) (layout : TunnelWallOrder phase descent.get), layout.TerminalPageExposed) →
@@ -3165,8 +3165,8 @@ open RayDiagram RayMatching in
 private theorem double_descent_valley_split_of_cases
     (leading : List Junction) (noEast : .east ∉ leading)
     (left middle floor right : List Ray) (marked : middle ≠ []) (ends : right ≠ []) :
-    let descent := (leading ++ (valleyLabels left ++ [.east])) ++ (valleyLabels middle ++ [.east] ++ valleyLabels floor)
-    let w := descent ++ ([.west] ++ valleyLabels right)
+    let descent := (leading ++ (valleyLabels left ++ [Junction.east])) ++ (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor)
+    let w := descent ++ ([Junction.west] ++ valleyLabels right)
     ((∃ net, Arrangable 0 net middle.reverse floor) ∨ ArrangedValleyContinuation w) →
     (∀ short : List Junction, short.length < w.length → CheckedComponentOrders short) →
     HasTerminalExposureSplit w := by
@@ -3180,7 +3180,7 @@ private theorem double_descent_valley_split_of_cases
     simp only [w, valleyLabels, List.length_append, List.length_map, List.length_singleton]
     omega
   change word (pre ++ [last]) = descent at read
-  have cap : CheckedComponentOrders (word (pre ++ [last]) ++ [.west]) :=
+  have cap : CheckedComponentOrders (word (pre ++ [last]) ++ [Junction.west]) :=
     congrArg (· ++ [Junction.west]) read.symm ▸ smaller _ length
   obtain ⟨layout, exposed⟩ := (show ∃ layout : TunnelWallOrder false descent.get, layout.TerminalPageExposed from
     read ▸ terminal_page_exposed_of_extreme_finish false checked extreme cap)
@@ -3192,14 +3192,14 @@ on the shorter double descent with its west cap. -/
 theorem HasTerminalExposureSplit.of_double_descent_valley_of_smaller_orders
     (first : Bool) (leading : List Junction) (noEast : .east ∉ leading)
     (left middle floor right : List Ray) (marked : middle ≠ []) (ends : right ≠ []) :
-    let descent := (leading ++ (valleyLabels left ++ [.east])) ++ (valleyLabels middle ++ [.east] ++ valleyLabels floor)
-    let w := descent ++ ([.west] ++ valleyLabels right)
+    let descent := (leading ++ (valleyLabels left ++ [Junction.east])) ++ (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor)
+    let w := descent ++ ([Junction.west] ++ valleyLabels right)
     FlatFoldable (Assignment.fromJunctions first w.get) →
     (∀ short : List Junction, short.length < w.length → CheckedComponentOrders short) →
     HasTerminalExposureSplit w := by
   intro descent w folded smaller
-  have eq : w = (leading ++ (valleyLabels left ++ [.east])) ++
-      (valleyLabels middle ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right) := by
+  have eq : w = (leading ++ (valleyLabels left ++ [Junction.east])) ++
+      (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels right) := by
     simp only [w, descent, List.append_assoc]
   rcases double_descent_valley_matches_of_flatFoldable first leading noEast left middle floor right marked ends
     (eq ▸ folded) with leftFit | arranged
@@ -3210,12 +3210,12 @@ open RayMatching in
 private theorem double_descent_valley_matches_of_solveWordCached
     (leading : List Junction) (noEast : .east ∉ leading)
     (left middle floor right : List Ray) (marked : middle ≠ []) (ends : right ≠ []) :
-    let descent := (leading ++ (valleyLabels left ++ [.east])) ++ (valleyLabels middle ++ [.east] ++ valleyLabels floor)
-    let w := descent ++ ([.west] ++ valleyLabels right)
+    let descent := (leading ++ (valleyLabels left ++ [Junction.east])) ++ (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor)
+    let w := descent ++ ([Junction.west] ++ valleyLabels right)
     solveWordCached w = true → (∃ net, Arrangable 0 net middle.reverse floor) ∨ ArrangedValleyContinuation w := by
   intro descent w accepted
   let front := leading ++ (valleyLabels left ++ [Junction.east])
-  let valley := valleyLabels middle ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right
+  let valley := valleyLabels middle ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels right
   have eq : w = front ++ valley := by simp only [w, descent, front, valley, List.append_assoc]
   have factor : valley <:+: w := by
     rw [eq, ← List.append_nil (front ++ valley), List.append_assoc]
@@ -3231,8 +3231,8 @@ valley's match and component orders on the shorter capped prefix. -/
 theorem solveWordCached_sound_of_double_descent_valley_of_smaller_orders
     (first : Bool) (leading : List Junction) (noEast : .east ∉ leading)
     (left middle floor right : List Ray) (marked : middle ≠ []) (ends : right ≠ []) :
-    let descent := (leading ++ (valleyLabels left ++ [.east])) ++ (valleyLabels middle ++ [.east] ++ valleyLabels floor)
-    let w := descent ++ ([.west] ++ valleyLabels right)
+    let descent := (leading ++ (valleyLabels left ++ [Junction.east])) ++ (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor)
+    let w := descent ++ ([Junction.west] ++ valleyLabels right)
     solveWordCached w = true →
     (∀ short : List Junction, short.length < w.length → CheckedComponentOrders short) →
     FlatFoldable (Assignment.fromJunctions first w.get) := by
@@ -3246,7 +3246,7 @@ open RayMatching in
 turn. Its two initial walls may be covered, but no single link on the
 preceding page separates them. -/
 def HasDoubleDescentCap (middle floor : List Ray) : Prop :=
-  let seed := [.east] ++ (valleyLabels middle ++ [.east] ++ valleyLabels floor) ++ [.west]
+  let seed := [Junction.east] ++ (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor) ++ [Junction.west]
   ∃ (phase : Bool) (layout : TunnelWallOrder phase seed.get), layout.InitialWallsSameRegion ∧
     ∀ p ≠ Fin.last seed.length, InsideTunnel (wallInterval layout.wallRank p)
       (wallInterval layout.wallRank (Fin.last seed.length))
@@ -3257,11 +3257,11 @@ rays before the descent and arbitrary earlier west turns. -/
 theorem HasDoubleDescentCap.terminalExposure
     {middle floor : List Ray} (cap : HasDoubleDescentCap middle floor)
     (leading : List Junction) (noEast : .east ∉ leading) (left : List Ray) :
-    let descent := (leading ++ (valleyLabels left ++ [.east])) ++
-      (valleyLabels middle ++ [.east] ++ valleyLabels floor)
+    let descent := (leading ++ (valleyLabels left ++ [Junction.east])) ++
+      (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor)
     ∃ (phase : Bool) (layout : TunnelWallOrder phase descent.get), layout.TerminalPageExposed := by
   intro descent
-  let seed := [.east] ++ (valleyLabels middle ++ [.east] ++ valleyLabels floor) ++ [.west]
+  let seed := [Junction.east] ++ (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor) ++ [Junction.west]
   have ready : ∃ (phase : Bool) (layout : TunnelWallOrder phase seed.get),
       layout.InitialWallsSameRegion ∧ ∀ p ≠ Fin.last seed.length,
         InsideTunnel (wallInterval layout.wallRank p) (wallInterval layout.wallRank (Fin.last seed.length)) := cap
@@ -3272,7 +3272,7 @@ theorem HasDoubleDescentCap.terminalExposure
   obtain ⟨phase,layout,_,encloses⟩ :=
     TunnelWallOrder.prepend_no_east_with_initial_region_and_cap (word := seed) (by simp [seed])
       ready (leading ++ valleyLabels left) noEast'
-  have read : (leading ++ valleyLabels left) ++ seed = descent ++ [.west] := by
+  have read : (leading ++ valleyLabels left) ++ seed = descent ++ [Junction.west] := by
     simp only [descent,seed,List.append_assoc]
   apply (enclosing_west_iff_terminal_exposure descent).mp
   let witnesses (w : List Junction) := TurnContraction.HasEnclosingEnd w.get true
@@ -3287,8 +3287,8 @@ theorem solveWordCached_correct_of_double_descent_valley_of_cap
     (first : Bool) (leading : List Junction) (noEast : .east ∉ leading)
     (left middle floor right : List Ray) (marked : middle ≠ []) (ends : right ≠ [])
     (cap : (∃ net, Arrangable 0 net middle.reverse floor) → HasDoubleDescentCap middle floor) :
-    let descent := (leading ++ (valleyLabels left ++ [.east])) ++ (valleyLabels middle ++ [.east] ++ valleyLabels floor)
-    let w := descent ++ ([.west] ++ valleyLabels right)
+    let descent := (leading ++ (valleyLabels left ++ [Junction.east])) ++ (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor)
+    let w := descent ++ ([Junction.west] ++ valleyLabels right)
     solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) := by
   intro descent w
   constructor
@@ -3297,8 +3297,8 @@ theorem solveWordCached_correct_of_double_descent_valley_of_cap
       marked ends accepted
     exact (double_descent_valley_split_of_exposed_descent leading left middle floor right cases
       (fun fit => (cap fit).terminalExposure leading noEast left)).flatFoldable first
-  · have read : w = (leading ++ (valleyLabels left ++ [.east])) ++
-        (valleyLabels middle ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right) := by
+  · have read : w = (leading ++ (valleyLabels left ++ [Junction.east])) ++
+        (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels right) := by
       simp only [w,descent,List.append_assoc]
     exact read.symm ▸ solveWordCached_complete_of_double_descent_valley first leading noEast
       left middle floor right marked ends
@@ -3316,8 +3316,8 @@ west turn, with arbitrary earlier west turns. -/
 theorem solveWordCached_correct_of_double_descent_valley
     (first : Bool) (leading : List Junction) (noEast : .east ∉ leading)
     (left middle floor right : List Ray) (marked : middle ≠ []) (ends : right ≠ []) :
-    let descent := (leading ++ (valleyLabels left ++ [.east])) ++ (valleyLabels middle ++ [.east] ++ valleyLabels floor)
-    let w := descent ++ ([.west] ++ valleyLabels right)
+    let descent := (leading ++ (valleyLabels left ++ [Junction.east])) ++ (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor)
+    let w := descent ++ ([Junction.west] ++ valleyLabels right)
     solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) :=
   solveWordCached_correct_of_double_descent_valley_of_cap first leading noEast left middle floor right
     marked ends (fun ⟨_,fit⟩ => HasDoubleDescentCap.of_match marked fit)
@@ -3326,8 +3326,8 @@ open RayMatching in
 theorem HasTerminalExposureSplit.of_double_descent_valley
     (first : Bool) (leading : List Junction) (noEast : .east ∉ leading)
     (left middle floor right : List Ray) (marked : middle ≠ []) (ends : right ≠ []) :
-    let descent := (leading ++ (valleyLabels left ++ [.east])) ++ (valleyLabels middle ++ [.east] ++ valleyLabels floor)
-    let w := descent ++ ([.west] ++ valleyLabels right)
+    let descent := (leading ++ (valleyLabels left ++ [Junction.east])) ++ (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor)
+    let w := descent ++ ([Junction.west] ++ valleyLabels right)
     FlatFoldable (Assignment.fromJunctions first w.get) → HasTerminalExposureSplit w := by
   intro descent w folded
   have accepted := (solveWordCached_correct_of_double_descent_valley first leading noEast left middle floor right
@@ -3343,17 +3343,17 @@ valley's match exposes a capped descent in one of the two traversals. -/
 theorem solveWordCached_correct_of_double_descent_double_ascent (first : Bool)
     (leading trailing : List Junction) (noEast : .east ∉ leading) (noWest : .west ∉ trailing)
     (left down floor up right : List Ray) (hasDown : down ≠ []) (hasUp : up ≠ []) :
-    let w := (leading ++ valleyLabels left ++ [.east]) ++
-      (valleyLabels down ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels up) ++
-      ([.west] ++ valleyLabels right ++ trailing)
+    let w := (leading ++ valleyLabels left ++ [Junction.east]) ++
+      (valleyLabels down ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels up) ++
+      ([Junction.west] ++ valleyLabels right ++ trailing)
     solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) := by
   intro w
   refine ⟨?_,solveWordCached_complete_of_double_descent_double_ascent first leading trailing noEast noWest
     left down floor up right hasDown hasUp⟩
   intro accepted
-  let valley := valleyLabels down ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels up
+  let valley := valleyLabels down ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels up
   let front := leading ++ valleyLabels left ++ [Junction.east]
-  let suffix := [.west] ++ valleyLabels right ++ trailing
+  let suffix := [Junction.west] ++ valleyLabels right ++ trailing
   have factor : valley <:+: w := ⟨front,suffix,by simp [w,front,valley,suffix,List.append_assoc]⟩
   have fits := arranged_valley_factor_of_solveWordCached accepted hasDown hasUp factor
   have raysNoEast (rays : List Ray) : .east ∉ valleyLabels rays := by
@@ -3367,12 +3367,12 @@ theorem solveWordCached_correct_of_double_descent_double_ascent (first : Bool)
     have split := HasTerminalExposureSplit.of_exposed_peak ⟨layout,free⟩ empty_terminalExposure tail
     simpa only [reverseWord,List.reverse_nil,List.map_nil,List.append_nil,← read] using split
   rcases fits with ⟨net,fit⟩ | ⟨net,fit⟩
-  · let descent := (leading ++ (valleyLabels left ++ [.east])) ++
-      (valleyLabels down ++ [.east] ++ valleyLabels floor)
-    let ending := ([.west] ++ valleyLabels up ++ [.west] ++ valleyLabels right) ++ trailing
+  · let descent := (leading ++ (valleyLabels left ++ [Junction.east])) ++
+      (valleyLabels down ++ [Junction.east] ++ valleyLabels floor)
+    let ending := ([Junction.west] ++ valleyLabels up ++ [Junction.west] ++ valleyLabels right) ++ trailing
     have exposed := (HasDoubleDescentCap.of_match hasDown fit).terminalExposure leading noEast left
     have read : w = descent ++ ending := by simp only [w,descent,ending,List.append_assoc]
-    have rest : .east ∉ [.west] ++ valleyLabels up ++ [.west] ++ valleyLabels right := by simp [raysNoEast]
+    have rest : .east ∉ [Junction.west] ++ valleyLabels up ++ [Junction.west] ++ valleyLabels right := by simp [raysNoEast]
     exact (fromExposed read exposed (no_valley_append_of_no_east_of_no_west rest noWest)).flatFoldable first
   · have reverseNoEast : .east ∉ reverseWord trailing := no_east_in_reverseWord noWest
     have reverseNoWest : .west ∉ reverseWord leading := by
@@ -3380,9 +3380,9 @@ theorem solveWordCached_correct_of_double_descent_double_ascent (first : Bool)
       obtain ⟨j,hj,eq⟩ := List.mem_map.mp mem
       have east : j = .east := by cases j <;> simp_all [Junction.reverseTurn]
       exact noEast (east ▸ List.mem_reverse.mp hj)
-    let descent := (reverseWord trailing ++ (valleyLabels right.reverse ++ [.east])) ++
-      (valleyLabels up.reverse ++ [.east] ++ valleyLabels floor.reverse)
-    let ending := ([.west] ++ valleyLabels down.reverse ++ [.west] ++ valleyLabels left.reverse) ++ reverseWord leading
+    let descent := (reverseWord trailing ++ (valleyLabels right.reverse ++ [Junction.east])) ++
+      (valleyLabels up.reverse ++ [Junction.east] ++ valleyLabels floor.reverse)
+    let ending := ([Junction.west] ++ valleyLabels down.reverse ++ [Junction.west] ++ valleyLabels left.reverse) ++ reverseWord leading
     have rematch : Arrangable 0 net up.reverse.reverse floor.reverse := by simpa only [List.reverse_reverse] using fit
     have exposed := (HasDoubleDescentCap.of_match (by simpa using hasUp) rematch).terminalExposure
       (reverseWord trailing) reverseNoEast right.reverse
@@ -3390,8 +3390,8 @@ theorem solveWordCached_correct_of_double_descent_double_ascent (first : Bool)
       reverseWord_ray_labels rays
     have read : reverseWord w = descent ++ ending := by
       simp only [w,descent,ending,reverseWord_append,labels,
-        show reverseWord [.east] = [.west] from rfl, show reverseWord [.west] = [.east] from rfl,List.append_assoc]
-    have rest : .east ∉ [.west] ++ valleyLabels down.reverse ++ [.west] ++ valleyLabels left.reverse := by
+        show reverseWord [Junction.east] = [Junction.west] from rfl, show reverseWord [Junction.west] = [Junction.east] from rfl,List.append_assoc]
+    have rest : .east ∉ [Junction.west] ++ valleyLabels down.reverse ++ [Junction.west] ++ valleyLabels left.reverse := by
       simp [raysNoEast]
     have reverseSplit := fromExposed read exposed (no_valley_append_of_no_east_of_no_west rest reverseNoWest)
     have split : HasTerminalExposureSplit w := by simpa only [reverseWord_reverseWord] using reverseSplit.reverse
@@ -3403,43 +3403,43 @@ private theorem double_descent_ascent_descent_of_matches (first : Bool)
     (fitCases : (∃ net, Arrangable 0 net down.reverse floor) ∨
       ∃ pre underLast beyondLast : List Ray, floor = pre ++ (underLast ++ beyondLast) ∧
         Arrangable 0 0 right underLast ∧ Arrangable 0 0 up.reverse (right ++ beyondLast)) :
-    let w := valleyLabels opening ++ [.east] ++ valleyLabels down ++ [.east] ++
-      valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right
+    let w := valleyLabels opening ++ [Junction.east] ++ valleyLabels down ++ [Junction.east] ++
+      valleyLabels floor ++ [Junction.west] ++ valleyLabels up ++ [Junction.east] ++ valleyLabels right
     solveWordCached w = true ∧ FlatFoldable (Assignment.fromJunctions first w.get) := by
   intro w
   rcases fitCases with ⟨net,fit⟩ | ⟨pre,underLast,beyondLast,floorRead,fitLast,fitAscent⟩
-  · let tail := valleyLabels up ++ [.east] ++ valleyLabels right
+  · let tail := valleyLabels up ++ [Junction.east] ++ valleyLabels right
     have noWest : .west ∉ tail := by simp [tail,no_west_in_ray_labels]
-    have noValley : ¬ [.east,.west] <+ tail := fun bad => noWest (bad.subset (by simp))
+    have noValley : ¬ [Junction.east,Junction.west] <+ tail := fun bad => noWest (bad.subset (by simp))
     obtain ⟨pre,last,checked,read,highest⟩ :=
       highest_finish_cap_of_double_descent_match [] (by simp) opening down floor hasDown fit
     have shape : HighestFinishContinuation w :=
       ⟨pre,last,tail,checked,highest,noValley,Or.inl (by simp only [w,read,tail,List.nil_append,List.append_assoc])⟩
     let descent := ([] ++ (valleyLabels opening ++ [Junction.east])) ++
-      (valleyLabels down ++ [.east] ++ valleyLabels floor)
+      (valleyLabels down ++ [Junction.east] ++ valleyLabels floor)
     have exposure := (HasDoubleDescentCap.of_match hasDown fit).terminalExposure [] (by simp) opening
     obtain ⟨phase,layout,free⟩ := exposure
-    have peak : ¬ [.east,.west] <+ [Junction.west] ++ tail :=
+    have peak : ¬ [Junction.east,Junction.west] <+ [Junction.west] ++ tail :=
       no_valley_append_of_no_east_of_no_west (by simp) noWest
     have split := HasTerminalExposureSplit.of_exposed_peak (u := descent)
-      (middle := [.west] ++ tail) (v := []) ⟨layout,free⟩ empty_terminalExposure peak
+      (middle := [Junction.west] ++ tail) (v := []) ⟨layout,free⟩ empty_terminalExposure peak
     have whole : HasTerminalExposureSplit w := by
       simpa only [reverseWord,List.reverse_nil,List.map_nil,List.append_nil,descent,tail,w,
         List.nil_append,List.append_assoc] using split
     exact ⟨shape.splice.accepted,whole.flatFoldable first⟩
   · by_cases marked : right ≠ []
-    · have clear : .west ∉ valleyLabels opening ++ [.east] ++ valleyLabels down := by
+    · have clear : .west ∉ valleyLabels opening ++ [Junction.east] ++ valleyLabels down := by
         simp [no_west_in_ray_labels]
       have shape : ArrangedNestedValleyPrefix w :=
-        ⟨valleyLabels opening ++ [.east] ++ valleyLabels down,pre,underLast,beyondLast,up,right,
+        ⟨valleyLabels opening ++ [Junction.east] ++ valleyLabels down,pre,underLast,beyondLast,up,right,
           clear,marked,fitLast,fitAscent,Or.inl (by simp only [w,floorRead,List.append_assoc])⟩
       exact shape.accepted_and_folded first
     · have empty : right = [] := not_not.mp marked
       subst right
       let descent := ([] ++ (valleyLabels opening ++ [Junction.east])) ++
-        (valleyLabels down ++ [.east] ++ valleyLabels floor)
-      let core := descent ++ ([.west] ++ valleyLabels up)
-      have read : w = core ++ [.east] := by simp [w,core,descent,valleyLabels,List.append_assoc]
+        (valleyLabels down ++ [Junction.east] ++ valleyLabels floor)
+      let core := descent ++ ([Junction.west] ++ valleyLabels up)
+      have read : w = core ++ [Junction.east] := by simp [w,core,descent,valleyLabels,List.append_assoc]
       by_cases hasUp : up ≠ []
       · have reverseFit : Arrangable 0 0 up beyondLast.reverse := by
           simpa only [List.nil_append,List.reverse_reverse,Int.neg_zero] using fitAscent.reverse
@@ -3459,18 +3459,18 @@ private theorem double_descent_ascent_descent_of_matches (first : Bool)
           opening down floor up hasDown hasUp).mpr folded
         rw [read]
         exact ⟨solveWordCached_append_turn accept true,
-          (flatFoldable_iff_append_terminal_turns first core [.east] (by simp)).mpr folded⟩
+          (flatFoldable_iff_append_terminal_turns first core [Junction.east] (by simp)).mpr folded⟩
       · have upEmpty : up = [] := not_not.mp hasUp
         subst up
-        have kind : ∀ j ∈ [.west,.east], j = Junction.east ∨ j = .west := by simp [or_comm]
+        have kind : ∀ j ∈ [Junction.west,Junction.east], j = Junction.east ∨ j = .west := by simp [or_comm]
         have noWest : .west ∉ descent := by simp [descent,no_west_in_ray_labels]
         have both : solveWordCached descent = true ∧ FlatFoldable (Assignment.fromJunctions first descent.get) := by
           have accept := solveWordCached_of_no_west descent noWest
           exact ⟨accept,(solveWordCached_iff_flatFoldable_of_no_west descent first noWest).mp accept⟩
-        have tag : w = descent ++ [.west,.east] := by simp [read,core,valleyLabels,List.append_assoc]
+        have tag : w = descent ++ [Junction.west,Junction.east] := by simp [read,core,valleyLabels,List.append_assoc]
         rw [tag]
         exact ⟨solveWordCached_append_turns both.1 kind,
-          (flatFoldable_iff_append_terminal_turns first descent [.west,.east] kind).mpr both.2⟩
+          (flatFoldable_iff_append_terminal_turns first descent [Junction.west,Junction.east] kind).mpr both.2⟩
 
 
 open RayDiagram RayMatching in
@@ -3478,12 +3478,12 @@ open RayDiagram RayMatching in
 ray runs around the turns when the run between the first two turns is nonempty. -/
 private theorem solveWordCached_correct_of_marked_double_descent_ascent_descent (first : Bool)
     (opening down floor up right : List Ray) (hasDown : down ≠ []) :
-    let w := valleyLabels opening ++ [.east] ++ valleyLabels down ++ [.east] ++
-      valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right
+    let w := valleyLabels opening ++ [Junction.east] ++ valleyLabels down ++ [Junction.east] ++
+      valleyLabels floor ++ [Junction.west] ++ valleyLabels up ++ [Junction.east] ++ valleyLabels right
     solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) := by
   intro w
-  let inner := valleyLabels down ++ [.east] ++ valleyLabels floor ++ [.west] ++
-    valleyLabels up ++ [.east] ++ valleyLabels right
+  let inner := valleyLabels down ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++
+    valleyLabels up ++ [Junction.east] ++ valleyLabels right
   let lead := valleyLabels opening ++ [Junction.east]
   have shape : w = lead ++ inner := by simp only [w,lead,inner,List.append_assoc]
   have build := double_descent_ascent_descent_of_matches first opening down floor up right hasDown
@@ -3537,15 +3537,15 @@ open RayMatching in
 pattern with arbitrary ray runs at either end and between the turns. -/
 theorem solveWordCached_correct_of_double_descent_ascent_descent (first : Bool)
     (opening down floor up right : List Ray) :
-    let w := valleyLabels opening ++ [.east] ++ valleyLabels down ++ [.east] ++
-      valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right
+    let w := valleyLabels opening ++ [Junction.east] ++ valleyLabels down ++ [Junction.east] ++
+      valleyLabels floor ++ [Junction.west] ++ valleyLabels up ++ [Junction.east] ++ valleyLabels right
     solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) := by
   intro w
   by_cases hasDown : down ≠ []
   · exact solveWordCached_correct_of_marked_double_descent_ascent_descent first opening down floor up right hasDown
   · have empty : down = [] := not_not.mp hasDown
     subst down
-    let rest := valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right
+    let rest := valleyLabels floor ++ [Junction.west] ++ valleyLabels up ++ [Junction.east] ++ valleyLabels right
     have read : w = valleyLabels opening ++ Junction.east :: Junction.east :: rest := by
       simp only [w,rest,valleyLabels,List.map_nil,List.append_nil,List.append_assoc,List.cons_append,List.nil_append]
     have bound : ((valleyLabels opening ++ rest).filter (fun j => !j.switchWalls)).length ≤ 2 := by
@@ -3561,7 +3561,7 @@ theorem solveWordCached_correct_of_double_descent_ascent_descent (first : Bool)
 /-- In a word with no valley and exactly two east turns, terminal
 exposure supplies an extreme finish. -/
 theorem no_valley_two_east_extreme_finish_of_terminal_exposure {w : List Junction}
-    (reduced : TurnContraction.NoEqualTurnPair w) (noValley : ¬ [.east, .west] <+ w)
+    (reduced : TurnContraction.NoEqualTurnPair w) (noValley : ¬ [Junction.east, Junction.west] <+ w)
     (twoEast : (w.filter (fun j => j == .east)).length = 2)
     (exposed : ∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) :
     ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
@@ -3597,8 +3597,8 @@ theorem no_valley_two_east_extreme_finish_of_terminal_exposure {w : List Junctio
     rintro rfl
     exact reduced ⟨leading ++ valleyLabels left, valleyLabels right, true, by
       simp [read, shape, valleyLabels, List.append_assoc]⟩
-  have wRead : w = leading ++ ((valleyLabels left ++ [.east]) ++
-      (valleyLabels middle ++ [.east] ++ valleyLabels right)) := by
+  have wRead : w = leading ++ ((valleyLabels left ++ [Junction.east]) ++
+      (valleyLabels middle ++ [Junction.east] ++ valleyLabels right)) := by
     simp only [read, shape, List.append_assoc]
   rw [wRead] at exposed ⊢
   exact two_east_with_leading_west_extreme_finish_of_terminal_exposure leading noEast left middle right
@@ -3606,7 +3606,7 @@ theorem no_valley_two_east_extreme_finish_of_terminal_exposure {w : List Junctio
 
 /-- The final three turns are east, east, west. Every earlier turn is west. -/
 def DoubleDescentValleyTail (w : List Junction) : Prop :=
-  ∃ leading suffix, w = leading ++ suffix ∧ .east ∉ leading ∧
+  ∃ (leading suffix : List Junction), w = leading ++ suffix ∧ Junction.east ∉ leading ∧
     suffix.filter (fun j => !j.switchWalls) = [.east, .east, .west]
 
 open RayMatching in
@@ -3614,13 +3614,13 @@ private theorem DoubleDescentValleyTail.ray_runs {w : List Junction}
     (tail : DoubleDescentValleyTail w) (reduced : TurnContraction.NoEqualTurnPair w) :
     ∃ (leading : List Junction) (left middle floor right : List Ray),
       .east ∉ leading ∧ middle ≠ [] ∧
-      w = (leading ++ (valleyLabels left ++ [.east])) ++
-        (valleyLabels middle ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right) := by
+      w = (leading ++ (valleyLabels left ++ [Junction.east])) ++
+        (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels right) := by
   obtain ⟨leading, suffix, read, noEast, turns⟩ := tail
   obtain ⟨left,middle,floor,right,shape⟩ := exists_ray_runs_of_three_turns turns
   have marked : middle ≠ [] := by
     rintro rfl
-    exact reduced ⟨leading ++ valleyLabels left, valleyLabels floor ++ [.west] ++ valleyLabels right,
+    exact reduced ⟨leading ++ valleyLabels left, valleyLabels floor ++ [Junction.west] ++ valleyLabels right,
       true, by simp [read, shape, valleyLabels, List.append_assoc]⟩
   exact ⟨leading, left, middle, floor, right, noEast, marked, by simp only [read, shape, List.append_assoc]⟩
 
@@ -3632,10 +3632,10 @@ theorem DoubleDescentValleyTail.extreme_finish {w : List Junction}
       check (pre ++ [last]) = true ∧ word (pre ++ [last]) = w ∧
         ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left := by
   obtain ⟨leading,left,middle,floor,right,noEast,marked,rfl⟩ := tail.ray_runs reduced
-  have wordEq : (leading ++ (valleyLabels left ++ [.east])) ++
-      (valleyLabels middle ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right) =
-      (leading ++ (valleyLabels left ++ [.east])) ++
-        ((valleyLabels middle ++ [.east] ++ valleyLabels floor) ++ ([.west] ++ valleyLabels right)) := by
+  have wordEq : (leading ++ (valleyLabels left ++ [Junction.east])) ++
+      (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels right) =
+      (leading ++ (valleyLabels left ++ [Junction.east])) ++
+        ((valleyLabels middle ++ [Junction.east] ++ valleyLabels floor) ++ ([Junction.west] ++ valleyLabels right)) := by
     simp only [List.append_assoc]
   exact wordEq.symm ▸ two_east_then_west_extreme_finish_of_terminal_exposure leading noEast
     left middle floor right marked (wordEq ▸ exposed)
@@ -3673,11 +3673,11 @@ theorem DoubleDescentValleyTail.hasTerminalExposureSplit_of_smaller_orders {w : 
   have ends : right ≠ [] := by
     rintro rfl
     simp [valleyLabels, ← List.append_assoc, List.getLast?_append, Junction.switchWalls] at lastRay
-  let descent := (leading ++ (valleyLabels left ++ [.east])) ++
-    (valleyLabels middle ++ [.east] ++ valleyLabels floor)
-  have eq : (leading ++ (valleyLabels left ++ [.east])) ++
-      (valleyLabels middle ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right) =
-      descent ++ ([.west] ++ valleyLabels right) := by simp only [descent, List.append_assoc]
+  let descent := (leading ++ (valleyLabels left ++ [Junction.east])) ++
+    (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor)
+  have eq : (leading ++ (valleyLabels left ++ [Junction.east])) ++
+      (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels right) =
+      descent ++ ([Junction.west] ++ valleyLabels right) := by simp only [descent, List.append_assoc]
   rw [eq] at smaller ⊢
   exact HasTerminalExposureSplit.of_double_descent_valley_of_smaller_orders first leading noEast
     left middle floor right marked ends (eq ▸ folded) smaller
@@ -3710,11 +3710,11 @@ theorem DoubleDescentValleyTail.solver_correct_of_smaller_orders {w : List Junct
   have ends : right ≠ [] := by
     rintro rfl
     simp [valleyLabels, ← List.append_assoc, List.getLast?_append, Junction.switchWalls] at lastRay
-  let descent := (leading ++ (valleyLabels left ++ [.east])) ++
-    (valleyLabels middle ++ [.east] ++ valleyLabels floor)
-  have eq : (leading ++ (valleyLabels left ++ [.east])) ++
-      (valleyLabels middle ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right) =
-      descent ++ ([.west] ++ valleyLabels right) := by simp only [descent, List.append_assoc]
+  let descent := (leading ++ (valleyLabels left ++ [Junction.east])) ++
+    (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor)
+  have eq : (leading ++ (valleyLabels left ++ [Junction.east])) ++
+      (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels right) =
+      descent ++ ([Junction.west] ++ valleyLabels right) := by simp only [descent, List.append_assoc]
   let correct (v : List Junction) := solveWordCached v = true → FlatFoldable (Assignment.fromJunctions first v.get)
   change correct _
   have out := solveWordCached_sound_of_double_descent_valley_of_smaller_orders first leading noEast
@@ -3730,10 +3730,10 @@ theorem DoubleDescentValleyTail.solver_correct {w : List Junction}
   have ends : right ≠ [] := by
     rintro rfl
     simp [valleyLabels, ← List.append_assoc, List.getLast?_append, Junction.switchWalls] at lastRay
-  have read : (leading ++ (valleyLabels left ++ [.east])) ++
-      (valleyLabels middle ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels right) =
-      ((leading ++ (valleyLabels left ++ [.east])) ++ (valleyLabels middle ++ [.east] ++ valleyLabels floor)) ++
-        ([.west] ++ valleyLabels right) := by simp only [List.append_assoc]
+  have read : (leading ++ (valleyLabels left ++ [Junction.east])) ++
+      (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels right) =
+      ((leading ++ (valleyLabels left ++ [Junction.east])) ++ (valleyLabels middle ++ [Junction.east] ++ valleyLabels floor)) ++
+        ([Junction.west] ++ valleyLabels right) := by simp only [List.append_assoc]
   rw [read]
   exact solveWordCached_correct_of_double_descent_valley first leading noEast left middle floor right marked ends
 
@@ -3772,26 +3772,26 @@ in one reading direction, where the remaining turns form a peak. -/
 theorem highestFinishContinuation_of_double_descent_ascent_descent (first : Bool)
     (leading : List Junction) (noEast : .east ∉ leading)
     (opening down floor up right : List Ray) (hasDown : down ≠ []) :
-    let w := leading ++ valleyLabels opening ++ [.east] ++ valleyLabels down ++ [.east] ++
-      valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right
+    let w := leading ++ valleyLabels opening ++ [Junction.east] ++ valleyLabels down ++ [Junction.east] ++
+      valleyLabels floor ++ [Junction.west] ++ valleyLabels up ++ [Junction.east] ++ valleyLabels right
     FlatFoldable (Assignment.fromJunctions first w.get) → HighestFinishContinuation w := by
   intro w folded
   let front := leading ++ valleyLabels opening ++ [Junction.east] ++ valleyLabels down
-  let core := [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right
+  let core := [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels up ++ [Junction.east] ++ valleyLabels right
   have read : w = front ++ core := by simp only [w, front, core, List.append_assoc]
-  have coreFactor : w = (leading ++ valleyLabels opening ++ [.east]) ++
+  have coreFactor : w = (leading ++ valleyLabels opening ++ [Junction.east]) ++
       ((valleyLabels down ++ core) ++ []) := by
     simp only [read, front, List.append_assoc, List.append_nil]
-  have factor := flatFoldable_of_factor first (leading ++ valleyLabels opening ++ [.east])
+  have factor := flatFoldable_of_factor first (leading ++ valleyLabels opening ++ [Junction.east])
     (valleyLabels down ++ core) [] (coreFactor ▸ folded)
-  have factorRead : valleyLabels down ++ core = valleyLabels down ++ [.east] ++
-      valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right := by
+  have factorRead : valleyLabels down ++ core = valleyLabels down ++ [Junction.east] ++
+      valleyLabels floor ++ [Junction.west] ++ valleyLabels up ++ [Junction.east] ++ valleyLabels right := by
     simp only [core, List.append_assoc]
   have accepted := (solveWordCached_iff_flatFoldable_of_alternating_three_turns
     first down floor up right).mpr (factorRead ▸ factor)
   rcases three_turn_rays_matches_of_solveWordCached down floor up right hasDown accepted with
     ⟨net, fit⟩ | ⟨pre, underLast, beyondLast, floorRead, fitLast, fitAscent⟩
-  · let suffix := valleyLabels up ++ [.east] ++ valleyLabels right
+  · let suffix := valleyLabels up ++ [Junction.east] ++ valleyLabels right
     have noWest : .west ∉ suffix := by simp [suffix, no_west_in_ray_labels]
     obtain ⟨pre, last, checked, tag, high⟩ :=
       highest_finish_cap_of_double_descent_match leading noEast opening down floor hasDown fit
@@ -3808,15 +3808,15 @@ theorem highestFinishContinuation_of_double_descent_ascent_descent (first : Bool
       · exact (by decide : 0 < 3)
       · exact (by decide : 2 < 3)
       · exact (by decide : 1 < 3))
-    have reversePrefix : ¬ [.east,.west] <+ reverseWord front := by
-      have noWest : .west ∉ valleyLabels opening ++ [.east] ++ valleyLabels down := by
+    have reversePrefix : ¬ [Junction.east,Junction.west] <+ reverseWord front := by
+      have noWest : .west ∉ valleyLabels opening ++ [Junction.east] ++ valleyLabels down := by
         simp [no_west_in_ray_labels]
       have reverseNoWest : .west ∉ reverseWord leading := by
         intro mem
         obtain ⟨j, hj, eq⟩ := List.mem_map.mp mem
         have east : j = .east := by cases j <;> simp_all [Junction.reverseTurn]
         exact noEast (east ▸ List.mem_reverse.mp hj)
-      rw [show front = leading ++ (valleyLabels opening ++ [.east] ++ valleyLabels down) from
+      rw [show front = leading ++ (valleyLabels opening ++ [Junction.east] ++ valleyLabels down) from
         by simp only [front, List.append_assoc], reverseWord_append]
       exact no_valley_append_of_no_east_of_no_west (no_east_in_reverseWord noWest) reverseNoWest
     exact ⟨pre, roof, reverseWord front, valid, high, reversePrefix,
@@ -3825,7 +3825,7 @@ theorem highestFinishContinuation_of_double_descent_ascent_descent (first : Bool
 /-- The final four turns are east, east, west, east, with only west
 turns before them. Ray runs can have any length. -/
 def DoubleDescentAscentDescent (w : List Junction) : Prop :=
-  ∃ leading suffix, w = leading ++ suffix ∧ .east ∉ leading ∧
+  ∃ (leading suffix : List Junction), w = leading ++ suffix ∧ Junction.east ∉ leading ∧
     suffix.filter (fun j => !j.switchWalls) = [.east, .east, .west, .east]
 
 theorem DoubleDescentAscentDescent.highestFinishContinuation {w : List Junction}
@@ -3838,12 +3838,12 @@ theorem DoubleDescentAscentDescent.highestFinishContinuation {w : List Junction}
     rintro rfl
     apply reduced
     refine ⟨leading ++ valleyLabels opening,
-      valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right, true, ?_⟩
+      valleyLabels floor ++ [Junction.west] ++ valleyLabels up ++ [Junction.east] ++ valleyLabels right, true, ?_⟩
     simp [valleyLabels, List.append_assoc]
-  have read : leading ++ (valleyLabels opening ++ [.east] ++ valleyLabels down ++ [.east] ++
-      valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right) =
-      leading ++ valleyLabels opening ++ [.east] ++ valleyLabels down ++ [.east] ++
-        valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right := by
+  have read : leading ++ (valleyLabels opening ++ [Junction.east] ++ valleyLabels down ++ [Junction.east] ++
+      valleyLabels floor ++ [Junction.west] ++ valleyLabels up ++ [Junction.east] ++ valleyLabels right) =
+      leading ++ valleyLabels opening ++ [Junction.east] ++ valleyLabels down ++ [Junction.east] ++
+        valleyLabels floor ++ [Junction.west] ++ valleyLabels up ++ [Junction.east] ++ valleyLabels right := by
     simp only [List.append_assoc]
   rw [read] at folded ⊢
   exact highestFinishContinuation_of_double_descent_ascent_descent first
@@ -3875,13 +3875,13 @@ theorem DoubleDescentFourTurns.solver_correct {w : List Junction}
     have downMarked : down ≠ [] := by
       rintro rfl
       apply reduced
-      refine ⟨valleyLabels left, valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.west] ++ valleyLabels right,
+      refine ⟨valleyLabels left, valleyLabels floor ++ [Junction.west] ++ valleyLabels up ++ [Junction.west] ++ valleyLabels right,
         true, ?_⟩
       simp [valleyLabels, List.append_assoc]
     have upMarked : up ≠ [] := by
       rintro rfl
       apply reduced
-      refine ⟨valleyLabels left ++ [.east] ++ valleyLabels down ++ [.east] ++ valleyLabels floor,
+      refine ⟨valleyLabels left ++ [Junction.east] ++ valleyLabels down ++ [Junction.east] ++ valleyLabels floor,
         valleyLabels right, false, ?_⟩
       simp [valleyLabels, List.append_assoc]
     let correct (v : List Junction) :=
@@ -4128,11 +4128,11 @@ theorem extreme_finish_of_terminal_exposure_of_subwords
     (input : List Junction)
     (finish : ∀ w : List Junction, w <+ input → TurnContraction.NoEqualTurnPair w →
       w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
-      .east ∈ w → ¬ [.east,.west] <:+: w →
+      .east ∈ w → ¬ [Junction.east,Junction.west] <:+: w →
       2 < (w.filter (fun j => !j.switchWalls)).length → ¬ HasLongAlternatingRayRun w →
       w.filter (fun j => !j.switchWalls) ≠ [.west,.east,.west] →
       w.filter (fun j => !j.switchWalls) ≠ [.east,.west,.east] →
-      ¬ (¬ [.east,.west] <+ w ∧ (w.filter (fun j => j == .east)).length = 2) →
+      ¬ (¬ [Junction.east,Junction.west] <+ w ∧ (w.filter (fun j => j == .east)).length = 2) →
       ¬ DoubleDescentValleyTail w →
       (∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) →
       ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
@@ -4191,10 +4191,10 @@ theorem extreme_finish_of_terminal_exposure_of_subwords
           simp only [List.length_append,List.length_singleton] at len
           omega
         obtain ⟨pre,last,checked,tag,extreme⟩ := ih short size
-          ((read ▸ List.sublist_append_left short [.west]).trans sub)
+          ((read ▸ List.sublist_append_left short [Junction.west]).trans sub)
           ((terminalExposure_append_west_iff short).mp (read.symm ▸ exposed))
         obtain ⟨earlier,ending,valid,newRead,outside⟩ :=
-          RayDiagram.check_append_no_east_of_extreme_finish checked extreme [.west] (by decide)
+          RayDiagram.check_append_no_east_of_extreme_finish checked extreme [Junction.west] (by decide)
         exact ⟨earlier,ending,valid,newRead.trans (tag ▸ read),outside⟩
       have hasEast : .east ∈ w := not_not.mp noEast
       have nonempty : w ≠ [] := fun nil => by simp [nil] at hasEast
@@ -4247,8 +4247,8 @@ theorem extreme_finish_of_terminal_exposure_of_subwords
         · have marked : middle ≠ [] := by
             rintro rfl
             exact shape ⟨valleyLabels left,valleyLabels right,true,by simp [valleyLabels,List.append_assoc]⟩
-          have tag : valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.east] ++ valleyLabels right =
-              (valleyLabels left ++ [.east]) ++ (valleyLabels middle ++ [.east] ++ valleyLabels right) :=
+          have tag : valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.east] ++ valleyLabels right =
+              (valleyLabels left ++ [Junction.east]) ++ (valleyLabels middle ++ [Junction.east] ++ valleyLabels right) :=
             by simp only [List.append_assoc]
           rw [tag] at ⊢
           exact two_east_extreme_finish_of_terminal_exposure left middle right marked (tag ▸ exposed)
@@ -4283,13 +4283,13 @@ theorem extreme_finish_of_terminal_exposure_of_subwords
         have hasMiddle : middle ≠ [] := by
           rintro rfl
           apply noEW
-          exact ⟨valleyLabels left, valleyLabels ascent ++ .east :: valleyLabels right,
+          exact ⟨valleyLabels left, valleyLabels ascent ++ Junction.east :: valleyLabels right,
             by simp [valleyLabels,List.append_assoc]⟩
         by_cases empty : ascent = []
         · subst ascent
-          have same : valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west,.east] ++ valleyLabels right =
-              valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++ valleyLabels [] ++
-                [.east] ++ valleyLabels right := by simp [valleyLabels,List.append_assoc]
+          have same : valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west,Junction.east] ++ valleyLabels right =
+              valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels [] ++
+                [Junction.east] ++ valleyLabels right := by simp [valleyLabels,List.append_assoc]
           rw [← same] at exposed ⊢
           obtain ⟨phase,layout,free⟩ := exposed
           exact east_west_east_unmarked_extreme_finish_of_terminal_exposure
@@ -4298,7 +4298,7 @@ theorem extreme_finish_of_terminal_exposure_of_subwords
           obtain ⟨phase, layout, free⟩ := exposed
           exact east_west_east_matches_of_terminal_exposure phase left middle ascent right
             starts hasMiddle empty ⟨layout, free⟩
-      by_cases leadsToDoubleDescent : ¬ [.east,.west] <+ w ∧ (w.filter (fun j => j == .east)).length = 2
+      by_cases leadsToDoubleDescent : ¬ [Junction.east,Junction.west] <+ w ∧ (w.filter (fun j => j == .east)).length = 2
       · exact no_valley_two_east_extreme_finish_of_terminal_exposure shape leadsToDoubleDescent.1
           leadsToDoubleDescent.2 exposed
       by_cases doubleDescentThenWest : DoubleDescentValleyTail w
@@ -4345,7 +4345,7 @@ def TerminalExposureTurnPattern (w : List Junction) : Prop :=
     w.filter (fun j => !j.switchWalls) = [.west, .east, .west] ∨
     w.filter (fun j => !j.switchWalls) = [.east, .west, .east] ∨
     TurnContraction.NoEqualTurnPair w ∧
-      ((¬ [.east, .west] <+ w ∧ (w.filter (fun j => j == .east)).length = 2) ∨ DoubleDescentValleyTail w)
+      ((¬ [Junction.east, Junction.west] <+ w ∧ (w.filter (fun j => j == .east)).length = 2) ∨ DoubleDescentValleyTail w)
 
 theorem TerminalExposureTurnPattern.extreme_finish {w : List Junction}
     (shape : TerminalExposureTurnPattern w)
@@ -4365,14 +4365,14 @@ theorem TerminalExposureTurnPattern.extreme_finish {w : List Junction}
 /-- The factors on both sides of a split have exposed terminal walls
 and turn patterns that admit extreme finishes. -/
 def HasExposedSplitWithKnownTurnPatterns (w : List Junction) : Prop :=
-  ∃ u v, w = u ++ reverseWord v ∧
+  ∃ (u v : List Junction), w = u ++ reverseWord v ∧
     ∀ factor ∈ [u, v], TerminalExposureTurnPattern factor ∧
       ∃ (phase : Bool) (layout : TunnelWallOrder phase factor.get), layout.TerminalPageExposed
 
 /-- Exposed factors that admit extreme finishes can meet across a word
 whose west turns precede its east turns. -/
 def HasExposedPeakSplice (w : List Junction) : Prop :=
-  ∃ u middle v, w = (u ++ middle) ++ reverseWord v ∧ ¬ [.east, .west] <+ middle ∧
+  ∃ (u middle v : List Junction), w = (u ++ middle) ++ reverseWord v ∧ ¬ [Junction.east, Junction.west] <+ middle ∧
     ∀ factor ∈ [u, v], TerminalExposureTurnPattern factor ∧
       ∃ (phase : Bool) (layout : TunnelWallOrder phase factor.get), layout.TerminalPageExposed
 
@@ -4417,7 +4417,7 @@ open RayDiagram in
 theorem ExtremeFinishContinuation.extend {w : List Junction} (continuation : ExtremeFinishContinuation w)
     {pre : List Run} {last : Run} (checked : check (pre ++ [last]) = true)
     (outside : ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left) :
-    ∃ before ending, check (before ++ [ending]) = true ∧
+    ∃ (before : List RayDiagram.Run) (ending : RayDiagram.Run), check (before ++ [ending]) = true ∧
       word (before ++ [ending]) = word (pre ++ [last]) ++ w ∧
       ∀ s ∈ before, if ending.forward then s.right < ending.finish else ending.finish < s.left := by
   induction continuation generalizing pre last with
@@ -4431,7 +4431,7 @@ theorem ExtremeFinishContinuation.extend {w : List Junction} (continuation : Ext
 /-- Two factors can continue towards a common cut while keeping
 extreme finishes, then join at the cut. -/
 def HasExtremeBridgeSplice (w : List Junction) : Prop :=
-  ∃ u up down v, w = u ++ up ++ reverseWord down ++ reverseWord v ∧
+  ∃ (u up down v : List Junction), w = u ++ up ++ reverseWord down ++ reverseWord v ∧
     ExtremeFinishContinuation up ∧ ExtremeFinishContinuation down ∧
     ∀ factor ∈ [u, v], ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
       RayDiagram.check (pre ++ [last]) = true ∧ RayDiagram.word (pre ++ [last]) = factor ∧
@@ -4458,7 +4458,7 @@ theorem HasExposedPeakSplice.toBridgeSplice {w : List Junction}
 /-- The two factors have checked drawings whose joining runs can
 extend toward a common cut without entering higher runs. -/
 def HasClearFinishSplice (w : List Junction) : Prop :=
-  ∃ u v, w = u ++ reverseWord v ∧ RayDiagram.HasClearFinish u ∧ RayDiagram.HasClearFinish v
+  ∃ (u v : List Junction), w = u ++ reverseWord v ∧ RayDiagram.HasClearFinish u ∧ RayDiagram.HasClearFinish v
 
 open RayDiagram in
 theorem HasClearFinishSplice.accepted {w : List Junction}
@@ -4488,7 +4488,7 @@ theorem hasClearFinishSplice_iff_extremeBridgeSplice {w : List Junction} : HasCl
   rintro ⟨u,v, read, left, right⟩
   refine ⟨u, [], [], v, by simpa [reverseWord] using read, .noEast (by simp), .noEast (by simp), ?_⟩
   have piece (factor : List Junction) (clear : HasClearFinish factor) :
-      ∃ pre last, check (pre ++ [last]) = true ∧ word (pre ++ [last]) = factor ∧
+      ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run), check (pre ++ [last]) = true ∧ word (pre ++ [last]) = factor ∧
         ∀ s ∈ pre, if last.forward then s.right < last.finish else last.finish < s.left := by
     obtain ⟨pre,last,valid,read,bound⟩ := clear
     let idRun : Run := ⟨0,1,0,[]⟩
@@ -4519,8 +4519,8 @@ theorem HasExposedPeakSplice.flatFoldable {w : List Junction}
 in the original wall order. -/
 theorem HasExposedPeakSplice.of_enclosing_turns {u middle v : List Junction} {first : Bool}
     (shapeU : TerminalExposureTurnPattern u) (shapeV : TerminalExposureTurnPattern v)
-    (peak : ¬ [.east, .west] <+ (.west :: middle ++ [.east])) :
-    let w := u ++ .west :: (middle ++ .east :: reverseWord v)
+    (peak : ¬ [Junction.east, Junction.west] <+ (Junction.west :: middle ++ [Junction.east])) :
+    let w := u ++ Junction.west :: (middle ++ Junction.east :: reverseWord v)
     ∀ layout : TunnelWallOrder first w.get,
       (∀ q : Fin (w.length + 1), q.val ≤ u.length →
         InsideTunnel (wallInterval layout.wallRank q)
@@ -4531,7 +4531,7 @@ theorem HasExposedPeakSplice.of_enclosing_turns {u middle v : List Junction} {fi
       HasExposedPeakSplice w := by
   intro w layout left right
   obtain ⟨exposedU, exposedV⟩ := layout.exists_exposed_prefixes_of_enclosing_turns left right
-  refine ⟨u, .west :: middle ++ [.east], v, ?_, peak, ?_⟩
+  refine ⟨u, Junction.west :: middle ++ [Junction.east], v, ?_, peak, ?_⟩
   · simp only [w, List.append_assoc, List.cons_append, List.nil_append]
   · intro factor mem
     simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
@@ -4548,18 +4548,18 @@ one west turn after the descent. -/
 theorem solveAssignment_complete_of_reduced_exposure
     (split : ∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
       w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
-      [.east,.west] <+ w → ¬ [.east,.west] <:+: w →
+      [Junction.east,Junction.west] <+ w → ¬ [Junction.east,Junction.west] <:+: w →
       2 < (w.filter (fun j => !j.switchWalls)).length → ¬ HasLongAlternatingRayRun w →
       ¬ (ArrangedValleyContinuation w ∨ ArrangedValleySplice w ∨ ArrangedNestedValleyPrefix w ∨
         ArrangedRightValleyPrefix w ∨ AlternatingThreeTurnValley w) →
       FlatFoldable (Assignment.fromJunctions false w.get) → HasTerminalExposureSplit w)
     (finish : ∀ w : List Junction, TurnContraction.NoEqualTurnPair w →
       w.head?.any Junction.switchWalls = true → w.getLast?.any Junction.switchWalls = true →
-      .east ∈ w → ¬ [.east,.west] <:+: w →
+      .east ∈ w → ¬ [Junction.east,Junction.west] <:+: w →
       2 < (w.filter (fun j => !j.switchWalls)).length → ¬ HasLongAlternatingRayRun w →
       w.filter (fun j => !j.switchWalls) ≠ [.west,.east,.west] →
       w.filter (fun j => !j.switchWalls) ≠ [.east,.west,.east] →
-      ¬ (¬ [.east,.west] <+ w ∧ (w.filter (fun j => j == .east)).length = 2) →
+      ¬ (¬ [Junction.east,Junction.west] <+ w ∧ (w.filter (fun j => j == .east)).length = 2) →
       ¬ DoubleDescentValleyTail w →
       (∃ (first : Bool) (layout : TunnelWallOrder first w.get), layout.TerminalPageExposed) →
       ∃ (pre : List RayDiagram.Run) (last : RayDiagram.Run),
@@ -4683,7 +4683,7 @@ theorem solveAssignment_correct_of_remaining_orders_and_north_cases
 private theorem solveAssignment_sound_of_surviving_words
     (fold : ∀ w, 7 < w.length → 3 < (w.filter (fun j => !j.switchWalls)).length →
       TurnContraction.NoEqualTurnPair w → ¬ HasLongAlternatingRayRun w →
-      ¬ PrunableTerminalTurn w → [.east, .west] <+ w →
+      ¬ PrunableTerminalTurn w → [Junction.east, Junction.west] <+ w →
       solveWordCached w = true → FlatFoldable (Assignment.fromJunctions false w.get)) :
     ∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true → FlatFoldable mv := by
   apply solveAssignment_sound_iff_word.mpr
@@ -4698,7 +4698,7 @@ private theorem solveAssignment_sound_of_surviving_words
     by_cases prune : PrunableTerminalTurn w
     · obtain ⟨short, smaller, solver, stack⟩ := prune.exists_shorter false
       exact stack (ih short smaller solver)
-    by_cases valley : [.east, .west] <+ w
+    by_cases valley : [Junction.east, Junction.west] <+ w
     swap
     · exact (solveWordCached_iff_flatFoldable_of_no_east_before_west false valley).mp accepted
     by_cases reduced : TurnContraction.NoEqualTurnPair w
@@ -4720,7 +4720,7 @@ needs exposed interfaces at its maximal components. -/
 theorem solveAssignment_sound_of_reduced_maximal_sublevels
     (drawings : ∀ w, 7 < w.length → 3 < (w.filter (fun j => !j.switchWalls)).length →
       TurnContraction.NoEqualTurnPair w → ¬ HasLongAlternatingRayRun w →
-      ¬ PrunableTerminalTurn w → [.east, .west] <+ w →
+      ¬ PrunableTerminalTurn w → [Junction.east, Junction.west] <+ w →
       solveWordCached w = true → HasMaximalSublevelOrderDrawing w) :
     ∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true → FlatFoldable mv := by
   apply solveAssignment_sound_of_surviving_words
@@ -4745,7 +4745,7 @@ theorem solveAssignment_sound_of_extreme_orders_and_uncut_maximal_sublevels
     (extreme : ∀ w, ExtremeEndpointOrders w)
     (remaining : ∀ w, 7 < w.length → 3 < (w.filter (fun j => !j.switchWalls)).length →
       TurnContraction.NoEqualTurnPair w → ¬ HasLongAlternatingRayRun w →
-      ¬ PrunableTerminalTurn w → [.east, .west] <+ w →
+      ¬ PrunableTerminalTurn w → [Junction.east, Junction.west] <+ w →
       solveWordCached w = true → ¬ HasInteriorCeilingCutDrawing w → HasMaximalSublevelOrderDrawing w) :
     ∀ {n : Nat} (mv : Assignment (n + 1)), solveAssignment mv = true → FlatFoldable mv := by
   apply solveAssignment_sound_of_surviving_words
@@ -4764,7 +4764,7 @@ cases and the remaining north-opening static folds. -/
 theorem solveAssignment_correct_of_reduced_maximal_sublevels_and_north_cases
     (drawings : ∀ w, 7 < w.length → 3 < (w.filter (fun j => !j.switchWalls)).length →
       TurnContraction.NoEqualTurnPair w → ¬ HasLongAlternatingRayRun w →
-      ¬ PrunableTerminalTurn w → [.east, .west] <+ w →
+      ¬ PrunableTerminalTurn w → [Junction.east, Junction.west] <+ w →
       solveWordCached w = true → HasMaximalSublevelOrderDrawing w)
     (complete : RemainingNorthCompletenessWith (fun w =>
       ¬ (DoubleDescentValleyTail w ∨ DoubleDescentValleyTail (reverseWord w)) →

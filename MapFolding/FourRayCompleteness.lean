@@ -166,7 +166,7 @@ private theorem ray_surjective {j : Junction} (b : j.switchWalls = true) : ∃ a
 set_option maxRecDepth 65536 in
 set_option maxHeartbeats 0 in
 private theorem four_rays_classified : ∀ (a b c : Fin 4) (r s t : Bool),
-    let w := [.north] ++ turnBlock a ++ [ray r] ++ turnBlock b ++ [ray s] ++ turnBlock c ++ [ray t]
+    let w := [Junction.north] ++ turnBlock a ++ [ray r] ++ turnBlock b ++ [ray s] ++ turnBlock c ++ [ray t]
     [.east, .west] <+ w → 3 < (w.filter (fun j => !j.switchWalls)).length →
     covered w = true ∨ covered (reflectWord w) = true ∨ covered (reverseWord w) = true ∨
       covered (reflectWord (reverseWord w)) = true := by decide +kernel
@@ -177,7 +177,7 @@ private theorem not_infix_equal {w : List Junction} (reduced : TurnContraction.N
   exact reduced ⟨pre, post, east, by simpa only [List.append_assoc, List.cons_append, List.nil_append] using read.symm⟩
 
 private theorem split_next_ray (w : List Junction) (last : w.getLast?.any Junction.switchWalls = true) :
-    ∃ block j tail, w = block ++ j :: tail ∧ j.switchWalls = true ∧
+    ∃ (block : List Junction) (j : Junction) (tail : List Junction), w = block ++ j :: tail ∧ j.switchWalls = true ∧
       ∀ k ∈ block, k.switchWalls = false := by
   induction w with
   | nil => contradiction
@@ -243,13 +243,13 @@ theorem solveWordCached_complete_of_reduced_four_rays {w : List Junction}
   have headNorth : l = .north := by simpa using head
   subst l
   have tail₁ : w₁ ≠ [] := by intro eq; simp [eq] at small
-  have last₁ := last_ray_of_suffix (pre := [.north]) tail₁ last
+  have last₁ := last_ray_of_suffix (pre := [Junction.north]) tail₁ last
   obtain ⟨x, r, w₂, read₁, rayR, turnsX⟩ := split_next_ray _ last₁
-  have whole₁ : Junction.north :: w₁ = [.north] ++ x ++ r :: w₂ := by rw [read₁]; rfl
+  have whole₁ : Junction.north :: w₁ = [Junction.north] ++ x ++ r :: w₂ := by rw [read₁]; rfl
   have known {b : List Junction} (part : b <:+: Junction.north :: w₁)
       (turns : ∀ j ∈ b, j.switchWalls = false) : ∃ i : Fin 4, turnBlock i = b :=
     turnBlock_of_factor part turns (not_infix_equal reduced true) (not_infix_equal reduced false) separated
-  obtain ⟨a, blockA⟩ := known ⟨[.north], r :: w₂, whole₁.symm⟩ turnsX
+  obtain ⟨a, blockA⟩ := known ⟨[Junction.north], r :: w₂, whole₁.symm⟩ turnsX
   have ax : x.length ≤ 2 := blockA ▸ turnBlock_length a
   have tail₂ : w₂ ≠ [] := by
     intro eq
@@ -259,10 +259,10 @@ theorem solveWordCached_complete_of_reduced_four_rays {w : List Junction}
   have last₂ := last_ray_of_suffix (pre := x ++ [r]) tail₂ (by
     simpa only [List.append_assoc, List.cons_append, List.nil_append, ← read₁] using last₁)
   obtain ⟨y, s, w₃, read₂, rayS, turnsY⟩ := split_next_ray _ last₂
-  have whole₂ : Junction.north :: w₁ = ([.north] ++ x ++ [r]) ++ y ++ s :: w₃ := by
+  have whole₂ : Junction.north :: w₁ = ([Junction.north] ++ x ++ [r]) ++ y ++ s :: w₃ := by
     rw [whole₁, read₂]
     simp [List.append_assoc]
-  obtain ⟨b, blockB⟩ := known ⟨[.north] ++ x ++ [r], s :: w₃, whole₂.symm⟩ turnsY
+  obtain ⟨b, blockB⟩ := known ⟨[Junction.north] ++ x ++ [r], s :: w₃, whole₂.symm⟩ turnsY
   have bys : y.length ≤ 2 := blockB ▸ turnBlock_length b
   have tail₃ : w₃ ≠ [] := by
     intro eq
@@ -272,10 +272,10 @@ theorem solveWordCached_complete_of_reduced_four_rays {w : List Junction}
   have last₃ := last_ray_of_suffix (pre := y ++ [s]) tail₃ (by
     simpa only [List.append_assoc, List.cons_append, List.nil_append, ← read₂] using last₂)
   obtain ⟨z, t, rest, read₃, rayT, turnsZ⟩ := split_next_ray _ last₃
-  have whole₃ : Junction.north :: w₁ = ([.north] ++ x ++ [r] ++ y ++ [s]) ++ z ++ t :: rest := by
+  have whole₃ : Junction.north :: w₁ = ([Junction.north] ++ x ++ [r] ++ y ++ [s]) ++ z ++ t :: rest := by
     rw [whole₂, read₃]
     simp [List.append_assoc]
-  obtain ⟨c, blockC⟩ := known ⟨[.north] ++ x ++ [r] ++ y ++ [s], t :: rest, whole₃.symm⟩ turnsZ
+  obtain ⟨c, blockC⟩ := known ⟨[Junction.north] ++ x ++ [r] ++ y ++ [s], t :: rest, whole₃.symm⟩ turnsZ
   have zeroFilter {b : List Junction} (turns : ∀ j ∈ b, j.switchWalls = false) :
       b.filter Junction.switchWalls = [] :=
     List.filter_eq_nil_iff.mpr (fun j member => Bool.eq_false_iff.mp (turns j member))
@@ -287,7 +287,7 @@ theorem solveWordCached_complete_of_reduced_four_rays {w : List Junction}
     omega
   have empty : rest = [] := by
     by_contra nonempty
-    have endRay := last_ray_of_suffix (pre := [.north] ++ x ++ [r] ++ y ++ [s] ++ z ++ [t]) nonempty (by
+    have endRay := last_ray_of_suffix (pre := [Junction.north] ++ x ++ [r] ++ y ++ [s] ++ z ++ [t]) nonempty (by
       rw [whole₃] at last
       simpa only [List.append_assoc, List.cons_append, List.nil_append] using last)
     have rayLast : (rest.getLast nonempty).switchWalls = true := by
@@ -297,7 +297,7 @@ theorem solveWordCached_complete_of_reduced_four_rays {w : List Junction}
   obtain ⟨r, rfl⟩ := ray_surjective rayR
   obtain ⟨s, rfl⟩ := ray_surjective rayS
   obtain ⟨t, rfl⟩ := ray_surjective rayT
-  let v := [.north] ++ turnBlock a ++ [ray r] ++ turnBlock b ++ [ray s] ++ turnBlock c ++ [ray t]
+  let v := [Junction.north] ++ turnBlock a ++ [ray r] ++ turnBlock b ++ [ray s] ++ turnBlock c ++ [ray t]
   have read : Junction.north :: w₁ = v := by
     rw [whole₃, ← blockA, ← blockB, ← blockC, empty]
   change complete (Junction.north :: w₁)
