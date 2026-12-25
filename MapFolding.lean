@@ -40,6 +40,8 @@ import MapFolding.SweepPotential
 import MapFolding.PackedUnroll
 import MapFolding.PackedProjected
 import MapFolding.PackedBalance
+import MapFolding.PackedRayEscape
+import MapFolding.PackedTerminalFork
 import MapFolding.PackedCut
 import MapFolding.PackedUniform
 import MapFolding.PackedForest

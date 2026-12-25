@@ -84,7 +84,7 @@ theorem Loose.band (h : Loose s g p) (d : Bool) :
 
 private def rowPage (p : Nat) : Side := if p = 0 then .right else .left
 
-private theorem permit (full : ∀ a, whole s e (!d) a)
+theorem allowed_of_blocks (full : ∀ a, whole s e (!d) a)
     (closed : ∀ i : Fin w.length, i.val % 2 ≠ p →
       (member s e (!d) i.castSucc ↔ member s e (!d) i.succ))
     (links : ∀ i : Fin w.length, i.val % 2 = p → ∀ f,
@@ -250,7 +250,7 @@ theorem Loose.escape (l : Loose s g p) (hp : p < 2) (minim : ReducedNesting s)
     rw [mem,mem]
     exact ⟨fun m => by_contra fun k => no ⟨i,_,_,.inl ⟨rfl,rfl⟩,ne,m,k⟩,
       fun m => by_contra fun k => no ⟨i,_,_,.inr ⟨rfl,rfl⟩,ne,m,k⟩⟩
-  have ok := permit whole' closed (fun i m f => (cut _).trans
+  have ok := allowed_of_blocks whole' closed (fun i m f => (cut _).trans
     ((links i m f).trans (cut _).symm)) hp
   refine cannot_shrink minim ok whole' (fun _ => band_partial gv cut) ?_
     ((cut _).mpr (.inl rfl)) ((mem a).mpr ma)

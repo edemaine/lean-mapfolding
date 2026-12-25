@@ -656,12 +656,48 @@ of sizes `m` and `n` touched by the move, an optimum requires at least
   split count from 12 to 4, keeping nesting at 41. Lean verifies that
   the original stack admits no nested spans and the new one does.
 
+### Minimizing split pairs alone
+
+[PackedRayEscape.lean](MapFolding/PackedRayEscape.lean) proves an
+exchange rule even when the destination has more ancestors than the
+source. At a ray joining tunnels `u` and `v`, take a nonempty slice
+of whole tunnels inside `u` next to the wall facing `v`. Suppose
+every link leaving the slice uses the ray's page and leaves `u`.
+Noncrossing forces its other end inside `v`. Swap the slice with
+the block between the facing walls, including both walls. This block
+is closed on the ray's page. The slice is closed on the other pages.
+
+After the move the slice sits just inside the wall of `v`. Every new
+containment has an outer tunnel containing or equal to `v`. Both ends
+of every ray touching the slice now lie inside `v`, so these new
+containments cannot contribute to any split. At least one link leaves
+the slice since the word is connected. Its split across the original
+ray disappears. Thus in a stack with the fewest split pairs, every
+such slice has a link on the opposite page or a link back into `u`.
+
+Take the whole interior of `u`. If nonempty it has an exit on the
+opposite page. Between two consecutive rays this works in both
+directions, so either the shared tunnel is a leaf or **both** rays
+have a split beneath them. This property propagates along the run.
+
+[PackedTerminalFork.lean](MapFolding/PackedTerminalFork.lean) calls a
+ray *terminal* if it has no split beneath it. A fork exists exactly
+when two distinct terminal rays split across the same ray. Descend
+each branch to a terminal ray, using disjointness of the two subtrees.
+In a stack with the fewest splits, every tunnel between consecutive
+rays in either terminal run is a leaf. The outer ray's run contributes
+at least its length plus one split pairs, since the outer ray itself
+contributes twice. In particular, a witness with at most as many
+splits as the shortest nonempty ray run suffices for fork freedom
+in a minimizer (`exists_free_of_run_bound`).
+
 **Remaining step.** `solveAssignment_complete_of_no_forks` uses the
 existing reduction to words beginning with N, ending with a ray and
 having no EW. For each such foldable word it suffices to find one
 stack with no split fork. A repair can increase nesting arbitrarily.
-One possible route is to minimize the number of split pairs alone and
-prove that forks admit improving exchanges, possibly after neutral moves.
+`solveAssignment_complete_of_terminal` gives a stronger sufficient
+claim. In every stack minimizing the split count, two distinct terminal
+rays cannot split across the same ray.
 
 Run `python -B placement.py --cuts` to check the residual tests,
 compare fork detection and leaf profiles with the walk, check split

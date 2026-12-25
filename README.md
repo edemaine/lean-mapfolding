@@ -64,6 +64,12 @@ claim in `solveAssignment_complete_of_no_forks` is to find one fork-free
 stack for each foldable word in the reduced family, with no restriction
 on nesting.
 
+[PackedRayEscape.lean](MapFolding/PackedRayEscape.lean) minimizes the
+split count alone. If a ray has a split beneath it, so does every ray
+in its run. [PackedTerminalFork.lean](MapFolding/PackedTerminalFork.lean)
+reduces a possible fork to two rays from runs without descendants.
+A fork also forces more split pairs than rays in the enclosing run.
+
 [PackedCut.lean](MapFolding/PackedCut.lean) gives a sufficient repair
 criterion for the conjecture. [PackedForest.lean](MapFolding/PackedForest.lean)
 bounds the sizes of two branches of a split fork by counting rays leaving
