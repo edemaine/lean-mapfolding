@@ -691,7 +691,7 @@ private theorem append_reflected_turn_on_grid {past' : List Run} {last' : Run} (
     ∃ added, RunConnections (past' ++ [last'] ++ [added]) ∧
       RunConditions (past' ++ [last'] ++ [added]) ∧
       word (past' ++ [last'] ++ [added]) =
-        word (past' ++ [last']) ++ [if east then .east else .west] ++ GluingCandidate.valleyLabels rays := by
+        word (past' ++ [last']) ++ [if east then Junction.east else .west] ++ GluingCandidate.valleyLabels rays := by
   let old := past' ++ [last']
   have ordered := List.all_eq_true.mp conditions.ordered last' (by simp)
   obtain ⟨extra, split⟩ := part
@@ -899,7 +899,7 @@ private theorem append_reflected_turn_on_grid {past' : List Run} {last' : Run} (
       exact connections_snoc_reflected_lower_run path conditions lower levels
         rfl direction inside avoids freshStation noOldMark newOrdering copied newGaps oldGaps
   have turn : (if added.height < last'.height then Junction.east else .west) =
-      (if east then .east else .west) := by
+      (if east then Junction.east else .west) := by
     cases east
     · simp [added]
     · simp only [added, ite_true]
@@ -932,7 +932,7 @@ theorem exists_check_append_reflected_turn {past : List Run} {last : Run}
     (valid : check (past ++ [last]) = true) (east : Bool)
     {rays : List Ray} (part : rays <+: (last.marks.map Prod.snd).reverse) :
     ∃ runs, check runs = true ∧
-      word runs = word (past ++ [last]) ++ [if east then .east else .west] ++ GluingCandidate.valleyLabels rays := by
+      word runs = word (past ++ [last]) ++ [if east then Junction.east else .west] ++ GluingCandidate.valleyLabels rays := by
   let scale := Run.reindex (fun x => 3*x) (fun h => 2*h+1)
   let before := past.map scale
   let tip := scale last
@@ -961,7 +961,7 @@ theorem exists_check_append_reflected_turn {past : List Run} {last : Run}
       (labels : rays <+: (final.marks.map Prod.snd).reverse)
       (wordRead : word (left ++ [final]) = word (past ++ [last])) :
       ∃ runs, check runs = true ∧
-        word runs = word (past ++ [last]) ++ [if east then .east else .west] ++ GluingCandidate.valleyLabels rays := by
+        word runs = word (past ++ [last]) ++ [if east then Junction.east else .west] ++ GluingCandidate.valleyLabels rays := by
     obtain ⟨added, joins, valid, spell⟩ :=
       append_reflected_turn_on_grid east path conditions coordinates levels back labels
     let result := left ++ [final] ++ [added]
@@ -1017,7 +1017,7 @@ theorem exists_check_append_reflected_descent {past : List Run} {last : Run}
     (valid : check (past ++ [last]) = true) (_backward : last.forward = false)
     {rays : List Ray} (part : rays <+: (last.marks.map Prod.snd).reverse) :
     ∃ runs, check runs = true ∧
-      word runs = word (past ++ [last]) ++ [.east] ++ GluingCandidate.valleyLabels rays :=
+      word runs = word (past ++ [last]) ++ [Junction.east] ++ GluingCandidate.valleyLabels rays :=
   exists_check_append_reflected_turn valid true part
 
 end MapFolding.RayDiagram
@@ -1030,7 +1030,7 @@ open RayMatching RayDiagram List
 its final run, with earlier higher runs keeping their matches. -/
 def BalancedReflectedWestSuffix (w : List Junction) : Prop :=
   ∃ (past : List Run) (last : Run) (stop : Nat) (select : Mark → Bool),
-    w = word (past ++ [last]) ++ [.west] ++ valleyLabels ((last.marks.filter select).map Prod.snd).reverse ∧
+    w = word (past ++ [last]) ++ [Junction.west] ++ valleyLabels ((last.marks.filter select).map Prod.snd).reverse ∧
     check (past ++ [last]) = true ∧ BalancedWestReflection past last stop select
 
 theorem BalancedReflectedWestSuffix.accepted {w : List Junction} (shape : BalancedReflectedWestSuffix w) :
@@ -1076,7 +1076,7 @@ theorem ReflectedTurnSuffix.accepted_of_smaller {w : List Junction}
   have accepted := smaller core short (flatFoldable_of_factor false [] core continuation subword)
   obtain ⟨runs, read, checked⟩ := (AcceptedGap.solveWordCached_iff_diagram core).mp accepted
   have nonempty : runs ≠ [] := by intro empty; rw [empty] at checked; cases checked
-  obtain ⟨past, last, rfl⟩ : ∃ past last, runs = past ++ [last] :=
+  obtain ⟨past, last, rfl⟩ : ∃ (past : List Run) (last : Run), runs = past ++ [last] :=
     ⟨runs.dropLast, runs.getLast nonempty, (List.dropLast_append_getLast nonempty).symm⟩
   have marks := final_rays_of_word_suffix isTurn
     (show word (past ++ [last]) = front ++ [turn] ++ valleyLabels rays from read)
@@ -1106,7 +1106,7 @@ def ReflectedDescentSuffix (w : List Junction) : Prop :=
   ∃ (front : List Junction) (turn : Junction) (rays reflected : List Ray),
     turn.switchWalls = false ∧ Odd ((front ++ [turn]).filter (fun j => !j.switchWalls)).length ∧
     reflected <+: rays.reverse ∧
-    w = front ++ [turn] ++ valleyLabels rays ++ [.east] ++ valleyLabels reflected
+    w = front ++ [turn] ++ valleyLabels rays ++ [Junction.east] ++ valleyLabels reflected
 
 theorem ReflectedDescentSuffix.toReflectedTurnSuffix {w : List Junction}
     (shape : ReflectedDescentSuffix w) : ReflectedTurnSuffix w := by
