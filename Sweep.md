@@ -905,6 +905,50 @@ The weaker conjecture that every minimum-split stack has at least
 one unspanned junction survived the finite search below. One such
 junction alone does not suffice for the separator theorem.
 
+### Returning to an outermost tunnel
+
+Call a maximal consecutive sequence of columns under one outermost
+tunnel a *visit*. A crossing between visits is a ray. Each attachment
+of a visit is exposed on its crossing page when the visit is taken
+alone. A link covering the attachment would have to cover its mate
+in a different outermost tunnel, beyond both ends of the link.
+
+[PackedRelay.lean](MapFolding/PackedRelay.lean) extends the rejoining
+argument to rebuilt pieces. Insert an exposed prefix immediately
+beside the first column of the next visit. This preserves exposure
+at the far end of that visit unless the two crossings use the same
+page and the outgoing column is inside the incoming column. In this
+exceptional case the outgoing ray splits across the incoming ray.
+The insertion adds no internal split pairs.
+[PackedRelayPrefix.lean](MapFolding/PackedRelayPrefix.lean) gives
+initial exposed pieces and the test for a split straddling a cut.
+
+Consequently, a spanned terminal crossing in a minimum-split stack
+requires two returns. Among consecutive crossings up to and including
+it, some later ray splits across the earlier one. Among consecutive
+crossings from there onwards, some earlier ray splits across the later
+one. [PackedRelayRoots.lean](MapFolding/PackedRelayRoots.lean) proves
+these statements in `Forest.exists_prefix_return_split` and
+`Forest.exists_suffix_return_split`.
+
+There is also a conservation law at every outermost tunnel. Take a
+rank cut between two such tunnels. Apply the copy construction to
+the two sides of this cut. A link changing sides has just one possible
+destination side. Thus this construction works even in the presence
+of split forks. At minimum containment, the copy index is constant
+within each outermost tunnel.
+
+Negate the index on the left side and keep it on the right. This
+quantity changes by the page number on a step from left to right,
+and by its negative on the reverse step. Subtract the values for
+cuts just before and just after one outermost tunnel. The difference
+counts page-1 entries into that tunnel minus page-1 departures.
+It depends only on the current outermost tunnel. In particular every
+portion of the word returning to its starting tunnel has equal numbers
+of such entries and departures at *each* outermost tunnel.
+[PackedCutUnroll.lean](MapFolding/PackedCutUnroll.lean) proves the
+potential formula in `MinimalContainments.rootPotential`.
+
 **Remaining step.** `solveAssignment_complete_of_no_forks` uses the
 existing reduction to words beginning with N, ending with a ray and
 having no EW. For each such foldable word it suffices to find one

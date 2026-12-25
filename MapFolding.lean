@@ -61,6 +61,10 @@ import MapFolding.PackedRayCount
 import MapFolding.PackedGuarded
 import MapFolding.PackedGuardedExample
 import MapFolding.PackedPeakCut
+import MapFolding.PackedCutUnroll
+import MapFolding.PackedRelay
+import MapFolding.PackedRelayPrefix
+import MapFolding.PackedRelayRoots
 import MapFolding.PackedCut
 import MapFolding.PackedUniform
 import MapFolding.PackedForest
