@@ -206,6 +206,7 @@ import MapFolding.BoundaryCut
 import MapFolding.ValleyObstruction
 import MapFolding.ShortWords
 import MapFolding.NenwsGluing
+import MapFolding.ThesisDiagnostics
 import MapFolding.ThesisExamples
 import MapFolding.GluingCandidate
 import MapFolding.Exact
