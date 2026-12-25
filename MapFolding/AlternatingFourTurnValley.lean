@@ -19,24 +19,24 @@ private theorem alternating_four_turn_matches_of_nested_projection (first : Bool
     (left middle ascent right finish : List Ray)
     (openingMarked : left ≠ []) (middleMarked : middle ≠ []) (ascentMarked : ascent ≠ [])
     (noFar : ¬ ∃ net, Arrangable 0 net finish right.reverse) :
-    let triple := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
-      valleyLabels ascent ++ [.east] ++ valleyLabels right
-    let w := triple ++ ([.west] ++ valleyLabels finish)
+    let triple := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+      valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
+    let w := triple ++ ([Junction.west] ++ valleyLabels finish)
     FlatFoldable (Assignment.fromJunctions first w.get) →
       EastWestEastMatches left middle ascent right := by
   intro triple w folded
   obtain ⟨layout⟩ := (flatFoldable_iff_tunnelWallOrder first w.get).mp folded
-  obtain ⟨forward⟩ := three_turn_ray_positions (w := w) (trailing := [.west] ++ valleyLabels finish)
+  obtain ⟨forward⟩ := three_turn_ray_positions (w := w) (trailing := [Junction.west] ++ valleyLabels finish)
     left middle ascent right (by simp only [w, triple, List.append_assoc])
   let v := reverseWord w
   obtain ⟨backLayout, ranks⟩ := exists_reverseWord_with_ranks layout (v := v) rfl
-  let arms := valleyLabels finish.reverse ++ [.east] ++ valleyLabels right.reverse ++ [.west] ++
-    valleyLabels ascent.reverse ++ [.east] ++ valleyLabels middle.reverse
-  have backRead : v = arms ++ ([.west] ++ valleyLabels left.reverse) := by
+  let arms := valleyLabels finish.reverse ++ [Junction.east] ++ valleyLabels right.reverse ++ [Junction.west] ++
+    valleyLabels ascent.reverse ++ [Junction.east] ++ valleyLabels middle.reverse
+  have backRead : v = arms ++ ([Junction.west] ++ valleyLabels left.reverse) := by
     simp only [v, w, triple, arms, reverseWord_append, reverse_labels,
       show reverseWord [.west] = [.east] from rfl, show reverseWord [.east] = [.west] from rfl,
       List.append_assoc]
-  obtain ⟨back⟩ := three_turn_ray_positions (w := v) (trailing := [.west] ++ valleyLabels left.reverse)
+  obtain ⟨back⟩ := three_turn_ray_positions (w := v) (trailing := [Junction.west] ++ valleyLabels left.reverse)
     finish.reverse right.reverse ascent.reverse middle.reverse (by
       simpa only [arms, List.append_assoc] using backRead)
   rcases three_turn_projection_or_nested_crossings back backLayout
@@ -47,7 +47,7 @@ private theorem alternating_four_turn_matches_of_nested_projection (first : Bool
   obtain ⟨lastWest, westIdx, westKind⟩ := turn_at_append (w := v) (pre := arms)
     (turn := .west) (post := valleyLabels left.reverse) backRead
   obtain ⟨opening, openingAt, readOpening⟩ := ray_interval_of_append
-    (w := v) (pre := arms ++ [.west]) (rays := left.reverse) (post := [])
+    (w := v) (pre := arms ++ [Junction.west]) (rays := left.reverse) (post := [])
     (by simpa only [List.append_nil, List.append_assoc] using backRead)
   have openingStart : opening.start = lastWest.val + 1 := by simp [openingAt, westIdx]
   have rays {q : List Ray} {i : JunctionInterval w.length q.length}
@@ -219,8 +219,8 @@ private theorem alternating_four_turn_matches_of_nested_projection (first : Bool
 
 /-- The four alternating turns, with the ray runs in traversal order. -/
 def alternatingFourTurnWord (left middle ascent right finish : List Ray) : List Junction :=
-  (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
-    valleyLabels ascent ++ [.east] ++ valleyLabels right) ++ ([.west] ++ valleyLabels finish)
+  (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+    valleyLabels ascent ++ [Junction.east] ++ valleyLabels right) ++ ([Junction.west] ++ valleyLabels finish)
 
 private theorem reverse_alternatingFourTurnWord (left middle ascent right finish : List Ray) :
     reverseWord (alternatingFourTurnWord left middle ascent right finish) =
@@ -253,14 +253,14 @@ private theorem accepted_of_alternating_four_turns_of_two_matches (first : Bool)
 private theorem accepted_of_alternating_four_turn_extreme
     {left middle ascent right finish : List Ray} {before : List Run} {last : Run}
     (valid : check (before ++ [last]) = true)
-    (read : word (before ++ [last]) = valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
-      valleyLabels ascent ++ [.east] ++ valleyLabels right)
+    (read : word (before ++ [last]) = valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+      valleyLabels ascent ++ [Junction.east] ++ valleyLabels right)
     (outside : ∀ s ∈ before, if last.forward then s.right < last.finish else last.finish < s.left) :
     solveWordCached (alternatingFourTurnWord left middle ascent right finish) = true := by
-  have noEast : Junction.east ∉ [.west] ++ valleyLabels finish := by
+  have noEast : Junction.east ∉ [Junction.west] ++ valleyLabels finish := by
     simp [ray_labels_no_east]
   obtain ⟨pre, final, checked, spelling, _⟩ :=
-    check_append_no_east_of_extreme_finish valid outside ([.west] ++ valleyLabels finish) noEast
+    check_append_no_east_of_extreme_finish valid outside ([Junction.west] ++ valleyLabels finish) noEast
   exact (AcceptedGap.solveWordCached_iff_diagram _).mpr
     ⟨pre ++ [final], by simpa only [alternatingFourTurnWord, read] using spelling, checked⟩
 
@@ -341,9 +341,9 @@ theorem solveWordCached_complete_of_alternating_four_turns_unmarked_ascent (firs
   have reverseRead : reverseWord w = v := reverse_alternatingFourTurnWord left middle [] right finish
   obtain ⟨layout⟩ := (flatFoldable_iff_tunnelWallOrder first w.get).mp folded
   obtain ⟨backLayout, ranks⟩ := exists_reverseWord_with_ranks layout reverseRead
-  obtain ⟨forward⟩ := three_turn_ray_positions (w := w) (trailing := [.west] ++ valleyLabels finish)
+  obtain ⟨forward⟩ := three_turn_ray_positions (w := w) (trailing := [Junction.west] ++ valleyLabels finish)
     left middle [] right (by simp only [w, alternatingFourTurnWord, List.append_assoc])
-  obtain ⟨back⟩ := three_turn_ray_positions (w := v) (trailing := [.west] ++ valleyLabels left.reverse)
+  obtain ⟨back⟩ := three_turn_ray_positions (w := v) (trailing := [Junction.west] ++ valleyLabels left.reverse)
     finish.reverse right.reverse [] middle.reverse (by simp only [v, alternatingFourTurnWord, List.append_assoc])
   have readBack := back.unmarked_matches backLayout (by simpa using middleMarked)
   rcases forward.unmarked_matches layout rightMarked with ⟨leftNet, leftFit⟩ |
@@ -436,11 +436,11 @@ theorem solveWordCached_of_nested_valley_after_west_turns
     (left pre under beyond ascent right : List Ray)
     (fitLast : Arrangable 0 0 right under)
     (fitAscent : Arrangable 0 0 ascent.reverse (right ++ beyond)) :
-    solveWordCached (leading ++ (valleyLabels left ++ [.east] ++
-      valleyLabels (pre ++ (under ++ beyond)) ++ [.west] ++ valleyLabels ascent ++
-      [.east] ++ valleyLabels right)) = true := by
-  let core := valleyLabels left ++ [.east] ++ valleyLabels (pre ++ (under ++ beyond)) ++
-    [.west] ++ valleyLabels ascent ++ [.east] ++ valleyLabels right
+    solveWordCached (leading ++ (valleyLabels left ++ [Junction.east] ++
+      valleyLabels (pre ++ (under ++ beyond)) ++ [Junction.west] ++ valleyLabels ascent ++
+      [Junction.east] ++ valleyLabels right)) = true := by
+  let core := valleyLabels left ++ [Junction.east] ++ valleyLabels (pre ++ (under ++ beyond)) ++
+    [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
   obtain ⟨floor, foot, entry, far, middle, last, checked, reads, _⟩ :=
     exists_positioned_three_turn_rays_of_nested_match left pre under beyond ascent right fitLast fitAscent
   obtain ⟨past, roof, valid, backwards, high⟩ := exists_check_reverseWord_of_highest_start checked (by
@@ -465,16 +465,16 @@ theorem solveWordCached_of_nested_valley_after_west_turns
 private theorem opening_match_or_accepted_of_valley_after_west_turns (first : Bool)
     (leading : List Junction) (noEast : .east ∉ leading)
     (left middle ascent right : List Ray) (marked : right ≠ []) :
-    let w := leading ++ (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
-      valleyLabels ascent ++ [.east] ++ valleyLabels right)
+    let w := leading ++ (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+      valleyLabels ascent ++ [Junction.east] ++ valleyLabels right)
     FlatFoldable (Assignment.fromJunctions first w.get) →
       solveWordCached w = true ∨ ∃ v, Arrangable 0 v left.reverse middle := by
   intro w folded
   by_cases empty : left = []
   · subst left
     exact Or.inr ⟨balance middle, .done (by simp)⟩
-  let core := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
-    valleyLabels ascent ++ [.east] ++ valleyLabels right
+  let core := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+    valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
   have source : FlatFoldable (Assignment.fromJunctions first (leading ++ (core ++ [])).get) := by
     rw [List.append_nil]
     exact folded
@@ -492,8 +492,8 @@ private theorem opening_match_or_accepted_of_valley_after_west_turns (first : Bo
 into its floor when its final arm has rays. -/
 def WestLeadingValleyOpeningMatches (w : List Junction) : Prop :=
   ∀ (leading : List Junction) (left middle ascent right : List Ray),
-    w = leading ++ (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
-      valleyLabels ascent ++ [.east] ++ valleyLabels right) →
+    w = leading ++ (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+      valleyLabels ascent ++ [Junction.east] ++ valleyLabels right) →
     .east ∉ leading → right ≠ [] → ∃ v, Arrangable 0 v left.reverse middle
 
 theorem WestLeadingValleyOpeningMatches.of_flatFoldable_of_rejected {w : List Junction} (first : Bool)
@@ -509,28 +509,28 @@ central floor starting from its own turn. A nested match in either
 reading direction suffices for acceptance. -/
 theorem opening_matches_or_accepted_of_west_east_west_east (first : Bool)
     (left down floor up right : List Ray) (leftMarked : left ≠ []) (rightMarked : right ≠ []) :
-    let w := valleyLabels left ++ [.west] ++ valleyLabels down ++ [.east] ++ valleyLabels floor ++
-      [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right
+    let w := valleyLabels left ++ [Junction.west] ++ valleyLabels down ++ [Junction.east] ++ valleyLabels floor ++
+      [Junction.west] ++ valleyLabels up ++ [Junction.east] ++ valleyLabels right
     FlatFoldable (Assignment.fromJunctions first w.get) → solveWordCached w = true ∨
       ((∃ v, Arrangable 0 v down.reverse floor) ∧ ∃ v, Arrangable 0 v up floor.reverse) := by
   intro w folded
-  have forward : w = (valleyLabels left ++ [.west]) ++
-      (valleyLabels down ++ [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.east] ++
+  have forward : w = (valleyLabels left ++ [Junction.west]) ++
+      (valleyLabels down ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels up ++ [Junction.east] ++
         valleyLabels right) := by simp only [w, List.append_assoc]
-  have westCone (xs : List Ray) : .east ∉ valleyLabels xs ++ [.west] := by
+  have westCone (xs : List Ray) : .east ∉ valleyLabels xs ++ [Junction.west] := by
     simp [valleyLabels]
     intro r _
     cases r <;> decide
-  rcases opening_match_or_accepted_of_valley_after_west_turns first (valleyLabels left ++ [.west])
+  rcases opening_match_or_accepted_of_valley_after_west_turns first (valleyLabels left ++ [Junction.west])
     (westCone left) down floor up right rightMarked (forward ▸ folded) with accepted | fitDown
   · exact Or.inl (forward.symm ▸ accepted)
-  have backward : reverseWord w = (valleyLabels right.reverse ++ [.west]) ++
-      (valleyLabels up.reverse ++ [.east] ++ valleyLabels floor.reverse ++ [.west] ++
-        valleyLabels down.reverse ++ [.east] ++ valleyLabels left.reverse) := by
+  have backward : reverseWord w = (valleyLabels right.reverse ++ [Junction.west]) ++
+      (valleyLabels up.reverse ++ [Junction.east] ++ valleyLabels floor.reverse ++ [Junction.west] ++
+        valleyLabels down.reverse ++ [Junction.east] ++ valleyLabels left.reverse) := by
     simp only [w, reverseWord_append, reverse_labels, List.append_assoc,
       show reverseWord [.east] = [.west] from rfl, show reverseWord [.west] = [.east] from rfl]
   have foldedBack := (flatFoldable_iff_reverseWord first w).mp folded
-  rcases opening_match_or_accepted_of_valley_after_west_turns first (valleyLabels right.reverse ++ [.west])
+  rcases opening_match_or_accepted_of_valley_after_west_turns first (valleyLabels right.reverse ++ [Junction.west])
     (westCone right.reverse) up.reverse floor.reverse down.reverse left.reverse
     (fun empty => leftMarked (List.reverse_eq_nil_iff.mp empty)) (backward ▸ foldedBack) with
     accepted | fitUp
@@ -544,38 +544,38 @@ match in either direction gives a checked drawing after attaching the
 opening west cone. The inner arms may be ray-free. -/
 theorem solveWordCached_complete_of_west_east_west_east (first : Bool)
     (left down floor up right : List Ray) (leftMarked : left ≠ []) (rightMarked : right ≠ []) :
-    let w := valleyLabels left ++ [.west] ++ valleyLabels down ++ [.east] ++ valleyLabels floor ++
-      [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right
+    let w := valleyLabels left ++ [Junction.west] ++ valleyLabels down ++ [Junction.east] ++ valleyLabels floor ++
+      [Junction.west] ++ valleyLabels up ++ [Junction.east] ++ valleyLabels right
     FlatFoldable (Assignment.fromJunctions first w.get) → solveWordCached w = true := by
   intro w folded
   obtain ⟨layout⟩ := (flatFoldable_iff_tunnelWallOrder first w.get).mp folded
-  let preDown := valleyLabels left ++ [.west]
-  let preFloor := preDown ++ valleyLabels down ++ [.east]
-  let preUp := preFloor ++ valleyLabels floor ++ [.west]
-  let preRight := preUp ++ valleyLabels up ++ [.east]
+  let preDown := valleyLabels left ++ [Junction.west]
+  let preFloor := preDown ++ valleyLabels down ++ [Junction.east]
+  let preUp := preFloor ++ valleyLabels floor ++ [Junction.west]
+  let preRight := preUp ++ valleyLabels up ++ [Junction.east]
   obtain ⟨a, aAt, readA⟩ := ray_interval_of_append (w := w) (pre := []) (rays := left)
-    (post := [.west] ++ valleyLabels down ++ [.east] ++ valleyLabels floor ++ [.west] ++
-      valleyLabels up ++ [.east] ++ valleyLabels right) (by simp only [w, List.nil_append, List.append_assoc])
+    (post := [Junction.west] ++ valleyLabels down ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++
+      valleyLabels up ++ [Junction.east] ++ valleyLabels right) (by simp only [w, List.nil_append, List.append_assoc])
   obtain ⟨b, bAt, readB⟩ := ray_interval_of_append (w := w) (pre := preDown) (rays := down)
-    (post := [.east] ++ valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right)
+    (post := [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++ valleyLabels up ++ [Junction.east] ++ valleyLabels right)
     (by simp only [w, preDown, List.append_assoc])
   obtain ⟨c, cAt, readC⟩ := ray_interval_of_append (w := w) (pre := preFloor) (rays := floor)
-    (post := [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right)
+    (post := [Junction.west] ++ valleyLabels up ++ [Junction.east] ++ valleyLabels right)
     (by simp only [w, preFloor, preDown, List.append_assoc])
   obtain ⟨d, dAt, readD⟩ := ray_interval_of_append (w := w) (pre := preUp) (rays := up)
-    (post := [.east] ++ valleyLabels right)
+    (post := [Junction.east] ++ valleyLabels right)
     (by simp only [w, preUp, preFloor, preDown, List.append_assoc])
   obtain ⟨f, fAt, readF⟩ := ray_interval_of_append (w := w) (pre := preRight) (rays := right)
     (post := []) (by simp only [w, preRight, preUp, preFloor, preDown, List.append_nil, List.append_assoc])
   obtain ⟨l, lAt, lKind⟩ := turn_at_append (w := w) (pre := valleyLabels left) (turn := .west)
-    (post := valleyLabels down ++ [.east] ++ valleyLabels floor ++ [.west] ++
-      valleyLabels up ++ [.east] ++ valleyLabels right)
+    (post := valleyLabels down ++ [Junction.east] ++ valleyLabels floor ++ [Junction.west] ++
+      valleyLabels up ++ [Junction.east] ++ valleyLabels right)
     (by simp only [w, List.append_assoc, List.cons_append, List.nil_append])
   obtain ⟨e, eAt, eKind⟩ := turn_at_append (w := w) (pre := preDown ++ valleyLabels down) (turn := .east)
-    (post := valleyLabels floor ++ [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right)
+    (post := valleyLabels floor ++ [Junction.west] ++ valleyLabels up ++ [Junction.east] ++ valleyLabels right)
     (by simp only [w, preDown, List.append_assoc, List.cons_append, List.nil_append])
   obtain ⟨u, uAt, uKind⟩ := turn_at_append (w := w) (pre := preFloor ++ valleyLabels floor) (turn := .west)
-    (post := valleyLabels up ++ [.east] ++ valleyLabels right)
+    (post := valleyLabels up ++ [Junction.east] ++ valleyLabels right)
     (by simp only [w, preFloor, preDown, List.append_assoc, List.cons_append, List.nil_append])
   obtain ⟨v, vAt, vKind⟩ := turn_at_append (w := w) (pre := preUp ++ valleyLabels up) (turn := .east)
     (post := valleyLabels right) (by
@@ -588,7 +588,7 @@ theorem solveWordCached_complete_of_west_east_west_east (first : Bool)
   have dStart : d.start = u.val + 1 := by simp [dAt, uAt, preUp, Nat.add_assoc]
   have dEnd : d.start + up.length = v.val := by simp [dAt, vAt, valleyLabels]
   have fStart : f.start = v.val + 1 := by simp [fAt, vAt, preRight, Nat.add_assoc]
-  have noEast (xs : List Ray) : .east ∉ valleyLabels xs ++ [.west] := by
+  have noEast (xs : List Ray) : .east ∉ valleyLabels xs ++ [Junction.west] := by
     simp [valleyLabels]
     intro r _
     cases r <;> decide
@@ -661,7 +661,7 @@ theorem solveWordCached_complete_of_west_east_west_east (first : Bool)
   · have accepted := solveWordCached_of_nested_valley_after_west_turns preDown (noEast left)
       down pre under beyond up right fitLast fitAscent
     simpa only [w, preDown, read, List.append_assoc] using accepted
-  · have accepted := solveWordCached_of_nested_valley_after_west_turns (valleyLabels right.reverse ++ [.west])
+  · have accepted := solveWordCached_of_nested_valley_after_west_turns (valleyLabels right.reverse ++ [Junction.west])
       (noEast right.reverse) up.reverse pre under beyond down.reverse left.reverse fitLast fitAscent
     rw [← solveWordCached_reverseWord w]
     simpa only [w, reverseWord_append, reverse_labels, read, List.append_assoc,
