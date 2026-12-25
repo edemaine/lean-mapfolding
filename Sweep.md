@@ -530,6 +530,68 @@ at an inward turn use equality of the two incident levels. The unique
 child at a loose page has the parent's level because the opposite
 page's exit has both levels. This proves the full boundary level test.
 
+### Why the level condition follows
+
+[PackedBalance.lean](MapFolding/PackedBalance.lean) proves
+`spans_iff_forkFree`. For the same words and a minimum-nesting
+stack, **condition 1 alone suffices**. More generally,
+`spans_iff_chains` applies to any word at minimum nesting. If the
+inside columns of exits form a chain on each page at each tunnel,
+all boundary levels agree automatically.
+
+Project each junction between distinct outermost branches to a
+link between their roots. Each page gives a partial matching.
+To see this without assuming level agreement, consider two links
+leaving the same branch on the same page. Their sources are nested
+by the chain property, so noncrossing makes their targets nested.
+Thus both links go to the same branch.
+
+**Unrolling.** Follow the word with an integer initially zero. Keep
+it unchanged within a branch. When a step crosses between branches
+on page `p`, replace `k` by `p − k`. Inside each branch, sort the
+walls by this integer, breaking ties by their original rank.
+Both walls of a tunnel have the same integer. A link internal to a
+branch stays in one copy. Links between two branches reverse the
+order of copies, and within copies keep their original endpoint order.
+The partial matching property rules out competing destinations.
+[SweepCopies.lean](MapFolding/SweepCopies.lean) proves noncrossing
+for this refinement.
+
+The new stack retains precisely the old nested pairs whose indices
+agree. Minimum nesting therefore makes the index constant throughout
+each branch, since every column lies under its root.
+[PackedUnroll.lean](MapFolding/PackedUnroll.lean) proves this
+in `Forest.constant`. Every nonempty set of roots now has a free
+side. Otherwise from a root of maximum index in the set, following
+page 0 and then page 1 would reach a root with index one larger.
+
+**Inside a tunnel.** Apply the same projection to its children.
+Represent all columns outside the strict interior by a single
+point of rank zero, with real children ordered by lower wall.
+The exit chain gives at most one child connected to zero per page.
+Noncrossing prevents a link on that page from passing over this
+child or connecting it to a sibling. For any nonempty set of children,
+some word step leaves the union of their branches, so they have a
+free side relative to the set. [PackedProjected.lean](MapFolding/PackedProjected.lean)
+verifies these properties.
+
+**Recovering levels.** For an arc from lower to higher rank require
+a level increase of one on page 0 and a decrease of one on page 1.
+An arc touching zero requires equal levels. [SweepPotential.lean](MapFolding/SweepPotential.lean)
+proves these equations have a solution. Peel off any real vertex
+missing a link and extend the solution back to it. If every real vertex
+has both links, contract a shortest page-0 arc between real vertices
+and splice the two incident page-1 arcs. The new equation is the sum
+along the three old arcs, even when one endpoint is zero. If no such
+page-0 arc remains, at most one real vertex remains.
+
+Translate each local solution to make the exterior level zero, then
+add offsets along each branch. This gives every exit the level of its
+container. Each word step has exactly the prescribed change of level
+because the endpoint offsets below the separating link are zero.
+The word is a path, so these levels equal the word levels up to a
+single additive constant.
+
 ### Improving a stack by exchanging blocks
 
 [StackExchange.lean](MapFolding/StackExchange.lean) proves that two
@@ -572,13 +634,13 @@ of sizes `m` and `n` touched by the move, an optimum requires at least
   split count from 12 to 4, keeping nesting at 41. Lean verifies that
   the original stack admits no nested spans and the new one does.
 
-**Remaining step.** `solveAssignment_complete_of_splits` uses the
+**Remaining step.** `solveAssignment_complete_of_forkFree` uses the
 existing reduction to words beginning with N, ending with a ray and
 having no EW. For each such foldable word it suffices to find one
-minimum-nesting stack with no split fork and matching levels along
-split pairs. One possible route is to prove that forks admit improving
-exchanges, possibly after neutral moves, and that a fork-free
-minimum-nesting stack has matching levels along every split pair.
+minimum-nesting stack with no split fork. One possible route is to
+prove that forks admit improving exchanges, possibly after neutral
+moves. This would also settle the stronger claim for every minimizer
+of the two counts on these words.
 
 Run `python -B placement.py --cuts` to check the residual tests,
 compare fork detection and leaf profiles with the walk, check split

@@ -56,6 +56,12 @@ equivalent to the five span tests at minimum nesting.
 [PackedChildren.lean](MapFolding/PackedChildren.lean) prove the
 key exchange and the resulting restriction on child tunnels.
 
+[PackedBalance.lean](MapFolding/PackedBalance.lean) proves that
+the level condition follows from the absence of split forks at
+minimum nesting for these words. The remaining existence claim in
+`solveAssignment_complete_of_forkFree` is to find one minimum-nesting
+stack with no split fork for each foldable word in the reduced family.
+
 [PackedCut.lean](MapFolding/PackedCut.lean) gives a sufficient repair
 criterion for the conjecture. [PackedForest.lean](MapFolding/PackedForest.lean)
 bounds the sizes of two branches of a split fork by counting rays leaving

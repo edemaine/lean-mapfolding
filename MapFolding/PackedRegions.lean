@@ -158,7 +158,7 @@ theorem Region.blocked (r : Region s D) (lev : BoundaryLevels s) (lin : LinearPo
       exact (k.ray_apart kj s).1 (.inr (r.above mb mu out bv))
   · exact out (r.down mb (l.follows t ray page ua))
 
-private theorem crossing_step (A : Column w → Prop) (ax : A x) (ny : ¬ A y) :
+theorem crossing_step (A : Column w → Prop) (ax : A x) (ny : ¬ A y) :
     ∃ i a b, Ends i a b ∧ A a ∧ ¬ A b := by
   by_contra none
   have all (a : Column w) : A a ↔ A 0 := by

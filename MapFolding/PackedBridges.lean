@@ -69,7 +69,7 @@ theorem Bridge.unique (lev : BoundaryLevels s) (linear : LinearPorts s)
     (sep.sub t f).1 (sep.sub t f).2
 
 open RayFaceAccounting in
-private theorem ray_step (s : TunnelWallOrder false w.get)
+theorem ray_step (s : TunnelWallOrder false w.get)
     (ray : (w.get i).switchWalls = true) :
     Meander.Step (depth s) (if i.val % 2 = 0 then level w else -level w)
       (leftTunnelColumn w i) (rightTunnelColumn w i) := by

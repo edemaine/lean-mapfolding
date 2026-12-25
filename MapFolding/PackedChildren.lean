@@ -101,7 +101,7 @@ theorem child_above (ag : Inner s a g) : ∃ c, ChildOf s c g ∧ Under s a c :=
 theorem ChildOf.apart (h : ChildOf s c g) (xg : Inner s x g) (nx : ¬ Under s x c) :
     Separate s x c := ⟨nx,fun l => h.2 x (l.resolve_left (fun e => nx (.inl e.symm))) xg⟩
 
-private theorem one_target (chain : ChainAt s c q) (cg : ChildOf s c g)
+theorem one_target (chain : ChainAt s c q) (cg : ChildOf s c g)
     (l : Ends i a b) (r : Ends j x y) (m : i.val % 2 = q) (n : j.val % 2 = q)
     (ac : Under s a c) (out : ¬ Inner s b g) (xg : Inner s x g)
     (nx : ¬ Under s x c) (yc : Under s y c) : False := by
@@ -135,7 +135,7 @@ private theorem wall_in (xg : Inner s x g) (d : Bool) :
   have ox := s.ordered x
   cases d <;> simp only [Inner,InsideTunnel,wallInterval,wallAt,Fin.lt_def] at xg ox ⊢ <;> omega
 
-private theorem across_child (l : Ends i a b) (r : Ends j x y)
+theorem across_child (l : Ends i a b) (r : Ends j x y)
     (page : i.val % 2 = j.val % 2) (ac : Under s a c) (cg : ChildOf s c g)
     (out : ¬ Inner s b g) (xg : Inner s x g) (yg : Inner s y g)
     (sx : Separate s x c) (sy : Separate s y c) :
