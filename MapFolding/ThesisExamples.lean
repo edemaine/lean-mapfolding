@@ -87,11 +87,8 @@ theorem nenws_unconstrained_ray_deletion :
     RayDiagram.constrained nenwsDiagram nenwsMiddle 2 3 = false ∧
     FlatFoldable (Assignment.fromJunctions false nenwsWord.get) ∧
     ¬ FlatFoldable (Assignment.fromJunctions false (nenwsWord.eraseIdx 2).get) := by
-  let rank : Ranking 6 := fun (row, col) =>
-    if row = 0 then ([6, 7, 8, 5, 11, 0] : List (Fin 12)).get col
-    else ([3, 10, 9, 4, 2, 1] : List (Fin 12)).get col
   exact ⟨NenwsGluing.nenwsDiagram_word, NenwsGluing.nenwsDiagram_check, by decide, by decide,
-    ⟨rank, (checkStack_iff (Assignment.fromJunctions false nenwsWord.get) rank).mp (by decide)⟩,
+    ⟨NenwsGluing.nenwsRanking, NenwsGluing.nenws_validStack⟩,
     news_not_flatFoldable⟩
 
 /-- The other north marker reaches the deleted marker's run. -/

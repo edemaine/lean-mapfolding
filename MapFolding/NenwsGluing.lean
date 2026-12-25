@@ -10,6 +10,16 @@ open GluingCandidate RayDiagram
 
 def nenwsWord : List Junction := [.north, .east, .north, .west, .south]
 
+/-- Layer ranks in the six-column counterexample to deleting a ray.
+Rank 0 is the bottom of the stack. -/
+def nenwsRanking : Ranking 6 := fun (row, col) =>
+  if row = 0 then ([6, 7, 8, 5, 11, 0] : List (Fin 12)).get col
+  else ([3, 10, 9, 4, 2, 1] : List (Fin 12)).get col
+
+theorem nenws_validStack :
+    ValidStack (Assignment.fromJunctions false nenwsWord.get) nenwsRanking :=
+  (checkStack_iff (Assignment.fromJunctions false nenwsWord.get) nenwsRanking).mp (by decide)
+
 def nenwsMiddle : Run := ⟨3, 0, 0, [(2, .north)]⟩
 
 def nenwsDiagram : List Run :=
