@@ -1,5 +1,7 @@
 import MapFolding.PackedChildren
-import MapFolding.CorrectnessReduction
+import MapFolding.AlternatingValleys
+import MapFolding.RayReflection
+import MapFolding.RayTurnPairInsertion
 
 /-! In a minimum-nesting supported stack with no forks, only split
 ray pairs have to be checked for agreement of boundary levels. -/
@@ -132,6 +134,47 @@ theorem supported_of_no_EW (s : TunnelWallOrder first w.get)
     exact fun h => h.asymm step
 
 open List in
+/-- Completeness reduces directly to words starting with north, ending with a
+ray, and containing no adjacent east-west turn pair, by contracting equal turn
+pairs and ruling out `east, west` on reduced foldable words. -/
+theorem solveAssignment_complete_of_no_EW
+    (complete : ∀ w : List Junction, w.head? = some .north →
+      w.getLast?.any Junction.switchWalls = true → ¬ [.east,.west] <:+: w →
+      FlatFoldable (Assignment.fromJunctions false w.get) → solveWordCached w = true)
+    {n : Nat} (mv : Assignment (n+1)) (folded : FlatFoldable mv) :
+    solveAssignment mv = true := by
+  refine solveAssignment_complete_iff_north_endpoint_with_east_before_west.mpr ?_ mv folded
+  intro w
+  induction w using (measure (fun w : List Junction => w.length)).wf.induction with
+  | h w ih =>
+    intro firstNorth lastRay _ flat
+    by_cases reduced : TurnContraction.NoEqualTurnPair w
+    · have noEW := RayBoundedAlternatingValleys.not_infix_east_west
+        (fun bad => bad.not_flatFoldable false flat) reduced (List.infix_refl w)
+        (by simp [firstNorth, Junction.switchWalls]) lastRay
+      exact complete w firstNorth lastRay noEW flat
+    · obtain ⟨leading, trailing, east, rfl⟩ := not_not.mp reduced
+      let turn : Junction := if east then .east else .west
+      let short := leading ++ trailing
+      have contracted : FlatFoldable (Assignment.fromJunctions false short.get) :=
+        TurnContraction.flatFoldable_contract_turn_pair false leading trailing east flat
+      have shortAccepted : solveWordCached short = true := by
+        by_cases valley : [.east, .west] <+ short
+        · have shorter : short.length < (leading ++ turn :: turn :: trailing).length := by
+            simp [short]
+          have head : short.head? = some .north := by
+            cases leading with
+            | nil => cases east <;> simp at firstNorth
+            | cons a rest => simpa [short] using firstNorth
+          have last : short.getLast?.any Junction.switchWalls = true := by
+            cases trailing with
+            | nil => cases east <;> simp [List.getLast?_append, Junction.switchWalls] at lastRay
+            | cons a rest => simpa [short, List.getLast?_append] using lastRay
+          exact ih short shorter head last valley contracted
+        · exact solveWordCached_of_no_east_before_west valley
+      exact solveWordCached_insert_turn_pair leading trailing east shortAccepted
+
+open List in
 /-- On the remaining words it suffices to find a minimum-nesting stack
 whose split relation is a union of chains and respects levels. -/
 theorem solveAssignment_complete_of_splits
@@ -141,8 +184,8 @@ theorem solveAssignment_complete_of_splits
       ∃ s : TunnelWallOrder false w.get, Shallow s ∧ ForkFree s ∧ SplitLevels s)
     {n : Nat} (mv : Assignment (n+1)) (folded : FlatFoldable mv) :
     solveAssignment mv = true := by
-  refine solveAssignment_complete_iff_no_long_alternating_runs.mpr ?_ mv folded
-  intro w _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ noEW _ _ head tail _ flat
+  refine solveAssignment_complete_of_no_EW ?_ mv folded
+  intro w head tail noEW flat
   obtain ⟨old⟩ := (flatFoldable_iff_tunnelWallOrder false w.get).mp flat
   obtain ⟨s,minim,free,levels⟩ := choose w head tail noEW old
   have supp := supported_of_no_EW s (by rw [head]; rfl) tail noEW

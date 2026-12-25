@@ -1,6 +1,5 @@
 import MapFolding.PackedClear
 import MapFolding.PackedBalance
-import MapFolding.NorthForkReduction
 
 /-! Completeness of the gluing algorithm for fully labelled two-row
 maps. Start from any static folding, minimize splits and containments,
@@ -30,8 +29,5 @@ theorem diagram_of_flatFoldable (first : Bool) (w : List Junction)
     (folded : FlatFoldable (Assignment.fromJunctions first w.get)) :
     ∃ runs, RayDiagram.word runs = w ∧ RayDiagram.check runs = true :=
   (AcceptedGap.solveWordCached_iff_diagram w).mp (solveWordCached_complete first w folded)
-
-theorem remainingNorthAfterForks : RemainingNorthAfterForks :=
-  solveAssignment_complete_iff_remaining_north_after_forks.mp solveAssignment_complete
 
 end MapFolding.GluingCandidate

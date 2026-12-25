@@ -4,8 +4,11 @@
 its word. In fact, whenever two gaps overlap in a positive horizontal
 interval, the higher gap's tunnel contains the lower one's tunnel.
 
-[`Scene.folded`](MapFolding/SweepExecution.lean) proves soundness
-for the indexed drawings supplied by the solver. The companion
+[`Scene.compatible`](MapFolding/SweepExecution.lean) proves this nesting
+property for the indexed drawings supplied by the solver, for either
+initial seam. The sweep remembers each containment after one of the
+two gaps leaves the active list. The final compression of the wall
+order preserves these containments. The companion
 [`sweep.py`](sweep.py) constructs the order. The
 [converse](#clearing-turns-and-forks-from-the-outside-in) uses a
 separate induction on a stack minimizing splits and containments.
@@ -1381,8 +1384,13 @@ nonlinear ray would cross two children of its least common container,
 so the stack is fork-free.
 [PackedClear.lean](MapFolding/PackedClear.lean)
 
-**Completeness.** The existing reduction leaves words beginning with
-N, ending with a ray and having no EW. A fork-free stack for these
+**Completeness.** [`solveAssignment_complete_of_no_EW`](MapFolding/PackedSplitLevels.lean)
+reduces to words beginning with N and ending with a ray. Delete equal
+adjacent turns until no such pair remains. These deletions preserve
+foldability and the ray endpoints. In the reduced word an adjacent EW
+would give a [forbidden alternating valley](MapFolding/AlternatingValleys.lean).
+After solving the reduced word, [insert the deleted pairs](MapFolding/RayTurnPairInsertion.lean)
+in reverse order. A fork-free stack for the reduced
 words suffices by `solveAssignment_complete_of_no_forks`. Thus
 [`solveAssignment_complete`](MapFolding/PackedCompleteness.lean) proves
 acceptance for every statically foldable fully labelled two-row map.
@@ -1409,7 +1417,8 @@ a contradiction.
 these restrictions with the earlier induction on shorter words and
 reductions by word shape. `solveAssignment_complete_iff_remaining_north_after_forks`
 proves that the full converse is equivalent to `RemainingNorthAfterForks`.
-`remainingNorthAfterForks` now proves that proposition by completeness.
+[`remainingNorthAfterForks`](MapFolding/Consequences.lean) now proves
+that proposition by completeness.
 
 Build [check_forks.cpp](check_forks.cpp) with
 `g++ -std=c++17 -O3 check_forks.cpp -o /tmp/check_forks` and run

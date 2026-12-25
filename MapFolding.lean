@@ -478,3 +478,4 @@ import MapFolding.SweepBatch
 import MapFolding.SweepExecution
 import MapFolding.AssignmentCost
 import MapFolding.Correctness
+import MapFolding.Consequences

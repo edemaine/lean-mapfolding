@@ -224,8 +224,8 @@ theorem solveAssignment_complete_of_no_forks
       ∃ s : TunnelWallOrder false w.get, ForkFree s)
     {n : Nat} (mv : Assignment (n+1)) (folded : FlatFoldable mv) :
     solveAssignment mv = true := by
-  refine solveAssignment_complete_iff_no_long_alternating_runs.mpr ?_ mv folded
-  intro w _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ noEW _ _ head tail _ flat
+  refine solveAssignment_complete_of_no_EW ?_ mv folded
+  intro w head tail noEW flat
   obtain ⟨old⟩ := (flatFoldable_iff_tunnelWallOrder false w.get).mp flat
   obtain ⟨s,span⟩ := (exists_spans_iff_exists_forkFree (by rw [head]; rfl) tail noEW).mpr
     (choose w head tail noEW old)

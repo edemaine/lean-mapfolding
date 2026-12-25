@@ -8,8 +8,10 @@ and gives new proofs connecting ray diagrams and static stacks.
 
 ## Main theorem
 
-Run `lake build` from this directory. To use the solver and the main
-theorems, import [MapFolding.Correctness](MapFolding/Correctness.lean).
+Run `lake build +MapFolding.Correctness:olean` from this directory to
+check the solver and its proofs. Import
+[MapFolding.Correctness](MapFolding/Correctness.lean) to use them.
+The full `lake build` also checks examples and alternative reductions.
 
 ```lean
 import MapFolding.Correctness
@@ -44,6 +46,10 @@ the [cached search bound](MapFolding/SearchCost.lean).
 The word version is `solveWordCached_iff_flatFoldable`.
 `flatFoldable_iff_diagram` proves equivalence with the existence of
 a checked ray diagram for either initial seam.
+[Consequences.lean](MapFolding/Consequences.lean) also proves
+`solveAssignment_eq_exact`, agreement with the separate SAT reference
+on every nonempty map, and `remainingNorthAfterForks`, the last
+case of the earlier reduction.
 
 ## Completeness
 
@@ -54,6 +60,11 @@ for either initial seam and `diagram_of_flatFoldable` for compass words.
 The solver keeps its [polynomial work bound](MapFolding/SearchCost.lean).
 The minimization in the proof is only used to choose a witness.
 
+[The word reduction](MapFolding/PackedSplitLevels.lean) orients
+the first ray north, contracts equal adjacent turns and uses the
+alternating-valley obstruction to exclude adjacent EW. After finding
+a diagram on the shorter word, the proof reinserts each deleted pair.
+
 The key result is [`forkFree_of_minimum`](MapFolding/PackedClear.lean).
 When the first and last junctions are rays, minimize the number of
 split pairs, then minimize containments by inclusion. The resulting
@@ -63,7 +74,12 @@ combines a parity count for visits with an exchange at inward turns.
 ## A sweep from diagrams to stacks
 
 [`Scene.folded`](MapFolding/SweepExecution.lean) proves soundness for
-checked indexed drawings. At each abscissa either a station changes
+checked indexed drawings. Its stronger companion `Scene.compatible`
+chooses a stack for either initial seam in which the higher of any two
+horizontally overlapping gaps contains the lower one. This proves
+[`ComponentAssembly.compatibleDrawingOrders`](MapFolding/Consequences.lean).
+
+At each abscissa either a station changes
 at most two adjacent gaps, or a ray moves a suffix of the live gaps.
 [SweepCounter.lean](MapFolding/SweepCounter.lean) accounts for the
 visible markers. [SweepLanding.lean](MapFolding/SweepLanding.lean) finds
