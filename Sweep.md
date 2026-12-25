@@ -406,10 +406,11 @@ NWNENWN stack is optimal with counts (8,1). The bad stack has counts
 [PackedExample.lean](MapFolding/PackedExample.lean) verifies acceptance
 from that walk.
 
-**Open conjecture.** Every stack minimizing both counts in this order
+**Stronger conjecture, still open.** Every stack minimizing both counts in this order
 satisfies the five span properties under the leaf walk. The theorem
-`solveAssignment_complete_of_best` makes the remaining hypothesis
-explicit. A single successful stack per foldable word would suffice.
+`solveAssignment_complete_of_best` states this sufficient condition.
+The [proof below](#clearing-turns-and-forks-from-the-outside-in) takes
+the split count first and needs no assumption about this order of minimization.
 The experiment `python -B placement.py --leaves` checked every tied
 optimum on the same 5,914-word family as above. All passed for the
 2,903 words with at least one stack.
@@ -1390,8 +1391,16 @@ adjacent turns until no such pair remains. These deletions preserve
 foldability and the ray endpoints. In the reduced word an adjacent EW
 would give a [forbidden alternating valley](MapFolding/AlternatingValleys.lean).
 After solving the reduced word, [insert the deleted pairs](MapFolding/RayTurnPairInsertion.lean)
-in reverse order. A fork-free stack for the reduced
-words suffices by `solveAssignment_complete_of_no_forks`. Thus
+in reverse order.
+
+Fix the initial seam to be a valley. For the reduced word,
+[`spans_of_minimum`](MapFolding/PackedCompleteness.lean) applies to
+every stack with the fewest splits and an inclusion-minimal containment
+relation. The same stack is fork-free by the induction above, and the
+absence of EW gives support. By `ReducedNesting.spans` its own leaf
+walk satisfies the five span conditions. After separating stations,
+`drawing_of_minimum` realizes the resulting coordinates by a checked
+drawing whose overlapping gaps respect the stack's nesting. Thus
 [`solveAssignment_complete`](MapFolding/PackedCompleteness.lean) proves
 acceptance for every statically foldable fully labelled two-row map.
 The proof uses minimization to establish existence. The executable

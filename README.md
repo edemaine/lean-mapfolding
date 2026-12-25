@@ -145,6 +145,11 @@ When the first and last junctions are rays, minimize the number of
 split pairs, then minimize containments by inclusion. The resulting
 stack has no split fork. The [proof](Sweep.md#clearing-turns-and-forks-from-the-outside-in)
 combines a parity count for visits with an exchange at inward turns.
+On the reduced word, [`spans_of_minimum`](MapFolding/PackedCompleteness.lean)
+shows that the same stack satisfies all five span conditions. Its
+leaf counts give the horizontal coordinates up to separating stations.
+`drawing_of_minimum` supplies run heights respecting its nesting.
+The earlier question of minimizing nesting first is separate.
 
 ## A sweep from diagrams to stacks
 
@@ -216,8 +221,8 @@ key exchange and the resulting restriction on child tunnels.
 the level condition follows from the absence of split forks at
 minimum nesting for these words. It also proves that any fork-free
 stack can be replaced by one passing all five span tests. This gives
-`solveAssignment_complete_of_no_forks`, the reduction used in the
-completeness proof.
+`solveAssignment_complete_of_no_forks`. The main proof applies
+`ReducedNesting.spans` directly to its minimizing stack.
 
 [PackedRayEscape.lean](MapFolding/PackedRayEscape.lean) minimizes the
 split count alone. If a ray has a split beneath it, so does every ray
@@ -1501,7 +1506,8 @@ run preserves both cached acceptance and static foldability.
   corresponding construction from the shorter suffix.
   The joint induction makes both properties available for each
   shorter word. Its remaining wall-order cases have covered ceilings
-  or uncovered endpoint ceilings whose construction is still needed.
+  or uncovered endpoint ceilings. The general sweep supplies compatible
+  orders without this case split.
   The joint induction applies the existing ceiling certificates before
   passing unresolved components to its order and span-parity obligations.
   A maximal component between the word endpoints has opposite folded
