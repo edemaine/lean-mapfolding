@@ -4,10 +4,25 @@ This Lake project develops Tom Morgan's algorithm for static flat foldability of
 mountain–valley-labeled two-row maps. Run `lake build` from this directory.
 [Map Folding, §§1–4 and Appendix A](https://erikdemaine.org/theses/tmorgan.pdf)
 
+## Completeness
+
+[`solveAssignment_complete`](MapFolding/PackedCompleteness.lean) proves
+that every statically foldable, fully labeled two-row map is accepted by
+the cached gluing solver. The same file proves `solveWordCached_complete`
+for either initial seam and `diagram_of_flatFoldable` for compass words.
+The solver keeps its [polynomial work bound](MapFolding/SearchCost.lean).
+The minimization in the proof is only used to choose a witness.
+
+The key result is [`forkFree_of_minimum`](MapFolding/PackedClear.lean).
+When the first and last junctions are rays, minimize the number of
+split pairs, then minimize containments by inclusion. The resulting
+stack has no split fork. The [proof](Sweep.md#clearing-turns-and-forks-from-the-outside-in)
+combines a parity count for visits with an exchange at inward turns.
+
 ## A sweep from diagrams to stacks
 
 [Sweep.md](Sweep.md) gives a constructive argument for soundness and a
-local formulation of the remaining converse. [sweep.py](sweep.py) is a
+proof of the converse. [sweep.py](sweep.py) is a
 standalone prototype for generating ranks from checked diagrams.
 [SweepReservations.lean](MapFolding/SweepReservations.lean) proves that the
 reservation stacks can finish empty exactly under the diagram's balance
@@ -22,8 +37,8 @@ that comparing neighboring levels at the two ends of each gap suffices
 for balance. [SweepStack.lean](MapFolding/SweepStack.lean) defines a
 horizontal placement of a stack and derives the page parity of aligned rays.
 [SweepRunOrder.lean](MapFolding/SweepRunOrder.lean) derives consistent heights
-and proves that a placement implies cached acceptance. The remaining step
-is to show that some stack of each foldable word admits a placement.
+and proves that a placement implies cached acceptance. The proof uses a
+further reduction of the word before constructing a placement.
 [SweepPlacementExample.lean](MapFolding/SweepPlacementExample.lean) proves
 that two stacks minimizing nesting for NWNENWN give different answers
 to the placement problem.
@@ -44,7 +59,7 @@ test using inclusion of sets of leaves and a local level condition.
 for the normalized phase. On each end of each tunnel, the exits must be
 nested and their inside columns must have the tunnel's level. This is
 sufficient to assemble a placement. [PackedForks.lean](MapFolding/PackedForks.lean)
-separates the remaining conjecture into local tests for minimum nesting
+separates the problem into local tests for minimum nesting
 and a repair problem for split forks.
 
 [PackedSplitLevels.lean](MapFolding/PackedSplitLevels.lean) reduces
@@ -59,10 +74,9 @@ key exchange and the resulting restriction on child tunnels.
 [PackedBalance.lean](MapFolding/PackedBalance.lean) proves that
 the level condition follows from the absence of split forks at
 minimum nesting for these words. It also proves that any fork-free
-stack can be replaced by one passing all five span tests. The remaining
-claim in `solveAssignment_complete_of_no_forks` is to find one fork-free
-stack for each foldable word in the reduced family, with no restriction
-on nesting.
+stack can be replaced by one passing all five span tests. This gives
+`solveAssignment_complete_of_no_forks`, the reduction used in the
+completeness proof.
 
 [PackedRayEscape.lean](MapFolding/PackedRayEscape.lean) minimizes the
 split count alone. If a ray has a split beneath it, so does every ray
@@ -95,15 +109,15 @@ there must be at least three rays in that interval.
 [PackedGuardedExample.lean](MapFolding/PackedGuardedExample.lean)
 checks a folding that passes the old test and fails the new one.
 [NorthForkReduction.lean](MapFolding/NorthForkReduction.lean) combines
-the stack argument with the earlier word reductions. The remaining
-converse is `RemainingNorthAfterForks`.
+the stack argument with the earlier word reductions. Its equivalent
+formulation `RemainingNorthAfterForks` follows from completeness.
 
 [PackedCut.lean](MapFolding/PackedCut.lean) gives a sufficient repair
 criterion for the conjecture. [PackedForest.lean](MapFolding/PackedForest.lean)
 bounds the sizes of two branches of a split fork by counting rays leaving
 a movable block. [PackedBundleExample.lean](MapFolding/PackedBundleExample.lean)
 uses this bound and repairs a stack by moving past two enclosing rays.
-See [Sweep.md](Sweep.md) for the open step and the bounded search.
+See [Sweep.md](Sweep.md) for the general proof and the bounded search.
 
 ## Checked results
 
@@ -953,9 +967,9 @@ sum of visible word markers at each covered gap.
 `solveAssignment` reads a fully labeled map and runs the cached search,
 with the same ray-diagram specification.
 [CorrectnessReduction.lean](MapFolding/CorrectnessReduction.lean) combines
-the remaining obligations in `solveAssignment_correct_iff_no_long_alternating_runs`.
+earlier sufficient conditions in `solveAssignment_correct_iff_no_long_alternating_runs`.
 `solveAssignment_correct_of_remaining_ceiling_cases` combines the two
-ceiling obligations for soundness with the remaining completeness case.
+ceiling obligations for soundness with a completeness case now proved above.
 The stronger reduction `solveAssignment_correct_of_highest_gaps_after_paired_caps`
 raises any locally highest run with a visible ray or an endpoint
 attachment. A turn on the attaching page can expose the terminal tunnel when
@@ -1065,7 +1079,7 @@ unless the word has at most two junctions. The terminal-cap
 constructions handle these spanning bases directly.
 The same cap repair applies when both ceilings lie within the base
 root’s horizontal interval.
-The remaining north-opening completeness cases have at least seven ray
+The earlier reduction left north-opening cases with at least seven ray
 letters and four turns.
 They exclude both double-descent valley orientations
 and the turn sequences EEWE, EEWW, and WEWW. The EEWE reduction also

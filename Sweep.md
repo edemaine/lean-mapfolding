@@ -249,7 +249,8 @@ Lean proof.
 without any additional assumptions. For the full converse,
 `solveAssignment_complete_of_placements` leaves the existence of a
 placement for some stack of each foldable word with ray endpoints and
-both kinds of turn. The existence claim is open.
+both kinds of turn. The proof below uses a further word reduction before
+constructing the placement.
 
 ### A tie at minimum nesting
 
@@ -1298,10 +1299,83 @@ end of a turn remains a possibility.
 [PackedCutCollision.lean](MapFolding/PackedCutCollision.lean) and
 [PackedCutExit.lean](MapFolding/PackedCutExit.lean)
 
-**Remaining step.** `solveAssignment_complete_of_no_forks` uses the
-existing reduction to words beginning with N, ending with a ray and
-having no EW. For each such foldable word it suffices to find one
-stack with no split fork. A repair can increase nesting arbitrarily.
+### Clearing turns and forks from the outside in
+
+The excursion above can be handled without bounding its length.
+Choose a stack minimizing the number of splits, then minimize the
+containment relation by inclusion. Assume the two end junctions are
+rays. We prove two things for each column `u`, starting with the
+outermost columns.
+
+1. On the page of a turn from `u` to an inner column, all exits from
+   the strict interior of `u` are comparable by containment.
+2. Every ray joining different child subtrees of `u` has a chain of
+   split descendants.
+
+Suppose both statements hold for every strict ancestor of `u`. Any step
+from a column in or equal to `u` to a column outside `u` has comparable
+exits at its inside endpoint. For a turn this follows from statement 1
+at its outer endpoint, by transferring the chain across the turn.
+For a ray with a fork, the two endpoints have a common root by split
+minimality. Their least common container must strictly contain `u`, so
+statement 2 there rules out the fork.
+[PackedOuterChain.lean](MapFolding/PackedOuterChain.lean)
+
+For statement 1 use the entire strict interior as a single band. A
+turn from `u` to an inner column `v` dominates every gate on its page.
+There are at most two maximal gates. Indeed, `u` is internal to the
+word because the end junctions are rays. On each page its incident
+step is either another inward turn or a step to the exterior, covered
+by the preceding argument. Every branching gate must reach `u`, since
+a step to the exterior would make its children comparable. Thus if
+any two exits on the turn page are incomparable, the turn gate itself
+has two distinct children.
+[PackedInnerPeaks.lean](MapFolding/PackedInnerPeaks.lean) and
+[PackedBranchChains.lean](MapFolding/PackedBranchChains.lean)
+
+Why must this turn gate have an event? Use the same two-visit argument
+as for rays. If a required visit does not exist, a nonempty collection
+of visits has all its boundary gates strictly below the turn, at one
+extreme of their order. Move these visits as one block just outside
+`u` on that side. All their exterior partners are beyond `u`, so
+comparisons with those partners are unchanged. The extreme position
+ensures that a stationary link still sees both ends of a moving bridge
+in the same face. The move removes a containment by `u` and creates
+none, contradicting the second minimization.
+[PackedTurnFace.lean](MapFolding/PackedTurnFace.lean),
+[PackedTurnLayout.lean](MapFolding/PackedTurnLayout.lean),
+[PackedTurnMove.lean](MapFolding/PackedTurnMove.lean) and
+[PackedTurnEvent.lean](MapFolding/PackedTurnEvent.lean)
+
+With at most two maximal gates, the extra root contributes zero even
+to the empty label. Each visit uses both root directions or neither.
+Thus the event must repeat at a different branching gate with the same
+label. This gate must also reach `u`. The two gates incident to `u`
+cannot be paired with each other because their intervening word contains
+`u`. Equality of their labels would therefore leave both unpaired.
+Then the two adjacent visits run to the two word endpoints and leave
+no gate for a child. This proves statement 1.
+[PackedContactTwoRoots.lean](MapFolding/PackedContactTwoRoots.lean) and
+[PackedPeakLabels.lean](MapFolding/PackedPeakLabels.lean)
+
+For statement 2 apply the two-band cut argument. The exterior branching
+gate it forces either reaches `u`, where statement 1 applies, or passes
+outside `u`, where the induction hypothesis applies. Both alternatives
+make its children comparable. This finishes the induction. Every
+nonlinear ray would cross two children of its least common container,
+so the stack is fork-free.
+[PackedClear.lean](MapFolding/PackedClear.lean)
+
+**Completeness.** The existing reduction leaves words beginning with
+N, ending with a ray and having no EW. A fork-free stack for these
+words suffices by `solveAssignment_complete_of_no_forks`. Thus
+[`solveAssignment_complete`](MapFolding/PackedCompleteness.lean) proves
+acceptance for every statically foldable fully labelled two-row map.
+The proof uses minimization to establish existence. The executable
+decision procedure is still the cached gluing algorithm.
+
+### Other sufficient conditions and finite checks
+
 `solveAssignment_complete_of_terminal` gives a stronger sufficient
 claim. In every stack minimizing the split count, two distinct terminal
 rays cannot split across the same ray.
@@ -1320,7 +1394,7 @@ a contradiction.
 these restrictions with the earlier induction on shorter words and
 reductions by word shape. `solveAssignment_complete_iff_remaining_north_after_forks`
 proves that the full converse is equivalent to `RemainingNorthAfterForks`.
-That proposition is still open.
+`remainingNorthAfterForks` now proves that proposition by completeness.
 
 Build [check_forks.cpp](check_forks.cpp) with
 `g++ -std=c++17 -O3 check_forks.cpp -o /tmp/check_forks` and run
