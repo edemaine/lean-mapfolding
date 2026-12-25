@@ -21,7 +21,7 @@ variable {w : List Junction} {x : WordPoint w → Nat} {h : RunIndex w → Nat}
 
 theorem ray_before (D : Scene x h)
     (l : Slab x h t (P ++ J.map (leftTunnelColumn w)))
-    (batch : RayBatch x t r J) (prev : History x t B F) :
+    (batch : RayBatch x t r J) (prev : History x h t B F) :
     nodes F (counter x h t) (P ++ J.map (leftTunnelColumn w)) =
       nodes F (counter x h t) P ++ plain ((J.map (leftTunnelColumn w)).map F) ∧
     ∀ a ∈ (J.map (leftTunnelColumn w)).map F, B.seam a.lo a.hi := by
@@ -43,7 +43,7 @@ theorem ray_before (D : Scene x h)
 theorem ray_after (D : Scene x h)
     (l : Slab x h t (P ++ J.map (leftTunnelColumn w)))
     (m : Slab x h (t + 1) (P ++ J.map (rightTunnelColumn w)))
-    (batch : RayBatch x t r J) (prev : History x t B F)
+    (batch : RayBatch x t r J) (prev : History x h t B F)
     (grow : Grows B C) (root : Ready C f)
     (move : ∀ a ∈ (J.map (leftTunnelColumn w)).map F, Fresh B C (M a) ∧ Shifted C r a (M a))
     (ch : Chain C f n (nodes F (nextRay x h t P r) P ++

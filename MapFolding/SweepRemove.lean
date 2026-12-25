@@ -47,7 +47,7 @@ theorem Built.idle (D : Scene x h) (l : Slab x h t L) (m : Slab x h (t + 1) L)
     Built x h (t + 1) L := by
   obtain ⟨B, F, f, n, hist, rf, ch⟩ := prev
   have sub : ∀ g, g ∈ L → g ∈ L := fun _ hg => hg
-  have hist' : History x (t + 1) B F :=
+  have hist' : History x h (t + 1) B F :=
     hist.advance D m (Within.refl B f).toGrows
       (fun _ _ => rfl)
       (fun _ eq => (no_start_of_subset D l m sub eq).elim)
@@ -79,7 +79,7 @@ theorem Built.stop (D : Scene x h)
   have sub : ∀ c, c ∈ P ++ S → c ∈ P ++ (a :: S) := fun c hc =>
     (List.mem_append.mp hc).elim (List.mem_append_left _)
       (fun hS => List.mem_append_right _ (List.mem_cons_of_mem _ hS))
-  have hist' : History x (t + 1) B F :=
+  have hist' : History x h (t + 1) B F :=
     hist.advance D m (Within.refl B f).toGrows
       (fun _ _ => rfl)
       (fun _ eq => (no_start_of_subset D l m sub eq).elim)
@@ -135,7 +135,7 @@ theorem Built.death (D : Scene x h)
   have sub : ∀ c, c ∈ P ++ S → c ∈ P ++ (a :: b :: S) := fun c hc =>
     (List.mem_append.mp hc).elim (List.mem_append_left _)
       (fun hS => List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hS)))
-  have hist' : History x (t + 1) C F :=
+  have hist' : History x h (t + 1) C F :=
     hist.advance D m wCf.toGrows
       (fun _ _ => rfl)
       (fun _ eq => (no_start_of_subset D l m sub eq).elim)

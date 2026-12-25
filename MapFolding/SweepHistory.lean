@@ -15,16 +15,18 @@ variable {w : List Junction}
 def nodes (F : Column w → Frame) (k : Column w → Int) (L : List (Column w)) :
     List (Frame × Int) := L.map (fun a => (F a, k a))
 
-structure History (x : WordPoint w → Nat) (t : Nat) (B : Pages)
+structure History (x : WordPoint w → Nat) (h : RunIndex w → Nat) (t : Nat) (B : Pages)
     (F : Column w → Frame) : Prop where
   seam : ∀ ⦃g⦄, x (gapLeft w g) < t → B.seam (F g).lo (F g).hi
   inj : ∀ ⦃a b⦄, x (gapLeft w a) < t → x (gapLeft w b) < t →
     ∀ d e, (F a).tip d = (F b).tip e → a = b ∧ d = e
   step : ∀ ⦃i⦄, x (markerPoint i) < t → Recorded B F i
+  nesting : ∀ ⦃a b⦄, x (gapLeft w a) < t → x (gapLeft w b) < t →
+    altitude h a < altitude h b → GapOverlap x a b → Inset (F a) (F b)
 
 def Built (x : WordPoint w → Nat) (h : RunIndex w → Nat) (t : Nat)
     (L : List (Column w)) : Prop :=
-  ∃ B F f n, History x t B F ∧ Ready B f ∧ Chain B f n (nodes F (counter x h t) L)
+  ∃ B F f n, History x h t B F ∧ Ready B f ∧ Chain B f n (nodes F (counter x h t) L)
 
 variable {x : WordPoint w → Nat} {h : RunIndex w → Nat} {t : Nat}
     {F G : Column w → Frame} {k : Column w → Int} {L P S : List (Column w)}

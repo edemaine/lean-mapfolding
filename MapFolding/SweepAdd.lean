@@ -80,7 +80,7 @@ theorem Built.start (D : Scene x h)
   have chNext : Chain C f n (nodes G (nextStation x h t (P ++ S)) (P ++ (a :: S))) := by
     rw [nodes_append, nodes_cons, hnodesP, hnodesS, hGa, hka]
     exact ch'
-  have hist' : History x (t + 1) C G :=
+  have hist' : History x h (t + 1) C G :=
     hist.advance D m hWf.toGrows
       (fun c hlt => by
         have hca : c ≠ a := fun eq => by rw [eq] at hlt; omega
@@ -155,7 +155,7 @@ theorem Built.birth (D : Scene x h)
   have chNext : Chain C f n (nodes G (nextStation x h t (P ++ S)) (P ++ (a :: b :: S))) := by
     rw [nodes_append, nodes_cons, nodes_cons, hnodesP, hnodesS, hGa, hGb, hka, hkb]
     exact ch'
-  have hist' : History x (t + 1) C G :=
+  have hist' : History x h (t + 1) C G :=
     hist.advance D m hWf.toGrows
       (fun c hlt => by
         have hca : c ≠ a := fun eq => by rw [eq] at hlt; omega

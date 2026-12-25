@@ -7,6 +7,7 @@ import MapFolding.SweepRayHistory
 import MapFolding.SweepRead
 import MapFolding.SweepRemove
 import MapFolding.SweepStationEvent
+import MapFolding.WordIntervalOrders
 
 /-! Sweep an indexed drawing once, using one event per abscissa. Each
 step preserves all walls and links drawn so far. The fresh positions,
@@ -87,15 +88,37 @@ theorem Scene.sweep (D : Scene x h) (t : Nat) : ∃ L, Slab x h t L ∧ Built x 
     obtain ⟨R, m⟩ := D.slab (t+1)
     exact ⟨R, m, prev.advance D l m⟩
 
-theorem Scene.complete (D : Scene x h) : ∃ (B : Pages) (F : Column w → Frame), Complete B F := by
+/-- Record the drawing's nesting, including pairs that are no longer
+active when the sweep reaches the rightmost point. -/
+theorem Scene.complete (D : Scene x h) :
+    ∃ (B : Pages) (F : Column w → Frame), Complete B F ∧
+      ∀ a b, altitude h a < altitude h b → GapOverlap x a b → Inset (F a) (F b) := by
   let t := Finset.univ.sup x + 1
   have past (p : WordPoint w) : x p < t :=
     Nat.lt_succ_of_le (Finset.le_sup (f := x) (Finset.mem_univ p))
   obtain ⟨_, _, B, F, _, _, hist, _, _⟩ := D.sweep t
-  exact ⟨B, F, hist.complete past⟩
+  exact ⟨B, F, hist.complete past,
+    fun a b => hist.nesting (past (gapLeft w a)) (past (gapLeft w b))⟩
+
+/-- The stack can be chosen to realize the containment required by every
+overlap of the supplied drawing. Turning the stack over preserves it. -/
+theorem Scene.compatible (D : Scene x h) (first : Bool) :
+    ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
+  obtain ⟨_, F, c, nesting⟩ := D.complete
+  have respect : RespectsTunnelNesting c.wallOrder x h :=
+    fun a b low ov => c.inside (nesting a b low ov)
+  by_cases eq : first = (F 0).page
+  · subst first
+    exact ⟨c.wallOrder, respect⟩
+  · have flip : first = !(F 0).page := by
+      revert eq
+      cases first <;> cases (F 0).page <;> decide
+    rw [flip]
+    exact ⟨c.wallOrder.flip, fun a b low ov =>
+      (c.wallOrder.inside_flip_iff a b).mpr (respect a b low ov)⟩
 
 theorem Scene.folded (D : Scene x h) : FlatFoldable (Assignment.fromJunctions false w.get) := by
-  obtain ⟨_, _, c⟩ := D.complete
+  obtain ⟨_, _, c, _⟩ := D.complete
   exact c.folded
 
 end MapFolding.RayDiagram.Sweep

@@ -230,4 +230,10 @@ theorem Complete.folded (c : Complete B F) :
     (flatFoldable_iff_tunnelWallOrder (F 0).page w.get).mpr ⟨c.wallOrder⟩
   exact (flatFoldable_iff_word _ w.get (Assignment.fromJunctions_decode (F 0).page w.get)).mp h
 
+/-- Compression preserves the direction of strict containment. -/
+theorem Complete.inside (c : Complete B F) {a b : Column w} (ab : Inset (F a) (F b)) :
+    InsideTunnel (wallInterval c.wallOrder.wallRank a) (wallInterval c.wallOrder.wallRank b) :=
+  ⟨(compress_lt_iff c.inj (false, b) (false, a)).mpr ab.1,
+   (compress_lt_iff c.inj (true, a) (true, b)).mpr ab.2⟩
+
 end MapFolding.RayDiagram.Sweep.Book

@@ -22,18 +22,20 @@ private theorem tip_ne_of_inset {u v : Frame} (huv : Inset u v) (d e : Bool) :
   · exact lt_irrefl _ (eq ▸ (hlo.trans ou))
   · exact lt_irrefl _ (eq ▸ hhi)
 
-private theorem chain_inset_of_ne {M : List (Column w)} {a b : Column w}
-    (ch : Chain C f n (nodes G k M)) (ha : a ∈ M) (hb : b ∈ M) (hne : a ≠ b) :
-    Inset (G a) (G b) ∨ Inset (G b) (G a) := by
+private theorem chain_inset_of_lt {M : List (Column w)} {a b : Column w}
+    (hs : M.Pairwise (fun u v => altitude h v < altitude h u))
+    (ch : Chain C f n (nodes G k M)) (ha : a ∈ M) (hb : b ∈ M)
+    (hlt : altitude h a < altitude h b) : Inset (G a) (G b) := by
   induction M generalizing f n with
   | nil => exact (List.not_mem_nil ha).elim
   | cons c M ih =>
+    obtain ⟨hcM, hsM⟩ := List.pairwise_cons.mp hs
     obtain ⟨_, _, chM⟩ := ch.first
     rcases List.mem_cons.mp ha with rfl | ha' <;> rcases List.mem_cons.mp hb with rfl | hb'
-    · exact (hne rfl).elim
-    · exact .inr (chM.all_inside (List.mem_map_of_mem hb'))
-    · exact .inl (chM.all_inside (List.mem_map_of_mem ha'))
-    · exact ih chM ha' hb'
+    · exact (Nat.lt_irrefl _ hlt).elim
+    · exact (Nat.lt_asymm hlt (hcM b hb')).elim
+    · exact chM.all_inside (List.mem_map_of_mem ha')
+    · exact ih hsM chM ha' hb'
 
 private theorem gapLeft_le_markerPoint_castSucc (D : Scene x h) (i : Fin w.length) :
     x (gapLeft w i.castSucc) ≤ x (markerPoint i) := by
@@ -60,12 +62,12 @@ private theorem tip_mem_pins_of_seam {a : Column w} (hs : B.seam (F a).lo (F a).
   · exact (B.seam_mem hs).2
 
 /-- Advance `History` from abscissa `t` to `t + 1` across any sweep event. -/
-theorem History.advance (D : Scene x h) (prev : History x t B F)
+theorem History.advance (D : Scene x h) (prev : History x h t B F)
     (m : Slab x h (t+1) R) (ext : Grows B C)
     (same : ∀ g, x (gapLeft w g) < t → G g = F g)
     (make : ∀ g, x (gapLeft w g) = t → Fresh B C (G g))
     (done : ∀ i, AtColumn x t i → Recorded C G i)
-    (ch : Chain C f n (nodes G k R)) : History x (t+1) C G where
+    (ch : Chain C f n (nodes G k R)) : History x h (t+1) C G where
   seam g hg := by
     rcases Nat.lt_succ_iff_lt_or_eq.mp hg with hlt | heq
     · rw [same g hlt]
@@ -89,11 +91,15 @@ theorem History.advance (D : Scene x h) (prev : History x t B F)
         · exact (lt_irrefl _ (htip ▸ oa)).elim
         · exact (lt_irrefl _ (htip.symm ▸ oa)).elim
         · rfl
-      · have haR : a ∈ R := (m.mem a).mpr ⟨ha, by have := D.order.gaps a; omega⟩
-        have hbR : b ∈ R := (m.mem b).mpr ⟨hb, by have := D.order.gaps b; omega⟩
-        rcases chain_inset_of_ne ch haR hbR hab with huv | hvu
-        · exact (tip_ne_of_inset huv d e htip).elim
-        · exact (tip_ne_of_inset hvu e d htip.symm).elim
+      · have haAct : Active x (t+1) a := ⟨ha, by have := D.order.gaps a; omega⟩
+        have hbAct : Active x (t+1) b := ⟨hb, by have := D.order.gaps b; omega⟩
+        have haR : a ∈ R := (m.mem a).mpr haAct
+        have hbR : b ∈ R := (m.mem b).mpr hbAct
+        rcases lt_trichotomy (altitude h a) (altitude h b) with hlt | heq | hgt
+        · exact (tip_ne_of_inset (chain_inset_of_lt m.sorted ch haR hbR hlt) d e htip).elim
+        · exact (hab (Live.eq_of_altitude D.order D.inj (active_succ.mp haAct)
+            (active_succ.mp hbAct) heq)).elim
+        · exact (tip_ne_of_inset (chain_inset_of_lt m.sorted ch hbR haR hgt) e d htip.symm).elim
   step i hi := by
     rcases Nat.lt_succ_iff_lt_or_eq.mp hi with hlt | heq
     · have hc : G i.castSucc = F i.castSucc :=
@@ -119,6 +125,22 @@ theorem History.advance (D : Scene x h) (prev : History x t B F)
         · rw [hs, hc]
           exact hturn.grow ext
     · exact done i heq
+  nesting a b ha hb hlt hov := by
+    have hgapA := D.order.gaps a
+    have hgapB := D.order.gaps b
+    rcases Nat.lt_succ_iff_lt_or_eq.mp ha with ha' | ha' <;>
+    rcases Nat.lt_succ_iff_lt_or_eq.mp hb with hb' | hb'
+    · rw [same a ha', same b hb']
+      exact prev.nesting ha' hb' hlt hov
+    · have haR : a ∈ R := (m.mem a).mpr ⟨ha, by have := hov.2; omega⟩
+      have hbR : b ∈ R := (m.mem b).mpr ⟨hb, by omega⟩
+      exact chain_inset_of_lt m.sorted ch haR hbR hlt
+    · have haR : a ∈ R := (m.mem a).mpr ⟨ha, by omega⟩
+      have hbR : b ∈ R := (m.mem b).mpr ⟨hb, by have := hov.1; omega⟩
+      exact chain_inset_of_lt m.sorted ch haR hbR hlt
+    · have haR : a ∈ R := (m.mem a).mpr ⟨ha, by omega⟩
+      have hbR : b ∈ R := (m.mem b).mpr ⟨hb, by omega⟩
+      exact chain_inset_of_lt m.sorted ch haR hbR hlt
 
 /-- The empty initial book satisfies `Built` at abscissa `0` with an empty slab. -/
 theorem Built.zero (x : WordPoint w → Nat) (h : RunIndex w → Nat) : Built x h 0 [] := by
@@ -134,12 +156,13 @@ theorem Built.zero (x : WordPoint w → Nat) (h : RunIndex w → Nat) : Built x 
   refine ⟨B₀, fun _ => f₀, f₀, 0,
     ⟨fun _ h => (Nat.not_lt_zero _ h).elim,
      fun _ _ h => (Nat.not_lt_zero _ h).elim,
-     fun _ h => (Nat.not_lt_zero _ h).elim⟩,
+     fun _ h => (Nat.not_lt_zero _ h).elim,
+     fun _ _ h => (Nat.not_lt_zero _ h).elim⟩,
     ⟨fun _ _ e => e.elim, fun _ _ _ e => e.elim, fun _ _ e => e.elim⟩,
     Chain.nil⟩
 
 /-- Once the sweep passes all word points, `History` yields a `Complete` book. -/
-theorem History.complete (hist : History x t B F) (past : ∀ p, x p < t) : Complete B F where
+theorem History.complete (hist : History x h t B F) (past : ∀ p, x p < t) : Complete B F where
   seam g := hist.seam (past (gapLeft w g))
   inj := by
     rintro ⟨d, a⟩ ⟨e, b⟩ heq
