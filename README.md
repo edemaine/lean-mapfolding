@@ -131,6 +131,24 @@ This includes every core with at most four letters, so it applies to
 all maps with at most five columns. Import `MapFolding.FastCorrectness`
 for the proofs.
 
+### Running the worked example
+
+[WorkedExample.lean](checks/WorkedExample.lean) checks the crease labels,
+stack and drawing of **NENWS**, then runs the tree algorithm on the four
+rows in the guide. `nenws_gluing` proves those rows suffice for the full
+table at opening 4. The script also runs both the direct and metered
+full searches for both seam labels of a one-column map.
+
+```sh
+python -B checks/build.py +MapFolding.FastSearch:olean +MapFolding.NenwsGluing:olean
+lake env lean -j1 -M2048 --run checks/WorkedExample.lean
+```
+
+For **NENWS**, candidate generation produces 60,368 rows at each of
+openings 0, 2, 4 and 6, and none at the other three. The full recurrence
+compares pairs of rows. The four-row check lets you run the example
+without paying that quadratic cost.
+
 ### Checking small inputs
 
 The following test compares the executable and metered solvers, checks
