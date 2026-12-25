@@ -1323,6 +1323,17 @@ five-ray cases to checked drawings and refuted contiguous factors.
 checks the remaining six-ray words with four turns by the same method.
 [SixRayManyTurnCertificates.lean](MapFolding/SixRayManyTurnCertificates.lean)
 extends that check to six-ray words with at least five turns.
+
+For each static refutation, [StackCore.lean](MapFolding/StackCore.lean)
+checks only the clauses used in the certificate. A valid stack would
+satisfy every one of them under its comparison valuation. This avoids
+expanding the full cubic list of transitivity clauses in the kernel.
+[CertificateFile.lean](MapFolding/CertificateFile.lean) uses the
+cslib-frontier LRAT checker to verify that the clauses cannot all hold.
+For other formulas it checks that the clauses form a sublist of the
+original formula. The polynomial decision theorem is independent of
+these finite classifications.
+
 The correctness reduction combines these results and the exposed split
 construction with the remaining ceiling orders for soundness.
 The reduced-word criterion excludes adjacent EE and WW. Deleting

@@ -1,8 +1,11 @@
+import MapFolding.StackCore
 import CslibFrontier.Logics.Propositional.CNF.Dimacs
 import CslibFrontier.Logics.Propositional.CNF.LRATKernel
 import Std.Tactic.BVDecide.LRAT.Parser
 
-/-! Check an LRAT refutation of a DIMACS core included in a generated CNF. -/
+/-! Check an LRAT refutation of a DIMACS core. For stack problems check
+that the core follows from the stack conditions. For other problems
+check that it is a sublist of the generated formula. -/
 
 namespace MapFolding
 
@@ -41,9 +44,17 @@ def refuteCNFFile (path : String) : TacticM Unit := do
       | .ok formula => pure formula
       | .error err => throwError "Invalid CNF core: {err}"
     let coreExpr := toExpr ((core : List (List (Nat × Bool))))
-    let subset ← mkAppM ``List.Sublist #[coreExpr, cnf]
+    -- Avoid expanding all transitivity clauses just to locate the ones
+    -- used by a small refutation. Both routes produce a kernel proof.
+    let (condition, transfer) ←
+      if cnf.isAppOfArity ``GluingCandidate.DiagramSAT.stackProblem 2 then do
+        let mv := cnf.appArg!
+        let ok ← mkAppM ``StackCore.check #[mv, coreExpr]
+        pure (← mkEq ok (toExpr true), ``StackCore.refute)
+      else
+        pure (← mkAppM ``List.Sublist #[coreExpr, cnf], ``unsat_of_sublist)
     let included ← mkConst <$> withOptions (Elab.async.set · false)
-      (mkAuxLemma [] subset (← mkDecideProof subset))
+      (mkAuxLemma [] condition (← mkDecideProof condition))
     let bytes ← IO.FS.readBinFile (file.addExtension "lrat")
     let proof ← match Std.Tactic.BVDecide.LRAT.parseLRATProof bytes with
       | .ok cert => pure cert
@@ -56,7 +67,7 @@ def refuteCNFFile (path : String) : TacticM Unit := do
     let rewrite ← mkAppM ``CNF.checkLRATKernel_eq_checkLRATRat #[coreExpr, cert]
     let verified ← mkEqTrans (← mkEqSymm rewrite) h
     let refuted ← mkAppM ``CNF.not_satisfiable_of_checkLRATRat #[verified]
-    g.assign (← mkAppM ``unsat_of_sublist #[included, refuted])
+    g.assign (← mkAppM transfer #[included, refuted])
   replaceMainGoal []
 
 elab "refute_cnf_file " path:str : tactic => refuteCNFFile path.getString
