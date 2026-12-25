@@ -768,6 +768,26 @@ in tunnels 4 and 7 respectively, because one column in each is a word
 endpoint. Either endpoint can move across its enclosing ray and save
 one split. The regression test enumerates all 252 stacks of this word.
 
+### Matching the two extreme branches
+
+[PackedFacingPassages.lean](MapFolding/PackedFacingPassages.lean)
+matches passages across a deepest fork. Take a passage whose exit
+on the ray page is as far to the left as possible. There can be no
+exit strictly to its left, since the flank argument would find a
+passage farther left. The rightmost case is symmetric. The two
+extremes cannot be nested. Otherwise every exit would be comparable
+with the enclosing extreme, and the chain property below that exit
+would make the entire family a chain.
+
+Noncrossing reverses the order of disjoint exits across the ray.
+Hence the partner of the leftmost passage exit and the rightmost
+passage exit in the opposite tunnel must be nested or equal.
+The corresponding split rays are comparable, and likewise for the
+other pair of extremes (`DeepFork.aligned`). In the divided tunnel
+the two passages start on opposite sides of the cut. When all rays
+below the fork are terminal, each matched pair of passages joins
+directly across one ray (`DeepFork.join`).
+
 [PackedTerminalFork.lean](MapFolding/PackedTerminalFork.lean) calls a
 ray *terminal* if it has no split beneath it. A fork exists exactly
 when two distinct terminal rays split across the same ray. Descend
@@ -792,7 +812,10 @@ passages on each side.
 `solveAssignment_complete_of_divided` further restricts the repair to
 a fork with the cut above on an innermost branching side. The repair
 may either reduce the split count or delete containments without adding
-any.
+any. `solveAssignment_complete_of_aligned` supplies the matching of
+both extreme branches as well. The NNNNNSNWES example has aligned
+passages, so the existence of this configuration alone does not give
+a contradiction.
 
 Build [check_forks.cpp](check_forks.cpp) with
 `g++ -std=c++17 -O3 check_forks.cpp -o /tmp/check_forks` and run
