@@ -1905,10 +1905,13 @@ both retained ends rule out this crossing.
 [OpeningReturnAlternating.lean](MapFolding/OpeningReturnAlternating.lean)
 
 For the two-middle-ray case, there is also a separate certificate proof.
-A contiguous factor caps each outer run at three rays. Lean checks
-the symbolic wall-order constraints and verifies each refutation with
-the cslib-frontier LRAT checker.
-[ValleyTwoMiddle.lean](MapFolding/ValleyTwoMiddle.lean)
+A contiguous factor caps each outer run at three rays.
+[ValleyTwoMiddleFormula.lean](MapFolding/ValleyTwoMiddleFormula.lean)
+proves that every wall order satisfies any selection of transitivity
+constraints. [ValleyTwoMiddle.lean](MapFolding/ValleyTwoMiddle.lean)
+uses the nine certificate files to select the needed instances, checks
+every clause against the resulting formula and verifies each refutation
+with the cslib-frontier LRAT checker.
 
 A construction through tunnel coordinates must account for both the
 choice of stack and the balance of the drawing. In
