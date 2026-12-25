@@ -508,7 +508,7 @@ theorem exists_layout_of_ascending_exterior_pair (cut : TwoCeilingCut x g q)
     have rightAt : words.rightPort.val + 2 = w.length := by omega
     have after : words.rightPort.val < p.val := by omega
     let core := word (e.entering :: (e.middle ++ [e.leaving]))
-    have whole : w = core ++ [.east, .east] := by
+    have whole : w = core ++ [Junction.east, Junction.east] := by
       rw [← reads, preEmpty, postPair]
       change word (e.entering :: (e.middle ++ e.leaving :: [s, r])) = _
       rw [show e.entering :: (e.middle ++ e.leaving :: [s, r]) =
