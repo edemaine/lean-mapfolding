@@ -88,6 +88,12 @@ a decidable necessary condition on the word, `ForkPattern`.
 [PackedRayCount.lean](MapFolding/PackedRayCount.lean) proves existence of
 a fork-free stack for foldable words with ray endpoints, no EE, WW or
 EW and at most five rays.
+[PackedGuarded.lean](MapFolding/PackedGuarded.lean) strengthens the word
+test to `GuardedFork`. A fork in a minimum-split stack requires two
+terminal descendants between an E and a later W. In a reduced word
+there must be at least three rays in that interval.
+[PackedGuardedExample.lean](MapFolding/PackedGuardedExample.lean)
+checks a folding that passes the old test and fails the new one.
 [NorthForkReduction.lean](MapFolding/NorthForkReduction.lean) combines
 the stack argument with the earlier word reductions. The remaining
 converse is `RemainingNorthAfterForks`.

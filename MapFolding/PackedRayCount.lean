@@ -13,7 +13,7 @@ variable {w : List Junction} {first : Bool} {s z : TunnelWallOrder first w.get}
 
 open List
 
-private theorem gap_ray (reduced : TurnContraction.NoEqualTurnPair w)
+theorem gap_ray (reduced : TurnContraction.NoEqualTurnPair w)
     (noEW : ¬ [.east,.west] <:+: w) (gap : i.val + 4 ≤ k.val) :
     ∃ a : Fin w.length, i.val < a.val ∧ a.val < k.val ∧ (w.get a).switchWalls = true := by
   by_contra no

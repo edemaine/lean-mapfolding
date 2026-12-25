@@ -836,6 +836,51 @@ endpoints this gives at least six rays, or seven when the deepest fork
 is internal. This proves fork-free stack existence through five rays
 without using finite classification.
 
+### Rejoining at a terminal ray
+
+Cut the word at a terminal ray and keep one piece fixed. On the page
+of the cut, both walls of the fixed endpoint are in the same face
+after deleting the two links of the cut. Otherwise a link leaving
+that tunnel would give a split below the terminal ray.
+[PackedWordCut.lean](MapFolding/PackedWordCut.lean) proves this
+face property. Insert the moving piece in a single slot just beside
+the fixed endpoint, on the side prescribed by the ray. The moving
+endpoint must be uncovered by its own piece on that page. Then the
+links of the cut can be drawn without crossing any other links
+([PackedInsert.lean](MapFolding/PackedInsert.lean) and
+[PackedRejoin.lean](MapFolding/PackedRejoin.lean)).
+
+Every stationary tunnel containing a moving column contains the
+fixed endpoint too. Thus a split cannot use columns from both pieces.
+If the moving piece retains its internal order or has no internal
+splits, the new stack loses every split spanning the cut and gains
+none. In particular, in a minimum-split stack any terminal ray spanned
+by a split must have a covering link on each side. This puts it at
+least two positions from either end
+([PackedCompactPiece.lean](MapFolding/PackedCompactPiece.lean)).
+
+If the prefix has no E, rebuild it from the beginning. Each new
+tunnel goes above, below or around **all** earlier tunnels, according
+to its relation to its predecessor. Disjoint steps on the same page
+cannot cross, since the two walls of the earlier step are on the same
+side of each wall of the later step. The final tunnel is exposed.
+The later end of each ray contains no tunnel, so that ray has no
+split below it. The same construction works backwards from the end
+of a suffix with no W. See [PackedGrow.lean](MapFolding/PackedGrow.lean)
+and [PackedGrownPiece.lean](MapFolding/PackedGrownPiece.lean).
+
+Consequently each terminal descendant of a split has an E before it
+and a W after it. Call such positions *guarded*. The decidable test
+`GuardedFork` in [PackedGuarded.lean](MapFolding/PackedGuarded.lean)
+requires two guarded descendants of a deepest fork and two more on
+the opposite page if there is an adjacent ray. In a reduced word
+there is another ray between the first two descendants, so at least
+three rays are guarded. This proves acceptance for foldable reduced
+words with ray endpoints and at most two guarded rays, regardless
+of the number of other rays. For example,
+[NNNNWENWNEN](MapFolding/PackedGuardedExample.lean) has a stack with
+three splits and passes `ForkPattern`, but only one ray is guarded.
+
 **Remaining step.** `solveAssignment_complete_of_no_forks` uses the
 existing reduction to words beginning with N, ending with a ray and
 having no EW. For each such foldable word it suffices to find one

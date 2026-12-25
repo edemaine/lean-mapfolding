@@ -17,10 +17,10 @@ namespace BlockInsertion
 theorem wall_ne (h : BlockInsertion s A t r) (ne : a ≠ b) (d f : Bool) :
     atRank r d a ≠ atRank r f b := fun eq => ne (congrArg Prod.snd (h.inj (Fin.ext eq)))
 
-theorem fixed (h : BlockInsertion s A t r) (eq : A a ↔ A b) (eq' : A b ↔ A c) (d f l : Bool) :
+theorem fixed (h : BlockInsertion s A t r) (na : ¬ A a) (nb : ¬ A b) (nc : ¬ A c) (d f l : Bool) :
     BetweenWalls (atRank r d a) (atRank r f b) (atRank r l c) ↔
       BetweenWalls (wallAt s d a) (wallAt s f b) (wallAt s l c) := by
-  simp only [BetweenWalls,h.same (eq.trans eq'),h.same eq'.symm,h.same eq',h.same (eq.trans eq').symm]
+  simp only [BetweenWalls,h.same na nc,h.same nc nb,h.same nb nc,h.same nc na]
 
 theorem beyond (h : BlockInsertion s A t r) (ma : A a) (mb : A b) (nc : ¬ A c) (d f l : Bool) :
     ¬ BetweenWalls (atRank r d a) (atRank r f b) (atRank r l c) := by
@@ -46,7 +46,7 @@ theorem adjacent (h : BlockInsertion s A (slot s x y) r)
   split <;> omega
 
 private theorem joined (h : BlockInsertion s A (slot s x y) r) (cut : WordCut i x y A)
-    (term : TerminalRay s i) (clear : ¬ Covered s i x A)
+    (term : TerminalRay s i) (fit : PieceFits first A i x r)
     (ne : k ≠ i) (page : k.val % 2 = i.val % 2) (d l m : Bool) :
     BetweenWalls (atRank r d k.castSucc) (atRank r (d ^^ (w.get k).switchWalls) k.succ)
       (atRank r l x) ↔
@@ -54,18 +54,17 @@ private theorem joined (h : BlockInsertion s A (slot s x y) r) (cut : WordCut i 
       (atRank r m y) := by
   have eq := cut.same (k := k) (.inl ⟨rfl,rfl⟩) ne
   by_cases ma : A k.castSucc
-  · rw [h.fixed eq (iff_of_true (eq.mp ma) cut.left),term.face cut.step ne page]
-    exact iff_of_false (fun k' => clear ⟨k,ne,page,ma,d,k'⟩)
+  · exact iff_of_false (fit.clear k ne page ma d l)
       (h.beyond ma (eq.mp ma) cut.right _ _ _)
   · have mb := mt eq.mpr ma
     have ay : k.castSucc ≠ y := fun e => ne (cut.step.unique page.symm (.inl e.symm))
     have by' : k.succ ≠ y := fun e => ne (cut.step.unique page.symm (.inr e.symm))
-    rw [h.adjacent ma mb cut.left ay by',h.fixed eq (iff_of_false mb cut.right),
+    rw [h.adjacent ma mb cut.left ay by',h.fixed ma mb cut.right,
       term.face cut.step.reverse ne page d true,term.face cut.step.reverse ne page d m]
     rw [← and_or_left,iff_true_intro (Classical.em _),and_true]
 
 private theorem agree (h : BlockInsertion s A (slot s x y) r) (cut : WordCut i x y A)
-    (term : TerminalRay s i) (clear : ¬ Covered s i x A)
+    (term : TerminalRay s i) (fit : PieceFits first A i x r)
     (ne : k ≠ i) (diff : k ≠ j) (page : k.val % 2 = j.val % 2) (d l : Bool) :
     BetweenWalls (atRank r d k.castSucc) (atRank r (d ^^ (w.get k).switchWalls) k.succ)
       (atRank r l j.castSucc) ↔
@@ -74,12 +73,17 @@ private theorem agree (h : BlockInsertion s A (slot s x y) r) (cut : WordCut i x
   by_cases same : j = i
   · subst j
     rcases cut.step with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
-    · exact h.joined cut term clear ne page d _ _
-    · exact (h.joined cut term clear ne page d _ _).symm
+    · exact h.joined cut term fit ne page d _ _
+    · exact (h.joined cut term fit ne page d _ _).symm
   have e := cut.same (k := k) (.inl ⟨rfl,rfl⟩) ne
   have b := cut.same (k := j) (.inl ⟨rfl,rfl⟩) same
   by_cases eq : A k.succ ↔ A j.castSucc
-  · rw [h.fixed e eq,h.fixed e (eq.trans b)]
+  · by_cases mk : A k.castSucc
+    · have m := e.mp mk
+      exact fit.links k j diff page mk m (eq.mp m) (b.mp (eq.mp m)) d l
+    have n := mt e.mpr mk
+    have nj := mt eq.mpr n
+    rw [h.fixed mk n nj,h.fixed mk n (mt b.mpr nj)]
     exact s.link_between_iff diff page d l
   by_cases ma : A k.castSucc
   · have n : ¬ A j.castSucc := fun m => eq (iff_of_true (e.mp ma) m)
@@ -88,16 +92,16 @@ private theorem agree (h : BlockInsertion s A (slot s x y) r) (cut : WordCut i x
     rw [h.uniform ma (mt e.mpr ma) m,h.uniform ma (mt e.mpr ma) (b.mp m)]
 
 theorem layout (h : BlockInsertion s A (slot s x y) r) (cut : WordCut i x y A)
-    (term : TerminalRay s i) (clear : ¬ Covered s i x A) :
+    (term : TerminalRay s i) (fit : PieceFits first A i x r) :
     ∃ z : TunnelWallOrder first w.get, z.wallRank = r := by
-  refine ⟨⟨r,h.inj,h.ordered,fun ne => h.laminar ne,h.step cut term.1,?_⟩,rfl⟩
+  refine ⟨⟨r,h.inj,h.ordered fit,fun ne => h.laminar fit ne,h.step cut fit term.1,?_⟩,rfl⟩
   have one {k j : Fin w.length} (ne : k ≠ i) (diff : k ≠ j)
       (page : k.val % 2 = j.val % 2) (d f : Bool) :
       ¬ Alternates (atRank r d k.castSucc) (atRank r (d ^^ (w.get k).switchWalls) k.succ)
         (atRank r f j.castSucc) (atRank r (f ^^ (w.get j).switchWalls) j.succ) := by
     obtain ⟨a,b,c,d'⟩ := separated_cuts diff page
     exact (not_alternates_iff_between_walls (h.wall_ne a _ _) (h.wall_ne b _ _)
-      (h.wall_ne c _ _) (h.wall_ne d' _ _)).mpr (h.agree cut term clear ne diff page d f)
+      (h.wall_ne c _ _) (h.wall_ne d' _ _)).mpr (h.agree cut term fit ne diff page d f)
   intro k j diff page d f
   by_cases ne : k = i
   · subst k
@@ -106,5 +110,28 @@ theorem layout (h : BlockInsertion s A (slot s x y) r) (cut : WordCut i x y A)
   · exact one ne diff page d f
 
 end BlockInsertion
+
+theorem Retained.fits (h : Retained s A r) (cut : WordCut i x y A)
+    (term : TerminalRay s i) (clear : ¬ Covered s i x A) : PieceFits first A i x r := by
+  have cmp {a b} (ma : A a) (mb : A b) := h (iff_of_true ma mb)
+  have inside {a b} (ma : A a) (mb : A b) :
+      InsideTunnel (wallInterval r a) (wallInterval r b) ↔ Inner s a b :=
+    and_congr (cmp mb ma false false) (cmp ma mb true true)
+  have fixed {a b c} (ma : A a) (mb : A b) (mc : A c) (d f l : Bool) :
+      BetweenWalls (atRank r d a) (atRank r f b) (atRank r l c) ↔
+        BetweenWalls (wallAt s d a) (wallAt s f b) (wallAt s l c) := by
+    simp only [BetweenWalls,cmp ma mc,cmp mc mb,cmp mb mc,cmp mc ma]
+  refine ⟨fun a ma => (cmp ma ma false true).mpr (s.ordered a),?_,
+    fun _ ma mb => step_of_same (cmp ma mb) (cmp mb ma),?_,?_⟩
+  · intro a b ma mb ne
+    exact (s.laminar ne).imp (cmp ma mb true false).mpr
+      (Or.imp (cmp mb ma true false).mpr (Or.imp (inside ma mb).mpr (inside mb ma).mpr))
+  · intro k ne page ma d f
+    have mb := (cut.same (k := k) (.inl ⟨rfl,rfl⟩) ne).mp ma
+    rw [fixed ma mb cut.left,term.face cut.step ne page]
+    exact fun k' => clear ⟨k,ne,page,ma,d,k'⟩
+  · intro k j diff page mk nk mj nj d f
+    rw [fixed mk nk mj,fixed mk nk nj]
+    exact s.link_between_iff diff page d f
 
 end MapFolding.RayDiagram.Sweep.Packed

@@ -55,7 +55,11 @@ import MapFolding.PackedWordCut
 import MapFolding.PackedInsert
 import MapFolding.PackedRejoin
 import MapFolding.PackedCompactPiece
+import MapFolding.PackedGrow
+import MapFolding.PackedGrownPiece
 import MapFolding.PackedRayCount
+import MapFolding.PackedGuarded
+import MapFolding.PackedGuardedExample
 import MapFolding.PackedCut
 import MapFolding.PackedUniform
 import MapFolding.PackedForest

@@ -88,13 +88,33 @@ def slot (s : TunnelWallOrder first w.get) (x y : Column w) :=
 structure BlockInsertion (s : TunnelWallOrder first w.get) (A : Column w → Prop)
     (t : Nat) (r : NewRank w) : Prop where
   inj : Function.Injective r
-  same : ∀ ⦃a b⦄, (A a ↔ A b) → ∀ d f,
+  same : ∀ ⦃a b⦄, ¬ A a → ¬ A b → ∀ d f,
     atRank r d a < atRank r f b ↔ wallAt s d a < wallAt s f b
   cross : ∀ ⦃a b⦄, ¬ A a → A b → ∀ d f,
     atRank r d a < atRank r f b ↔ wallAt s d a < t
 
+def Retained (s : TunnelWallOrder first w.get) (A : Column w → Prop) (r : NewRank w) :=
+  ∀ ⦃a b⦄, (A a ↔ A b) → ∀ d f, atRank r d a < atRank r f b ↔ wallAt s d a < wallAt s f b
+
+structure PieceFits (first : Bool) (A : Column w → Prop) (i : Fin w.length)
+    (x : Column w) (r : NewRank w) : Prop where
+  ord : ∀ ⦃a⦄, A a → atRank r false a < atRank r true a
+  lam : ∀ ⦃a b⦄, A a → A b → a ≠ b → LaminarTunnels (wallInterval r a) (wallInterval r b)
+  step : ∀ k : Fin w.length, A k.castSucc → A k.succ →
+    TunnelStep (w.get k) (tunnelPhase first w.get k.castSucc)
+      (wallInterval r k.castSucc) (wallInterval r k.succ)
+  clear : ∀ k : Fin w.length, k ≠ i → k.val % 2 = i.val % 2 → A k.castSucc → ∀ d f,
+    ¬ BetweenWalls (atRank r d k.castSucc) (atRank r (d ^^ (w.get k).switchWalls) k.succ)
+      (atRank r f x)
+  links : ∀ k j : Fin w.length, k ≠ j → k.val % 2 = j.val % 2 →
+    A k.castSucc → A k.succ → A j.castSucc → A j.succ → ∀ d f,
+    BetweenWalls (atRank r d k.castSucc) (atRank r (d ^^ (w.get k).switchWalls) k.succ)
+      (atRank r f j.castSucc) ↔
+    BetweenWalls (atRank r d k.castSucc) (atRank r (d ^^ (w.get k).switchWalls) k.succ)
+      (atRank r (f ^^ (w.get j).switchWalls) j.succ)
+
 theorem insert_exists (s : TunnelWallOrder first w.get) (A : Column w → Prop) (t : Nat) :
-    ∃ r, BlockInsertion s A t r := by
+    ∃ r, BlockInsertion s A t r ∧ Retained s A r := by
   classical
   let zone := fun a : Walls w => if A a.2 then 1 else if oldRank s a < t then 0 else 2
   let key := fun a : Walls w => toLex (zone a,oldRank s a)
@@ -109,12 +129,13 @@ theorem insert_exists (s : TunnelWallOrder first w.get) (A : Column w → Prop) 
     unfold atRank
     rw [← Fin.lt_def,cmp]
     exact Prod.Lex.toLex_lt_toLex
-  refine ⟨r,dist,?_,?_⟩
-  · intro a b eq d f
+  have keep : Retained s A r := by
+    intro a b eq d f
     rw [order]
     by_cases l : oldRank s (d,a) < t <;> by_cases u : oldRank s (f,b) < t <;>
       by_cases m : A b <;> simp [zone,eq,l,u,m] <;> unfold oldRank at l u <;>
       unfold wallAt <;> omega
+  refine ⟨r,⟨dist,fun _ _ na nb => keep (iff_of_false na nb),?_⟩,keep⟩
   · intro a b na mb d f
     rw [order]
     by_cases l : oldRank s (d,a) < t <;> simp [zone,l,na,mb] <;> first | exact l | exact le_of_not_gt l

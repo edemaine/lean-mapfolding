@@ -13,17 +13,16 @@ variable {w : List Junction} {first : Bool} {s z : TunnelWallOrder first w.get}
 
 structure CompactPiece (s z : TunnelWallOrder first w.get) (A : Column w → Prop)
     (y : Column w) : Prop where
-  keep : ∀ ⦃a b⦄, (A a ↔ A b) → (Inner z a b ↔ Inner s a b)
+  keep : ∀ ⦃a b⦄, ¬ A a → ¬ A b → (Inner z a b ↔ Inner s a b)
+  localSplit : ∀ ⦃k j⦄, Split z k j → A k.castSucc → A k.succ → A j.castSucc → A j.succ → Split s k j
   down : ∀ ⦃a b⦄, Inner z a b → A b → A a
   near : ∀ ⦃a b⦄, A a → ¬ A b → (Inner z a b ↔ Inner z y b)
 
-theorem WordCut.compact (cut : WordCut i x y A) (term : TerminalRay s i)
-    (clear : ¬ Covered s i x A) :
-    ∃ z : TunnelWallOrder first w.get, CompactPiece s z A y := by
-  obtain ⟨r,h⟩ := insert_exists s A (slot s x y)
-  obtain ⟨z,eq⟩ := h.layout cut term clear
-  subst r
-  refine ⟨z,fun _ _ same => h.inner same,?_,?_⟩
+theorem BlockInsertion.compact (cut : WordCut i x y A)
+    (h : BlockInsertion s A (slot s x y) z.wallRank)
+    (internal : ∀ ⦃k j⦄, Split z k j → A k.castSucc → A k.succ → A j.castSucc → A j.succ → Split s k j) :
+    CompactPiece s z A y := by
+  refine ⟨fun _ _ na nb => h.inner na nb,internal,?_,?_⟩
   · intro a b ab mb
     by_contra na
     have lo := (h.reverse mb na false false).mp ab.1
@@ -32,7 +31,7 @@ theorem WordCut.compact (cut : WordCut i x y A) (term : TerminalRay s i)
   · intro a b ma nb
     have step : Inner z a b ↔ wallAt s false b < slot s x y ∧ slot s x y ≤ wallAt s true b :=
       and_congr (h.cross nb ma false false) (h.reverse ma nb true true)
-    have old : Inner z y b ↔ Inner s y b := h.inner (iff_of_false cut.right nb)
+    have old : Inner z y b ↔ Inner s y b := h.inner cut.right nb
     rw [step,old]
     by_cases by' : b = y
     · subst b
@@ -47,6 +46,18 @@ theorem WordCut.compact (cut : WordCut i x y A) (term : TerminalRay s i)
     unfold slot
     split <;> simp only [Inner,BelowTunnel,InsideTunnel,wallInterval,wallAt,Fin.lt_def]
       at ln rn lam ob oy ⊢ <;> omega
+
+theorem WordCut.compact (cut : WordCut i x y A) (term : TerminalRay s i)
+    (clear : ¬ Covered s i x A) :
+    ∃ z : TunnelWallOrder first w.get, CompactPiece s z A y := by
+  obtain ⟨r,h,keep⟩ := insert_exists s A (slot s x y)
+  obtain ⟨z,eq⟩ := h.layout cut term (keep.fits cut term clear)
+  subst r
+  refine ⟨z,h.compact cut ?_⟩
+  intro k j sp a b u v
+  have old {a b} (ma : A a) (mb : A b) : Inner z a b → Inner s a b :=
+    fun l => ⟨(keep (iff_of_true mb ma) false false).mp l.1,(keep (iff_of_true ma mb) true true).mp l.2⟩
+  exact ⟨sp.1,sp.2.1,sp.2.2.1,sp.2.2.2.imp (And.imp (old a u) (old b v)) (And.imp (old a v) (old b u))⟩
 
 namespace CompactPiece
 
@@ -84,13 +95,19 @@ theorem before (h : CompactPiece s z A y) (cut : WordCut i x y A)
   · have a := h.match_side cut sp kl jl l
     have b := h.match_side cut sp kl.reverse jl.reverse r
     have c := same.elim id (fun t => a.trans (t.trans b.symm))
-    exact ⟨⟨sp.1,sp.2.1,sp.2.2.1,.inl ⟨(h.keep a).mp l,(h.keep b).mp r⟩⟩,
-      c,a,a.symm.trans (c.trans b)⟩
+    refine ⟨?_,c,a,a.symm.trans (c.trans b)⟩
+    by_cases m : A k.castSucc
+    · exact h.localSplit sp m (c.mp m) (a.mp m) (b.mp (c.mp m))
+    have n := mt c.mpr m
+    exact ⟨sp.1,sp.2.1,sp.2.2.1,.inl ⟨(h.keep m (mt a.mpr m)).mp l,(h.keep n (mt b.mpr n)).mp r⟩⟩
   · have a := h.match_side cut sp kl jl.reverse l
     have b := h.match_side cut sp kl.reverse jl r
     have c := same.elim id (fun t => a.trans (t.symm.trans b.symm))
-    exact ⟨⟨sp.1,sp.2.1,sp.2.2.1,.inr ⟨(h.keep a).mp l,(h.keep b).mp r⟩⟩,
-      c,c.trans b,b.symm.trans (c.symm.trans a)⟩
+    refine ⟨?_,c,c.trans b,b.symm.trans (c.symm.trans a)⟩
+    by_cases m : A k.castSucc
+    · exact h.localSplit sp m (c.mp m) (b.mp (c.mp m)) (a.mp m)
+    have n := mt c.mpr m
+    exact ⟨sp.1,sp.2.1,sp.2.2.1,.inr ⟨(h.keep m (mt a.mpr m)).mp l,(h.keep n (mt b.mpr n)).mp r⟩⟩
 
 end CompactPiece
 local instance (s : TunnelWallOrder first w.get) (i j : Fin w.length) :
@@ -98,15 +115,12 @@ local instance (s : TunnelWallOrder first w.get) (i j : Fin w.length) :
   unfold Split Inner InsideTunnel
   infer_instance
 
-/-- An uncovered terminal cut can be made free of all split pairs
-crossing it, with no change to either piece's internal order. -/
-theorem WordCut.repair (cut : WordCut i x y A) (term : TerminalRay s i)
-    (clear : ¬ Covered s i x A) (pair : Split s k j)
+/-- Compacting either piece removes each split crossing the cut. -/
+theorem CompactPiece.improve (h : CompactPiece s z A y) (cut : WordCut i x y A)
+    (pair : Split s k j)
     (crosses : ¬ (A k.castSucc ↔ A k.succ) ∨ ¬ (A k.castSucc ↔ A j.castSucc) ∨
       ¬ (A j.castSucc ↔ A j.succ)) :
-    ∃ z : TunnelWallOrder first w.get, CompactPiece s z A y ∧ splits z < splits s := by
-  obtain ⟨z,h⟩ := cut.compact term clear
-  refine ⟨z,h,?_⟩
+    splits z < splits s := by
   unfold splits
   apply Finset.card_lt_card
   refine ⟨fun _ m => Finset.mem_filter.mpr ⟨Finset.mem_univ _,
@@ -116,6 +130,15 @@ theorem WordCut.repair (cut : WordCut i x y A) (term : TerminalRay s i)
     (Finset.mem_filter.mp (sub (x := (k,j)) (Finset.mem_filter.mpr ⟨Finset.mem_univ _,pair⟩))).2
   obtain ⟨_,l,m,r⟩ := h.before cut after
   exact crosses.elim (fun n => n l) (fun alt => alt.elim (fun n => n m) (fun n => n r))
+
+/-- At an uncovered terminal cut we can preserve both internal orders. -/
+theorem WordCut.repair (cut : WordCut i x y A) (term : TerminalRay s i)
+    (clear : ¬ Covered s i x A) (pair : Split s k j)
+    (crosses : ¬ (A k.castSucc ↔ A k.succ) ∨ ¬ (A k.castSucc ↔ A j.castSucc) ∨
+      ¬ (A j.castSucc ↔ A j.succ)) :
+    ∃ z : TunnelWallOrder first w.get, CompactPiece s z A y ∧ splits z < splits s := by
+  obtain ⟨z,h⟩ := cut.compact term clear
+  exact ⟨z,h,h.improve cut pair crosses⟩
 
 def Straddles (k i j : Fin w.length) :=
   min k.val j.val ≤ i.val ∧ i.val ≤ max k.val j.val
