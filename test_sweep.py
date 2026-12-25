@@ -10,6 +10,25 @@ from sweep import sweep
 
 
 class SweepTest(TestCase):
+    def test_divided_pair_at_minimum_nesting(self):
+        word = "NNNWNNNENNN"
+        t = ((15, 16), (19, 20), (3, 4), (7, 8), (6, 11), (0, 5),
+             (18, 23), (12, 17), (13, 14), (21, 22), (1, 2), (9, 10))
+        orders = set(stacks(word))
+        self.assertIn(t, orders)
+        self.assertEqual(nesting(t), min(map(nesting, orders)))
+        self.assertEqual(set(splits(word, t)), {(0, 6), (1, 5), (2, 4),
+                                                 (8, 6), (9, 5), (10, 4)})
+        # Both sides of ray 5 have a gap between two singleton passages.
+        for g, ports in [(5, {2, 10}), (6, {1, 9}), (4, {3, 11}), (7, {0, 8})]:
+            self.assertEqual({a for a in range(len(t)) if inside(t, a, g)}, ports)
+        # The neighboring forks stop at the two endpoints of the word.
+        # Each endpoint can move through its enclosing ray.
+        for cut in [(3, 9, 11), (15, 17, 19)]:
+            u = exchange(t, cut)
+            self.assertIn(u, orders)
+            self.assertEqual(split_pairs(word, u), 5)
+
     def test_double_passage_repair(self):
         word = "NNNNNSNWES"
         before = ((9, 10), (12, 13), (6, 7), (20, 21), (0, 1), (4, 5),

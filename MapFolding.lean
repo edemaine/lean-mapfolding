@@ -48,6 +48,7 @@ import MapFolding.PackedGather
 import MapFolding.PackedStrand
 import MapFolding.PackedFlanks
 import MapFolding.PackedDeepFork
+import MapFolding.PackedBranch
 import MapFolding.PackedCut
 import MapFolding.PackedUniform
 import MapFolding.PackedForest

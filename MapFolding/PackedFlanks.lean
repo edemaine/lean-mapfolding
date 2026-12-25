@@ -154,6 +154,26 @@ private theorem InteriorSegment.extend {b : Column w} {S : Finset (Column w)}
 termination_by (b.val - a.val) + (a.val - b.val)
 decreasing_by all_goals simp; omega
 
+/-- With local chains on both pages the entire flank can be
+gathered, including pieces with exits only on the opposite page. -/
+theorem StrandEnd.gather (l : StrandEnd s g S p x) (r : StrandEnd s g S q y)
+    (ne : p ≠ q) (loc : ∀ k, LocalChains s g k) (d : Bool) :
+    Gather s g d (SideGroup s g S d) := by
+  refine ⟨fun _ m => m.1,fun _ _ _ => SideGroup.step l r ne,?_⟩
+  intro k a b oa ob ma nb
+  have order {k x} (e : StrandEnd s g S k x) (oa : Outlet s g k a) (ob : Outlet s g k b) :
+      Flank s d b a :=
+    (loc _).side_order e.exit oa ob ((e.at_side oa).mp ma) (mt (e.at_side ob).mpr nb)
+  obtain ⟨i,_,_,_⟩ := oa.link
+  obtain ⟨j,_,_,_⟩ := l.exit.link
+  obtain ⟨u,_,_,_⟩ := r.exit.link
+  rcases show k = p ∨ k = q by omega with rfl | rfl
+  · exact order l oa ob
+  · exact order r oa ob
+
+theorem StrandEnd.side_iff (h : StrandEnd s g S p x) (o : Outlet s g p a) :
+    SideGroup s g S d a ↔ Flank s d x a := h.at_side o
+
 /-- On either flank of a passage, the presence of an outlet on
 the ray page forces a second passage on that same flank. -/
 theorem FewestSplits.flank (minim : FewestSplits s)

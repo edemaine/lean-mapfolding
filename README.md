@@ -77,6 +77,10 @@ two disjoint passages between pages on each side of a deepest fork.
 [PackedDeepFork.lean](MapFolding/PackedDeepFork.lean) reduces completeness
 to finding a stack with fewer splits in that case.
 
+[PackedBranch.lean](MapFolding/PackedBranch.lean) breaks ties by nesting
+and finds an innermost branching tunnel with a cut separating two groups.
+Each group has exits on both pages and no internal link crosses the cut.
+
 [PackedCut.lean](MapFolding/PackedCut.lean) gives a sufficient repair
 criterion for the conjecture. [PackedForest.lean](MapFolding/PackedForest.lean)
 bounds the sizes of two branches of a split fork by counting rays leaving

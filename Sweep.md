@@ -738,6 +738,36 @@ in tunnel 10 are columns 1 and 6. No move in `cut_moves` applies.
 Moving both facing walls to the right absorbs columns 0 and 1 into
 tunnel 9 and leaves just the split of ray 5 across ray 9.
 
+### A cut in an innermost branching tunnel
+
+[PackedBranch.lean](MapFolding/PackedBranch.lean) breaks ties among
+stacks with the fewest splits by minimizing nesting. No stack can have
+a strict subset of the resulting containments, since deleting
+containments never adds a split pair. This suffices for the loose-page
+exchange and unrolling arguments above.
+
+Given a fork, choose an innermost tunnel `g` with incomparable exits
+on some page. All strictly inner tunnels pass both chain tests.
+If the failing page is loose and the opposite page passes, the
+only-child argument gives a contradiction. Otherwise the failing page
+has a ray, since at an inward turn all exits lie under the inner
+tunnel. Its ray is a deepest fork, so the two-passage theorem forces
+failure on the other page too. Thus both pages fail, and every ray at
+`g` is a deepest fork. Support guarantees at least one such ray.
+
+The chain tests below `g` make the same flank of a passage gatherable
+on both pages. Sort it to one side. This cannot change any containment,
+so all exit and fork relations survive. There is now a gap between the
+halves of `g` that cuts no inner tunnel and no word step internal to
+`g`. Each half has exits on both pages (`divided_exists`).
+
+Even a gap on both sides of a ray can occur at minimum nesting.
+In NNNWNNNENNN the two halves in each of tunnels 5 and 6 are singleton
+passages. The neighboring forks at rays 4 and 6 lack second passages
+in tunnels 4 and 7 respectively, because one column in each is a word
+endpoint. Either endpoint can move across its enclosing ray and save
+one split. The regression test enumerates all 252 stacks of this word.
+
 [PackedTerminalFork.lean](MapFolding/PackedTerminalFork.lean) calls a
 ray *terminal* if it has no split beneath it. A fork exists exactly
 when two distinct terminal rays split across the same ray. Descend
@@ -759,6 +789,10 @@ rays cannot split across the same ray.
 `solveAssignment_complete_of_passages` suffices with a repair that
 strictly reduces the split count whenever a deepest fork has two
 passages on each side.
+`solveAssignment_complete_of_divided` further restricts the repair to
+a fork with the cut above on an innermost branching side. The repair
+may either reduce the split count or delete containments without adding
+any.
 
 Build [check_forks.cpp](check_forks.cpp) with
 `g++ -std=c++17 -O3 check_forks.cpp -o /tmp/check_forks` and run

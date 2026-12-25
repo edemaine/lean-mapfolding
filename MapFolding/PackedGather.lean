@@ -306,6 +306,20 @@ theorem escape (h : Gather s g d A) (minim : FewestSplits s)
   obtain ⟨u,less⟩ := ex
   exact (opt u).not_gt less
 
+omit [DecidablePred A] in
+/-- Turn a nonempty gatherable group into a rank interval.
+The resulting order never adds a containment. -/
+theorem as_slice (h : Gather s g d A) (ma : A a) :
+    ∃ z : TunnelWallOrder first w.get, (∀ ⦃x y⦄, Inner z x y → Inner s x y) ∧
+      ∃ t, wallAt z false g < t ∧ t ≤ wallAt z true g ∧
+        ∀ x f, Slice z g d t (wallAt z f x) ↔ A x := by
+  classical
+  obtain ⟨z,keep,_,ord⟩ := h.sort (v := g)
+  have sub ⦃x y⦄ (k : Inner z x y) : Inner s x y := ((keep x y).mp k).1
+  refine ⟨z,sub,slice_exists ma ?_ ?_⟩
+  · exact fun _ m => (keep _ _).mpr ⟨h.inside m,fun _ gg => (gg.asymm gg).elim⟩
+  · exact fun _ _ mx yg => ord mx (sub yg)
+
 end Gather
 /-- No column between x and y in the word leaves the interior of g. -/
 def InteriorSegment (s : TunnelWallOrder first w.get) (g x y : Column w) :=

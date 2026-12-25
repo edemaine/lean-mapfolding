@@ -203,7 +203,7 @@ theorem Forest.constant (F : Forest s r) (chain : ∀ x p, ChainAt s x p)
   by_contra diff
   obtain ⟨z,sub⟩ := F.unroll chain
   have lost := (F.under a).resolve_left (fun e => diff (congrArg _ e))
-  apply (minim z (fun h => h.refine_copies sub)).not_gt
+  apply (minim z (fun _ _ h => ((sub _ _).mp h).1) (fun h => h.refine_copies sub)).not_gt
   unfold nesting
   apply Finset.card_lt_card
   refine ⟨fun m h => Finset.mem_filter.mpr ⟨Finset.mem_univ _,

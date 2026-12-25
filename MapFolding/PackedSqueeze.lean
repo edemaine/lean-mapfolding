@@ -15,11 +15,14 @@ variable {w : List Junction} {first : Bool} {s : TunnelWallOrder first w.get}
 def Shallow (s : TunnelWallOrder first w.get) :=
   ∀ t : TunnelWallOrder first w.get, nesting s ≤ nesting t
 
-/-- Minimize nesting subject to keeping fork freedom if it holds. -/
+/-- No strict subset of the containments is possible while keeping
+fork freedom if it holds. Both squeezing and unrolling only delete
+containments, so this also applies after minimizing split pairs. -/
 def ReducedNesting (s : TunnelWallOrder first w.get) :=
-  ∀ t : TunnelWallOrder first w.get, (ForkFree s → ForkFree t) → nesting s ≤ nesting t
+  ∀ t : TunnelWallOrder first w.get, (∀ ⦃a b⦄, Inner t a b → Inner s a b) →
+    (ForkFree s → ForkFree t) → nesting s ≤ nesting t
 
-theorem Shallow.reduced (h : Shallow s) : ReducedNesting s := fun t _ => h t
+theorem Shallow.reduced (h : Shallow s) : ReducedNesting s := fun t _ _ => h t
 
 theorem ForkFree.reduce (free : ForkFree s) :
     ∃ t : TunnelWallOrder first w.get, ForkFree t ∧ ReducedNesting t := by
@@ -27,7 +30,7 @@ theorem ForkFree.reduce (free : ForkFree s) :
   have ex : ∃ n, ∃ t : TunnelWallOrder first w.get, ForkFree t ∧ nesting t = n :=
     ⟨_,s,free,rfl⟩
   obtain ⟨t,ft,eq⟩ := Nat.find_spec ex
-  exact ⟨t,ft,fun z h => eq.trans_le (Nat.find_min' ex ⟨z,h ft,rfl⟩)⟩
+  exact ⟨t,ft,fun z _ h => eq.trans_le (Nat.find_min' ex ⟨z,h ft,rfl⟩)⟩
 
 theorem Split.mono {z : TunnelWallOrder first w.get} (sp : Split z i j)
     (sub : ∀ ⦃x y⦄, Inner z x y → Inner s x y) : Split s i j := by
@@ -189,7 +192,7 @@ private theorem cannot_shrink (minim : ReducedNesting s) (ok : e.Allowed s.toRan
     intro free i k j ij kj ne
     exact (free (ij.mono sub) (kj.mono sub) ne).imp
       (squeeze_split ok full keep sub) (squeeze_split ok full keep sub)
-  apply (minim z preserve).not_gt
+  apply (minim z sub preserve).not_gt
   unfold nesting
   apply Finset.card_lt_card
   refine ⟨fun _ m => Finset.mem_filter.mpr ⟨Finset.mem_univ _,sub (Finset.mem_filter.mp m).2⟩,?_⟩
