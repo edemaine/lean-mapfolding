@@ -61,6 +61,17 @@ import MapFolding.PackedRayCount
 import MapFolding.PackedGuarded
 import MapFolding.PackedGuardedExample
 import MapFolding.PackedPeakCut
+import MapFolding.SweepCredit
+import MapFolding.SweepDeath
+import MapFolding.SweepBirthCore
+import MapFolding.SweepBirth
+import MapFolding.SweepRead
+import MapFolding.SweepLanding
+import MapFolding.SweepMirror
+import MapFolding.SweepHistory
+import MapFolding.SweepProgress
+import MapFolding.SweepUpdate
+import MapFolding.SweepRemove
 import MapFolding.SweepEvents
 import MapFolding.SweepStationEvent
 import MapFolding.SweepRayEvent
