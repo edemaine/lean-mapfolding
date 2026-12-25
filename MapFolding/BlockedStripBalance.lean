@@ -2,7 +2,6 @@ import MapFolding.DiagramStrip
 import MapFolding.DiagramSlice
 import MapFolding.VerticalContact
 import MapFolding.RaySplice
-import Mathlib.Tactic
 
 /-! If an unmarked run hides rays inside a covered gap, its own
 balance can account for those rays. -/

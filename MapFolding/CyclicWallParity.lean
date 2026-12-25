@@ -1,5 +1,4 @@
 import MapFolding.TunnelInsertion
-import Mathlib.Tactic
 
 /-! The endpoints of a noncrossing perfect matching have opposite
 parity in their wall order. -/
