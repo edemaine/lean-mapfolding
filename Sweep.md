@@ -1204,6 +1204,19 @@ contribution vanishes, ruling out this case even at an arbitrary
 nonterminal ray.
 [PackedBandPartner.lean](MapFolding/PackedBandPartner.lean)
 
+Order the crossings between distinct children of an outermost column
+by their positions in the word. The neighbours of a deepest fork in
+this sequence have to fork as well. A premature departure to the
+parent is impossible by the preceding result. A departure to another
+outermost column would be an unspanned crossing and could not fork.
+[PackedChildSeries.lean](MapFolding/PackedChildSeries.lean)
+
+Consequently a fork at this level requires **two nested forks**.
+Indeed, between a deepest fork and a terminal descendant there must
+be a last fork on the way to the terminal ray. That last fork cannot
+itself be deepest.
+[PackedChildBarrier.lean](MapFolding/PackedChildBarrier.lean)
+
 **Remaining step.** `solveAssignment_complete_of_no_forks` uses the
 existing reduction to words beginning with N, ending with a ray and
 having no EW. For each such foldable word it suffices to find one

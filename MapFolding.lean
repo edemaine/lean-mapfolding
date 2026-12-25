@@ -61,6 +61,8 @@ import MapFolding.PackedRayCount
 import MapFolding.PackedGuarded
 import MapFolding.PackedGuardedExample
 import MapFolding.PackedPeakCut
+import MapFolding.PackedChildSeries
+import MapFolding.PackedChildBarrier
 import MapFolding.PackedFirstReturn
 import MapFolding.PackedOuterTurn
 import MapFolding.PackedBand
