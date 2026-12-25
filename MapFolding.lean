@@ -61,6 +61,7 @@ import MapFolding.PackedRayCount
 import MapFolding.PackedGuarded
 import MapFolding.PackedGuardedExample
 import MapFolding.PackedPeakCut
+import MapFolding.PackedRootReturns
 import MapFolding.PackedExposedPeak
 import MapFolding.PackedRootGraph
 import MapFolding.PackedRootIncidence

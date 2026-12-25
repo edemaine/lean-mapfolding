@@ -988,6 +988,19 @@ root and one ray splits across the other.
 [PackedExposedPeak.lean](MapFolding/PackedExposedPeak.lean) proves
 this in `Forest.same_page_visit`.
 
+[PackedRootReturns.lean](MapFolding/PackedRootReturns.lean) combines
+these tests. In a stack with the fewest splits, excluding either
+direction of consecutive return splits is equivalent to having no
+spanned crossings. In this case each root containing neither word
+endpoint meets both pages. At minimum containment the target on
+each page is unique.
+
+For reduced words, `FewestSplits.fork_return_or_same_root` leaves two
+possibilities for a fork. Either both directions of consecutive return
+splits occur, or three guarded rays lie within a single visit.
+Excluding one return direction and separating every such triple
+by a crossing suffices for acceptance with ray endpoints.
+
 **Remaining step.** `solveAssignment_complete_of_no_forks` uses the
 existing reduction to words beginning with N, ending with a ray and
 having no EW. For each such foldable word it suffices to find one
