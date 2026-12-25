@@ -61,6 +61,8 @@ import MapFolding.PackedRayCount
 import MapFolding.PackedGuarded
 import MapFolding.PackedGuardedExample
 import MapFolding.PackedPeakCut
+import MapFolding.PackedNestedVisit
+import MapFolding.PackedQuietVisit
 import MapFolding.PackedFanPartner
 import MapFolding.PackedFanSide
 import MapFolding.PackedForkVisit

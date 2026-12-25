@@ -1,4 +1,5 @@
 import MapFolding.PackedFanSlice
+import MapFolding.PackedFanSide
 
 /-! At a deepest fork, the contacts to either side of a chosen contact
 form intervals. Selecting all moving pieces that reach such an interval
@@ -65,7 +66,7 @@ theorem DeepFork.contact_interval (fork : DeepFork s j) (ej : Ends j x y)
     simp only [Flank, wallAt, BetweenWalls, Bool.false_eq_true, ↓reduceIte, Fin.lt_def]
       at ac bc oa ob oc ⊢ <;> omega
 
-theorem FanCut.slice_of_side (fan : FanCut s j x y A) (fork : DeepFork s j)
+theorem PartialFan.slice_of_side (fan : PartialFan s j x y A) (fork : DeepFork s j)
     (cv : StrictFanContact s j x y v) (sub : ∀ ⦃a⦄, B a → A a) (ny : ¬ B y)
     (closed : ∀ ⦃k a b⦄, Ends k a b → B a → A b → B b)
     (side : ∀ ⦃a⦄, StrictFanContact s j x y a → (B a ↔ Flank s d v a)) :
@@ -86,5 +87,12 @@ theorem FanCut.slice_of_side (fan : FanCut s j x y A) (fork : DeepFork s j)
   · intro a b c ca ma cb mb cc nc
     exact fork.contact_interval fan.step cv ca cb cc ((side ca).mp ma)
       ((side cb).mp mb) (mt (side cc).mpr nc)
+
+theorem FanCut.slice_of_side (fan : FanCut s j x y A) (fork : DeepFork s j)
+    (cv : StrictFanContact s j x y v) (sub : ∀ ⦃a⦄, B a → A a) (ny : ¬ B y)
+    (closed : ∀ ⦃k a b⦄, Ends k a b → B a → A b → B b)
+    (side : ∀ ⦃a⦄, StrictFanContact s j x y a → (B a ↔ Flank s d v a)) :
+    FanSlice s j x y B :=
+  fan.partialFan.slice_of_side fork cv sub ny closed side
 
 end MapFolding.RayDiagram.Sweep.Packed

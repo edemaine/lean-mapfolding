@@ -1121,6 +1121,21 @@ the first step back cannot be a terminal ray.
 [PackedForkVisit.lean](MapFolding/PackedForkVisit.lean) proves
 `DeepFork.no_fan` and `DeepFork.no_flank_visit`.
 
+Two more restrictions hold at a deepest fork in a stack with the fewest
+splits. First, the return cannot be **any** descendant ray. In that
+case the two boundary rays have the same page. Parity selects the
+contacts of the outer ray except those inside the returning ray.
+The missing contacts all lie inside the last contact, so the disjoint
+side used in the preceding argument is still available.
+[PackedNestedVisit.lean](MapFolding/PackedNestedVisit.lean)
+
+Second, even a turn can serve as the first return only if another step
+on its page leaves the interior of the last column of the visit, with
+both ends of that step outside the visit. Without such a step the
+return makes no contribution to the parity change on the exterior.
+This gives the same forbidden cut as a terminal return.
+[PackedQuietVisit.lean](MapFolding/PackedQuietVisit.lean)
+
 **Remaining step.** `solveAssignment_complete_of_no_forks` uses the
 existing reduction to words beginning with N, ending with a ray and
 having no EW. For each such foldable word it suffices to find one

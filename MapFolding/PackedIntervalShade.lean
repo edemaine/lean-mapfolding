@@ -106,15 +106,38 @@ theorem boundary_inner_add_eq_splitBit (rm : (w.get m).switchWalls = true)
   · have hno : ¬ Split s k m := fun sp => hp sp.2.2.1
     simp [hp, hno]
 
-/-- Zone-free jump formula for `visitShade`: for any two rays `i < j` and any
-word step `Ends k a b` with both endpoints outside `InVisit i j`, the sum of
-`visitShade s i j` at any walls of `a` and `b` equals
-`splitBit s k i + splitBit s k j` in `ZMod 2`. -/
-theorem visitShade_jump (lt : i.val < j.val)
-    (ri : (w.get i).switchWalls = true) (rj : (w.get j).switchWalls = true)
+/-- Page-gated boundary inner-parity change vanishes whenever both endpoints of
+the step agree on `Inner s · c`. -/
+theorem boundary_inner_add_eq_zero_of_iff (hiff : Inner s a c ↔ Inner s b c) :
+    (if k.val % 2 = m.val % 2 then
+      (if Inner s a c then (1 : ZMod 2) else 0) +
+      (if Inner s b c then (1 : ZMod 2) else 0)
+     else 0) = 0 := by
+  by_cases hp : k.val % 2 = m.val % 2
+  · simp only [hp, ↓reduceIte]
+    by_cases ha : Inner s a c
+    · have hb : Inner s b c := hiff.mp ha
+      simp only [ha, hb, ↓reduceIte]
+      decide
+    · have hb : ¬ Inner s b c := mt hiff.mpr ha
+      simp only [ha, hb, ↓reduceIte, add_zero]
+  · simp [hp]
+
+/-- Raw zone-free jump formula for `visitShade`: for any two steps `i < j`
+(rays or turns) and any word step `Ends k a b` with both endpoints outside
+`InVisit i j`, the sum of `visitShade s i j` at any walls of `a` and `b` equals
+the sum of page-gated boundary inner-parity changes at `i.succ` and `j.castSucc`. -/
+theorem visitShade_jump_raw (lt : i.val < j.val)
     (e : Ends k a b) (ha : ¬ InVisit i j a) (hb : ¬ InVisit i j b) (f g : Bool) :
     visitShade s i j (wallAt s f a) + visitShade s i j (wallAt s g b) =
-      splitBit s k i + splitBit s k j := by
+      (if k.val % 2 = i.val % 2 then
+        (if Inner s a i.succ then (1 : ZMod 2) else 0) +
+        (if Inner s b i.succ then (1 : ZMod 2) else 0)
+       else 0) +
+      (if k.val % 2 = j.val % 2 then
+        (if Inner s a j.castSucc then (1 : ZMod 2) else 0) +
+        (if Inner s b j.castSucc then (1 : ZMod 2) else 0)
+       else 0) := by
   have hwf : visitShade s i j (wallAt s f a) = visitShade s i j (wallAt s false a) := by
     cases f
     · rfl
@@ -145,8 +168,10 @@ theorem visitShade_jump (lt : i.val < j.val)
   have hsideL :
       (if k.val % 2 = i.val % 2 then P (strandWall s false i.succ) else 0) +
       (if k.val % 2 = i.val % 2 then P (strandWall s true i.succ) else 0) =
-      splitBit s k i := by
-    rw [← boundary_inner_add_eq_splitBit ri (.inr ⟨rfl, rfl⟩ : Ends i i.succ i.castSucc) e]
+      if k.val % 2 = i.val % 2 then
+        (if Inner s a i.succ then (1 : ZMod 2) else 0) +
+        (if Inner s b i.succ then (1 : ZMod 2) else 0)
+      else 0 := by
     by_cases h1 : k.val % 2 = i.val % 2
     · simp only [h1, ↓reduceIte]
       rw [← two_walls_eq_strands s i.succ P]
@@ -155,8 +180,10 @@ theorem visitShade_jump (lt : i.val < j.val)
   have hsideR :
       (if k.val % 2 = j.val % 2 then P (strandWall s false j.castSucc) else 0) +
       (if k.val % 2 = j.val % 2 then P (strandWall s true j.castSucc) else 0) =
-      splitBit s k j := by
-    rw [← boundary_inner_add_eq_splitBit rj (.inl ⟨rfl, rfl⟩ : Ends j j.castSucc j.succ) e]
+      if k.val % 2 = j.val % 2 then
+        (if Inner s a j.castSucc then (1 : ZMod 2) else 0) +
+        (if Inner s b j.castSucc then (1 : ZMod 2) else 0)
+      else 0 := by
     by_cases h2 : k.val % 2 = j.val % 2
     · simp only [h2, ↓reduceIte]
       rw [← two_walls_eq_strands s j.castSucc P]
@@ -176,7 +203,20 @@ theorem visitShade_jump (lt : i.val < j.val)
           (if k.val % 2 = i.val % 2 then P (strandWall s true i.succ) else 0)) +
         ((if k.val % 2 = j.val % 2 then P (strandWall s false j.castSucc) else 0) +
           (if k.val % 2 = j.val % 2 then P (strandWall s true j.castSucc) else 0)) := by ring
-    _ = splitBit s k i + splitBit s k j := congrArg₂ (· + ·) hsideL hsideR
+    _ = _ := congrArg₂ (· + ·) hsideL hsideR
+
+/-- Zone-free jump formula for `visitShade`: for any two rays `i < j` and any
+word step `Ends k a b` with both endpoints outside `InVisit i j`, the sum of
+`visitShade s i j` at any walls of `a` and `b` equals
+`splitBit s k i + splitBit s k j` in `ZMod 2`. -/
+theorem visitShade_jump (lt : i.val < j.val)
+    (ri : (w.get i).switchWalls = true) (rj : (w.get j).switchWalls = true)
+    (e : Ends k a b) (ha : ¬ InVisit i j a) (hb : ¬ InVisit i j b) (f g : Bool) :
+    visitShade s i j (wallAt s f a) + visitShade s i j (wallAt s g b) =
+      splitBit s k i + splitBit s k j := by
+  rw [visitShade_jump_raw lt e ha hb f g,
+      boundary_inner_add_eq_splitBit ri (.inr ⟨rfl, rfl⟩ : Ends i i.succ i.castSucc) e,
+      boundary_inner_add_eq_splitBit rj (.inl ⟨rfl, rfl⟩ : Ends j j.castSucc j.succ) e]
 
 theorem splitBit_eq_zero_of_not_split (h : ¬ Split s k m) : splitBit s k m = 0 := by
   unfold splitBit

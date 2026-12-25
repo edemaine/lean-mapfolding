@@ -12,6 +12,41 @@ variable {w : List Junction} {first : Bool} {s : TunnelWallOrder first w.get}
     {a b c u v x y : Column w} {i j k jL jR : Fin w.length} {d f : Bool}
     {A : Column w → Prop}
 
+/-- A fan cut relaxed to omit `split_cross`, allowing some split descendants
+under `y` to remain outside `A`. -/
+structure PartialFan (s : TunnelWallOrder first w.get) (j : Fin w.length)
+    (x y : Column w) (A : Column w → Prop) : Prop where
+  step : Ends j x y
+  ray : (w.get j).switchWalls = true
+  fixed : ¬ A x
+  moving : A y
+  flank : ∀ ⦃a : Column w⦄, A a → OnFlank s x y a
+  bridge : ∀ ⦃k : Fin w.length⦄ ⦃u v : Column w⦄, Ends k u v → ¬ A u → A v →
+    k.val % 2 = j.val % 2 ∧ (w.get k).switchWalls = true ∧ Under s u x ∧ Under s v y
+
+theorem FanCut.partialFan (h : FanCut s j x y A) : PartialFan s j x y A :=
+  ⟨h.step, h.ray, h.fixed, h.moving, h.flank, h.bridge⟩
+
+namespace PartialFan
+
+theorem wall_xy_ne (h : PartialFan s j x y A) : wallAt s false x ≠ wallAt s false y :=
+  wall_diff s h.step.different false false
+
+theorem not_mem_of_under (h : PartialFan s j x y A) (ux : Under s u x) : ¬ A u := by
+  intro mu
+  have ou := s.ordered u
+  have b1 := (ux.bounds false).1
+  have b2 := (ux.bounds true).2
+  rcases lt_or_gt_of_ne h.wall_xy_ne with lt | lt
+  · have := (h.flank mu).1 lt
+    simp only [wallAt, Fin.lt_def] at ou b2 this
+    omega
+  · have := (h.flank mu).2 lt
+    simp only [wallAt, depth, Fin.lt_def] at ou b1 this
+    omega
+
+end PartialFan
+
 private instance decidableBetweenWallsFS (u v t : Nat) : Decidable (BetweenWalls u v t) := by
   unfold BetweenWalls
   infer_instance
@@ -57,7 +92,7 @@ private theorem shade_add_eq_between (ha : ¬ InVisit jL jR a) (hb : ¬ InVisit 
   have hcb : c ≠ b := fun eq => hb (eq ▸ hin)
   exact lt_add_lt_eq_between_left (wall_diff s hca _ f1) (wall_diff s hcb _ f2)
 
-private theorem not_between_of_flank (fan : FanCut s j x y A)
+private theorem not_between_of_flank (fan : PartialFan s j x y A)
     (ma : A a) (mb : A b) (ux : Under s u x) (fa fb fu : Bool) :
     ¬ BetweenWalls (wallAt s fa a) (wallAt s fb b) (wallAt s fu u) := by
   have oa := s.ordered a
@@ -73,7 +108,7 @@ private theorem not_between_of_flank (fan : FanCut s j x y A)
     cases fa <;> cases fb <;>
       simp only [BetweenWalls, wallAt, depth, Fin.lt_def] at oa ob bu ha hb ⊢ <;> omega
 
-private theorem wall_lt_under_x_iff (fan : FanCut s j x y A)
+private theorem wall_lt_under_x_iff (fan : PartialFan s j x y A)
     (mc : A c) (ux : Under s u x) (fc fu : Bool) :
     (wallAt s fc c < wallAt s fu u) ↔ (wallAt s false y < wallAt s false x) := by
   have oc := s.ordered c
@@ -84,7 +119,7 @@ private theorem wall_lt_under_x_iff (fan : FanCut s j x y A)
   · have hc := (fan.flank mc).2 lt
     cases fc <;> simp only [wallAt, depth, Fin.lt_def] at oc bu hc lt ⊢ <;> constructor <;> omega
 
-private theorem shade_under_x_eq_zero (fan : FanCut s j x y A)
+private theorem shade_under_x_eq_zero (fan : PartialFan s j x y A)
     (lt : jL.val < jR.val) (page : jL.val % 2 = jR.val % 2)
     (sub : ∀ ⦃c⦄, InVisit jL jR c → A c)
     (ux : Under s u x) (t fu : Bool) :
@@ -109,12 +144,13 @@ private theorem shade_under_x_eq_zero (fan : FanCut s j x y A)
     rw [heven]
     rfl
 
-theorem fan_side_selection (fan : FanCut s j x y A) (ej : Ends j x y)
+theorem partialFan_side_selection (fan : PartialFan s j x y A) (ej : Ends j x y)
     (ei : Ends i u v) (ij : Split s i j) (vy : Inner s v y) (ux : Inner s u x)
     (lt : jL.val < jR.val)
     (ori : (j = jL ∧ i = jR ∧ x = jL.castSucc ∧ y = jL.succ ∧ v = jR.castSucc ∧ u = jR.succ) ∨
            (j = jR ∧ i = jL ∧ x = jR.succ ∧ y = jR.castSucc ∧ v = jL.succ ∧ u = jL.castSucc))
-    (sub : ∀ ⦃c⦄, InVisit jL jR c → A c) (d : Bool) :
+    (sub : ∀ ⦃c⦄, InVisit jL jR c → A c) (d : Bool)
+    (covers : ∀ ⦃a⦄, StrictFanContact s j x y a → Flank s d v a → A a) :
     ∃ B : Column w → Prop, (∀ ⦃a⦄, B a → A a) ∧ ¬ B y ∧
       (∀ ⦃k a b⦄, Ends k a b → B a → A b → B b) ∧
       (∀ ⦃a⦄, StrictFanContact s j x y a → (B a ↔ Flank s d v a)) := by
@@ -206,13 +242,9 @@ theorem fan_side_selection (fan : FanCut s j x y A) (ej : Ends j x y)
     rw [← hstep]
     exact hsh t f'
   · -- Equivalence `B a ↔ Flank s d v a` on `StrictFanContact s j x y a`
-    intro a ⟨ay, k, u', spk, ek, u'x⟩
+    intro a ca
+    rcases ca with ⟨ay, k, u', spk, ek, u'x⟩
     have hnotAu' : ¬ A u' := fan.not_mem_of_under (.inr u'x)
-    have hma : A a := by
-      have hcross := fan.split_cross spk
-      rcases ek with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · exact not_not.mp (mt hcross.mpr hnotAu')
-      · exact hcross.mpr hnotAu'
     by_cases hav : a = v
     · subst a
       constructor
@@ -296,7 +328,7 @@ theorem fan_side_selection (fan : FanCut s j x y A) (ej : Ends j x y)
           · assumption
           · exact absurd hbit (by decide)
       · intro hfl
-        refine ⟨hma, haV, ?_⟩
+        refine ⟨covers ⟨ay, k, u', spk, ek, u'x⟩ hfl, haV, ?_⟩
         intro t f
         rw [hshade_eq t f]
         congr 1
@@ -312,5 +344,22 @@ theorem fan_side_selection (fan : FanCut s j x y A) (ej : Ends j x y)
           rw [ite_eq_right (by omega)]; rfl
         · change wallAt s true v < wallAt s false a at hfl
           rw [ite_eq_left (by omega)]; rfl
+
+theorem fan_side_selection (fan : FanCut s j x y A) (ej : Ends j x y)
+    (ei : Ends i u v) (ij : Split s i j) (vy : Inner s v y) (ux : Inner s u x)
+    (lt : jL.val < jR.val)
+    (ori : (j = jL ∧ i = jR ∧ x = jL.castSucc ∧ y = jL.succ ∧ v = jR.castSucc ∧ u = jR.succ) ∨
+           (j = jR ∧ i = jL ∧ x = jR.succ ∧ y = jR.castSucc ∧ v = jL.succ ∧ u = jL.castSucc))
+    (sub : ∀ ⦃c⦄, InVisit jL jR c → A c) (d : Bool) :
+    ∃ B : Column w → Prop, (∀ ⦃a⦄, B a → A a) ∧ ¬ B y ∧
+      (∀ ⦃k a b⦄, Ends k a b → B a → A b → B b) ∧
+      (∀ ⦃a⦄, StrictFanContact s j x y a → (B a ↔ Flank s d v a)) :=
+  partialFan_side_selection fan.partialFan ej ei ij vy ux lt ori sub d fun _ ca _ => by
+    rcases ca with ⟨_, k, u', spk, ek, u'x⟩
+    have nu' : ¬ A u' := fan.not_mem_of_under (.inr u'x)
+    have hcross := fan.split_cross spk
+    rcases ek with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · exact not_not.mp (mt hcross.mpr nu')
+    · exact hcross.mpr nu'
 
 end MapFolding.RayDiagram.Sweep.Packed
