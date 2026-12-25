@@ -902,7 +902,7 @@ theorem check_contract (checked : check t.runs = true) (same : t.SameTurn)
 
 
 private theorem word_cons_two (a b : Run) (after : List Run) :
-    word (a :: b :: after) = a.marks.map (fun (_, mark) => if mark = .north then .north else .south) ++
+    word (a :: b :: after) = a.marks.map (fun (_, mark) => if mark = Ray.north then Junction.north else .south) ++
       (if b.height < a.height then Junction.east else .west) :: word (b :: after) := by simp [word]
 
 private theorem word_reindex_columns (runs : List Run) (column : Nat → Nat) :
