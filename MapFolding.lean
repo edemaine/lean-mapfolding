@@ -60,6 +60,7 @@ import MapFolding.PackedGrownPiece
 import MapFolding.PackedRayCount
 import MapFolding.PackedGuarded
 import MapFolding.PackedGuardedExample
+import MapFolding.PackedPeakCut
 import MapFolding.PackedCut
 import MapFolding.PackedUniform
 import MapFolding.PackedForest

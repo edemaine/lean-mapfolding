@@ -881,6 +881,30 @@ of the number of other rays. For example,
 [NNNNWENWNEN](MapFolding/PackedGuardedExample.lean) has a stack with
 three splits and passes `ForkPattern`, but only one ray is guarded.
 
+### Cuts between split pairs
+
+Call a junction *spanned* if it belongs to the closed interval between
+the indices of a split pair. The intervals from two terminal descendants
+to their common ancestor overlap. They cover every junction between the
+descendants, including the third guarded ray found above.
+[PackedPeakCut.lean](MapFolding/PackedPeakCut.lean) proves that the
+solver accepts if unspanned junctions in a minimum-split stack separate
+the guarded rays into groups of at most two
+(`solveWordCached_of_separators`).
+
+An unspanned junction need not be available at a ray. In NENWENWN,
+the W and E in the middle turn into the same outer tunnel. Neither
+inner tunnel can contain the other, since a ray cannot start between
+the two tunnels of a turn on its page. Thus the two adjacent rays stay
+inside the peak. Each must leave the tunnel on its other side, forcing
+splits (2, 0) and (5, 7) in every stack, with indices starting at zero.
+These cover all four rays. Lean verifies the forced splits, a stack
+leaving both central turns unspanned, and acceptance.
+
+The weaker conjecture that every minimum-split stack has at least
+one unspanned junction survived the finite search below. One such
+junction alone does not suffice for the separator theorem.
+
 **Remaining step.** `solveAssignment_complete_of_no_forks` uses the
 existing reduction to words beginning with N, ending with a ray and
 having no EW. For each such foldable word it suffices to find one
@@ -916,6 +940,9 @@ excluding EE, WW and EW, 3,914,115 of 6,926,694 words had a stack.
 No minimum-split fork was found. This is a finite experiment.
 With `--words`, supply whitespace-separated words on standard input to
 get the minimum split count (−1 for no stack) and a fork flag for each.
+Adding `--cuts` as the final argument replaces the fork test with a
+test for a minimum-split stack spanning every junction. Running
+`/tmp/check_forks 14 --cuts` found none in the same family.
 
 Run `python -B placement.py --cuts` to check the residual tests,
 compare fork detection and leaf profiles with the walk, check split

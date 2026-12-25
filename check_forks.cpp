@@ -1,5 +1,6 @@
 // Exhaustive check of the stronger conjecture in PackedTerminalFork.lean.
 // Build with g++ -O3 -std=c++17. Supply an upper length or --words on stdin.
+// Optional --cuts tests whether a minimum-split stack can span every junction.
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -33,6 +34,7 @@ void mark(Slots &faces, int x, int y, int index) {
 
 struct Search {
     const std::string &word;
+    bool checkCuts;
     static constexpr int impossible = std::numeric_limits<int>::max();
     int best = impossible;
     bool failed = false;
@@ -48,13 +50,23 @@ struct Search {
         return false;
     }
 
+    bool allSpanned(const Order &t) const {
+        Mask covered = 0;
+        int n = static_cast<int>(word.size());
+        for (int i = 0; i < n; ++i) if (ray(word[i]))
+            for (int j = i + 2; j < n; j += 2)
+                if (ray(word[j]) && (t.split(i, j) || t.split(j, i)))
+                    covered |= (Mask{1} << (j + 1)) - (Mask{1} << i);
+        return covered == (Mask{1} << n) - 1;
+    }
+
     void visit(const Order &t, int j, bool phase, int splits) {
         // Insertion preserves every comparison of old walls. Keep ties
-        // until one forked witness is known at the current minimum.
+        // until one failing witness is known at the current minimum.
         if (splits > best || (splits == best && failed) || best == 0) return;
         if (j == static_cast<int>(word.size())) {
             best = splits;
-            failed = splits >= 2 && fork(t);
+            failed = checkCuts ? allSpanned(t) : (splits >= 2 && fork(t));
             if (failed) witness = t;
             return;
         }
@@ -107,8 +119,8 @@ struct Search {
 };
 
 std::uint64_t tested = 0, foldable = 0, failures = 0;
-void check(const std::string &w, bool verbose) {
-    Search search{w};
+void check(const std::string &w, bool verbose, bool checkCuts) {
+    Search search{w, checkCuts};
     search.run();
     bool found = search.best != Search::impossible;
     ++tested;
@@ -123,30 +135,31 @@ void check(const std::string &w, bool verbose) {
     }
 }
 
-void extend(std::string &w, int n) {
+void extend(std::string &w, int n, bool checkCuts) {
     if (static_cast<int>(w.size()) == n) {
-        if (ray(w.back())) check(w, false);
+        if (ray(w.back())) check(w, false, checkCuts);
         return;
     }
     for (char c : {'N', 'S', 'E', 'W'}) {
         if (w.back() == 'E' && !ray(c)) continue;
         if (w.back() == 'W' && c == 'W') continue;
         w.push_back(c);
-        extend(w, n);
+        extend(w, n, checkCuts);
         w.pop_back();
     }
 }
 } // namespace
 
 int main(int argc, char **argv) {
-    if (argc != 2) return 2;
+    bool checkCuts = argc == 3 && std::string(argv[2]) == "--cuts";
+    if (argc != 2 && !checkCuts) return 2;
     std::string mode = argv[1];
     if (mode == "--words") {
         std::string w;
         while (std::cin >> w) {
             if (w.size() > maxLength || w.find_first_not_of("NSEW") != std::string::npos)
                 return 2;
-            check(w, true);
+            check(w, true, checkCuts);
         }
     } else {
         if (mode.empty() || mode.size() > 2 || mode.find_first_not_of("0123456789") != std::string::npos)
@@ -156,7 +169,7 @@ int main(int argc, char **argv) {
         std::string w = "N";
         std::cout << "through words foldable failures\n";
         for (int n = 3; n <= limit; ++n) {
-            extend(w, n);
+            extend(w, n, checkCuts);
             std::cout << n << ' ' << tested << ' ' << foldable << ' ' << failures << std::endl;
         }
     }
