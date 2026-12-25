@@ -24,7 +24,7 @@ private theorem rayLabel_surjective {j : Junction} (ray : j.switchWalls = true) 
   · cases ray
 
 private theorem not_equal_turn_infix {w : List Junction} (reduced : TurnContraction.NoEqualTurnPair w)
-    (east : Bool) : ¬ [if east then .east else .west, if east then .east else .west] <:+: w := by
+    (east : Bool) : ¬ [if east then Junction.east else .west, if east then Junction.east else .west] <:+: w := by
   rintro ⟨pre, post, read⟩
   exact reduced ⟨pre, post, east, by
     simpa only [List.append_assoc, List.cons_append, List.nil_append] using read.symm⟩
@@ -56,7 +56,7 @@ private theorem turnBlock_of_factor {b w : List Junction} (part : b <:+: w)
     exact (Junction.noConfusion (first.2.symm.trans next.1))
 
 private theorem split_next_ray (w : List Junction) (last : w.getLast?.any Junction.switchWalls = true) :
-    ∃ block j tail, w = block ++ j :: tail ∧ j.switchWalls = true ∧
+    ∃ (block : List Junction) (j : Junction) (tail : List Junction), w = block ++ j :: tail ∧ j.switchWalls = true ∧
       ∀ k ∈ block, k.switchWalls = false := by
   induction w with
   | nil => contradiction
@@ -186,7 +186,7 @@ private theorem doubleDescentValleyTail_of_west_east_east_west {w : List Junctio
   have noEast : Junction.east ∉ pre := by
     intro mem
     exact rays _ mem rfl
-  exact ⟨pre ++ [.west], rest, by simp, by simp [noEast], remaining⟩
+  exact ⟨pre ++ [Junction.west], rest, by simp, by simp [noEast], remaining⟩
 
 private theorem four_turn_pattern_after_known_cases {w : List Junction}
     (count : (w.filter (fun j => !j.switchWalls)).length = 4)
@@ -379,8 +379,8 @@ theorem HasClearFinishSplice.of_west_cone_and_exposed_factor {leading back : Lis
   obtain ⟨left, first, readLeft, validLeft, high⟩ := exists_of_no_east_with_highest_finish leading noEast
   obtain ⟨pre, last, valid, read, outside⟩ := shape.extreme_finish exposed
   obtain ⟨right, final, validRight, readRight, extreme⟩ :=
-    check_append_no_east_of_extreme_finish valid outside [.west] (by simp)
-  refine ⟨leading, back ++ [.west], ?_, ⟨left, first, validLeft, readLeft, .of_highest high⟩,
+    check_append_no_east_of_extreme_finish valid outside [Junction.west] (by simp)
+  refine ⟨leading, back ++ [Junction.west], ?_, ⟨left, first, validLeft, readLeft, .of_highest high⟩,
     ⟨right, final, validRight, readRight.trans (by rw [read]), .of_strict_extreme extreme⟩⟩
   rw [reverseWord_append]
   rfl
@@ -401,8 +401,8 @@ theorem HasClearFinishSplice.of_west_cone_and_enclosing_turn {leading back : Lis
 def WestEastWestEastValley (w : List Junction) : Prop :=
   ∃ left down floor up right : List RayMatching.Ray,
     left ≠ [] ∧ right ≠ [] ∧
-    w = valleyLabels left ++ [.west] ++ valleyLabels down ++ [.east] ++ valleyLabels floor ++
-      [.west] ++ valleyLabels up ++ [.east] ++ valleyLabels right
+    w = valleyLabels left ++ [Junction.west] ++ valleyLabels down ++ [Junction.east] ++ valleyLabels floor ++
+      [Junction.west] ++ valleyLabels up ++ [Junction.east] ++ valleyLabels right
 
 /-- The north-opening cases left after the finite certificates, the
 alternating valley constructions, and the finish splices. -/
