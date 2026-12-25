@@ -1217,6 +1217,87 @@ be a last fork on the way to the terminal ray. That last fork cannot
 itself be deepest.
 [PackedChildBarrier.lean](MapFolding/PackedChildBarrier.lean)
 
+### Counting branches on both sides of a cut
+
+The nested case can be excluded at the outermost level.
+[PackedRootLinear.lean](MapFolding/PackedRootLinear.lean) proves
+`Forest.crossChild_linear`. In a stack minimizing the number of splits,
+every ray joining two different child subtrees of an outermost column
+has linearly ordered split descendants. This result allows arbitrarily
+many levels of nesting inside each child.
+
+Cut the strict interior of a column `g` between children, forming two
+bands. The gates of either band form a forest ordered by containment
+on each page. Add a common root above the maximal gates. Each gate
+now represents an edge to its parent. Call a gate a *branch* if it has
+at least two immediate children. The gates of a ray between the bands
+have exactly the same ancestors and descendants on both sides, given
+by the split order. Any fork across the cut has a branch at or below
+it crossing the same cut.
+[PackedInsideStep.lean](MapFolding/PackedInsideStep.lean),
+[PackedBandBranch.lean](MapFolding/PackedBandBranch.lean) and
+[PackedSplitBranch.lean](MapFolding/PackedSplitBranch.lean)
+
+Label a vertex by the set of visits whose two gates include an odd
+number of edges on the path to the root. The root has the empty
+label. At a vertex, a visit uses a direction if exactly one of its
+gates lies in that direction, with the gate on the parent edge
+counted in the parent direction. Two visits have an *event* at the
+vertex if they share an odd number of directions. Each visit uses
+zero or two directions, so an event needs at least three directions.
+
+For each fixed pair of visits, every nonempty label has an even
+number of events. To see this, count shared directions at ends of
+edges with that label modulo two. An unpaired gate contributes
+equally at its two ends. At two gates paired by a visit, the two ends
+of one edge match the two ends of the other in label and contribution,
+with a swap for nested gates. The parity identity for two visits
+proves this matching. The extra root contributes only at the empty
+label.
+[PackedContactPair.lean](MapFolding/PackedContactPair.lean) and
+[PackedContactCollision.lean](MapFolding/PackedContactCollision.lean)
+
+Every branch joining the two bands has an event on **each** side.
+Take a visit leaving its strict descendants. Such a visit exists by
+strict insertion, and it may end at the branch itself. Take the
+immediate child containing its starting gate. Some other child is
+on one flank of this child. The slice move supplies a visit leaving
+the descendants on that flank. By the individual strand comparisons
+it either leaves the strict descendants altogether or reaches the
+first child. Either way the visits share exactly one direction.
+[PackedBranchEvent.lean](MapFolding/PackedBranchEvent.lean)
+
+If there is any branch across the cut, on some side a nonempty label
+occurs just once among these branches. Otherwise the number of
+nonempty label classes on the two sides together is at most the
+number of branches. The parity equations for these classes have
+a nonzero solution over the field of two elements. In the equality
+case every class has size two and one can select all branches.
+Give each step the sum of the selected branches at or below it.
+This weight is supported on steps between the bands and is nonzero
+at a deepest selected branch. The equation for each class implies
+that the weight agrees at the two gates of every visit. Following
+the word towards `g`, which belongs to neither band, forces every
+weight to be zero.
+[PackedParitySupport.lean](MapFolding/PackedParitySupport.lean),
+[PackedBandWeight.lean](MapFolding/PackedBandWeight.lean) and
+[PackedCutParity.lean](MapFolding/PackedCutParity.lean)
+
+The event at the unique occurrence must therefore repeat at an
+**exterior** gate. An exterior ray at an outermost `g` cannot branch
+by the unspanned crossing theorem. An exterior turn must reach `g`.
+Equality of the nonempty labels gives a visit from an ancestor of
+the internal branch to the turn. The two visits witnessing both
+events connect strict descendants of the internal branch to separate
+contacts below the turn. Those contacts exit beyond `g` on the same
+page. If the split intervals of the ancestor stayed under `g`, this
+would give two separated ends on the same page of a single visit
+containing `g`, which is impossible. At a root all split intervals
+do stay under `g`. For a deeper cut, the excursion beyond the outer
+end of a turn remains a possibility.
+[PackedCutCollision.lean](MapFolding/PackedCutCollision.lean) and
+[PackedCutExit.lean](MapFolding/PackedCutExit.lean)
+
 **Remaining step.** `solveAssignment_complete_of_no_forks` uses the
 existing reduction to words beginning with N, ending with a ray and
 having no EW. For each such foldable word it suffices to find one

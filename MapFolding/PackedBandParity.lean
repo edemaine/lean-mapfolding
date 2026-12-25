@@ -13,7 +13,7 @@ variable {w : List Junction} {first : Bool} {s : TunnelWallOrder first w.get}
     {a b c x y u v : Column w}
     {n p : Fin w.length} {z r : Column w} {d : Bool}
 
-private theorem sum_bits_iff (g : BandGate B j y) (gate : BandGate B k a)
+theorem sum_bits_iff (g : BandGate B j y) (gate : BandGate B k a)
     (jk : j ≠ k) (f : Bool) :
     bandBit s j y k a false f + bandBit s j y k a true f = 1 ↔ BandUnder s k a j y := by
   by_cases page : j.val % 2 = k.val % 2
