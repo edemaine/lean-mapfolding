@@ -51,6 +51,62 @@ a checked ray diagram for either initial seam.
 on every nonempty map, and `remainingNorthAfterForks`, the last
 case of the earlier reduction.
 
+## Running the solver
+
+Use [FastSearch.lean](MapFolding/FastSearch.lean) for execution.
+It exposes the map procedure `solveAssignmentFast` and a word procedure
+that takes the minority direction at each junction. For example, after
+`lake build +MapFolding.FastSearch:olean`, try the following in Lean.
+
+```lean
+import MapFolding.FastSearch
+
+open MapFolding MapFolding.GluingCandidate
+
+#eval solveWordFast [.east, .north, .west, .south]  -- true
+#eval solveWordFast [.north, .east, .west, .south]  -- false
+
+def allValleys : Assignment 2 := ⟨fun _ => false, fun _ _ => false⟩
+#eval solveAssignmentFast allValleys                -- false
+```
+
+A stack scan cancels adjacent equal turns (EE or WW), including
+pairs created by earlier cancellations. The solver then trims turns
+before the first ray and after the last. On the resulting word it
+rejects an adjacent EW, accepts when no E precedes a W, and otherwise
+runs the cached search on that word. The fallback can be expensive.
+For a core of length `k`, the strip cache alone has
+`(k + 2)^4 * (4*k + 3)^2` Boolean entries.
+
+[`solveAssignmentFast_eq`](MapFolding/FastCorrectness.lean) proves that
+this gives the same answer as `solveAssignment`. The corresponding
+`solveAssignmentFastWork_correct` bounds the cost of the metered
+procedure by `4000000065 * (n + 1)^9` for `n + 1` columns.
+[FastCost.lean](MapFolding/FastCost.lean) charges for decoding,
+cancellation, trimming and the final scan. The more precise bound is
+`65 * n + 12 + 4000000000 * (k + 1)^9` for a reduced core of length `k`.
+If the scan decides the word, the bound is just `65 * n + 12`.
+This includes every core with at most four letters, so it applies to
+all maps with at most five columns. Import `MapFolding.FastCorrectness`
+for the proofs.
+
+### Checking small inputs
+
+The following test compares the executable and metered solvers, checks
+the linear bound and independently enumerates all layer orders. It
+covers all 9,362 fully labeled inputs with one through five columns,
+of which 674 are foldable.
+
+```sh
+lake build +MapFolding.FastCost:olean
+lake env lean -j1 -M2048 --run checks/Small.lean | python -B checks/check_small.py
+```
+
+[Small.lean](checks/Small.lean) outputs the accepted labels.
+[check_small.py](checks/check_small.py) enumerates permutations of the
+squares, rejects crossings and reads off the labels from each surviving
+permutation. The check compares the actual label sets at each width.
+
 ## Completeness
 
 [`solveAssignment_complete`](MapFolding/PackedCompleteness.lean) proves
