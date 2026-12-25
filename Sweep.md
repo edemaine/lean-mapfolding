@@ -1043,6 +1043,84 @@ least one of these two subtrees omits the other nonterminal crossing.
 Deleting that subtree leaves a nonterminal crossing in a strictly
 shorter sequence, contradicting induction.
 
+[PackedReturnShade.lean](MapFolding/PackedReturnShade.lean) supplies
+the local move. For the visit between a nonterminal crossing `j` and
+a terminal one `i`, count the visit walls below a column modulo two.
+Both walls of a column outside the visit give the same parity. Internal
+links preserve it, since the visit walls pair off on either page
+except at its attachments. At a link leaving the zone, the attachment
+at `i` contributes nothing by terminality. The attachment at `j`
+contributes one precisely for a strict descendant of `j`.
+
+If `i` is a descendant, take the visit together with the odd columns
+in its zone and apply the outside insertion
+([PackedReturnRestriction.lean](MapFolding/PackedReturnRestriction.lean)).
+Otherwise take only the odd columns outside the visit. This gives the
+strict insertion even if the two crossings are on different pages
+([PackedOpenVisit.lean](MapFolding/PackedOpenVisit.lean)).
+
+**Every crossing between outermost tunnels is unspanned** at minimum
+split count. [PackedZoneReturns.lean](MapFolding/PackedZoneReturns.lean)
+combines both moves with descent. In particular,
+`FewestSplits.split_enclosure` puts all columns between and including
+the two ends of a split under a common tunnel. The first alternative of
+`FewestSplits.fork_return_or_same_root` is impossible. A fork would
+require three guarded rays in the same visit, with every junction
+between them spanned.
+
+### Working inside an enclosing tunnel
+
+The parity calculation extends to an arbitrary interval of columns
+bounded by two rays. For a step with both columns outside the interval,
+parity changes exactly when the step splits across an odd number of
+the two boundary rays. In particular, for two terminal boundary rays,
+parity is constant on each exterior piece. See
+[PackedIntervalShade.lean](MapFolding/PackedIntervalShade.lean).
+
+[PackedFlankVisit.lean](MapFolding/PackedFlankVisit.lean) applies this
+identity to the part of the word that stays entirely on one side of
+a fixed column `x`. If the word enters this side at a nonterminal ray
+`j` incident to `x` and leaves it at a terminal ray `i`, then `i`
+splits across `j` and `j` has no split ancestor. The same holds in
+reverse. [PackedStrictEscape.lean](MapFolding/PackedStrictEscape.lean)
+gives a complementary restriction. A region on that side containing
+all columns strictly inside the other end `y`, but excluding `y`
+itself, must have a visit from a strict descendant to an exit other
+than a strict descendant.
+
+### Separating one branch of a fork
+
+It is enough to move a nonempty portion of the strict contacts if
+their walls are consecutive among the contact walls. Insert the moving
+columns inside `x`, just beyond the last fixed contact toward `y`.
+A stationary link separating two fixed contacts would have to separate
+their moving mates too. Its end between the moving contacts would then
+violate consecutiveness. The insertion is therefore valid, and the
+relocation argument rules out new splits.
+[PackedFanSlice.lean](MapFolding/PackedFanSlice.lean) and
+[PackedSliceMove.lean](MapFolding/PackedSliceMove.lean) prove this test.
+
+Suppose the outer ray and its descendants cut off a set on one side
+of a deepest fork. Follow the word into the set at the outer ray.
+The next exit must be a descendant. Reaching a word endpoint instead
+would let the other pieces move by strict insertion.
+[PackedFanPartner.lean](MapFolding/PackedFanPartner.lean)
+
+Count the walls of each strand separately over that visit. On each
+side of its last contact, these parities select whole pieces of the
+moving set. Some other contact is disjoint from the last one, since
+otherwise all the contacts would form a chain. On its side the
+selected contacts occupy a consecutive interval by the chain property
+below each contact. Moving those pieces saves a split.
+[PackedFanSide.lean](MapFolding/PackedFanSide.lean) and
+[PackedForkSide.lean](MapFolding/PackedForkSide.lean) give the selection.
+
+Thus neither side of a deepest fork admits such a cut. In particular,
+when the word enters one side of a fixed column at a deepest fork,
+the first step back cannot be a terminal ray.
+[PackedForkVisit.lean](MapFolding/PackedForkVisit.lean) proves
+`DeepFork.no_fan` and `DeepFork.no_flank_visit`.
+
 **Remaining step.** `solveAssignment_complete_of_no_forks` uses the
 existing reduction to words beginning with N, ending with a ray and
 having no EW. For each such foldable word it suffices to find one

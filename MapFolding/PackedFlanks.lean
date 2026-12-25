@@ -114,7 +114,7 @@ theorem localChains_of_inner (ih : ∀ c, Inner s c g → ChainAt s c p) :
   · exact .inl (.inr ac)
   exact ih c cg (l.descend ac cg) (r.descend bc cg)
 
-private theorem LocalChains.side_order (h : LocalChains s g p)
+theorem LocalChains.side_order (h : LocalChains s g p)
     (ox : Outlet s g p x) (oa : Outlet s g p a) (ob : Outlet s g p b)
     (ax : Flank s d x a) (bx : ¬ Flank s d x b) : Flank s d b a := by
   have no : ¬ (Inner s x b ∧ Inner s a b) := fun k =>
