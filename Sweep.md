@@ -699,6 +699,18 @@ stack with no split fork. A repair can increase nesting arbitrarily.
 claim. In every stack minimizing the split count, two distinct terminal
 rays cannot split across the same ray.
 
+Build [check_forks.cpp](check_forks.cpp) with
+`g++ -std=c++17 -O3 check_forks.cpp -o /tmp/check_forks` and run
+`/tmp/check_forks 14` to test that stronger claim. The search inserts
+one pair of walls at a time. It prunes by split count because inserting
+walls preserves every split already present. It checks ties for a fork
+and prints an offending order if one exists at the final minimum.
+For lengths 3 through 14, starting with N, ending with N or S and
+excluding EE, WW and EW, 3,914,115 of 6,926,694 words had a stack.
+No minimum-split fork was found. This is a finite experiment.
+With `--words`, supply whitespace-separated words on standard input to
+get the minimum split count (−1 for no stack) and a fork flag for each.
+
 Run `python -B placement.py --cuts` to check the residual tests,
 compare fork detection and leaf profiles with the walk, check split
 levels on passing stacks and search for improvements in the 5,914-word
