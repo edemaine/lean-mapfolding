@@ -51,6 +51,10 @@ import MapFolding.PackedDeepFork
 import MapFolding.PackedBranch
 import MapFolding.PackedFacingPassages
 import MapFolding.PackedEndpointEscape
+import MapFolding.PackedWordCut
+import MapFolding.PackedInsert
+import MapFolding.PackedRejoin
+import MapFolding.PackedCompactPiece
 import MapFolding.PackedRayCount
 import MapFolding.PackedCut
 import MapFolding.PackedUniform
