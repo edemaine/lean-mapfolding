@@ -1,5 +1,5 @@
 import MapFolding.DiagramStrip
-import MapFolding.GluingEncoding
+import MapFolding.NenwsGluing
 import MapFolding.CoordinateOrder
 import MapFolding.SingleRun
 import MapFolding.ComponentAssembly
@@ -77,12 +77,7 @@ theorem news_not_flatFoldable : ¬ FlatFoldable (Assignment.fromJunctions false 
 theorem news_rejected : GluingCandidate.solveWordCached newsWord = false :=
   GluingCandidate.solveWordCached_reject_eastWestBetweenRays news_has_ray_bounds
 
-private abbrev nenwsWord : List Junction := [.north, .east, .north, .west, .south]
-
-private def nenwsMiddle : RayDiagram.Run := ⟨3, 0, 0, [(2, .north)]⟩
-
-private def nenwsDiagram : List RayDiagram.Run :=
-  [⟨1, 3, 1, [(2, .north)]⟩, nenwsMiddle, ⟨0, 5, 2, [(4, .south)]⟩]
+open NenwsGluing (nenwsWord nenwsMiddle nenwsDiagram)
 
 /-- The middle north marker of NENWS bounds two unconstrained segments
 in a checked ray diagram. Deleting it gives NEWS, which does not fold. -/
@@ -95,7 +90,7 @@ theorem nenws_unconstrained_ray_deletion :
   let rank : Ranking 6 := fun (row, col) =>
     if row = 0 then ([6, 7, 8, 5, 11, 0] : List (Fin 12)).get col
     else ([3, 10, 9, 4, 2, 1] : List (Fin 12)).get col
-  exact ⟨by decide, by decide, by decide, by decide,
+  exact ⟨NenwsGluing.nenwsDiagram_word, NenwsGluing.nenwsDiagram_check, by decide, by decide,
     ⟨rank, (checkStack_iff (Assignment.fromJunctions false nenwsWord.get) rank).mp (by decide)⟩,
     news_not_flatFoldable⟩
 
