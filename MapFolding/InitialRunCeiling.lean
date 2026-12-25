@@ -220,7 +220,7 @@ open GluingCandidate RayDiagram RayDiagram.Segment RayFaceAccounting
   StackAssembly TunnelInsertion
 
 private def initialRunLetters (r : Run) (tail : List Run) : List Junction :=
-  RayDiagram.word [r] ++ tail.head?.toList.map (fun next => if next.height < r.height then .east else .west)
+  RayDiagram.word [r] ++ tail.head?.toList.map (fun next => if next.height < r.height then Junction.east else .west)
 
 private theorem word_cons_initial_run (r : Run) (tail : List Run) :
     RayDiagram.word (r :: tail) = initialRunLetters r tail ++ RayDiagram.word tail := by

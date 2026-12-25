@@ -107,7 +107,7 @@ private theorem last_run_shape (order : WordDrawingOrder x height)
         [if a.height > b.height then Junction.east else .west] ++
         b.marks.map (fun m : Mark => if m.2 = .north then Junction.north else .south) ++
         [if b.height > c.height then Junction.east else .west] ++
-        c.marks.map (fun m : Mark => if m.2 = .north then .north else .south) ++
+        c.marks.map (fun m : Mark => if m.2 = .north then Junction.north else .south) ++
         [if c.height > d.height then Junction.east else .west]
       have frontLen : front.length = offset := by simp [front,offset]; omega
       rw [← frontLen]
@@ -1857,7 +1857,7 @@ private theorem exposed_suffix_of_positioned_ascent (order : WordDrawingOrder x 
   obtain ⟨coversC,coversD,_⟩ := nested_valley_coverage order injective checked drawn floorFoot footEntry entryFar
   have wordRead := (word_drawWord_of_order order).symm.trans (congrArg RayDiagram.word drawn)
   let tag (mark : Mark) : Junction := if mark.2 = .north then .north else .south
-  have form : word = (am.map tag ++ [.east]) ++ bm.map tag ++ ([.west] ++ cm.map tag ++ [.east] ++ dm.map tag) := by
+  have form : word = (am.map tag ++ [Junction.east]) ++ bm.map tag ++ ([Junction.west] ++ cm.map tag ++ [Junction.east] ++ dm.map tag) := by
     simpa [RayDiagram.word,a,b,c,d,tag,List.append_assoc] using wordRead
   have floorRun : RayRun word (am.length+1) bm.length := ⟨by
     have size := congrArg List.length form
@@ -2002,13 +2002,13 @@ private theorem exposed_suffix_of_positioned_ascent (order : WordDrawingOrder x 
   refine ⟨suffix,fun j earlier => ?_⟩
   change j.val < suffix.start at earlier
   rw [starts] at earlier
-  let pre := am.map tag ++ [.east] ++ bm.map tag
+  let pre := am.map tag ++ [Junction.east] ++ bm.map tag
   have bound : j.val < pre.length := by
     have h := floorRange.2
     simp [pre]
     omega
   have read : word[j.val]? = some pre[j.val] := by
-    have shape : word = pre ++ ([.west] ++ cm.map tag ++ [.east] ++ dm.map tag) := by
+    have shape : word = pre ++ ([Junction.west] ++ cm.map tag ++ [Junction.east] ++ dm.map tag) := by
       simpa [pre,List.append_assoc] using form
     rw [congrArg (fun w : List Junction => w[j.val]?) shape,List.getElem?_append_left bound,List.getElem?_eq_getElem bound]
   intro west
@@ -2033,8 +2033,8 @@ side. All preceding junctions are rays or east turns. -/
 theorem exposed_suffix_of_three_turn_rays_nested_match (first : Bool)
     (left pre underLast beyondLast ascent right : List Ray) (marked : right ≠ [])
     (fitLast : Arrangable 0 0 right underLast) (fitAscent : Arrangable 0 0 ascent.reverse (right ++ beyondLast)) :
-    let w := valleyLabels left ++ [.east] ++ valleyLabels (pre ++ (underLast ++ beyondLast)) ++
-      [.west] ++ valleyLabels ascent ++ [.east] ++ valleyLabels right
+    let w := valleyLabels left ++ [Junction.east] ++ valleyLabels (pre ++ (underLast ++ beyondLast)) ++
+      [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
     ∃ ordered : TunnelInsertion.ExposedSuffixOrder first w.get,
       ∀ j : Fin w.length, j.val < ordered.start → w.get j ≠ .west := by
   obtain ⟨floor,foot,entry,far,middle,last,checked,reads,loc,pos,ff,fe,ef,head,tail,hd,tl,nh,nt⟩ :=
@@ -2080,8 +2080,8 @@ theorem solveWordCached_sound_of_three_turn_rays (first : Bool)
 direction. The two intermediate runs may also contain rays. -/
 def ThreeTurnValleyWithMarkedEnds (w : List Junction) : Prop :=
   ∃ (left middle ascent right : List Ray), left ≠ [] ∧ right ≠ [] ∧
-    let shape := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
-      valleyLabels ascent ++ [.east] ++ valleyLabels right
+    let shape := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+      valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
     w = shape ∨ reverseWord w = shape
 
 theorem ThreeTurnValleyWithMarkedEnds.sound {w : List Junction}
@@ -2099,7 +2099,7 @@ theorem exposed_suffix_of_three_turn_valley_right_match (first : Bool)
     (left pre suffix right : List Ray) (marked : right ≠ [])
     (zero : balance suffix = 0) {v : Int} (fits : Arrangable 0 v right suffix) :
     let w : List Junction :=
-      valleyLabels left ++ [.east] ++ valleyLabels (pre ++ suffix) ++ [.west,.east] ++ valleyLabels right
+      valleyLabels left ++ [Junction.east] ++ valleyLabels (pre ++ suffix) ++ [Junction.west,Junction.east] ++ valleyLabels right
     ∃ ordered : TunnelInsertion.ExposedSuffixOrder first w.get,
       ∀ j : Fin w.length, j.val < ordered.start → w.get j ≠ .west := by
   obtain ⟨floor,foot,entry,far,last,checked,reads,loc,pos,floorFoot,footEntry,entryFar,
@@ -2155,13 +2155,13 @@ theorem accepted_and_folded_of_three_turn_rays_nested_prefix (first : Bool)
     (leading : List Junction) (clear : .west ∉ leading)
     (pre underLast beyondLast ascent right : List Ray) (marked : right ≠ [])
     (fitLast : Arrangable 0 0 right underLast) (fitAscent : Arrangable 0 0 ascent.reverse (right ++ beyondLast)) :
-    let w := leading ++ [.east] ++ valleyLabels (pre ++ (underLast ++ beyondLast)) ++
-      [.west] ++ valleyLabels ascent ++ [.east] ++ valleyLabels right
+    let w := leading ++ [Junction.east] ++ valleyLabels (pre ++ (underLast ++ beyondLast)) ++
+      [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
     solveWordCached w = true ∧ FlatFoldable (Assignment.fromJunctions first w.get) := by
-  let core := [.east] ++ valleyLabels (pre ++ (underLast ++ beyondLast)) ++
-    [.west] ++ valleyLabels ascent ++ [.east] ++ valleyLabels right
-  let target := leading ++ [.east] ++ valleyLabels (pre ++ (underLast ++ beyondLast)) ++
-    [.west] ++ valleyLabels ascent ++ [.east] ++ valleyLabels right
+  let core := [Junction.east] ++ valleyLabels (pre ++ (underLast ++ beyondLast)) ++
+    [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
+  let target := leading ++ [Junction.east] ++ valleyLabels (pre ++ (underLast ++ beyondLast)) ++
+    [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
   change solveWordCached target = true ∧ FlatFoldable (Assignment.fromJunctions first target.get)
   rw [show target = leading ++ core by simp [target,core,List.append_assoc]]
   obtain ⟨floor,foot,entry,far,middle,last,checked,reads,_⟩ :=
@@ -2187,8 +2187,8 @@ theorem accepted_and_folded_of_three_turn_valley_right_prefix (first : Bool)
     let w := leading ++ [Junction.east] ++ valleyLabels (pre ++ suffix) ++
       [Junction.west,Junction.east] ++ valleyLabels right
     solveWordCached w = true ∧ FlatFoldable (Assignment.fromJunctions first w.get) := by
-  let core : List Junction := [.east] ++ valleyLabels (pre ++ suffix) ++ [.west,.east] ++ valleyLabels right
-  let target := leading ++ [.east] ++ valleyLabels (pre ++ suffix) ++ [.west,.east] ++ valleyLabels right
+  let core : List Junction := [Junction.east] ++ valleyLabels (pre ++ suffix) ++ [Junction.west,Junction.east] ++ valleyLabels right
+  let target := leading ++ [Junction.east] ++ valleyLabels (pre ++ suffix) ++ [Junction.west,Junction.east] ++ valleyLabels right
   change solveWordCached target = true ∧ FlatFoldable (Assignment.fromJunctions first target.get)
   rw [show target = leading ++ core by simp [target,core,List.append_assoc]]
   obtain ⟨floor,foot,entry,far,last,checked,reads,_⟩ :=
@@ -2227,8 +2227,8 @@ def ArrangedNestedValleyPrefix (w : List Junction) : Prop :=
   ∃ (leading : List Junction) (pre underLast beyondLast ascent right : List Ray),
     .west ∉ leading ∧ right ≠ [] ∧ Arrangable 0 0 right underLast ∧
     Arrangable 0 0 ascent.reverse (right ++ beyondLast) ∧
-    let shape := leading ++ [.east] ++ valleyLabels (pre ++ (underLast ++ beyondLast)) ++
-      [.west] ++ valleyLabels ascent ++ [.east] ++ valleyLabels right
+    let shape := leading ++ [Junction.east] ++ valleyLabels (pre ++ (underLast ++ beyondLast)) ++
+      [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
     w = shape ∨ reverseWord w = shape
 
 theorem ArrangedNestedValleyPrefix.accepted_and_folded {w : List Junction}

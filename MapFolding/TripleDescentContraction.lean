@@ -31,13 +31,13 @@ theorem solveWordCached_of_placed_triple_descent_seam (first : Bool)
     (left earlier middle lower tail final : List Ray)
     (hasLeft : left ≠ []) (hasFinal : final ≠ [])
     (center : Arrangable 0 0 middle.reverse lower) :
-    let leading := valleyLabels left ++ [.east] ++ valleyLabels earlier
-    let removed := [Junction.east] ++ valleyLabels middle ++ [.east] ++ valleyLabels lower
-    let trailing := valleyLabels tail ++ [.west] ++ valleyLabels final
+    let leading := valleyLabels left ++ [Junction.east] ++ valleyLabels earlier
+    let removed := [Junction.east] ++ valleyLabels middle ++ [Junction.east] ++ valleyLabels lower
+    let trailing := valleyLabels tail ++ [Junction.west] ++ valleyLabels final
     ∀ (layout : TunnelWallOrder first (leading ++ removed ++ trailing).get),
       (blockLayout leading removed trailing layout).BlockSeamPlacement (blockSeam leading trailing (by simp [trailing])) →
-      solveWordCached (valleyLabels left ++ [.east] ++ valleyLabels earlier ++ [.east] ++
-        valleyLabels middle ++ [.east] ++ valleyLabels (lower ++ tail) ++ [.west] ++ valleyLabels final) = true := by
+      solveWordCached (valleyLabels left ++ [Junction.east] ++ valleyLabels earlier ++ [Junction.east] ++
+        valleyLabels middle ++ [Junction.east] ++ valleyLabels (lower ++ tail) ++ [Junction.west] ++ valleyLabels final) = true := by
   intro leading removed trailing layout placement
   have net : balance middle = balance lower := by
     simpa only [balance_reverse, Int.zero_add, Int.add_zero] using center.total_balance.symm
@@ -56,8 +56,8 @@ theorem solveWordCached_of_placed_triple_descent_seam (first : Bool)
     (removedLength ▸ evenRays.add (by decide : Even 2)) (counts ▸ evenRays) placement
   apply solveWordCached_of_contracted_triple_descent_valley first left earlier middle lower tail final
     hasLeft hasFinal center
-  have read : leading ++ trailing = valleyLabels left ++ [.east] ++ valleyLabels (earlier ++ tail) ++
-      [.west] ++ valleyLabels final := by
+  have read : leading ++ trailing = valleyLabels left ++ [Junction.east] ++ valleyLabels (earlier ++ tail) ++
+      [Junction.west] ++ valleyLabels final := by
     simp only [leading, trailing, valleyLabels, List.map_append, List.append_assoc]
   exact read ▸ folded
 
