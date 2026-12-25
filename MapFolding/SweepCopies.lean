@@ -124,4 +124,40 @@ theorem Order.planar (o : Order r b t n) (l : Link b t p a x) (k : Link b t p y 
       changed o l.symm k.symm (mate (.inr ⟨rfl,rfl⟩) (.inr ⟨rfl,rfl⟩)) xz.1 xz.2
   exact unchanged o ay az xy xz old
 
+/-- A link staying in its original block keeps both ends in one
+copy. For links leaving a block it suffices to keep the relative
+order of their endpoints there. -/
+theorem Order.planar_fixed (o : Order r b t n)
+    (l : b a = b x → t a = t x) (k : b y = b z → t y = t z)
+    (keep : ∀ ⦃u v c d⦄, ((u = a ∧ v = x) ∨ (u = x ∧ v = a)) →
+      ((c = y ∧ d = z) ∨ (c = z ∧ d = y)) →
+      b u ≠ b v → b c ≠ b d → b u = b c → t u ≠ t c →
+      (t u < t c ↔ r u < r c) ∧ (t c < t u ↔ r c < r u))
+    (old : ¬ Alternates (r a) (r x) (r y) (r z)) :
+    ¬ Alternates (n a) (n x) (n y) (n z) := by
+  by_cases eq : b a = b x
+  · refine o.planar (p := t y + t z) (.inl ⟨eq,l eq⟩) ?_ ?_ old
+    · by_cases e : b y = b z
+      · exact .inl ⟨e,k e⟩
+      · exact .inr ⟨e,rfl⟩
+    · rintro u v c d (⟨rfl,rfl⟩ | ⟨rfl,rfl⟩) _ _ ne <;> exfalso <;> apply ne <;> first | assumption | symm; assumption
+  by_cases eq' : b y = b z
+  · refine o.planar (p := t a + t x) (.inr ⟨eq,rfl⟩) (.inl ⟨eq',k eq'⟩) ?_ old
+    rintro u v c d _ (⟨rfl,rfl⟩ | ⟨rfl,rfl⟩) _ _ ne <;> exfalso <;> apply ne <;> first | assumption | symm; assumption
+  have cmp {u v c d} (h : (u = a ∧ v = x) ∨ (u = x ∧ v = a))
+      (g : (c = y ∧ d = z) ∨ (c = z ∧ d = y)) :
+      (n u < n c ↔ r u < r c) ∧ (n c < n u ↔ r c < r u) := by
+    by_cases same : b u = b c → t u = t c
+    · exact ⟨o.same same,o.same (fun e => (same e.symm).symm)⟩
+    push Not at same
+    have diff : b u ≠ b v := by rcases h with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩; exact eq; exact Ne.symm eq
+    have other : b c ≠ b d := by rcases g with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩; exact eq'; exact Ne.symm eq'
+    simpa only [o.cmp,same.1,lt_self_iff_false,eq_self,true_and,false_or,same.2,
+      Ne.symm same.2,false_and,or_false] using keep h g diff other same.1 same.2
+  have ay := cmp (.inl ⟨rfl,rfl⟩) (.inl ⟨rfl,rfl⟩)
+  have az := cmp (.inl ⟨rfl,rfl⟩) (.inr ⟨rfl,rfl⟩)
+  have xy := cmp (.inr ⟨rfl,rfl⟩) (.inl ⟨rfl,rfl⟩)
+  have xz := cmp (.inr ⟨rfl,rfl⟩) (.inr ⟨rfl,rfl⟩)
+  simpa only [alt,ay.1,ay.2,az.1,az.2,xy.1,xy.2,xz.1,xz.2] using old
+
 end MapFolding.RayDiagram.Sweep.Copies

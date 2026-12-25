@@ -680,6 +680,26 @@ opposite page. Between two consecutive rays this works in both
 directions, so either the shared tunnel is a leaf or **both** rays
 have a split beneath them. This property propagates along the run.
 
+[PackedGather.lean](MapFolding/PackedGather.lean) removes the need for
+the moving group to be consecutive in rank order. Select whole pieces
+of the word inside a tunnel, closed under steps that stay inside it.
+On each page require the selected exits to be nearer the facing wall
+than every unselected exit. Sort the selected tunnels to that side,
+retaining the old order within each part. Internal links in different
+parts now occupy disjoint blocks. Links leaving the tunnel retain
+their relative endpoint order on each page. The sort can remove
+containments but creates none. The new stack therefore still minimizes
+the split count. By the exchange rule the group must have an exit on
+the opposite page (`Gather.escape`).
+
+This forces a **contiguous segment of the word** joining opposite
+pages inside each tunnel of a ray with a split beneath it
+(`Split.through`). Otherwise select every piece of the interior with
+an exit on the ray's page. All exits on that page are selected and
+none on the other page are, so the order condition is automatic.
+This proves existence of a passage on each side. It leaves open
+whether different branches of a fork must have separate passages.
+
 [PackedTerminalFork.lean](MapFolding/PackedTerminalFork.lean) calls a
 ray *terminal* if it has no split beneath it. A fork exists exactly
 when two distinct terminal rays split across the same ray. Descend
