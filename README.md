@@ -6,6 +6,28 @@ It formalizes the gluing approach from Tom Morgan's
 [Map Folding, §§1–4 and Appendix A](https://erikdemaine.org/theses/tmorgan.pdf)
 and gives new proofs connecting ray diagrams and static stacks.
 
+## Illustrated guide
+
+Read the [combined PDF](output/pdf/TwoRowMapFolding.pdf) or either part separately.
+
+- [The proof](Proof.md) explains the gap in the original equivalence,
+  exhibits a folding of **ENWS**, and shows why deleting a marker between
+  two unconstrained gaps can change the answer. It describes the sweep from drawings to stacks
+  and the converse using a stack with the fewest split pairs.
+- [The algorithm](Algorithm.md) gives pseudocode from the crease labels to
+  the Boolean answer, including the coverage bit, cached strip checks,
+  station counts and order of the dynamic program.
+
+Both parts follow **NENWS** through a six-column example.
+[NenwsWalk.lean](MapFolding/NenwsWalk.lean) verifies the walk from layer
+ranks to drawing coordinates. [NenwsGluing.lean](MapFolding/NenwsGluing.lean)
+checks the four rows that suffice to witness acceptance.
+
+To regenerate the PDF from the Markdown and [SVG figures](figures/), run
+`python -B paper/build.py` here. The script uses Python 3.10+, Pandoc 3,
+Inkscape and LuaLaTeX with Libertinus and Inconsolata fonts. Use
+`-o path.pdf` to write a separate copy.
+
 ## Main theorem
 
 Run `lake build +MapFolding.Correctness:olean` from this directory to
@@ -1076,9 +1098,12 @@ See [Sweep.md](Sweep.md) for the general proof and the bounded search.
   run below it, and balancing the constrained segments.
 - [ThesisExamples.lean](MapFolding/ThesisExamples.lean) gives both a static
   stack and a ray diagram for **ENWS**, which §2.2.1 and Figure 2-8 describe as
-  nonfoldable. The last run in the checked ray diagram extends past the
-  east turn before reaching the south marker, leaving a gap in the downward
-  coverage of that segment. A second diagram checks why a gluing cut through
+  nonfoldable. [ThesisDiagnostics.lean](MapFolding/ThesisDiagnostics.lean)
+  checks that moving the start past the lower N makes the first gap
+  balance. The last run extends past the east turn before reaching S,
+  leaving part of the upper gap uncovered. The same file checks two
+  examples of injective matching from the discussion of Appendix A.
+  A second diagram checks why a gluing cut through
   a partially exposed gap must retain coverage information. The recurrence
   accepts checked trees for both diagrams and for a single straight run.
   The middle N of **NENWS** bounds two unconstrained segments in a checked

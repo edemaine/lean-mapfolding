@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 516 168" width="1032" height="336" font-family="Helvetica, Arial, sans-serif" stroke-linecap="round" stroke-linejoin="round" role="img" aria-labelledby="title desc">
+<title id="title">Why count splits first</title>
+<desc id="desc">Two layer orders for NWNENWN have eight tunnel containments each. On the left, A, C and D split across B. C also splits across D. On the right, only C splits across D. Each row is a pair of tunnels incident to one ray.</desc>
+<rect x="0" y="0" width="516" height="168" fill="#FFFFFF"/>
+<path d="M258 7L258 164" fill="none" stroke="#BDC9CF" stroke-width="0.75"/>
+<text x="127" y="13" font-size="11" text-anchor="middle" fill="#162F44" font-weight="bold">Four splits, no compatible drawing</text>
+<path d="M32 25L32 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="32" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">0</text>
+<path d="M46 25L46 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="46" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">1</text>
+<path d="M60 25L60 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="60" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">2</text>
+<path d="M74 25L74 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="74" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">3</text>
+<path d="M88 25L88 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="88" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">4</text>
+<path d="M102 25L102 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="102" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">5</text>
+<path d="M116 25L116 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="116" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">6</text>
+<path d="M130 25L130 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="130" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">7</text>
+<path d="M144 25L144 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="144" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">8</text>
+<path d="M158 25L158 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="158" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">9</text>
+<path d="M172 25L172 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="172" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">10</text>
+<path d="M186 25L186 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="186" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">11</text>
+<path d="M200 25L200 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="200" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">12</text>
+<path d="M214 25L214 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="214" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">13</text>
+<path d="M228 25L228 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="228" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">14</text>
+<path d="M242 25L242 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="242" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">15</text>
+<text x="12" y="35.6" font-size="11" text-anchor="middle" fill="#162F44" font-weight="bold">B</text>
+<rect x="144" y="25" width="98" height="14" fill="#E4ECF3"/>
+<path d="M144 25L144 39" fill="none" stroke="#162F44" stroke-width="1.65"/>
+<path d="M242 25L242 39" fill="none" stroke="#162F44" stroke-width="1.65"/>
+<text x="193.0" y="35.2" font-size="9.8" text-anchor="middle" fill="#162F44" font-weight="bold">2</text>
+<rect x="32" y="25" width="98" height="14" fill="#E4ECF3"/>
+<path d="M32 25L32 39" fill="none" stroke="#162F44" stroke-width="1.65"/>
+<path d="M130 25L130 39" fill="none" stroke="#162F44" stroke-width="1.65"/>
+<text x="81.0" y="35.2" font-size="9.8" text-anchor="middle" fill="#162F44" font-weight="bold">3</text>
+<text x="12" y="60.6" font-size="11" text-anchor="middle" fill="#006D71" font-weight="bold">D</text>
+<rect x="158" y="50" width="42" height="14" fill="#DDF3F0"/>
+<path d="M158 50L158 64" fill="none" stroke="#006D71" stroke-width="1.65"/>
+<path d="M200 50L200 64" fill="none" stroke="#006D71" stroke-width="1.65"/>
+<text x="179.0" y="60.2" font-size="9.8" text-anchor="middle" fill="#006D71" font-weight="bold">6</text>
+<rect x="74" y="50" width="42" height="14" fill="#DDF3F0"/>
+<path d="M74 50L74 64" fill="none" stroke="#006D71" stroke-width="1.65"/>
+<path d="M116 50L116 64" fill="none" stroke="#006D71" stroke-width="1.65"/>
+<text x="95.0" y="60.2" font-size="9.8" text-anchor="middle" fill="#006D71" font-weight="bold">7</text>
+<text x="12" y="85.6" font-size="11" text-anchor="middle" fill="#835000" font-weight="bold">C</text>
+<rect x="88" y="75" width="14" height="14" fill="#FBE9C9"/>
+<path d="M88 75L88 89" fill="none" stroke="#835000" stroke-width="1.65"/>
+<path d="M102 75L102 89" fill="none" stroke="#835000" stroke-width="1.65"/>
+<text x="95.0" y="85.2" font-size="9.8" text-anchor="middle" fill="#835000" font-weight="bold">4</text>
+<rect x="172" y="75" width="14" height="14" fill="#FBE9C9"/>
+<path d="M172 75L172 89" fill="none" stroke="#835000" stroke-width="1.65"/>
+<path d="M186 75L186 89" fill="none" stroke="#835000" stroke-width="1.65"/>
+<text x="179.0" y="85.2" font-size="9.8" text-anchor="middle" fill="#835000" font-weight="bold">5</text>
+<text x="12" y="110.6" font-size="11" text-anchor="middle" fill="#A43C23" font-weight="bold">A</text>
+<rect x="46" y="100" width="14" height="14" fill="#FBECE5"/>
+<path d="M46 100L46 114" fill="none" stroke="#A43C23" stroke-width="1.65"/>
+<path d="M60 100L60 114" fill="none" stroke="#A43C23" stroke-width="1.65"/>
+<text x="53.0" y="110.2" font-size="9.8" text-anchor="middle" fill="#A43C23" font-weight="bold">0</text>
+<rect x="214" y="100" width="14" height="14" fill="#FBECE5"/>
+<path d="M214 100L214 114" fill="none" stroke="#A43C23" stroke-width="1.65"/>
+<path d="M228 100L228 114" fill="none" stroke="#A43C23" stroke-width="1.65"/>
+<text x="221.0" y="110.2" font-size="9.8" text-anchor="middle" fill="#A43C23" font-weight="bold">1</text>
+<text x="126" y="154" font-size="10.8" text-anchor="middle" fill="#465F70" font-weight="bold">A and D split across B</text>
+<text x="389" y="13" font-size="11" text-anchor="middle" fill="#162F44" font-weight="bold">One split, compatible drawing</text>
+<path d="M294 25L294 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="294" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">0</text>
+<path d="M308 25L308 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="308" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">1</text>
+<path d="M322 25L322 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="322" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">2</text>
+<path d="M336 25L336 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="336" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">3</text>
+<path d="M350 25L350 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="350" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">4</text>
+<path d="M364 25L364 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="364" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">5</text>
+<path d="M378 25L378 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="378" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">6</text>
+<path d="M392 25L392 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="392" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">7</text>
+<path d="M406 25L406 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="406" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">8</text>
+<path d="M420 25L420 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="420" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">9</text>
+<path d="M434 25L434 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="434" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">10</text>
+<path d="M448 25L448 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="448" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">11</text>
+<path d="M462 25L462 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="462" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">12</text>
+<path d="M476 25L476 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="476" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">13</text>
+<path d="M490 25L490 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="490" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">14</text>
+<path d="M504 25L504 120" fill="none" stroke="#D9E3E6" stroke-width="0.52"/>
+<text x="504" y="134" font-size="8.4" text-anchor="middle" fill="#465F70">15</text>
+<text x="274" y="35.6" font-size="11" text-anchor="middle" fill="#162F44" font-weight="bold">B</text>
+<rect x="434" y="25" width="70" height="14" fill="#E4ECF3"/>
+<path d="M434 25L434 39" fill="none" stroke="#162F44" stroke-width="1.65"/>
+<path d="M504 25L504 39" fill="none" stroke="#162F44" stroke-width="1.65"/>
+<text x="469.0" y="35.2" font-size="9.8" text-anchor="middle" fill="#162F44" font-weight="bold">2</text>
+<rect x="294" y="25" width="126" height="14" fill="#E4ECF3"/>
+<path d="M294 25L294 39" fill="none" stroke="#162F44" stroke-width="1.65"/>
+<path d="M420 25L420 39" fill="none" stroke="#162F44" stroke-width="1.65"/>
+<text x="357.0" y="35.2" font-size="9.8" text-anchor="middle" fill="#162F44" font-weight="bold">3</text>
+<text x="274" y="60.6" font-size="11" text-anchor="middle" fill="#006D71" font-weight="bold">D</text>
+<rect x="364" y="50" width="42" height="14" fill="#DDF3F0"/>
+<path d="M364 50L364 64" fill="none" stroke="#006D71" stroke-width="1.65"/>
+<path d="M406 50L406 64" fill="none" stroke="#006D71" stroke-width="1.65"/>
+<text x="385.0" y="60.2" font-size="9.8" text-anchor="middle" fill="#006D71" font-weight="bold">6</text>
+<rect x="308" y="50" width="42" height="14" fill="#DDF3F0"/>
+<path d="M308 50L308 64" fill="none" stroke="#006D71" stroke-width="1.65"/>
+<path d="M350 50L350 64" fill="none" stroke="#006D71" stroke-width="1.65"/>
+<text x="329.0" y="60.2" font-size="9.8" text-anchor="middle" fill="#006D71" font-weight="bold">7</text>
+<text x="274" y="85.6" font-size="11" text-anchor="middle" fill="#835000" font-weight="bold">C</text>
+<rect x="322" y="75" width="14" height="14" fill="#FBE9C9"/>
+<path d="M322 75L322 89" fill="none" stroke="#835000" stroke-width="1.65"/>
+<path d="M336 75L336 89" fill="none" stroke="#835000" stroke-width="1.65"/>
+<text x="329.0" y="85.2" font-size="9.8" text-anchor="middle" fill="#835000" font-weight="bold">4</text>
+<rect x="378" y="75" width="14" height="14" fill="#FBE9C9"/>
+<path d="M378 75L378 89" fill="none" stroke="#835000" stroke-width="1.65"/>
+<path d="M392 75L392 89" fill="none" stroke="#835000" stroke-width="1.65"/>
+<text x="385.0" y="85.2" font-size="9.8" text-anchor="middle" fill="#835000" font-weight="bold">5</text>
+<text x="274" y="110.6" font-size="11" text-anchor="middle" fill="#A43C23" font-weight="bold">A</text>
+<rect x="448" y="100" width="14" height="14" fill="#FBECE5"/>
+<path d="M448 100L448 114" fill="none" stroke="#A43C23" stroke-width="1.65"/>
+<path d="M462 100L462 114" fill="none" stroke="#A43C23" stroke-width="1.65"/>
+<text x="455.0" y="110.2" font-size="9.8" text-anchor="middle" fill="#A43C23" font-weight="bold">0</text>
+<rect x="476" y="100" width="14" height="14" fill="#FBECE5"/>
+<path d="M476 100L476 114" fill="none" stroke="#A43C23" stroke-width="1.65"/>
+<path d="M490 100L490 114" fill="none" stroke="#A43C23" stroke-width="1.65"/>
+<text x="483.0" y="110.2" font-size="9.8" text-anchor="middle" fill="#A43C23" font-weight="bold">1</text>
+<text x="388" y="154" font-size="10.8" text-anchor="middle" fill="#465F70" font-weight="bold">Only C splits across D</text>
+</svg>

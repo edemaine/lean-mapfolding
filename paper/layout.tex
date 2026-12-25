@@ -1,0 +1,63 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[letterpaper,left=0.93in,right=0.93in,top=0.95in,bottom=0.90in,headheight=22pt,headsep=14pt,footskip=31pt]{geometry}
+\usepackage{amsmath,amssymb,mathtools,unicode-math}
+\setmainfont{LibertinusSerif}[Extension=.otf,UprightFont=*-Regular,BoldFont=*-Bold,ItalicFont=*-Italic,BoldItalicFont=*-BoldItalic,Numbers=Lining]
+\setsansfont{LibertinusSans}[Extension=.otf,UprightFont=*-Regular,BoldFont=*-Bold,ItalicFont=*-Italic,Scale=MatchLowercase]
+\setmonofont{Inconsolatazi4}[Extension=.otf,UprightFont=*-Regular,BoldFont=*-Bold,ItalicFont=*-Regular,ItalicFeatures={FakeSlant=0.15},Scale=0.93,HyphenChar=None]
+\setmathfont{LibertinusMath-Regular.otf}
+\usepackage{microtype}
+\usepackage{graphicx,xcolor,booktabs,longtable,array,calc,enumitem,caption,needspace}
+\usepackage{titlesec,fancyhdr,fvextra,upquote}
+\usepackage{hyperref,bookmark,xurl}
+\definecolor{ink}{HTML}{162F44}
+\definecolor{body}{HTML}{14202A}
+\definecolor{slate}{HTML}{495E6F}
+\definecolor{teal}{HTML}{006D71}
+\definecolor{hairline}{HTML}{BCD0D2}
+\hypersetup{unicode,colorlinks=true,linkcolor=teal,urlcolor=teal,citecolor=teal,pdftitle={Folding a two-row map in polynomial time},pdfsubject={A proof of the diagram criterion and a decision algorithm for static flat foldability}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4.5pt plus .5pt minus .5pt}
+\setlength{\emergencystretch}{2.3em}
+\linespread{1.055}
+\setlist{leftmargin=1.7em,topsep=.15em,itemsep=.18em,parsep=.15em}
+\setlist[itemize,1]{label=\textcolor{teal}{\small\textbullet}}
+\providecommand{\tightlist}{\setlength{\itemsep}{0.04em}\setlength{\parskip}{0pt}}
+\providecommand{\pandocbounded}[1]{#1}
+\newcommand{\real}[1]{#1}
+\setcounter{secnumdepth}{-1}
+\newcommand{\partnamehere}{The proof}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\color{slate}\sffamily\fontsize{9.5}{11}\selectfont Two-row map folding}
+\fancyhead[R]{\color{teal}\sffamily\fontsize{9.5}{11}\selectfont\partnamehere}
+\fancyfoot[R]{\color{ink}\sffamily\bfseries\small\thepage}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{hairline}\leaders\hrule height .48pt\hfill}}
+\renewcommand{\footrulewidth}{0pt}
+\fancypagestyle{opener}{\fancyhf{}\renewcommand{\headrulewidth}{0pt}\renewcommand{\headrule}{}\fancyfoot[R]{\color{ink}\sffamily\bfseries\small\thepage}}
+\titleformat{\section}{\color{ink}\bfseries\fontsize{24}{27}\selectfont}{}{0em}{}
+\titleformat{\subsection}{\color{ink}\bfseries\fontsize{16}{18}\selectfont}{}{0em}{}
+\titleformat{\subsubsection}{\color{teal}\sffamily\bfseries\fontsize{12.5}{15}\selectfont}{}{0em}{}
+\titleformat{\paragraph}[runin]{\color{ink}\bfseries}{}{0em}{}
+\titlespacing*{\section}{0pt}{0pt}{6pt}
+\titlespacing*{\subsection}{0pt}{11pt plus 1pt minus 2pt}{3pt}
+\titlespacing*{\subsubsection}{0pt}{8pt plus 1pt minus 1pt}{1pt}
+\titlespacing*{\paragraph}{0pt}{.3em}{.55em}
+\captionsetup{labelfont={bf,color=teal},font=small,labelsep=period,justification=raggedright,singlelinecheck=false,skip=5pt}
+\setlength{\intextsep}{10pt plus 2pt minus 2pt}
+\setlength{\textfloatsep}{11pt plus 2pt minus 2pt}
+\setlength{\abovedisplayskip}{6pt plus 1pt minus 1pt}
+\setlength{\belowdisplayskip}{6pt plus 1pt minus 1pt}
+\renewcommand\arraystretch{1.11}
+\setlength{\LTpre}{.45em}
+\setlength{\LTpost}{.4em}
+\setlength{\tabcolsep}{5pt}
+\newcounter{none}
+\newcommand{\codefont}{\small}
+\RecustomVerbatimEnvironment{verbatim}{Verbatim}{fontsize=\codefont,breaklines,breakanywhere,breaksymbolleft={},xleftmargin=1em,frame=leftline,framerule=1pt,rulecolor=\color{teal},framesep=6pt,formatcom=\color{ink}}
+\clubpenalty=10000
+\widowpenalty=10000
+\displaywidowpenalty=10000
+\raggedbottom
+\newcommand{\startpart}[2]{\clearpage\renewcommand{\partnamehere}{#2}\thispagestyle{opener}\noindent{\color{teal}\sffamily\bfseries\small #1}\par\vspace{4pt}}
+\begin{document}
+\color{body}
