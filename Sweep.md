@@ -1136,6 +1136,74 @@ return makes no contribution to the parity change on the exterior.
 This gives the same forbidden cut as a terminal return.
 [PackedQuietVisit.lean](MapFolding/PackedQuietVisit.lean)
 
+[PackedFirstReturn.lean](MapFolding/PackedFirstReturn.lean) locates the
+first such step strictly between a deepest fork and any one of its
+descendants. If it is a ray it has descendants of its own. If it is
+a turn it leads into a larger column. On the page of this turn,
+every exit from the smaller column goes outside the larger one or
+ends at the larger column via the turn itself. In particular the
+two columns have the same chain test on that page.
+[PackedOuterTurn.lean](MapFolding/PackedOuterTurn.lean)
+
+### Following a fork across a band
+
+Take any consecutive interval of wall ranks containing both walls
+of each column it meets. Call this a *band*. A column outside a band
+may surround the whole band. Each step between the band and its
+complement gives a gate, recorded by its page and inside column.
+A visit to the band pairs the entrance and exit gates.
+[PackedBand.lean](MapFolding/PackedBand.lean)
+
+Compare two visits with four distinct gates. Fix one row of each
+visit. At a gate of the second visit, count how many of the two
+endpoints of the first row are on that gate's page and below the
+second row. This count has the same parity at the two gates of the
+second visit. Indeed, the shade of the first row stays constant along
+the second row by noncrossing. At an exterior attachment its wall
+is beyond every wall of the band, so only the unmatched endpoints
+on that page contribute.
+[PackedBandStrand.lean](MapFolding/PackedBandStrand.lean) and
+[PackedBandCross.lean](MapFolding/PackedBandCross.lean)
+
+Suppose the word enters a band at a deepest fork in a stack with the
+fewest splits. If the exit gate encloses the entrance on its page, it
+inherits the two disjoint branches. The reverse nesting is impossible.
+In the remaining case, there must be a second visit joining a strict
+contact of the entrance to one of the exit. Otherwise parity would
+allow the strict contacts of the entrance to move together. On one side
+of this second visit there is another entrance contact, since the
+entrance forks. Some visit from that side must leave it, by the same
+argument with a consecutive group of contacts.
+[PackedBandEscape.lean](MapFolding/PackedBandEscape.lean)
+
+The individual row comparisons now give two conclusions. A visit
+returning to the entrance contacts must remain on the same side.
+A visit going through to the exit contacts must end disjointly from
+the second visit. Thus the exit has two disjoint contacts on its
+page. In particular, **a ray exit must itself fork**.
+[PackedBandParity.lean](MapFolding/PackedBandParity.lean) and
+[PackedBandPropagation.lean](MapFolding/PackedBandPropagation.lean)
+
+If the exit is a turn into a column containing the band, some
+descendant must require a trip outside that column, provided the other
+end of the entrance also lies inside it. Otherwise the two additional
+visits give disjoint ends on the same page of one visit containing
+that column, contradicting the nesting of the ends.
+[PackedVisitLimits.lean](MapFolding/PackedVisitLimits.lean)
+
+For a band consisting of a child of an outermost column and its
+subtree, the trip outside is impossible by the split interval theorem.
+Thus whenever the visit has a second gate it is another fork, and
+cannot be a descendant of the first.
+[PackedBandTurn.lean](MapFolding/PackedBandTurn.lean) proves
+`DeepFork.root_child_next`. This leaves the possibility of a
+return through an ancestor, which need not be a deepest fork.
+For a visit reaching a word endpoint, one extra unmatched wall per
+row occurs on the unused page. If the endpoint is a leaf, its
+contribution vanishes, ruling out this case even at an arbitrary
+nonterminal ray.
+[PackedBandPartner.lean](MapFolding/PackedBandPartner.lean)
+
 **Remaining step.** `solveAssignment_complete_of_no_forks` uses the
 existing reduction to words beginning with N, ending with a ray and
 having no EW. For each such foldable word it suffices to find one
