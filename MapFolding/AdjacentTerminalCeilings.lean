@@ -154,10 +154,10 @@ private theorem exists_terminal_roof_order {w : List Junction}
       GapOverlap x a b →
       if roof.forward then roof.start < x (gapRight w a) else x (gapLeft w a) < roof.start)
     (smaller : ∀ v : List Junction, drawingSize v < drawingSize w → CompatibleDrawingOrders v)
-    (size : drawingSize (word pre ++ [.west]) < drawingSize w)
+    (size : drawingSize (word pre ++ [Junction.west]) < drawingSize w)
     (first : Bool)
-    (embed : Gap (word pre ++ [.west]) → Gap w) (index : ∀ i, (embed i).val = i.val) :
-    let short := word pre ++ [.west]
+    (embed : Gap (word pre ++ [Junction.west]) → Gap w) (index : ∀ i, (embed i).val = i.val) :
+    let short := word pre ++ [Junction.west]
     let last := Fin.last short.length
     ∃ base : TunnelWallOrder first short.get,
       (∀ a b : Gap short, a ≠ last → b ≠ last →
@@ -170,7 +170,7 @@ private theorem exists_terminal_roof_order {w : List Junction}
       ∀ a : Gap short, a ≠ last → h (gapRun w (embed a)) < roof.height ∧
         ∀ r ∈ tail, h (gapRun w (embed a)) < r.height := by
   let v := word pre
-  let short := v ++ [.west]
+  let short := v ++ [Junction.west]
   let last := Fin.last short.length
   have valid := drawn ▸ checked
   have valid' : check (pre ++ ([roof] ++ tail)) = true := by
@@ -303,7 +303,7 @@ private theorem exists_layout_of_two_higher_final_runs {w : List Junction} {g : 
     (smaller : ∀ v : List Junction, drawingSize v < drawingSize w → CompatibleDrawingOrders v)
     (first : Bool) :
     ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
-  let short := word pre ++ [.west]
+  let short := word pre ++ [Junction.west]
   let q := Fin.last w.length
   let last := Fin.last short.length
   have valid := drawn ▸ checked
@@ -311,7 +311,7 @@ private theorem exists_layout_of_two_higher_final_runs {w : List Junction} {g : 
     have atEnd := word_snoc_unmarked pre.dropLast (pre.getLast nonempty) roof roofEmpty
     rwa [List.dropLast_append_getLast nonempty,
       ite_eq_right ((upper _ (List.getLast_mem nonempty)).trans low).not_gt] at atEnd
-  have fullRead : w = short ++ [.east] := by
+  have fullRead : w = short ++ [Junction.east] := by
     have atEnd := word_snoc_unmarked pre roof tip tipEmpty
     rw [ite_eq_left low, preRoof] at atEnd
     exact (word_drawWord_of_order order).symm.trans ((congrArg word drawn).trans (by
@@ -494,21 +494,21 @@ private theorem exists_layout_of_three_higher_final_runs {w : List Junction}
     (first : Bool) : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
   obtain ⟨pre,roof,trough,tip,drawn,nonempty,roofEmpty,troughEmpty,tipEmpty,
     _,_,_,midRaw,highRaw,upper⟩ := three_higher_final_runs order long roofAt troughAt mid high below
-  let short := word pre ++ [.west]
+  let short := word pre ++ [Junction.west]
   let last := Fin.last short.length
   let q := Fin.last w.length
   have preRoof : word (pre ++ [roof]) = short := by
     have atEnd := word_snoc_unmarked pre.dropLast (pre.getLast nonempty) roof roofEmpty
     rwa [List.dropLast_append_getLast nonempty,
       ite_eq_right ((upper _ (List.getLast_mem nonempty)).trans (midRaw.trans highRaw)).not_gt] at atEnd
-  have preTrough : word (pre ++ [roof,trough]) = short ++ [.east] := by
+  have preTrough : word (pre ++ [roof,trough]) = short ++ [Junction.east] := by
     have atEnd := word_snoc_unmarked pre roof trough troughEmpty
     rw [ite_eq_left (midRaw.trans highRaw), preRoof] at atEnd
     simpa only [List.append_assoc, List.cons_append, List.nil_append] using atEnd
-  have read : w = short ++ [.east,.west] := by
+  have read : w = short ++ [Junction.east,Junction.west] := by
     have atEnd := word_snoc_unmarked (pre ++ [roof]) trough tip tipEmpty
     rw [ite_eq_right midRaw.not_gt] at atEnd
-    have full : word (pre ++ [roof,trough,tip]) = word (pre ++ [roof,trough]) ++ [.west] := by
+    have full : word (pre ++ [roof,trough,tip]) = word (pre ++ [roof,trough]) ++ [Junction.west] := by
       simpa only [List.append_assoc, List.cons_append, List.nil_append] using atEnd
     rw [preTrough, List.append_assoc, List.singleton_append] at full
     exact (word_drawWord_of_order order).symm.trans ((congrArg word drawn).trans full)
@@ -849,7 +849,7 @@ theorem MixedFinalRuns.exists_layout {w : List Junction} {x : WordPoint w → Na
     (smaller : ∀ v : List Junction, drawingSize v < drawingSize w → CompatibleDrawingOrders v)
     (first : Bool) : ∃ layout : TunnelWallOrder first w.get, RespectsTunnelNesting layout x h := by
   obtain ⟨pre, roof, tail, p, drawn, nonempty, drops, blank, low, pAt, contacts, agrees⟩ := shape
-  let short := word pre ++ [.west]
+  let short := word pre ++ [Junction.west]
   let cap := Fin.last short.length
   let k := tail.length
   have roofEmpty : roof.marks = [] := blank _ List.mem_cons_self
@@ -1033,7 +1033,7 @@ theorem AscendingTerminalCeilings.exists_layout {w : List Junction} {x : WordPoi
   have rising : [roof, higher, last].Pairwise (fun a b => a.height < b.height) := by
     simp [List.pairwise_cons, firstUp, secondUp, firstUp.trans secondUp]
   have low (r : Run) (mem : r ∈ pre) : r.height < roof.height := hp ▸ old r mem
-  have prefixRead : word (pre ++ [roof]) = word pre ++ [.west] := by
+  have prefixRead : word (pre ++ [roof]) = word pre ++ [Junction.west] := by
     have snoc := word_snoc_unmarked pre.dropLast (pre.getLast nonempty) roof rb
     rwa [List.dropLast_append_getLast nonempty,
       ite_eq_right (low _ (List.getLast_mem nonempty)).not_gt] at snoc
@@ -1197,7 +1197,7 @@ theorem MixedInitialRuns.exists_layout {w : List Junction} {x : WordPoint w → 
     obtain ⟨a, old, rfl⟩ := List.mem_map.mp mem
     obtain ⟨b, raised, rfl⟩ := List.mem_map.mp high
     exact low a (List.mem_reverse.mp old) b (List.mem_reverse.mp raised)
-  have capRead : word (before ++ [cap]) = word before ++ [.west] := by
+  have capRead : word (before ++ [cap]) = word before ++ [Junction.west] := by
     have snoc := word_snoc_unmarked before.dropLast (before.getLast beforeNe) cap (newBlank _ List.mem_cons_self)
     rwa [List.dropLast_append_getLast beforeNe,
       ite_eq_right (newLow _ (List.getLast_mem beforeNe) _ List.mem_cons_self).not_gt] at snoc

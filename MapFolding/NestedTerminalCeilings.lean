@@ -16,7 +16,7 @@ private theorem exists_order_of_checked_terminal_prefix {w : List Junction}
     (checked : check (drawWord x h) = true)
     {pre : List Run} {r : Run}
     (drawn : drawWord x h = pre ++ [r]) (prefixValid : check pre = true)
-    (read : w = word pre ++ [.west])
+    (read : w = word pre ++ [Junction.west])
     (smaller : ∀ v, drawingSize v < drawingSize w → CompatibleDrawingOrders v) (first : Bool) :
     let cols := Finset.univ.erase (Fin.last w.length)
     ∃ base : PartialWallOrder first w.get cols,
@@ -103,7 +103,7 @@ theorem exists_lower_order_of_checked_terminal_prefix {w : List Junction}
     (order : WordDrawingOrder x h) (inj : Function.Injective h)
     (checked : check (drawWord x h) = true) (final : q = Fin.last w.length)
     {pre : List Run} {tip : Run} (drawn : drawWord x h = pre ++ [tip])
-    (valid : check pre = true) (read : w = word pre ++ [.west])
+    (valid : check pre = true) (read : w = word pre ++ [Junction.west])
     (smaller : ∀ u : List Junction, drawingSize u < drawingSize w → CompatibleDrawingOrders u)
     (first : Bool) : HasLowerOrderBelowCeilings first x h g q := by
   classical
@@ -157,7 +157,7 @@ theorem exists_lower_order_of_final_highest_ceiling {w : List Junction}
     exact level.trans_lt ((highest p (fun eq => ne (level.trans (eq ▸ top.symm)))).trans_eq top.symm)
   have valid := check_prefix_of_unmarked_terminal_separate_from_upper_runs (drawn ▸ checked) nonempty unmarked
     (fun s sm higher => ((heights s sm).not_gt higher).elim)
-  have read : w = word pre ++ [.west] := by
+  have read : w = word pre ++ [Junction.west] := by
     have snoc := word_snoc_unmarked pre.dropLast (pre.getLast nonempty) tip unmarked
     rw [List.dropLast_append_getLast nonempty, ite_eq_right (heights _ (List.getLast_mem nonempty)).not_gt] at snoc
     exact (word_drawWord_of_order order).symm.trans ((congrArg word drawn).trans snoc)
@@ -281,7 +281,7 @@ private theorem exists_layout_of_terminal_beneath_ceiling {w : List Junction}
     (high : h (gapRun w turn.succ) < h (gapRun w g))
     (lower : ∀ i : Gap w, i ≠ g → i ≠ turn.succ → h (gapRun w i) < h (gapRun w turn.succ))
     {pre : List Run} {r : Run} (drawn : drawWord x h = pre ++ [r])
-    (prefixValid : check pre = true) (read : w = word pre ++ [.west])
+    (prefixValid : check pre = true) (read : w = word pre ++ [Junction.west])
     (portNotRoof : turn.castSucc ≠ g)
     (placement : TerminalCeilingPlacement x h g turn)
     (smaller : ∀ v, drawingSize v < drawingSize w → CompatibleDrawingOrders v) (first : Bool) :
@@ -775,7 +775,7 @@ def TerminalBeneathCeiling {w : List Junction}
   ∃ (turn : Fin w.length) (pre : List Run) (tip : Run),
     turn.succ = q ∧ q = Fin.last w.length ∧
     drawWord x h = pre ++ [tip] ∧ pre ≠ [] ∧ tip.marks = [] ∧
-    w = word pre ++ [.west] ∧ turn.castSucc ≠ g ∧
+    w = word pre ++ [Junction.west] ∧ turn.castSucc ≠ g ∧
     check pre = true ∧
     (∀ {a b}, IsStation w a → x a = x b → a = b) ∧
     TerminalCeilingPlacement x h g turn
@@ -811,7 +811,7 @@ theorem exists_checked_final_prefix_below_highest {w : List Junction}
     (high : h (gapRun w turn.succ) < h (gapRun w g))
     (lower : ∀ i : Gap w, i ≠ g → i ≠ turn.succ → h (gapRun w i) < h (gapRun w turn.succ)) :
     ∃ (pre : List Run) (tip : Run), drawWord x h = pre ++ [tip] ∧ pre ≠ [] ∧
-      tip.marks = [] ∧ w = word pre ++ [.west] ∧ check pre = true := by
+      tip.marks = [] ∧ w = word pre ++ [Junction.west] ∧ check pre = true := by
   let q := turn.succ
   let cap := (gapSegment order inj g).run
   have notAdjacent : q.val + 1 ≠ g.val ∧ g.val + 1 ≠ q.val := by
@@ -940,7 +940,7 @@ theorem exists_checked_final_prefix_of_interior_highest {w : List Junction}
     (high : h (gapRun w turn.succ) < h (gapRun w g))
     (lower : ∀ i : Gap w, i ≠ g → i ≠ turn.succ → h (gapRun w i) < h (gapRun w turn.succ)) :
     ∃ (pre : List Run) (tip : Run), drawWord x h = pre ++ [tip] ∧ pre ≠ [] ∧
-      tip.marks = [] ∧ w = word pre ++ [.west] ∧ check pre = true :=
+      tip.marks = [] ∧ w = word pre ++ [Junction.west] ∧ check pre = true :=
   exists_checked_final_prefix_below_highest order inj (fun {_ _} => stations) checked
     (Or.inl interior) terminal port high lower
 
