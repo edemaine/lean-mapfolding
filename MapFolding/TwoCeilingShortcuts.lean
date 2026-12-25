@@ -324,11 +324,11 @@ theorem exists_doubled_shortcut (cut : TwoCeilingCut x g q)
         · change post = [s] at lastRun
           have lower : s.height < b.height := ((retained s (by simp [lastRun])).1.trans levels).trans_eq
             (congrArg Run.height orderedPair.2).symm
-          have finalTurn : word (a :: (middle ++ b :: post)) = core ++ [.east] := by
+          have finalTurn : word (a :: (middle ++ b :: post)) = core ++ [Junction.east] := by
             rw [lastRun]
             simpa only [List.cons_append, List.append_assoc, List.nil_append, core, lower, ite_true] using
               word_snoc_unmarked (a :: middle) b s blankS
-          have whole : w = .west :: core ++ [.east] := by
+          have whole : w = Junction.west :: core ++ [Junction.east] := by
             rw [firstTurn firstRun blankR, finalTurn, List.cons_append]
           rw [sliceRead]
           apply prior

@@ -316,7 +316,7 @@ theorem exposed_orders_of_left_excursion_of_conditions
     (fresh : line ∉ stationAbscissas (pre ++ a :: (middle ++ b :: post)))
     (goLeft : a.forward = false) (rise : a.height < b.height)
     (orders : CompatibleDrawingOrders
-      (.east :: word (slice (pre ++ a :: (middle ++ b :: post)) 0 line) ++ [.west]))
+      (Junction.east :: word (slice (pre ++ a :: (middle ++ b :: post)) 0 line) ++ [Junction.west]))
     (first : Bool) :
     let inside := slice (pre ++ a :: (middle ++ b :: post)) 0 line
     ∃ (nonempty : inside ≠ []) (out : TunnelWallOrder first (word inside).get),
