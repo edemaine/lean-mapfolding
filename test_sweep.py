@@ -3,13 +3,30 @@
 from itertools import combinations
 from unittest import TestCase
 
-from placement import (cut_moves, exchange, improving_path, leaf_spans, minimum_stacks,
+from placement import (cut_moves, exchange, improving_path, inside, leaf_spans, minimum_stacks,
                        nesting, placement, profile_obstruction, residual_obstruction,
-                       split_fork, split_level_obstruction, split_pairs, stacks)
+                       split_fork, split_level_obstruction, split_pairs, splits, stacks)
 from sweep import sweep
 
 
 class SweepTest(TestCase):
+    def test_double_passage_repair(self):
+        word = "NNNNNSNWES"
+        before = ((9, 10), (12, 13), (6, 7), (20, 21), (0, 1), (4, 5),
+                  (14, 15), (17, 18), (2, 19), (3, 8), (11, 16))
+        after = ((8, 9), (10, 11), (6, 7), (20, 21), (0, 1), (4, 5),
+                 (14, 15), (17, 18), (2, 19), (3, 12), (13, 16))
+        orders = set(stacks(word))
+        self.assertIn(before, orders)
+        self.assertIn(after, orders)
+        # Each interior consists of two isolated columns, so both
+        # incident links of each column leave on opposite pages.
+        for g, ports in [(9, {2, 5}), (10, {1, 6})]:
+            self.assertEqual({a for a in range(len(before)) if inside(before, a, g)}, ports)
+        self.assertEqual(set(splits(word, before)), {(1, 9), (5, 9)})
+        self.assertEqual(list(cut_moves(word, before)), [])
+        self.assertEqual(set(splits(word, after)), {(5, 9)})
+
     def check_stack(self, runs, expected):
         word, rows = sweep(runs)
         self.assertEqual(word, expected)

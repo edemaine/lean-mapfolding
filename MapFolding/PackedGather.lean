@@ -1,5 +1,5 @@
 import MapFolding.PackedUnroll
-import MapFolding.PackedRayEscape
+import MapFolding.PackedPacket
 
 /-! Gather a collection of components of the word inside a tunnel.
 The components may be interleaved in rank order. Only the order of
@@ -263,21 +263,21 @@ private theorem slice_exists {z : TunnelWallOrder first w.get} (ma : A a)
       have := bounds mx
       cases f <;> simp only [Slice,↓reduceIte] <;> omega
 
-local instance (s : TunnelWallOrder first w.get) (i j : Fin w.length) : Decidable (Split s i j) := by
+local instance decideGatherSplit (s : TunnelWallOrder first w.get) (i j : Fin w.length) : Decidable (Split s i j) := by
   unfold Split Inner InsideTunnel
   infer_instance
 
 omit [DecidablePred A] in
-/-- A group that can be gathered on the facing side must meet the
+/-- A group that can be gathered on either side must meet the
 outside on the opposite page. This applies even to nonconsecutive
 groups and to destinations of arbitrary nesting depth. -/
 theorem escape (h : Gather s g d A) (minim : FewestSplits s)
     (ends : Ends j g v) (ray : (w.get j).switchWalls = true)
-    (dir : d = true ↔ depth s g < depth s v) (ma : A a) :
+    (ma : A a) :
     ∃ (i : Fin w.length), ∃ x y, Ends i x y ∧ A x ∧ ¬ Inner s y g ∧
       i.val % 2 ≠ j.val % 2 := by
   classical
-  obtain ⟨z,keep,cmp,ord⟩ := h.sort (v := v)
+  obtain ⟨z,keep,_,ord⟩ := h.sort (v := v)
   have sub ⦃x y⦄ (k : Inner z x y) : Inner s x y := ((keep x y).mp k).1
   have opt : FewestSplits z := by
     intro t
@@ -290,11 +290,21 @@ theorem escape (h : Gather s g d A) (minim : FewestSplits s)
     ⟨fun k => sub k,fun k => (keep _ _).mpr ⟨k,fun _ gg => (gg.asymm gg).elim⟩⟩
   obtain ⟨t,lt,le,eq⟩ := slice_exists ma (g := g) (z := z)
     (fun _ m => (same _).mpr (h.inside m)) (fun _ _ mx yg => ord mx ((same _).mp yg))
-  obtain ⟨i,x,y,r,m,n,k⟩ := opt.escape ends ray (dir.trans (cmp false false).symm) lt le
-    (fun x => (eq x false).trans (eq x true).symm) ((eq _ _).mpr ma)
-  have mx := (eq _ _).mp m
-  have out : ¬ Inner s y g := fun yg => n ((eq _ _).mpr (h.closed r mx yg))
-  exact ⟨i,x,y,r,mx,out,k.resolve_right (mt (same _).mp out)⟩
+  by_contra no
+  have packet : Packet z A j g v := by
+    refine ⟨ends,ray,fun _ m => (same _).mpr (h.inside m),?_⟩
+    intro i x y r mx ny
+    have out : ¬ Inner s y g := fun yg => ny (h.closed r mx yg)
+    exact ⟨by_contra fun ne => no ⟨i,x,y,r,mx,out,ne⟩,mt (same _).mp out⟩
+  have ex : ∃ u : TunnelWallOrder first w.get, splits u < splits z := by
+    cases d
+    · apply packet.improve ma (Nat.lt_succ_self _) le
+      intro x f
+      simpa only [Slice,Bool.false_eq_true,↓reduceIte,Nat.succ_le_iff] using eq x f
+    · apply packet.improve ma lt le_rfl
+      exact eq
+  obtain ⟨u,less⟩ := ex
+  exact (opt u).not_gt less
 
 end Gather
 /-- No column between x and y in the word leaves the interior of g. -/
@@ -337,7 +347,7 @@ theorem FewestSplits.through (minim : FewestSplits s) (ends : Ends j g v)
       obtain ⟨i,u,hi,_⟩ := left.link
       have diff : p = 1 - j.val % 2 := by omega
       exact (none ⟨b,x,exit,diff ▸ left,seg⟩).elim
-  obtain ⟨i,x,y,r,m,out,diff⟩ := h.escape minim ends ray (by simp [d]) (mem o)
+  obtain ⟨i,x,y,r,m,out,diff⟩ := h.escape minim ends ray (mem o)
   obtain ⟨b,exit,seg⟩ := m
   exact none ⟨b,x,exit,⟨seg x (by omega) (by omega),i,y,by omega,r,out⟩,seg⟩
 

@@ -70,6 +70,13 @@ in its run. [PackedTerminalFork.lean](MapFolding/PackedTerminalFork.lean)
 reduces a possible fork to two rays from runs without descendants.
 A fork also forces more split pairs than rays in the enclosing run.
 
+[PackedPacket.lean](MapFolding/PackedPacket.lean) moves a block through
+a ray even when the landing slot is nested. Together with the parity
+argument in [PackedStrand.lean](MapFolding/PackedStrand.lean), this forces
+two disjoint passages between pages on each side of a deepest fork.
+[PackedDeepFork.lean](MapFolding/PackedDeepFork.lean) reduces completeness
+to finding a stack with fewer splits in that case.
+
 [PackedCut.lean](MapFolding/PackedCut.lean) gives a sufficient repair
 criterion for the conjecture. [PackedForest.lean](MapFolding/PackedForest.lean)
 bounds the sizes of two branches of a split fork by counting rays leaving

@@ -680,10 +680,21 @@ opposite page. Between two consecutive rays this works in both
 directions, so either the shared tunnel is a leaf or **both** rays
 have a split beneath them. This property propagates along the run.
 
+[PackedPacket.lean](MapFolding/PackedPacket.lean) allows the moving
+slice to start anywhere in the interior. Insert it just before its
+nearest linked wall in the partner, reading from the source toward
+the partner. Noncrossing with that link closes the intervening band
+on the ray page. The landing slot can lie inside other tunnels of the
+partner. [PackedRelocate.lean](MapFolding/PackedRelocate.lean) shows
+that a new split is still impossible. It would need two outer tunnels
+inside the partner and just one moved inner endpoint. The stationary
+endpoint was already inside one of the outer tunnels before the move,
+so its mate had to be inside their union, contradicting its origin.
+
 [PackedGather.lean](MapFolding/PackedGather.lean) removes the need for
 the moving group to be consecutive in rank order. Select whole pieces
 of the word inside a tunnel, closed under steps that stay inside it.
-On each page require the selected exits to be nearer the facing wall
+On each page require the selected exits to be nearer a chosen wall
 than every unselected exit. Sort the selected tunnels to that side,
 retaining the old order within each part. Internal links in different
 parts now occupy disjoint blocks. Links leaving the tunnel retain
@@ -697,8 +708,35 @@ pages inside each tunnel of a ray with a split beneath it
 (`Split.through`). Otherwise select every piece of the interior with
 an exit on the ray's page. All exits on that page are selected and
 none on the other page are, so the order condition is automatic.
-This proves existence of a passage on each side. It leaves open
-whether different branches of a fork must have separate passages.
+This proves existence of a passage on each side.
+
+### Two passages on each side of a deepest fork
+
+Choose a fork with no fork below it in the split forest. On either
+side, the exits on the ray page under any one exit form a chain.
+Take a passage and follow one row along it. Count its walls below a
+given rank modulo two. On either page the walls pair off except for
+one at the passage end. Noncrossing makes the parity constant along
+every other internal link on that row. At any exit the parity just
+records which side of the unmatched wall the exit occupies.
+[PackedStrand.lean](MapFolding/PackedStrand.lean) proves these facts.
+
+Some exit on the ray page must be disjoint from the passage's exit
+there, by the chain property below each exit. Gather the pieces
+touching exits on that flank. If none reaches the opposite page,
+all selected exits are on the ray page, ordered before or after
+the unselected ones, contradicting `Gather.escape`. The parity test
+puts the second passage on the same flank at its other end too.
+[PackedFlanks.lean](MapFolding/PackedFlanks.lean) and
+[PackedDeepFork.lean](MapFolding/PackedDeepFork.lean) thus give two
+disjoint passages on **each** side. Any adjacent ray also has a fork.
+
+These local conditions alone are possible. In the NNNNNSNWES example
+in [test_sweep.py](test_sweep.py), rays 1 and 5 split across ray 9.
+The passages in tunnel 9 are singleton columns 2 and 5, and those
+in tunnel 10 are columns 1 and 6. No move in `cut_moves` applies.
+Moving both facing walls to the right absorbs columns 0 and 1 into
+tunnel 9 and leaves just the split of ray 5 across ray 9.
 
 [PackedTerminalFork.lean](MapFolding/PackedTerminalFork.lean) calls a
 ray *terminal* if it has no split beneath it. A fork exists exactly
@@ -718,6 +756,9 @@ stack with no split fork. A repair can increase nesting arbitrarily.
 `solveAssignment_complete_of_terminal` gives a stronger sufficient
 claim. In every stack minimizing the split count, two distinct terminal
 rays cannot split across the same ray.
+`solveAssignment_complete_of_passages` suffices with a repair that
+strictly reduces the split count whenever a deepest fork has two
+passages on each side.
 
 Build [check_forks.cpp](check_forks.cpp) with
 `g++ -std=c++17 -O3 check_forks.cpp -o /tmp/check_forks` and run

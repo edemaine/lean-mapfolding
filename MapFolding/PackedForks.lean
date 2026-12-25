@@ -56,7 +56,7 @@ theorem Outlet.split (o : Outlet s g p a) (page : j.val % 2 = p)
   · exact out y
   · exact out x
 
-private theorem split_compare (h : Split s i k) (l : Ends i a b) (r : Ends k u v)
+theorem split_compare (h : Split s i k) (l : Ends i a b) (r : Ends k u v)
     (ag : Inner s a g) (ug : Inner s u g) (out : ¬ Inner s v g) : Inner s a u := by
   have either : Inner s a u ∨ Inner s a v := by
     rcases l with ⟨rfl,_⟩ | ⟨rfl,_⟩ <;> rcases r with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ <;>
@@ -69,8 +69,11 @@ private theorem split_compare (h : Split s i k) (l : Ends i a b) (r : Ends k u v
   · exact (sep.1 (.inr (gv.outer ug))).elim
   · exact (out (vg.resolve_left (fun eq => sep.1 (.inr (eq.symm ▸ ug))))).elim
 
-theorem ForkFree.chain (h : ForkFree s) (inc : IncidentRay g p) : ChainAt s g p := by
-  obtain ⟨j,page,ray,v,e⟩ := inc
+def LinearBelow (s : TunnelWallOrder first w.get) (j : Fin w.length) :=
+  ∀ ⦃i k⦄, Split s i j → Split s k j → i ≠ k → Split s i k ∨ Split s k i
+
+theorem LinearBelow.chain (h : LinearBelow s j) (page : j.val % 2 = p)
+    (ray : (w.get j).switchWalls = true) (e : Ends j g v) : ChainAt s g p := by
   intro a u l r
   obtain ⟨i,b,ab,ij,out⟩ := l.split page ray e
   obtain ⟨k,c,uc,kj,out'⟩ := r.split page ray e
@@ -80,6 +83,10 @@ theorem ForkFree.chain (h : ForkFree s) (inc : IncidentRay g p) : ChainAt s g p 
     all_goals first | exact .inl (.inl rfl) | exact (out r.inner).elim
   exact (h ij kj ne).imp (fun z => .inr (split_compare z ab uc l.inner r.inner out'))
     (fun z => .inr (split_compare z uc ab r.inner l.inner out))
+
+theorem ForkFree.chain (h : ForkFree s) (inc : IncidentRay g p) : ChainAt s g p := by
+  obtain ⟨j,page,ray,v,e⟩ := inc
+  exact LinearBelow.chain (j := j) (fun _ _ l r => h l r) page ray e
 
 theorem ChainAt.linear (levels : BoundaryLevels s)
     (chain : ∀ g p, ChainAt s g p) : LinearPorts s := by

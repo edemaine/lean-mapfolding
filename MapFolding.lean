@@ -42,7 +42,12 @@ import MapFolding.PackedProjected
 import MapFolding.PackedBalance
 import MapFolding.PackedRayEscape
 import MapFolding.PackedTerminalFork
+import MapFolding.PackedRelocate
+import MapFolding.PackedPacket
 import MapFolding.PackedGather
+import MapFolding.PackedStrand
+import MapFolding.PackedFlanks
+import MapFolding.PackedDeepFork
 import MapFolding.PackedCut
 import MapFolding.PackedUniform
 import MapFolding.PackedForest
