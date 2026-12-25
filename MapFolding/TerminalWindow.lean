@@ -23,7 +23,7 @@ private theorem middle_run_conditions {lead trail : Run} {middle : List Run}
 private theorem word_append_higher_run {middle : List Run} {r : Run}
     (nonempty : middle ≠ []) (unmarked : r.marks = [])
     (upper : ∀ s ∈ middle, s.height < r.height) :
-    word (middle ++ [r]) = word middle ++ [.west] := by
+    word (middle ++ [r]) = word middle ++ [Junction.west] := by
   induction middle with
   | nil => contradiction
   | cons s tail ih =>
@@ -40,7 +40,7 @@ private theorem word_append_higher_run {middle : List Run} {r : Run}
 private theorem word_of_two_higher_ends {lead trail : Run} {middle : List Run}
     (nonempty : middle ≠ []) (left : lead.marks = []) (right : trail.marks = [])
     (upper : ∀ s ∈ middle, s.height < lead.height ∧ s.height < trail.height) :
-    word (lead :: middle ++ [trail]) = [.east] ++ word middle ++ [.west] := by
+    word (lead :: middle ++ [trail]) = [Junction.east] ++ word middle ++ [Junction.west] := by
   have suffix := word_append_higher_run nonempty right (fun s sm => (upper s sm).2)
   cases middle with
   | nil => contradiction
@@ -111,7 +111,7 @@ private theorem exists_lower_order_between_higher_terminal_runs {w : List Juncti
   let normalized := orientRight middle bound
   let v := word normalized
   have valid : check normalized = true := check_orientRight bounds path conditions someRun
-  have read : w = [.east] ++ v ++ [.west] := by
+  have read : w = [Junction.east] ++ v ++ [Junction.west] := by
     rw [← word_drawWord_of_order order, drawn, word_of_two_higher_ends someRun left right upper,
       show v = word middle from word_orientRight middle bound]
   have length : w.length = 1 + v.length + 1 := by simp [read, Nat.add_comm]
@@ -216,7 +216,7 @@ private theorem gapHeights_drawWord {w : List Junction} {x : WordPoint w → Nat
 and removing it deletes exactly the last height in the ledger. -/
 private theorem gapHeights_unsnoc_of_distinct {runs : List Run} {earlier : List Nat} {a b : Nat}
     (ledger : gapHeights runs = earlier ++ [a,b]) (different : a ≠ b) :
-    ∃ pre last, runs = pre ++ [last] ∧ last.marks = [] ∧ last.height = b ∧
+    ∃ (pre : List Run) (last : Run), runs = pre ++ [last] ∧ last.marks = [] ∧ last.height = b ∧
       gapHeights pre = earlier ++ [a] := by
   have nonempty : runs ≠ [] := by
     intro eq

@@ -643,7 +643,7 @@ theorem solveWordCached_complete_of_three_turn_valley (first : Bool)
     (left middle right : List Ray) (firstMarked : left ≠ []) (lastMarked : right ≠ [])
     (folded : FlatFoldable (Assignment.fromJunctions first
       (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west,Junction.east] ++ valleyLabels right).get)) :
-    solveWordCached (valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west,.east] ++ valleyLabels right) = true :=
+    solveWordCached (valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west,Junction.east] ++ valleyLabels right) = true :=
   (solveWordCached_iff_three_turn_valley_matches left middle right firstMarked lastMarked).mpr
     (three_turn_valley_matches_of_flatFoldable first left middle right lastMarked folded)
 
@@ -700,8 +700,8 @@ structure ThreeTurnRayPositions (w : List Junction) (left middle ascent right : 
 
 /-- Recover the positions from the word, allowing a continuation after the last ray run. -/
 theorem three_turn_ray_positions {w trailing : List Junction} (left middle ascent right : List Ray)
-    (shape : w = valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
-      valleyLabels ascent ++ [.east] ++ (valleyLabels right ++ trailing)) :
+    (shape : w = valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+      valleyLabels ascent ++ [Junction.east] ++ (valleyLabels right ++ trailing)) :
     Nonempty (ThreeTurnRayPositions w left middle ascent right) := by
   let preB := valleyLabels left ++ [Junction.east]
   let preC := preB ++ valleyLabels middle ++ [Junction.west]
@@ -827,8 +827,8 @@ inside the floor of that same stack. -/
 theorem three_turn_rays_projection_or_nested_match
     {w trailing : List Junction} {first : Bool} (layout : TunnelWallOrder first w.get)
     (left middle ascent right : List Ray)
-    (shape : w = valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
-      valleyLabels ascent ++ [.east] ++ (valleyLabels right ++ trailing))
+    (shape : w = valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+      valleyLabels ascent ++ [Junction.east] ++ (valleyLabels right ++ trailing))
     (cMarked : 0 < ascent.length) (lastMarked : right ≠ []) :
     ((∃ (a : JunctionInterval w.length left.length) (b : JunctionInterval w.length middle.length),
       a.start = 0 ∧ b.start = left.length + 1 ∧ a.ReachesFarEnd b layout) ∧
@@ -878,7 +878,7 @@ theorem three_turn_rays_matches_of_flatFoldable (first : Bool)
     apply (solveWordCached_iff_three_turn_rays_matches left middle [] right firstMarked).mp
     have labels : valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
         valleyLabels [] ++ [Junction.east] ++ valleyLabels right =
-        valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west,.east] ++ valleyLabels right := by
+        valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west,Junction.east] ++ valleyLabels right := by
       simp [valleyLabels,List.append_assoc]
     rw [labels] at folded ⊢
     exact solveWordCached_complete_of_three_turn_valley first left middle right firstMarked lastMarked folded
@@ -915,7 +915,7 @@ theorem ThreeTurnValleyWithMarkedEnds.solver_correct {w : List Junction}
 ray-free third run and marked outer runs. -/
 theorem solveWordCached_iff_flatFoldable_of_three_turn_valley (first : Bool)
     (left middle right : List Ray) (firstMarked : left ≠ []) (lastMarked : right ≠ []) :
-    let w : List Junction := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west,.east] ++ valleyLabels right
+    let w : List Junction := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west,Junction.east] ++ valleyLabels right
     solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) := by
   constructor
   · intro accepted
@@ -931,7 +931,7 @@ floor has no nonempty balanced suffix. -/
 theorem solveWordCached_iff_flatFoldable_of_unbalanced_three_turn_valley (first : Bool)
     (left middle right : List Ray) (firstMarked : left ≠ []) (lastMarked : right ≠ [])
     (unbalanced : ∀ suffix : List Ray, suffix <:+ middle → suffix ≠ [] → balance suffix ≠ 0) :
-    let w : List Junction := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west,.east] ++ valleyLabels right
+    let w : List Junction := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west,Junction.east] ++ valleyLabels right
     solveWordCached w = true ↔ FlatFoldable (Assignment.fromJunctions first w.get) := by
   have criteria :=
     solveWordCached_iff_left_match_of_unbalanced_three_turn_valley left middle right firstMarked lastMarked unbalanced
@@ -945,7 +945,7 @@ theorem solveWordCached_iff_flatFoldable_of_unbalanced_three_turn_valley (first 
 in either traversal direction. -/
 def MarkedThreeTurnValley (w : List Junction) : Prop :=
   ∃ (left middle right : List Ray), left ≠ [] ∧ right ≠ [] ∧
-    let shape := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west,.east] ++ valleyLabels right
+    let shape := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west,Junction.east] ++ valleyLabels right
     w = shape ∨ reverseWord w = shape
 
 theorem MarkedThreeTurnValley.solver_correct {w : List Junction}
@@ -973,7 +973,7 @@ without a nonempty balanced suffix, in either traversal direction. -/
 def UnbalancedThreeTurnValley (w : List Junction) : Prop :=
   ∃ (left middle right : List Ray), left ≠ [] ∧ right ≠ [] ∧
     (∀ suffix : List Ray, suffix <:+ middle → suffix ≠ [] → balance suffix ≠ 0) ∧
-    let shape := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west,.east] ++ valleyLabels right
+    let shape := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west,Junction.east] ++ valleyLabels right
     w = shape ∨ reverseWord w = shape
 
 theorem UnbalancedThreeTurnValley.solver_correct {w : List Junction}
@@ -994,7 +994,7 @@ def UnarrangedThreeTurnValleyFactor (w : List Junction) : Prop :=
   ∃ (left middle right : List Ray), left ≠ [] ∧ right ≠ [] ∧
     (¬ ∃ v, Arrangable 0 v left.reverse middle) ∧
     (¬ ∃ suffix : List Ray, suffix <:+ middle ∧ balance suffix = 0 ∧ ∃ v, Arrangable 0 v right suffix) ∧
-    let shape := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west,.east] ++ valleyLabels right
+    let shape := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west,Junction.east] ++ valleyLabels right
     shape <:+: w ∨ shape <:+: reverseWord w
 
 theorem UnarrangedThreeTurnValleyFactor.not_flatFoldable {w : List Junction}
@@ -1029,7 +1029,7 @@ theorem solveWordCached_iff_flatFoldable_of_alternating_three_turns (first : Boo
   by_cases noLeft : left = []
   · subst left
     let core := valleyLabels middle ++ [Junction.west] ++ valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
-    have shape : w = [.east] ++ core := by simp [w,core,valleyLabels,List.append_assoc]
+    have shape : w = [Junction.east] ++ core := by simp [w,core,valleyLabels,List.append_assoc]
     have noValley : ¬ [Junction.east,.west] <+ core := by
       intro bad
       have turns := bad.filter (fun j : Junction => !j.switchWalls)
@@ -1042,7 +1042,7 @@ theorem solveWordCached_iff_flatFoldable_of_alternating_three_turns (first : Boo
   by_cases noRight : right = []
   · subst right
     let core := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++ valleyLabels ascent
-    have shape : w = core ++ [.east] := by simp [w,core,valleyLabels]
+    have shape : w = core ++ [Junction.east] := by simp [w,core,valleyLabels]
     rw [shape,flatFoldable_iff_append_terminal_turns first core [.east] (by simp)]
     have atMostTwo : (core.filter (fun j => !j.switchWalls)).length ≤ 2 := by
       simp only [core,List.filter_append,rays,List.filter_cons,List.filter_nil,
@@ -1059,7 +1059,7 @@ theorem solveWordCached_iff_flatFoldable_of_alternating_three_turns (first : Boo
         rwa [shape,flatFoldable_iff_append_terminal_turns first core [.east] (by simp)] at built
       · by_cases noAscent : ascent = []
         · subst ascent
-          have eq : core = (valleyLabels left ++ [Junction.east] ++ valleyLabels middle) ++ [.west] := by
+          have eq : core = (valleyLabels left ++ [Junction.east] ++ valleyLabels middle) ++ [Junction.west] := by
             simp [core,valleyLabels]
           rw [eq,flatFoldable_iff_append_terminal_turns first _ [.west] (by simp)]
           apply flatFoldable_of_no_east_before_west first
@@ -1084,8 +1084,8 @@ theorem solveWordCached_iff_flatFoldable_of_alternating_three_turns (first : Boo
 /-- Exactly three turns, alternating in either traversal direction. -/
 def AlternatingThreeTurnValley (w : List Junction) : Prop :=
   ∃ left middle ascent right : List Ray,
-    let shape := valleyLabels left ++ [.east] ++ valleyLabels middle ++ [.west] ++
-      valleyLabels ascent ++ [.east] ++ valleyLabels right
+    let shape := valleyLabels left ++ [Junction.east] ++ valleyLabels middle ++ [Junction.west] ++
+      valleyLabels ascent ++ [Junction.east] ++ valleyLabels right
     w = shape ∨ reverseWord w = shape
 
 theorem AlternatingThreeTurnValley.solver_correct {w : List Junction}
