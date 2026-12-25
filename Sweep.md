@@ -4,11 +4,11 @@
 its word. In fact, whenever two gaps overlap in a positive horizontal
 interval, the higher gap's tunnel contains the lower one's tunnel.
 
-This is a mathematical argument for the soundness direction. The companion
-[`sweep.py`](sweep.py) constructs the order. The general argument below has
-yet to be checked in Lean. The checked parts are the
-[counter criterion](MapFolding/SweepReservations.lean) and the
-[local page lemmas](MapFolding/SweepFaces.lean).
+[`Scene.folded`](MapFolding/SweepExecution.lean) proves soundness
+for the indexed drawings supplied by the solver. The companion
+[`sweep.py`](sweep.py) constructs the order. The
+[converse](#clearing-turns-and-forks-from-the-outside-in) uses a
+separate induction on a stack minimizing splits and containments.
 
 ## Events and counters
 
@@ -30,9 +30,11 @@ the last **unchanged** gap, or the outer frame if none, by +1 for N and
 −1 for S. Only the top marker in the column can contribute to a visible
 balance, and it is visible precisely to this gap if there is one.
 
-If a gap is ever innermost, reset its counter during the **last** such
-slab to the negative of its remaining contributions. This is permitted
-precisely for uncovered gaps. All coordinates are integers, and a slab
+If a gap is ever innermost, reset its counter during one such slab
+to the negative of its remaining contributions. The
+[Lean proof](MapFolding/SweepCounter.lean) does this at the first
+opportunity. The Python implementation uses the last one. A reset is
+permitted precisely for uncovered gaps. All coordinates are integers, and a slab
 with no lower gap contains an uncovered unit interval. Conversely an
 uncovered unit interval lies in such a slab, since the sweep includes
 all the run endpoints. Thus at its right end every real gap has counter
@@ -135,6 +137,14 @@ to its parent. All surviving ancestors enclose every new link, so no
 other required access changes. This proves the invariants. In particular
 the sizes of the moving suffixes at a push and its pop need not agree.
 
+The [formal sweep](MapFolding/SweepExecution.lean) puts the spine
+positions in the rationals. The finite set of occupied positions
+leaves an empty interval next to any frame tip. A decreasing affine
+map sends the old batch into this interval. [SweepMirror.lean](MapFolding/SweepMirror.lean)
+proves the order reversal, [SweepBatch.lean](MapFolding/SweepBatch.lean)
+verifies all links, and [SweepProgress.lean](MapFolding/SweepProgress.lean)
+retains earlier junctions when extending the layout.
+
 For example, in [the NENSWENES drawing](MapFolding/SweepExamples.lean)
 the ceiling at height 4 spans [0,8]. At x = 1 a single S on height 2
 opens a reservation. The S at x = 3 is hidden from that ceiling by
@@ -162,6 +172,11 @@ two rows of `Assignment.fromJunctions false`. Delete virtual and permanent
 positions and compress the real ones to ranks. No comparison changes.
 The three pages are noncrossing, which proves the claim by the tunnel
 wall characterization.
+
+[SweepRead.lean](MapFolding/SweepRead.lean) implements the same
+normalization by reading the first outgoing page as the initial seam
+sign. Complementing the crease labels preserves flat foldability,
+which allows either choice of first seam.
 
 ## A local criterion for the converse
 

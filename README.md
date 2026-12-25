@@ -1,8 +1,49 @@
 # Two-row map folding in Lean
 
-This Lake project develops Tom Morgan's algorithm for static flat foldability of fully
-mountain–valley-labeled two-row maps. Run `lake build` from this directory.
+This Lake project proves correctness of a polynomial-time algorithm for
+static flat foldability of fully mountain–valley-labeled two-row maps.
+It formalizes the gluing approach from Tom Morgan's
 [Map Folding, §§1–4 and Appendix A](https://erikdemaine.org/theses/tmorgan.pdf)
+and gives new proofs connecting ray diagrams and static stacks.
+
+## Main theorem
+
+Run `lake build` from this directory. To use the solver and the main
+theorems, import [MapFolding.Correctness](MapFolding/Correctness.lean).
+
+```lean
+import MapFolding.Correctness
+
+open MapFolding MapFolding.GluingCandidate
+
+example {n : Nat} (mv : Assignment (n + 1)) :
+    solveAssignment mv = true ↔ FlatFoldable mv :=
+  solveAssignment_correct mv
+
+#print axioms solveAssignment_correct
+#print axioms solveAssignmentWork_correct
+```
+
+There are `n + 1` columns and `n` interior vertices. An
+[`Assignment`](MapFolding/Stack.lean) gives one bit for every crease.
+`FlatFoldable` means there exists an injective ranking of the squares
+respecting the crease labels with no alternating pair of creases on
+the same side. The theorem concerns a static stack. It makes no claim
+about a continuous folding motion.
+
+[`solveAssignmentWork_correct`](MapFolding/Correctness.lean) proves
+correctness and an upper bound of `4000000020 * (n + 1)^9` for the
+same CSLib `TimeM` computation. This is a unit-cost word-RAM model
+with indexed crease access. [AssignmentCost.lean](MapFolding/AssignmentCost.lean)
+accounts for decoding and rejection of invalid vertices, then uses
+the [cached search bound](MapFolding/SearchCost.lean).
+`solveAssignmentWork_ret` equates its result to the executable
+`solveAssignment`. Both main proofs use only `propext`,
+`Classical.choice` and `Quot.sound`.
+
+The word version is `solveWordCached_iff_flatFoldable`.
+`flatFoldable_iff_diagram` proves equivalence with the existence of
+a checked ray diagram for either initial seam.
 
 ## Completeness
 
@@ -21,16 +62,25 @@ combines a parity count for visits with an exchange at inward turns.
 
 ## A sweep from diagrams to stacks
 
-[Sweep.md](Sweep.md) gives a constructive argument for soundness and a
-proof of the converse. [sweep.py](sweep.py) is a
-standalone prototype for generating ranks from checked diagrams.
+[`Scene.folded`](MapFolding/SweepExecution.lean) proves soundness for
+checked indexed drawings. At each abscissa either a station changes
+at most two adjacent gaps, or a ray moves a suffix of the live gaps.
+[SweepCounter.lean](MapFolding/SweepCounter.lean) accounts for the
+visible markers. [SweepLanding.lean](MapFolding/SweepLanding.lean) finds
+room for each moving group and [SweepBatch.lean](MapFolding/SweepBatch.lean)
+draws its links in reverse order. [SweepRead.lean](MapFolding/SweepRead.lean)
+compresses the completed layout to a static stack.
+
+[Sweep.md](Sweep.md) explains the construction and the converse.
+[sweep.py](sweep.py) is a standalone prototype for generating ranks
+from checked diagrams.
 [SweepReservations.lean](MapFolding/SweepReservations.lean) proves that the
 reservation stacks can finish empty exactly under the diagram's balance
 condition. [SweepFaces.lean](MapFolding/SweepFaces.lean) verifies the local
 noncrossing and access arguments for the ray and turn updates, given the
 required slots. [SweepExamples.lean](MapFolding/SweepExamples.lean) verifies a
 resulting stack where one ray moves a single tunnel and its partner moves
-three. The general wall-order construction still needs verification in Lean.
+three.
 
 For the converse, [SweepLevels.lean](MapFolding/SweepLevels.lean) proves
 that comparing neighboring levels at the two ends of each gap suffices
@@ -955,7 +1005,11 @@ that its answer is equivalent to `FlatFoldable` for every labeled two-row map.
 `Exact.findStack` also returns a certified layer order when the map folds.
 The solver has DPLL worst-case running time.
 
-## Open proof obligations
+## Earlier reductions and special cases
+
+The general proof in [Correctness.lean](MapFolding/Correctness.lean)
+settles both directions. The following results document earlier
+reductions, some of which impose stronger requirements on the stack.
 
 `solveWord_iff_diagram` and `solveWordCached_iff_diagram` in
 [BoundaryFiniteCaps.lean](MapFolding/BoundaryFiniteCaps.lean) prove that both
