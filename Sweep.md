@@ -949,6 +949,45 @@ of such entries and departures at *each* outermost tunnel.
 [PackedCutUnroll.lean](MapFolding/PackedCutUnroll.lean) proves the
 potential formula in `MinimalContainments.rootPotential`.
 
+Two consequences restrict repeated visits.
+
+* Leaving a root and returning to it without an intermediate visit
+  uses the same page both times. If crossings alternate pages,
+  choose a shortest interval witnessing a repeated visit. Every
+  intervening root occurs in one visit within that interval. Its
+  entry and exit must use the same page by conservation. Hence there
+  are no repeated visits under alternation, and no crossing can
+  participate in a split. At minimum split count every crossing is
+  then unspanned by the prefix argument.
+  [PackedRootPath.lean](MapFolding/PackedRootPath.lean)
+* Every nonempty subset of roots has a root missing a page within
+  that subset. Otherwise a walk alternating pages could continue
+  indefinitely. Its first repetition violates conservation at the
+  first intermediate vertex. If each root other than the two endpoint
+  roots has both pages, the target on each page is unique. Indeed,
+  following two distinct neighbours on the same page and continuing
+  with alternating pages would require two different endpoints on
+  that side, plus one on the opposite side or at the starting vertex.
+  [PackedRootGraph.lean](MapFolding/PackedRootGraph.lean) proves
+  this for a finite graph with the potential formula.
+  [PackedRootIncidence.lean](MapFolding/PackedRootIncidence.lean)
+  applies it to stacks and shows that a root incident to a deepest
+  fork must have both pages at minimum split count.
+
+There is a restriction on the particular visit containing the root
+column itself. If the visit has a crossing on the same page at both
+ends, its first and last columns are nested. To see this, follow one
+row backwards from the low wall of the root and the other forwards
+from its high wall. At each wall of one path count the preceding
+walls of the other path modulo two. Paired contributions cancel by
+noncrossing, and unpaired endpoints are exposed or extremal. The
+result fixes one comparison between the ends. Exchanging the two
+rows gives the opposite comparison on the remaining walls, excluding
+disjoint intervals. Both crossings therefore lead to the same other
+root and one ray splits across the other.
+[PackedExposedPeak.lean](MapFolding/PackedExposedPeak.lean) proves
+this in `Forest.same_page_visit`.
+
 **Remaining step.** `solveAssignment_complete_of_no_forks` uses the
 existing reduction to words beginning with N, ending with a ray and
 having no EW. For each such foldable word it suffices to find one
