@@ -1,5 +1,7 @@
 # Rectangular maps
 
+[Project overview](../../README.md) · [Joint classification](../../checks/Classification.lean)
+
 [Grid.lean](Grid.lean) defines the static model for any height and width.
 [Ranking.lean](Ranking.lean) proves that a strict total order of cells
 exists exactly when a bounded ranking passes the executable checker.
@@ -46,6 +48,14 @@ of directed creases and checking a layer-order certificate. Prepending
 a height of three to a fixed-height instance gives NP-hardness.
 The joint theorem for this encoding is
 `MapFolding.Common.rectangle_npComplete`.
+
+### One row
+
+Every assignment on a strip folds. [The induction](OneRow.lean) inserts
+the last cell immediately above or below its neighbor. The new crease
+spans consecutive ranks, so it cannot cross another crease.
+The [decision procedure](../Complexity/OneRow.lean) only checks that the
+width is positive and that there is one label per interior crease.
 
 ### Two-row reduction
 
@@ -101,7 +111,8 @@ generator, and proof traces at the pinned revision. For offline use,
 give it a local `problems/09-map-folding` directory at that revision.
 It verifies the combined SHA-256 before executing the generator, then
 builds the external proof in a temporary directory. The driver lists
-the proof edits for Lean 4.37, splits the large order certificates into
+the proof edits for the [pinned Lean version](../../lean-toolchain),
+splits the large order certificates into
 smaller modules, and renames the upstream namespace to `ThreeRowOriginal`
 to avoid the conflicting `Cell` definitions. It prints the axioms used
 by the final theorems.

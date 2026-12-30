@@ -112,7 +112,7 @@ The [comparison with Morgan](Morgan.md) treats the separate corrections to the a
 
 ## 5. From a drawing to a stack
 
-We build a static stack from any valid indexed ray diagram by a single left-to-right sweep ([SweepExecution.lean](MapFolding/SweepExecution.lean), [Sweep.md](Sweep.md)).
+We build a static stack from any valid indexed ray diagram by a single left-to-right sweep. The [formal proof](MapFolding/SweepExecution.lean) and [worked examples](Sweep.md) follow the same construction.
 
 ### 5.1 Slabs, events and counters
 
@@ -161,7 +161,7 @@ Discard the permanent and virtual positions and compress the remaining positions
 
 ## 6. From a stack to a drawing
 
-The converse is existential. It allows us to replace the given stack with a more convenient one for the same word. The key step is to rule out branching among rays that will have to share one horizontal coordinate. This section gives the argument and indicates where to find the detailed exchange and parity lemmas in [Sweep.md](Sweep.md) and the Lean development.
+The converse is existential. We can replace the given stack with a more convenient one for the same word. The key step is to rule out branching among rays that must share one horizontal coordinate. The [guide to the Lean proof](Sweep.md) identifies the lemmas used in the exchange and parity arguments below.
 
 ### 6.1 Reducing the word and choosing the stack
 
@@ -288,15 +288,7 @@ The converse guarantees a drawing for a foldable map. The algorithm can therefor
 
 ### 7.1 Linear preprocessing
 
-```text
-function SolveAssignmentFast(mv, m):
-    dec <- DecodeJunctions(mv, m)
-    if dec == NONE: return false
-    w <- Trim(Cancel(value(dec)))
-    if w contains consecutive EW: return false
-    if no E occurs before a W in w: return true
-    return SolveWordCached(w)
-```
+After decoding, [the algorithm](Algorithm.md) reduces the word and tries two linear tests. It rejects a reduced word containing adjacent EW and accepts one in which no E precedes a W. Only the remaining words require Horn inference.
 
 A right-to-left stack pass cancels adjacent EE and WW, including pairs exposed by earlier cancellations. Trim all turns before the first ray and after the last. These two operations preserve foldability ([FastCorrectness.lean](MapFolding/FastCorrectness.lean)). The rejection test relies on the reduction. In particular, an EW found before trimming need not be an obstruction. The acceptance test works because when all W turns precede all E turns, the word admits a peak drawing. Every nonempty reduced core has rays at both ends, so at length at most four any E before a W must be adjacent to it.
 
@@ -320,6 +312,14 @@ A topological ordering now assigns horizontal coordinates to the equality classe
 
 ### 7.4 What the work bound measures
 
-CSLib's `TimeM` counts word operations, indexed reads, branches and allocations. For $n=m-1$, the fast solver uses at most $65n+12$ units when the linear tests decide the map. Otherwise it uses at most $65n+12+4{,}000{,}000{,}000(k+1)^9$. See [FastCost.lean](MapFolding/FastCost.lean).
+The [cached solver](MapFolding/FastCost.lean) counts word operations, indexed reads, branches and allocations. For $n=m-1$, it uses at most $65n+12$ units when the linear tests decide the map. Otherwise it uses at most $65n+12+4{,}000{,}000{,}000(k+1)^9$.
 
 The bound covers the Boolean decision. It assumes constant-time word operations and indexed reads. The constants are coarse, and the degree-six strip table can be large even for modest inputs. The [algorithm description](Algorithm.md) gives the exact cost model and the bound for each stage.
+
+### 7.5 Polynomial time on a Turing machine
+
+We can also decide the problem with a single call to a Horn SAT solver. For each opening $e$, take the rules of Section 7.2 and add the unit clause $\neg\mathsf{Accept}_e$. The resulting formula is unsatisfiable exactly when the rules force acceptance at $e$.
+
+Give different openings disjoint sets of variables and conjoin their formulas. If every opening fails, we can combine the satisfying assignments because they share no variables. If even one opening succeeds, its clauses already force a contradiction. Thus the map folds exactly when the combined formula is unsatisfiable.
+
+The [Lean implementation](MapFolding/Complexity/TwoRows.lean) works directly on the unreduced word. If decoding fails it returns the empty formula, which is satisfiable. The [machine proof](MapFolding/Classification.lean) covers both the construction of the formula and the decision procedure. It establishes membership in P on a multitape Turing machine without specifying the polynomial degree.

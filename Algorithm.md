@@ -19,11 +19,11 @@ The pseudocode uses zero-based arrays, inclusive loop bounds and short-circuit B
 
 ## Input encoding and compass normalization
 
-An `Assignment m` ([Stack.lean](MapFolding/Stack.lean)) with $m = n + 1$ columns stores `seam[0..n]` (horizontal crease between squares $(0, j)$ and $(1, j)$) and `vert[0..1][0..n-1]` (vertical crease between $(r, j)$ and $(r, j + 1)$), with `true` for mountain and `false` for valley.
+An [`Assignment m`](MapFolding/Stack.lean) with $m = n + 1$ columns stores two arrays. The entry `seam[j]` labels the horizontal crease between $(0,j)$ and $(1,j)$. The entry `vertical[r][j]` labels the vertical crease between $(r,j)$ and $(r,j+1)$. In both arrays, `true` means mountain and `false` means valley.
 
 In the layer-order model ([Stack.lean](MapFolding/Stack.lean)), a valid stack is a bijection $\rho \colon \{0, 1\} \times \{0, \dots, n\} \to \{0, \dots, 2m - 1\}$. For each crease $e$ joining adjacent squares $c_1, c_2$ ($c_1$ above $c_2$ on a seam, left of $c_2$ on a vertical cut), $\rho(c_1) < \rho(c_2)$ holds if and only if $e$'s label equals $((c_{1,0} + c_{1,1}) \bmod 2 = 0)$. No two creases on the same folded side (bottom for seams, right for even $j$, left for odd $j$) have strictly alternating rank intervals, where $(a, b)$ and $(c, d)$ alternate when $\min(a, b) < \min(c, d) < \max(a, b) < \max(c, d)$ or symmetrically.
 
-At interior vertex $j \in \{0, \dots, n - 1\}$, read $n_j = \mathrm{vert}[0][j]$, $s_j = \mathrm{vert}[1][j]$, $e_j = \mathrm{seam}[j + 1]$, and $w_j = \mathrm{seam}[j]$ ([Morgan, §1.1.1](https://erikdemaine.org/theses/tmorgan.pdf#page=8), [Junction.lean](MapFolding/Junction.lean)). Maekawa's condition requires $(n_j \oplus s_j) \oplus (e_j \oplus w_j) = 1$, leaving one minority crease that defines $w_0[j]$.
+At interior vertex $j \in \{0, \dots, n - 1\}$, read $n_j = \mathrm{vertical}[0][j]$, $s_j = \mathrm{vertical}[1][j]$, $e_j = \mathrm{seam}[j + 1]$, and $w_j = \mathrm{seam}[j]$ ([Morgan, §1.1.1](https://erikdemaine.org/theses/tmorgan.pdf#page=8), [Junction.lean](MapFolding/Junction.lean)). Maekawa's condition requires $(n_j \oplus s_j) \oplus (e_j \oplus w_j) = 1$, leaving one minority crease that defines $w_0[j]$.
 
 | $n_j = w_j$ | $s_j = w_j$ | Minority crease | Letter $w_0[j]$ |
 | --- | --- | --- | --- |
@@ -39,8 +39,8 @@ function DecodeJunctions(mv, m):
     n <- m - 1
     w0 <- empty array of length n
     for j = 0 to n - 1:
-        nBit <- mv.vert[0][j]
-        sBit <- mv.vert[1][j]
+        nBit <- mv.vertical[0][j]
+        sBit <- mv.vertical[1][j]
         eBit <- mv.seam[j + 1]
         wBit <- mv.seam[j]
         if not ((nBit xor sBit) xor (eBit xor wBit)):
@@ -625,7 +625,7 @@ The executable solvers return a Boolean and discard the witnesses. To recover a 
 
 ## Word-RAM cost model and degree-nine bound
 
-Lean's implementation sorts by candidate count. It pairs each result with a work count using `TimeM Nat` from `cslib-frontier`. The following bounds apply to this implementation.
+`InferWord` orders entries by station count and Lean’s `solveWordCached` by candidate count. Both compute the same least model. The bounds below apply to the cached solver. [Section 7.5](Proof.md) gives the separate multitape result.
 
 ### Word-RAM assumptions
 
@@ -646,14 +646,6 @@ Let $m = n + 1$, $n = m - 1$, and $k \le n$. Per opening $e$, `stationTableWork`
 | `solveAssignmentFastWork` (reduced $k$) | $65n + 12 + 4{,}000{,}000{,}000 (k + 1)^9$ | [FastCost.lean](MapFolding/FastCost.lean) |
 | `solveAssignmentFastWork` (worst case) | $4{,}000{,}000{,}065\, m^9$ | [FastCorrectness.lean](MapFolding/FastCorrectness.lean) |
 
-Uncached edge queries take $O(k)$ time across $O(N^2) = O(k^8)$ queries per opening and $k + 2$ openings, giving the degree-$10$ bound $10^{10}(k + 1)^{10}$ (`solveWordWork_polynomial` in [SearchCost.lean](MapFolding/SearchCost.lean)). Precomputing `FacingCache` in $O(k^7)$ time and `CandidateCheck` in $O(k^5)$ time per opening brings each opening to $O(k^8)$ and total time to $O(m + k^9) \subseteq O(m^9)$, matching [Morgan, Section 4.2.6](https://erikdemaine.org/theses/tmorgan.pdf#page=45).
+Without caching, each of $O(k^8)$ edge queries per opening can cost $O(k)$ time. Over all $k+2$ openings this gives the bound $10^{10}(k+1)^{10}$ proved in [SearchCost.lean](MapFolding/SearchCost.lean). Sharing the strip table makes each query constant time and reduces the total to $O(m+k^9)$, matching [Morgan, Section 4.2.6](https://erikdemaine.org/theses/tmorgan.pdf#page=45).
 
-For $m\ge 1$ columns, [FastCorrectness.lean](MapFolding/FastCorrectness.lean) proves the following specification.
-
-$$
-\begin{aligned}
-R &= \mathrm{solveAssignmentFastWork}(mv), \\
-R.\mathrm{ret}=\mathrm{true} &\iff \mathrm{FlatFoldable}(mv), \\
-R.\mathrm{time} &\le 4{,}000{,}000{,}065\,m^9.
-\end{aligned}
-$$
+The [final theorem](MapFolding/FastCorrectness.lean) proves both that the solver returns true exactly for foldable maps and that its work on any $m$-column map is at most $4{,}000{,}000{,}065\,m^9$.
