@@ -485,3 +485,4 @@ import MapFolding.Consequences
 import MapFolding.FastCorrectness
 import MapFolding.HornCorrectness
 import MapFolding.Classification
+import MapFolding.Abstract

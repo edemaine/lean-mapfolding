@@ -25,6 +25,14 @@ ported from [open-mathematics](https://github.com/nazeeh111/open-mathematics/tre
 to Lean 4.37.
 The paper’s revised comparison blocks have separate finite checks.
 
+## Formal abstract
+
+[Abstract.lean](MapFolding/Abstract.lean) states all four results in
+`MapFolding.Abstract.mapFolding`. To check that the formalization captures
+the intended problem and results, read the definitions and theorem statement
+in that file. Lean verifies the proof through
+[AbstractBridge.lean](MapFolding/AbstractBridge.lean) and the rest of the library.
+
 ## Illustrated guide to two rows
 
 The guide follows a six-column map from its crease labels to a drawing
@@ -66,12 +74,12 @@ From the project root with [Elan](https://github.com/leanprover/elan)
 and Python installed, run
 
 ```sh
-python -B checks/build.py +MapFolding.Classification:olean
+python -B checks/build.py +MapFolding.Abstract:olean
 python -B checks/classification.py
 ```
 
-The first command builds both proofs and the joint theorems. Use
-`import MapFolding.Classification` to access them in Lean. The second
+The first command builds the formal abstract and its dependencies. Use
+`import MapFolding.Abstract` to access the theorem in Lean. The second
 checks the certificate digest and prints the axioms used by the proofs.
 Once the Lean toolchain and Lake dependencies are installed, both commands
 work offline. See the [verification guide](MapFolding/Common/README.md)
@@ -80,7 +88,7 @@ for the input encodings and reductions.
 To replay the local library in Lean’s kernel over its external imports, run
 
 ```sh
-lake env lean -j1 -M2048 --run checks/Replay.lean MapFolding.Classification
+lake env lean -j1 -M2048 --run checks/Replay.lean MapFolding.Abstract
 ```
 
 The replay excludes unsafe and partial declarations. The joint theorems

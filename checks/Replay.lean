@@ -93,6 +93,7 @@ def main (args : List String) : IO Unit := do
   -- Keep the largest kernel reductions and order certificates separate
   -- from each other and from the multitape machine library.
   if roots.any (fun n => n == `MapFolding || n == `MapFolding.Classification ||
+      n == `MapFolding.Abstract || n == `MapFolding.AbstractBridge ||
       n == `MapFolding.Complexity.ThreeRowTime || n == `MapFolding.ThreeRows.UniformReduction) then
     for m in [`MapFolding.ThreeRows.TransferEast, `MapFolding.ThreeRows.TransferWest,
               `MapFolding.ThreeRows.SlotPairs, `MapFolding.ThreeRows.FrameChecks] do

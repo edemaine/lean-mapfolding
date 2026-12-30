@@ -1,6 +1,6 @@
 """Check the vendored order certificates and report the joint theorem axioms.
 
-Run after building MapFolding.Classification. The actual proofs, including
+Run after building MapFolding.Abstract. The actual proofs, including
 the three-row reduction, are part of the Lake library.
 """
 

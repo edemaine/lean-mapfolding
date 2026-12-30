@@ -98,24 +98,26 @@ It transfers the upstream correctness proof and applies the polynomial
 ### Reproduce the joint check
 
 ```sh
-python -B checks/build.py +MapFolding.Classification:olean
+python -B checks/build.py +MapFolding.Abstract:olean
 python -B checks/classification.py
 ```
 
-The first command builds the classification, including the three-row
-proof and its [29 certificates](../ThreeRows/Certificates/). The second
-verifies their combined SHA-256 digest and runs the [axiom
-check](../../checks/Classification.lean). Neither command fetches
-anything from the original three-row repository.
+The first command builds the [formal abstract](../Abstract.lean) and its
+dependencies, including the three-row proof and its
+[29 certificates](../ThreeRows/Certificates/). The second verifies their
+combined SHA-256 digest and [checks the theorem](../../checks/Classification.lean).
+It rejects unexpected axioms and follows the definitions in the theorem
+statement to make sure only the proof refers to the implementation.
+Both commands work without a checkout of the original three-row repository.
 
 To replay the local library in the kernel separately after the Lake
 build, run
 
 ```sh
-lake env lean -j1 -M2048 --run checks/Replay.lean MapFolding.Classification
+lake env lean -j1 -M2048 --run checks/Replay.lean MapFolding.Abstract
 ```
 
-The replay checks both reductions and the joint classification.
+The replay checks both reductions, the joint classification and the abstract.
 To stay within the memory limit, it runs four large groups of finite
 checks in separate Lean processes, one at a time. Each starts with only
 external libraries. The final pass can import a project module only if
