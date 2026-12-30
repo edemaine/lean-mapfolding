@@ -2,10 +2,11 @@
 
 *Nazeeh Abdul-Hadi, Erik D. Demaine, Ryuhei Uehara, and Yushi Uno*
 
-Can a rectangular map fold into a single square when every unit crease is
-labeled mountain or valley? We ask for a static layer order that respects
-the labels and has no crossings on any side of the folded square.
-We do not require a continuous folding motion.
+Can a rectangular map fold into a single square with a prescribed mountain
+or valley fold at each unit crease? Jack Edmonds posed this problem in
+August 1997. (Here we ask for an instantaneous folding, meaning a layer
+order that respects the crease labels and avoids crossings on each side
+of the square, not a continuous folding motion.)
 
 The Lean 4 proofs accompanying *The Computational Complexity of Map Folding*
 give the following classification.

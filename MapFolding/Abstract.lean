@@ -3,11 +3,13 @@ import MapFolding.AbstractBridge
 /-!
 # The complexity of map folding
 
-Can a rectangular grid fold into one square with a prescribed mountain or
-valley fold at each unit crease? We ask for a static stack of cells, with
-no requirement that a continuous motion reach it.
+Can a rectangular map fold into a single square with a prescribed mountain
+or valley fold at each unit crease? Jack Edmonds posed this problem in
+August 1997. (Here we ask for an instantaneous folding, meaning a layer
+order that respects the crease labels and avoids crossings on each side
+of the square, not a continuous folding motion.)
 
-This file defines such a stack and proves the complexity classification
+This file defines instantaneous folding and proves the complexity classification
 for fixed and variable numbers of rows. To check that the formalization
 answers the intended question, it suffices to read the definitions and
 theorem statement here. Lean checks the proof through `AbstractBridge.lean`
@@ -16,46 +18,59 @@ and the rest of the development.
 
 namespace MapFolding.Abstract
 
-/-- A cell of an `m × n` map has a row and a column, both numbered from zero
-starting at the top left. -/
+/-- In a map with `m` rows and `n` columns, cell `(i, j)` lies in row `i`
+and column `j`. We number both from zero, starting at the top left.
+Thus `Fin m` gives the row indices `0, …, m − 1`. -/
 abbrev Cell (m n : ℕ) := Fin m × Fin n
 
-/-- A horizontal crease lies just below cell `(i, j)` and a vertical crease
-just to its right. Only interior unit segments are creases. -/
-inductive Crease (m n : ℕ) where
-  | horizontal (i : Fin (m - 1)) (j : Fin n)
-  | vertical (i : Fin m) (j : Fin (n - 1))
+/-- A unit crease separates two adjacent cells. The two cases of the
+disjoint union `⊕` are horizontal (`.inl (i, j)`, just below cell `(i, j)`)
+and vertical (`.inr (i, j)`, just to its right). There are `m − 1` gaps
+between consecutive rows and `n − 1` gaps between consecutive columns. -/
+abbrev Crease (m n : ℕ) := (Fin (m - 1) × Fin n) ⊕ (Fin m × Fin (n - 1))
 
-inductive Side where
-  | top | bottom | left | right
-
+/- In the following definitions, `m` and `n` are the dimensions of the map.
+The braces let Lean infer them from a crease. -/
 variable {m n : ℕ}
+
+/-- Each crease lands on one of the four sides of the folded unit square. -/
+abbrev Side := Fin 4
+def top : Side := 0
+def bottom : Side := 1
+def left : Side := 2
+def right : Side := 3
 
 /-- Successive parallel creases alternate between opposite sides of the
 folded square. We keep the top left cell in its original orientation. -/
 def side : Crease m n → Side
-  | .horizontal i _ => if i.val % 2 = 0 then .bottom else .top
-  | .vertical _ j => if j.val % 2 = 0 then .right else .left
+  | .inl (i, _) => if (i : ℕ) % 2 = 0 then bottom else top
+  | .inr (_, j) => if (j : ℕ) % 2 = 0 then right else left
 
-/-- The two cells on either side of a crease, in reading order on the
-unfolded map. -/
+/-- Gap `i` separates indices `i` and `i + 1`. Going from gaps to cells,
+`castSucc` keeps the index and `succ` adds one. With zero cells there
+are no gaps (`Fin.elim0`). -/
+def adjacent : {k : ℕ} → Fin (k - 1) → Fin k × Fin k
+  | 0, i => Fin.elim0 i
+  | _ + 1, i => (i.castSucc, i.succ)
+
+/-- The cells on either side of a crease, in reading order. -/
 def cells : Crease m n → Cell m n × Cell m n
-  | .horizontal i j => ((⟨i.val, by omega⟩, j), (⟨i.val + 1, by omega⟩, j))
-  | .vertical i j => ((i, ⟨j.val, by omega⟩), (i, ⟨j.val + 1, by omega⟩))
+  | .inl (i, j) => let (a, b) := adjacent i; ((a, j), (b, j))
+  | .inr (i, j) => let (a, b) := adjacent j; ((i, a), (i, b))
 
 /-- A mountain is `true` and a valley is `false`. List the horizontal creases
 first, then the vertical creases, each in row-major order. The length
 check in `Folds` ensures that the default value is never needed. -/
 def mountain (labels : List Bool) : Crease m n → Bool
-  | .horizontal i j => labels[i.val * n + j.val]?.getD false
-  | .vertical i j => labels[(m - 1) * n + i.val * (n - 1) + j.val]?.getD false
+  | .inl (i, j) => labels[i * n + j]?.getD false
+  | .inr (i, j) => labels[(m - 1) * n + i * (n - 1) + j]?.getD false
 
 /-- A mountain puts the cell with even `row + column` below its odd neighbor.
 A valley reverses that order. This checkerboard rule accounts for the flip
 in orientation across each crease. The pair lists the lower cell first. -/
 def lowerUpper (labels : List Bool) (s : Crease m n) : Cell m n × Cell m n :=
   let (a, b) := cells s
-  if mountain labels s == decide ((a.1.val + a.2.val) % 2 = 0) then (a, b) else (b, a)
+  if mountain labels s == decide ((a.1 + a.2 : ℕ) % 2 = 0) then (a, b) else (b, a)
 
 /-- A map folds flat if its cells can be stacked in distinct layers,
 numbered from bottom to top, respecting every label and avoiding crossings.
@@ -93,8 +108,8 @@ in bits. A problem is in **P** if a machine halts on every encoded instance
 in polynomial time and answers correctly. In **NP**, the yes instances
 are exactly those with a certificate of polynomial length accepted by a
 polynomial-time verifier. An **NP-complete** problem is in NP and every
-problem in NP reduces to it by a total
-polynomial-time function preserving both yes and no answers.
+problem in NP reduces to it by a total polynomial-time function preserving
+both yes and no answers.
 -/
 
 /-- **Map folding theorem.** Every one-row assignment folds. For one or two
@@ -104,20 +119,7 @@ theorem mapFolding :
     (∀ n, 0 < n → ∀ labels : List Bool, labels.length = n - 1 → Folds 1 n labels) ∧
     (∀ m, 1 ≤ m → m ≤ 2 → fixedHeight m ∈ Cslib.Complexity.P encMap) ∧
     (∀ m, 3 ≤ m → Cslib.Complexity.NPComplete encMap (fixedHeight m)) ∧
-    Cslib.Complexity.NPComplete encRectangle rectangles := by
-  apply AbstractBridge.classification Folds
-  intro m n labels
-  refine AbstractBridge.folds_iff (m := m) (n := n) labels (lowerUpper labels) side
-    (fun | .horizontal i j => .horizontal i j | .vertical i j => .vertical i j)
-    (fun | .top => .top | .bottom => .bottom | .left => .left | .right => .right) ?_ ?_ ?_ ?_
-  · rintro (⟨i, j⟩ | ⟨i, j⟩)
-    · exact ⟨.horizontal i j, rfl⟩
-    · exact ⟨.vertical i j, rfl⟩
-  · intro a b
-    cases a <;> cases b <;> simp
-  · intro s
-    cases s <;> simp only [side, Common.Segment.side] <;> split <;> rfl
-  · intro s
-    cases s <;> rfl
+    Cslib.Complexity.NPComplete encRectangle rectangles :=
+  AbstractBridge.mapFolding
 
 end MapFolding.Abstract
