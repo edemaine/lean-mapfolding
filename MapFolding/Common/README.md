@@ -27,6 +27,56 @@ separate Lean process together with the same shared model. The script
 checks the pinned file's SHA-256 and uses a temporary directory. Pass a
 local copy of the original file as its argument to work offline.
 
-This checks the stack definitions and certificates. Transferring a
-complexity theorem also requires a proof about the input encoding and
-a polynomial-time reduction in the chosen machine model.
+## Fixed-height complexity
+
+[Input.lean](Input.lean) defines `language m`. An input consists of the
+width in unary and a framed list of Boolean labels. Horizontal creases
+come first, followed by vertical creases, both in row-major order.
+Zero dimensions and incorrect label counts are rejected.
+
+[The joint check](../../checks/Classification.lean) uses cslib-frontier's
+multi-tape machine definitions throughout. In one Lean environment,
+`MapFolding.Common.fixed_height_results` proves
+
+* membership in NP at every fixed height,
+* membership in P at height one,
+* correctness of the executable Horn solver at height two, and
+* NP-completeness at every fixed height at least three.
+
+The P claim at height two is conditional on the time bound for generating
+the Horn formula from the junction word. [Classification.lean](../Classification.lean)
+reduces that bound to computing the candidate count and four local tests.
+
+### Three-row reduction
+
+[Triples.lean](../Complexity/Triples.lean) turns cslib-frontier's 3SAT into
+lists of three-literal clauses. [TapeTime.lean](../../checks/TapeTime.lean)
+keeps sparse names binary, comparing names without looping up to their
+values. [BoundedTime.lean](../../checks/BoundedTime.lean) proves by structural
+induction that each fixed expression of the upstream construction runs
+in polynomial time. A bounded sum concatenates unary lists and reads
+their total length.
+
+[ThreeRowTime.lean](../../checks/ThreeRowTime.lean) uses the expressions
+for width and individual creases to write the shared grid directly.
+It transfers the upstream correctness proof and applies the polynomial
+[row extension](../Complexity/Pad.lean). The resulting theorem is
+`ThreeRows.Bounded.mapFolding_npComplete`. Its only hypothesis is
+`3 ≤ m`.
+
+### Reproduce the joint check
+
+```sh
+python -B checks/build.py +MapFolding.Classification:olean
+python -B checks/classification.py
+```
+
+The second command downloads the required Lean modules, certificate
+generator, and proof traces at the pinned revision. For offline use,
+give it a local `problems/09-map-folding` directory at that revision.
+It verifies the combined SHA-256 before executing the generator, then
+builds the external proof in a temporary directory. The driver lists
+the proof edits for Lean 4.37, splits the large order certificates into
+smaller modules, and renames the upstream namespace to `ThreeRowOriginal`
+to avoid the conflicting `Cell` definitions. It prints the axioms used
+by the final theorems.

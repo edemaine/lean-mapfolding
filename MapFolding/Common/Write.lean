@@ -33,6 +33,24 @@ private theorem rows_get {m n : Nat} (f : Fin m → Fin n → Bool) (i : Fin m) 
 def writeGrid {m n : Nat} (a : Assignment m n) : Input :=
   (n, rows (fun i j => a (.horizontal i j)) ++ rows (fun i j => a (.vertical i j)))
 
+private theorem rows_eq_range {m n : Nat} {f : Fin m → Fin n → Bool}
+    (g : Nat → Nat → Bool) (h : ∀ i j, f i j = g i.val j.val) :
+    rows f = (List.range (m*n)).map (fun k => g (k/n) (k%n)) := by
+  apply List.ext_getElem (by simp [rows_length])
+  intro k hk _
+  simp [rows, h]
+
+/-- A machine can enumerate natural indices without manipulating dependent pairs. -/
+theorem writeGrid_eq_range {m n : Nat} (a : Assignment m n)
+    (south east : Nat → Nat → Bool)
+    (hs : ∀ i j, a (.horizontal i j) = south i.val j.val)
+    (he : ∀ i j, a (.vertical i j) = east i.val j.val) :
+    writeGrid a = (n,
+      (List.range ((m-1)*n)).map (fun k => south (k/n) (k%n)) ++
+      (List.range (m*(n-1))).map (fun k => east (k/(n-1)) (k%(n-1)))) := by
+  unfold writeGrid
+  rw [rows_eq_range south hs, rows_eq_range east he]
+
 theorem writeGrid_length {m n : Nat} (a : Assignment m n) :
     (writeGrid a).2.length = labelCount m n := by
   simp only [writeGrid, List.length_append, rows_length, labelCount]

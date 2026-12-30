@@ -6,6 +6,11 @@ It formalizes the gluing approach from Tom Morgan's
 [Map Folding, §§1–4 and Appendix A](https://erikdemaine.org/theses/tmorgan.pdf)
 and gives new proofs connecting ray diagrams and static stacks.
 
+## Fixed-height complexity
+
+See the [shared grid and joint replay](MapFolding/Common/README.md) for the
+cslib-frontier results at all heights, including the three-row reduction.
+
 ## Illustrated guide
 
 Read the guide here or build a single illustrated PDF locally.
