@@ -1,5 +1,6 @@
 import MapFolding.Common.Write
 import MapFolding.Complexity.OneRow
+import MapFolding.Complexity.Rectangle
 import MapFolding.Complexity.Hardness
 import MapFolding.Complexity.Assemble
 import MapFolding.Complexity.Caps
@@ -17,6 +18,10 @@ theorem wordCNF_poly : ComputableInPolyTime wordCNF (encList encJunction) encCNF
 
 theorem twoRowsCNF_poly : ComputableInPolyTime twoRowsCNF encInput encCNF :=
   computableInPolyTime_twoRowsCNF_of_wordCNF wordCNF_poly
+
+/-- The executable Boolean procedure itself has a multi-tape time certificate. -/
+theorem decideTwoRows_poly : ComputableInPolyTime decideTwoRows encInput encBool :=
+  ComputableInPolyTime.bool_not.comp (HornSAT.computableInPolyTime_solve.comp twoRowsCNF_poly)
 
 theorem twoRows_mem_P : {x | language 2 x} ∈ P encInput :=
   twoRows_mem_P_of_compiler twoRowsCNF_poly
