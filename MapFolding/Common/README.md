@@ -34,18 +34,43 @@ width in unary and a framed list of Boolean labels. Horizontal creases
 come first, followed by vertical creases, both in row-major order.
 Zero dimensions and incorrect label counts are rejected.
 
-[The joint check](../../checks/Classification.lean) uses cslib-frontier's
-multi-tape machine definitions throughout. In one Lean environment,
-`MapFolding.Common.fixed_height_results` proves
+[The joint check](../../checks/Classification.lean) proves
+`MapFolding.Common.fixed_height_classification` in one Lean environment
+using cslib-frontier's multi-tape machine definitions. For each positive
+fixed height `m`, the language is in P for `m ≤ 2` and NP-complete for
+`m ≥ 3`. The statement makes no assumption about whether P equals NP.
 
-* membership in NP at every fixed height,
-* membership in P at height one,
-* correctness of the executable Horn solver at height two, and
-* NP-completeness at every fixed height at least three.
+[Rectangle.lean](../Complexity/Rectangle.lean) also allows both dimensions
+as unary inputs. It proves uniform NP membership by computing the list
+of directed creases and checking a layer-order certificate. Prepending
+a height of three to a fixed-height instance gives NP-hardness.
+The joint theorem for this encoding is
+`MapFolding.Common.rectangle_npComplete`.
 
-The P claim at height two is conditional on the time bound for generating
-the Horn formula from the junction word. [Classification.lean](../Classification.lean)
-reduces that bound to computing the candidate count and four local tests.
+### Two-row reduction
+
+[Junctions.lean](../Complexity/Junctions.lean) rejects malformed inputs
+and even vertices and reads the compass word. For each possible opening,
+[Candidates.lean](../Complexity/Candidates.lean) enumerates the possible
+cuts. [Caps.lean](../Complexity/Caps.lean) checks whether a port can close
+on its own. [Links.lean](../Complexity/Links.lean) checks whether two
+ports can join. [Assemble.lean](../Complexity/Assemble.lean) combines
+these tests with separation and station coverage.
+
+Each opening has its own Horn rules and a clause denying acceptance.
+[Combine.lean](../Complexity/Combine.lean) gives openings disjoint
+variables, so the resulting formula is unsatisfiable exactly when at
+least one opening succeeds. Malformed inputs produce the satisfiable
+empty formula. [TwoRows.lean](../Complexity/TwoRows.lean) proves
+correctness of the resulting Boolean decision procedure.
+
+[Classification.lean](../Classification.lean) proves the entire
+compilation polynomial-time, including generation of candidates,
+the local tests, and the encoding of clauses. The theorem
+`MapFolding.Common.twoRows_mem_P` uses closure of P under complement
+and the library's Horn SAT theorem. `decideTwoRows_poly` certifies the
+executable solver itself. The separate degree-nine bound for the cached
+algorithm uses a different cost model.
 
 ### Three-row reduction
 
@@ -80,3 +105,14 @@ the proof edits for Lean 4.37, splits the large order certificates into
 smaller modules, and renames the upstream namespace to `ThreeRowOriginal`
 to avoid the conflicting `Cell` definitions. It prints the axioms used
 by the final theorems.
+
+To replay the local library in the kernel separately after the Lake
+build, run
+
+```sh
+lake env lean -j1 -M2048 --run checks/Replay.lean MapFolding.Classification
+```
+
+This rechecks the local logical declarations over the imported libraries.
+It excludes unsafe and partial declarations. The joint check above
+additionally builds the three-row proof and checks the combined theorem.

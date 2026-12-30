@@ -19,8 +19,13 @@ theorem fixed_height_classification :
     (∀ m, 3 ≤ m → NPComplete encInput {x | language m x}) :=
   ⟨fun _ h h' => small_height_mem_P h h', fixed_height_results.2.2.2⟩
 
+/-- Both dimensions may also be supplied as part of the input. -/
+theorem rectangle_npComplete : NPComplete encRectangle rectangleLanguage :=
+  rectangle_npComplete_of_threeRows (ThreeRows.Bounded.mapFolding_npComplete (m := 3) le_rfl).2
+
 #print axioms fixed_height_results
 #print axioms twoRows_mem_P
 #print axioms fixed_height_classification
+#print axioms rectangle_npComplete
 
 end MapFolding.Common

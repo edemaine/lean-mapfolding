@@ -8,8 +8,15 @@ and gives new proofs connecting ray diagrams and static stacks.
 
 ## Fixed-height complexity
 
-See the [shared grid and joint replay](MapFolding/Common/README.md) for the
-cslib-frontier results at all heights, including the three-row reduction.
+[The joint theorem](checks/Classification.lean) classifies fully labeled
+rectangular maps by their fixed number of rows. Folding is **in P for
+one or two rows** and **NP-complete for three or more rows**. Both
+parts use the same input encoding and cslib-frontier's multi-tape
+machine model. See the [shared grid and replay instructions](MapFolding/Common/README.md).
+
+The [two-row P proof](MapFolding/Classification.lean) is part of the
+Lake library. The joint check also loads the pinned three-row proof
+from open-mathematics.
 
 ## Illustrated guide
 
