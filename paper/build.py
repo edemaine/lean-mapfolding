@@ -1,4 +1,4 @@
-"""Build the illustrated PDF from Proof.md, Algorithm.md, and figures/*.svg.
+"""Build the illustrated PDF from Proof.md, Algorithm.md, Morgan.md and figures/*.svg.
 
 Requires Python 3.10+, Pandoc 3, Inkscape CLI, and LuaLaTeX.
 """
@@ -18,10 +18,11 @@ DEFAULT_OUTPUT = Path("output/pdf/TwoRowMapFolding.pdf")
 PARTS = (
     ("Proof.md", r"\startpart{PART I \quad / \quad THE PROOF}{The proof}\phantomsection\label{proofpart}"),
     ("Algorithm.md", r"\startpart{PART II \quad / \quad THE ALGORITHM}{The algorithm}\phantomsection\label{algpart}"),
+    ("Morgan.md", r"\startpart{APPENDIX \quad / \quad MORGAN'S ALGORITHM}{Comparison with Morgan}\phantomsection\label{morganpart}"),
 )
-COMPACT_CODE = ("function BuildStationCounts", "function PortOf", "function SolveAtCached")
+COMPACT_CODE = ("function BuildStationCounts", "function PortOf", "function InferAt")
 TALL_SUBSUB = ("Filling the table and trying each opening", "Checking a root or a joining edge", "Building the lookup tables")
-TALL_SUB = ("Why the recurrence is exact", "Word-RAM cost model and degree-nine bound")
+TALL_SUB = ("Why the rules are exact", "Word-RAM cost model and degree-nine bound")
 IGNORED_WARNINGS = (
     "Package unicode-math Warning:",
     "Package epstopdf Warning: Shell escape feature is not enabled.",
@@ -81,7 +82,8 @@ def preprocess_markdown(repo: Path, filename: str) -> str:
         raise RuntimeError(f"{filename}: missing link target(s): {', '.join(missing)}")
 
     text = re.sub(r"!\[([^\]]*)\]\(figures/([^/)]+)\.svg\)", r"![\1](\2.pdf)", text)
-    text = text.replace("](Proof.md)", "](#proofpart)").replace("](Algorithm.md)", "](#algpart)")
+    for part, anchor in (("Proof", "proofpart"), ("Algorithm", "algpart"), ("Morgan", "morganpart")):
+        text = text.replace(f"]({part}.md)", f"](#{anchor})")
     return REPO_LINKS.sub(r"\1", text)
 
 

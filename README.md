@@ -8,7 +8,7 @@ and gives new proofs connecting ray diagrams and static stacks.
 
 ## Illustrated guide
 
-Read the [combined PDF](output/pdf/TwoRowMapFolding.pdf) or either part separately.
+Read the guide here or build a single illustrated PDF locally.
 
 - [The proof](Proof.md) explains the gap in the original equivalence,
   exhibits a folding of **ENWS**, and shows why deleting a marker between
@@ -16,17 +16,21 @@ Read the [combined PDF](output/pdf/TwoRowMapFolding.pdf) or either part separate
   and the converse using a stack with the fewest split pairs.
 - [The algorithm](Algorithm.md) gives pseudocode from the crease labels to
   the Boolean answer, including the coverage bit, cached strip checks,
-  station counts and order of the dynamic program.
+  station counts and the Horn rules for joining strips.
+- [Comparison with Morgan](Morgan.md) explains the corrections to the
+  recurrence and ray scan, why coverage matters, and how the verified
+  dynamic program evaluates the Horn rules.
 
-Both parts follow **NENWS** through a six-column example.
+The proof and algorithm follow **NENWS** through a six-column example.
 [NenwsWalk.lean](MapFolding/NenwsWalk.lean) verifies the walk from layer
 ranks to drawing coordinates. [NenwsGluing.lean](MapFolding/NenwsGluing.lean)
 checks the four rows that suffice to witness acceptance.
 
-To regenerate the PDF from the Markdown and [SVG figures](figures/), run
-`python -B paper/build.py` here. The script uses Python 3.10+, Pandoc 3,
-Inkscape and LuaLaTeX with Libertinus and Inconsolata fonts. Use
-`-o path.pdf` to write a separate copy.
+Run `python -B paper/build.py` to combine the three Markdown files and
+[SVG figures](figures/) into `output/pdf/TwoRowMapFolding.pdf`. This
+build output is ignored by Git. Use `-o path.pdf` for another location.
+The script needs Python 3.10+, Pandoc 3, Inkscape and LuaLaTeX with
+Libertinus and Inconsolata fonts.
 
 ## Main theorem
 
@@ -82,17 +86,42 @@ earlier reductions, build `+MapFolding.ExactAgreement:olean`.
 [Consequences.lean](MapFolding/Consequences.lean) re-exports both and
 proves `remainingNorthAfterForks`, the last case of the earlier reduction.
 
+## Horn formulation
+
+A proposition `B(v,p)` says the region beyond port `p` of cut `v` can be
+filled. Each compatible neighbor contributes a rule. Each possible
+root contributes a rule for `Accept`. [Horn.lean](MapFolding/Horn.lean)
+proves that the solver accepts exactly when every model of the rules
+makes `Accept` true. [HornCorrectness.lean](MapFolding/HornCorrectness.lean)
+specializes this to maps, including invalid inputs and one-column maps.
+
+```lean
+import MapFolding.HornCorrectness
+
+open MapFolding MapFolding.GluingCandidate
+
+example {n : Nat} (mv : Assignment (n + 1)) :
+    FlatFoldable mv ↔ ∃ w, mv.junctions = some w ∧ HornAccepts (Preprocess.core w) :=
+  flatFoldable_iff_horn mv
+
+#print axioms flatFoldable_iff_horn
+```
+
+The guide processes rules by increasing station count. The existing
+executable sorts by candidate count. The two orders compute the same
+least model. The exact work bounds apply to the executable.
+
 ## Rechecking with a memory limit
 
 For a serial build, [checks/build.py](checks/build.py) sets
 `LEAN_NUM_THREADS=1` and gives each project module the Lean options
 `-j1 -M2048`. It uses a temporary Lake configuration. With no target
 it builds the full library. To build and independently replay just
-the two algorithms and their correctness proofs, run
+the two algorithms and their Horn characterization, run
 
 ```sh
-python -B checks/build.py +MapFolding.FastCorrectness:olean
-lake env lean -j1 -M2048 --run checks/Replay.lean
+python -B checks/build.py +MapFolding.HornCorrectness:olean
+lake env lean -j1 -M2048 --run checks/Replay.lean MapFolding.HornCorrectness
 ```
 
 [Replay.lean](checks/Replay.lean) reads the compiled import graph,
@@ -143,13 +172,13 @@ for the proofs.
 ### Running the worked example
 
 [WorkedExample.lean](checks/WorkedExample.lean) checks the crease labels,
-stack and drawing of **NENWS**, then runs the tree algorithm on the four
+stack and drawing of **NENWS**, then checks the Horn derivation using the four
 rows in the guide. `nenws_gluing` proves those rows suffice for the full
 table at opening 4. The script also runs both the direct and metered
 full searches for both seam labels of a one-column map.
 
 ```sh
-python -B checks/build.py +MapFolding.FastSearch:olean +MapFolding.NenwsGluing:olean
+python -B checks/build.py +MapFolding.FastSearch:olean +MapFolding.NenwsGluing:olean +MapFolding.Horn:olean
 lake env lean -j1 -M2048 --run checks/WorkedExample.lean
 ```
 

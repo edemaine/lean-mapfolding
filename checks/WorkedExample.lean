@@ -1,10 +1,16 @@
 import MapFolding.FastSearch
 import MapFolding.NenwsGluing
+import MapFolding.Horn
 
 /-! Run the gluing recurrence on the four rows in the guide. The theorem
 `nenws_gluing` lifts this witness to the full table at opening 4. -/
 
 open MapFolding MapFolding.GluingCandidate MapFolding.NenwsGluing
+
+/-- The four rows in the guide force acceptance in every model, even
+before considering the other candidates at opening 4. -/
+example : HiddenTree.Horn.Entails (selectedOracles nenwsCandidates) .accept :=
+  (HiddenTree.Horn.hasSolution_iff_entails_accept _).mp nenwsCandidates_checked
 
 def main : IO Unit := do
   let mv := Assignment.fromJunctions false nenwsWord.get

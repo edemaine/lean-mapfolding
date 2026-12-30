@@ -483,3 +483,4 @@ import MapFolding.AssignmentCost
 import MapFolding.Correctness
 import MapFolding.Consequences
 import MapFolding.FastCorrectness
+import MapFolding.HornCorrectness

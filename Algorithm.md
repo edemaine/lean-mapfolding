@@ -9,11 +9,11 @@ Let $m \ge 1$ be the column count, $n = m - 1$ the interior vertex count, and $k
 1. Decode the $n$ interior vertices into a compass word $w_0 \in \{\mathsf{N}, \mathsf{S}, \mathsf{E}, \mathsf{W}\}^n$, rejecting at the first even vertex.
 2. Cancel adjacent equal turns ($\mathsf{E}\mathsf{E}$, $\mathsf{W}\mathsf{W}$) and trim outer turns in linear time to obtain the core $w$ of length $k \le n$.
 3. Scan $w$ in linear time. Return `false` on consecutive $\mathsf{E}\mathsf{W}$, and return `true` when no $\mathsf{E}$ precedes any $\mathsf{W}$.
-4. Otherwise run the cached hidden-tree solver [`solveWordCached`](MapFolding/SearchCost.lean) on $w$ in $O(k^9)$ word-RAM time.
+4. Otherwise use Horn inference to decide whether the strips of a drawing fit together. This takes $O(k^9)$ word-RAM time. The [verified solver](MapFolding/SearchCost.lean) evaluates the same rules in a different order.
 
 The solver returns one bit. The [proof of correctness](Proof.md) turns acceptance into a valid layer order and proves that every valid layer order implies acceptance.
 
-The key to the running time is to describe the interface between two pieces of a drawing with a constant number of indices. For a fixed opening, there are $O(k^4)$ possible descriptions. A Boolean table records which branches can attach to each one. A pair of descriptions can be tested in constant time after precomputation, so each opening costs $O(k^8)$. Trying the $O(k)$ openings accounts for the ninth power.
+The key to the running time is to describe the interface between two pieces of a drawing with a constant number of indices. For a fixed opening, there are $O(k^4)$ possible descriptions. For each description we infer which of its three regions can be completed. A pair of descriptions can be tested in constant time after precomputation, so each opening costs $O(k^8)$. Trying the $O(k)$ openings accounts for the ninth power.
 
 The pseudocode uses zero-based arrays, inclusive loop bounds and short-circuit Boolean operators. An ascending loop stops when the index exceeds the upper bound. A descending loop stops when it falls below the lower bound. `NONE` denotes an absent value, while `SOME([])` denotes a present wall with no rays. Names such as `GoingRight` and $\mathrm{goingRight}$ refer to the same function.
 
@@ -58,7 +58,7 @@ Let `IsRay(j)` (`Junction.switchWalls` in [TunnelWalls.lean](MapFolding/TunnelWa
 
 1. **Equal-turn cancellation (`Cancel`)**. Scan $w_0$ right to left with a stack, popping equal adjacent turns and pushing everything else. The output `cancel(w0)` has length at most $n$, satisfies `NoEqualTurnPair`, and preserves flat foldability ([FastCancel.lean](MapFolding/FastCancel.lean)).
 2. **Terminal-turn trimming (`Trim`)**. Strip leading and trailing turns from `cancel(w0)`. The core $w = \mathrm{core}(w_0)$ has length $k \le n$, preserves `NoEqualTurnPair` and flat foldability, and is empty or starts and ends with a ray ([FastTrim.lean](MapFolding/FastTrim.lean)).
-3. **Four-bit suffix scan**. Scan $w$ right to left updating `startsWest`, `hasWest`, `adjacent` (detects consecutive $\mathsf{E}\mathsf{W}$), and `valley` (detects $\mathsf{E}$ before $\mathsf{W}$, [FastScan.lean](MapFolding/FastScan.lean)). Return `false` if `adjacent` holds (obstruction on a ray-ended reduced core), return `true` if `valley` is `false` (peak construction), and otherwise call `SolveWordCached(w)` ([FastCorrectness.lean](MapFolding/FastCorrectness.lean)).
+3. **Four-bit suffix scan**. Scan $w$ right to left updating `startsWest`, `hasWest`, `adjacent` (detects consecutive $\mathsf{E}\mathsf{W}$), and `valley` (detects $\mathsf{E}$ before $\mathsf{W}$, [FastScan.lean](MapFolding/FastScan.lean)). Return `false` if `adjacent` holds (obstruction on a ray-ended reduced core), return `true` if `valley` is `false` (peak construction), and otherwise call `InferWord(w)` ([FastCorrectness.lean](MapFolding/FastCorrectness.lean)).
 
 When $k \le 4$ (including every map with $m \le 5$ columns), a nonempty core with ray ends has at most two interior letters, so any $\mathsf{E}$ before $\mathsf{W}$ is consecutive and one shortcut decides the map ([FastScan.lean](MapFolding/FastScan.lean), `scan_short`).
 
@@ -94,7 +94,7 @@ function SolveAssignmentFast(mv, m):
         startsWest <- (j == "W")
     if adjacent: return false
     if not valley: return true
-    return SolveWordCached(w)
+    return InferWord(w)
 ```
 
 ## Geometry of runs, stations, and the opened boundary
@@ -123,7 +123,7 @@ The doubled centerline perimeter has period $P = 4(k + 1)$. Position $x \in \{0,
 
 Define `StationFacesRight(w, q)` to be `side` when `IncidentGaps(w, q) = SOME(side, _, _)`, and `false` otherwise.
 
-We cut the outside face at the leftmost station $e$ and root the gluing tree there. Both its incident gaps extend rightwards. At an endpoint they are the same gap. See [Morgan, §4.2.1](https://erikdemaine.org/theses/tmorgan.pdf#page=36). The solver tries each $e \in \{0, \dots, k + 1\}$. An invalid ray opening (`StationOnBoundary(w, e) = NONE`) leaves no candidate for this trial. Continue to the next opening.
+We cut the outside face at the leftmost station $e$ and start the drawing there. Both its incident gaps extend rightwards. At an endpoint they are the same gap. See [Morgan, §4.2.1](https://erikdemaine.org/theses/tmorgan.pdf#page=36). The solver tries each $e \in \{0, \dots, k + 1\}$. An invalid ray opening (`StationOnBoundary(w, e) = NONE`) leaves no candidate for this trial. Continue to the next opening.
 
 For a valid opening with `StationOnBoundary(w, e) = SOME(o)`, rotate every $x \in \{0, \dots, P - 1\}$ into $\{1, \dots, P\}$ by $\mathrm{rotated}(P, o, x) = (P - o + x + 1)$ if $x < o$ and $(x - o + 1)$ if $x \ge o$. Set `OpenStation(w, e, q) = SOME(rotated(P, o, x))` when `StationOnBoundary(w, q) = SOME(x)` (and `NONE` otherwise), placing $e$ at $1$ and all other stations in $\{2, \dots, P\}$.
 
@@ -350,7 +350,7 @@ For `BoundaryCut` $c = (\mathrm{first}, \mathrm{middle}, \mathrm{last})$ and arc
 
 Cut $c_u$ lies in port $p$ of $c_v$ (`InPort(c_v, p, c_u)`) when all three endpoints of $c_u$ satisfy `Arc(c_v, p, ·)`. The separation oracle `stationSeparation` ([BoundaryCut.lean](MapFolding/BoundaryCut.lean), [GluingSearch.lean](MapFolding/GluingSearch.lean)) sets `PortOf(v, u) = SOME(p)` if `InPort(v.cut, p, u.cut)` and `Interior(v.cut, p, u.contacts.st)` hold, and `NONE` otherwise.
 
-Requiring `u.contacts.st` in the open arc forces `PortOf(v, v) = NONE` and keeps all stations distinct within any accepted tree (`separation_distinguishes`). Across mutual edges `PortOf(v, u) = SOME(p)` and `PortOf(u, v) = SOME(q)`, every $z$ with `PortOf(u, z) = SOME(r)` ($r \ne q$) satisfies `PortOf(v, z) = SOME(p)` ([Morgan, Section 4.1.2](https://erikdemaine.org/theses/tmorgan.pdf#page=33), [Section 4.2.3](https://erikdemaine.org/theses/tmorgan.pdf#page=41)).
+Requiring `u.contacts.st` in the open arc forces `PortOf(v, v) = NONE` and keeps all stations distinct in any successful derivation (`separation_distinguishes`). Across mutual edges `PortOf(v, u) = SOME(p)` and `PortOf(u, v) = SOME(q)`, every $z$ with `PortOf(u, z) = SOME(r)` ($r \ne q$) satisfies `PortOf(v, z) = SOME(p)` ([Morgan, Section 4.1.2](https://erikdemaine.org/theses/tmorgan.pdf#page=33), [Section 4.2.3](https://erikdemaine.org/theses/tmorgan.pdf#page=41)).
 
 ### Compatibility, rank guard, and station accounting
 
@@ -365,22 +365,52 @@ Local compatibility of prepared vertices $v, u \in V$ uses six predicates ([Glui
 5. `Join(v, u)` is `VertexOK(v) and VertexOK(u) and Edge(v, u) and EdgeAccounts(v, u)`, used for both leaf edges and internal edges.
 6. `RootOK(v)` checks `v.station == e`, `StationFacesRight(w, e)`, `VertexOK(v)`, and that each $(s, x) \in \mathrm{stationEntries}(w, e)$ satisfies $s = v.\mathrm{station}$ or `Interior(v.cut, p, x)` for some active port $p$ of $v$.
 
-## Precomputed tables and the hidden-tree search
+## Deciding foldability by Horn inference
+
+### Two rules for one opening
+
+Fix $e$. For each of the $N$ candidates $v$ and each port $p$, the proposition $B(v,p)$ says that we can complete the region beyond that port. One more proposition, $\mathsf{Accept}$, says that we can complete the drawing at this opening.
+
+**Attach a strip.** For each ordered pair $v,u$ passing `Join(v, u)`, let $p,q$ be the mutual ports at $v,u$. If $q$ is active at $u$, include the Horn rule
+
+$$
+\bigwedge_{\substack{r\ne q\\\mathrm{Active}(u,r)}} B(u,r)
+\quad\Longrightarrow\quad B(v,p).
+$$
+
+The strip uses port $q$. Only the other active ports of $u$ need further strips. There are at most two. If there are none, the rule has no premises and establishes a fact. Different neighbors can give different rules for the same conclusion.
+
+**Close the opening.** For each candidate $v$ passing `RootOK(v)`, include the rule
+
+$$
+\bigwedge_{p:\,\mathrm{Active}(v,p)} B(v,p)
+\quad\Longrightarrow\quad \mathsf{Accept}.
+$$
+
+Start with no marks. Whenever every premise of a rule is marked, mark its conclusion. Stop when no new mark is possible. Every model of the rules must include all the marked propositions, by induction on the order of marking. Conversely, setting just the marked propositions to true satisfies every rule. Thus the marks form the least model. Adding $\neg\mathsf{Accept}$ makes the formula unsatisfiable exactly when this opening succeeds.
+
+Try each opening with fresh marks. The word succeeds if any opening succeeds. The [comparison with Morgan](Morgan.md) explains how these rules repair the original recurrence.
 
 ### Word-level and per-opening caches
 
-Separation takes a constant number of comparisons. Two tables make the strip and cap checks constant-time lookups during the recurrence ([FacingCache.lean](MapFolding/FacingCache.lean), [SearchCost.lean](MapFolding/SearchCost.lean)).
+Separation takes a constant number of comparisons. Two tables make the strip and cap checks constant-time lookups during inference ([FacingCache.lean](MapFolding/FacingCache.lean), [SearchCost.lean](MapFolding/SearchCost.lean)).
 
 1. **Shared strip cache `FacingCache k` (once per reduced word $w$)**. Encode optional gaps in $\{0, \dots, k + 1\}$ (`GapCode`), mouth pairs in radix $B_M = (k + 2)^2$, and optional states in radix $B_S = 4k + 3$ (`StateCode`). Mixed-radix `FacingIndex` indexes a Boolean vector of size $B_M^2 B_S^2 = (k + 2)^4 (4k + 3)^2 \le 256(k + 1)^6$, filled once in $O(k^7)$ time.
 2. **Per-opening candidate cache `CandidateCheck k` (once per opening $e$)**. For each $v < N$, cache `mouths[0..2]`, `validCaps = VertexOK(v)`, `state = v.state`, and `rank = rank?(v)` in $O(k N) = O(k^5)$ time.
 
 With both tables, a separation query costs at most 64 units and an edge query at most 400. The final `RootOK` test scans `stationEntries(w, e)` in $O(k)$ time per vertex ($\le 615(k + 1)$ units, $O(k^5)$ total per opening).
 
-### Hidden-tree recurrence and acceptance
+### Inferring the marks in one pass
 
-For opening $e$ with prepared array $V$ of size $N$, the dynamic program ([HiddenTree.lean](MapFolding/HiddenTree.lean), [Morgan, Section 4.1.3](https://erikdemaine.org/theses/tmorgan.pdf#page=33)) fills $T[0..3N - 1]$ indexed by $(v, p) \mapsto 3v + p$. An entry is true when a branch can fill port $p$ of candidate $v$. Define the region size $\mathrm{rank}(v, p) = |\{u < N : \mathrm{PortOf}(V[v], V[u]) = \mathrm{SOME}(p)\}|$. By nesting, across a mutual edge through ports $p,q$, the region of each child $(u,r)$ with $r\ne q$ lies in the parent region. The parent region contains $u$ and the child region does not. Hence $\mathrm{rank}(u, r) < \mathrm{rank}(v, p)$.
+Let $C(v,p)$ count the stations in the open arc of port $p$. The station check gives $C(v,p)=1+\sum_r C(u,r)$, summing over the premises of an attachment rule. Every premise therefore has strictly smaller count than the conclusion. An entry with count zero stays false.
 
-Compute all $3N$ pairs `((v, p), rank(v, p))` in $O(N^2)$ time and merge-sort by ascending rank into `sched`. For each `((v, p), _)` in `sched`, set $T[3v + p] = \mathrm{true}$ if some $u$ satisfies mutual ports $(p, q)$, `Active(u, q)`, `CachedJoin(..., v, u)`, and $T[3u + r] = \mathrm{true}$ for every active $r \ne q$ (vacuous at a leaf). Opening $e$ accepts if some $v$ satisfies `RootOK(v)` and $T[3v + p] = \mathrm{true}$ for all active ports $p$ of $v$. `SolveWordCached(w)` tests $e = 0, \dots, k + 1$ and returns `true` on the first acceptance.
+Bucket the pairs $(v,p)$ by this count. Visit the buckets in increasing order. For each pair try each neighbor $u$ and, if the join passes, inspect its premises. These have already been decided. Store the result at index $3v+p$. Test the root rules last. This computes the marks without storing the rules themselves.
+
+### Cost of inference
+
+There are $3N+1$ propositions, at most $N^2$ attachment rules and at most $N$ root rules per opening. Explicit Horn inference takes linear time in that description. Keep a counter of unmet premises per rule and list rules under each premise. Enqueue conclusions of rules with no premises. On the first visit to a proposition, decrement the counters on its list and enqueue each conclusion whose counter reaches zero. Each premise occurrence causes at most one decrement.
+
+The bucket implementation instead scans at most $3N^2$ pairs of a port and a neighbor. It spends $O(kN)$ time on the root tests and uses $O(k+N)$ additional words beyond the strip cache. With $N=O(k^4)$, the $O(k)$ openings cost $O(k^9)$ in all, including the shared $O(k^7)$ preprocessing.
 
 ### Building the lookup tables
 
@@ -491,20 +521,20 @@ function CachedJoin(k, V, counts, checks, cache, v, u):
 ### Filling the table and trying each opening
 
 ```text
-function SolveAtCached(w, e, cache):
+function InferAt(w, e, cache):
     if StationOnBoundary(w, e) == NONE: return false
     k <- length(w)
     V <- PrepareCandidates(w, e); N <- length(V)
     (entries, counts) <- BuildStationCounts(w, e)
     checks <- array of CandidateCheck(w, e, V[v]) for v = 0..N-1
-    ranked <- empty list
+    buckets <- array of k + 3 empty lists
     for v = 0 to N - 1:
         for p = 0 to 2:
-            cnt <- count of u in 0..N-1 with PortOf(V[v], V[u]) == SOME(p)
-            append ((v, p), cnt) to ranked
-    sched <- MergeSort(ranked, by second component ascending)
+            c <- InteriorCount(counts, V[v].cut, p)
+            if c > 0: append (v, p) to buckets[c]
+    sched <- concatenate buckets in increasing order of index
     T <- Boolean array of size 3 * N, initialized to false
-    for ((v, p), _) in sched:
+    for (v, p) in sched:
         found <- false
         for u = 0 to N - 1:
             if PortOf(V[v], V[u]) != SOME(p): continue
@@ -528,10 +558,10 @@ function SolveAtCached(w, e, cache):
             if allOK: return true
     return false
 
-function SolveWordCached(w):
+function InferWord(w):
     cache <- BuildFacingCache(w)
     for e = 0 to length(w) + 1:
-        if SolveAtCached(w, e, cache): return true
+        if InferAt(w, e, cache): return true
     return false
 ```
 
@@ -545,7 +575,7 @@ Take the six-column map with left seam valley and word `NENWS`. This is a shorte
 
 ![The dashed lines cut the drawing at the four stations. The tree labels are word points. Each edge records the two facing port numbers.](figures/gluing.svg)
 
-### Filling the table
+### Four inferences for NENWS
 
 Open at $e=4$, the leftmost station. We have $k=5$, $P=24$, origin $8$ and $M=38$. In opened boundary order, points $4,6,0,2$ have coordinates $1,5,17,21$. Finite contacts use gap codes $0$ through $5$. An unbounded contact with rank $r$ uses code $6+r$. It lands at $38-r$ above and $25+r$ below, except that the lower contact at the opening lands at $0$. The candidate column lists the station, top code, bottom code and offset in that order.
 
@@ -560,21 +590,28 @@ The offset stores $5+\delta$. All four rows have `covered = true`. The two finit
 
 First check the six inactive ports. At $4$, ports $0,2$ close against the opening. At $6$, port $1$ closes on the right exterior. At $2$, port $1$ runs left along the middle run to the slit with no lower wall. At $0$, port $0$ meets the W with two empty finite slices. Port $1$ meets the E with one N on each wall. The two N markers match, leaving zero balance.
 
-Now work up from the leaf. Each pair lists the parent's port first.
+Write $v_s$ for the row at station $s$. Reading the figure from the bottom up gives four inferences.
 
-1. **East to start $(0,2)$.** The cuts share coordinate $8$, which is allowed. The start's coordinate $17$ lies strictly between $8$ and $21$. Read left to right from the start. The upper wall has no markers and the lower wall has one N. This raises the balance under gap $4$ from $0$ to $+1$. The branch accounts for one station.
-2. **Finish to east $(0,2)$.** Read from the E toward the finish. The lower wall is absent, exposing gap $4$ between $x=3$ and $x=4$. The S at $x=4$ therefore closes the gap without requiring its balance to vanish. The new gap has state $(\mathrm{false},0)$. This branch accounts for $1+1=2$ stations.
-3. **West to finish $(1,2)$.** The upper wall is absent. The lower slice contains S, with no upper marker to match. The exterior ranks increase from $0$ to $3$ to the right. This branch accounts for $1+2=3$ stations.
+$$
+\begin{aligned}
+\top &\Longrightarrow B(v_2,0), & B(v_2,0)&\Longrightarrow B(v_6,0),\\
+B(v_6,0)&\Longrightarrow B(v_4,1), & B(v_4,1)&\Longrightarrow\mathsf{Accept}.
+\end{aligned}
+$$
 
-The root at $4$ thus accounts for every other station through port $1$. In [NenwsGluing.lean](MapFolding/NenwsGluing.lean), `nenwsCandidates_checked` verifies this tree using only the four rows. The theorem `nenws_gluing` lifts that witness to the full search at opening $4$.
+Here is why the first three rules apply. Each pair lists the parent's port first.
 
-## Why the recurrence is exact
+1. **East to start $(0,2)$.** The cuts share coordinate $8$, which is allowed. The start's coordinate $17$ lies strictly between $8$ and $21$. Read left to right from the start. The upper wall has no markers and the lower wall has one N. This raises the balance under gap $4$ from $0$ to $+1$. The start needs no other strip, so $B(v_2,0)$ is a fact accounting for one station.
+2. **Finish to east $(0,2)$.** Read from the E toward the finish. The lower wall is absent, exposing gap $4$ between $x=3$ and $x=4$. The S at $x=4$ therefore closes the gap without requiring its balance to vanish. The new gap has state $(\mathrm{false},0)$. The only premise is $B(v_2,0)$. We infer $B(v_6,0)$, accounting for $1+1=2$ stations.
+3. **West to finish $(1,2)$.** The upper wall is absent. The lower slice contains S, with no upper marker to match. The exterior ranks increase from $0$ to $3$ to the right. From $B(v_6,0)$ we infer $B(v_4,1)$, accounting for $1+2=3$ stations.
 
-### What the three counts measure
+The root at $4$ thus accounts for every other station through port $1$. The root rule gives $\mathsf{Accept}$. In [NenwsGluing.lean](MapFolding/NenwsGluing.lean), `nenwsCandidates_checked` verifies this tree using only the four rows. The theorem `nenws_gluing` lifts that witness to the full search at opening $4$.
 
-The decision table is indexed by a **candidate** and a port. Its evaluation order depends on how many *candidate rows* lie in a region, including multiple descriptions of the same station. The coverage check instead counts *distinct word stations*. In the example, there are three stations inside the root's active port, even though many more than three candidate rows fit there. An exterior rank is a third quantity. It orders unbounded contacts locally and plays no role in scheduling.
+## Why the rules are exact
 
-**Induction on the region size.** At a leaf the mutual port test, joining-edge checks and inactive caps are sufficient. For an internal child the same edge checks are mandatory, and every other active port must have a successful entry. All those entries have smaller regions. Induction therefore identifies a true table entry with a branch satisfying the oracle checks. Conversely any such branch supplies a neighbor that the loop will try. This is the recurrence proved in [HiddenTree.lean](MapFolding/HiddenTree.lean).
+### From a derivation to a tree
+
+For each mark remember a rule that first produced it. Starting with $\mathsf{Accept}$, follow these rules back to their premises, making a fresh copy at each use. Premises were marked earlier, so this gives a finite tree. Label the root by the candidate in its root rule. A rule concluding $B(v,p)$ introduces its neighbor $u$ as a child of $v$, using ports $p,q$. Every other active port of $u$ contributes one premise and hence one child. Conversely such a tree yields a derivation by marking from the leaves upward.
 
 **Why branches combine.** By arc nesting, two different child branches occupy disjoint open regions. A station has a fixed boundary coordinate, so it cannot appear in both, even with different candidate labels. A parent's station lies on its own cut and cannot reappear strictly inside either branch. The count equation at a join leaves no missing station, and `RootOK` accounts for the full boundary. This gives a tree with exactly one occurrence of every station. See `solve_iff_validTree` in [HiddenTreeWitness.lean](MapFolding/HiddenTreeWitness.lean) and `accepted_distinct_stations` in [GluingSearch.lean](MapFolding/GluingSearch.lean).
 
@@ -588,11 +625,11 @@ The executable solvers return a Boolean and discard the witnesses. To recover a 
 
 ## Word-RAM cost model and degree-nine bound
 
-Running times are counted in `TimeM Nat` from `cslib-frontier`, pairing each return value `.ret` with an integer step count `.time` ([AssignmentCost.lean](MapFolding/AssignmentCost.lean), [FastCost.lean](MapFolding/FastCost.lean), [SearchCost.lean](MapFolding/SearchCost.lean)).
+Lean's implementation sorts by candidate count. It pairs each result with a work count using `TimeM Nat` from `cslib-frontier`. The following bounds apply to this implementation.
 
 ### Word-RAM assumptions
 
-Primitive operations on $O(\log m)$-bit words have unit cost, covering indexed array reads and writes, integer arithmetic and comparisons, Boolean operations, branches, and list-cell visits or allocations. Straight-line blocks carry explicit constant upper bounds, and all loops, reversals, table fills, and merge-sort splits are summed per iteration. The formalization proves `.ret` equivalence and integer bounds on `.time`. Equating one `TimeM Nat` unit with one constant-time instruction on an $O(\log m)$-bit word RAM addressing $O(k^6)$ tables is the standard modeling assumption outside the formal kernel.
+The proofs bound the total charge for indexed reads and writes, arithmetic, comparisons, branches and list operations, and identify the returned Boolean with the executable's answer. We assume a constant number of $O(\log(m+1))$-bit words suffices for each index and balance, and each charged operation takes constant time. This machine assumption is outside the Lean proofs.
 
 ### Component bounds and end-to-end complexity
 
@@ -611,7 +648,7 @@ Let $m = n + 1$, $n = m - 1$, and $k \le n$. Per opening $e$, `stationTableWork`
 
 Uncached edge queries take $O(k)$ time across $O(N^2) = O(k^8)$ queries per opening and $k + 2$ openings, giving the degree-$10$ bound $10^{10}(k + 1)^{10}$ (`solveWordWork_polynomial` in [SearchCost.lean](MapFolding/SearchCost.lean)). Precomputing `FacingCache` in $O(k^7)$ time and `CandidateCheck` in $O(k^5)$ time per opening brings each opening to $O(k^8)$ and total time to $O(m + k^9) \subseteq O(m^9)$, matching [Morgan, Section 4.2.6](https://erikdemaine.org/theses/tmorgan.pdf#page=45).
 
-For any input `mv` with $m\ge 1$ columns, [FastCorrectness.lean](MapFolding/FastCorrectness.lean) proves the following specification.
+For $m\ge 1$ columns, [FastCorrectness.lean](MapFolding/FastCorrectness.lean) proves the following specification.
 
 $$
 \begin{aligned}

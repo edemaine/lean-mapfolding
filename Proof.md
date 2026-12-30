@@ -11,14 +11,14 @@ The repair uses different constructions for the two directions.
 - **Drawing to stack.** Sweep from left to right. Temporary pairs of positions in the layer order keep space available for later folds. This lets one visible marker balance another even when they move different numbers of layers.
 - **Stack to drawing.** Choose a stack that minimizes how often two ray junctions nest on both sides. A parity argument rules out incompatible branches of this nesting. Counting the innermost tunnels then gives horizontal coordinates for the drawing.
 
-The second construction proves existence. The algorithm never enumerates stacks. It searches for a tree of locally compatible pieces of the drawing.
+The second construction proves existence. To decide whether a drawing exists, we use Horn rules to combine locally compatible strips. We never enumerate stacks.
 
 **Theorem 1.** Let $A$ be a fully labeled $2 \times m$ map and let $n=m-1$ be its number of interior vertices.
 
 1. $A$ is statically flat foldable if and only if every interior vertex has an odd number of mountains and the resulting compass word admits a valid ray diagram.
 2. In the unit-cost word-RAM model, a decision takes $O(m+(k+1)^9)$ time, where $k\le n$ is the length left after preprocessing. If decoding fails or the linear tests decide the reduced word, the time is $O(m)$. This includes every map with at most five columns.
 
-Sections 2–3 define the two models. Section 4 gives the counterexamples, Sections 5–6 explain the new proofs, and Section 7 relates them to the verified algorithm. The companion [algorithm description](Algorithm.md) gives full pseudocode and traces a six-column example. The Lean entry points are [Correctness.lean](MapFolding/Correctness.lean) and [FastCorrectness.lean](MapFolding/FastCorrectness.lean).
+Sections 2–3 define the two models. Section 4 gives the counterexamples, Sections 5–6 explain the new proofs, and Section 7 relates them to the verified algorithm. The companion [algorithm description](Algorithm.md) gives full pseudocode and traces a six-column example. See [Correctness.lean](MapFolding/Correctness.lean) for the direct solver, [FastCorrectness.lean](MapFolding/FastCorrectness.lean) for preprocessing and [HornCorrectness.lean](MapFolding/HornCorrectness.lean) for the Horn criterion.
 
 ## 2. From a labeled map to an order of tunnel walls
 
@@ -108,24 +108,7 @@ Deleting the middle N destroys the match required by the upper N. This explains 
 
 **Turn-pair deletion.** In a checked drawing of $\mathrm{NWEEWS}$ the first W and the first E bound an unconstrained run. Deleting both turns again leaves $\mathrm{NEWS}$. [ThesisExamples.lean](MapFolding/ThesisExamples.lean) checks this example and the ray deletion. The algorithm uses a narrower operation with a separate proof. Deleting adjacent *equal* turns, EE or WW, always preserves foldability ([TurnContraction.lean](MapFolding/TurnContraction.lean)).
 
-### 4.4 Corrections to the dynamic program
-
-The missing equivalence is a mathematical gap. The following issues concern the formulation and implementation of the search.
-
-**The internal edge test.** The disjunction in [equation (4.1)](https://erikdemaine.org/theses/tmorgan.pdf#page=34) permits an internal neighbor with at least two branches to bypass the validity check on the joining edge. The proof on [page 35](https://erikdemaine.org/theses/tmorgan.pdf#page=35) uses a conjunction. In [HiddenTree.lean](MapFolding/HiddenTree.lean), both a leaf and an internal neighbor must pass the edge test. An internal neighbor must also fill its remaining active ports.
-
-**Consuming a match.** In [Appendix A, Algorithm 2](https://erikdemaine.org/theses/tmorgan.pdf#page=55), the printed scan advances the lower index $b$ on skips but omits the increment after a match. With both boundary differences zero, try two tiny strips.
-
-| Upper rays | Lower rays | Literal scan | Correct result |
-| --- | --- | --- | --- |
-| N | N | Counts the matched N again in the suffix and rejects | Accept the single pair |
-| NN | NS | Uses the first N twice, then counts the balanced suffix NS and accepts | Reject because the second N has no partner |
-
-The intended injection in Lemma A.0.1 consumes each matched ray. The corrected matcher records the signed prefix sum with each letter, matches this annotated sequence greedily, and checks the total balance. If there are no upper markers there is a single gap, so only the sum of the two boundary contributions matters. See [RayMatching.lean](MapFolding/RayMatching.lean) and [ThesisDiagnostics.lean](MapFolding/ThesisDiagnostics.lean).
-
-**A balance needs a coverage flag.** In [§4.2.4](https://erikdemaine.org/theses/tmorgan.pdf#page=43) a strip may see only part of an upper gap. A nonzero visible balance on a covered piece may be legal because some earlier piece of that same gap was exposed. Store one bit with the running sum. Closing a gap requires zero balance only if the bit says the whole gap was covered. The worked strip in the [algorithm description](Algorithm.md) shows a case that fails without the bit.
-
-**Recovering the order of stations.** Exterior ranks used to label boundary contacts enforce local strip order. They need not agree globally with the order forced by finite contacts. The checked $\mathrm{WNWW}$ example in [ThesisExamples.lean](MapFolding/ThesisExamples.lean) illustrates the conflict. Reconstruction must derive a consistent order from the tree. Sorting all stations by their guessed ranks can fail.
+The [comparison with Morgan](Morgan.md) treats the separate corrections to the algorithm for finding a drawing.
 
 ## 5. From a drawing to a stack
 
@@ -295,7 +278,7 @@ The leaves are $2,3,5$. Tunnel $4$ contains two leaves, so gap $4$ has width two
 
 The W moves less far right than the start because tunnel $4$ has lower wall rank $2$ and tunnel $0$ has lower wall rank $3$. The E moves left of the S, while the two N markers stay aligned. Lean starts at $6$ to avoid negative coordinates and obtains $(166,187,204,187,165,212,236)$ after separation. Replacing these by their ranks gives $(1,2,3,2,0,4,5)$. With run heights $(1,0,2)$ this is exactly the drawing in Section 4. [NenwsWalk.lean](MapFolding/NenwsWalk.lean) checks the walk, the five conditions, the refinement, the drawing and its agreement with the original stack.
 
-For this example the levels of the six gaps are $(0,1,1,0,0,-1)$. Under the top gap $[0,4]$ the nearest lower level is $0$ on $(0,1)$ and $(1,2)$, then $1$ on $(2,3)$. The two aligned N markers contribute only once. There is no lower neighbor on $(3,4)$, so the sum need not return to zero. This is exactly the exposed gap encountered by the dynamic program in the [algorithm description](Algorithm.md).
+For this example the levels of the six gaps are $(0,1,1,0,0,-1)$. Under the top gap $[0,4]$ the nearest lower level is $0$ on $(0,1)$ and $(1,2)$, then $1$ on $(2,3)$. The two aligned N markers contribute only once. There is no lower neighbor on $(3,4)$, so the sum need not return to zero. The [algorithm](Algorithm.md) uses this same gap to illustrate how the coverage bit works.
 
 For the general word, undo the reductions of Section 6.1. Together with the sweep this proves both directions of Theorem 1, part 1.
 
@@ -317,13 +300,13 @@ function SolveAssignmentFast(mv, m):
 
 A right-to-left stack pass cancels adjacent EE and WW, including pairs exposed by earlier cancellations. Trim all turns before the first ray and after the last. These two operations preserve foldability ([FastCorrectness.lean](MapFolding/FastCorrectness.lean)). The rejection test relies on the reduction. In particular, an EW found before trimming need not be an obstruction. The acceptance test works because when all W turns precede all E turns, the word admits a peak drawing. Every nonempty reduced core has rays at both ends, so at length at most four any E before a W must be adjacent to it.
 
-### 7.2 Why a tree search suffices
+### 7.2 Inferring which strips can fit together
 
 Cut the exterior of a drawing open below its leftmost station. At each station consider the first run above and below, or an unbounded contact on either side. These contacts and the station divide the boundary into three arcs. Each arc either closes locally or leads to a neighboring cut. The active arcs give a tree. Two stations joined by an edge bound a strip. Checking the strip requires the two wall slices, the running balance at each end and the coverage bits. The [algorithm description](Algorithm.md) gives every test, including the six-column example in which one cut carries balance $+1$.
 
-For one opening there are $O((k+1)^4)$ candidates. A station, two contact codes and a signed offset vary with $k$. A coverage bit and a three-bit mask select among sixteen variants. Each table entry asks whether a branch fills one port of a candidate. Child regions have fewer candidates, so fill entries by increasing region size.
+For one opening there are $O((k+1)^4)$ candidates. A station, two contact codes and a signed offset vary with $k$. A coverage bit and a three-bit mask select among sixteen variants. For each candidate $v$ and port $p$, mark $B(v,p)$ if the region beyond $p$ can be filled. A compatible neighbor $u$ gives a rule for making this mark once all its other active ports have been filled. A neighbor with no such ports gives an immediate mark. If a valid root has marks at all its active ports, infer $\mathsf{Accept}$. Following the rules back to their premises gives the tree used below.
 
-Each entry tries $O((k+1)^4)$ neighbors. To avoid a linear scan for every edge, tabulate strip tests for four wall endpoints and two boundary states in $O((k+1)^7)$ time. Constant-time lookups then give $O((k+1)^8)$ per opening and $O((k+1)^9)$ over all $k+2$ openings.
+For each port we try $O((k+1)^4)$ neighbors. To avoid a linear scan for every edge, tabulate strip tests for four wall endpoints and two boundary states in $O((k+1)^7)$ time. Constant-time lookups then give $O((k+1)^8)$ per opening and $O((k+1)^9)$ over all $k+2$ openings.
 
 ### 7.3 Why local checks give a global drawing
 
