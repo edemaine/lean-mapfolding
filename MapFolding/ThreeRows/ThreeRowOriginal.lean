@@ -136,50 +136,6 @@ theorem check_iff (mv : Assignment n) (rank : Cell n → Fin (3 * n)) :
     · rintro e ⟨i, rfl⟩ f ⟨j, rfl⟩
       exact noncross i j
 
-private theorem strict_count {xs : List α} {p q : α → Bool}
-    (includes : ∀ x ∈ xs, p x → q x) (witness : ∃ x ∈ xs, q x ∧ ¬ p x) :
-    xs.countP p < xs.countP q := by
-  have same : (xs.filter q).countP p = xs.countP p :=
-    calc
-      (xs.filter q).countP p = xs.countP (fun x => p x && q x) := List.countP_filter
-      _ = xs.countP p := List.countP_congr fun x hx => by
-        by_cases hp : p x <;> simp [hp, includes x hx]
-  rw [← same, List.countP_eq_length_filter (p := q), List.countP_eq_length_filter (p := p)]
-  apply (List.length_filter_lt_length_iff_exists).2
-  obtain ⟨x, hx, hq, hp⟩ := witness
-  exact ⟨x, List.mem_filter.mpr ⟨hx, hq⟩, hp⟩
-
-/-- Every strict total stack order admits bounded integer ranks. -/
-theorem exists_rank_iff_validStack (mv : Assignment n) :
-    (∃ rank, check mv rank = true) ↔ ∃ below, ValidStack mv below := by
-  constructor
-  · rintro ⟨rank, h⟩
-    exact ⟨_, (check_iff mv rank).mp h⟩
-  · rintro ⟨below, valid⟩
-    classical
-    let cells := grid 3 n
-    let pred (c : Cell n) (x : Cell n) := decide (below x c)
-    let rank (c : Cell n) : Fin (3 * n) := ⟨cells.countP (pred c), by
-      have h : (cells.filter (pred c)).length < cells.length := by
-        apply List.length_filter_lt_length_iff_exists.mpr
-        exact ⟨c, mem_grid c, by simpa [pred] using valid.1 c⟩
-      simpa [cells, length_grid, List.countP_eq_length_filter] using h⟩
-    have preserves {a b : Cell n} (hab : below a b) : rank a < rank b := by
-      apply strict_count
-      · intro x _ hx
-        simpa [pred] using valid.2.1 (by simpa [pred] using hx) hab
-      · exact ⟨a, mem_grid a, by simpa [pred] using hab,
-          by simpa [pred] using valid.1 a⟩
-    have reflects {a b : Cell n} (hab : rank a < rank b) : below a b := by
-      have ne : a ≠ b := fun eq => by subst b; exact Nat.lt_irrefl _ hab
-      rcases valid.2.2.1 a b ne with h | h
-      · exact h
-      · exact False.elim (Nat.lt_asymm hab (preserves h))
-    have orders : (fun a b => rank a < rank b) = below := by
-      funext a b
-      exact propext ⟨reflects, preserves⟩
-    exact ⟨rank, (check_iff mv rank).mpr (orders.symm ▸ valid)⟩
-
 /-- The common-middle-order counterexample, with zero-based row and column. -/
 def stripCounterexample : Assignment 4 where
   horizontalMountain := fun e => [(0, 0), (0, 1), (0, 2), (1, 1), (1, 2), (1, 3)].contains e

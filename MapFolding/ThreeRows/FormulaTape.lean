@@ -25,17 +25,6 @@ def formulaTape (s : Input) : Tape
   | 2, j, a, k => if (names s)[k]? = some (raw s j a).1 then 1 else 0
   | _+3, _, _, _ => 0
 
-theorem formula_bound (s : Input) : Small (initial (formulaTape s)) (s.length+1) := by
-  constructor
-  · intro f x y z
-    change formulaTape s f x y z ≤ _
-    match f with
-    | 0 => exact Nat.le_succ _
-    | 1 => rw [formulaTape]; cases (raw s x y).2 <;> simp
-    | 2 => rw [formulaTape]; split <;> omega
-    | _+3 => exact Nat.zero_le _
-  · exact fun _ => Nat.zero_le _
-
 structure Data (X : Type) where
   src : X → Input
   reg : X → Nat → Nat

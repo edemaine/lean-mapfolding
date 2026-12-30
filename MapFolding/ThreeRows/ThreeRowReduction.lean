@@ -1,7 +1,6 @@
 -- Adapted from Nazeeh Abdul-Hadi’s three-row proof. See README.md for provenance.
 import MapFolding.ThreeRows.GridReduction
 import MapFolding.ThreeRows.SeamImage
-import MapFolding.ThreeRows.WordCheck
 
 set_option autoImplicit true
 
@@ -38,56 +37,6 @@ theorem three_row_reduction (φ : Formula t l) :
 theorem three_row_certificate (φ : Formula t l) :
     Satisfiable φ ↔ ∃ rank, ThreeRowOriginal.check (reduce φ) rank = true :=
   (three_row_reduction φ).trans (ThreeRowOriginal.exists_rank_iff_validStack _).symm
-
-/-- An input in the single-word format. There are no comparison bits. -/
-def output (φ : Formula t l) := Physical.serialize (reduce φ)
-
-theorem explicit_size (φ : Formula t l) :
-    (output φ).size = 5 * ncols φ - 3 ∧ ∀ b ∈ output φ, b = 0 ∨ b = 1 :=
-  ⟨Physical.bit_count _, Physical.binary _⟩
-
-theorem quadratic_bits (φ : Formula t l) :
-    (output φ).size ≤ 6300 * (t+l+1)^2 := by
-  let s := t+l+1
-  have h₁ : 10*t + 1 + 14*l ≤ 14*s := by unfold s; omega
-  have h₂ : 28 + 30*(3*t+l+1) ≤ 90*s := by unfold s; omega
-  have bound : ncols φ ≤ (14*s)*(90*s) :=
-    Nat.le_trans (size_bound φ).2 (Nat.mul_le_mul h₁ h₂)
-  calc
-    (output φ).size = 5 * ncols φ - 3 := (explicit_size φ).1
-    _ ≤ 5 * ((14*s)*(90*s)) :=
-      Nat.le_trans (Nat.sub_le _ _) (Nat.mul_le_mul_left _ bound)
-    _ = 6300 * (t+l+1)^2 := by
-      rw [Nat.pow_two]
-      change 5 * ((14*s)*(90*s)) = (5*14*90)*(s*s)
-      ac_rfl
-
-theorem explicit_reduction (φ : Formula t l) :
-    Satisfiable φ ↔ accepts (output φ) := by
-  have width : ((output φ).size+3)/5 = ncols φ :=
-    Physical.width_read (positive_width φ) (reduce φ)
-  unfold accepts
-  rw [width]
-  constructor
-  · intro h
-    refine ⟨positive_width φ,(explicit_size φ).1,(explicit_size φ).2,?_⟩
-    rw [output,Physical.round_trip]
-    exact (three_row_reduction φ).mp h
-  · rintro ⟨_,_,_,h⟩
-    rw [output,Physical.round_trip] at h
-    exact (three_row_reduction φ).mpr h
-
-/-- Tests of the standalone word predicate, outside the image of the compiler. -/
-theorem reject_malformed :
-    ¬ accepts #[] ∧ ¬ accepts #[2,2] ∧ ¬ accepts #[0,0,0] := by
-  refine ⟨?_,?_,?_⟩
-  · intro h
-    exact (Nat.lt_irrefl 0) h.1
-  · intro h
-    have a := h.2.2.1 2 (by simp)
-    exact (show ¬ ((2 : Nat) = 0 ∨ 2 = 1) by decide) a
-  · intro h
-    exact (show ¬ ((3 : Nat) = 2) by decide) h.2.1
 
 /-- Every order on the physical map transmits a feasible strip order
 with prescribed parity at every row and column of every interior guard. -/

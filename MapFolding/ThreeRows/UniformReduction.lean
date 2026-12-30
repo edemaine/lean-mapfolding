@@ -1,11 +1,11 @@
 -- Adapted from Nazeeh Abdul-Hadi’s three-row proof. See README.md for provenance.
 import MapFolding.ThreeRows.BoundedDirection
-import MapFolding.ThreeRows.InputReduction
+import MapFolding.ThreeRows.ThreeRowReduction
 
 set_option autoImplicit true
 
-/-! One printer, of fixed syntax independent of the formula, produces
-the actual array of mountain and valley labels. -/
+/-! Bounded expressions for individual crease labels. The multitape
+reduction in MapFolding.Complexity.ThreeRowTime uses them directly. -/
 namespace ThreeRows.Bounded
 open Source Encoding Transmission Columns Lift Physical
 
@@ -46,58 +46,5 @@ theorem Data.southBit (hr : Calc d.state r) (hc : Calc d.state c) :
     rfl
   · intro x h
     simp [Physical.southBit,h]
-
-theorem Data.rowDigit (hr : Calc d.state r) (hc : Calc d.state c) :
-    Calc d.state (fun x => digit (inRow (assignment (d.p x)) (r x) (c x))) := by
-  have top := hr.lt (Calc.k _ 2)
-  have u := hc.div (Calc.k _ 2)
-  have horizontal := ((hc.mod (Calc.k _ 2)).eq (Calc.k _ 0)).and
-    ((u.add (Calc.k _ 1)).lt d.ncols)
-  have b : Test d.state (fun x => inRow (assignment (d.p x)) (r x) (c x) = true) := by
-    have a := (horizontal.and (d.eastBit hr u)).or (horizontal.not.and (d.southBit hr u))
-    apply top.cases a (d.eastBit hr hc)
-    · intro x h
-      by_cases e : c x % 2 = 0 ∧ c x/2+1 < columns (d.p x) <;> simp [inRow,h,e]
-    · intro x h; simp [inRow,h]
-  exact b.ite (Calc.k _ 0) (Calc.k _ 1)
-
-/-- This is a statement about fixed code, not a different circuit
-chosen separately for each input size. -/
-theorem uniform_printer :
-    ∃ p : Printer, ∀ s : Input, p.run (formulaTape s) = compile s := by
-  let d : Data Input := ⟨id,fun _ _ => 0⟩
-  have m := ((Calc.k _ 5).mul d.ncols).sub (Calc.k _ 3)
-  have w := ((Calc.k _ 2).mul d.ncols.up).sub (Calc.k _ 1)
-  have j := Calc.index d.state
-  have digitCode := d.more.rowDigit (j.div w) (j.mod w)
-  obtain ⟨u,hu⟩ := m
-  obtain ⟨v,hv⟩ := digitCode
-  refine ⟨⟨u,v⟩,fun s => ?_⟩
-  have len : u.val (initial (formulaTape s)) = 5*columns (program (rename s))-3 := hu s
-  have word (i : Nat) :
-      v.val ((initial (formulaTape s)).push i) =
-        digit (inRow (assignment (program (rename s)))
-          (i/(2*columns (program (rename s))-1)) (i%(2*columns (program (rename s))-1))) :=
-    hv (s,i)
-  apply Array.ext
-  · simp only [Printer.run,Array.size_ofFn,compile,explicit_size]
-    exact len
-  · intro i h k
-    simp only [Printer.run,compile,output,serialize,Array.getElem_ofFn]
-    exact word i
-
-/-- The single uniform reduction, the syntactic polynomial time
-bound for its printer and the quadratic bound on its output. -/
-theorem polynomial_reduction :
-    ∃ (p : Printer) (q : Poly), ∀ s : Input,
-      p.cost (formulaTape s) ≤ q.atN (s.length+1) ∧
-      p.run (formulaTape s) = compile s ∧
-      (p.run (formulaTape s)).size ≤ 6300 * (4*s.length+1)^2 ∧
-      (∀ b ∈ p.run (formulaTape s), b = 0 ∨ b = 1) ∧
-      (satisfiable s ↔ accepts (p.run (formulaTape s))) := by
-  obtain ⟨p,h⟩ := uniform_printer
-  refine ⟨p,p.bound,fun s => ⟨p.polynomial (formula_bound s),h s,?_⟩⟩
-  rw [h s]
-  exact ⟨(quadratic s).1,(quadratic s).2,compile_iff s⟩
 
 end ThreeRows.Bounded

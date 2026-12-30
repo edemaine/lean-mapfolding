@@ -1,5 +1,6 @@
 -- Adapted from Nazeeh Abdul-Hadi’s three-row proof. See README.md for provenance.
 import MapFolding.ThreeRows.GridSegments
+import MapFolding.Common.ThreeRows
 
 set_option autoImplicit true
 
@@ -43,46 +44,17 @@ theorem extend_at (rank : Face f → Nat) (u : Face f) :
 def Shows (f : Program) (o : Face f → Face f → Prop) (w : Stack) :=
   ∀ a b, o a b ↔ w (atFace f a) < w (atFace f b)
 
-/-- Finite predecessor counting, keeping the given order itself. -/
-theorem count_order {α : Type} {before : α → α → Prop} (items : List α)
-    (mem : ∀ x, x ∈ items) (irr : ∀ x, ¬ before x x)
-    (trans : ∀ ⦃a b c⦄, before a b → before b c → before a c)
-    (total : ∀ a b, a ≠ b → before a b ∨ before b a) :
-    ∃ rank : α → Nat, ∀ a b, before a b ↔ rank a < rank b := by
-  classical
-  let prior := fun x y => decide (before y x)
-  let rank := fun x => items.countP (prior x)
-  have step {a b} (hab : before a b) : rank a < rank b := by
-    have same : (items.filter (prior b)).countP (prior a) = items.countP (prior a) := by
-      rw [List.countP_filter]
-      apply List.countP_congr
-      intro x _
-      have lift : before x a → before x b := fun xa => trans xa hab
-      by_cases h : before x a <;> simp [prior,h,lift]
-    unfold rank
-    rw [← same,List.countP_eq_length_filter,List.countP_eq_length_filter]
-    apply List.length_filter_lt_length_iff_exists.mpr
-    exact ⟨a,List.mem_filter.mpr ⟨mem a,by simp [prior,hab]⟩,by simp [prior,irr]⟩
-  refine ⟨rank,fun a b => ⟨step,?_⟩⟩
-  intro h
-  have ne : a ≠ b := fun e => by subst b; omega
-  exact (total a b ne).resolve_right (fun bad => Nat.lt_asymm h (step bad))
-
 theorem represent (f : Program) {o : Face f → Face f → Prop} (ok : ValidStack (assignment f) o) :
     ∃ w, Valid f w ∧ Shows f o w := by
-  let items := (List.finRange 3).flatMap (fun u =>
-    (List.finRange (columns f)).map (fun c => (u,c)))
-  have mem (a : Face f) : a ∈ items :=
-    List.mem_flatMap.mpr ⟨a.1,List.mem_ofFn.mpr ⟨a.1,rfl⟩,
-      List.mem_map.mpr ⟨a.2,List.mem_ofFn.mpr ⟨a.2,rfl⟩,rfl⟩⟩
-  obtain ⟨irr,trans,total,dirs,pages⟩ := ok
-  obtain ⟨p,hp⟩ := count_order items mem irr trans total
+  obtain ⟨rank, hp⟩ := ((MapFolding.Common.threeRows_validStack _ _).mpr ok).ranking
+  let p := fun a => (rank a).val
+  obtain ⟨_, _, total, dirs, pages⟩ := ok
   let w := extend f p
   have shown : Shows f o w := by
     intro a b
     unfold w
     rw [extend_at,extend_at]
-    exact hp _ _
+    exact (hp _ _).symm
   have image (x : Cell) (hx : IsCell f x) : ∃ a, atFace f a = x := by
     obtain ⟨r,c,eq⟩ := local_global hx
     exact ⟨(⟨row f x,r⟩,⟨col f x,c⟩),eq⟩

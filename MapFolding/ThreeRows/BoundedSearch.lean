@@ -9,9 +9,11 @@ namespace ThreeRows.Bounded
 open Columns
 
 theorem sums_eq (n : Nat) (u v : Nat → Nat)
-    (h : ∀ i, i < n → u i = v i) : sums u n = sums v n :=
-  Nat.le_antisymm (sums_mono n (fun i hi => Nat.le_of_eq (h i hi)))
-    (sums_mono n (fun i hi => Nat.le_of_eq (h i hi).symm))
+    (h : ∀ i, i < n → u i = v i) : sums u n = sums v n := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [sums, sums, ih (fun i hi => h i (by omega)), h n (by omega)]
 
 theorem flags (p : Nat → Prop) (n : Nat) (h : ∀ i, i < n → p i) :
     sums (fun i => flag (p i)) n = n := by

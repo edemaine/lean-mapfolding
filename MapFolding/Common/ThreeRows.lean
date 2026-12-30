@@ -82,3 +82,14 @@ theorem threeRows_check_iff (a : ThreeRowOriginal.Assignment n) (r : Ranking 3 n
   rw [ThreeRowOriginal.check_iff, checkRanking_iff, ValidRanking, threeRows_validStack]
 
 end MapFolding.Common
+
+namespace ThreeRowOriginal
+open MapFolding.Common
+
+/-- Derive the original certificate theorem from the rectangular rank construction. -/
+theorem exists_rank_iff_validStack {n : Nat} (mv : ThreeRowOriginal.Assignment n) :
+    (∃ rank, check mv rank = true) ↔ ∃ below, ThreeRowOriginal.ValidStack mv below := by
+  rw [threeRows_iff, flatFoldable_iff_ranking]
+  exact exists_congr fun r => (threeRows_check_iff mv r).trans (checkRanking_iff _ _)
+
+end ThreeRowOriginal

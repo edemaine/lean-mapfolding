@@ -1,3 +1,4 @@
+import MapFolding.ThreeRows.SparseNames
 import CslibFrontier.Computability.Complexity.Problems.ThreeSAT
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
@@ -6,11 +7,9 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 /-!
 # Polynomial-time reduction from `ThreeSAT` to length-3 vector triples
 
-We define satisfiability of `List (Vector (Nat × Bool) 3)` with the exact literal
-semantics of `ThreeRows.Source.satisfiable`, equip it with the framed list encoding
-of 3-literal products via the `Vector (Nat × Bool) 3 ≃ (Nat × Bool) × (Nat × Bool) × (Nat × Bool)`
-view, and prove a parsimonious polynomial-time reduction `PolyTimeReducible` from
-`Cslib.Complexity.ThreeSAT` (under `encCNF`) to this language.
+We use the three-row construction's input type and satisfiability predicate
+directly. We encode each clause as a product of three literals and reduce
+`Cslib.Complexity.ThreeSAT` to the resulting language in polynomial time.
 
 Clauses of length 3 are converted directly without duplication, clauses of length 1 or 2
 duplicate literals as needed, and formulas containing an empty clause or a clause of
@@ -21,14 +20,7 @@ namespace MapFolding.Triples
 
 open Cslib.Logic.PL Cslib.Complexity Turing.MultiTapeTM
 
-abbrev Clause := Vector (Nat × Bool) 3
-abbrev Input := List Clause
-
-def literal (s : Input) (j : Fin s.length) (i : Fin 3) : Nat × Bool := (s.get j).get i
-
-def satisfiable (s : Input) : Prop :=
-  ∃ v : Nat → Bool, ∀ j : Fin s.length, ∃ i : Fin 3,
-    v (literal s j i).1 = (literal s j i).2
+export ThreeRows.Source (Clause Input literal satisfiable)
 
 /-- Satisfaction of a triple formula `s` by a fixed truth assignment `v`. -/
 def satisfies (v : Nat → Bool) (s : Input) : Prop :=

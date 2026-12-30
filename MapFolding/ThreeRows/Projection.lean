@@ -1,7 +1,7 @@
 -- Adapted from Nazeeh Abdul-Hadi’s three-row proof. See README.md for provenance.
 import MapFolding.ThreeRows.TransferEast
 import MapFolding.ThreeRows.TransferWest
-import MapFolding.ThreeRows.PhysicalSites
+import MapFolding.ThreeRows.Endpoints
 
 set_option autoImplicit true
 
@@ -26,15 +26,5 @@ and tests. Atlas imposes the raw hinges but no registration hypotheses. -/
 theorem project_order {f : Program} {a : Readings} (h : Atlas f a) (B : Boundary f a) :
     FeasibleReading f (read a) :=
   project h B all_moves
-
-/-- A purely syntactic sufficient condition on a labelled physical map
-for the projection implication. Locations and boundary sites refer to
-the edges and pages only, before any rank is assigned. -/
-theorem project_valid_stack {n : Nat} (hn : 0 < n) (m : ThreeRowOriginal.Assignment n)
-    {f : Program} {a : Readings} (locates : Located (Physical.problem m) f a)
-    (boundary : BoundarySites (Physical.problem m) f a)
-    (flat : ∃ o, ThreeRowOriginal.ValidStack m o) : ∃ p, FeasibleReading f p := by
-  obtain ⟨r,h,b⟩ := observed_of_stack hn m locates boundary flat
-  exact ⟨read (readCells r a),project_order h b⟩
 
 end ThreeRows.Transmission
