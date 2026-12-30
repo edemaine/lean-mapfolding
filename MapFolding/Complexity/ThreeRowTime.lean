@@ -1,7 +1,7 @@
-import ThreeRows
-import BoundedTime
-import TapeTime
-import UniformReduction
+import MapFolding.Common.ThreeRows
+import MapFolding.Complexity.BoundedTime
+import MapFolding.Complexity.TapeTime
+import MapFolding.ThreeRows.UniformReduction
 import MapFolding.Common.Write
 import MapFolding.Complexity.Hardness
 
@@ -76,7 +76,5 @@ theorem grid_poly :
 theorem mapFolding_npComplete {m : Nat} (hm : 3 ≤ m) :
     NPComplete Common.encInput {x | Common.language m x} :=
   Common.npComplete_of_triples hm grid grid_correct grid_poly
-
-#print axioms mapFolding_npComplete
 
 end ThreeRows.Bounded

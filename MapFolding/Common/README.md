@@ -1,6 +1,6 @@
 # Rectangular maps
 
-[Project overview](../../README.md) · [Joint classification](../../checks/Classification.lean)
+[Project overview](../../README.md) · [Joint classification](../Classification.lean)
 
 [Grid.lean](Grid.lean) defines the static model for any height and width.
 [Ranking.lean](Ranking.lean) proves that a strict total order of cells
@@ -12,22 +12,18 @@ A true label denotes a mountain.
 
 [TwoRows.lean](TwoRows.lean) converts assignments in both directions
 and proves validity of the same ranking and equivalence of foldability.
-[ThreeRows.lean](../../checks/ThreeRows.lean) does the same for
-[Nazeeh Abdul-Hadi's original definitions](https://github.com/nazeeh111/open-mathematics/blob/672e256981ede99f43e0b13ba9dd42ecacffd1f3/problems/09-map-folding/lean/MapFolding.lean).
-It also preserves each individual strict order.
+[ThreeRows.lean](ThreeRows.lean) does the same for
+[Nazeeh Abdul-Hadi’s three-row model](../ThreeRows/ThreeRowOriginal.lean).
+It also preserves each individual strict order. Both specialized models
+originally called their cell type `MapFolding.Cell`. The [Lean 4.37
+port](../ThreeRows/README.md) uses `ThreeRowOriginal.Cell` for the
+three-row model, so we can import both definitions together.
 
 Run these checks from the project root.
 
 ```sh
-python -B checks/build.py +MapFolding.Common.TwoRows:olean
-python -B checks/three_rows.py
+python -B checks/build.py +MapFolding.Common.TwoRows:olean +MapFolding.Common.ThreeRows:olean
 ```
-
-Both specialized developments declare `MapFolding.Cell` with different
-heights. The three-row check therefore imports the original source in a
-separate Lean process together with the same shared model. The script
-checks the pinned file's SHA-256 and uses a temporary directory. Pass a
-local copy of the original file as its argument to work offline.
 
 ## Fixed-height complexity
 
@@ -36,7 +32,7 @@ width in unary and a framed list of Boolean labels. Horizontal creases
 come first, followed by vertical creases, both in row-major order.
 Zero dimensions and incorrect label counts are rejected.
 
-[The joint check](../../checks/Classification.lean) proves
+[The classification module](../Classification.lean) proves
 `MapFolding.Common.fixed_height_classification` in one Lean environment
 using cslib-frontier's multi-tape machine definitions. For each positive
 fixed height `m`, the language is in P for `m ≤ 2` and NP-complete for
@@ -85,14 +81,14 @@ algorithm uses a different cost model.
 ### Three-row reduction
 
 [Triples.lean](../Complexity/Triples.lean) turns cslib-frontier's 3SAT into
-lists of three-literal clauses. [TapeTime.lean](../../checks/TapeTime.lean)
+lists of three-literal clauses. [TapeTime.lean](../Complexity/TapeTime.lean)
 keeps sparse names binary, comparing names without looping up to their
-values. [BoundedTime.lean](../../checks/BoundedTime.lean) proves by structural
+values. [BoundedTime.lean](../Complexity/BoundedTime.lean) proves by structural
 induction that each fixed expression of the upstream construction runs
 in polynomial time. A bounded sum concatenates unary lists and reads
 their total length.
 
-[ThreeRowTime.lean](../../checks/ThreeRowTime.lean) uses the expressions
+[ThreeRowTime.lean](../Complexity/ThreeRowTime.lean) uses the expressions
 for width and individual creases to write the shared grid directly.
 It transfers the upstream correctness proof and applies the polynomial
 [row extension](../Complexity/Pad.lean). The resulting theorem is
@@ -106,16 +102,11 @@ python -B checks/build.py +MapFolding.Classification:olean
 python -B checks/classification.py
 ```
 
-The second command downloads the required Lean modules, certificate
-generator, and proof traces at the pinned revision. For offline use,
-give it a local `problems/09-map-folding` directory at that revision.
-It verifies the combined SHA-256 before executing the generator, then
-builds the external proof in a temporary directory. The driver lists
-the proof edits for the [pinned Lean version](../../lean-toolchain),
-splits the large order certificates into
-smaller modules, and renames the upstream namespace to `ThreeRowOriginal`
-to avoid the conflicting `Cell` definitions. It prints the axioms used
-by the final theorems.
+The first command builds the classification, including the three-row
+proof and its [29 certificates](../ThreeRows/Certificates/). The second
+verifies their combined SHA-256 digest and runs the [axiom
+check](../../checks/Classification.lean). Neither command fetches
+anything from the original three-row repository.
 
 To replay the local library in the kernel separately after the Lake
 build, run
@@ -124,6 +115,9 @@ build, run
 lake env lean -j1 -M2048 --run checks/Replay.lean MapFolding.Classification
 ```
 
-This rechecks the local logical declarations over the imported libraries.
-It excludes unsafe and partial declarations. The joint check above
-additionally builds the three-row proof and checks the combined theorem.
+The replay checks both reductions and the joint classification.
+To stay within the memory limit, it runs four large groups of finite
+checks in separate Lean processes, one at a time. Each starts with only
+external libraries. The final pass can import a project module only if
+an earlier pass checked it successfully. The replay excludes unsafe and
+partial declarations.

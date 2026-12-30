@@ -1,6 +1,6 @@
 # Map Folding Complexity in Lean
 
-Nazeeh Abdul-Hadi, Erik D. Demaine, Ryuhei Uehara, and Yushi Uno
+*Nazeeh Abdul-Hadi, Erik D. Demaine, Ryuhei Uehara, and Yushi Uno*
 
 Can a rectangular map fold into a single square when every unit crease is
 labeled mountain or valley? We ask for a static layer order that respects
@@ -20,7 +20,9 @@ give the following classification.
 All four results use the [same rectangular grid](MapFolding/Common/Grid.lean)
 and the multitape Turing machine model of
 [cslib-frontier](https://github.com/cslib-community/cslib-frontier).
-The hardness proof uses [Abdul-Hadi’s original three-row construction](https://github.com/nazeeh111/open-mathematics/tree/672e256981ede99f43e0b13ba9dd42ecacffd1f3/problems/09-map-folding).
+We include [Nazeeh Abdul-Hadi’s three-row proof](MapFolding/ThreeRows/README.md),
+ported from [open-mathematics](https://github.com/nazeeh111/open-mathematics/tree/672e256981ede99f43e0b13ba9dd42ecacffd1f3/problems/09-map-folding)
+to Lean 4.37.
 The paper’s revised comparison blocks have separate finite checks.
 
 ## Illustrated guide to two rows
@@ -43,11 +45,11 @@ from these three files and the [figures](figures/). This requires Python
 
 | Result | Lean declaration |
 | --- | --- |
-| Fixed-height classification | [`fixed_height_classification`](checks/Classification.lean) |
-| Both dimensions variable | [`rectangle_npComplete`](checks/Classification.lean) |
+| Fixed-height classification | [`fixed_height_classification`](MapFolding/Classification.lean) |
+| Both dimensions variable | [`rectangle_npComplete`](MapFolding/Classification.lean) |
 | One-row decision | [`oneRow_mem_P`](MapFolding/Complexity/OneRow.lean) |
 | Two-row decision in P | [`twoRows_mem_P`, `decideTwoRows_poly`](MapFolding/Classification.lean) |
-| Three-row reduction and extra rows | [`mapFolding_npComplete`](checks/ThreeRowTime.lean) |
+| Three-row reduction and extra rows | [`mapFolding_npComplete`](MapFolding/Complexity/ThreeRowTime.lean) |
 | Two-row drawing equivalence | [`flatFoldable_iff_decoded_diagram`](MapFolding/Correctness.lean) |
 | Horn criterion | [`flatFoldable_iff_horn`](MapFolding/HornCorrectness.lean) |
 | Cached solver with preprocessing | [`solveAssignmentFastWork_correct`](MapFolding/FastCorrectness.lean) |
@@ -68,11 +70,12 @@ python -B checks/build.py +MapFolding.Classification:olean
 python -B checks/classification.py
 ```
 
-The first command builds the local classification library. The second
-fetches pinned three-row sources and proof traces, checks their digest,
-and builds the joint theorems in a temporary directory. It prints the
-axioms used by the proofs. See the [verification guide](MapFolding/Common/README.md)
-for offline use, input encodings and the reductions.
+The first command builds both proofs and the joint theorems. Use
+`import MapFolding.Classification` to access them in Lean. The second
+checks the certificate digest and prints the axioms used by the proofs.
+Once the Lean toolchain and Lake dependencies are installed, both commands
+work offline. See the [verification guide](MapFolding/Common/README.md)
+for the input encodings and reductions.
 
 To replay the local library in Lean’s kernel over its external imports, run
 

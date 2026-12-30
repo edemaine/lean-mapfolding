@@ -1,4 +1,4 @@
-import FormulaTape
+import MapFolding.ThreeRows.FormulaTape
 import MapFolding.Complexity.Triples
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Div
 
