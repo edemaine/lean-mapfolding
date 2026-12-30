@@ -10,7 +10,7 @@ open MapFolding.Common Cslib.Complexity
 
 /-- Renaming the creases and sides preserves foldability. It suffices to
 exclude one of the two possible interleavings for every ordered pair. -/
-private theorem folds_iff {m n : ℕ} (bits : List Bool) {Crease Side : Type}
+theorem folds_iff {m n : ℕ} (bits : List Bool) {Crease Side : Type}
     (ends : Crease → Common.Cell m n × Common.Cell m n) (side : Crease → Side)
     (crease : Segment m n → Crease) (edge : Common.Side → Side)
     (covers : Function.Surjective crease) (distinct : Function.Injective edge)
@@ -49,58 +49,29 @@ private theorem folds_iff {m n : ℕ} (bits : List Bool) {Crease Side : Type}
       rw [endpoints, endpoints]
       exact fun cross => clear s t (distinct h) (.inl cross)
 
-/- The abstract imports this file. These private definitions give Lean the
-same expressions to compare by definitional equality in the public theorem. -/
-private abbrev Cut (m n : ℕ) := (Fin (m - 1) × Fin n) ⊕ (Fin m × Fin (n - 1))
-
-variable {m n : ℕ}
-
-private def side : Cut m n → Fin 4
-  | .inl (i, _) => if (i : ℕ) % 2 = 0 then 1 else 0
-  | .inr (_, j) => if (j : ℕ) % 2 = 0 then 3 else 2
-
-private def adjacent : {k : ℕ} → Fin (k - 1) → Fin k × Fin k
-  | 0, i => Fin.elim0 i
-  | _ + 1, i => (i.castSucc, i.succ)
-
-private def cells : Cut m n → Common.Cell m n × Common.Cell m n
-  | .inl (i, j) => let (a, b) := adjacent i; ((a, j), (b, j))
-  | .inr (i, j) => let (a, b) := adjacent j; ((i, a), (i, b))
-
-private def mountain (labels : List Bool) : Cut m n → Bool
-  | .inl (i, j) => labels[i * n + j]?.getD false
-  | .inr (i, j) => labels[(m - 1) * n + i * (n - 1) + j]?.getD false
-
-private def ends (labels : List Bool) (s : Cut m n) :=
-  let (a, b) := cells s
-  if mountain labels s == decide ((a.1 + a.2 : ℕ) % 2 = 0) then (a, b) else (b, a)
-
-private def folds (m n : ℕ) (bits : List Bool) : Prop :=
-  0 < m ∧ 0 < n ∧ bits.length = labelCount m n ∧
-  ∃ r : Common.Ranking m n, Function.Injective r ∧
-    (∀ s : Cut m n, r (ends bits s).1 < r (ends bits s).2) ∧
-    ∀ s t : Cut m n, side s = side t →
-      ¬ (r (ends bits s).1 < r (ends bits t).1 ∧ r (ends bits t).1 < r (ends bits s).2 ∧
-         r (ends bits s).2 < r (ends bits t).2)
-
-private theorem agree (m n : ℕ) (bits : List Bool) : folds m n bits ↔ language m (n, bits) := by
-  refine folds_iff (m := m) (n := n) bits (ends bits) side
-    (fun | .horizontal i j => .inl (i, j) | .vertical i j => .inr (i, j))
-    (fun | .top => 0 | .bottom => 1 | .left => 2 | .right => 3) ?_ ?_ ?_ ?_
-  · rintro (⟨i, j⟩ | ⟨i, j⟩)
-    · exact ⟨.horizontal i j, rfl⟩
-    · exact ⟨.vertical i j, rfl⟩
-  · intro a b
-    cases a <;> cases b <;> decide
-  · intro s
-    cases s <;> simp only [side, Segment.side] <;> split <;> rfl
-  · intro s
-    cases s with
-    | horizontal i j => cases m <;> first | rfl | exact Fin.elim0 i
-    | vertical i j => cases n <;> first | rfl | exact Fin.elim0 j
-
-/-- The public and internal problems take the very same encoded inputs. -/
-theorem mapFolding :
+/-- Lean infers `folds` from the expected statement. The default proof of
+`agree` runs at the point of use, where the abstract's inductive types
+and definitions are available. Both problems use identical encodings. -/
+theorem mapFolding {folds : ℕ → ℕ → List Bool → Prop}
+    (agree : ∀ m n bits, folds m n bits ↔ language m (n, bits) := by
+      intro m n bits
+      refine MapFolding.AbstractBridge.folds_iff (m := m) (n := n) bits
+        (MapFolding.Abstract.lowerUpper bits) MapFolding.Abstract.side
+        (fun | .horizontal i j => .horizontal i j | .vertical i j => .vertical i j)
+        (fun | .top => .top | .bottom => .bottom | .left => .left | .right => .right)
+        ?_ ?_ ?_ ?_
+      · rintro (⟨i, j⟩ | ⟨i, j⟩)
+        · exact ⟨.horizontal i j, rfl⟩
+        · exact ⟨.vertical i j, rfl⟩
+      · intro a b
+        cases a <;> cases b <;> simp
+      · intro s
+        cases s <;> simp only [MapFolding.Abstract.side, MapFolding.Common.Segment.side] <;>
+          split <;> rfl
+      · intro s
+        cases s with
+        | horizontal i j => cases m <;> first | rfl | exact Fin.elim0 i
+        | vertical i j => cases n <;> first | rfl | exact Fin.elim0 j) :
     (∀ n, 0 < n → ∀ bits, List.length bits = n - 1 → folds 1 n bits) ∧
     (∀ m, 1 ≤ m → m ≤ 2 → {x : Input | folds m x.1 x.2} ∈ P encInput) ∧
     (∀ m, 3 ≤ m → NPComplete encInput {x : Input | folds m x.1 x.2}) ∧
