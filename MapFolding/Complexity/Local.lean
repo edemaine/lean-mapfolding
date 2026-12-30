@@ -1,9 +1,30 @@
-import MapFolding.Classification
+import MapFolding.Complexity.Combine
 import MapFolding.Complexity.Candidates
 
 /-! From tests of individual cuts to the polynomial-time decision procedure.
 The opening and the natural coordinates of at most two cuts are the only
 inputs to any test. -/
+
+namespace MapFolding.Common
+open Cslib.Complexity Turing.MultiTapeTM
+
+/-- The only data needed to emit the complete formula are the candidate
+count and the four local tests at a single opening. Out-of-range indices
+are never queried by the reduction. -/
+theorem wordCNF_poly_of_oracle
+    (r : Rules.RawOracle (List Junction × Nat))
+    (poly : r.PolyTime (encProd (encList encJunction) encUnary))
+    (agree : ∀ w : List Junction, ∀ e : Fin (w.length + 2),
+      r.Agrees (w, e.val) (GluingCandidate.hornOracles w e)) :
+    ComputableInPolyTime wordCNF (encList encJunction) encCNF := by
+  unfold wordCNF
+  refine Blocks.computableInPolyTime_combine
+    (ComputableInPolyTime.unary_add' (ComputableInPolyTime.length_list encJunction)
+      (ComputableInPolyTime.const 2))
+    (Rules.computableInPolyTime_rawRefutationCNF r poly) ?_
+  exact fun w e => Rules.rawRefutationCNF_eq (agree w e)
+
+end MapFolding.Common
 
 namespace MapFolding.GluingCandidate
 open Common Turing.MultiTapeTM ComputableInPolyTime Cslib.Complexity

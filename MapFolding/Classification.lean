@@ -1,38 +1,28 @@
 import MapFolding.Common.Write
 import MapFolding.Complexity.OneRow
 import MapFolding.Complexity.Hardness
-import MapFolding.Complexity.Junctions
-import MapFolding.Complexity.Combine
+import MapFolding.Complexity.Assemble
+import MapFolding.Complexity.Caps
+import MapFolding.Complexity.Links
 
-/-! Fixed-height complexity results for the rectangular encoding.
-The external replay in checks/ThreeRowTime.lean supplies the three-row
-construction. Only the two-row implication depends on the time bound
-for compiling the junction word. -/
+/-! Fixed-height complexity results in the shared rectangular encoding.
+See checks/Classification.lean for the joint theorem with the external
+three-row construction. -/
 
 namespace MapFolding.Common
-open Cslib.Complexity Turing.MultiTapeTM
+open Cslib.Complexity Turing.MultiTapeTM GluingCandidate
 
-/-- The only data needed to emit the complete formula are the candidate
-count and the four local tests at a single opening. Out-of-range indices
-are never queried by the reduction. -/
-theorem wordCNF_poly_of_oracle
-    (r : Rules.RawOracle (List Junction × Nat))
-    (poly : r.PolyTime (encProd (encList encJunction) encUnary))
-    (agree : ∀ w : List Junction, ∀ e : Fin (w.length + 2),
-      r.Agrees (w, e.val) (GluingCandidate.hornOracles w e)) :
-    ComputableInPolyTime wordCNF (encList encJunction) encCNF := by
-  unfold wordCNF
-  refine Blocks.computableInPolyTime_combine
-    (ComputableInPolyTime.unary_add' (ComputableInPolyTime.length_list encJunction)
-      (ComputableInPolyTime.const 2))
-    (Rules.computableInPolyTime_rawRefutationCNF r poly) ?_
-  exact fun w e => Rules.rawRefutationCNF_eq (agree w e)
+theorem wordCNF_poly : ComputableInPolyTime wordCNF (encList encJunction) encCNF :=
+  wordCNF_of_cap_link capTest linkTest capTest_poly linkTest_poly capTest_eq linkTest_eq
 
-theorem small_height_mem_P {m : Nat} (hm : 1 ≤ m) (hm' : m ≤ 2)
-    (poly : ComputableInPolyTime wordCNF (encList encJunction) encCNF) :
-    {x | language m x} ∈ P encInput := by
-  rcases (show m = 1 ∨ m = 2 by omega) with rfl | rfl
-  · exact oneRow_mem_P
-  · exact twoRows_mem_P_of_wordCNF poly
+theorem twoRowsCNF_poly : ComputableInPolyTime twoRowsCNF encInput encCNF :=
+  computableInPolyTime_twoRowsCNF_of_wordCNF wordCNF_poly
+
+theorem twoRows_mem_P : {x | language 2 x} ∈ P encInput :=
+  twoRows_mem_P_of_compiler twoRowsCNF_poly
+
+theorem small_height_mem_P {m : Nat} (hm : 1 ≤ m) (hm' : m ≤ 2) :
+    {x | language m x} ∈ P encInput :=
+  mem_P_language_of_le hm hm' twoRows_mem_P
 
 end MapFolding.Common
