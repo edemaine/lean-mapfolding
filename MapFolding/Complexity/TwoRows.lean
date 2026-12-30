@@ -1,7 +1,7 @@
 import MapFolding.Common.Encoding
 import MapFolding.Common.TwoRows
 import MapFolding.Complexity.Blocks
-import MapFolding.HornCNF
+import MapFolding.Complexity.Rules
 import MapFolding.HornCorrectness
 
 /-! Compile two-row instances to Horn unsatisfiability. The formula uses
@@ -15,14 +15,7 @@ namespace MapFolding.Common
 open Cslib.Logic.PL Cslib.Complexity Turing.MultiTapeTM
 open GluingCandidate HiddenTree.Horn
 
-private def number {n : Nat} : Atom n 3 → Nat
-  | .accept => 0
-  | .branch v p => 1 + 3 * v.val + p.val
-
-private theorem number_injective {n : Nat} : Function.Injective (number (n := n)) := by
-  intro a b
-  cases a <;> cases b <;> simp only [number, Atom.branch.injEq, Fin.ext_iff]
-  all_goals first | exact id | omega
+open Rules (number number_injective)
 
 def wordCNF (w : List Junction) : CNF Nat :=
   Blocks.combine fun e => refutationCNFMap number (hornOracles w e)
