@@ -47,15 +47,13 @@ def side : Crease m n → Side
 /-- The row or column indices `(i, i + 1)` on either side of a crease
 with index `i`. Here, `i.castSucc` and `i.succ` turn a gap index in
 `Fin (k - 1)` into an index in `Fin k`. The first keeps the value `i`
-and the second adds one.
-When `k = 0`, there is no possible gap index, so `Fin.elim0` handles
-this empty case. -/
+and the second adds 1. Because no gap exists when `k = 0`, Lean only
+needs the `_ + 1` case. -/
 def adjacentIndices : {k : ℕ} → Fin (k - 1) → Fin k × Fin k
-  | 0, i => Fin.elim0 i
   | _ + 1, i => (i.castSucc, i.succ)
 
 /-- The cells on either side of a crease, in reading order. -/
-def cells : Crease m n → Cell m n × Cell m n
+def adjacentCells : Crease m n → Cell m n × Cell m n
   | .horizontal i j => let (a, b) := adjacentIndices i; ((a, j), (b, j))
   | .vertical i j => let (a, b) := adjacentIndices j; ((i, a), (i, b))
 
@@ -73,7 +71,7 @@ def isMountain (labels : List Bool) : Crease m n → Bool
 A valley reverses that order. This checkerboard rule accounts for the flip
 in orientation across each crease. The pair lists the lower cell first. -/
 def lowerUpper (labels : List Bool) (s : Crease m n) : Cell m n × Cell m n :=
-  let (a, b) := cells s
+  let (a, b) := adjacentCells s
   if isMountain labels s == decide ((a.1 + a.2 : ℕ) % 2 = 0) then (a, b) else (b, a)
 
 /-- A map folds flat if its cells can be stacked in distinct layers,
