@@ -1,3 +1,11 @@
+import Mathlib.Algebra.Group.Nat.Even
+import Mathlib.Data.Nat.Notation
+import Mathlib.Data.Set.Defs
+import Mathlib.Logic.Embedding.Basic
+import Cslib.Computability.Encoding.Basic
+import CslibFrontier.Computability.Complexity.Classes.P
+import CslibFrontier.Computability.Complexity.Reduction
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Unary
 import MapFolding.AbstractBridge
 
 /-!
@@ -41,8 +49,8 @@ inductive Side where
 /-- Successive parallel creases alternate between opposite sides of the
 folded square. We keep the top left cell in its original orientation. -/
 def side : Crease m n → Side
-  | .horizontal i _ => if (i : ℕ) % 2 = 0 then .bottom else .top
-  | .vertical _ j => if (j : ℕ) % 2 = 0 then .right else .left
+  | .horizontal i _ => if Even (i : ℕ) then .bottom else .top
+  | .vertical _ j => if Even (j : ℕ) then .right else .left
 
 /-- The row or column indices `(i, i + 1)` on either side of a crease
 with index `i`. Here, `i.castSucc` and `i.succ` turn a gap index in
@@ -57,7 +65,7 @@ def adjacentCells : Crease m n → Cell m n × Cell m n
   | .horizontal i j => let (a, b) := adjacentIndices i; ((a, j), (b, j))
   | .vertical i j => let (a, b) := adjacentIndices j; ((i, a), (i, b))
 
-/-- Is crease `s` a mountain? In `labels`, `true` means mountain and
+/-- Is a crease a mountain? In `labels`, `true` means mountain and
 `false` means valley. Horizontal creases come first, then
 vertical creases, each in row-major order. `labels[k]?` looks up the
 label at index `k`, counting from zero. `.getD false` returns that label
@@ -72,7 +80,7 @@ A valley reverses that order. This checkerboard rule accounts for the flip
 in orientation across each crease. The pair lists the lower cell first. -/
 def lowerUpper (labels : List Bool) (s : Crease m n) : Cell m n × Cell m n :=
   let (a, b) := adjacentCells s
-  if isMountain labels s == decide ((a.1 + a.2 : ℕ) % 2 = 0) then (a, b) else (b, a)
+  if isMountain labels s == decide (Even (a.1 + a.2 : ℕ)) then (a, b) else (b, a)
 
 /-- A map folds flat if its cells can be stacked in distinct layers,
 numbered from bottom to top, respecting every label and avoiding crossings.

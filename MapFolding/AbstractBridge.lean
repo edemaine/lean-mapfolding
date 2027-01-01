@@ -1,3 +1,4 @@
+import Mathlib.Algebra.Group.Nat.Even
 import MapFolding.Classification
 
 /-! Relate the geometric definition in the abstract to the rectangular grid.
@@ -66,12 +67,23 @@ theorem mapFolding {folds : ℕ → ℕ → List Bool → Prop}
       · intro a b
         cases a <;> cases b <;> simp
       · intro s
-        cases s <;> simp only [MapFolding.Abstract.side, MapFolding.Common.Segment.side] <;>
+        cases s <;>
+          simp only [MapFolding.Abstract.side, MapFolding.Common.Segment.side, Nat.even_iff] <;>
           split <;> rfl
       · intro s
         cases s with
-        | horizontal i j => cases m <;> first | rfl | exact Fin.elim0 i
-        | vertical i j => cases n <;> first | rfl | exact Fin.elim0 j) :
+        | horizontal i j =>
+          cases m with
+          | zero => exact Fin.elim0 i
+          | succ _ =>
+            simp only [MapFolding.Abstract.lowerUpper, decide_eq_decide, Nat.even_iff]
+            rfl
+        | vertical i j =>
+          cases n with
+          | zero => exact Fin.elim0 j
+          | succ _ =>
+            simp only [MapFolding.Abstract.lowerUpper, decide_eq_decide, Nat.even_iff]
+            rfl) :
     (∀ n, 0 < n → ∀ bits, List.length bits = n - 1 → folds 1 n bits) ∧
     (∀ m, 1 ≤ m → m ≤ 2 → {x : Input | folds m x.1 x.2} ∈ P encInput) ∧
     (∀ m, 3 ≤ m → NPComplete encInput {x : Input | folds m x.1 x.2}) ∧
