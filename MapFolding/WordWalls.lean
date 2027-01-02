@@ -128,7 +128,7 @@ theorem wallPosition_span {word : List Junction} {left right : Fin (word.length 
   · have e := Fin.ext eq
     subst right
     cases q : goingRight word left.val <;> cases leftIncident <;> cases rightIncident <;>
-      simp [wallPosition, q]
+      simp [wallPosition, q] <;> omega
   · cases q : goingRight word left.val <;> simp [q] at indices ⊢ <;> omega
 
 /-- The endpoint before the boundary is opened. The last coordinate of

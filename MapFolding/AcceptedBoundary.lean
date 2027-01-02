@@ -235,9 +235,11 @@ theorem letterCode_inside_finite_wall {left right : Fin (word.length + 1)}
     have startBias : if goingRight word left.val then a ≤ 2 * left.val + 1 else 2 * left.val + 1 ≤ a := by
       cases present : leftIncident <;> cases dir : goingRight word left.val <;>
         simp [a, wallPosition, present, dir]
+      omega
     have endBias : if goingRight word left.val then 2 * right.val + 1 ≤ b else b ≤ 2 * right.val + 1 := by
       cases present : rightIncident <;> cases dir : goingRight word left.val <;>
         simp [b, wallPosition, present, ← same, dir]
+      omega
     have between : 2 * (j.val + 1) ∈ Set.uIoo a b := by
       cases dir : goingRight word left.val
       · simp [dir] at order startBias endBias

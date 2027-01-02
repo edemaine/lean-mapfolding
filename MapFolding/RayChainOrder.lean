@@ -355,6 +355,7 @@ theorem exists_order_of_balance (first : Bool) (rays : List Ray) (balanced : bal
         have shorter : (leading ++ trailing).length < (r :: tail).length := by
           rw [eq]
           simp
+          omega
         have oldBalance : balance (leading ++ trailing) = 0 :=
           (balance_removes_opposite opposite leading trailing).symm.trans balanced
         obtain ⟨old⟩ := ih (leading ++ trailing) shorter oldBalance

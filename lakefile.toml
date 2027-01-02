@@ -10,7 +10,7 @@ autoImplicit = false
 [[require]]
 name = "cslib-frontier"
 git = "https://github.com/cslib-community/cslib-frontier.git"
-rev = "1d129b6ae36164adde3ca15669e377c4df937a28"
+rev = "dc9d8e222fff60444cd1f5d48ba9bedc32db514d"
 
 [[lean_lib]]
 name = "MapFolding"

@@ -136,7 +136,7 @@ private theorem exists_admissible_root {s t : Finset α} (sub : t ⊆ s)
   let inside (a b : α) := a ∈ t ∧ b ∈ t ∧ forest.inside a b
   have acyclic : Relation.Acyclic inside :=
     ⟨fun a h => forest.inside_acyclic.irrefl a (Relation.TransGen.mono (fun _ _ h => h.2.2) a a h)⟩
-  obtain ⟨rank, _, increasing⟩ := acyclic.exists_rank t (fun _ _ h => ⟨h.1, h.2.1⟩)
+  obtain ⟨rank, _, increasing⟩ := Cslib.ForMathlib.Relation.Acyclic.exists_rank acyclic t (fun _ _ h => ⟨h.1, h.2.1⟩)
   obtain ⟨a, aMem, paths⟩ := connected
   obtain ⟨r, rMem, maximal⟩ := Finset.exists_max_image t rank ⟨a, aMem⟩
   have withinRoot {b : α} (path : Relation.ReflTransGen (RequirementEdge required t) r b) :

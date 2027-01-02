@@ -1,11 +1,9 @@
 import Mathlib.Algebra.Group.Nat.Even
 import Mathlib.Data.Nat.Notation
 import Mathlib.Data.Set.Defs
-import Mathlib.Logic.Embedding.Basic
-import Cslib.Computability.Encoding.Basic
 import CslibFrontier.Computability.Complexity.Classes.P
 import CslibFrontier.Computability.Complexity.Reduction
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Unary
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Policy.Structural
 import MapFolding.AbstractBridge
 
 /-!
@@ -65,52 +63,61 @@ def adjacentCells : Crease m n → Cell m n × Cell m n
   | .horizontal i j => let (a, b) := adjacentIndices i; ((a, j), (b, j))
   | .vertical i j => let (a, b) := adjacentIndices j; ((i, a), (i, b))
 
-/-- Is a crease a mountain? In `labels`, `true` means mountain and
-`false` means valley. Horizontal creases come first, then
-vertical creases, each in row-major order. `labels[k]?` looks up the
-label at index `k`, counting from zero. `.getD false` returns that label
-if present and `false` if the index is out of bounds. The length check
-in `Folds` ensures that every crease has a label. -/
-def isMountain (labels : List Bool) : Crease m n → Bool
-  | .horizontal i j => labels[i * n + j]?.getD false
-  | .vertical i j => labels[(m - 1) * n + i * (n - 1) + j]?.getD false
-
-/-- A mountain puts the cell with even `row + column` below its odd neighbor.
-A valley reverses that order. This checkerboard rule accounts for the flip
-in orientation across each crease. The pair lists the lower cell first. -/
-def lowerUpper (labels : List Bool) (s : Crease m n) : Cell m n × Cell m n :=
+/-- A mountain (`true`) puts the cell with even `row + column` below its
+odd neighbor; a valley (`false`) reverses that order. This checkerboard
+rule accounts for the flip in orientation across each crease. The pair
+lists the lower cell first. -/
+def lowerUpper (isMountain : Crease m n → Bool) (s : Crease m n) : Cell m n × Cell m n :=
   let (a, b) := adjacentCells s
-  if isMountain labels s == decide (Even (a.1 + a.2 : ℕ)) then (a, b) else (b, a)
+  if isMountain s == decide (Even (a.1 + a.2 : ℕ)) then (a, b) else (b, a)
 
 /-- A map folds flat if its cells can be stacked in distinct layers,
-numbered from bottom to top, respecting every label and avoiding crossings.
-Two creases on the same side cross if their layers alternate. Forbidding
-`a < c < b < d` for every ordered pair also rules out `c < a < d < b`.
-We reject zero dimensions and incorrect label counts. -/
-def Folds (m n : ℕ) (labels : List Bool) : Prop :=
-  0 < m ∧ 0 < n ∧ labels.length = (m - 1) * n + m * (n - 1) ∧
+numbered from bottom to top, respecting every crease label and avoiding
+crossings. Two creases on the same side cross if their layers alternate.
+Forbidding `a < c < b < d` for every ordered pair also rules out
+`c < a < d < b`. We reject zero dimensions. -/
+def Folds (m n : ℕ) (isMountain : Crease m n → Bool) : Prop :=
+  0 < m ∧ 0 < n ∧
   ∃ r : Cell m n → Fin (m * n), Function.Injective r ∧
     (∀ s : Crease m n,
-      let (a, b) := lowerUpper labels s
+      let (a, b) := lowerUpper isMountain s
       r a < r b) ∧
     ∀ s t : Crease m n, side s = side t →
-      let (a, b) := lowerUpper labels s
-      let (c, d) := lowerUpper labels t
+      let (a, b) := lowerUpper isMountain s
+      let (c, d) := lowerUpper isMountain t
       ¬ (r a < r c ∧ r c < r b ∧ r b < r d)
 
-/-- For a fixed height, the input gives the width and the crease labels.
-When both dimensions vary, the height comes first. Each input dimension
-is unary and the list of labels uses cslib's Boolean list encoding. -/
-def fixedHeight (m : ℕ) : Set (ℕ × List Bool) := {x | Folds m x.1 x.2}
+/-- For a fixed height `m`, an input specifies the width `n` and whether
+each crease is a mountain (`true`) or a valley (`false`). When both
+dimensions vary, a rectangular input also specifies the height `m`. -/
+structure Map (m : ℕ) where
+  n : ℕ
+  isMountain : Crease m n → Bool
 
-def rectangles : Set (ℕ × ℕ × List Bool) := {x | Folds x.1 x.2.1 x.2.2}
+structure Rectangle where
+  m : ℕ
+  n : ℕ
+  isMountain : Crease m n → Bool
 
-def encMap : (ℕ × List Bool) ↪ List Bool :=
-  Cslib.Encoding.encProd Turing.MultiTapeTM.encUnary
-    (Cslib.Encoding.encList Cslib.Encoding.encBool)
+def fixedHeight (m : ℕ) : Set (Map m) := {x | Folds m x.n x.isMountain}
 
-def encRectangle : (ℕ × ℕ × List Bool) ↪ List Bool :=
-  Cslib.Encoding.encProd Turing.MultiTapeTM.encUnary encMap
+def rectangles : Set Rectangle := {x | Folds x.m x.n x.isMountain}
+
+/-!
+We encode each input dimension in unary and each crease assignment as a
+table of Booleans (horizontal creases then vertical creases, in row-major
+order) using cslib-frontier's derived structural encodings. Inside this
+section, `open scoped` activates those two encoding policies for the
+`derive_*` commands below without bringing unqualified names into scope.
+-/
+section
+open scoped Turing.MultiTapeTM.EncodingPolicy.Structural
+  Turing.MultiTapeTM.EncodingPolicy.UnaryNat
+
+derive_table_encoding encLabels (m : ℕ) (n : ℕ) : Crease m n → Bool
+derive_encoding encMap (m : ℕ) : Map m
+derive_encoding encRectangle : Rectangle
+end
 
 /-!
 We use cslib-frontier's multitape Turing machines and measure input size
@@ -126,9 +133,9 @@ both yes and no answers.
 rows, foldability is in P. It is NP-complete for every fixed height of at
 least three and when both dimensions are part of the input. -/
 theorem mapFolding :
-    (∀ n, 0 < n → ∀ labels : List Bool, labels.length = n - 1 → Folds 1 n labels) ∧
-    (∀ m, 1 ≤ m → m ≤ 2 → fixedHeight m ∈ Cslib.Complexity.P encMap) ∧
-    (∀ m, 3 ≤ m → Cslib.Complexity.NPComplete encMap (fixedHeight m)) ∧
+    (∀ n, 0 < n → ∀ isMountain : Crease 1 n → Bool, Folds 1 n isMountain) ∧
+    (∀ m, 1 ≤ m → m ≤ 2 → fixedHeight m ∈ Cslib.Complexity.P (encMap m)) ∧
+    (∀ m, 3 ≤ m → Cslib.Complexity.NPComplete (encMap m) (fixedHeight m)) ∧
     Cslib.Complexity.NPComplete encRectangle rectangles :=
   AbstractBridge.mapFolding
 

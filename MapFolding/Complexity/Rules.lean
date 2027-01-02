@@ -208,7 +208,7 @@ private theorem fin_val_bne_eq {k : Nat} (a b : Fin k) :
 private theorem clause_relabel_imp {V W : Type*} (f : V → W) (hyps : List V) (concl : V) :
     (Clause.imp hyps concl).relabel f = Clause.imp (hyps.map f) (f concl) := by
   simp [Clause.imp, Clause.impLits, Clause.relabel, List.map_append, List.map_map,
-    Function.comp_def, Std.Sat.Literal.negate]
+    Function.comp_def, Std.Internal.Sat.Literal.negate]
 
 theorem rawHasOtherActive_eq {X : Type} {active : X → Nat → Nat → Bool} {x : X}
     {m : Nat} {o : HiddenTree.Oracles m 3} (u : Fin m) (q : Fin 3)

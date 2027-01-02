@@ -65,7 +65,7 @@ private theorem acyclic_of_common_point (left right : α → Nat) (before : α �
         simp only [rest, List.length_append, List.length_cons]
         omega
       exact ih (first :: tail) lengthLt (by simp) shorter
-  exact acyclic_iff_forall_nodup_not_cycle_chain.mpr (fun c ne _ => noCycle c ne)
+  exact Cslib.ForMathlib.Relation.acyclic_iff_forall_nodup_not_cycle_chain.mpr (fun c ne _ => noCycle c ne)
 
 /-- Suppose each run occupies an interval of slab coordinates. Take the
 union of the local height comparisons on active runs. The union is

@@ -214,7 +214,7 @@ theorem rayClassBefore_acyclic_of_layout {valid : ValidTree (searchOracles word 
     {x : WordPoint word → Nat} (order : ∀ s u, Horizontal.Before t s u → x s < x u)
     (aligned : ∀ s u, RayLink valid s u → x s = x u) : Relation.Acyclic (RayClassBefore valid) := by
   let rank : RayClass valid → Nat := Quotient.lift x (fun _ _ h => respects_closure aligned h)
-  apply Relation.acyclic_of_rank (f := rank)
+  apply Cslib.ForMathlib.Relation.acyclic_of_rank (f := rank)
   rintro a b ⟨s, u, rfl, rfl, before⟩
   exact order s u before
 

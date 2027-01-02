@@ -57,7 +57,7 @@ private theorem skip_at_max_lower {a b c : α}
 the wire beginning highest can be bypassed at its first active level. -/
 theorem acyclic_before : Relation.Acyclic layout.Before := by
   classical
-  apply Relation.acyclic_iff_forall_nodup_not_cycle_chain.mpr
+  apply Cslib.ForMathlib.Relation.acyclic_iff_forall_nodup_not_cycle_chain.mpr
   intro c
   induction c using (measure List.length).wf.induction with
   | h c ih =>

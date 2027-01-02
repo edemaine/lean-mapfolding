@@ -534,7 +534,7 @@ theorem exists_localOrder_at_ray (first : Bool) (order : RayDiagram.WordDrawingO
     · obtain ⟨ll, rr⟩ := nested_ray_columns order injective stations matched bound shift rayQ rayP atQ atP above
       have no := nested_links_noncrossing ll rr (ordered _) (ordered _) apartP bp ap
       intro crossing
-      exact no (by simpa only [Alternates, or_comm] using crossing)
+      exact no crossing.symm
   · intro g k kl kr ending
     rw [interval_wall, interval_wall]
     apply inside_through (bound g) (bound k) _ ⟨kl, kr⟩
@@ -735,11 +735,11 @@ theorem exists_coherent_coordinates (first : Bool) (order : RayDiagram.WordDrawi
     SlabOrder.acyclic_of_slab_orders lo hi (fun t p q => (localOrder t).coord p < (localOrder t).coord q)
       (fun p => (order.gaps p.2).le) (fun _ _ => lt_irrefl _) (fun a b => a.trans b)
       (fun pa pb qa qb ra rb sa sb pq => (agree ⟨pa, pb⟩ ⟨qa, qb⟩ ⟨ra, rb⟩ ⟨sa, sb⟩).mp pq)
-  obtain ⟨coarse, _, asc⟩ := acyclic.exists_rank Finset.univ (by simp)
+  obtain ⟨coarse, _, asc⟩ := Cslib.ForMathlib.Relation.Acyclic.exists_rank acyclic Finset.univ (by simp)
   let e := Fintype.equivFin (Wall word.length)
   have finAcyclic :
       Relation.Acyclic (fun i j : Fin (Fintype.card (Wall word.length)) => before (e.symm i) (e.symm j)) :=
-    Relation.acyclic_of_rank (fun i j step => asc (e.symm i) (e.symm j) step)
+    Cslib.ForMathlib.Relation.acyclic_of_rank (fun i j step => asc (e.symm i) (e.symm j) step)
   obtain ⟨fine, distinct, _, cmp⟩ := (exists_injective_rank_iff _).mp finAcyclic
   let coord (p : Wall word.length) := fine (e p)
   have sorted {p q : Wall word.length} (lt : before p q) : coord p < coord q := by
@@ -998,7 +998,7 @@ theorem exists_laminar_coordinates (first : Bool)
     · obtain ⟨ll, rr⟩ := cmp k j rk rj same.symm above
       have no := nested_links_noncrossing ll rr (orderedGap _) (orderedGap _) (apart j rj) bp ap
       intro crossing
-      exact no (by simpa only [Alternates, or_comm] using crossing)
+      exact no crossing.symm
 
 /-- If a gap passes through a junction, neither of its walls lies between
 the endpoints of either link at the junction. Only the order on actual

@@ -70,7 +70,7 @@ private theorem exists_maximal_separate {a b : α} (outside : ¬ forest.Within b
     ∃ A, forest.Within a A ∧ ¬ forest.Within b A ∧
       ∀ t, forest.inside A t → forest.Within b t := by
   classical
-  obtain ⟨rank, _, increasing⟩ := forest.inside_acyclic.exists_rank Finset.univ (by simp)
+  obtain ⟨rank, _, increasing⟩ := Cslib.ForMathlib.Relation.Acyclic.exists_rank forest.inside_acyclic Finset.univ (by simp)
   let candidates := Finset.univ.filter fun t => forest.Within a t ∧ ¬ forest.Within b t
   have mem {t : α} : t ∈ candidates ↔ forest.Within a t ∧ ¬ forest.Within b t := by simp [candidates]
   obtain ⟨A, belongs, maximal⟩ := Finset.exists_max_image candidates rank
@@ -392,7 +392,7 @@ theorem exists_coordinates_of_priority (distinct : Function.Injective priority) 
     | single h => exact h
     | tail _ h ih => exact wallBefore_trans distinct ih h
   have acyclic : Relation.Acyclic (WallBefore forest priority) := ⟨fun p h => wallBefore_irrefl p (closed h)⟩
-  obtain ⟨wall, _, increasing⟩ := acyclic.exists_rank Finset.univ (by simp)
+  obtain ⟨wall, _, increasing⟩ := Cslib.ForMathlib.Relation.Acyclic.exists_rank acyclic Finset.univ (by simp)
   have injective : Function.Injective wall := by
     intro p q eq
     by_contra different
@@ -440,7 +440,7 @@ theorem exists_coordinates_of_priority (distinct : Function.Injective priority) 
 private theorem exists_injective_priority {r : α → α → Prop} (ok : Relation.Acyclic r) :
     ∃ priority : α → Nat, Function.Injective priority ∧ ∀ a b, r a b → priority a < priority b := by
   classical
-  obtain ⟨coarse, _, increasing⟩ := ok.exists_rank Finset.univ (by simp)
+  obtain ⟨coarse, _, increasing⟩ := Cslib.ForMathlib.Relation.Acyclic.exists_rank ok Finset.univ (by simp)
   let index := Fintype.equivFin α
   let size := Fintype.card α
   let priority (a : α) := coarse a * size + (index a).val
@@ -467,7 +467,7 @@ theorem exists_coordinates_iff (forest : TunnelForest α) (prefer : α → α �
   constructor
   · rintro ⟨coord, realizes⟩
     refine ⟨fun a b h => coord.incomparable_of_below (realizes a b h),
-      Relation.acyclic_of_rank (f := fun a => coord.wall (false, a)) ?_⟩
+      Cslib.ForMathlib.Relation.acyclic_of_rank (f := fun a => coord.wall (false, a)) ?_⟩
     rintro A B ⟨ne, sibling, a, b, aA, bB, before⟩
     have h := (coord.below_iff_of_siblings aA bB sibling ne).mp (realizes a b before)
     exact (coord.ordered A).trans h

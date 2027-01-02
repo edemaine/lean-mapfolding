@@ -430,7 +430,7 @@ theorem TunnelWallOrder.exists_exposed_prefix
       k.val % 2 = u.length % 2 → ∀ a b : Bool,
       let e := link (u ++ v).get k b
       ¬ BetweenWalls (layout.wallRank e.1).val (layout.wallRank e.2).val
-        (layout.wallRank (a, ⟨u.length, by simp⟩)).val) :
+        (layout.wallRank (a, ⟨u.length, by simp; omega⟩)).val) :
     ∃ p : TunnelWallOrder first u.get, p.TerminalPageExposed := by
   let leading : JunctionInterval (u ++ v).length u.length := ⟨0, by simp⟩
   have letters : leading.letters (u ++ v).get = u.get := by
@@ -445,7 +445,7 @@ theorem TunnelWallOrder.exists_exposed_prefix
     have bound := (leading.mem_columns_iff_bounds.mp kept.2).2
     simp only [Fin.val_succ, leading, Nat.zero_add] at bound
     have endGap : leading.gap (Fin.last u.length) =
-        (⟨u.length, by simp⟩ : Fin ((u ++ v).length + 1)) := Fin.ext (by simp [leading, JunctionInterval.gap])
+        (⟨u.length, by simp; omega⟩ : Fin ((u ++ v).length + 1)) := Fin.ext (by simp [leading, JunctionInterval.gap])
     simpa only [old, PartialWallOrder.restrict, JunctionInterval.wall, endGap] using
       free k (by omega) (by simpa [leading] using side) a b
   have result := leading.exists_layout_with_terminal_page old openPage
@@ -497,7 +497,7 @@ def TunnelWallOrder.SplitPageExposedAt {n : Nat} {word : Fin n → Junction} {fi
 either end. -/
 def TunnelWallOrder.SplitPageExposed {u v : List Junction} {first : Bool}
     (layout : TunnelWallOrder first (u ++ v).get) : Prop :=
-  layout.SplitPageExposedAt ⟨u.length, by simp⟩
+  layout.SplitPageExposedAt ⟨u.length, by simp; omega⟩
 
 /-- The initial walls are free on the page opposite the first cut. -/
 def TunnelWallOrder.InitialPageExposed {n : Nat} {word : Fin n → Junction} {first : Bool}
@@ -683,19 +683,19 @@ theorem TunnelWallOrder.exists_exposed_factors
     apply Fin.ext
     simp only [Fin.val_rev,Fin.val_cast,Fin.val_castSucc,Fin.val_succ,k]
     omega
-  have split : ((⟨(reverseWord v).length, by simp [back]⟩ : Fin (back.length + 1)).cast lengths).rev =
-      (⟨u.length, by simp [w]⟩ : Fin (w.length + 1)) := by
+  have split : ((⟨(reverseWord v).length, by simp [back]; omega⟩ : Fin (back.length + 1)).cast lengths).rev =
+      (⟨u.length, by simp [w]; omega⟩ : Fin (w.length + 1)) := by
     apply Fin.ext
     simp only [Fin.val_rev,Fin.val_cast, reverseWord_length, w, List.length_append]
     omega
   have old := free k (.inr ⟨atSuffix,atPage⟩) a (b ^^ (w.get k).switchWalls)
   change ¬ BetweenWalls (reversed.wallRank (b,j.castSucc)).val
     (reversed.wallRank (b ^^ (back.get j).switchWalls,j.succ)).val
-    (reversed.wallRank (a,⟨(reverseWord v).length, by simp [back]⟩)).val
+    (reversed.wallRank (a,⟨(reverseWord v).length, by simp [back]; omega⟩)).val
   rw [ranks, ranks, ranks, left, right, split, label, Junction.switchWalls_reverseTurn]
   change ¬ BetweenWalls (layout.wallRank (b ^^ (w.get k).switchWalls,k.castSucc)).val
     (layout.wallRank ((b ^^ (w.get k).switchWalls) ^^ (w.get k).switchWalls,k.succ)).val
-    (layout.wallRank (a,⟨u.length, by simp⟩)).val at old
+    (layout.wallRank (a,⟨u.length, by simp; omega⟩)).val at old
   rw [Bool.xor_assoc, Bool.xor_self, Bool.xor_false] at old
   intro crossed
   exact old (Or.symm crossed)
@@ -741,11 +741,11 @@ theorem TunnelWallOrder.exists_exposed_prefixes_of_enclosing_turns
           (wallInterval layout.wallRank ⟨u.length + 1, by simp [w]⟩)) →
       (∀ q : Fin (w.length + 1), u.length + middle.length + 2 ≤ q.val →
         InsideTunnel (wallInterval layout.wallRank q)
-          (wallInterval layout.wallRank ⟨u.length + middle.length + 1, by simp [w]⟩)) →
+          (wallInterval layout.wallRank ⟨u.length + middle.length + 1, by simp [w]; omega⟩)) →
       (∃ l : TunnelWallOrder first u.get, l.TerminalPageExposed) ∧
       (∃ phase, ∃ r : TunnelWallOrder phase v.get, r.TerminalPageExposed) := by
   intro w layout left right
-  let cap : Fin (w.length + 1) := ⟨u.length + middle.length + 1, by simp [w]⟩
+  let cap : Fin (w.length + 1) := ⟨u.length + middle.length + 1, by simp [w]; omega⟩
   have reverseCons (j : Junction) (rest : List Junction) :
       reverseWord (j :: rest) = reverseWord rest ++ [j.reverseTurn] := by
     exact reverseWord_append [j] rest

@@ -141,7 +141,7 @@ theorem acyclic_of_mixed_faces (sign : Dart G → Bool)
     (pure_vertices : ∀ v : Vertex G, Monochromatic (vertexOf declared) sign v →
       ∃ d, vertexOf declared d = v ∧ faceOf r d = outside) :
     Relation.Acyclic (DirectedStep sign) := by
-  apply Relation.acyclic_iff_forall_nodup_not_cycle_chain.mpr
+  apply Cslib.ForMathlib.Relation.acyclic_iff_forall_nodup_not_cycle_chain.mpr
   intro l nonempty nodup chain
   obtain ⟨cycle, directed⟩ := simple_dart_cycle_of_chain sign opposite l nonempty nodup chain
   exact no_directed_simple_cycle r sign declared planar opposite mixed_faces outside pure_vertices cycle directed

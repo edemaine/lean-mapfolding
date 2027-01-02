@@ -71,9 +71,9 @@ theorem touchBefore_acyclic (valid : check runs = true) (direction : Nat → Boo
       have eq : x = y := by split at h <;> omega
       subst y
       exact ⟨sib, h⟩)
-  obtain ⟨rank, _, asc⟩ := localAcyclic.exists_rank (all runs).toFinset
+  obtain ⟨rank, _, asc⟩ := Cslib.ForMathlib.Relation.Acyclic.exists_rank localAcyclic (all runs).toFinset
     (by simp [mem_all])
-  apply Relation.acyclic_of_rank (f := rank)
+  apply Cslib.ForMathlib.Relation.acyclic_of_rank (f := rank)
   rintro a b ⟨x, sib, h⟩
   have pa := a.span_nonempty valid
   have pb := b.span_nonempty valid

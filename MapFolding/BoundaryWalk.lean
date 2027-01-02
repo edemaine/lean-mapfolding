@@ -500,7 +500,7 @@ theorem boundaryNext_reaches_last (valid : check runs = true) (x : Foot runs) :
         dsimp only [bound] at bounded ⊢
         omega
       obtain ⟨n, reaches⟩ := ih _ decrease
-      exact ⟨n + 1, reaches⟩
+      exact ⟨n + 1, by rwa [Function.iterate_succ_apply]⟩
 
 /-- The number of steps to the upper contact of the opening without
 wrapping to the first foot. -/

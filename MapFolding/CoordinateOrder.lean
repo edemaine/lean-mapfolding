@@ -39,7 +39,7 @@ theorem exists_injective_rank_iff {n : Nat} (r : Fin n → Fin n → Prop) :
       Function.Injective rank ∧ (∀ a, rank a < n * n) ∧ ∀ a b, r a b → rank a < rank b := by
   constructor
   · intro acyclic
-    obtain ⟨rank, bounded, increasing⟩ := acyclic.exists_rank Finset.univ (by simp)
+    obtain ⟨rank, bounded, increasing⟩ := Cslib.ForMathlib.Relation.Acyclic.exists_rank acyclic Finset.univ (by simp)
     have rankBound (a : Fin n) : rank a < n := by simpa using bounded a (Finset.mem_univ a)
     let coordinate (a : Fin n) := rank a * n + a.val
     have next (a : Fin n) : coordinate a < (rank a + 1) * n := by
@@ -55,7 +55,7 @@ theorem exists_injective_rank_iff {n : Nat} (r : Fin n → Fin n → Prop) :
       · exact ((separated ba).ne eq.symm).elim
     · exact fun a b step => separated (increasing a b step)
   · rintro ⟨rank, _, _, increasing⟩
-    exact Relation.acyclic_of_rank increasing
+    exact Cslib.ForMathlib.Relation.acyclic_of_rank increasing
 
 namespace Horizontal
 
@@ -105,7 +105,7 @@ theorem exists_coordinates_iff (t : HiddenTree.Tree (vertices word exterior) 3) 
     Relation.Acyclic (Before t) ↔
       ∃ x : WordPoint word → Nat, (∀ s, x s < word.length + 2) ∧
         ∀ a b, Before t a b → x a < x b := by
-  simpa using Relation.acyclic_iff_exists_rank (r := Before t) Finset.univ (by simp)
+  simpa using Cslib.ForMathlib.Relation.acyclic_iff_exists_rank (r := Before t) Finset.univ (by simp)
 
 /-- Along a matched ray, several marker indices can share one coordinate.
 The strict inequalities between their classes are the images of the

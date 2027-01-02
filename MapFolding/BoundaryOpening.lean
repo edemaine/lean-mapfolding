@@ -134,7 +134,7 @@ theorem boundaryPrecedes_from_opening
     {s : WordPoint word} (away : s ≠ exterior) : BoundaryPrecedes valid trace opened exterior s := by
   classical
   let _ : Fintype (BoundaryVertex (boundaryArrangement valid trace opened)) := Fintype.ofFinite _
-  obtain ⟨rank, _, increasing⟩ := acyclic.exists_rank Finset.univ (by simp)
+  obtain ⟨rank, _, increasing⟩ := Cslib.ForMathlib.Relation.Acyclic.exists_rank acyclic Finset.univ (by simp)
   have path_increases {a b} (path : Relation.TransGen (BoundaryLess valid trace opened) a b) : rank a < rank b := by
     induction path with
     | single edge => exact increasing _ _ edge

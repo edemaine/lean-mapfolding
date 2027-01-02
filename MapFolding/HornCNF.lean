@@ -40,7 +40,7 @@ variable {V W U : Type*}
 theorem clause_isHorn_imp (hyps : List V) (concl : V) :
     (Clause.imp hyps concl).IsHorn := by
   simp [Clause.IsHorn, Clause.imp, Clause.impLits, List.filter_append, List.filter_map,
-    Function.comp_def, Std.Sat.Literal.negate]
+    Function.comp_def, Std.Internal.Sat.Literal.negate]
 
 /-- A negative unit clause `¬v` is Horn. -/
 theorem clause_isHorn_negUnit (v : V) :
